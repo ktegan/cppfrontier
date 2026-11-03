@@ -347,12 +347,13 @@ auto build_ir(const ast& tree, ir_program program) -> build_result {
                 "invalid-alias", diagnostic_severity::error, output.span,
                 "invalid alias declaration - expected 'type', 'namespace', or a type-id after ':'"});
         }
-        // Only a template can be constrained, and an object only by its own parameters.
-        else if (output.kind == declaration_kind::object && !output.requires_clause.empty() &&
-                 output.template_parameters.empty()) {
+        // Only a template can be constrained, and an object or type only by its own parameters.
+        else if ((output.kind == declaration_kind::object ||
+                  output.kind == declaration_kind::type) &&
+                 !output.requires_clause.empty() && output.template_parameters.empty()) {
             result.diagnostics.push_back({
                 "requires-without-template", diagnostic_severity::error, output.span,
-                "a 'requires' clause on an object needs the object's own template parameters"});
+                "a 'requires' clause on an object or type needs its own template parameters"});
         }
         output.is_entry_point = input.name == "main" && parent == invalid_symbol;
         if (output.is_entry_point && !has_valid_main_parameters(input.parameters)) {
