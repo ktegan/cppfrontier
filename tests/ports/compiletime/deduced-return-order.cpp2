@@ -1,0 +1,27 @@
+// Source: hello-world.md "Order-independent by default" and functions.md
+// "Return values": a function that deduces its result type (`-> _`, `==`, an
+// expression body) can be called before its definition. Such a namespace
+// function that names nothing declared later is defined at its source
+// position, and such a member function in its type. Upstream defines them
+// after all callers, so the calls fail with "use before deduction of 'auto'".
+counter: type = {
+    total: (this) -> int = base() + step(2);
+    base: (this) -> _ = 40;
+    step: (this, x) -> _ = x / 2;
+}
+box: <T: type> type = {
+    public v: T = ();
+    doubled: (this) -> T = twice_of() - v;
+    twice_of: (this) -> _ = v * 3;
+}
+main: () = {
+    std::cout << sum(1, 2, 3) << " " << half(9.0) << " " << pick(true) << "\n";
+    c: counter = ();
+    std::cout << c.total() << "\n";
+    b: box<int> = ();
+    b.v = 7;
+    std::cout << b.doubled() << "\n";
+}
+sum: (args...: _) -> _ = (args + ...);
+half: (x) -> _ = x / 2;
+pick: (b: bool) -> forward _ = b;

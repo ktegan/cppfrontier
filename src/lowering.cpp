@@ -2096,16 +2096,18 @@ auto is_deferred_object(const ir_declaration& declaration) -> bool {
 }
 
 // Whether a type member function is defined outside its type in `declaration`
-// mode. A constexpr one is defined in its type, so that a constant after the
-// type can evaluate it, unless it is in `options.members_defined_late`.
+// mode. A constexpr one, or one that deduces its result type, is defined in its
+// type, so that a constant after the type can evaluate it and a use can deduce
+// the type, unless it is in `options.members_defined_late`.
 auto is_defined_out_of_line(const ir_declaration& declaration, const lowering_options& options)
     -> bool {
     using kind = ir_declaration::special_member_kind;
     return declaration.kind == declaration_kind::function &&
         declaration.scope == declaration_scope::type_scope && declaration.cpp1_text.empty() &&
         declaration.alias.empty() &&
-        (!declaration.is_constexpr || (options.members_defined_late != nullptr &&
-                                       options.members_defined_late->contains(&declaration))) &&
+        (!(declaration.is_constexpr || deduces_result_type(declaration)) ||
+         (options.members_defined_late != nullptr &&
+          options.members_defined_late->contains(&declaration))) &&
         declaration.special_member != kind::defaulted_default_constructor &&
         declaration.special_member != kind::deleted_copy_constructor &&
         declaration.special_member != kind::deleted_copy_assignment &&
@@ -3338,16 +3340,21 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     };
     // A hoisted constexpr function that names nothing declared later is defined
     // where it appears, so Cpp1 code after it, such as a `static_assert`, and
-    // constants can evaluate it. The others are defined with the other functions.
+    // constants can evaluate it; so is one that deduces its result type, so
+    // earlier functions can call it. The others are defined with the other
+    // functions.
+    const auto is_defined_early = [](const ir_declaration& declaration) {
+        return declaration.is_constexpr || deduces_result_type(declaration);
+    };
     auto is_defined_in_place = [&](const ir_declaration& declaration) {
-        return declaration.is_constexpr && is_hoisted_function(declaration) &&
+        return is_defined_early(declaration) && is_hoisted_function(declaration) &&
             !names_late(declaration);
     };
-    // Likewise a constexpr member function that names nothing declared later is
+    // Likewise such a member function that names nothing declared later is
     // defined in its type.
     auto members_defined_late = std::set<const ir_declaration*>{};
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
-        if (declaration.kind == declaration_kind::function && declaration.is_constexpr &&
+        if (declaration.kind == declaration_kind::function && is_defined_early(declaration) &&
             declaration.scope == declaration_scope::type_scope && names_late(declaration)) {
             members_defined_late.insert(&declaration);
         }
