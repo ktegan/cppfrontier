@@ -77,8 +77,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   value, so `std::integral_constant<int, :int = 0>` parses (#790).
 - A parameter with a deduced default, `y := 2`, gets a defaulted template
   parameter (`template<typename __cpp2_default_y = std::remove_cvref_t<decltype(2)>>`)
-  so the argument can be omitted. Upstream emits `auto const& y = 2`, from
-  which Cpp1 cannot deduce when the argument is omitted.
+  so the argument can be omitted, and so does a typed `forward` parameter,
+  `forward s: std::string = "c"`, with its declared type as the default. Upstream
+  emits `auto const& y = 2` and `auto&& s = "c"`, from which Cpp1 cannot deduce
+  when the argument is omitted.
 
 ### Declaration order
 

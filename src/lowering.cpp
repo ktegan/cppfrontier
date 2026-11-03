@@ -266,7 +266,7 @@ auto complete_type_names(const ir_declaration& member) -> std::set<std::string> 
 
 // A type naming any template parameter, including a non-type one such as
 // `N` in `std::array<T, N>`: `cpp2::impl::in<...>` would make it non-deducible.
-auto is_dependent_parameter_type(const ir_declaration& declaration, const type_id& type)
+auto is_dependent_parameter_type(const declaration_signature& declaration, const type_id& type)
     -> bool {
     if (type.core().has_type_marker) return true;
     return std::any_of(declaration.template_parameters.begin(),
@@ -1360,10 +1360,17 @@ auto is_assignment_operator(const ir_declaration& declaration) -> bool {
 
 // A deduced parameter with a default, `y := 2`, deduces its type from an
 // explicit template parameter whose default is the default argument's type,
-// since Cpp1 deduces nothing from a default argument.
-auto has_defaulted_type(const parameter& parsed_parameter) -> bool {
-    return parsed_parameter.type.is_wildcard() && !parsed_parameter.default_value.empty() &&
-        !parsed_parameter.is_variadic && parsed_parameter.passing != passing_style::out;
+// since Cpp1 deduces nothing from a default argument. A typed `forward`
+// parameter's default is of its declared type, `forward s: std::string = "c"`.
+auto has_defaulted_type(const declaration_signature& declaration,
+                        const parameter& parsed_parameter) -> bool {
+    if (parsed_parameter.default_value.empty() || parsed_parameter.is_variadic ||
+        parsed_parameter.passing == passing_style::out) {
+        return false;
+    }
+    return parsed_parameter.type.is_wildcard() ||
+        (parsed_parameter.passing == passing_style::forward &&
+         !is_dependent_parameter_type(declaration, parsed_parameter.type));
 }
 
 auto defaulted_type_name(const parameter& parsed_parameter) -> std::string {
@@ -1408,7 +1415,7 @@ auto render_function_parameters(const ir_declaration& declaration, bool with_def
             !is_dependent_parameter_type(declaration, parsed_parameter.type);
         auto type = parsed_parameter.type.is_wildcard() || is_typed_pack ? std::string{"auto"} :
             render_cpp1_type(parsed_parameter.type);
-        if (has_defaulted_type(parsed_parameter)) {
+        if (has_defaulted_type(declaration, parsed_parameter)) {
             type = defaulted_type_name(parsed_parameter);
         }
         else if (is_constrained_auto(parsed_parameter)) {
@@ -1466,7 +1473,7 @@ auto render_function_parameters(const ir_declaration& declaration, bool with_def
         case passing_style::forward:
             // A type naming a template parameter deduces, so it needs no constraint.
             if (!is_dependent_parameter_type(declaration, parsed_parameter.type) &&
-                !has_defaulted_type(parsed_parameter)) {
+                !has_defaulted_type(declaration, parsed_parameter)) {
                 type = "auto";
             }
             qualifier = "&&";
@@ -1619,7 +1626,8 @@ auto constraint_check(const type_id& constraint, const std::string& subject, boo
 
 // `C<CPP2_TYPEOF(x), args...>` for a `move` or `forward` parameter
 // `x: _ is C<args...>`, folded over `&&` for a pack `xs...: _ is C`.
-auto parameter_type_constraint(const parameter& parsed_parameter,
+auto parameter_type_constraint(const ir_declaration& declaration,
+                               const parameter& parsed_parameter,
                                std::size_t ordinal) -> constraint_condition {
     const auto* constraint = parsed_parameter.type.constraint();
     if (constraint == nullptr || is_constrained_auto(parsed_parameter)) return {};
@@ -1627,7 +1635,8 @@ auto parameter_type_constraint(const parameter& parsed_parameter,
     // constraint on it is checked there, since it cannot be the parameter's kind.
     // A generic `out` parameter `x_` is the caller's `cpp2::impl::out<T>`, constraining `T`.
     const auto name = render_parameter_name(parsed_parameter, ordinal);
-    const auto subject = constraint->is_operator() && has_defaulted_type(parsed_parameter)
+    const auto subject =
+        constraint->is_operator() && has_defaulted_type(declaration, parsed_parameter)
         ? defaulted_type_name(parsed_parameter)
         : parsed_parameter.passing == passing_style::out && !is_this_parameter(parsed_parameter)
         ? "CPP2_TYPEOF(" + name + "_.value())"
@@ -1681,7 +1690,7 @@ auto function_constraint(
     }
     for (std::size_t index = 0; index < declaration.parameters.size(); ++index) {
         const auto& parsed_parameter = declaration.parameters[index];
-        for (auto condition : {parameter_type_constraint(parsed_parameter, index + 1),
+        for (auto condition : {parameter_type_constraint(declaration, parsed_parameter, index + 1),
                                constraint_condition{parameter_forward_constraint(
                                    declaration, parsed_parameter, index + 1)},
                                constraint_condition{parameter_move_constraint(
@@ -1704,14 +1713,16 @@ auto cpp1_template_parameters(const declaration_signature& declaration, bool wit
     }
     if (declaration.kind == declaration_kind::function) {
         for (const auto& parameter : declaration.parameters) {
-            if (!has_defaulted_type(parameter)) continue;
+            if (!has_defaulted_type(declaration, parameter)) continue;
             auto added = cpp1_template_parameter{};
             added.name = defaulted_type_name(parameter);
             const auto* constraint = parameter.type.constraint();
             added.kind = constraint != nullptr && !constraint->is_operator()
                 ? render_cpp1_type(*constraint) : "typename";
-            added.default_argument = "std::remove_cvref_t<decltype(" +
-                render_default_argument(parameter.default_value) + ")>";
+            added.default_argument = parameter.type.is_wildcard()
+                ? "std::remove_cvref_t<decltype(" +
+                    render_default_argument(parameter.default_value) + ")>"
+                : render_cpp1_type(parameter.type);
             parameters.push_back(std::move(added));
         }
     }

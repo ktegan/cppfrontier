@@ -131,7 +131,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Constrained parameters.** `x: _ is C` lowers to `C auto` for `in`, `copy`
   and `inout`, so overloads are ordered by subsumption.
 - **Deduced defaults.** `y := 2` lowers to a template parameter whose default
-  is the default argument's type, so the argument can be omitted.
+  is the default argument's type, so the argument can be omitted. A typed
+  `forward` parameter's template parameter defaults to its declared type,
+  so `forward s: std::string = "c"` binds a `std::string` temporary.
 - **Default order.** A parameter with a default followed by one without is
   left to the Cpp1 compiler, for function and template parameters alike.
 - **Requires-expression parameters** use Cpp2 parameter syntax,

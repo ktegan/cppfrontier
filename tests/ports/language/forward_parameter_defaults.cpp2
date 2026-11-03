@@ -1,0 +1,26 @@
+// Source: functions.md "Parameters" (`forward` and default arguments) and
+// LANGUAGE.md "Functions and parameters": a typed `forward` parameter with a
+// default, `forward s: std::string = "c"`, constructs its declared type when the
+// argument is omitted, and forwards an argument's value category otherwise.
+// Upstream emits `auto&& s = "c"`, which deduces nothing from the default.
+#include <iostream>
+#include <string>
+std::string kind(std::string& x) { return "L" + x; }
+std::string kind(std::string const& x) { return "C" + x; }
+std::string kind(std::string&& x) { return "R" + x; }
+
+f: (forward s: std::string = "c") -> std::string = kind(s);
+S: type = {
+    m: (this, forward s: std::string = "m") -> std::string = kind(s);
+    n: <U> (this, forward s: std::string = "n", u: U = U()) -> std::string =
+        kind(s) + std::to_string(u);
+}
+main: () = {
+    s: std::string = "s";
+    k: const std::string = "k";
+    std::cout << f() << " " << f(s) << " " << f(k) << " " << f(std::string("t")) << "\n";
+    o: S = ();
+    std::cout << o.m() << " " << o.m(s) << " " << o.n<int>() << " " << o.n<int>(s, 2) << "\n";
+    g := :(forward x: std::string = "g") -> std::string = kind(x);
+    std::cout << g() << " " << g(s) << " " << s << "\n";
+}
