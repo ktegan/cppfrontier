@@ -105,9 +105,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   order, so the use does not compile.
 - A `==` (constexpr) function that names no Cpp2 type and no later function is
   defined at its source position, so a file-scope Cpp1 `static_assert` after
-  it can call it (#1074). So is a function that deduces its result type, and
-  such a member function is defined in its type, so an earlier caller
-  compiles; upstream defines them after all functions, where the call is a
+  it can call it (#1074). So is a function that deduces its result type and
+  that no Cpp1 line follows, and such a member function is defined in its
+  type, so an earlier caller compiles; upstream defines them after all functions, where the call is a
   use before deduction of `auto`.
 - A type-scope alias whose type names its enclosing class template, bare
   (`zero: w == (T());`) or nested in another template, is defined as

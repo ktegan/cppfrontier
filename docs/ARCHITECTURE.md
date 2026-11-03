@@ -240,10 +240,11 @@ remove exception or RTTI syntax from user source.
   they are `==` constants, so each can be declared ahead. Member
   functions of types outside functions are declared in their type and defined
   with the function definitions, qualified by their enclosing types' names and
-  template heads. A function declared with the types whose result type is
-  deduced or that is constexpr, and that names no Cpp2 type or later
-  declaration, is defined at its source position, and such a member function
-  in its type, so an earlier caller can deduce its result type. As upstream, a
+  template heads. A function declared with the types that is constexpr, or
+  that deduces its result type and that no Cpp1 line follows, and that names
+  no Cpp2 type or later declaration, is defined at its source position, and
+  such a member function in its type, so an earlier caller can deduce its
+  result type. As upstream, a
   type cannot be declared in a function body (`local-type`), and no template
   can (`local-template`).
 

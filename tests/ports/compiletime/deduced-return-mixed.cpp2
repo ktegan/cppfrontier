@@ -1,0 +1,8 @@
+// Source: hello-world.md "Order-independent by default" and mixed files: a
+// function that deduces its result type and is followed by Cpp1 lines, which
+// may declare what it names, is defined with the other functions, after the
+// Cpp1 function `scale` it calls.
+#include <iostream>
+twice: (x: int) -> _ = scale(x) * 2;
+int scale(int x) { return x * 10; }
+main: () = { std::cout << twice(2) << "\n"; }

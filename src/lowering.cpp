@@ -3364,10 +3364,19 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     // A hoisted constexpr function that names nothing declared later is defined
     // where it appears, so Cpp1 code after it, such as a `static_assert`, and
     // constants can evaluate it; so is one that deduces its result type, so
-    // earlier functions can call it. The others are defined with the other
-    // functions.
-    const auto is_defined_early = [](const ir_declaration& declaration) {
-        return declaration.is_constexpr || deduces_result_type(declaration);
+    // earlier functions can call it, when no Cpp1 line, which may declare what
+    // it names, follows it. The others are defined with the other functions.
+    auto last_cpp1_line = std::uint32_t{0};
+    for (std::size_t index = 0; index < source.lines().size(); ++index) {
+        const auto category = source.lines()[index].category;
+        if (category != source_category::cpp2 && category != source_category::empty &&
+            category != source_category::comment) {
+            last_cpp1_line = static_cast<std::uint32_t>(index + 1);
+        }
+    }
+    const auto is_defined_early = [&](const ir_declaration& declaration) {
+        return declaration.is_constexpr ||
+            (deduces_result_type(declaration) && declaration.span.begin.line > last_cpp1_line);
     };
     auto is_defined_in_place = [&](const ir_declaration& declaration) {
         return is_defined_early(declaration) && is_hoisted_function(declaration) &&

@@ -48,8 +48,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Deduced result types.** A function that deduces its result type (`-> _`,
   `-> forward _`, an expression body without `->`) can be called before its
   definition, as a constexpr function can: one that names no Cpp2 type and
-  nothing declared later is defined where it appears, and a member function
-  in its type. Otherwise the Cpp1 compiler reports the use before deduction.
+  nothing declared later, and that no Cpp1 line follows, is defined where it
+  appears, and a member function in its type. Otherwise the Cpp1 compiler
+  reports the use before deduction.
 - **Object aliases** are `constexpr` in a function, `inline constexpr` at
   namespace scope and `static constexpr` members at type scope.
 - **Templates.** Metafunctions come before template parameters, and a
