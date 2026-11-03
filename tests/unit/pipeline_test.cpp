@@ -2785,7 +2785,7 @@ TEST_CASE("pure2-print declaration forms", "[misc-remaining]") {
     INFO(cpp1);
     CHECK(cpp1.find("template<typename T> requires (true) static constexpr T object_alias {42};") !=
           std::string::npos);
-    CHECK(cpp1.find("auto variadic(auto const& ...x) -> void requires ((std::is_convertible_v<CPP2_TYPEOF(x), int> && ...))") !=
+    CHECK(cpp1.find("auto variadic(auto const& ...x) -> void requires ((std::is_convertible_v<CPP2_TYPEOF(x), std::add_const_t<int>&> && ...))") !=
           std::string::npos);
     CHECK(cpp1.find("cpp2::impl::in<CPP2_TYPEOF(0)> unnamed_param_1") != std::string::npos);
     CHECK(cpp1.find("::std::string v {\"s\"};") != std::string::npos);

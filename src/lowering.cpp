@@ -1596,7 +1596,8 @@ auto parameter_move_constraint(const ir_declaration& declaration,
     return parsed_parameter.is_variadic ? "(" + check + " && ...)" : check;
 }
 
-// `(std::is_convertible_v<CPP2_TYPEOF(x), T> && ...)` for a typed pack `x...: T`.
+// `(std::is_convertible_v<CPP2_TYPEOF(x), std::add_const_t<T>&> && ...)` for a typed
+// pack `x...: T`, which binds an argument of type `T` that cannot be copied or moved.
 auto parameter_pack_constraint(const ir_declaration& declaration,
                                const parameter& parsed_parameter,
                                std::size_t ordinal) -> std::string {
@@ -1605,8 +1606,8 @@ auto parameter_pack_constraint(const ir_declaration& declaration,
         return {};
     }
     return "(std::is_convertible_v<CPP2_TYPEOF(" +
-        render_parameter_name(parsed_parameter, ordinal) + "), " +
-        render_cpp1_type(parsed_parameter.type) + "> && ...)";
+        render_parameter_name(parsed_parameter, ordinal) + "), std::add_const_t<" +
+        render_cpp1_type(parsed_parameter.type) + ">&> && ...)";
 }
 
 // One condition of a `requires` clause; a compound one, `a && b` or `a || b`

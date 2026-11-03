@@ -61,7 +61,7 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - A converting constructor taking a pack of the enclosing class template,
   `operator=: (out this, args...: Ts)` in `record: <Ts...> type`, lowers to
   `record(auto const& ...args)` constrained by
-  `(std::is_convertible_v<CPP2_TYPEOF(args), Ts> && ...)`. Upstream emits
+  `(std::is_convertible_v<CPP2_TYPEOF(args), std::add_const_t<Ts>&> && ...)`. Upstream emits
   `record(Ts const& ...args)` and `operator=(Ts const& ...)`, which Cpp1
   rejects for a pack whose length is not one.
 - The named-return struct of a function template carries the function's

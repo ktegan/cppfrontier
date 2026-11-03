@@ -1,0 +1,31 @@
+// Source: functions.md "Parameters" (each passing style) with a typed pack
+// `xs...: T`: its elements bind arguments convertible to `T`, including a `T`
+// that cannot be copied or moved and a type derived from one. Upstream emits
+// `T const& ...xs`, which does not compile.
+#include <iostream>
+#include <string>
+
+token: type = {
+    public id: int = 0;
+    operator=: (out this, i: int) = { id = i; }
+    get: (virtual this) -> int = id;
+}
+special: type = {
+    this: token = (100);
+    operator=: (out this) = { }
+    get: (override this) -> int = 7;
+}
+ids: (xs...: token) -> int = (0 + ... + xs.get());
+count: (copy xs...: std::string) -> std::size_t = (0u + ... + xs.size());
+bump: (inout xs...: int) = { (xs++, ...); }
+main: () = {
+    a: token = (1);
+    b: token = (2);
+    s: special = ();
+    std::cout << ids(a, b) << " " << ids(a, s) << " " << ids() << "\n";
+    std::cout << count(std::string("ab"), std::string("cde")) << "\n";
+    i := 1;
+    j := 2;
+    bump(i, j);
+    std::cout << i << " " << j << "\n";
+}
