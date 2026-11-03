@@ -297,7 +297,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   interpolation, as outside one, belongs to a function expression or a
   postcondition (its condition or message), and elsewhere is
   `unsupported-capture`. A `$` capture appears at most once in a
-  postfix expression, so `x$.show$()` is an error.
+  postfix expression, so `x$.show$()` is an error, and a capture's
+  expression holds no capture, so `(n$)$` is `nested-capture`: every capture
+  is evaluated where its function expression or postcondition is written.
   An empty interpolation, `()$` or `( )$`, is `empty-interpolation`.
   An interpolation is a `std::string`, so a prefixed literal (`u8`, `u`,
   `U`, `L`) cannot hold one: `u8"(x)$"` and `$u8R"((x)$)"` are errors.
