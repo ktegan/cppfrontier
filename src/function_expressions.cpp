@@ -442,6 +442,16 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
                 }
                 continue;
             }
+            // A capture is evaluated where its function expression is written,
+            // so its expression cannot capture again.
+            for (auto inner = *captured; inner < dollar; ++inner) {
+                if (body[inner].text != "$") continue;
+                result.diagnostics.push_back({"nested-capture", diagnostic_severity::error,
+                    body[inner].span,
+                    "a '$' capture cannot contain another capture - capture the value in a "
+                    "local of the enclosing function first"});
+                break;
+            }
             const auto name = capture_name(joined_text(body, *captured, dollar),
                                            body[*captured].span.begin);
             auto replacement = body[*captured];

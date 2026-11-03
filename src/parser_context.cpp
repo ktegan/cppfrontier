@@ -1340,6 +1340,12 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
             if (value.text != "$") continue;
             const auto captured = capture_begin(*tokens_, piece, position);
             if (!captured) {
+                // `(x$)$` captures an expression that holds the capture before it.
+                if (capture_begin(*tokens_, begin, position)) {
+                    add_diagnostic("nested-capture", diagnostic_severity::error, value.span,
+                                   "a '$' capture cannot contain another capture");
+                    return std::nullopt;
+                }
                 add_diagnostic("invalid-capture", diagnostic_severity::error, value.span,
                                "a '$' capture in a contract must follow an expression in a "
                                "postcondition");
