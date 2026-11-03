@@ -173,7 +173,7 @@ auto classify_special_member(const ir_declaration& type, ir_declaration& member,
     }
     if (has_invalid_this_receiver(member)) {
         diagnostics.push_back({
-            "invalid-this-passing-style", diagnostic_severity::error, member.span,
+            "invalid-this-passing-style", diagnostic_severity::error, receiver(member)->name_span,
             "a 'this' parameter must be in, inout, out, or move"});
     }
 }
