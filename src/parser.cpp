@@ -337,16 +337,19 @@ private:
             }
             begin = comma + 1;
         }
+        // `this` is the first parameter of a type-scope function, and `that` the second.
         for (auto position = std::size_t{0}; position < output.parameters.size(); ++position) {
             const auto& value = output.parameters[position];
-            if (value.name != "this") continue;
+            if (value.name != "this" && value.name != "that") continue;
+            const auto ordinal = value.name == "this" ? "first" : "second";
             if (output.scope != declaration_scope::type_scope) {
-                add_diagnostic("this-parameter-scope", value.name_span,
-                               "'this' must be the first parameter of a type-scope function");
+                add_diagnostic(value.name + "-parameter-scope", value.name_span,
+                               "'" + value.name + "' must be the " + ordinal +
+                                   " parameter of a type-scope function");
             }
-            else if (position != 0) {
-                add_diagnostic("this-parameter-position", value.name_span,
-                               "'this' must be the first parameter");
+            else if (position != (value.name == "this" ? 0u : 1u)) {
+                add_diagnostic(value.name + "-parameter-position", value.name_span,
+                               "'" + value.name + "' must be the " + ordinal + " parameter");
             }
         }
         index_ = *close + 1;
