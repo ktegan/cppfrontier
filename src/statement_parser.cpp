@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <map>
 #include <optional>
 #include <utility>
 
@@ -174,12 +175,17 @@ auto is_builtin_type_name(std::string_view name) -> bool {
     return std::find(names.begin(), names.end(), name) != names.end();
 }
 
-// Whether a `break` or `continue` in `statements` names `label`.
+// Whether a `break` or `continue` in `statements` names `label`, outside
+// nested loops with that label.
 auto uses_label(const statement_list& statements, const std::string& label) -> bool {
     return std::any_of(statements.begin(), statements.end(), [&](const auto& current) {
         if (const auto* jump = std::get_if<statement::jump_form>(&current->form);
             jump && jump->label == label) {
             return true;
+        }
+        if (const auto* loop = std::get_if<statement::loop_form>(&current->form);
+            loop && loop->label == label) {
+            return false;
         }
         auto found = false;
         for_each_nested_list(*current, [&](const auto& nested) {
@@ -216,28 +222,39 @@ auto escaping_jump(const statement_list& statements, std::vector<std::string> la
 }
 
 // Reports each `break` or `continue` in `statements` naming no enclosing
-// loop; `labels` names the enclosing loops, innermost last, an unlabeled one
-// as "".
-auto check_jumps(token_cursor& context, const statement_list& statements,
-                 std::vector<std::string>& labels) -> void {
+// loop, and numbers each labeled loop, and the jumps to it, by the earlier
+// loops of the function with its label. A jump names the innermost enclosing
+// loop with its label; `loops` holds the enclosing loops, innermost last, and
+// `counts` the loops of the function so far by label.
+auto check_jumps(token_cursor& context, statement_list& statements,
+                 std::vector<const statement::loop_form*>& loops,
+                 std::map<std::string, std::size_t>& counts) -> void {
     for (const auto& current : statements) {
-        if (const auto* jump = std::get_if<statement::jump_form>(&current->form)) {
-            const auto keyword = current->kind == statement_kind::break_statement
-                ? std::string{"break"} : std::string{"continue"};
-            if (!jump->label.empty() &&
-                std::find(labels.begin(), labels.end(), jump->label) == labels.end()) {
+        if (auto* jump = std::get_if<statement::jump_form>(&current->form);
+            jump != nullptr && !jump->label.empty()) {
+            const auto target = std::find_if(loops.rbegin(), loops.rend(),
+                [&](const auto* loop) { return loop->label == jump->label; });
+            if (target != loops.rend()) {
+                jump->label_instance = (*target)->label_instance;
+            }
+            else {
+                const auto keyword = current->kind == statement_kind::break_statement
+                    ? std::string{"break"} : std::string{"continue"};
                 context.add_diagnostic("unknown-loop-label", diagnostic_severity::error,
                                        current->span,
                                        "a named " + keyword + " must use the name of an "
                                        "enclosing local loop label");
             }
         }
-        const auto* loop = std::get_if<statement::loop_form>(&current->form);
-        if (loop != nullptr) labels.push_back(loop->label);
-        for_each_nested_list(*current, [&](const statement_list& nested) {
-            check_jumps(context, nested, labels);
+        auto* loop = std::get_if<statement::loop_form>(&current->form);
+        if (loop != nullptr) {
+            if (!loop->label.empty()) loop->label_instance = counts[loop->label]++;
+            loops.push_back(loop);
+        }
+        for_each_nested_list(*current, [&](statement_list& nested) {
+            check_jumps(context, nested, loops, counts);
         });
-        if (loop != nullptr) labels.pop_back();
+        if (loop != nullptr) loops.pop_back();
     }
 }
 
@@ -1875,8 +1892,9 @@ auto statement_parser::parse_block(std::vector<std::unique_ptr<statement>>& stat
         }
     }
     if (depth == 0) {
-        auto labels = std::vector<std::string>{};
-        check_jumps(context, statements, labels);
+        auto loops = std::vector<const statement::loop_form*>{};
+        auto counts = std::map<std::string, std::size_t>{};
+        check_jumps(context, statements, loops, counts);
     }
 }
 

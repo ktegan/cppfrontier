@@ -100,6 +100,7 @@ auto build_statement(const statement& input, ir_program& program, symbol_id pare
         }
         else if constexpr (std::is_same_v<form_type, statement::loop_form>) {
             copy.label = form.label;
+            copy.label_instance = form.label_instance;
             copy.condition = form.condition;
             copy.next = form.next;
             copy.range_parameter = form.range_parameter;
