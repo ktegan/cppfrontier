@@ -98,6 +98,19 @@ auto local_declaration_prefix_at(const token_list& tokens, std::size_t begin,
     return result;
 }
 
+// Whether the declaration named at `name` is of a function, a type or a
+// namespace, possibly a template or with metafunctions.
+auto declares_function_type_or_namespace(const token_list& tokens, std::size_t name) -> bool {
+    if (name + 2 >= tokens.size() || !is_declaration_name(tokens[name]) ||
+        tokens[name + 1].text != ":") {
+        return false;
+    }
+    const auto& kind = tokens[name + 2];
+    return kind.text == "(" || kind.text == "<" || kind.text == "@" ||
+        (kind.kind == token_kind::keyword && kind.text == "namespace") ||
+        (kind.text == "type" && !is_type_marker(tokens, name + 2));
+}
+
 auto source_text_between(const token_list& tokens, std::size_t begin, std::size_t end,
                          const token_cursor& context) -> std::string {
     if (begin >= end || begin >= tokens.size()) return {};
@@ -419,6 +432,19 @@ auto block_parser::parse_statement(const token& current) -> step {
     }
     if (current.text == "return") return parse_return(current);
     if (current.kind == token_kind::keyword && current.text == "try") return parse_try(current);
+    // The body of a local function, type or namespace, which is diagnosed, is
+    // part of its declaration, not a block.
+    if (current.text == "{" && index > statement_begin + 2 &&
+        tokens[index - 1].text == "=") {
+        if (declares_function_type_or_namespace(
+                tokens, local_declaration_prefix_at(tokens, statement_begin, index).name)) {
+            if (const auto close = bracket_close(tokens, index, tokens.size() - 1)) {
+                index = *close + 1;
+                flush();
+                return step::next;
+            }
+        }
+    }
     if (current.text == "{") return parse_compound(current);
     if (current.text == "defer" && current.kind == token_kind::identifier &&
         statement_begin == index && !saw_expression_start &&
@@ -1811,7 +1837,8 @@ auto block_parser::parse_expression_statement(const token& current) -> step {
     const auto prefix = local_declaration_prefix_at(tokens, statement_begin, tokens.size());
     if (is_declaration_name(tokens[prefix.name]) &&
         (context.token_at(prefix.name + 1).text == ":" ||
-         context.token_at(prefix.name + 1).text == ":=")) {
+         context.token_at(prefix.name + 1).text == ":=") &&
+        !declares_function_type_or_namespace(tokens, prefix.name)) {
         const auto equals = context.token_at(prefix.name + 1).text == ":=" ? prefix.name + 1
             : type_end(tokens, prefix.name + 2, tokens.size() - 1,
                        context.experiment_enabled("type-operators"));

@@ -621,6 +621,24 @@ TEST_CASE("a local function is rejected by name", "[validation][functions][revie
     CHECK(result.diagnostics.front().message.find("'f := :(x) = x + 1;'") != std::string::npos);
 }
 
+TEST_CASE("a local function, type or namespace with a body has one diagnostic",
+          "[validation][hunt]") {
+    for (const auto& [body, code] : std::initializer_list<std::pair<const char*, const char*>>{
+             {"f: () = { x := 1; }", "local-function"},
+             {"f: (x: int) -> int = { return x; }", "local-function"},
+             {"s: type = { x: int = 1; }", "local-type"},
+             {"s: type = { }", "local-type"},
+             {"s: @struct type = { y: int; }", "local-type"},
+             {"s: <T> type = { y: int; }", "local-template"},
+             {"n: namespace = { x: int = 1; }", "local-namespace"}}) {
+        CAPTURE(body);
+        const auto result = translates("main: () = {\n    " + std::string{body} +
+                                       "\n    k := 1;\n    std::cout << k;\n}\n");
+        REQUIRE(result.diagnostics.size() == 1);
+        CHECK(result.diagnostics.front().code == code);
+    }
+}
+
 TEST_CASE("an extra semicolon between declarations is rejected", "[validation][review]") {
     for (const auto* source : {"f := :(x: int) -> int = x + 1;;\n",
                                "t: type = { x: int = 1;; }\n"}) {
