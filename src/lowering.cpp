@@ -2606,7 +2606,8 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             else if (member.kind == declaration_kind::function ||
                 member.kind == declaration_kind::type ||
                 member.kind == declaration_kind::concept_declaration ||
-                member.kind == declaration_kind::namespace_node) {
+                member.kind == declaration_kind::namespace_node ||
+                member.kind == declaration_kind::using_declaration) {
                 fields += separator();
                 if (declared_first.contains(&member)) {
                     auto definition = member;
