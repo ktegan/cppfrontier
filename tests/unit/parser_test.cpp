@@ -737,13 +737,14 @@ TEST_CASE("local type aliases are distinct from local objects", "[parser][aliase
     CHECK(declaration_of(*statements[0])->alias == "bool");
 }
 
-TEST_CASE("local template aliases are left to the Cpp1 compiler",
-          "[parser][aliases][templates]") {
-    const auto parsed = parse_source(
-        "main: () = {\n"
-        "    box: <T, N: i32 = 2> type == std::array<T, N>;\n"
-        "}\n");
-    CHECK(parsed.diagnostics.empty());
+TEST_CASE("local templates are diagnosed", "[parser][aliases][templates][hunt]") {
+    for (const auto* body : {"box: <T, N: i32 = 2> type == std::array<T, N>;",
+                             "k: <T> int == 1;", "v: <T> int = 0;", "t: <T> type = { }"}) {
+        const auto parsed = parse_source(std::string{"main: () = {\n    "} + body + "\n}\n");
+        INFO(body);
+        CHECK(std::any_of(parsed.diagnostics.begin(), parsed.diagnostics.end(),
+                          [](const auto& value) { return value.code == "local-template"; }));
+    }
 }
 
 TEST_CASE("range-for parameters retain passing style and separate next clause",

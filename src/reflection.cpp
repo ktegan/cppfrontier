@@ -1807,6 +1807,12 @@ auto apply_hashable(ir_program& program, ir_declaration& declaration,
     body->statements.push_back(std::move(result));
     for (const auto& member : declaration.members) {
         if (!is_instance_object(member)) continue;
+        // A pack of bases combines each base's hash.
+        if (is_base_member(member) && member.type.kind == type_kind::pack) {
+            add_statement(statement_kind::expression, "(cpp2::hash_combine(ret, " +
+                member.type.children.front().text + "::hash()), ...)");
+            continue;
+        }
         add_statement(statement_kind::expression, "cpp2::hash_combine(ret, " +
             (is_base_member(member) ? member.type.text + "::hash()"
                                     : "std::hash<" + member.type.text + ">()(" + member.name + ")") +

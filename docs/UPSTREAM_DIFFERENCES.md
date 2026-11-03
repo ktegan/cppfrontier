@@ -64,6 +64,11 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `(std::is_convertible_v<CPP2_TYPEOF(args), std::add_const_t<Ts>&> && ...)`. Upstream emits
   `record(Ts const& ...args)` and `operator=(Ts const& ...)`, which Cpp1
   rejects for a pack whose length is not one.
+- A pack of bases, `this: Ts...`, is a Cpp1 base pack expansion. Its
+  initializer `= ()` is `Ts{}...`, `Ts... = ts...;` in a constructor is
+  `Ts{ts}...`, and an assignment, written or generated, is the fold
+  `(Ts::operator=(v), ...)`; @hashable combines each base's hash. Upstream
+  does not parse a pack base.
 - The named-return struct of a function template carries the function's
   template head (`template<typename X> struct g_ret`, returned as `g_ret<X>`),
   where upstream asserts. Operators get valid names such as
@@ -84,6 +89,11 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 
 ### Declaration order
 
+- A type whose template parameter defaults name a Cpp2 type is
+  forward-declared without them, then again with them after all type forward
+  declarations, so `holder: <T, A: type = alloc<T>> type` works before
+  `alloc`. Upstream emits the defaults on the first forward declaration, where
+  `alloc` is not yet declared.
 - Concepts are declared before the type forward declarations, so
   `boxed: <T> type requires hashable<T>` compiles. Upstream forward-declares
   the type with its constraint before the concept (#1388).
@@ -98,6 +108,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - A `==` (constexpr) function that names no Cpp2 type and no later function is
   defined at its source position, so a file-scope Cpp1 `static_assert` after
   it can call it (#1074).
+- A type-scope alias whose type names its enclosing class template, bare
+  (`zero: w == (T());`) or nested in another template, is defined as
+  `w<T> w<T>::zero`; upstream emits `w w<T>::zero`, which does not compile, so
+  a templated `@enum` works here.
 - A type-scope object alias is a `static constexpr` member defined in the
   class, so later members can use it in constant expressions, such as an array
   bound (#1221). An alias whose type names its enclosing type also works in
@@ -244,6 +258,12 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   never a comparison, so there `>=` closes the list as upstream.
 - A template parameter declared twice, and a pack before the last parameter of
   a template that is not a function, are diagnosed; upstream emits both.
+- A template declared in a function body, `a: <T> type == std::vector<T>;`,
+  `k: <T> int == 1;` or `v: <T> int = 0;`, is `local-template`; upstream emits
+  a block-scope template, which Cpp1 rejects. A data member with template
+  parameters is `data-member-template`, and an object or type with a
+  `requires` clause but no template parameters is `requires-without-template`; upstream
+  emits them, and Cpp1 rejects them.
 - A virtual function that deduces its return type (`f: (virtual this) = 1;`,
   `-> _`) is rejected, since Cpp1 does not allow it; upstream emits
   `virtual auto`, which GCC accepts and Clang rejects.
@@ -335,7 +355,12 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   function type.
 - A type alias's value takes the checks of a declared type: `A: type ==
   int&;` and `y: decltype(x)& = x;` are `cpp1-reference-type`. Upstream
-  rejects both as parse errors.
+  rejects both as parse errors. A value that is not one type-id,
+  `a: type == int = 3;` or `c: <T> type == 5;`, is `unexpected-type-token`;
+  upstream emits `using a = int = 3;`. An object alias's value is checked as
+  an initializer is in every scope, and a namespace alias's value that is not
+  a namespace name is `invalid-namespace-alias`; upstream emits
+  `inline constexpr auto f = 3 +;` and `namespace m = std x;`.
 - `decltype(x)` of a deferred local or an `out` parameter is its declared
   type; upstream's is `T&` from `x.value()`, so `y: decltype(x) = 5;` does
   not compile.

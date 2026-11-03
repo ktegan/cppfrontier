@@ -131,8 +131,9 @@ struct type_parse_options final {
 // marked `type`.
 auto mark_dependent_names(type_id& type, const std::vector<std::string>& names) -> void;
 
-// Qualifies each name in `type` whose first component is `name` with the
-// components of the name `scope`, as `typename` when `dependent`.
+// Replaces the first component `name` of each name in `type` with the name
+// `scope`, which ends in `name`, keeping arguments written on `name`, as
+// `typename` when `dependent`.
 auto qualify_name(type_id& type, std::string_view name, const type_id& scope, bool dependent)
     -> void;
 

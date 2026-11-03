@@ -1982,10 +1982,28 @@ auto render_named_return_value(const ir_declaration& declaration, bool copy) -> 
     return result + " }";
 }
 
+// Whether a member initializer sets a pack of bases, `this: Ts...`.
+auto is_base_pack(const ir_declaration::member_initializer& base) -> bool {
+    return base.is_base && base.member.ends_with("...");
+}
+
+// The base type of a member initializer, `Ts` for a pack of bases.
+auto render_base_type(const ir_declaration::member_initializer& base) -> std::string {
+    return render_cpp1_type(is_base_pack(base) ? base.member.substr(0, base.member.size() - 3)
+                                               : base.member);
+}
+
+// The value of a member initializer; for a pack of bases, `Ts... = ts...;`
+// gives the pattern `ts`.
+auto initializer_value(const ir_declaration::member_initializer& base) -> parsed_expression {
+    return parsed_expression{is_base_pack(base) && base.value.ends_with("...")
+                                 ? base.value.substr(0, base.value.size() - 3) : base.value};
+}
+
 // A base copied or moved from `that` is cast so the base's own copy or move
 // is chosen over any converting constructor or assignment.
 auto render_base_from_that(const ir_declaration::member_initializer& base) -> std::string {
-    return "static_cast<" + render_cpp1_type(base.member) + (base.move_that ? "&&" : " const&") +
+    return "static_cast<" + render_base_type(base) + (base.move_that ? "&&" : " const&") +
         ">(that)";
 }
 
@@ -2063,9 +2081,11 @@ auto render_member_initializers(const ir_declaration& declaration,
         const auto uses = initializer_last_uses(source, expression_options);
         auto options = expression_options;
         if (source != nullptr) options.last_uses = &uses;
-        const auto value = parsed_expression{initializer.value};
-        const auto name = initializer.is_base ? render_cpp1_type(initializer.member)
+        // A pack of bases is initialized as `Ts{ts}...`.
+        const auto value = initializer_value(initializer);
+        const auto name = initializer.is_base ? render_base_type(initializer)
                                               : render_name(initializer.member);
+        const auto expansion = is_base_pack(initializer) ? "..." : "";
         const auto from_that = initializer.is_base && initializer.value == "that";
         const auto prefix = (output.checked || checks.empty() ? std::string{}
                                                               : std::string{checks} + ", ") +
@@ -2079,7 +2099,7 @@ auto render_member_initializers(const ir_declaration& declaration,
             for (auto index = std::size_t{0}; index < items.size(); ++index) {
                 result += (index == 0 ? "" : ", ") + items[index];
             }
-            result += "}";
+            result += std::string{"}"} + expansion;
             output.checked = !checks.empty();
             out_initializations.clear();
             continue;
@@ -2089,6 +2109,7 @@ auto render_member_initializers(const ir_declaration& declaration,
             : initializer.is_base || is_braced_initializer(value)
             ? name + render_object_initializer(value, options)
             : name + "{" + render_cpp1_expression(value, options) + "}";
+        result += expansion;
     }
     if (out_initializations.size() >= 2) {
         out_initializations.resize(out_initializations.size() - 2);
@@ -2322,7 +2343,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         const auto checks_before_assignments = !declaration.that_assignments.empty();
         auto that_assignments = std::string{};
         for (const auto& assignment : declaration.that_assignments) {
-            const auto text = parsed_expression{assignment.value};
+            const auto text = initializer_value(assignment);
             const auto* source = initializer_statement(declaration, assignment);
             const auto uses = initializer_last_uses(source, expression_options);
             auto options = expression_options;
@@ -2340,8 +2361,10 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 : assignment.is_base && is_braced_initializer(text)
                 ? render_object_initializer(text, options)
                 : render_cpp1_expression(text, options);
-            that_assignments += assignment.is_base
-                ? render_cpp1_type(assignment.member) + "::operator=(" + value + "); "
+            const auto call = render_base_type(assignment) + "::operator=(" + value + ")";
+            // A pack of bases is assigned by a fold, `(Ts::operator=(ts), ...)`.
+            that_assignments += is_base_pack(assignment) ? "(" + call + ", ...); "
+                : assignment.is_base ? call + "; "
                 : render_name(assignment.member) + " = " + value + "; ";
         }
         expression_options_with_out.braced_return_list = has_typed_return(declaration);
@@ -2771,12 +2794,12 @@ auto render_out_of_line_members(const ir_declaration& type,
                                    qualifier, heads), member.span.end.line, &member});
         }
         else if (member.is_lazy || is_alias_defined_out_of_line(type, member)) {
-            // A nested type's name is qualified outside its enclosing type.
-            // Nested type names are qualified outside their enclosing type.
+            // The type's name is qualified, with its template arguments,
+            // outside the type.
             auto alias_type = member.type;
-            if (!outer.empty()) {
-                qualify_name(alias_type, type.name, parse_type(outer.substr(0, outer.size() - 2)),
-                             in_template);
+            if (!outer.empty() || !type.template_parameters.empty()) {
+                qualify_name(alias_type, type.name,
+                             parse_type(qualifier.substr(0, qualifier.size() - 2)), in_template);
             }
             if (member.is_lazy) {
                 result.push_back({member.span.begin.line,
@@ -3417,20 +3440,36 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             is_function_using(declaration) || is_deferred_object(declaration);
     };
     // The type forward declarations and hoisted function declarations come
-    // first, then the concepts, which may name those types, then (`late`) the
-    // forward declarations of types that a concept constrains, each in source order.
+    // first, then (`defaults`) those types again with the template parameter
+    // defaults that name a Cpp2 type, which may be declared later, then the
+    // concepts, which may name those types, then (`late`) the forward
+    // declarations of types that a concept constrains, each in source order.
+    enum class type_stage : std::uint8_t { early, defaults, late };
     const auto is_constrained_type = [&](const ir_declaration& declaration) {
         const auto names = signature_names(declaration);
         return std::any_of(names.begin(), names.end(),
             [&](const auto& name) { return concept_names.contains(name); });
     };
+    const auto has_late_defaults = [&](const ir_declaration& declaration) {
+        auto names = std::set<std::string>{};
+        for (const auto& parameter : declaration.template_parameters) {
+            add_type_names(parameter.default_type, names);
+            add_identifiers(parameter.default_value.tree().tokens, names);
+        }
+        return std::any_of(names.begin(), names.end(),
+            [&](const auto& name) { return type_names.contains(name); });
+    };
     auto render_type_declarations = [&](const auto& self, const ir_declaration& declaration,
-                                        bool late) -> line_text {
+                                        type_stage stage) -> line_text {
         // A namespace that a using-directive names is declared, even if empty.
         const auto in_stage = [&](const ir_declaration& value) {
-            if (is_namespace(value)) return !late && directive_namespaces.contains(value.name);
-            return is_type(value) ? is_constrained_type(value) == late
-                                  : !late && is_hoisted_function(value);
+            if (is_namespace(value)) {
+                return stage == type_stage::early && directive_namespaces.contains(value.name);
+            }
+            if (!is_type(value)) return stage == type_stage::early && is_hoisted_function(value);
+            if (is_constrained_type(value)) return stage == type_stage::late;
+            return stage == type_stage::early ||
+                (stage == type_stage::defaults && has_late_defaults(value));
         };
         // Each declaration begins on its source line.
         const auto on_line = [&](line_text text) {
@@ -3442,7 +3481,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         };
         if (!is_namespace(declaration) && in_stage(declaration)) {
             if (is_type(declaration)) {
-                return on_line(render_template_prefix(declaration) +
+                const auto with_defaults = stage != type_stage::early ||
+                    is_constrained_type(declaration) || !has_late_defaults(declaration);
+                return on_line(render_template_prefix(declaration, with_defaults) +
                                render_constraint(declaration) + "struct " +
                                render_name(declaration.name) + ";");
             }
@@ -3450,7 +3491,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         }
         if (!is_namespace(declaration) || !contains(contains, declaration, in_stage)) return {};
         auto result = line_text{namespace_head(declaration.name) + " {\n"};
-        for (const auto& member : declaration.members) result.append(self(self, member, late));
+        for (const auto& member : declaration.members) result.append(self(self, member, stage));
         result += "}\n";
         return result;
     };
@@ -3879,14 +3920,17 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         result += "\n";
         output.add_raw(std::move(result));
     };
-    for (const auto& declaration : program.declarations) {
-        output.add_raw(render_type_declarations(render_type_declarations, declaration, false));
+    for (const auto stage : {type_stage::early, type_stage::defaults}) {
+        for (const auto& declaration : program.declarations) {
+            output.add_raw(render_type_declarations(render_type_declarations, declaration, stage));
+        }
     }
     for (const auto& [concept_declaration, path] : concepts) {
         emit_concept(emit_concept, *concept_declaration, path);
     }
     for (const auto& declaration : program.declarations) {
-        output.add_raw(render_type_declarations(render_type_declarations, declaration, true));
+        output.add_raw(
+            render_type_declarations(render_type_declarations, declaration, type_stage::late));
     }
 
     // Interleave declarations with the Cpp1 lines around them: each declaration is
@@ -3979,16 +4023,11 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             const auto* defined = definitions[index].declaration;
             return defined != nullptr && !is_namespace(*defined);
         };
-        const auto is_deduced = [](const ir_declaration& declaration) {
-            if (declaration.kind != declaration_kind::function) return false;
-            const auto form = return_form_of(declaration);
-            return form == return_form::deduced_value || form == return_form::deduced_forwarding ||
-                form == return_form::deduced_forwarding_ref || form == return_form::implicit_deduced;
-        };
         auto deduced = std::multimap<std::string, std::size_t>{};
         for (std::size_t index = 0; index < definitions.size(); ++index) {
             if (const auto* declaration = definitions[index].declaration;
-                defines_entity(index) && is_deduced(*declaration)) {
+                defines_entity(index) && declaration->kind == declaration_kind::function &&
+                deduces_result_type(*declaration)) {
                 deduced.emplace(declaration->name, index);
             }
         }

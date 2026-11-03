@@ -174,6 +174,14 @@ enum class return_form : std::uint8_t {
     return declaration.body.empty() ? return_form::implicit_void : return_form::implicit_deduced;
 }
 
+// Whether a use of the function needs its definition first, since Cpp1
+// deduces the result type from its body.
+[[nodiscard]] inline auto deduces_result_type(const ir_declaration& declaration) noexcept -> bool {
+    const auto form = return_form_of(declaration);
+    return form != return_form::implicit_void && form != return_form::declared &&
+        form != return_form::declared_forwarding;
+}
+
 // The names the translator generates begin with this prefix, which Cpp2 code
 // may not use.
 inline constexpr auto generated_name_prefix = std::string_view{"__cpp2_"};

@@ -58,7 +58,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Templates.** Metafunctions come before template parameters, and a
   trailing comma in `<...>` is dropped, as in every list. A template
   parameter declared twice, and a pack that is not the last parameter of a
-  template other than a function, are diagnosed. A `requires` clause follows
+  template other than a function, are diagnosed, as are template parameters
+  or a `requires` clause on a namespace (`namespace-template-parameters`),
+  template parameters on a data member (`data-member-template`), a `requires`
+  clause on an object or type without template parameters
+  (`requires-without-template`), and a template declared in a function body
+  (`local-template`), which Cpp1 does not allow. A `requires` clause follows
   a function's declarator and precedes a type, object or alias. A template
   parameter that shadows an enclosing one, a fold or `sizeof...` over a
   non-pack, and an unexpanded pack are left to the Cpp1 compiler.
@@ -109,6 +114,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   templated component). Template arguments are not marked, since Cpp2 does
   not say whether `T::x` there is a type or a value; the `type` marker
   decides.
+- **Pack bases.** `this: Ts...` declares one base per pack element, and
+  `Ts... = ts...;` initializes or assigns each from the matching element of
+  `ts`; any other value, `Ts... = (k);`, sets every base from it.
 - **Function types.** A function pointer parameter takes its passing style
   as any type does (`in` and `copy` pass it by value), a function type may
   return a function pointer, and named returns in a function type are

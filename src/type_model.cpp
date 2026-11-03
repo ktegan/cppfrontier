@@ -517,14 +517,19 @@ auto qualify_name(type_id& type, std::string_view name, const type_id& scope, bo
             }
         }
         if (!type.is_global && type.components.front().identifier == name) {
+            auto prefix = scope.components;
+            if (type.components.front().has_arguments) {
+                prefix.back().arguments = std::move(type.components.front().arguments);
+                prefix.back().has_arguments = true;
+            }
+            type.components.erase(type.components.begin());
+            type.components.insert(type.components.begin(), prefix.begin(), prefix.end());
             if (dependent) {
                 for (auto& component : type.components) {
                     component.has_template_keyword = component.has_template_keyword ||
                         component.has_arguments;
                 }
             }
-            type.components.insert(type.components.begin(), scope.components.begin(),
-                                   scope.components.end());
             type.is_global = scope.is_global;
             type.is_dependent = type.is_dependent || dependent;
         }

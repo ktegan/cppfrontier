@@ -226,7 +226,9 @@ remove exception or RTTI syntax from user source.
   `#line` directives and may synthesize forward declarations and includes.
   Output follows upstream's phases: type forward declarations (plus function
   declarations that name no Cpp2 type, concept or function declared later,
-  then concepts, then the forward declarations of types a concept constrains),
+  then the types again with the template parameter defaults that name a Cpp2
+  type, then concepts, then the forward declarations of types a concept
+  constrains),
   then type definitions, Cpp1 lines and
   remaining function declarations (and `extern` declarations of typed
   namespace-scope objects) in source order, then function definitions,
@@ -238,8 +240,11 @@ remove exception or RTTI syntax from user source.
   they are `==` constants, so each can be declared ahead. Member
   functions of types outside functions are declared in their type and defined
   with the function definitions, qualified by their enclosing types' names and
-  template heads. As upstream, a type cannot be declared in a function body
-  (`local-type`).
+  template heads. A constexpr function declared with the types that names no
+  Cpp2 type or later declaration is defined at its source position, and such
+  a member function in its type. As upstream, a
+  type cannot be declared in a function body (`local-type`), and no template
+  can (`local-template`).
 
 ## Cpp2 Coverage
 
