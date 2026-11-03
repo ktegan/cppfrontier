@@ -1512,8 +1512,10 @@ auto function_return_type(const ir_declaration& declaration) -> std::string {
         }
         return form == return_form::implicit_void ? "void" : "decltype(auto)";
     case return_form::declared_forwarding: {
+        // `-> forward const T` is const already.
         const auto receiver_is_const = declaration.scope == declaration_scope::type_scope &&
-            has_receiver(declaration, passing_style::in);
+            has_receiver(declaration, passing_style::in) &&
+            declaration.type.kind != type_kind::constant;
         // A reference to a function type, as to a function type parameter, is to
         // one type name.
         const auto type = declaration.type.core().is_function()

@@ -172,7 +172,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 ## Returns
 
 - **Return forms.** `-> forward_ref _` lowers to `auto&&`. A typed
-  `-> forward T` lowers to `T&`, or `T const&` for an `in this` receiver.
+  `-> forward T` lowers to `T&`, or `T const&` for an `in this` receiver;
+  `-> forward const T` is `T const&` for every receiver.
 - **`return;`** is allowed in a function declared `-> void`.
 - **What a return refers into** is the object named by its leading name,
   followed through member accesses, subscripts, calls, postfix operators and

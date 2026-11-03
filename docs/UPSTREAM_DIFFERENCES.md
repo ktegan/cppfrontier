@@ -115,6 +115,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   parses it as a flat expression (#1426).
 - `return;` is accepted in a function declared `-> void`, as functions.md
   allows; upstream rejects it.
+- A `-> forward const T` member of an `in this` receiver returns
+  `T const&`; upstream adds the receiver's `const` again, `int const const&`,
+  which does not compile.
 - `throw;` rethrows, as in Cpp1; upstream rejects it.
 - `inspect` is accepted as a declaration initializer, an `=` function body
   (`f: (o) -> std::string = inspect o -> std::string { ... };`) and an
