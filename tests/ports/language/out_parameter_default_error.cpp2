@@ -1,0 +1,9 @@
+// Source: functions.md "Parameters": an `out` parameter writes to the caller's
+// object, passed as `out x`, so it cannot have a default argument. Upstream
+// emits a default that does not convert to `cpp2::impl::out<T>`.
+// expect-error: an 'out' parameter cannot have a default argument
+init: (out x: int = 3) = { x = 1; }
+main: () = {
+    i: int;
+    init(out i);
+}

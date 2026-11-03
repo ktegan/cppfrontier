@@ -190,6 +190,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `out-argument-twice` (alternatives of one `inspect` may each pass it).
   Upstream accepts it; for a deferred local the second initialization fails
   at run time.
+- An `out` parameter with a default argument, `out x: int = 3` or
+  `out x := 3`, is `out-parameter-default`, since the argument is the
+  caller's object. Upstream emits a default that does not convert to
+  `cpp2::impl::out<T>`.
 - A local without an initializer whose type is visibly a reference,
   `r: cpp1_ref<int>;` or an alias of one, is `uninitialized-reference`: a
   reference is bound where it is declared. Upstream emits
