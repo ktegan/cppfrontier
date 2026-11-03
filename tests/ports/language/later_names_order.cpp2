@@ -1,0 +1,34 @@
+// Source: hello-world.md "Order-independent by default": a default argument,
+// a `requires` clause, a template argument, a base named through an alias, a
+// namespace-scope object's type and an `@enum` or `@union` may each name a
+// type or constant declared later. Upstream emits several of them before
+// what they name, which does not compile.
+sum: (p: Pt = Pt(1, 2)) -> int = p.x + p.y;
+first: <T> (t: T) -> int requires std::is_same_v<T, Pt> = t.x;
+cells: () -> std::array<int, Size> = ();
+Derived: type = {
+    this: BaseAlias = ();
+    get: (this) -> int = v;
+}
+Size: int == 3;
+BaseAlias: type == N::Base<int>;
+cfg: N::Config = ();
+pick: (c: Color) -> std::string = c.to_string();
+held: () -> Variant = { v: Variant = (); v.set_i(3); return v; }
+N: namespace = {
+    Base: @struct <T> type = { v: T = 9; }
+    Config: @struct type = { level: int = default_level(); }
+    default_level: () -> int = 4;
+}
+Pt: @value type = {
+    public x: int = 0;
+    public y: int = 0;
+    operator=: (out this, a: int, b: int) = { x = a; y = b; }
+}
+Color: @enum type = { red; green; }
+Variant: @union type = { i: int; s: std::string; }
+main: () = {
+    d: Derived = ();
+    std::cout << sum() << first(Pt(5, 6)) << cells().size() << d.get() << cfg.level;
+    std::cout << pick(Color::green) << held().i() << "\n";
+}
