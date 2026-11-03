@@ -545,8 +545,13 @@ private:
             output.deduction = return_deduction::by_forwarding_typed;
             ++index_;
         }
-        else if (token_at(index_).text == "forward_ref" && !at_eof() &&
-            index_ + 1 < context_.token_count() && token_at(index_ + 1).text == "_") {
+        else if (token_at(index_).text == "forward_ref") {
+            if (index_ + 1 >= context_.token_count() || token_at(index_ + 1).text != "_") {
+                add_diagnostic("invalid-return-passing", token_at(index_).span,
+                               "'forward_ref' is only valid for a deduced return type: "
+                               "-> forward_ref _");
+                return false;
+            }
             output.deduction = return_deduction::by_forwarding_ref;
             output.type = {};
             index_ += 2;
