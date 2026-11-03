@@ -299,6 +299,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 ## Statements
 
 - **`throw;`** rethrows.
+- **Statement, loop and catch parameters** are initialized where they are
+  declared, by the initializer, an element or the exception, so none can be
+  `out` (`statement-parameter-out`). A catch parameter is passed as any
+  other parameter: `copy` catches by value and `inout` by reference.
 - **`for (x) do`** iterates `x`, since `(x)` is grouping, so `for (1) do` is
   not a range. A one-element range is `std::views::single(x)`.
 - **A `next` clause is one expression**: `next (a += 1, b++)` is

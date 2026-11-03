@@ -114,6 +114,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - `return;` is accepted in a function declared `-> void`, as functions.md
   allows; upstream rejects it.
 - `throw;` rethrows, as in Cpp1; upstream rejects it.
+- A catch parameter may be `copy` or `inout`, `catch (inout e: E)`; upstream
+  requires `in`.
 - Loops of one function may share a name, and a nested loop's name hides an
   enclosing loop's (`loop_label_reuse` port); upstream emits the same Cpp1
   labels twice, which does not compile.

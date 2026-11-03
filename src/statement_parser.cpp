@@ -221,6 +221,16 @@ auto escaping_jump(const statement_list& statements, std::vector<std::string> la
     return nullptr;
 }
 
+// A statement, loop or catch parameter is initialized where it is declared,
+// by its initializer, an element or the exception, so it cannot be `out`,
+// which would construct it; `kind` names the parameter for the message.
+auto check_not_out(token_cursor& context, const parameter& value, const token& head,
+                   std::string_view kind) -> void {
+    if (value.passing != passing_style::out) return;
+    context.add_diagnostic("statement-parameter-out", diagnostic_severity::error, head.span,
+                           "a " + std::string{kind} + " parameter cannot be 'out'");
+}
+
 // Reports each `break` or `continue` in `statements` naming no enclosing
 // loop, and numbers each labeled loop, and the jumps to it, by the earlier
 // loops of the function with its label. A jump names the innermost enclosing
@@ -1000,6 +1010,8 @@ auto block_parser::parse_loop_or_branch(const token& current, bool is_labeled_lo
                 return step::stop;
             }
             context.check_in_parameter_type(range_parameter_value);
+            check_not_out(context, range_parameter_value, context.token_at(parameter_begin + 1),
+                          "loop");
             range_parameter = std::move(range_parameter_value);
             next = std::move(next_text);
             ++index;
@@ -1307,6 +1319,7 @@ auto block_parser::parse_try(const token& current) -> step {
             handler_failed = true;
             return step::stop;
         }
+        check_not_out(context, caught, context.token_at(index + 1), "catch");
         index = *parameter_close + 1;
         const auto body_open = context.token_at(index);
         if (body_open.text != "{") {
@@ -1487,13 +1500,7 @@ auto block_parser::parse_statement_parameters(const token& current) -> step {
             return step::unhandled;
         }
         context.check_anonymous_object(value.name, value.type, value.name_span);
-        // A statement parameter is initialized by its initializer, which an
-        // `out` parameter would have to construct.
-        if (value.passing == passing_style::out) {
-            context.add_diagnostic("statement-parameter-out", diagnostic_severity::error,
-                                   context.token_at(head).span,
-                                   "a statement parameter cannot be 'out'");
-        }
+        check_not_out(context, value, context.token_at(head), "statement");
         auto initializer = parsed_expression{context.source_at(
             tokens[equals + 1].span.begin, tokens[end - 1].span.end), false, false, false,
             tokens[equals + 1].span.begin};
