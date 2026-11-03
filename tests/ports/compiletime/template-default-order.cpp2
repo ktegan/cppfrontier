@@ -1,0 +1,20 @@
+// Source: declarations.md "Template parameters" and hello-world.md
+// "Order-independent by default": a template parameter default may name a
+// type declared later. Such a type is forward-declared without its defaults,
+// then again with them after all type forward declarations. Upstream emits
+// the defaults on the first forward declaration, where the later type is not
+// yet declared.
+N: namespace = {
+    holder: <T, A: type = alloc<T>> type = {
+        public a: A = ();
+        size: (this) -> int = a.n;
+    }
+}
+fn: <T, A: type = N::alloc<T>> (x: T) -> int = A().n + x;
+N: namespace = {
+    alloc: <T> type = { public n: int = sizeof(T); }
+}
+main: () = {
+    h: N::holder<int> = ();
+    std::cout << h.size() << " " << fn(1) << "\n";
+}

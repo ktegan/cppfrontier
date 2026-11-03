@@ -226,7 +226,9 @@ remove exception or RTTI syntax from user source.
   `#line` directives and may synthesize forward declarations and includes.
   Output follows upstream's phases: type forward declarations (plus function
   declarations that name no Cpp2 type, concept or function declared later,
-  then concepts, then the forward declarations of types a concept constrains),
+  then the types again with the template parameter defaults that name a Cpp2
+  type, then concepts, then the forward declarations of types a concept
+  constrains),
   then type definitions, Cpp1 lines and
   remaining function declarations (and `extern` declarations of typed
   namespace-scope objects) in source order, then function definitions,

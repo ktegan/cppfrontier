@@ -3389,18 +3389,32 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             is_function_using(declaration) || is_deferred_object(declaration);
     };
     // The type forward declarations and hoisted function declarations come
-    // first, then the concepts, which may name those types, then (`late`) the
-    // forward declarations of types that a concept constrains, each in source order.
+    // first, then (`defaults`) those types again with the template parameter
+    // defaults that name a Cpp2 type, which may be declared later, then the
+    // concepts, which may name those types, then (`late`) the forward
+    // declarations of types that a concept constrains, each in source order.
+    enum class type_stage : std::uint8_t { early, defaults, late };
     const auto is_constrained_type = [&](const ir_declaration& declaration) {
         const auto names = signature_names(declaration);
         return std::any_of(names.begin(), names.end(),
             [&](const auto& name) { return concept_names.contains(name); });
     };
+    const auto has_late_defaults = [&](const ir_declaration& declaration) {
+        auto names = std::set<std::string>{};
+        for (const auto& parameter : declaration.template_parameters) {
+            add_type_names(parameter.default_type, names);
+            add_identifiers(parameter.default_value.tree().tokens, names);
+        }
+        return std::any_of(names.begin(), names.end(),
+            [&](const auto& name) { return type_names.contains(name); });
+    };
     auto render_type_declarations = [&](const auto& self, const ir_declaration& declaration,
-                                        bool late) -> line_text {
+                                        type_stage stage) -> line_text {
         const auto in_stage = [&](const ir_declaration& value) {
-            return is_type(value) ? is_constrained_type(value) == late
-                                  : !late && is_hoisted_function(value);
+            if (!is_type(value)) return stage == type_stage::early && is_hoisted_function(value);
+            if (is_constrained_type(value)) return stage == type_stage::late;
+            return stage == type_stage::early ||
+                (stage == type_stage::defaults && has_late_defaults(value));
         };
         // Each declaration begins on its source line.
         const auto on_line = [&](line_text text) {
@@ -3412,7 +3426,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         };
         if (in_stage(declaration)) {
             if (is_type(declaration)) {
-                return on_line(render_template_prefix(declaration) +
+                const auto with_defaults = stage != type_stage::early ||
+                    is_constrained_type(declaration) || !has_late_defaults(declaration);
+                return on_line(render_template_prefix(declaration, with_defaults) +
                                render_constraint(declaration) + "struct " +
                                render_name(declaration.name) + ";");
             }
@@ -3420,7 +3436,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         }
         if (!is_namespace(declaration) || !contains(contains, declaration, in_stage)) return {};
         auto result = line_text{"namespace " + render_name(declaration.name) + " {\n"};
-        for (const auto& member : declaration.members) result.append(self(self, member, late));
+        for (const auto& member : declaration.members) result.append(self(self, member, stage));
         result += "}\n";
         return result;
     };
@@ -3846,14 +3862,17 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         result += "\n";
         output.add_raw(std::move(result));
     };
-    for (const auto& declaration : program.declarations) {
-        output.add_raw(render_type_declarations(render_type_declarations, declaration, false));
+    for (const auto stage : {type_stage::early, type_stage::defaults}) {
+        for (const auto& declaration : program.declarations) {
+            output.add_raw(render_type_declarations(render_type_declarations, declaration, stage));
+        }
     }
     for (const auto& [concept_declaration, path] : concepts) {
         emit_concept(emit_concept, *concept_declaration, path);
     }
     for (const auto& declaration : program.declarations) {
-        output.add_raw(render_type_declarations(render_type_declarations, declaration, true));
+        output.add_raw(
+            render_type_declarations(render_type_declarations, declaration, type_stage::late));
     }
 
     // Interleave declarations with the Cpp1 lines around them: each declaration is

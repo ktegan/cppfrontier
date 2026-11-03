@@ -87,6 +87,11 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 
 ### Declaration order
 
+- A type whose template parameter defaults name a Cpp2 type is
+  forward-declared without them, then again with them after all type forward
+  declarations, so `holder: <T, A: type = alloc<T>> type` works before
+  `alloc`. Upstream emits the defaults on the first forward declaration, where
+  `alloc` is not yet declared.
 - Concepts are declared before the type forward declarations, so
   `boxed: <T> type requires hashable<T>` compiles. Upstream forward-declares
   the type with its constraint before the concept (#1388).
