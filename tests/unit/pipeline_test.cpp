@@ -2824,7 +2824,7 @@ TEST_CASE("member functions are defined after all type definitions", "[misc-rema
         "    py: *Y;\n"
         "    operator=: (out this, out y: Y) = { y = this&; py = y&; }\n"
         "    exx: (this, count: int) = {\n"
-        "        _: finally = :() = std::cout << \"[(count)$]\";\n"
+        "        _: finally = :() = std::cout << \"[(count$)$]\";\n"
         "        if count < 3 { py*.why(count + 1); }\n"
         "    }\n"
         "}\n"
@@ -2846,7 +2846,8 @@ TEST_CASE("member functions are defined after all type definitions", "[misc-rema
     CHECK(cpp1.find("auto exx(cpp2::impl::in<int> count) const& -> void;") != std::string::npos);
     CHECK(cpp1.find("auto X::exx(cpp2::impl::in<int> count) const& -> void") != std::string::npos);
     CHECK(cpp1.find("y.construct(&((*this)));") != std::string::npos);
-    CHECK(cpp1.find("[[maybe_unused]] cpp2::finally auto_6_9 {[&]()") != std::string::npos);
+    CHECK(cpp1.find("[[maybe_unused]] cpp2::finally auto_6_9 {[this, _0 = count]()") !=
+          std::string::npos);
     CHECK(cpp1.find("template<typename T> template<int I> template<typename V> [[nodiscard]] auto A<T>::B<I>::f(") !=
           std::string::npos);
     CHECK(run_mixed_program(cpp1, "out-of-line-members") == "[3][1]42");
