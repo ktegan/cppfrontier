@@ -326,7 +326,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   int&;` and `y: decltype(x)& = x;` are `cpp1-reference-type`. Upstream
   rejects both as parse errors. A value that is not one type-id,
   `a: type == int = 3;` or `c: <T> type == 5;`, is `unexpected-type-token`;
-  upstream emits `using a = int = 3;`.
+  upstream emits `using a = int = 3;`. An object alias's value is checked as
+  an initializer is in every scope, and a namespace alias's value that is not
+  a namespace name is `invalid-namespace-alias`; upstream emits
+  `inline constexpr auto f = 3 +;` and `namespace m = std x;`.
 - `decltype(x)` of a deferred local or an `out` parameter is its declared
   type; upstream's is `T&` from `x.value()`, so `y: decltype(x) = 5;` does
   not compile.

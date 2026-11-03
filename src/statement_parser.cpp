@@ -616,6 +616,7 @@ auto block_parser::flush() -> void {
             if (alias->is_type_alias || alias->is_namespace_alias) {
                 declaration->alias = std::move(value);
                 if (alias->is_type_alias) context.check_alias_type(alias->value_begin, statement_end);
+                else context.check_namespace_alias(alias->value_begin, statement_end);
             }
             else {
                 declaration->initializer = context.expression(

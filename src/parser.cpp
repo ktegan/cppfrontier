@@ -707,9 +707,7 @@ private:
                     }
                     else {
                         member->alias = syntax_text(alias_begin, index_);
-                        if (member->kind == declaration_kind::type) {
-                            context_.check_alias_type(alias_begin, index_);
-                        }
+                        check_alias_value(*member, alias_begin, index_);
                     }
                     break;
                 }
@@ -982,6 +980,23 @@ private:
         }
     }
 
+    // The value [begin, end) of the alias `output`: a type-id, a namespace name
+    // or an expression.
+    auto check_alias_value(const declaration& output, std::size_t begin, std::size_t end)
+        -> void {
+        if (output.kind == declaration_kind::type) {
+            context_.check_alias_type(begin, end);
+        }
+        else if (output.kind == declaration_kind::namespace_node) {
+            context_.check_namespace_alias(begin, end);
+        }
+        else if (output.kind == declaration_kind::object) {
+            context_.diagnose_juxtaposition(
+                context_.expression(syntax_text(begin, end), token_at(begin).span.begin), begin,
+                end, false, true);
+        }
+    }
+
     auto consume_definition(declaration& output) -> bool {
         if (at_eof()) return false;
         if (token_at(index_).text == "==") {
@@ -1001,7 +1016,7 @@ private:
                 return false;
             }
             output.alias = syntax_text(begin, index_);
-            if (output.kind == declaration_kind::type) context_.check_alias_type(begin, index_);
+            check_alias_value(output, begin, index_);
             if (!at_eof() && token_at(index_).text == ";") ++index_;
             return true;
         }

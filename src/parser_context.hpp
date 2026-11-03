@@ -157,8 +157,12 @@ public:
     // Reports the expression problems of the value template arguments in
     // `type`, written in tokens [begin, end).
     auto check_type_arguments(const type_id& type, std::size_t begin, std::size_t end) -> void;
-    // Reports a misused type operator in the type alias target in tokens [begin, end).
+    // Reports the problems of a declared type in the type alias target in
+    // tokens [begin, end).
     auto check_alias_type(std::size_t begin, std::size_t end) -> void;
+    // Reports a namespace alias target in tokens [begin, end) that is not a
+    // namespace name.
+    auto check_namespace_alias(std::size_t begin, std::size_t end) -> void;
     [[nodiscard]] auto parameter_passing_style(std::string_view text) const
         -> std::optional<passing_style>;
     [[nodiscard]] auto parse_parameter_range(std::size_t begin, std::size_t end,
