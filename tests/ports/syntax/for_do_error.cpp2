@@ -1,0 +1,13 @@
+// Source: a Cpp1 range `for (auto x : v)` ported without `do`, and a range
+// `for` whose `next` clause is not followed by `do`. functions.md "Loops": a
+// range loop is `for range do (e) statement`.
+// expect-error: for_do_error.cpp2(9,15): error: a range 'for' must be followed by 'do (parameter)'
+// expect-error: for_do_error.cpp2(12,20): error: a range 'for' must be followed by 'do (parameter)'
+main: () = {
+    v: std::vector<int> = (1, 2);
+    n := 0;
+    for v (x) { n += x; }
+}
+f: (v: std::vector<int>, inout n: int) = {
+    for v next n++ { }
+}

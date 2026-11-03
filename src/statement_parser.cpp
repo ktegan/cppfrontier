@@ -933,12 +933,12 @@ auto block_parser::parse_loop_or_branch(const token& current, bool is_labeled_lo
             ++index;
             const auto next_begin = index;
             auto next_end = index;
-            const auto next_stop = current_statement->kind == statement_kind::for_statement
-                ? std::string{"do"}
-                : std::string{"{"};
-            while (index < tokens.size() - 1 && context.token_at(index).text != next_stop) {
-                ++index;
-            }
+            skip_condition([&](std::size_t at) {
+                const auto& text = context.token_at(at).text;
+                return text == "{" || text == ";" || text == "}" ||
+                    (current_statement->kind == statement_kind::for_statement &&
+                     text == "do");
+            });
             if (next_begin == index) diagnose_empty_next(next_begin - 1);
             else {
                 next_end = index - 1;
@@ -949,8 +949,13 @@ auto block_parser::parse_loop_or_branch(const token& current, bool is_labeled_lo
             }
         }
         if (current_statement->kind == statement_kind::for_statement &&
-            context.token_at(index).kind == token_kind::keyword &&
-            context.token_at(index).text == "do") {
+            context.token_at(index).text != "do") {
+            context.add_diagnostic(
+                "expected-for-do", diagnostic_severity::error, context.token_at(index).span,
+                "a range 'for' must be followed by 'do (parameter)'");
+            return step::stop;
+        }
+        if (current_statement->kind == statement_kind::for_statement) {
             auto next_text = std::move(next);
             ++index;
             const auto parameter_begin = index;
