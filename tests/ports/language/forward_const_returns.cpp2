@@ -1,0 +1,21 @@
+// Source: functions.md "Single anonymous return values" and types.md "this":
+// a `-> forward T` member of an `in this` receiver returns `T const&`, and one
+// declared `-> forward const T` returns `const T&` from either receiver.
+// Upstream emits `int const const&`, which does not compile.
+#include <iostream>
+#include <vector>
+t: type = {
+    public v: std::vector<int> = (1, 2);
+    first: (this) -> forward int = v[0];
+    second: (this) -> forward const int = v[1];
+    last: (inout this) -> forward const int = v.back();
+}
+view: (inout x: int) -> forward const int = x;
+main: () = {
+    o: t = ();
+    i := 3;
+    std::cout << o.first() << o.second() << o.last() << view(i) << i << "\n";
+    o.v[1] = 5;
+    p := o.second()&;
+    std::cout << p* << "\n";
+}

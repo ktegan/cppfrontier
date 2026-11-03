@@ -131,11 +131,16 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Constrained parameters.** `x: _ is C` lowers to `C auto` for `in`, `copy`
   and `inout`, so overloads are ordered by subsumption.
 - **Deduced defaults.** `y := 2` lowers to a template parameter whose default
-  is the default argument's type, so the argument can be omitted.
+  is the default argument's type, so the argument can be omitted. A typed
+  `forward` parameter's template parameter defaults to its declared type,
+  so `forward s: std::string = "c"` binds a `std::string` temporary.
 - **Default order.** A parameter with a default followed by one without is
   left to the Cpp1 compiler, for function and template parameters alike.
 - **Requires-expression parameters** use Cpp2 parameter syntax,
   `requires (inout a: T) { a += a; }`.
+- **Function expressions in member functions** capture `this` by reference,
+  for the members and member functions they name; a local or parameter of
+  the member function needs `$`, as in any other function.
 - **Function expressions.** After an expression body,
   `:(x) = f(x);(a)` invokes the function when the parenthesized text is an
   expression list; otherwise the `;` ends the statement.
@@ -167,7 +172,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 ## Returns
 
 - **Return forms.** `-> forward_ref _` lowers to `auto&&`. A typed
-  `-> forward T` lowers to `T&`, or `T const&` for an `in this` receiver.
+  `-> forward T` lowers to `T&`, or `T const&` for an `in this` receiver;
+  `-> forward const T` is `T const&` for every receiver.
 - **`return;`** is allowed in a function declared `-> void`.
 - **What a return refers into** is the object named by its leading name,
   followed through member accesses, subscripts, calls, postfix operators and
@@ -291,7 +297,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   interpolation, as outside one, belongs to a function expression or a
   postcondition (its condition or message), and elsewhere is
   `unsupported-capture`. A `$` capture appears at most once in a
-  postfix expression, so `x$.show$()` is an error.
+  postfix expression, so `x$.show$()` is an error, and a capture's
+  expression holds no capture, so `(n$)$` is `nested-capture`: every capture
+  is evaluated where its function expression or postcondition is written.
   An empty interpolation, `()$` or `( )$`, is `empty-interpolation`.
   An interpolation is a `std::string`, so a prefixed literal (`u8`, `u`,
   `U`, `L`) cannot hold one: `u8"(x)$"` and `$u8R"((x)$)"` are errors.

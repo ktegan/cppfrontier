@@ -2785,7 +2785,7 @@ TEST_CASE("pure2-print declaration forms", "[misc-remaining]") {
     INFO(cpp1);
     CHECK(cpp1.find("template<typename T> requires (true) static constexpr T object_alias {42};") !=
           std::string::npos);
-    CHECK(cpp1.find("auto variadic(auto const& ...x) -> void requires ((std::is_convertible_v<CPP2_TYPEOF(x), int> && ...))") !=
+    CHECK(cpp1.find("auto variadic(auto const& ...x) -> void requires ((std::is_convertible_v<CPP2_TYPEOF(x), std::add_const_t<int>&> && ...))") !=
           std::string::npos);
     CHECK(cpp1.find("cpp2::impl::in<CPP2_TYPEOF(0)> unnamed_param_1") != std::string::npos);
     CHECK(cpp1.find("::std::string v {\"s\"};") != std::string::npos);
@@ -2824,7 +2824,7 @@ TEST_CASE("member functions are defined after all type definitions", "[misc-rema
         "    py: *Y;\n"
         "    operator=: (out this, out y: Y) = { y = this&; py = y&; }\n"
         "    exx: (this, count: int) = {\n"
-        "        _: finally = :() = std::cout << \"[(count)$]\";\n"
+        "        _: finally = :() = std::cout << \"[(count$)$]\";\n"
         "        if count < 3 { py*.why(count + 1); }\n"
         "    }\n"
         "}\n"
@@ -2846,7 +2846,8 @@ TEST_CASE("member functions are defined after all type definitions", "[misc-rema
     CHECK(cpp1.find("auto exx(cpp2::impl::in<int> count) const& -> void;") != std::string::npos);
     CHECK(cpp1.find("auto X::exx(cpp2::impl::in<int> count) const& -> void") != std::string::npos);
     CHECK(cpp1.find("y.construct(&((*this)));") != std::string::npos);
-    CHECK(cpp1.find("[[maybe_unused]] cpp2::finally auto_6_9 {[&]()") != std::string::npos);
+    CHECK(cpp1.find("[[maybe_unused]] cpp2::finally auto_6_9 {[this, _0 = count]()") !=
+          std::string::npos);
     CHECK(cpp1.find("template<typename T> template<int I> template<typename V> [[nodiscard]] auto A<T>::B<I>::f(") !=
           std::string::npos);
     CHECK(run_mixed_program(cpp1, "out-of-line-members") == "[3][1]42");
@@ -4262,4 +4263,25 @@ TEST_CASE("positions after not are those of the source", "[pipeline][names]") {
     REQUIRE(result.diagnostics.size() == 1);
     CHECK(result.diagnostics.front().code == "chained-assignment");
     CHECK(result.diagnostics.front().span.begin.column == 23);
+}
+
+TEST_CASE("a function expression in a member function captures only this by reference",
+          "[pipeline][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "#include <functional>\n"
+        "counter: type = {\n"
+        "    public n: int = 3;\n"
+        "    fs: std::vector<std::function<int()>> = ();\n"
+        "    mk: (inout this) = {\n"
+        "        x := 5;\n"
+        "        fs.push_back(:() -> int = x$ + n);\n"
+        "        fs.push_back(:() -> int = x);\n"
+        "    }\n"
+        "}\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    // An uncaptured local `x` is rejected by the Cpp1 compiler, not captured by reference.
+    CHECK(result.cpp1.find("[this, _0 = cpp2::move(x)]() mutable -> int {") != std::string::npos);
+    CHECK(result.cpp1.find("[this]() -> int { return x; }") != std::string::npos);
 }

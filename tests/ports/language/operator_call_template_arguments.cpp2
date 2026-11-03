@@ -1,0 +1,17 @@
+// Source: expressions.md "UFCS" and functions.md "Generic functions": a member
+// call names an operator function with explicit template arguments,
+// `x.operator()<T>()`, as it names any other member template, `x.f<T>()`.
+#include <iostream>
+w: type = {
+    operator(): <T, U> (this) -> int = sizeof(T) + sizeof(U);
+    operator(): <T> (this, x: T) -> T = x + 1;
+    operator+: (this, x: int) -> int = x;
+}
+show: (a: int, b: int) -> int = a * 100 + b;
+main: () = {
+    a: w = ();
+    std::cout << show(a.operator()<char, short>(), a.operator()<int>(4)) << "\n";
+    std::cout << (a.operator()<long>(1) < 5) << a.operator+(7) << "\n";
+    size_of := :<T> () -> int = sizeof(T);
+    std::cout << size_of.operator()<int>() << "\n";
+}

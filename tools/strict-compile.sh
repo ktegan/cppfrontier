@@ -89,7 +89,7 @@ case ${1:-} in
 esac
 
 # The rewritten tests, as in CMakeLists.txt.
-REWRITTEN=${REWRITTEN-pure2-last-use}
+REWRITTEN=${REWRITTEN-pure2-last-use pure2-types-order-independence-and-nesting}
 args=(); for f in "$@"; do [[ $f == --* ]] && args+=("$f") || args+=("$(realpath "$f")"); done
 set -- "${args[@]}"
 mkdir -p "$OUT"; OUT=$(realpath "$OUT"); cd "$OUT" || exit 1

@@ -622,9 +622,18 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
                        "expected a default argument after '" + token_at(equals).text + "'");
         return false;
     };
+    // An `out` argument is the caller's object, which a default cannot name.
+    const auto set_default = [&](std::size_t equals) {
+        output.default_value = parsed_expression{syntax_text(equals + 1, end)};
+        if (output.passing == passing_style::out) {
+            add_diagnostic("out-parameter-default", diagnostic_severity::error,
+                           token_at(equals).span,
+                           "an 'out' parameter cannot have a default argument");
+        }
+    };
     if (!receiver && position < end && token_at(position).text == ":=") {
         if (position + 1 == end) return missing_default(position);
-        output.default_value = parsed_expression{syntax_text(position + 1, end)};
+        set_default(position);
         return true;
     }
     if (position < end) {
@@ -646,9 +655,7 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
                            "a parameter pack is declared as '" + output.name + "...: " +
                                output.type.children.front().text + "'");
         }
-        if (type_end < end) {
-            output.default_value = parsed_expression{syntax_text(type_end + 1, end)};
-        }
+        if (type_end < end) set_default(type_end);
         // `x: T = name: U` initializes with a declaration rather than an expression.
         if (type_end + 2 < end && is_declaration_name(token_at(type_end + 1)) &&
             (token_at(type_end + 2).text == ":" || token_at(type_end + 2).text == ":=")) {
@@ -1333,6 +1340,12 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
             if (value.text != "$") continue;
             const auto captured = capture_begin(*tokens_, piece, position);
             if (!captured) {
+                // `(x$)$` captures an expression that holds the capture before it.
+                if (capture_begin(*tokens_, begin, position)) {
+                    add_diagnostic("nested-capture", diagnostic_severity::error, value.span,
+                                   "a '$' capture cannot contain another capture");
+                    return std::nullopt;
+                }
                 add_diagnostic("invalid-capture", diagnostic_severity::error, value.span,
                                "a '$' capture in a contract must follow an expression in a "
                                "postcondition");

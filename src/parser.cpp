@@ -337,16 +337,25 @@ private:
             }
             begin = comma + 1;
         }
+        // `this` is the first parameter of a type-scope function, and `that`, `in` or
+        // `move`, the second.
         for (auto position = std::size_t{0}; position < output.parameters.size(); ++position) {
             const auto& value = output.parameters[position];
-            if (value.name != "this") continue;
+            if (value.name != "this" && value.name != "that") continue;
+            const auto ordinal = value.name == "this" ? "first" : "second";
             if (output.scope != declaration_scope::type_scope) {
-                add_diagnostic("this-parameter-scope", value.name_span,
-                               "'this' must be the first parameter of a type-scope function");
+                add_diagnostic(value.name + "-parameter-scope", value.name_span,
+                               "'" + value.name + "' must be the " + ordinal +
+                                   " parameter of a type-scope function");
             }
-            else if (position != 0) {
-                add_diagnostic("this-parameter-position", value.name_span,
-                               "'this' must be the first parameter");
+            else if (position != (value.name == "this" ? 0u : 1u)) {
+                add_diagnostic(value.name + "-parameter-position", value.name_span,
+                               "'" + value.name + "' must be the " + ordinal + " parameter");
+            }
+            else if (value.name == "that" && value.passing != passing_style::in &&
+                     value.passing != passing_style::move) {
+                add_diagnostic("invalid-that-passing-style", value.name_span,
+                               "a 'that' parameter must be in or move");
             }
         }
         index_ = *close + 1;
@@ -545,8 +554,13 @@ private:
             output.deduction = return_deduction::by_forwarding_typed;
             ++index_;
         }
-        else if (token_at(index_).text == "forward_ref" && !at_eof() &&
-            index_ + 1 < context_.token_count() && token_at(index_ + 1).text == "_") {
+        else if (token_at(index_).text == "forward_ref") {
+            if (index_ + 1 >= context_.token_count() || token_at(index_ + 1).text != "_") {
+                add_diagnostic("invalid-return-passing", token_at(index_).span,
+                               "'forward_ref' is only valid for a deduced return type: "
+                               "-> forward_ref _");
+                return false;
+            }
             output.deduction = return_deduction::by_forwarding_ref;
             output.type = {};
             index_ += 2;

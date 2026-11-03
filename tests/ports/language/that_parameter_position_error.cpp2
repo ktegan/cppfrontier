@@ -1,0 +1,15 @@
+// Source: types.md "that": a type-scope function can have `that` as its second
+// parameter, the object to copy or move from, whose type is the current type.
+// As a first or third parameter, or outside a type, it is rejected, as upstream,
+// rather than declared as an ordinary parameter, and it is passed `in` or `move`.
+// expect-error: 'that' must be the second parameter
+// expect-error: 'that' must be the second parameter of a type-scope function
+// expect-error: a 'that' parameter must be in or move
+t: type = {
+    operator=: (out this, that) = { }
+    from: (that) -> int = 1;
+    pair: (this, x: int, that) -> int = x;
+    take: (this, inout that) = { }
+}
+copy_of: (x: int, that) -> int = x;
+main: () = { }

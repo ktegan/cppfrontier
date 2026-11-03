@@ -106,14 +106,15 @@ auto function_expression_extent(const token_list& tokens, std::size_t begin)
     position = *parameters_close + 1;
     if (position >= end) return std::nullopt;
     // `:(x) x + 1` has no `=`, which the declaration parser reports.
-    if (const auto& next = tokens[position].text;
-        next != "->" && next != "=" && next != "==" && next != "requires" && next != "throws") {
+    if (const auto& next = tokens[position].text; next != "->" && next != "=" && next != "==" &&
+        next != "requires" && next != "throws" && next != "pre" && next != "post") {
         if (is_close_bracket(next) || next == ";" || next == "," || next == ">" || next == ">>") {
             return std::nullopt;
         }
     }
     else {
-        // The return type and `requires` clause end at the `=` or `==` before the body.
+        // The return type, `requires` clause and contracts end at the `=` or `==`
+        // before the body.
         position = parser_detail::find_top_level(tokens, position, end,
             parser_detail::angle_rule::type, [&](std::size_t at) {
                 const auto& text = tokens[at].text;
@@ -203,8 +204,9 @@ auto capture_begin(const token_list& tokens, std::size_t begin, std::size_t posi
         }
         if (is_close_bracket(text)) {
             const auto open = detail::bracket_open(tokens, 0, current - 1);
-            if (!open || *open <= begin) return std::nullopt;
+            if (!open || *open < begin) return std::nullopt;
             current = *open;
+            if (current == begin) return current;
             const auto& callee = tokens[current - 1];
             if (callee.text == ">" && template_open(current - 1)) continue;
             if (callee.text == "..." && current >= begin + 2 && tokens[current - 2].text == "sizeof") {
@@ -439,6 +441,16 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
                     body.erase(body.begin() + static_cast<std::ptrdiff_t>(dollar));
                 }
                 continue;
+            }
+            // A capture is evaluated where its function expression is written,
+            // so its expression cannot capture again.
+            for (auto inner = *captured; inner < dollar; ++inner) {
+                if (body[inner].text != "$") continue;
+                result.diagnostics.push_back({"nested-capture", diagnostic_severity::error,
+                    body[inner].span,
+                    "a '$' capture cannot contain another capture - capture the value in a "
+                    "local of the enclosing function first"});
+                break;
             }
             const auto name = capture_name(joined_text(body, *captured, dollar),
                                            body[*captured].span.begin);

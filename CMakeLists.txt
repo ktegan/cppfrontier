@@ -203,15 +203,18 @@ catch_discover_tests(cppfrontier-tests
 # Whole-corpus checks with the tools/ scripts (label `corpus`); see "Verification
 # Layers" in docs/ARCHITECTURE.md. pure2-last-use iterates single values as
 # `for (x) do`, where `(x)` is grouping (docs/UPSTREAM_AUDIT.md, "`for (x) do`"),
-# and uses assignments as values ("Assignments as values"), so it is
-# rewritten first (tools/upstream-rewrites.pl).
+# and uses assignments as values ("Assignments as values"), and
+# pure2-types-order-independence-and-nesting names a parameter in a member
+# function's function expression without capturing it ("Out-of-line member
+# functions"), so they are rewritten first (tools/upstream-rewrites.pl).
 # With Clang, upstream's Clang results are the reference, and pure2-last-use
 # also fails to compile there as it does upstream.
 set(CPPFRONTIER_CORPUS_ENVIRONMENT
   "BIN=$<TARGET_FILE:cppfrontier-bin>"
   "UPSTREAM=${CMAKE_CURRENT_SOURCE_DIR}/../cppfront"
   "CXX=${CMAKE_CXX_COMPILER}"
-  "JOBS=4" "REWRITTEN=pure2-last-use")
+  "JOBS=4"
+  "REWRITTEN=pure2-last-use pure2-types-order-independence-and-nesting")
 # pure2-forward-return-diagnostics-error's `return i;` of a local `int` is a
 # by-value `-> forward _` return here (docs/UPSTREAM_DIFFERENCES.md).
 set(CPPFRONTIER_CORPUS_ALLOW "pure2-forward-return-diagnostics-error")

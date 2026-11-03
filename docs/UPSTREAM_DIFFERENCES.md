@@ -61,7 +61,7 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - A converting constructor taking a pack of the enclosing class template,
   `operator=: (out this, args...: Ts)` in `record: <Ts...> type`, lowers to
   `record(auto const& ...args)` constrained by
-  `(std::is_convertible_v<CPP2_TYPEOF(args), Ts> && ...)`. Upstream emits
+  `(std::is_convertible_v<CPP2_TYPEOF(args), std::add_const_t<Ts>&> && ...)`. Upstream emits
   `record(Ts const& ...args)` and `operator=(Ts const& ...)`, which Cpp1
   rejects for a pack whose length is not one.
 - The named-return struct of a function template carries the function's
@@ -77,8 +77,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   value, so `std::integral_constant<int, :int = 0>` parses (#790).
 - A parameter with a deduced default, `y := 2`, gets a defaulted template
   parameter (`template<typename __cpp2_default_y = std::remove_cvref_t<decltype(2)>>`)
-  so the argument can be omitted. Upstream emits `auto const& y = 2`, from
-  which Cpp1 cannot deduce when the argument is omitted.
+  so the argument can be omitted, and so does a typed `forward` parameter,
+  `forward s: std::string = "c"`, with its declared type as the default. Upstream
+  emits `auto const& y = 2` and `auto&& s = "c"`, from which Cpp1 cannot deduce
+  when the argument is omitted.
 
 ### Declaration order
 
@@ -113,6 +115,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   parses it as a flat expression (#1426).
 - `return;` is accepted in a function declared `-> void`, as functions.md
   allows; upstream rejects it.
+- A `-> forward const T` member of an `in this` receiver returns
+  `T const&`; upstream adds the receiver's `const` again, `int const const&`,
+  which does not compile.
 - `throw;` rethrows, as in Cpp1; upstream rejects it.
 - A catch parameter may be `copy` or `inout`, `catch (inout e: E)`; upstream
   requires `in`.
@@ -123,6 +128,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `continue`, and only a jump from a nested loop is a `goto`, so a `==`
   function with one is a constant expression (`constexpr_loops` port);
   upstream emits a `goto` for every named jump.
+- A function expression may have contracts, `:(x: int) pre(x > 0) = x;`, with
+  or without a return type, and a `$` in one captures for the function
+  expression. Upstream reports that an unnamed function cannot have contracts.
 - `inspect` is accepted as a declaration initializer, an `=` function body
   (`f: (o) -> std::string = inspect o -> std::string { ... };`) and an
   alternative value, where upstream reports that only inspect expressions are
@@ -197,6 +205,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `out-argument-twice` (alternatives of one `inspect` may each pass it).
   Upstream accepts it; for a deferred local the second initialization fails
   at run time.
+- An `out` parameter with a default argument, `out x: int = 3` or
+  `out x := 3`, is `out-parameter-default`, since the argument is the
+  caller's object. Upstream emits a default that does not convert to
+  `cpp2::impl::out<T>`.
 - A local without an initializer whose type is visibly a reference,
   `r: cpp1_ref<int>;` or an alias of one, is `uninitialized-reference`: a
   reference is bound where it is declared. Upstream emits
@@ -489,6 +501,11 @@ these differences.
 
 ### Other rules
 
+- A function expression directly in a member function with `this` captures
+  `[this]`, so it reads members and calls member functions by UFCS, and a
+  local or parameter of the member function named without `$` is rejected by
+  the Cpp1 compiler, as in any other function. Upstream captures `[&]`, which
+  captures such a name by reference, and a stored lambda then dangles.
 - The value after `is` is one prefix expression, as operands of the binary
   operators are, so `x is 1 + 1` is `(x is 1) + 1` and
   `x is 1 && y is 2` is two tests. Upstream takes the rest of the
