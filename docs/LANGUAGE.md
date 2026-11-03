@@ -63,8 +63,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   non-pack, and an unexpanded pack are left to the Cpp1 compiler.
 - **Access specifiers** begin only a type-scope declaration; on a namespace
   member or a local they are `misplaced-access`. A using-declaration in a
-  type, `using Base::f;`, is public, as the functions and nested types it
-  names are by default.
+  type, `using Base::f;` or `using B<T>::f;`, is public, as the functions and
+  nested types it names are by default.
 - **Conversion functions** `operator T: ...` are `conversion-function`, which
   suggests a named function or `operator=: (implicit out this, ...)`.
 - **Left to the Cpp1 compiler:** a parameter or local declared twice in one

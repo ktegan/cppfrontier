@@ -1408,6 +1408,13 @@ auto token_cursor::using_declaration(std::size_t& index, std::string& target) co
         }
         result += value.text;
         ++index;
+        // A member of a class template specialization, `using B<T>::f;`.
+        if (index < tokens_->size() && (*tokens_)[index].text == "<") {
+            const auto close = angle_close(*tokens_, index, tokens_->size());
+            if (!close) return false;
+            result += syntax_text(index, *close + 1);
+            index = *close + 1;
+        }
         return true;
     };
     if (!append_component()) return using_parse_result::invalid;
