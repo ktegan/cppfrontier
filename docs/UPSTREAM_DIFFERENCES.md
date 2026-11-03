@@ -258,6 +258,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   type whose spelling contains `strong_ordering`.
 - A function with a deduced return type may be called before its
   definition; upstream defines the caller first, which does not compile.
+- A using-directive may precede the namespace it names, which is declared
+  first; upstream emits the directive before any declaration of it.
 - A using-declaration in a type, `using Base::f;`, is public; upstream makes
   it private.
 - A comparison, compound assignment or `operator~` may be a non-member

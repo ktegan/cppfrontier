@@ -3941,7 +3941,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 if (defined != nullptr && is_namespace(*defined)) path.push_back(defined);
             }
         }
-        const auto is_function_definition = [&](std::size_t index) {
+        // Whether a chunk defines a function or object, rather than opening or
+        // closing a namespace or defining a constant.
+        const auto defines_entity = [&](std::size_t index) {
             const auto* defined = definitions[index].declaration;
             return defined != nullptr && !is_namespace(*defined);
         };
@@ -3954,7 +3956,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         auto deduced = std::multimap<std::string, std::size_t>{};
         for (std::size_t index = 0; index < definitions.size(); ++index) {
             if (const auto* declaration = definitions[index].declaration;
-                is_function_definition(index) && is_deduced(*declaration)) {
+                defines_entity(index) && is_deduced(*declaration)) {
                 deduced.emplace(declaration->name, index);
             }
         }
@@ -3962,7 +3964,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         // Objects keep their order, which is their order of initialization.
         auto objects = std::vector<std::size_t>{};
         for (std::size_t index = 0; index < definitions.size(); ++index) {
-            if (is_function_definition(index) &&
+            if (defines_entity(index) &&
                 definitions[index].declaration->kind == declaration_kind::object) {
                 objects.push_back(index);
             }
@@ -3981,7 +3983,15 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     if (!emitted[entry->second]) return false;
                 }
             }
-            return true;
+            // An operator is named by its symbol wherever that appears.
+            return std::none_of(deduced.lower_bound("operator"), deduced.end(), [&](const auto& entry) {
+                const auto& [name, other] = entry;
+                if (!name.starts_with("operator") || name == own || emitted[other]) return false;
+                const auto symbol = std::string_view{name}.substr(8);
+                return std::any_of(definitions[index].text.pieces().begin(),
+                    definitions[index].text.pieces().end(),
+                    [&](const auto& piece) { return piece.text.find(symbol) != std::string::npos; });
+            });
         };
         auto waiting = std::vector<std::size_t>{};
         const auto emit_waiting = [&](bool all) {
@@ -4011,7 +4021,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         for (std::size_t index = 0; index < definitions.size(); ++index) {
             auto& chunk = definitions[index];
             if (chunk.closes) --depth;
-            else if (!is_function_definition(index)) {
+            else if (!defines_entity(index)) {
                 if (chunk.declaration != nullptr) ++depth;
             }
             else if (!ready(index)) {

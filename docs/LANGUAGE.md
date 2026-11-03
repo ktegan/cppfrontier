@@ -49,9 +49,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   namespace that a using-directive names is declared first.
 - **Deduced return types.** A function whose return type is deduced, such
   as `f: () = 10;`, may be called before its definition: a function or
-  object definition that names a later one is defined after it, in its
-  namespaces, and namespace-scope objects keep their order of
-  initialization.
+  object definition that names a later one, or contains a later operator's
+  symbol, is defined after it, in its namespaces, and namespace-scope objects
+  keep their order of initialization. A default argument or a data member's
+  initializer is part of a declaration, so it cannot call a later one.
 - **Object aliases** are `constexpr` in a function, `inline constexpr` at
   namespace scope and `static constexpr` members at type scope.
 - **Templates.** Metafunctions come before template parameters, and a
