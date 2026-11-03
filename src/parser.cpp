@@ -337,7 +337,8 @@ private:
             }
             begin = comma + 1;
         }
-        // `this` is the first parameter of a type-scope function, and `that` the second.
+        // `this` is the first parameter of a type-scope function, and `that`, `in` or
+        // `move`, the second.
         for (auto position = std::size_t{0}; position < output.parameters.size(); ++position) {
             const auto& value = output.parameters[position];
             if (value.name != "this" && value.name != "that") continue;
@@ -350,6 +351,11 @@ private:
             else if (position != (value.name == "this" ? 0u : 1u)) {
                 add_diagnostic(value.name + "-parameter-position", value.name_span,
                                "'" + value.name + "' must be the " + ordinal + " parameter");
+            }
+            else if (value.name == "that" && value.passing != passing_style::in &&
+                     value.passing != passing_style::move) {
+                add_diagnostic("invalid-that-passing-style", value.name_span,
+                               "a 'that' parameter must be in or move");
             }
         }
         index_ = *close + 1;
