@@ -1,0 +1,5 @@
+violation: full
+show 2
+violation: not positive
+show 0
+11 2 6

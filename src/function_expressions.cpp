@@ -106,14 +106,15 @@ auto function_expression_extent(const token_list& tokens, std::size_t begin)
     position = *parameters_close + 1;
     if (position >= end) return std::nullopt;
     // `:(x) x + 1` has no `=`, which the declaration parser reports.
-    if (const auto& next = tokens[position].text;
-        next != "->" && next != "=" && next != "==" && next != "requires" && next != "throws") {
+    if (const auto& next = tokens[position].text; next != "->" && next != "=" && next != "==" &&
+        next != "requires" && next != "throws" && next != "pre" && next != "post") {
         if (is_close_bracket(next) || next == ";" || next == "," || next == ">" || next == ">>") {
             return std::nullopt;
         }
     }
     else {
-        // The return type and `requires` clause end at the `=` or `==` before the body.
+        // The return type, `requires` clause and contracts end at the `=` or `==`
+        // before the body.
         position = parser_detail::find_top_level(tokens, position, end,
             parser_detail::angle_rule::type, [&](std::size_t at) {
                 const auto& text = tokens[at].text;

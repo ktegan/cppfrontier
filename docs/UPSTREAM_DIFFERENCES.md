@@ -119,6 +119,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `T const&`; upstream adds the receiver's `const` again, `int const const&`,
   which does not compile.
 - `throw;` rethrows, as in Cpp1; upstream rejects it.
+- A function expression may have contracts, `:(x: int) pre(x > 0) = x;`, with
+  or without a return type, and a `$` in one captures for the function
+  expression. Upstream reports that an unnamed function cannot have contracts.
 - `inspect` is accepted as a declaration initializer, an `=` function body
   (`f: (o) -> std::string = inspect o -> std::string { ... };`) and an
   alternative value, where upstream reports that only inspect expressions are

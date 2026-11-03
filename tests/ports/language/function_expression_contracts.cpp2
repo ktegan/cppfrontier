@@ -1,0 +1,23 @@
+// Source: functions.md "Contracts" and expressions.md "Function expressions": a
+// function expression may have preconditions and postconditions with or
+// without a return type, and a capture in one is a capture of the function
+// expression. Upstream reports that an unnamed function cannot have contracts.
+#include <iostream>
+#include <vector>
+on_violation: (msg: *const char, copy loc: std::source_location) = {
+    _ = loc;
+    std::cout << "violation: " << msg << "\n";
+}
+main: () = {
+    cpp2::cpp2_default.set_handler(on_violation&);
+    limit := 10;
+    push := :(inout v: std::vector<int>) post(v.ssize() <= limit$, "full") = { v.push_back(1); };
+    show := :(x: int) pre(x > 0, "not positive") = { std::cout << "show " << x << "\n"; };
+    next := :(x: int) pre<cpp2::bounds_safety>(x < 100) = x + 1;
+    w: std::vector<int> = (1, 2, 3, 4, 5, 6, 7, 8, 9);
+    push(w);
+    push(w);
+    show(2);
+    show(0);
+    std::cout << w.size() << " " << next(1) << " " << :(x: int) pre(x > 0) = x * 3;(2) << "\n";
+}
