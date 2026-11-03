@@ -1461,7 +1461,18 @@ auto block_parser::parse_statement_parameters(const token& current) -> step {
         if (context.parameter_passing_style(tokens[position].text)) ++position;
         if (position + 1 >= close || !is_declaration_name(tokens[position])) return step::unhandled;
         const auto separator = tokens[position + 1].text;
-        if (separator != ":" && separator != ":=") return step::unhandled;
+        // Only `out`, `move` and `forward` mark an argument, so `(copy i = 0)`
+        // is a statement parameter missing its `:`.
+        if (separator == "=" && position != head && tokens[head].text != "out" &&
+            tokens[head].text != "move" && tokens[head].text != "forward") {
+            context.add_diagnostic("statement-parameter-declaration",
+                                   diagnostic_severity::error, tokens[position + 1].span,
+                                   "a statement parameter is declared 'name := value' or "
+                                   "'name: type = value'");
+        }
+        else if (separator != ":" && separator != ":=") {
+            return step::unhandled;
+        }
         // The type, for `name: type =`, ends at the top-level `=`.
         auto equals = position + 1;
         if (separator == ":") {
