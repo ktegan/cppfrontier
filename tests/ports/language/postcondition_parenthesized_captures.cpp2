@@ -1,0 +1,21 @@
+// Source: functions.md "Contracts" and expressions.md "Capture": a capture
+// `(expr)$` captures the value of a parenthesized expression, also when it
+// begins a postcondition's condition or message.
+#include <iostream>
+#include <string>
+on_violation: (msg: *const char, copy loc: std::source_location) = {
+    _ = loc;
+    std::cout << "violation: " << msg << "\n";
+}
+grow: (inout x: int) post((x + 1)$ == x, "grew by one") = { x += 1; }
+grow_twice: (inout x: int) post((x * 2)$ == x) post(x == (x * 2)$, "doubled") = { x *= 3; }
+grow_list: (inout s: std::string) post((s.size())$ + 1 == s.size()) = { s += "!"; }
+main: () = {
+    cpp2::cpp2_default.set_handler(on_violation&);
+    i := 2;
+    grow(i);
+    grow_twice(i);
+    s: std::string = "hi";
+    grow_list(s);
+    std::cout << i << " " << s << "\n";
+}

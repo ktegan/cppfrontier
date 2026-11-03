@@ -204,8 +204,9 @@ auto capture_begin(const token_list& tokens, std::size_t begin, std::size_t posi
         }
         if (is_close_bracket(text)) {
             const auto open = detail::bracket_open(tokens, 0, current - 1);
-            if (!open || *open <= begin) return std::nullopt;
+            if (!open || *open < begin) return std::nullopt;
             current = *open;
+            if (current == begin) return current;
             const auto& callee = tokens[current - 1];
             if (callee.text == ">" && template_open(current - 1)) continue;
             if (callee.text == "..." && current >= begin + 2 && tokens[current - 2].text == "sizeof") {
