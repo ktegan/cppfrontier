@@ -3969,6 +3969,21 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 objects.push_back(index);
             }
         }
+        // The names in each definition's text and in its source, which holds
+        // its function expressions.
+        auto names_of = std::vector<std::set<std::string>>(definitions.size());
+        for (std::size_t index = 0; index < definitions.size(); ++index) {
+            if (!defines_entity(index)) continue;
+            auto& names = names_of[index];
+            names = names_in(definitions[index].text);
+            const auto& span = definitions[index].declaration->span;
+            auto first = std::lower_bound(identifiers.begin(), identifiers.end(), at(span.begin),
+                [&](const auto* value, const auto& position) { return at(value->span.begin) < position; });
+            for (; first != identifiers.end() && at((*first)->span.begin) <= at(span.end); ++first) {
+                const auto& text = (*first)->text;
+                names.emplace(text.substr(text.rfind("::") == std::string::npos ? 0 : text.rfind("::") + 2));
+            }
+        }
         const auto ready = [&](std::size_t index) {
             if (definitions[index].declaration->kind == declaration_kind::object &&
                 std::any_of(objects.begin(), objects.end(), [&](std::size_t other) {
@@ -3977,7 +3992,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 return false;
             }
             const auto& own = definitions[index].declaration->name;
-            for (const auto& name : names_in(definitions[index].text)) {
+            for (const auto& name : names_of[index]) {
                 if (name == own) continue;
                 for (auto [entry, last] = deduced.equal_range(name); entry != last; ++entry) {
                     if (!emitted[entry->second]) return false;
