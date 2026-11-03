@@ -2713,6 +2713,10 @@ struct line_chunk final {
     std::uint32_t line = 0;
     line_text text;
     std::uint32_t end_line = 0;
+    // The function or object a definition defines, or the namespace it opens.
+    const ir_declaration* declaration = nullptr;
+    // Whether it closes a namespace.
+    bool closes = false;
 };
 
 // The out-of-line definitions of the member functions of `type` and its nested
@@ -2733,7 +2737,7 @@ auto render_out_of_line_members(const ir_declaration& type,
         else if (is_defined_out_of_line(member, expression_options)) {
             result.push_back({member.span.begin.line,
                 render_declaration(member, expression_options, member_mode::definition,
-                                   qualifier, heads), member.span.end.line});
+                                   qualifier, heads), member.span.end.line, &member});
         }
         else if (member.is_lazy || is_alias_defined_out_of_line(type, member)) {
             // A nested type's name is qualified outside its enclosing type.
@@ -3649,13 +3653,13 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         else if (is_phase2(declaration)) {
             result.push_back({declaration.span.begin.line,
                               render_declaration(declaration, expression_options),
-                              declaration.span.end.line});
+                              declaration.span.end.line, &declaration});
         }
         else if (is_namespace(declaration) && contains(contains, declaration, is_definition)) {
             result.push_back({declaration.span.begin.line,
-                              namespace_head(declaration.name) + " {"});
+                              namespace_head(declaration.name) + " {", 0, &declaration});
             for (const auto& member : declaration.members) self(self, member, result);
-            result.push_back({declaration.span.end.line, "}"});
+            result.push_back({declaration.span.end.line, "}", 0, nullptr, true});
         }
     };
     // What `select` renders for the declarations in `declaration`, its
@@ -3904,10 +3908,111 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             ? render_declaration(declaration, expression_options, member_mode::declaration)
             : line_text{};
     });
-    for (const auto& declaration : program.declarations) {
+    // The definitions in source order, except that one naming a function
+    // whose return type is deduced, defined later, waits until after it, since
+    // Cpp1 cannot call such a function before its definition. A definition
+    // that waits is emitted at file scope, in its namespaces.
+    {
         auto definitions = std::vector<line_chunk>{};
-        render_function_definitions(render_function_definitions, declaration, definitions);
-        emit_chunks(std::move(definitions));
+        auto paths = std::vector<std::vector<const ir_declaration*>>{};
+        auto path = std::vector<const ir_declaration*>{};
+        for (const auto& declaration : program.declarations) {
+            const auto first = definitions.size();
+            render_function_definitions(render_function_definitions, declaration, definitions);
+            for (auto index = first; index < definitions.size(); ++index) {
+                const auto* defined = definitions[index].declaration;
+                if (definitions[index].closes) path.pop_back();
+                paths.push_back(path);
+                if (defined != nullptr && is_namespace(*defined)) path.push_back(defined);
+            }
+        }
+        const auto is_function_definition = [&](std::size_t index) {
+            const auto* defined = definitions[index].declaration;
+            return defined != nullptr && !is_namespace(*defined);
+        };
+        const auto is_deduced = [](const ir_declaration& declaration) {
+            if (declaration.kind != declaration_kind::function) return false;
+            const auto form = return_form_of(declaration);
+            return form == return_form::deduced_value || form == return_form::deduced_forwarding ||
+                form == return_form::deduced_forwarding_ref || form == return_form::implicit_deduced;
+        };
+        auto deduced = std::multimap<std::string, std::size_t>{};
+        for (std::size_t index = 0; index < definitions.size(); ++index) {
+            if (const auto* declaration = definitions[index].declaration;
+                is_function_definition(index) && is_deduced(*declaration)) {
+                deduced.emplace(declaration->name, index);
+            }
+        }
+        auto emitted = std::vector<bool>(definitions.size(), false);
+        // Objects keep their order, which is their order of initialization.
+        auto objects = std::vector<std::size_t>{};
+        for (std::size_t index = 0; index < definitions.size(); ++index) {
+            if (is_function_definition(index) &&
+                definitions[index].declaration->kind == declaration_kind::object) {
+                objects.push_back(index);
+            }
+        }
+        const auto ready = [&](std::size_t index) {
+            if (definitions[index].declaration->kind == declaration_kind::object &&
+                std::any_of(objects.begin(), objects.end(), [&](std::size_t other) {
+                    return other < index && !emitted[other];
+                })) {
+                return false;
+            }
+            const auto& own = definitions[index].declaration->name;
+            for (const auto& name : names_in(definitions[index].text)) {
+                if (name == own) continue;
+                for (auto [entry, last] = deduced.equal_range(name); entry != last; ++entry) {
+                    if (!emitted[entry->second]) return false;
+                }
+            }
+            return true;
+        };
+        auto waiting = std::vector<std::size_t>{};
+        const auto emit_waiting = [&](bool all) {
+            for (auto progress = true; progress;) {
+                progress = false;
+                for (auto entry = waiting.begin(); entry != waiting.end();) {
+                    if (!all && !ready(*entry)) {
+                        ++entry;
+                        continue;
+                    }
+                    auto& chunk = definitions[*entry];
+                    auto wrapped = line_text{};
+                    for (const auto* space : paths[*entry]) {
+                        wrapped += namespace_head(space->name) + " { ";
+                    }
+                    wrapped.append(std::move(chunk.text));
+                    for (std::size_t level = 0; level < paths[*entry].size(); ++level) wrapped += " }";
+                    output.add_raw("\n");
+                    emit_line(chunk.line, std::move(wrapped), chunk.end_line);
+                    emitted[*entry] = true;
+                    entry = waiting.erase(entry);
+                    progress = true;
+                }
+            }
+        };
+        auto depth = std::size_t{0};
+        for (std::size_t index = 0; index < definitions.size(); ++index) {
+            auto& chunk = definitions[index];
+            if (chunk.closes) --depth;
+            else if (!is_function_definition(index)) {
+                if (chunk.declaration != nullptr) ++depth;
+            }
+            else if (!ready(index)) {
+                waiting.push_back(index);
+                continue;
+            }
+            else {
+                emitted[index] = true;
+            }
+            if (!chunk.text.empty()) {
+                output.add_raw("\n");
+                emit_line(chunk.line, std::move(chunk.text), chunk.end_line);
+            }
+            if (depth == 0) emit_waiting(false);
+        }
+        emit_waiting(true);
     }
     emit_selected([](const ir_declaration& declaration) {
         return line_text{declaration.trailing_cpp1};

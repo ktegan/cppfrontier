@@ -45,6 +45,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   declared before that use, with the later constants and constexpr functions
   it names. It stays in place when something it names, or a Cpp1 line, comes
   between the two.
+- **Deduced return types.** A function whose return type is deduced, such
+  as `f: () = 10;`, may be called before its definition: a function or
+  object definition that names a later one is defined after it, in its
+  namespaces, and namespace-scope objects keep their order of
+  initialization.
 - **Object aliases** are `constexpr` in a function, `inline constexpr` at
   namespace scope and `static constexpr` members at type scope.
 - **Templates.** Metafunctions come before template parameters, and a

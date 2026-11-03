@@ -1,0 +1,27 @@
+// Source: hello-world.md "Order-independent by default": a function whose
+// return type is deduced, such as an expression body, may be called before
+// its definition, from a function, a member function, a namespace-scope
+// object's initializer or another namespace. Cpp1 cannot call it before its
+// definition, so the definitions that name it follow it; objects keep their
+// order of initialization. Upstream emits the definitions in source order,
+// which does not compile.
+total: () -> int = base() + twice(2) + first;
+first: int = base();
+second: int = first + 1;
+base: () = 10;
+twice: (x) = x * 2;
+N: namespace = {
+    use: () -> int = M::triple(3) + local();
+    local: () = 7;
+    Counter: <T> type = {
+        get: (this) -> int = start() + 1;
+        start: (this) = 40;
+    }
+}
+M: namespace = {
+    triple: (x: int) = x * 3;
+}
+main: () = {
+    c: N::Counter<int> = ();
+    std::cout << total() << " " << first << second << " " << N::use() << " " << c.get() << "\n";
+}

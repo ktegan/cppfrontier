@@ -256,6 +256,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `std::` ordering categories spelled exactly or a deduced type
   (`comparison-return-type`). Upstream checks by substring, so it accepts any
   type whose spelling contains `strong_ordering`.
+- A function with a deduced return type may be called before its
+  definition; upstream defines the caller first, which does not compile.
 - A using-declaration in a type, `using Base::f;`, is public; upstream makes
   it private.
 - A comparison, compound assignment or `operator~` may be a non-member
