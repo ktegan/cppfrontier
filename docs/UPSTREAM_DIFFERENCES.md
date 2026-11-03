@@ -67,7 +67,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - A pack of bases, `this: Ts...`, is a Cpp1 base pack expansion. Its
   initializer `= ()` is `Ts{}...`, `Ts... = ts...;` in a constructor is
   `Ts{ts}...`, and an assignment, written or generated, is the fold
-  `(Ts::operator=(v), ...)`. Upstream does not parse a pack base.
+  `(Ts::operator=(v), ...)`; @hashable combines each base's hash. Upstream
+  does not parse a pack base.
 - The named-return struct of a function template carries the function's
   template head (`template<typename X> struct g_ret`, returned as `g_ret<X>`),
   where upstream asserts. Operators get valid names such as

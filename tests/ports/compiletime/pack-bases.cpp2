@@ -2,7 +2,8 @@
 // mixin idiom `struct mix : Ts... { }`. A pack of bases `this: Ts...` is
 // initialized as `Ts{value}...`, `Ts... = ts...;` in a constructor as
 // `Ts{ts}...`, and assigned by a fold `(Ts::operator=(v), ...)`, also in the
-// copy and move members @value generates. Upstream does not parse a pack base.
+// copy and move members @value generates; @hashable combines each base's hash.
+// Upstream does not parse a pack base.
 A: @value type = {
     public x: int = 1;
     operator=: (out this, v: int) = { x = v; }
@@ -29,6 +30,11 @@ mix: @value <Ts...: type> type = {
     tag: int = 5;
     get: (this) -> int = tag;
 }
+C: @hashable type = { public z: int = 3; }
+hmix: @hashable <Ts...: type> type = {
+    this: Ts... = ();
+    tag: int = 5;
+}
 main: () = {
     o: over<A, B> = (3, A(10), B(20));
     std::cout << o.x << " " << o.y << " " << o.count() << "\n";
@@ -38,4 +44,9 @@ main: () = {
     c := m;
     c = m;
     std::cout << c.x << " " << c.y << " " << c.get() << " " << (c == m) << "\n";
+    h: hmix<C> = ();
+    expected: size_t = 0;
+    cpp2::hash_combine(expected, C().hash());
+    cpp2::hash_combine(expected, std::hash<int>()(5));
+    std::cout << (h.hash() == expected) << "\n";
 }
