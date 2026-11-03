@@ -674,6 +674,18 @@ auto token_cursor::diagnose_top_level_comma(std::size_t begin, std::size_t end) 
     return true;
 }
 
+auto token_cursor::diagnose_misplaced_access(std::size_t index) -> bool {
+    const auto& value = token_at(index);
+    if (value.kind != token_kind::keyword ||
+        (value.text != "public" && value.text != "protected" && value.text != "private") ||
+        !is_declaration_name(token_at(index + 1))) {
+        return false;
+    }
+    add_diagnostic("misplaced-access", diagnostic_severity::error, value.span,
+                   "an access-specifier is only allowed on a type-scope (member) declaration");
+    return true;
+}
+
 namespace {
 
 struct expression_problem final {

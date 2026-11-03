@@ -39,6 +39,7 @@ public:
         auto tree = ast{};
         while (!at_eof()) {
             const auto before = index_;
+            if (context_.diagnose_misplaced_access(index_)) ++index_;
             if (!consume_declaration(tree)) {
                 if (token_at(index_).text == ";") diagnose_empty_declaration();
                 else {
@@ -609,7 +610,11 @@ private:
                 continue;
             }
             if (using_result == parser_detail::using_parse_result::invalid) return false;
-            if (token_at(index_).kind == token_kind::keyword &&
+            if (output.kind == declaration_kind::namespace_node &&
+                context_.diagnose_misplaced_access(index_)) {
+                ++index_;
+            }
+            else if (token_at(index_).kind == token_kind::keyword &&
                 (token_at(index_).text == "public" || token_at(index_).text == "protected" ||
                  token_at(index_).text == "private")) {
                 member->access = token_at(index_).text == "public" ? access_kind::public_access :

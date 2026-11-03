@@ -181,6 +181,9 @@ public:
     // Reports a `,` in [begin, end) outside brackets and template argument
     // lists; returns whether there was one.
     auto diagnose_top_level_comma(std::size_t begin, std::size_t end) -> bool;
+    // Reports an access specifier at `index` before a declaration outside a
+    // type; returns whether there was one.
+    auto diagnose_misplaced_access(std::size_t index) -> bool;
     // Reports the first problem in the expression `value` at its token in
     // [begin, end): an operand that directly follows another, as in `x y`, a
     // token that is part of no expression, or an assignment used as a value;

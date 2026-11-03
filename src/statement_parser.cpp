@@ -380,6 +380,11 @@ auto block_parser::parse_statement(const token& current) -> step {
         flush();
         return step::next;
     }
+    if (statement_begin == index && !saw_expression_start &&
+        context.diagnose_misplaced_access(index)) {
+        statement_begin = ++index;
+        return step::next;
+    }
     if (current.text == "return") return parse_return(current);
     if (current.kind == token_kind::keyword && current.text == "try") return parse_try(current);
     if (current.text == "{") return parse_compound(current);
