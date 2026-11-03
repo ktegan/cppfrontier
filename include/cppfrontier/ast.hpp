@@ -321,6 +321,9 @@ struct statement final : ast_node {
         std::string label;
         // The target loop's `label_instance`.
         std::size_t label_instance = 0;
+        // Whether the target is not the innermost enclosing loop, so the
+        // jump is a Cpp1 `goto`.
+        bool crosses_loops = false;
     };
 
     // `block`, `try_statement`, `defer_statement` and `unsafe_block`; only a
@@ -361,6 +364,9 @@ struct statement final : ast_node {
         // The number of earlier loops of the function with this label, which
         // gives each loop its own Cpp1 labels.
         std::size_t label_instance = 0;
+        // Whether a jump from a nested loop targets this loop, which then
+        // has Cpp1 labels.
+        bool needs_labels = false;
     };
 
     using form_type = std::variant<expression_form, declaration_form, destructuring_form,

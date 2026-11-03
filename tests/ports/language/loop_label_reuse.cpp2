@@ -1,19 +1,24 @@
 // Source: functions.md "Loop names, break, and continue": a loop is named
 // with the usual `name :` syntax. Exercises loops of one function that share
-// a name, in one block and in the branches of an `if`, and a nested loop
-// whose name hides the enclosing loop's, which `break` and `continue` in it
-// name. Each loop gets its own Cpp1 labels; upstream emits the same labels
-// twice, which does not compile.
+// a name, in one block and in the branches of an `if`, each left from a
+// nested loop, and a nested loop whose name hides the enclosing loop's,
+// which `break` and `continue` in it name. A jump to the innermost loop is a
+// Cpp1 `break` or `continue`, and one from a nested loop a `goto` to labels
+// of its target, which each loop has its own of; upstream emits the same
+// labels for two loops, which does not compile.
 #include <iostream>
 #include <vector>
 
 f: (b: bool) = {
     v: std::vector<int> = (1, 2, 3);
     if b {
-        lp: for v do (x) { if x == 2 { break lp; } std::cout << "a" << x; }
+        lp: for v do (x) {
+            for v do (y) { if x == 2 { break lp; } }
+            std::cout << "a" << x;
+        }
     } else {
         lp: for v next std::cout << "n" do (x) {
-            if x == 2 { continue lp; }
+            for v do (y) { if x == 2 { continue lp; } }
             std::cout << "b" << x;
         }
     }
@@ -24,8 +29,15 @@ main: () = {
     f(true);
     f(false);
     i := 0;
-    lp: while i < 3 next i++ { if i == 1 { continue lp; } std::cout << "c" << i; }
-    lp: do { if i == 1 { break lp; } std::cout << "d" << i; i--; } while true;
+    lp: while i < 3 next i++ {
+        while true { if i == 1 { continue lp; } break; }
+        std::cout << "c" << i;
+    }
+    lp: do {
+        while true { if i == 1 { break lp; } break; }
+        std::cout << "d" << i;
+        i--;
+    } while true;
     std::cout << "\n";
     v: std::vector<int> = (1, 2, 3);
     o: for v do (x) {

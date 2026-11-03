@@ -234,12 +234,13 @@ auto check_statement_parameter(token_cursor& context, const parameter& value,
 }
 
 // Reports each `break` or `continue` in `statements` naming no enclosing
-// loop, and numbers each labeled loop, and the jumps to it, by the earlier
-// loops of the function with its label. A jump names the innermost enclosing
-// loop with its label; `loops` holds the enclosing loops, innermost last, and
-// `counts` the loops of the function so far by label.
+// loop, numbers each labeled loop, and the jumps to it, by the earlier loops
+// of the function with its label, and marks the jumps from nested loops. A
+// jump names the innermost enclosing loop with its label; `loops` holds the
+// enclosing loops, innermost last, and `counts` the loops of the function so
+// far by label.
 auto check_jumps(token_cursor& context, statement_list& statements,
-                 std::vector<const statement::loop_form*>& loops,
+                 std::vector<statement::loop_form*>& loops,
                  std::map<std::string, std::size_t>& counts) -> void {
     for (const auto& current : statements) {
         if (auto* jump = std::get_if<statement::jump_form>(&current->form);
@@ -248,6 +249,8 @@ auto check_jumps(token_cursor& context, statement_list& statements,
                 [&](const auto* loop) { return loop->label == jump->label; });
             if (target != loops.rend()) {
                 jump->label_instance = (*target)->label_instance;
+                jump->crosses_loops = target != loops.rbegin();
+                (*target)->needs_labels = (*target)->needs_labels || jump->crosses_loops;
             }
             else {
                 const auto keyword = current->kind == statement_kind::break_statement
@@ -1911,7 +1914,7 @@ auto statement_parser::parse_block(std::vector<std::unique_ptr<statement>>& stat
         }
     }
     if (depth == 0) {
-        auto loops = std::vector<const statement::loop_form*>{};
+        auto loops = std::vector<statement::loop_form*>{};
         auto counts = std::map<std::string, std::size_t>{};
         check_jumps(context, statements, loops, counts);
     }
