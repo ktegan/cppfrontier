@@ -1,0 +1,29 @@
+// Source: declarations.md "Aliases" and metafunctions.md "@enum": a type-scope
+// object alias whose type names its enclosing class template, bare (`w`) or
+// with arguments (`w<T>`), is defined after the class as `w<T> w<T>::zero`,
+// also when the template is nested in another one and for a templated @enum.
+// Upstream emits the bare name, `w w<T>::zero`, which does not compile.
+w: <T: type> type = {
+    public v: T = ();
+    operator=: (out this, x: T) == { v = x; }
+    zero: w == (T());
+    one: w<T> == (T(1));
+}
+outer: <T: type> type = {
+    inner: <U: type> type = {
+        public u: U = ();
+        public t: T = ();
+        operator=: (out this, x: U, y: T) == { u = x; t = y; }
+        first: inner == (U(2), T(3));
+    }
+}
+level: @enum <T: type> type = {
+    low;
+    high;
+}
+main: () = {
+    std::cout << w<int>::zero.v << " " << w<int>::one.v << "\n";
+    std::cout << outer<char>::inner<int>::first.u << " "
+              << (outer<char>::inner<int>::first.t as int) << "\n";
+    std::cout << level<int>::high.to_string() << " " << (level<int>::low < level<int>::high) << "\n";
+}

@@ -2727,12 +2727,12 @@ auto render_out_of_line_members(const ir_declaration& type,
                                    qualifier, heads), member.span.end.line});
         }
         else if (member.is_lazy || is_alias_defined_out_of_line(type, member)) {
-            // A nested type's name is qualified outside its enclosing type.
-            // Nested type names are qualified outside their enclosing type.
+            // The type's name is qualified, with its template arguments,
+            // outside the type.
             auto alias_type = member.type;
-            if (!outer.empty()) {
-                qualify_name(alias_type, type.name, parse_type(outer.substr(0, outer.size() - 2)),
-                             in_template);
+            if (!outer.empty() || !type.template_parameters.empty()) {
+                qualify_name(alias_type, type.name,
+                             parse_type(qualifier.substr(0, qualifier.size() - 2)), in_template);
             }
             if (member.is_lazy) {
                 result.push_back({member.span.begin.line,
