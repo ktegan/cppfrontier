@@ -3212,8 +3212,15 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     // using-directive, are hoisted ahead of all type definitions; the rest
     // wait in source order for the names they may need.
     auto unhoisted_names = cpp1_declared_names(source);
-    // The first line of a using-directive, `using namespace n;` or `using n::_;`.
+    // The first line of a using-directive, `using namespace n;` or `using n::_;`,
+    // and the innermost namespace that each names.
     auto directive_line = std::numeric_limits<std::uint32_t>::max();
+    auto directive_namespaces = std::set<std::string>{};
+    const auto add_directive_namespace = [&](std::string_view target) {
+        const auto separator = target.rfind("::");
+        directive_namespaces.emplace(
+            separator == std::string_view::npos ? target : target.substr(separator + 2));
+    };
     for (std::size_t index = 0; index < source.lines().size(); ++index) {
         const auto& line = source.lines()[index];
         auto text = std::string_view{line.text};
@@ -3223,15 +3230,21 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         const auto blank = text.find_first_not_of(" \t");
         if (blank != 0 && blank != std::string_view::npos &&
             text.substr(blank).starts_with("namespace")) {
-            directive_line = static_cast<std::uint32_t>(index + 1);
-            break;
+            directive_line = std::min(directive_line, static_cast<std::uint32_t>(index + 1));
+            text.remove_prefix(blank + 9);
+            text.remove_prefix(std::min(text.size(), text.find_first_not_of(" \t")));
+            add_directive_namespace(text.substr(0, text.find_first_of(" \t;")));
         }
     }
     const auto collect_hoisting_limits = [&](const auto& self,
                                              const ir_declaration& declaration) -> void {
         if (declaration.kind == declaration_kind::using_declaration) {
             const auto last = using_declared_name(declaration);
-            if (last == "_") directive_line = std::min(directive_line, declaration.span.begin.line);
+            if (last == "_") {
+                directive_line = std::min(directive_line, declaration.span.begin.line);
+                const auto& target = declaration.using_name;
+                add_directive_namespace(std::string_view{target}.substr(0, target.size() - 3));
+            }
             else unhoisted_names.insert(last);
         }
         if (declaration.kind == declaration_kind::object) unhoisted_names.insert(declaration.name);
@@ -3381,7 +3394,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     };
     auto render_type_declarations = [&](const auto& self, const ir_declaration& declaration,
                                         bool late) -> line_text {
+        // A namespace that a using-directive names is declared, even if empty.
         const auto in_stage = [&](const ir_declaration& value) {
+            if (is_namespace(value)) return !late && directive_namespaces.contains(value.name);
             return is_type(value) ? is_constrained_type(value) == late
                                   : !late && is_hoisted_function(value);
         };
@@ -3393,7 +3408,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             result += "\n";
             return result;
         };
-        if (in_stage(declaration)) {
+        if (!is_namespace(declaration) && in_stage(declaration)) {
             if (is_type(declaration)) {
                 return on_line(render_template_prefix(declaration) +
                                render_constraint(declaration) + "struct " +
