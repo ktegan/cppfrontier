@@ -45,12 +45,20 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   declared before that use, with the later constants and constexpr functions
   it names. It stays in place when something it names, or a Cpp1 line, comes
   between the two.
+- **Deduced result types.** A function that deduces its result type (`-> _`,
+  `-> forward _`, an expression body without `->`) can be called before its
+  definition, as a constexpr function can: one that names no Cpp2 type and
+  nothing declared later is defined where it appears, and a member function
+  in its type. Otherwise the Cpp1 compiler reports the use before deduction.
 - **Object aliases** are `constexpr` in a function, `inline constexpr` at
   namespace scope and `static constexpr` members at type scope.
 - **Templates.** Metafunctions come before template parameters, and a
   trailing comma in `<...>` is dropped, as in every list. A template
   parameter declared twice, and a pack that is not the last parameter of a
-  template other than a function, are diagnosed. A `requires` clause follows
+  template other than a function, are diagnosed, as are template parameters
+  or a `requires` clause on a namespace (`namespace-template-parameters`) and a
+  template declared in a function body (`local-template`), which Cpp1 does not
+  allow. A `requires` clause follows
   a function's declarator and precedes a type, object or alias. A template
   parameter that shadows an enclosing one, a fold or `sizeof...` over a
   non-pack, and an unexpanded pack are left to the Cpp1 compiler.

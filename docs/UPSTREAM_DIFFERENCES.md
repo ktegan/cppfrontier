@@ -95,7 +95,14 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   order, so the use does not compile.
 - A `==` (constexpr) function that names no Cpp2 type and no later function is
   defined at its source position, so a file-scope Cpp1 `static_assert` after
-  it can call it (#1074).
+  it can call it (#1074). So is a function that deduces its result type, and
+  such a member function is defined in its type, so an earlier caller
+  compiles; upstream defines them after all functions, where the call is a
+  use before deduction of `auto`.
+- A type-scope alias whose type names its enclosing class template, bare
+  (`zero: w == (T());`) or nested in another template, is defined as
+  `w<T> w<T>::zero`; upstream emits `w w<T>::zero`, which does not compile, so
+  a templated `@enum` works here.
 - A type-scope object alias is a `static constexpr` member defined in the
   class, so later members can use it in constant expressions, such as an array
   bound (#1221). An alias whose type names its enclosing type also works in
@@ -222,6 +229,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   never a comparison, so there `>=` closes the list as upstream.
 - A template parameter declared twice, and a pack before the last parameter of
   a template that is not a function, are diagnosed; upstream emits both.
+- A template declared in a function body, `a: <T> type == std::vector<T>;`,
+  `k: <T> int == 1;` or `v: <T> int = 0;`, is `local-template`; upstream emits
+  a block-scope template, which Cpp1 rejects.
 - A virtual function that deduces its return type (`f: (virtual this) = 1;`,
   `-> _`) is rejected, since Cpp1 does not allow it; upstream emits
   `virtual auto`, which GCC accepts and Clang rejects.
