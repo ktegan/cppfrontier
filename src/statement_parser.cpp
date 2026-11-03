@@ -221,11 +221,13 @@ auto escaping_jump(const statement_list& statements, std::vector<std::string> la
     return nullptr;
 }
 
-// A statement, loop or catch parameter is initialized where it is declared,
-// by its initializer, an element or the exception, so it cannot be `out`,
-// which would construct it; `kind` names the parameter for the message.
-auto check_not_out(token_cursor& context, const parameter& value, const token& head,
-                   std::string_view kind) -> void {
+// Checks a statement, loop or catch parameter as a function parameter's
+// passing and type. It is initialized where it is declared, by its
+// initializer, an element or the exception, so it cannot be `out`, which
+// would construct it; `kind` names the parameter for the message.
+auto check_statement_parameter(token_cursor& context, const parameter& value,
+                               const token& head, std::string_view kind) -> void {
+    context.check_in_parameter_type(value);
     if (value.passing != passing_style::out) return;
     context.add_diagnostic("statement-parameter-out", diagnostic_severity::error, head.span,
                            "a " + std::string{kind} + " parameter cannot be 'out'");
@@ -1009,9 +1011,8 @@ auto block_parser::parse_loop_or_branch(const token& current, bool is_labeled_lo
                     "expected a loop parameter name with an optional type");
                 return step::stop;
             }
-            context.check_in_parameter_type(range_parameter_value);
-            check_not_out(context, range_parameter_value, context.token_at(parameter_begin + 1),
-                          "loop");
+            check_statement_parameter(context, range_parameter_value,
+                                      context.token_at(parameter_begin + 1), "loop");
             range_parameter = std::move(range_parameter_value);
             next = std::move(next_text);
             ++index;
@@ -1319,7 +1320,7 @@ auto block_parser::parse_try(const token& current) -> step {
             handler_failed = true;
             return step::stop;
         }
-        check_not_out(context, caught, context.token_at(index + 1), "catch");
+        check_statement_parameter(context, caught, context.token_at(index + 1), "catch");
         index = *parameter_close + 1;
         const auto body_open = context.token_at(index);
         if (body_open.text != "{") {
@@ -1500,7 +1501,7 @@ auto block_parser::parse_statement_parameters(const token& current) -> step {
             return step::unhandled;
         }
         context.check_anonymous_object(value.name, value.type, value.name_span);
-        check_not_out(context, value, context.token_at(head), "statement");
+        check_statement_parameter(context, value, context.token_at(head), "statement");
         auto initializer = parsed_expression{context.source_at(
             tokens[equals + 1].span.begin, tokens[end - 1].span.end), false, false, false,
             tokens[equals + 1].span.begin};

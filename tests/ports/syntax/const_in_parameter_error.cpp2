@@ -1,8 +1,16 @@
-// Source: Cpp1 `void f(const int x)` and `for (const auto& x : v)` ported
-// with their `const`. functions.md: an `in` parameter is always const.
-// expect-error: an 'in' parameter is always const, 'const' isn't needed and isn't allowed
+// Source: Cpp1 `void f(const int x)`, `for (const auto& x : v)`,
+// `catch (const int& e)` and a `const` local ported with their `const`.
+// functions.md: an `in` parameter is always const, and statement, loop and
+// catch parameters are parameters.
+// expect-error: const_in_parameter_error.cpp2(9,11): error: an 'in' parameter is always const
+// expect-error: const_in_parameter_error.cpp2(12,18): error: an 'in' parameter is always const
+// expect-error: const_in_parameter_error.cpp2(14,15): error: an 'in' parameter is always const
+// expect-error: const_in_parameter_error.cpp2(15,9): error: an 'in' parameter is always const
 f: (in x: const int) = { std::cout << x; }
 main: () = {
     v: std::vector<int> = (1, 2);
     for v do (x: const int) { f(x); }
+    try { throw(1); }
+    catch (e: const int) { f(e); }
+    (n: const int = 3) { f(n); }
 }
