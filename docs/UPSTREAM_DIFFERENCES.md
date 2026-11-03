@@ -324,7 +324,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   function type.
 - A type alias's value takes the checks of a declared type: `A: type ==
   int&;` and `y: decltype(x)& = x;` are `cpp1-reference-type`. Upstream
-  rejects both as parse errors.
+  rejects both as parse errors. A value that is not one type-id,
+  `a: type == int = 3;` or `c: <T> type == 5;`, is `unexpected-type-token`;
+  upstream emits `using a = int = 3;`.
 - `decltype(x)` of a deferred local or an `out` parameter is its declared
   type; upstream's is `T&` from `x.value()`, so `y: decltype(x) = 5;` does
   not compile.

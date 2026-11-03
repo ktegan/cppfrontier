@@ -376,6 +376,7 @@ auto token_cursor::check_type_tokens(std::size_t begin, std::size_t end) -> void
     add_diagnostic("unexpected-type-token", diagnostic_severity::error, stray.span,
                    stray.text == "["
                        ? std::string{"C-style array types are not allowed, use std::array instead"}
+                       : used == begin ? "expected a type, not '" + stray.text + "'"
                        : "'" + stray.text + "' is not part of the type - is a ',', '=' or ';' "
                          "missing?");
 }
@@ -390,6 +391,7 @@ auto token_cursor::check_alias_type(std::size_t begin, std::size_t end) -> void 
         const auto parsed = parse_type(syntax_text(begin, end),
                                        {token_at(begin).span.begin, token_at(end - 1).span.end});
         check_type_operators(parsed, false);
+        check_type_tokens(begin, end);
         check_type_parts(parsed, true, true);
         check_type_arguments(parsed, begin, end);
     }
