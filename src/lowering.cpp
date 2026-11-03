@@ -1943,10 +1943,28 @@ auto render_named_return_value(const ir_declaration& declaration, bool copy) -> 
     return result + " }";
 }
 
+// Whether a member initializer sets a pack of bases, `this: Ts...`.
+auto is_base_pack(const ir_declaration::member_initializer& base) -> bool {
+    return base.is_base && base.member.ends_with("...");
+}
+
+// The base type of a member initializer, `Ts` for a pack of bases.
+auto render_base_type(const ir_declaration::member_initializer& base) -> std::string {
+    return render_cpp1_type(is_base_pack(base) ? base.member.substr(0, base.member.size() - 3)
+                                               : base.member);
+}
+
+// The value of a member initializer; for a pack of bases, `Ts... = ts...;`
+// gives the pattern `ts`.
+auto initializer_value(const ir_declaration::member_initializer& base) -> parsed_expression {
+    return parsed_expression{is_base_pack(base) && base.value.ends_with("...")
+                                 ? base.value.substr(0, base.value.size() - 3) : base.value};
+}
+
 // A base copied or moved from `that` is cast so the base's own copy or move
 // is chosen over any converting constructor or assignment.
 auto render_base_from_that(const ir_declaration::member_initializer& base) -> std::string {
-    return "static_cast<" + render_cpp1_type(base.member) + (base.move_that ? "&&" : " const&") +
+    return "static_cast<" + render_base_type(base) + (base.move_that ? "&&" : " const&") +
         ">(that)";
 }
 
@@ -2024,9 +2042,11 @@ auto render_member_initializers(const ir_declaration& declaration,
         const auto uses = initializer_last_uses(source, expression_options);
         auto options = expression_options;
         if (source != nullptr) options.last_uses = &uses;
-        const auto value = parsed_expression{initializer.value};
-        const auto name = initializer.is_base ? render_cpp1_type(initializer.member)
+        // A pack of bases is initialized as `Ts{ts}...`.
+        const auto value = initializer_value(initializer);
+        const auto name = initializer.is_base ? render_base_type(initializer)
                                               : render_name(initializer.member);
+        const auto expansion = is_base_pack(initializer) ? "..." : "";
         const auto from_that = initializer.is_base && initializer.value == "that";
         const auto prefix = (output.checked || checks.empty() ? std::string{}
                                                               : std::string{checks} + ", ") +
@@ -2040,7 +2060,7 @@ auto render_member_initializers(const ir_declaration& declaration,
             for (auto index = std::size_t{0}; index < items.size(); ++index) {
                 result += (index == 0 ? "" : ", ") + items[index];
             }
-            result += "}";
+            result += std::string{"}"} + expansion;
             output.checked = !checks.empty();
             out_initializations.clear();
             continue;
@@ -2050,6 +2070,7 @@ auto render_member_initializers(const ir_declaration& declaration,
             : initializer.is_base || is_braced_initializer(value)
             ? name + render_object_initializer(value, options)
             : name + "{" + render_cpp1_expression(value, options) + "}";
+        result += expansion;
     }
     if (out_initializations.size() >= 2) {
         out_initializations.resize(out_initializations.size() - 2);
@@ -2285,7 +2306,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         const auto checks_before_assignments = !declaration.that_assignments.empty();
         auto that_assignments = std::string{};
         for (const auto& assignment : declaration.that_assignments) {
-            const auto text = parsed_expression{assignment.value};
+            const auto text = initializer_value(assignment);
             const auto* source = initializer_statement(declaration, assignment);
             const auto uses = initializer_last_uses(source, expression_options);
             auto options = expression_options;
@@ -2303,8 +2324,10 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 : assignment.is_base && is_braced_initializer(text)
                 ? render_object_initializer(text, options)
                 : render_cpp1_expression(text, options);
-            that_assignments += assignment.is_base
-                ? render_cpp1_type(assignment.member) + "::operator=(" + value + "); "
+            const auto call = render_base_type(assignment) + "::operator=(" + value + ")";
+            // A pack of bases is assigned by a fold, `(Ts::operator=(ts), ...)`.
+            that_assignments += is_base_pack(assignment) ? "(" + call + ", ...); "
+                : assignment.is_base ? call + "; "
                 : render_name(assignment.member) + " = " + value + "; ";
         }
         expression_options_with_out.braced_return_list = has_typed_return(declaration);

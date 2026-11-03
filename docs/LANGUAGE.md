@@ -105,6 +105,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   templated component). Template arguments are not marked, since Cpp2 does
   not say whether `T::x` there is a type or a value; the `type` marker
   decides.
+- **Pack bases.** `this: Ts...` declares one base per pack element, and
+  `Ts... = ts...;` initializes or assigns each from the matching element of
+  `ts`; any other value, `Ts... = (k);`, sets every base from it.
 - **Function types.** A function pointer parameter takes its passing style
   as any type does (`in` and `copy` pass it by value), a function type may
   return a function pointer, and named returns in a function type are
