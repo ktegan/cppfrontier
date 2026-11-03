@@ -57,9 +57,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   trailing comma in `<...>` is dropped, as in every list. A template
   parameter declared twice, and a pack that is not the last parameter of a
   template other than a function, are diagnosed, as are template parameters
-  or a `requires` clause on a namespace (`namespace-template-parameters`) and a
-  template declared in a function body (`local-template`), which Cpp1 does not
-  allow. A `requires` clause follows
+  or a `requires` clause on a namespace (`namespace-template-parameters`),
+  template parameters on a data member (`data-member-template`), a `requires`
+  clause on an object without template parameters
+  (`requires-without-template`), and a template declared in a function body
+  (`local-template`), which Cpp1 does not allow. A `requires` clause follows
   a function's declarator and precedes a type, object or alias. A template
   parameter that shadows an enclosing one, a fold or `sizeof...` over a
   non-pack, and an unexpanded pack are left to the Cpp1 compiler.

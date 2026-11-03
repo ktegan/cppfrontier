@@ -241,7 +241,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   a template that is not a function, are diagnosed; upstream emits both.
 - A template declared in a function body, `a: <T> type == std::vector<T>;`,
   `k: <T> int == 1;` or `v: <T> int = 0;`, is `local-template`; upstream emits
-  a block-scope template, which Cpp1 rejects.
+  a block-scope template, which Cpp1 rejects. A data member with template
+  parameters is `data-member-template`, and an object with a `requires`
+  clause but no template parameters is `requires-without-template`; upstream
+  emits them, and Cpp1 rejects them.
 - A virtual function that deduces its return type (`f: (virtual this) = 1;`,
   `-> _`) is rejected, since Cpp1 does not allow it; upstream emits
   `virtual auto`, which GCC accepts and Clang rejects.

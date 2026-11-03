@@ -1,11 +1,20 @@
 // Source: declarations.md "Template parameters" and namespaces.md: only
 // types, functions, objects and aliases at namespace or type scope are
-// templates. Template parameters on a namespace, and any template declared in
-// a function body, are diagnosed. Upstream rejects the namespace and emits the
-// local templates, which the Cpp1 compiler rejects.
+// templates, and a data member is not. Template parameters on a namespace or
+// a data member, a `requires` clause on an object that has no template
+// parameters, and any template declared in a function body, are diagnosed.
+// Upstream rejects the namespace and emits the others, which the Cpp1
+// compiler rejects.
 // expect-error: a namespace or namespace alias cannot have template parameters or a 'requires' clause
 // expect-error: a template cannot be declared in a function body
+// expect-error: a data member cannot have template parameters; a '==' member constant can
+// expect-error: a 'requires' clause on an object needs the object's own template parameters
 n: <T> namespace = { x: int = 1; }
+s: <U> type = {
+    v: <T> int = 1;
+    k: <T> int == 2;
+    c: int requires true == 3;
+}
 main: () = {
     a: <T> type == std::vector<T>;
     k: <T> int == 1;
