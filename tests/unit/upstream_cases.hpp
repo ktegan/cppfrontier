@@ -20,7 +20,8 @@ inline constexpr std::array upstream_cases{
     upstream_case{"pure2-assert-expected-not-null.cpp2", true},
     upstream_case{"pure2-assert-optional-not-null.cpp2", true},
     upstream_case{"pure2-bounds-safety-span.cpp2", true},
-    upstream_case{"pure2-break-continue.cpp2", true},
+    // A named jump to the innermost loop is a Cpp1 break or continue, not a goto.
+    upstream_case{"pure2-break-continue.cpp2", false},
     upstream_case{"pure2-bugfix-for-indexed-call.cpp2", true},
     upstream_case{"pure2-bugfix-for-requires-clause-unbraced-function-initializer.cpp2", true},
     upstream_case{"pure2-function-multiple-forward-arguments.cpp2", true},
