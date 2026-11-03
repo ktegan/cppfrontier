@@ -1,0 +1,10 @@
+// Source: Cpp1 `for (int i = 0; i < n; ++i)` ported as a statement parameter
+// with Cpp1's `=`. declarations.md "From functions to local scopes, and back
+// again": a statement parameter is declared as any parameter, `(copy i := 0)`.
+// expect-error: statement_parameter_declaration_error.cpp2(8,13): error: a statement parameter is declared 'name := value' or 'name: type = value'
+// expect-error: statement_parameter_declaration_error.cpp2(9,14): error: a statement parameter is declared 'name := value' or 'name: type = value'
+main: () = {
+    n := 3;
+    (copy i = 0) while i < n next i++ { }
+    (inout m = n) { m++; }
+}

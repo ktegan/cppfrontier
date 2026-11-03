@@ -543,6 +543,20 @@ auto body_breaks_loop(const std::vector<std::unique_ptr<statement>>& body,
     });
 }
 
+// The Cpp1 name of a loop label. Cpp1 labels have function scope, so a loop
+// whose label an earlier loop of the function has is numbered.
+auto cpp1_label(std::string_view label, std::size_t instance) -> std::string {
+    if (instance == 0) return std::string{label};
+    return std::string{generated_name_prefix} + std::to_string(instance) + "_" +
+        std::string{label};
+}
+
+// The Cpp1 name of a loop's labels, or "" when it needs none, since its
+// jumps are Cpp1 `break` and `continue`.
+auto cpp1_label(const statement::loop_form& form) -> std::string {
+    return form.needs_labels ? cpp1_label(form.label, form.label_instance) : std::string{};
+}
+
 auto render_labeled_iteration(std::string_view label,
                               const std::vector<std::unique_ptr<statement>>& body,
                               line_text& output, int depth,
@@ -896,7 +910,7 @@ auto render_bound_while(const statement& statement,
         if (!operand.bindings.empty()) output += inner + operand.bindings + "\n";
     }
     auto loop_options = expression_options;
-    render_labeled_iteration(form.label, form.body, output, depth + 1, loop_options);
+    render_labeled_iteration(cpp1_label(form), form.body, output, depth + 1, loop_options);
     output += indent + "}\n";
 }
 
@@ -1185,12 +1199,12 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         }
         else if (form.next.empty()) {
             output += indent + "while (" + condition + ") {\n";
-            render_labeled_iteration(form.label, form.body, output, depth + 1, loop_options);
+            render_labeled_iteration(cpp1_label(form), form.body, output, depth + 1, loop_options);
             output += indent + "}\n";
         }
         else {
             output += indent + "for (; " + condition + "; " + next + ") {\n";
-            render_labeled_iteration(form.label, form.body, output, depth + 1, loop_options);
+            render_labeled_iteration(cpp1_label(form), form.body, output, depth + 1, loop_options);
             output += indent + "}\n";
         }
         break;
@@ -1208,12 +1222,12 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         }
         if (form.next.empty()) {
             output += indent + "do {\n";
-            render_labeled_iteration(form.label, form.body, output, depth + 1, loop_options);
+            render_labeled_iteration(cpp1_label(form), form.body, output, depth + 1, loop_options);
             output += indent + "} while (" + condition + ");\n";
         }
         else {
             output += indent + "do {\n";
-            render_labeled_iteration(form.label, form.body, output, depth + 1, loop_options);
+            render_labeled_iteration(cpp1_label(form), form.body, output, depth + 1, loop_options);
             output += indent + "} while ([&]{ " + next +
                 "return true; }() && " + condition + ");\n";
         }
@@ -1258,42 +1272,45 @@ auto render_statement_text(const statement& statement, line_text& output, int de
                 output += nested_indent + "if (" + loop.break_flag + ") break;\n";
             }
             // A labeled `continue` from a nested loop also runs the next clause.
-            if (!form.label.empty()) {
-                output += nested_indent + "goto CONTINUE_" + form.label + "; CONTINUE_" +
-                    form.label + ": ;\n";
+            const auto label = cpp1_label(form);
+            if (!label.empty()) {
+                output += nested_indent + "goto CONTINUE_" + label + "; CONTINUE_" + label +
+                    ": ;\n";
             }
             // The next clause follows the body, so its line goes back.
             if (const auto begin = form.next.position_of(0)) {
                 place_on_line(expression_options, output, statement, begin->line);
             }
             for (const auto& item : next_items) output += nested_indent + item + ";\n";
-            if (!form.label.empty()) {
-                output += nested_indent + "continue; goto BREAK_" + form.label + "; BREAK_" +
-                    form.label + ": break;\n";
+            if (!label.empty()) {
+                output += nested_indent + "continue; goto BREAK_" + label + "; BREAK_" + label +
+                    ": break;\n";
             }
             output += indent + "}\n";
             break;
         }
         output += open;
-        render_labeled_iteration(form.label, form.body, output, depth + 1, loop_options);
+        render_labeled_iteration(cpp1_label(form), form.body, output, depth + 1, loop_options);
         output += indent + "}\n";
         break;
     }
     case statement_kind::break_statement: {
-        const auto& label = statement.as<statement::jump_form>().label;
-        if (label.empty() && loop != nullptr && loop->wraps_next) {
+        const auto& jump = statement.as<statement::jump_form>();
+        if (!jump.crosses_loops && loop != nullptr && loop->wraps_next) {
             output += indent + loop->break_flag + " = true; continue;\n";
         }
         else {
-            output += indent + (label.empty() ? std::string{"break"} : "goto BREAK_" + label) +
-                ";\n";
+            output += indent + (jump.crosses_loops
+                ? "goto BREAK_" + cpp1_label(jump.label, jump.label_instance)
+                : std::string{"break"}) + ";\n";
         }
         break;
     }
     case statement_kind::continue_statement: {
-        const auto& label = statement.as<statement::jump_form>().label;
-        output += indent + (label.empty() ? std::string{"continue"} : "goto CONTINUE_" + label) +
-            ";\n";
+        const auto& jump = statement.as<statement::jump_form>();
+        output += indent + (jump.crosses_loops
+            ? "goto CONTINUE_" + cpp1_label(jump.label, jump.label_instance)
+            : std::string{"continue"}) + ";\n";
         break;
     }
     case statement_kind::contract_statement: {

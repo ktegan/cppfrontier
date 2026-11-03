@@ -1,8 +1,15 @@
 // Source: declarations.md "From functions to local scopes, and back again":
-// a statement parameter is initialized by its initializer, so it cannot be
+// a statement parameter is initialized by its initializer, a loop parameter
+// by an element and a catch parameter by the exception, so none can be
 // `out`, which would construct it (upstream: "parameters scoped to a
 // block/statement must be 'in' (the default), 'copy', or 'inout'").
-// expect-error: a statement parameter cannot be 'out'
+// expect-error: statement_parameter_out_error.cpp2(11,6): error: a statement parameter cannot be 'out'
+// expect-error: statement_parameter_out_error.cpp2(14,15): error: a loop parameter cannot be 'out'
+// expect-error: statement_parameter_out_error.cpp2(13,12): error: a catch parameter cannot be 'out'
 main: () = {
+    v: std::vector<int> = (1, 2);
     (out z: int = 0) { z = 1; }
+    try { throw(1); }
+    catch (out e: int) { e = 2; }
+    for v do (out x) { x = 3; }
 }

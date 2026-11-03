@@ -371,8 +371,11 @@ translation test alone does not establish compatibility.
   range expression `a ..< b` lowers to `cpp2::range(a,b)` and `a ..= b` to
   `cpp2::range(a,b,true)`, including negative bounds. A
   range loop's `next` expression runs after a `continue` but is skipped by
-  `break`. When an unlabeled `break` can target the range loop, lowering adds a
+  `break`. When a `break` can target the range loop, lowering adds a
   loop-local break flag so the `next` clause is not incorrectly executed.
+  A `break` or `continue` naming the innermost loop lowers to the Cpp1 jump;
+  one from a nested loop is a `goto` to labels of its target, numbered when
+  an earlier loop of the function has its name.
   Loop conditions and `next` clauses use the same full expression renderer as
   other expressions, so lowering and safety rewrites stay consistent.
   A range `for ... do (e)` body may be one unbraced statement; nested branches,

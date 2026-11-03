@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <map>
 #include <optional>
 #include <utility>
 
@@ -174,12 +175,17 @@ auto is_builtin_type_name(std::string_view name) -> bool {
     return std::find(names.begin(), names.end(), name) != names.end();
 }
 
-// Whether a `break` or `continue` in `statements` names `label`.
+// Whether a `break` or `continue` in `statements` names `label`, outside
+// nested loops with that label.
 auto uses_label(const statement_list& statements, const std::string& label) -> bool {
     return std::any_of(statements.begin(), statements.end(), [&](const auto& current) {
         if (const auto* jump = std::get_if<statement::jump_form>(&current->form);
             jump && jump->label == label) {
             return true;
+        }
+        if (const auto* loop = std::get_if<statement::loop_form>(&current->form);
+            loop && loop->label == label) {
+            return false;
         }
         auto found = false;
         for_each_nested_list(*current, [&](const auto& nested) {
@@ -215,29 +221,55 @@ auto escaping_jump(const statement_list& statements, std::vector<std::string> la
     return nullptr;
 }
 
+// Checks a statement, loop or catch parameter as a function parameter's
+// passing and type. It is initialized where it is declared, by its
+// initializer, an element or the exception, so it cannot be `out`, which
+// would construct it; `kind` names the parameter for the message.
+auto check_statement_parameter(token_cursor& context, const parameter& value,
+                               const token& head, std::string_view kind) -> void {
+    context.check_in_parameter_type(value);
+    if (value.passing != passing_style::out) return;
+    context.add_diagnostic("statement-parameter-out", diagnostic_severity::error, head.span,
+                           "a " + std::string{kind} + " parameter cannot be 'out'");
+}
+
 // Reports each `break` or `continue` in `statements` naming no enclosing
-// loop; `labels` names the enclosing loops, innermost last, an unlabeled one
-// as "".
-auto check_jumps(token_cursor& context, const statement_list& statements,
-                 std::vector<std::string>& labels) -> void {
+// loop, numbers each labeled loop, and the jumps to it, by the earlier loops
+// of the function with its label, and marks the jumps from nested loops. A
+// jump names the innermost enclosing loop with its label; `loops` holds the
+// enclosing loops, innermost last, and `counts` the loops of the function so
+// far by label.
+auto check_jumps(token_cursor& context, statement_list& statements,
+                 std::vector<statement::loop_form*>& loops,
+                 std::map<std::string, std::size_t>& counts) -> void {
     for (const auto& current : statements) {
-        if (const auto* jump = std::get_if<statement::jump_form>(&current->form)) {
-            const auto keyword = current->kind == statement_kind::break_statement
-                ? std::string{"break"} : std::string{"continue"};
-            if (!jump->label.empty() &&
-                std::find(labels.begin(), labels.end(), jump->label) == labels.end()) {
+        if (auto* jump = std::get_if<statement::jump_form>(&current->form);
+            jump != nullptr && !jump->label.empty()) {
+            const auto target = std::find_if(loops.rbegin(), loops.rend(),
+                [&](const auto* loop) { return loop->label == jump->label; });
+            if (target != loops.rend()) {
+                jump->label_instance = (*target)->label_instance;
+                jump->crosses_loops = target != loops.rbegin();
+                (*target)->needs_labels = (*target)->needs_labels || jump->crosses_loops;
+            }
+            else {
+                const auto keyword = current->kind == statement_kind::break_statement
+                    ? std::string{"break"} : std::string{"continue"};
                 context.add_diagnostic("unknown-loop-label", diagnostic_severity::error,
                                        current->span,
                                        "a named " + keyword + " must use the name of an "
                                        "enclosing local loop label");
             }
         }
-        const auto* loop = std::get_if<statement::loop_form>(&current->form);
-        if (loop != nullptr) labels.push_back(loop->label);
-        for_each_nested_list(*current, [&](const statement_list& nested) {
-            check_jumps(context, nested, labels);
+        auto* loop = std::get_if<statement::loop_form>(&current->form);
+        if (loop != nullptr) {
+            if (!loop->label.empty()) loop->label_instance = counts[loop->label]++;
+            loops.push_back(loop);
+        }
+        for_each_nested_list(*current, [&](statement_list& nested) {
+            check_jumps(context, nested, loops, counts);
         });
-        if (loop != nullptr) labels.pop_back();
+        if (loop != nullptr) loops.pop_back();
     }
 }
 
@@ -933,12 +965,12 @@ auto block_parser::parse_loop_or_branch(const token& current, bool is_labeled_lo
             ++index;
             const auto next_begin = index;
             auto next_end = index;
-            const auto next_stop = current_statement->kind == statement_kind::for_statement
-                ? std::string{"do"}
-                : std::string{"{"};
-            while (index < tokens.size() - 1 && context.token_at(index).text != next_stop) {
-                ++index;
-            }
+            skip_condition([&](std::size_t at) {
+                const auto& text = context.token_at(at).text;
+                return text == "{" || text == ";" || text == "}" ||
+                    (current_statement->kind == statement_kind::for_statement &&
+                     text == "do");
+            });
             if (next_begin == index) diagnose_empty_next(next_begin - 1);
             else {
                 next_end = index - 1;
@@ -949,8 +981,13 @@ auto block_parser::parse_loop_or_branch(const token& current, bool is_labeled_lo
             }
         }
         if (current_statement->kind == statement_kind::for_statement &&
-            context.token_at(index).kind == token_kind::keyword &&
-            context.token_at(index).text == "do") {
+            context.token_at(index).text != "do") {
+            context.add_diagnostic(
+                "expected-for-do", diagnostic_severity::error, context.token_at(index).span,
+                "a range 'for' must be followed by 'do (parameter)'");
+            return step::stop;
+        }
+        if (current_statement->kind == statement_kind::for_statement) {
             auto next_text = std::move(next);
             ++index;
             const auto parameter_begin = index;
@@ -977,7 +1014,8 @@ auto block_parser::parse_loop_or_branch(const token& current, bool is_labeled_lo
                     "expected a loop parameter name with an optional type");
                 return step::stop;
             }
-            context.check_in_parameter_type(range_parameter_value);
+            check_statement_parameter(context, range_parameter_value,
+                                      context.token_at(parameter_begin + 1), "loop");
             range_parameter = std::move(range_parameter_value);
             next = std::move(next_text);
             ++index;
@@ -1285,6 +1323,7 @@ auto block_parser::parse_try(const token& current) -> step {
             handler_failed = true;
             return step::stop;
         }
+        check_statement_parameter(context, caught, context.token_at(index + 1), "catch");
         index = *parameter_close + 1;
         const auto body_open = context.token_at(index);
         if (body_open.text != "{") {
@@ -1425,7 +1464,18 @@ auto block_parser::parse_statement_parameters(const token& current) -> step {
         if (context.parameter_passing_style(tokens[position].text)) ++position;
         if (position + 1 >= close || !is_declaration_name(tokens[position])) return step::unhandled;
         const auto separator = tokens[position + 1].text;
-        if (separator != ":" && separator != ":=") return step::unhandled;
+        // Only `out`, `move` and `forward` mark an argument, so `(copy i = 0)`
+        // is a statement parameter missing its `:`.
+        if (separator == "=" && position != head && tokens[head].text != "out" &&
+            tokens[head].text != "move" && tokens[head].text != "forward") {
+            context.add_diagnostic("statement-parameter-declaration",
+                                   diagnostic_severity::error, tokens[position + 1].span,
+                                   "a statement parameter is declared 'name := value' or "
+                                   "'name: type = value'");
+        }
+        else if (separator != ":" && separator != ":=") {
+            return step::unhandled;
+        }
         // The type, for `name: type =`, ends at the top-level `=`.
         auto equals = position + 1;
         if (separator == ":") {
@@ -1465,13 +1515,7 @@ auto block_parser::parse_statement_parameters(const token& current) -> step {
             return step::unhandled;
         }
         context.check_anonymous_object(value.name, value.type, value.name_span);
-        // A statement parameter is initialized by its initializer, which an
-        // `out` parameter would have to construct.
-        if (value.passing == passing_style::out) {
-            context.add_diagnostic("statement-parameter-out", diagnostic_severity::error,
-                                   context.token_at(head).span,
-                                   "a statement parameter cannot be 'out'");
-        }
+        check_statement_parameter(context, value, context.token_at(head), "statement");
         auto initializer = parsed_expression{context.source_at(
             tokens[equals + 1].span.begin, tokens[end - 1].span.end), false, false, false,
             tokens[equals + 1].span.begin};
@@ -1870,8 +1914,9 @@ auto statement_parser::parse_block(std::vector<std::unique_ptr<statement>>& stat
         }
     }
     if (depth == 0) {
-        auto labels = std::vector<std::string>{};
-        check_jumps(context, statements, labels);
+        auto loops = std::vector<statement::loop_form*>{};
+        auto counts = std::map<std::string, std::size_t>{};
+        check_jumps(context, statements, loops, counts);
     }
 }
 

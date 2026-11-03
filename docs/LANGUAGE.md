@@ -299,13 +299,20 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 ## Statements
 
 - **`throw;`** rethrows.
+- **Statement, loop and catch parameters** are passed as function
+  parameters are, so an `in` one is not declared `const`
+  (`const-in-parameter`), and `copy` catches by value and `inout` by
+  reference. Each is initialized where it is declared, by the initializer,
+  an element or the exception, so none can be `out`
+  (`statement-parameter-out`).
 - **`for (x) do`** iterates `x`, since `(x)` is grouping, so `for (1) do` is
   not a range. A one-element range is `std::views::single(x)`.
 - **A `next` clause is one expression**: `next (a += 1, b++)` is
   `next-clause-list`.
-- **Jumps.** A labeled `break` or `continue` names an enclosing loop
-  (`unknown-loop-label`). A bare `break` or `continue` outside every loop is
-  left to the Cpp1 compiler.
+- **Jumps.** A labeled `break` or `continue` names the innermost enclosing
+  loop with that name (`unknown-loop-label`), so a nested loop's name hides
+  an enclosing loop's, and loops anywhere in a function may share a name. A
+  bare `break` or `continue` outside every loop is left to the Cpp1 compiler.
 
 ## Moves and last use
 

@@ -114,6 +114,15 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - `return;` is accepted in a function declared `-> void`, as functions.md
   allows; upstream rejects it.
 - `throw;` rethrows, as in Cpp1; upstream rejects it.
+- A catch parameter may be `copy` or `inout`, `catch (inout e: E)`; upstream
+  requires `in`.
+- Loops of one function may share a name, and a nested loop's name hides an
+  enclosing loop's (`loop_label_reuse` port); upstream emits the same Cpp1
+  labels twice, which does not compile.
+- A `break` or `continue` naming the innermost loop is a Cpp1 `break` or
+  `continue`, and only a jump from a nested loop is a `goto`, so a `==`
+  function with one is a constant expression (`constexpr_loops` port);
+  upstream emits a `goto` for every named jump.
 - `inspect` is accepted as a declaration initializer, an `=` function body
   (`f: (o) -> std::string = inspect o -> std::string { ... };`) and an
   alternative value, where upstream reports that only inspect expressions are
