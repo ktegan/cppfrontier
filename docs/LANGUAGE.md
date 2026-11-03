@@ -138,6 +138,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   left to the Cpp1 compiler, for function and template parameters alike.
 - **Requires-expression parameters** use Cpp2 parameter syntax,
   `requires (inout a: T) { a += a; }`.
+- **Function expressions in member functions** capture `this` by reference,
+  for the members and member functions they name; a local or parameter of
+  the member function needs `$`, as in any other function.
 - **Function expressions.** After an expression body,
   `:(x) = f(x);(a)` invokes the function when the parenthesized text is an
   expression list; otherwise the `;` ends the statement.

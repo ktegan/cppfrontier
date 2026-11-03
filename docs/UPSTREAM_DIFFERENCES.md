@@ -482,6 +482,11 @@ these differences.
 
 ### Other rules
 
+- A function expression directly in a member function with `this` captures
+  `[this]`, so it reads members and calls member functions by UFCS, and a
+  local or parameter of the member function named without `$` is rejected by
+  the Cpp1 compiler, as in any other function. Upstream captures `[&]`, which
+  captures such a name by reference, and a stored lambda then dangles.
 - The value after `is` is one prefix expression, as operands of the binary
   operators are, so `x is 1 + 1` is `(x is 1) + 1` and
   `x is 1 && y is 2` is two tests. Upstream takes the rest of the

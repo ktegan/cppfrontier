@@ -1,0 +1,36 @@
+// Source: expressions.md "Capture in function expressions" and types.md "this":
+// a function expression in a member function reads members through `this`,
+// calls member functions by UFCS, and captures locals and parameters with `$`,
+// by value or by pointer (`total&$*`). It captures `this` alone by reference,
+// so a local named without `$` is rejected by the Cpp1 compiler rather than
+// captured by reference (upstream captures `[&]`, and the lambda then dangles).
+#include <functional>
+#include <iostream>
+#include <vector>
+
+counter: type = {
+    public n: int = 3;
+    fs: std::vector<std::function<int()>> = ();
+    scale: (this, x: int) -> int = x * n;
+    fill: (inout this, base: int) = {
+        for (0 ..< 3) do (i) {
+            fs.push_back(:() -> int = scale(i$ + base$));
+        }
+        total := 0;
+        for fs do (f) {
+            (:() = { total&$* += f$(); })();
+        }
+        std::cout << "total " << total << "\n";
+    }
+    bump: (inout this) -> _ = :() -> int = { this&$*.n++; return n; };
+    run: (this) = { for fs do (f) std::cout << f() << " "; std::cout << "\n"; }
+}
+
+main: () = {
+    c: counter = ();
+    c.fill(1);
+    c.run();
+    b := c.bump();
+    std::cout << b() << " " << b() << " " << c.n << "\n";
+    c.run();
+}

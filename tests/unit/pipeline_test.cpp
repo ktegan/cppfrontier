@@ -4263,3 +4263,24 @@ TEST_CASE("positions after not are those of the source", "[pipeline][names]") {
     CHECK(result.diagnostics.front().code == "chained-assignment");
     CHECK(result.diagnostics.front().span.begin.column == 23);
 }
+
+TEST_CASE("a function expression in a member function captures only this by reference",
+          "[pipeline][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "#include <functional>\n"
+        "counter: type = {\n"
+        "    public n: int = 3;\n"
+        "    fs: std::vector<std::function<int()>> = ();\n"
+        "    mk: (inout this) = {\n"
+        "        x := 5;\n"
+        "        fs.push_back(:() -> int = x$ + n);\n"
+        "        fs.push_back(:() -> int = x);\n"
+        "    }\n"
+        "}\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    // An uncaptured local `x` is rejected by the Cpp1 compiler, not captured by reference.
+    CHECK(result.cpp1.find("[this, _0 = cpp2::move(x)]() mutable -> int {") != std::string::npos);
+    CHECK(result.cpp1.find("[this]() -> int { return x; }") != std::string::npos);
+}

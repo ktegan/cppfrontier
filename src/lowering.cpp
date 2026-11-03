@@ -2828,16 +2828,17 @@ auto with_wrapped_names(lowering_options options, const parsed_expression& text)
 
 // `[captures](params) mutable -> R { body }` from the function declaration
 // standing in for an unnamed function expression.
-// As upstream, a lambda directly inside a member function with `this` also
-// captures by reference.
+// A lambda directly inside a member function with `this` also captures `this`,
+// which its members and UFCS calls of member functions use; any other name of
+// the enclosing function must be captured with `$`.
 auto render_function_expression(const ir_declaration& declaration,
                                 const function_expression& expression,
                                 lowering_options expression_options,
-                                bool capture_by_reference = false) -> line_text {
+                                bool capture_this = false) -> line_text {
     // Captures are evaluated where the expression appears.
     const auto captures_options = expression_options.scopes == nullptr ? expression_options
         : options_at(expression_options, expression_options.scopes->outside(declaration.symbol));
-    auto head = std::string{capture_by_reference ? "[&" : "["};
+    auto head = std::string{capture_this ? "[this" : "["};
     for (auto index = std::size_t{0}; index < expression.captures.size(); ++index) {
         const auto& capture = expression.captures[index];
         if (head.size() > 1) head += ", ";
