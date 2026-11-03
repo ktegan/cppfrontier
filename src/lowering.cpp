@@ -3508,14 +3508,17 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             auto cached = rendered_objects.find({object, &entries});
             if (cached == rendered_objects.end()) {
                 auto value = rendered_object{render(*object), {}, {}};
+                // Its own name does not name its overloads.
                 for (const auto& name : names_in(value.text)) {
+                    if (name == object->name) continue;
                     for (auto [other, last] = entries.objects.equal_range(name); other != last;
                          ++other) {
-                        if (other->second.object != object) value.objects.push_back(&other->second);
+                        value.objects.push_back(&other->second);
                     }
                     for (auto [other, last] = entries.declared.equal_range(name); other != last;
                          ++other) {
-                        if (other->second == object) continue;
+                        // A hoisted function is declared ahead of every type definition.
+                        if (is_hoisted_function(*other->second)) continue;
                         const auto [first, end] = entries.objects.equal_range(name);
                         value.declared.push_back({other->second, std::any_of(first, end,
                             [&](const auto& item) { return item.second.object == other->second; })});
