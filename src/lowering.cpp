@@ -1820,9 +1820,12 @@ auto render_function_signature(const ir_declaration& declaration, bool with_defa
     }
     if (declaration.special_member ==
         ir_declaration::special_member_kind::destructor) {
-        return (in_class ? virtual_prefix(declaration) : std::string{}) +
-            std::string{qualifier} + "~" + render_name(declaration.special_member_owner) +
-            "() noexcept";
+        const auto owner_name = render_name(declaration.special_member_owner);
+        if (!in_class) return std::string{qualifier} + "~" + owner_name + "() noexcept";
+        const auto specifier = this_specifier(declaration);
+        return virtual_prefix(declaration) + "~" + owner_name + "() noexcept" +
+            (specifier == virtual_specifier::override_function ? " override"
+             : specifier == virtual_specifier::final_function ? " final" : "");
     }
     if (declaration.special_member ==
         ir_declaration::special_member_kind::converting_constructor) {
