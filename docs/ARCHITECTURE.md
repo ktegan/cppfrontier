@@ -252,7 +252,8 @@ translation test alone does not establish compatibility.
   declaration, and the imports after it first; the generated includes go in its
   global module fragment, which is added when missing.
 - Function, object, type, and basic namespace declarations, including nested
-  type/namespace bodies and member declarations.
+  type/namespace bodies and member declarations. `_: namespace = { }` is
+  the unnamed namespace, as upstream.
 - Template declarations use one shared model, `declaration_signature` in the
   AST and IR, for template parameters, defaults, variadics, unnamed
   parameters, and `requires` clauses. Function, type, alias, object, and

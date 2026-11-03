@@ -74,6 +74,11 @@ auto render_name(std::string_view name) -> std::string {
     return cpp1_identifier(name);
 }
 
+// The head of a namespace definition; `_` is the unnamed namespace.
+auto namespace_head(std::string_view name) -> std::string {
+    return name == "_" ? "namespace" : "namespace " + render_name(name);
+}
+
 // A local named `_` gets a name unique by its position, as a namespace-scope
 // object or data member does in the IR.
 auto render_object_name(std::string_view name, source_position position) -> std::string {
@@ -2452,7 +2457,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         return result;
     }
     case declaration_kind::namespace_node: {
-        auto result = line_text{"namespace " + render_name(declaration.name) + " {"};
+        auto result = line_text{namespace_head(declaration.name) + " {"};
         for (const auto& member : declaration.members) {
             result += "\n";
             result.append(render_declaration(member, expression_options));
@@ -3389,7 +3394,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             return on_line(function_declaration(declaration));
         }
         if (!is_namespace(declaration) || !contains(contains, declaration, in_stage)) return {};
-        auto result = line_text{"namespace " + render_name(declaration.name) + " {\n"};
+        auto result = line_text{namespace_head(declaration.name) + " {\n"};
         for (const auto& member : declaration.members) result.append(self(self, member, late));
         result += "}\n";
         return result;
@@ -3543,7 +3548,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             }
             auto wrapped = line_text{};
             for (const auto* space : entry.path) {
-                wrapped += "namespace " + render_name(space->name) + " { ";
+                wrapped += namespace_head(space->name) + " { ";
             }
             wrapped.append(line_text{rendering.text});
             for (std::size_t level = 0; level < entry.path.size(); ++level) wrapped += " }";
@@ -3583,7 +3588,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 : render_cpp1_type_declaration(declaration.type, name)) + ";";
         }
         if (is_namespace(declaration)) {
-            auto result = line_text{"namespace " + render_name(declaration.name) + " {"};
+            auto result = line_text{namespace_head(declaration.name) + " {"};
             auto empty = true;
             // Each member begins on its source line, unless that is not after the
             // last line named so far (a generated member shares its source's line).
@@ -3641,7 +3646,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         }
         else if (is_namespace(declaration) && contains(contains, declaration, is_definition)) {
             result.push_back({declaration.span.begin.line,
-                              "namespace " + render_name(declaration.name) + " {"});
+                              namespace_head(declaration.name) + " {"});
             for (const auto& member : declaration.members) self(self, member, result);
             result.push_back({declaration.span.end.line, "}"});
         }
@@ -3653,7 +3658,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         if (is_namespace(declaration)) {
             const auto size = result.size();
             result.push_back({declaration.span.begin.line,
-                              "namespace " + render_name(declaration.name) + " {"});
+                              namespace_head(declaration.name) + " {"});
             for (const auto& member : declaration.members) self(self, member, select, result);
             if (result.size() == size + 1) result.pop_back();
             else result.push_back({declaration.span.end.line, "}"});
@@ -3810,7 +3815,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         auto result = line_text{};
         const auto line = concept_declaration.span.begin.line;
         result.begin_line(line, line);
-        for (const auto* space : path) result += "namespace " + render_name(space->name) + " { ";
+        for (const auto* space : path) result += namespace_head(space->name) + " { ";
         result.append(std::move(text));
         for (std::size_t level = 0; level < path.size(); ++level) result += " }";
         result += "\n";
