@@ -45,6 +45,14 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   declared before that use, with the later constants and constexpr functions
   it names. It stays in place when something it names, or a Cpp1 line, comes
   between the two.
+- **Using-directives.** `using M::_;` may precede the definition of `M`: a
+  namespace that a using-directive names is declared first.
+- **Deduced return types.** A function whose return type is deduced, such
+  as `f: () = 10;`, may be called before its definition: a function or
+  object definition that names a later one, or contains a later operator's
+  symbol, is defined after it, in its namespaces, and namespace-scope objects
+  keep their order of initialization. A default argument or a data member's
+  initializer is part of a declaration, so it cannot call a later one.
 - **Object aliases** are `constexpr` in a function, `inline constexpr` at
   namespace scope and `static constexpr` members at type scope.
 - **Templates.** Metafunctions come before template parameters, and a
@@ -54,6 +62,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   a function's declarator and precedes a type, object or alias. A template
   parameter that shadows an enclosing one, a fold or `sizeof...` over a
   non-pack, and an unexpanded pack are left to the Cpp1 compiler.
+- **Access specifiers** begin only a type-scope declaration; on a namespace
+  member or a local they are `misplaced-access`. A using-declaration in a
+  type, `using Base::f;` or `using B<T>::f;`, is public, as the functions and
+  nested types it names are by default.
 - **Conversion functions** `operator T: ...` are `conversion-function`, which
   suggests a named function or `operator=: (implicit out this, ...)`.
 - **Left to the Cpp1 compiler:** a parameter or local declared twice in one
@@ -430,9 +442,10 @@ leaves open.
   preconditions, then initializes the data members in declaration order: by
   its leading `member = value;` statements, or by their default
   initializers. A read of a member not yet initialized at that point, `y` or
-  `this.y`, in a precondition or in a leading statement, as in
-  `x = y; y = 2;`, is `use-before-initialization`; a mention in a
-  compile-time context is not a read.
+  `this.y`, in a precondition, in a leading statement, as in
+  `x = y; y = 2;`, or in a default initializer, as in `x: int = y;` before
+  `y`, is `use-before-initialization`; a mention in a compile-time context
+  is not a read.
 - **`assert<unevaluated>`** conditions are checked for uninitialized reads,
   since they are compiled.
 

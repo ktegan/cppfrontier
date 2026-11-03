@@ -225,8 +225,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   order (types.md "memberwise operator=") is `base-initialization-order`.
   Upstream emits it as the statement `Base = value;`, which does not compile.
 - In a constructor's preconditions and leading `member = value;`
-  statements, a read of a data member not yet initialized there, as in
-  `x = y; y = 2;` or `this.y`, is `use-before-initialization`, as for a
+  statements, and in a default member initializer, a read of a data member
+  not yet initialized there, as in `x = y; y = 2;`, `this.y` or
+  `x: int = y;` before `y`, is `use-before-initialization`, as for a
   local. Members, those with a default initializer included, are
   initialized in declaration order, after the preconditions. Upstream emits
   the read of the uninitialized member.
@@ -276,6 +277,15 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `std::` ordering categories spelled exactly or a deduced type
   (`comparison-return-type`). Upstream checks by substring, so it accepts any
   type whose spelling contains `strong_ordering`.
+- A function with a deduced return type may be called before its
+  definition; upstream defines the caller first, which does not compile.
+- A using-directive may precede the namespace it names, which is declared
+  first; upstream emits the directive before any declaration of it.
+- A using-declaration in a type, `using Base::f;`, is public; upstream makes
+  it private.
+- A comparison, compound assignment or `operator~` may be a non-member
+  function, as any other operator may. Upstream requires `this` as their
+  first parameter.
 - The runtime support names (`unchecked_*`, `finally`, `cpp1_ref`,
   `cpp1_rvalue_ref`) are reserved: declaring one is `reserved-support-name`.
   Upstream lets a user declaration be replaced by the runtime's.

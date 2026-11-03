@@ -1,0 +1,23 @@
+// Source: namespaces.md "using": `using M::_;` brings every name of `M` into
+// scope, and hello-world.md "Order-independent by default": the directive may
+// precede the namespace's definition. A namespace that a using-directive
+// names is declared before the directive, so its members are found where
+// they are declared, as for a Cpp1 `using namespace M;` line. Upstream emits
+// a namespace-scope `using M::_;` as written, which does not compile.
+using M::_;
+using A::B::_;
+using N::f;
+caller: () -> int = f() + g() + h() + N::T().v;
+N: namespace = {
+    f: () -> int = 1;
+    T: type = { public v: int = 300; }
+}
+M: namespace = {
+    g: () -> int = 20;
+}
+A: namespace = {
+    B: namespace = {
+        h: () -> int = 4000;
+    }
+}
+main: () = std::cout << caller() << "\n";

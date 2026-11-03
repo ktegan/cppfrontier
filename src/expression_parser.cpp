@@ -642,10 +642,9 @@ private:
             if (text(start) == "for" && comprehension_) return comprehension();
             if (text(start) == "requires") return requires_expression();
             if (is_type_marker(start)) return name();
-            // `in(...)` calls a function named `in`, and a contextual word such
-            // as `type` or `pre` is a name where an operand is expected.
+            // A contextual word such as `type` or `pre` is a name where an
+            // operand is expected.
             if (detail::is_statement_word(text(start)) &&
-                !(text(start) == "in" && text(start + 1) == "(") &&
                 !contains(contextual_names, text(start))) {
                 return std::nullopt;
             }

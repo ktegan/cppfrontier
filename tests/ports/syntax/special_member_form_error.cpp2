@@ -1,0 +1,13 @@
+// Source: a Cpp1 class whose assignment returns `*this` and whose constructor
+// is marked `virtual`, written in Cpp2. types.md: `operator=` generates its
+// return, so it declares none, and a constructor is not virtual (as upstream).
+// expect-error: (9,5): error: 'operator=' may not have a declared return type
+// expect-error: (10,5): error: 'operator=' may not have a declared return type
+// expect-error: (11,5): error: a constructor may not be declared virtual, override, or final
+widget: type = {
+    value: int = 0;
+    operator=: (inout this, that) -> forward widget = { value = that.value; return this; }
+    operator=: (move this) -> void = { }
+    operator=: (virtual out this, v: int) = { value = v; }
+}
+main: () = { }

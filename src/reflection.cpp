@@ -126,6 +126,15 @@ auto comparison_return_error(const ir_declaration& function) -> std::string {
 auto classify_special_member(const ir_declaration& type, ir_declaration& member,
                              std::vector<diagnostic>& diagnostics) -> void {
     using kind = ir_declaration::special_member_kind;
+    if (member.kind == declaration_kind::function && member.name == "operator=" &&
+        !member.is_generated) {
+        const auto form = return_form_of(member);
+        if (form != return_form::implicit_void && form != return_form::implicit_deduced) {
+            diagnostics.push_back({
+                "operator-assignment-return", diagnostic_severity::error, member.span,
+                "'operator=' may not have a declared return type"});
+        }
+    }
     if (member.special_member == kind::none) {
         const auto constructor_kind = value_set_constructor_kind(member);
         const auto assignment_kind = value_set_assignment_kind(member);
@@ -150,6 +159,12 @@ auto classify_special_member(const ir_declaration& type, ir_declaration& member,
             }
         }
     }
+    if (const auto* self = receiver(member); self != nullptr && is_constructor(member) &&
+        self->this_specifier != virtual_specifier::none) {
+        diagnostics.push_back({
+            "virtual-constructor", diagnostic_severity::error, member.span,
+            "a constructor may not be declared virtual, override, or final"});
+    }
     if (member.kind == declaration_kind::function &&
         has_receiver(member, passing_style::out) && !is_constructor(member)) {
         diagnostics.push_back({
@@ -158,7 +173,7 @@ auto classify_special_member(const ir_declaration& type, ir_declaration& member,
     }
     if (has_invalid_this_receiver(member)) {
         diagnostics.push_back({
-            "invalid-this-passing-style", diagnostic_severity::error, member.span,
+            "invalid-this-passing-style", diagnostic_severity::error, receiver(member)->name_span,
             "a 'this' parameter must be in, inout, out, or move"});
     }
 }

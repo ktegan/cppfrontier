@@ -1,0 +1,24 @@
+// Source: hello-world.md "Order-independent by default": a signature may name
+// an overload declared after it, whatever overloads of the same name come
+// between, hoisted or not. Upstream declares `h` before `S` is complete and
+// before `f(S)`, so the default arguments do not compile.
+h: (x: int = f(S())) -> int = x + f(S2());
+f: (x: S2) -> int = x.w;
+f: (s: S) -> int = s.v;
+f: (x: int) -> int = x;
+g: () -> decltype(f(S())) = f(S()) * 100;
+S: @struct type = { v: int = 7; }
+S2: @struct type = { w: int = 2; }
+N: namespace = {
+    a: (x: int = k(1.5)) -> int = x;
+    k: (x: int) -> int = x;
+    k: (x: double) -> int = 40;
+}
+T: type = {
+    m: (this, x: int = f(S())) -> int = x + n;
+    n: int == S().v;
+}
+main: () = {
+    t: T = ();
+    std::cout << h() << " " << g() << " " << N::a() << " " << t.m() << "\n";
+}

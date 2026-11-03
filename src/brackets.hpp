@@ -27,8 +27,8 @@ inline auto angle_closes(std::string_view text) noexcept -> std::size_t {
 // Whether `text` is a word that cannot begin an expression, so is not an
 // operand after a template argument list.
 inline auto is_statement_word(std::string_view text) noexcept -> bool {
-    static constexpr auto words = std::array<std::string_view, 26>{
-        "return", "co_return", "co_yield", "co_await", "throw", "case", "else", "do", "in",
+    static constexpr auto words = std::array<std::string_view, 25>{
+        "return", "co_return", "co_yield", "co_await", "throw", "case", "else", "do",
         "if", "while", "for", "is", "as", "inspect", "break", "continue", "goto",
         "using", "namespace", "type", "const", "static", "pre", "post", "assert"};
     return std::find(words.begin(), words.end(), text) != words.end();
