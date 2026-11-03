@@ -297,6 +297,13 @@ auto build_ir(const ast& tree, ir_program program) -> build_result {
                     "template parameter"});
             }
         }
+        if (output.kind == declaration_kind::namespace_node &&
+            (!output.template_parameters.empty() || !output.requires_clause.empty())) {
+            result.diagnostics.push_back({
+                "namespace-template-parameters", diagnostic_severity::error, output.span,
+                "a namespace or namespace alias cannot have template parameters or a "
+                "'requires' clause"});
+        }
         if (output.kind == declaration_kind::concept_declaration) {
             if (output.scope != declaration_scope::file &&
                 output.scope != declaration_scope::namespace_scope) {

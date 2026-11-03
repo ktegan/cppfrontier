@@ -1,0 +1,13 @@
+// Source: declarations.md "Template parameters" and namespaces.md: only
+// types, functions, objects and aliases at namespace or type scope are
+// templates. Template parameters on a namespace, and any template declared in
+// a function body, are diagnosed. Upstream rejects the namespace and emits the
+// local templates, or for `x: <T> int == 1` drops nothing and Cpp1 rejects it.
+// expect-error: a namespace or namespace alias cannot have template parameters or a 'requires' clause
+// expect-error: a template cannot be declared in a function body
+n: <T> namespace = { x: int = 1; }
+main: () = {
+    a: <T> type == std::vector<T>;
+    k: <T> int == 1;
+    v: <T> int = 0;
+}

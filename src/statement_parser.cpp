@@ -552,6 +552,16 @@ auto block_parser::flush() -> void {
             saw_expression_start = false;
             return;
         }
+        else if (const auto close = tokens[prefix.name + 2].text == "<"
+                     ? angle_close(tokens, prefix.name + 2, index) : std::nullopt;
+                 close && !(*close + 1 < index && tokens[*close + 1].text == "concept")) {
+            context.add_diagnostic(
+                "local-template", diagnostic_severity::error, tokens[prefix.name + 2].span,
+                "a template cannot be declared in a function body");
+            statement_begin = index;
+            saw_expression_start = false;
+            return;
+        }
         else if (tokens[prefix.name + 2].text == "@" ||
                  (tokens[prefix.name + 2].text == "type" &&
                   tokens[prefix.name + 3].text != "==" &&
