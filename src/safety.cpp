@@ -3056,8 +3056,8 @@ auto check_comparisons(const ir_program& program, const scope_model& scopes,
 // A constructor initializes its bases and data members in declaration order,
 // a member with a default initializer included, after checking its
 // preconditions. A read of a data member that is not yet initialized, as `y`
-// or `this.y`, in a precondition or a leading `member = value;` statement is
-// `use-before-initialization`.
+// or `this.y`, in a precondition, a leading `member = value;` statement or a
+// default initializer is `use-before-initialization`.
 auto check_member_reads(const ir_program& program, const scope_model& scopes,
                         std::vector<diagnostic>& diagnostics) -> void {
     auto analyzed = std::set<const function_body*>{};
@@ -3070,39 +3070,49 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
                 members.push_back(&member);
             }
         }
+        auto initialized = std::set<const ir_declaration*>{};
+        auto reported = std::set<const ir_declaration*>{};
+        // The reads in `text` after its token `from`.
+        const auto check = [&](const parsed_expression& text, std::size_t from,
+                               scope_point point, source_span span) {
+            if (text.empty()) return;
+            for_each_mention(text.tree(), [&](const mention& value) {
+                const auto token = value.path.front();
+                if (value.compile_time || value.function_name || token < from) return;
+                const auto& inner = value.text->tokens;
+                const auto through_this = value.name() == "this";
+                const auto* entry = through_this ? nullptr
+                                                 : scopes.lookup(value.name(), point);
+                const auto read = std::find_if(members.begin(), members.end(),
+                    [&](const ir_declaration* member) {
+                        return through_this
+                            ? value.token + 2 < inner.size() &&
+                                inner[value.token + 1].text == "." &&
+                                inner[value.token + 2].text == member->name
+                            : entry != nullptr && entry->symbol == member->symbol;
+                    });
+                if (read == members.end() || initialized.contains(*read) ||
+                    !reported.insert(*read).second) {
+                    return;
+                }
+                diagnostics.push_back({"use-before-initialization",
+                    diagnostic_severity::error, token_span(text, token, span),
+                    "member " + (*read)->name + " is used before it was initialized "
+                    "(members are initialized in the order they are declared)"});
+            }, &program.function_expressions);
+        };
+        // A default initializer runs after the members declared before it; a
+        // read of its own member is `own-initializer`.
+        for (const auto* member : members) {
+            initialized.insert(member);
+            if (!member->function_statements) {
+                check(member->body, 0, scopes.inside(member->symbol), member->span);
+            }
+        }
         for (const auto& function : type.members) {
             if (!is_constructor(function)) continue;
-            auto initialized = std::set<const ir_declaration*>{};
-            auto reported = std::set<const ir_declaration*>{};
-            // The reads in `text` after its token `from`.
-            const auto check = [&](const parsed_expression& text, std::size_t from,
-                                   scope_point point, source_span span) {
-                if (text.empty()) return;
-                for_each_mention(text.tree(), [&](const mention& value) {
-                    const auto token = value.path.front();
-                    if (value.compile_time || value.function_name || token < from) return;
-                    const auto& inner = value.text->tokens;
-                    const auto through_this = value.name() == "this";
-                    const auto* entry = through_this ? nullptr
-                                                     : scopes.lookup(value.name(), point);
-                    const auto read = std::find_if(members.begin(), members.end(),
-                        [&](const ir_declaration* member) {
-                            return through_this
-                                ? value.token + 2 < inner.size() &&
-                                    inner[value.token + 1].text == "." &&
-                                    inner[value.token + 2].text == member->name
-                                : entry != nullptr && entry->symbol == member->symbol;
-                        });
-                    if (read == members.end() || initialized.contains(*read) ||
-                        !reported.insert(*read).second) {
-                        return;
-                    }
-                    diagnostics.push_back({"use-before-initialization",
-                        diagnostic_severity::error, token_span(text, token, span),
-                        "member " + (*read)->name + " is used before it was initialized "
-                        "(members are initialized in the order they are declared)"});
-                }, &program.function_expressions);
-            };
+            initialized.clear();
+            reported.clear();
             if (!function.is_generated) {
                 for (const auto& contract : function.contracts) {
                     if (contract.is_post) continue;

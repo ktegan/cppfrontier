@@ -415,9 +415,10 @@ leaves open.
   preconditions, then initializes the data members in declaration order: by
   its leading `member = value;` statements, or by their default
   initializers. A read of a member not yet initialized at that point, `y` or
-  `this.y`, in a precondition or in a leading statement, as in
-  `x = y; y = 2;`, is `use-before-initialization`; a mention in a
-  compile-time context is not a read.
+  `this.y`, in a precondition, in a leading statement, as in
+  `x = y; y = 2;`, or in a default initializer, as in `x: int = y;` before
+  `y`, is `use-before-initialization`; a mention in a compile-time context
+  is not a read.
 - **`assert<unevaluated>`** conditions are checked for uninitialized reads,
   since they are compiled.
 

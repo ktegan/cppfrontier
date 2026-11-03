@@ -1,0 +1,19 @@
+// Source: objects.md guaranteed initialization and Cpp1 [class.base.init]: a
+// default member initializer runs when its member is initialized, in
+// declaration order, so one that reads a later member reads an uninitialized
+// object. A compile-time mention and a call of a member function are not
+// reads. Upstream emits the reads.
+// expect-error: (11,25): error: member height is used before it was initialized
+// expect-error: (12,19): error: member depth is used before it was initialized
+rectangle: type = {
+    scale: int = 2;
+    width: int = scale * 2;
+    area: int = width * height;
+    height: int = this.depth + 1;
+    depth: int = 3;
+    size: std::size_t = sizeof(later);
+    later: int = 4;
+    computed: int = twice(width);
+    twice: (this, x: int) -> int = 2 * x;
+}
+main: () = { }
