@@ -741,9 +741,14 @@ private:
     // Whether the name `node` has a template argument list, as in `N::f<T>`.
     [[nodiscard]] auto has_template_arguments(const expression& node) const -> bool {
         for (auto index = node.first + 1; index < node.last; ++index) {
-            if (token(index) == "<" &&
-                (*tokens_)[index - 1].kind == expression_token_kind::identifier &&
+            if (token(index) != "<") continue;
+            if ((*tokens_)[index - 1].kind == expression_token_kind::identifier &&
                 token(index - 1) != "operator") {
+                return true;
+            }
+            // `operator()<T>` and `operator[]<T>`.
+            if (index >= node.first + 3 && token(index - 3) == "operator" &&
+                (token(index - 1) == ")" || token(index - 1) == "]")) {
                 return true;
             }
         }

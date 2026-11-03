@@ -866,7 +866,7 @@ private:
             }
             ++position_;
             if (text(position_ - 1) == "operator") operator_symbol();
-            else if (at("<")) {
+            if (at("<")) {
                 if (const auto close = template_close(position_)) {
                     if (*close > position_ + 1) {
                         result.children.push_back(sequence(position_ + 1, *close));
