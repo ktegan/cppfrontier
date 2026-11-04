@@ -639,6 +639,18 @@ TEST_CASE("a local function, type or namespace with a body has one diagnostic",
     }
 }
 
+TEST_CASE("the statement after a local function, type or namespace body is parsed on its own",
+          "[validation][hunt]") {
+    for (const auto* body : {"f: () = { x := 1; }", "s: type = { }", "s: type = { x: int = 1; };",
+                             "n: namespace = { }"}) {
+        CAPTURE(body);
+        const auto result = translates("main: () = {\n    " + std::string{body} +
+                                       "\n    k: int = ;\n}\n");
+        REQUIRE(result.diagnostics.size() == 2);
+        CHECK(result.diagnostics.back().code == "missing-initializer");
+    }
+}
+
 TEST_CASE("an extra semicolon between declarations is rejected", "[validation][review]") {
     for (const auto* source : {"f := :(x: int) -> int = x + 1;;\n",
                                "t: type = { x: int = 1;; }\n"}) {
