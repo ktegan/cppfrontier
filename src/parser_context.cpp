@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <iostream>
 
 namespace cppfrontier::parser_detail {
@@ -1340,17 +1341,24 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
                            "(condition, message)'");
         return false;
     }
+    // A function expression's own captures in the condition and the message,
+    // also in a string interpolation, keep their names.
+    auto taken = std::set<std::string>{};
+    const auto is_word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+    for (auto position = open + 1; position < *close; ++position) {
+        const auto& text = token_at(position).text;
+        for (auto word = text.begin(); word != text.end();) {
+            const auto last = std::find_if_not(word, text.end(), is_word);
+            if (last != word) taken.emplace(word, last);
+            word = last == text.end() ? last : last + 1;
+        }
+    }
     // The text of [begin, end) with each `$` capture, also one in a string
     // interpolation, replaced by the name of a new capture; nullopt after an error.
     const auto captured_text = [&](std::size_t begin,
                                    std::size_t end) -> std::optional<std::string> {
         auto text = std::string{};
         auto piece = begin;
-        // A function expression's own captures in the condition keep their names.
-        auto taken = std::set<std::string>{};
-        for (auto position = begin; position < end; ++position) {
-            taken.insert(token_at(position).text);
-        }
         const auto add = [&](const std::string& expression, source_position at) {
             auto name = "_" + std::to_string(captures->size());
             for (auto number = captures->size(); taken.contains(name);) {

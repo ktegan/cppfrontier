@@ -240,11 +240,29 @@ auto is_passing_word(std::string_view text) -> bool {
         text == "move" || text == "forward" || text == "in_ref" || text == "forward_ref";
 }
 
-// The `$` captures in the postconditions of the function expression `body`
-// whose expressions name one of its parameters: as in a named function, they
-// are taken on entry to each call.
-auto entry_captures(const token_list& body) -> std::set<std::size_t> {
-    auto result = std::set<std::size_t>{};
+// Whether the tokens [begin, end) name one of `parameters`, not as a member name.
+auto names_parameter(const token_list& tokens, std::size_t begin, std::size_t end,
+                     const std::set<std::string>& parameters) -> bool {
+    for (auto at = begin; at < end; ++at) {
+        if (parameters.contains(tokens[at].text) &&
+            (at == 0 || (tokens[at - 1].text != "." && tokens[at - 1].text != ".."))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The postconditions' `$` captures, and their string literals, in the
+// function expression `body`. A capture whose expression names one of its
+// `parameters` is taken on entry to each call, as in a named function.
+struct entry_capture_set final {
+    std::set<std::size_t> captures;
+    std::set<std::size_t> literals;
+    std::set<std::string> parameters;
+};
+
+auto entry_captures(const token_list& body) -> entry_capture_set {
+    auto result = entry_capture_set{};
     auto open = std::size_t{1};
     if (open < body.size() && body[open].text == "<") {
         const auto close = detail::angle_close(body, open, body.size());
@@ -254,7 +272,7 @@ auto entry_captures(const token_list& body) -> std::set<std::size_t> {
     if (open >= body.size() || body[open].text != "(") return result;
     const auto parameters_close = detail::bracket_close(body, open, body.size());
     if (!parameters_close) return result;
-    auto names = std::set<std::string>{};
+    auto& names = result.parameters;
     for (auto at = open + 1; at < *parameters_close; ++at) {
         const auto& previous = body[at - 1].text;
         if (body[at].kind == token_kind::identifier &&
@@ -275,14 +293,11 @@ auto entry_captures(const token_list& body) -> std::set<std::size_t> {
         const auto close = detail::bracket_close(body, condition, body.size());
         if (!close) break;
         for (auto dollar = condition + 1; dollar < *close; ++dollar) {
+            if (body[dollar].kind == token_kind::string_literal) result.literals.insert(dollar);
             if (body[dollar].text != "$") continue;
             const auto captured = capture_begin(body, condition + 1, dollar);
-            if (captured && std::any_of(body.begin() + static_cast<std::ptrdiff_t>(*captured),
-                                        body.begin() + static_cast<std::ptrdiff_t>(dollar),
-                                        [&](const token& value) {
-                                            return names.contains(value.text);
-                                        })) {
-                result.insert(dollar);
+            if (captured && names_parameter(body, *captured, dollar, names)) {
+                result.captures.insert(dollar);
             }
         }
         at = *close;
@@ -470,10 +485,21 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
         };
         const auto on_entry = entry_captures(body);
         for (auto dollar = body.size(); dollar-- > 0;) {
-            if (on_entry.contains(dollar)) continue;
+            if (on_entry.captures.contains(dollar)) continue;
             if (body[dollar].kind == token_kind::string_literal) {
-                auto text =
-                    parser_detail::replace_interpolated_captures(body[dollar].text, capture_name);
+                const auto in_postcondition = on_entry.literals.contains(dollar);
+                auto text = parser_detail::replace_interpolated_captures(body[dollar].text,
+                    [&](const std::string& captured) {
+                        if (in_postcondition) {
+                            const auto source = source_text{captured};
+                            const auto tokens = tokenize(source, 1,
+                                static_cast<std::uint32_t>(source.line_starts().size() + 1));
+                            if (names_parameter(tokens, 0, tokens.size(), on_entry.parameters)) {
+                                return captured + "$";
+                            }
+                        }
+                        return capture_name(captured);
+                    });
                 if (text != body[dollar].text) {
                     // The literal may already read as the names of its function expressions.
                     const auto span = body[dollar].span;
