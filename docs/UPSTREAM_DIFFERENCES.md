@@ -239,6 +239,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `$u8R"((x)$)"`, is an error; upstream emits `u8"" + cpp2::to_string(x)`,
   which does not compile, and rejects the raw form as an ill-formed
   initializer.
+- A destructor with template parameters, `operator=: <T> (move this)`, is
+  `destructor-template`. Upstream emits a member template destructor, which
+  does not compile.
 - In a constructor or assignment, a `Base = value;` statement after the
   leading statements that set the bases and data members in declaration
   order (types.md "memberwise operator=") is `base-initialization-order`.

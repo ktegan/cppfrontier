@@ -134,6 +134,13 @@ auto classify_special_member(const ir_declaration& type, ir_declaration& member,
                 "operator-assignment-return", diagnostic_severity::error, member.span,
                 "'operator=' may not have a declared return type"});
         }
+        // types.md: `operator=` sets the value of `this`, so `this` is not `in`.
+        if (const auto* self = receiver(member);
+            self != nullptr && self->passing == passing_style::in) {
+            diagnostics.push_back({
+                "operator-assignment-this", diagnostic_severity::error, self->name_span,
+                "an 'operator=' function's 'this' parameter must be inout, out, or move"});
+        }
     }
     if (member.special_member == kind::none) {
         const auto constructor_kind = value_set_constructor_kind(member);
@@ -156,6 +163,11 @@ auto classify_special_member(const ir_declaration& type, ir_declaration& member,
                 diagnostics.push_back({
                     "invalid-destructor-parameters", diagnostic_severity::error, member.span,
                     "a destructor may not have parameters other than 'this'"});
+            }
+            if (!member.template_parameters.empty()) {
+                diagnostics.push_back({
+                    "destructor-template", diagnostic_severity::error, member.span,
+                    "a destructor may not have template parameters"});
             }
         }
     }

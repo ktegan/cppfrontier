@@ -1,0 +1,14 @@
+// Source: types.md "operator=": `operator=` sets the value of `this`, so
+// `this` can be passed as anything but `in`, which would imply `const`; and a
+// destructor, `operator=: (move this)`, takes no other parameters, template
+// parameters included.
+// expect-error: (10,17): error: an 'operator=' function's 'this' parameter must be inout, out, or move
+// expect-error: (11,20): error: an 'operator=' function's 'this' parameter must be inout, out, or move
+// expect-error: (12,5): error: a destructor may not have template parameters
+Widget: type = {
+    public n: int = 0;
+    operator=: (this, that) = { }
+    operator=: (in this, x: int) = { _ = x; }
+    operator=: <T> (move this) = { t: T = (); _ = t; }
+}
+main: () = { }
