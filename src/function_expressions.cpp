@@ -143,7 +143,7 @@ auto function_expression_extent(const token_list& tokens, std::size_t begin)
         if ((following == "(" && is_argument_list(tokens, position + 1, end)) ||
             following == ")" || following == "]" ||
             following == "," || following == "." || following == "is" ||
-            following == "as" ||
+            following == "as" || following == ">" || following == ">>" ||
             (following == "}" && is_braced_initializer_close(tokens, position + 1))) {
             ++position;
         }
