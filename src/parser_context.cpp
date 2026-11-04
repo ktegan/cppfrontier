@@ -566,8 +566,8 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
     if (begin >= end) return false;
 
     auto position = begin;
-    // `implicit out this` makes a converting constructor; constructors are
-    // never emitted `explicit`, so the modifier needs no further handling.
+    // `implicit out this` keeps a default constructor from being `explicit`;
+    // other constructors are never emitted `explicit`.
     if (token_at(position).text == "implicit") {
         if (position + 2 >= end || token_at(position + 1).text != "out" ||
             token_at(position + 2).text != "this") {
@@ -576,6 +576,7 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
                            "only an 'out this' parameter may be declared implicit");
             return false;
         }
+        output.is_implicit = true;
         ++position;
     }
     else if (const auto& text = token_at(position).text;

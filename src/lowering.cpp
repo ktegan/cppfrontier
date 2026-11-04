@@ -1837,7 +1837,8 @@ auto render_function_signature(const ir_declaration& declaration, bool with_defa
     const auto owner = std::string{qualifier} + render_name(declaration.special_member_owner);
     if (declaration.special_member ==
         ir_declaration::special_member_kind::user_default_constructor) {
-        return (in_class ? "explicit " : "") + owner + "()";
+        return (in_class && !declaration.parameters.front().is_implicit ? "explicit " : "") +
+            owner + "()";
     }
     if (declaration.special_member ==
         ir_declaration::special_member_kind::defaulted_default_constructor) {

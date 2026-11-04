@@ -39,6 +39,8 @@ struct parameter final {
     // `x: int = 1`; emitted only where the function is first declared.
     parsed_expression default_value;
     virtual_specifier this_specifier = virtual_specifier::none;
+    // `implicit out this`: a default constructor that is not `explicit`.
+    bool is_implicit = false;
     // `args...: T` declares a function parameter pack.
     bool is_variadic = false;
 };
