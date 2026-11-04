@@ -43,7 +43,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   rejected. Declaration order does not matter: a `==` constant or object
   named by a signature or member initializer earlier in its namespace is
   declared before that use, with the later constants and constexpr functions
-  it names. It stays in place when something it names, or a Cpp1 line, comes
+  it names. A constexpr function named there is defined before that use, with
+  the later constants it names, whether it is declared before or after it.
+  Either stays in place when something it names, or a Cpp1 line, comes
   between the two.
 - **Using-directives.** `using M::_;` may precede the definition of `M`: a
   namespace that a using-directive names is declared first.

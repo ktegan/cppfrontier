@@ -236,7 +236,9 @@ remove exception or RTTI syntax from user source.
   namespace-scope object, `==` constant, function or type named by the Cpp1
   text of an earlier member of its namespace is declared (a constexpr function
   or a type defined) before that member, with the later constants and constexpr
-  functions it names, when nothing it names is declared between them. Namespace-scope objects need a declared type unless
+  functions it names, when nothing it names is declared between them; a
+  constexpr function defined with the other functions moves its definition
+  there. Namespace-scope objects need a declared type unless
   they are `==` constants, so each can be declared ahead. Member
   functions of types outside functions are declared in their type and defined
   with the function definitions, qualified by their enclosing types' names and

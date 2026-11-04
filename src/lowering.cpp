@@ -3436,9 +3436,19 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         }
     });
     expression_options.members_defined_late = &members_defined_late;
+    // The namespace members that `move_named_objects` declares or defines
+    // before an earlier member that names them.
+    auto moved_objects = std::set<const ir_declaration*>{};
+    // A constexpr function that is not defined in place moves with its
+    // definition, so that a constant or signature can evaluate it.
+    auto moves_defined = [&](const ir_declaration& declaration) {
+        return declaration.kind == declaration_kind::function && declaration.is_constexpr &&
+            !is_defined_in_place(declaration);
+    };
     auto is_phase2 = [&](const ir_declaration& declaration) {
         return (declaration.kind == declaration_kind::function &&
-                !is_defined_in_place(declaration)) ||
+                !is_defined_in_place(declaration) &&
+                !(moves_defined(declaration) && moved_objects.contains(&declaration))) ||
             is_function_using(declaration) || is_deferred_object(declaration);
     };
     // The type forward declarations and hoisted function declarations come
@@ -3512,7 +3522,6 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         std::multimap<std::string, named_object> objects;
         std::multimap<std::string, const ir_declaration*> declared;
     };
-    auto moved_objects = std::set<const ir_declaration*>{};
     // The Cpp1 text of each declaration that may move, and the declarations of
     // its member list that the text names.
     struct rendered_object final {
@@ -3563,7 +3572,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 }
                 else if ((member.kind == declaration_kind::object && member.cpp1_text.empty()) ||
                          (member.kind == declaration_kind::function &&
-                          (is_defined_in_place(member) || !is_hoisted_function(member))) ||
+                          (is_defined_in_place(member) || !is_hoisted_function(member) ||
+                           moves_defined(member))) ||
                          member.kind == declaration_kind::type) {
                     found->second.objects.emplace(member.name, named_object{&member, path});
                 }
@@ -3595,6 +3605,11 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         const auto after_user = [&](const ir_declaration& value) {
             return position(value.span.begin) > position(user.span.end);
         };
+        // An earlier constexpr function that moves with its definition is
+        // otherwise defined after every type.
+        const auto not_yet_defined = [&](const ir_declaration& value) {
+            return after_user(value) || moves_defined(value);
+        };
         const auto try_move = [&](const auto& self, const named_object& entry) -> bool {
             const auto* object = entry.object;
             if (moved_objects.contains(object)) return true;
@@ -3605,7 +3620,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             };
             auto cached = rendered_objects.find({object, &entries});
             if (cached == rendered_objects.end()) {
-                auto value = rendered_object{render(*object), {}, {}};
+                auto value = rendered_object{moves_defined(*object)
+                    ? render_declaration(*object, expression_options) : render(*object), {}, {}};
                 // Its own name does not name its overloads.
                 for (const auto& name : names_in(value.text)) {
                     if (name == object->name) continue;
@@ -3641,7 +3657,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 return false;
             }
             for (const auto* other : rendering.objects) {
-                if (after_user(*other->object)) self(self, *other);
+                if (not_yet_defined(*other->object)) self(self, *other);
             }
             if (std::any_of(rendering.declared.begin(), rendering.declared.end(), blocks)) return false;
             if (file_scope && has_cpp1_line(user.span.begin.line, object->span.begin.line)) {
@@ -3661,7 +3677,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         auto named = std::vector<const named_object*>{};
         for (const auto& name : names_in(rendered)) {
             for (auto [entry, last] = entries.objects.equal_range(name); entry != last; ++entry) {
-                if (after_user(*entry->second.object)) named.push_back(&entry->second);
+                if (not_yet_defined(*entry->second.object)) named.push_back(&entry->second);
             }
         }
         std::sort(named.begin(), named.end(), [&](const auto* left, const auto* right) {
