@@ -141,6 +141,12 @@ auto classify_special_member(const ir_declaration& type, ir_declaration& member,
                 "operator-assignment-this", diagnostic_severity::error, self->name_span,
                 "an 'operator=' function's 'this' parameter must be inout, out, or move"});
         }
+        if (member.body.source() == "default") {
+            diagnostics.push_back({
+                "operator-assignment-default", diagnostic_severity::error, member.span,
+                "Cpp2 has no '= default' - an 'operator=' with the body '= { }' is memberwise "
+                "by default"});
+        }
     }
     if (member.special_member == kind::none) {
         const auto constructor_kind = value_set_constructor_kind(member);
