@@ -319,7 +319,8 @@ translation test alone does not establish compatibility.
   `auto const&`; this matches upstream's use of its support type without
   copying its semantic analysis. `in_ref` always lowers to `T const&`.
   A non-dependent typed `out T` lowers to `cpp2::impl::out<T>`; an omitted or
-  `_` out type is `auto x_` with the prolog `auto x = cpp2::impl::out(x_);`.
+  `_` out type is `auto x_` with the prolog `auto x = cpp2::impl::out(x_);`,
+  or `auto x` in a constructor, whose member initializers may initialize it.
   `inout` lowers to `T&`, `move` to `&&`, and `forward` to `auto&&`. A typed
   `forward` parameter also emits upstream's convertibility constraint.
   Parameter names share the contextual declaration rules; a passing-style word

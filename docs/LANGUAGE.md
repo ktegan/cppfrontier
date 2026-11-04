@@ -143,7 +143,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   once: a direct assignment is `.construct(rhs)`, other uses read through
   `.value()`, and an `out x` argument is `cpp2::impl::out(&x)`. An omitted or
   `_` type is a deduced `auto x_` with the prolog
-  `auto x = cpp2::impl::out(x_);`.
+  `auto x = cpp2::impl::out(x_);`, except in a constructor, whose member
+  initializers may initialize it before any prolog: there it is `auto x`.
 - **Typed `forward` parameters** add the constraint
   `std::is_convertible_v<CPP2_TYPEOF(x), std::add_const_t<T>&>`, combined with
   any written `requires` clause.
@@ -180,14 +181,19 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   them (`contract-without-body`). A constructor's preconditions are checked
   on entry, before its member initializers evaluate anything, so
   `pre(!n.empty())` reads the argument that `name = n;` then moves; an
-  assignment checks them before it assigns the members.
+  assignment checks them, and takes its postconditions' `$` captures, before
+  it assigns the members. A constructor takes the captures after its member
+  initializers, as Cpp1 runs those before any statement, so its member
+  initializers do not move a parameter, or a member of `that`, that a capture
+  names.
 - **Comparison operators**, member or not, have their return type checked:
   `==` to `>=` declare `-> bool`, and `<=>` is deduced or a `std::` ordering
   category (`comparison-return-type`).
 - **`==` functions** with side effects are left to the Cpp1 constexpr rules.
-- **`that$` in a copy constructor** (`operator=: (out this, that)`) is
-  `copy-captures-that`, since copying `that` calls the constructor again.
-  Its members can be captured, `that.n$`.
+- **`that$` in a copy constructor** (`operator=: (out this, that)`), in a
+  function expression or a postcondition, is `copy-captures-that`, since
+  copying `that` calls the constructor again. Its members can be captured,
+  `that.n$`.
 - **Pack captures.** A capture whose expression mentions an unexpanded
   parameter pack, `xs$...` or `(xs + 1)$...`, captures each element: it is
   the init-capture pack `..._0 = xs`, in a function expression or a
@@ -394,7 +400,9 @@ leaves open.
   `catch` handler's last mention is a last use; a mention in the `try` body
   is not when a handler may mention the name after it.
 - **Postconditions.** A parameter that a postcondition mentions is moved only
-  by a `return`, which runs the postconditions first.
+  by a `return`, which runs the postconditions first. In a constructor, a
+  capture `p$` is such a mention, since it is taken after the member
+  initializers.
 - **Reference parameters.** A definite last use is moved even as an argument
   to a non-const lvalue reference parameter, so `std::exchange(x, 0)` as a
   last use does not compile, and a later mention (`_ = x;`) keeps the call
@@ -494,10 +502,12 @@ leaves open.
   begin with `_` are free.
 - **`@union`.** Two alternatives with the same name are
   `union-duplicate-alternative`, and an alternative named `_`, which its
-  accessors cannot name, is `union-anonymous-alternative`. Any Cpp2 type can
-  be an alternative, a pointer or function pointer included. A move-only
-  alternative keeps the generated
-  copy members, since constraining them without types would work only in
+  accessors cannot name, is `union-anonymous-alternative`. A union generates
+  its default, copy and move constructors and assignments and its destructor,
+  so declaring one is `union-special-member`; converting ones are allowed.
+  Any Cpp2 type can be an alternative, a pointer or function pointer
+  included. A move-only alternative keeps the generated copy members, since
+  constraining them without types would work only in
   template unions.
 - **`@enum`** values start at 0, as metafunctions.md's prose ("one higher
   than the previous enumerator") says; the `skat_game` comment that says 1 is

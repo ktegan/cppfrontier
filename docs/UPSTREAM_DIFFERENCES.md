@@ -130,6 +130,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - In a `requires` clause, `x.f()` is a member call and a function expression
   is an error (`requires-member-calls` and `requires-function-expression-error`
   ports); upstream emits UFCS lambdas, which do not compile there.
+- A constructor's leading statement may initialize a deduced `out`
+  parameter, `operator=: (out this, out y) = { y = 5; a = y; }`, which is
+  `auto y` there; upstream reads it in a member initializer before its prolog
+  declares it, which does not compile.
 - `return;` is accepted in a function declared `-> void`, as functions.md
   allows; upstream rejects it.
 - A `-> forward const T` member of an `in this` receiver returns
@@ -239,6 +243,12 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `$u8R"((x)$)"`, is an error; upstream emits `u8"" + cpp2::to_string(x)`,
   which does not compile, and rejects the raw form as an ill-formed
   initializer.
+- A destructor with template parameters, `operator=: <T> (move this)`, is
+  `destructor-template`. Upstream emits a member template destructor, which
+  does not compile.
+- An `operator=` with the Cpp1 body `= default;` is
+  `operator-assignment-default`, since `= { }` is memberwise. Upstream emits
+  the name `cpp2_default`, which is not declared.
 - In a constructor or assignment, a `Base = value;` statement after the
   leading statements that set the bases and data members in declaration
   order (types.md "memberwise operator=") is `base-initialization-order`.
@@ -251,7 +261,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   initialized in declaration order, after the preconditions. Upstream emits
   the read of the uninitialized member.
 - A capture of `that` whole, `that$`, in a copy constructor
-  (`operator=: (out this, that)`) is `copy-captures-that`: copying `that`
+  (`operator=: (out this, that)`), in a function expression or a
+  postcondition, is `copy-captures-that`: copying `that`
   calls the constructor again. Upstream's Cpp1 recurses until the stack
   overflows. Its members can be captured, `that.n$`.
 - In an expression, a joined `>=` or `>>=` is an operator and never closes a
@@ -516,6 +527,11 @@ these differences.
   evaluate anything, and an assignment before it assigns the members, so
   `pre(!n.empty())` reads the argument that `name = n;` then moves. Upstream
   checks them in the body, after the member initializers.
+- An assignment takes its postconditions' `$` captures before it assigns the
+  members, so `post(count == count$ + x)` reads the value on entry; a
+  constructor's member initializers do not move a parameter or a member of
+  `that` that a capture names. Upstream takes the captures after the members
+  are set, and reads a moved-from value.
 - A branch that leaves by `return`, `throw`, `break` or `continue` does not
   join the merge after its `if`: `if c { x = 1; return; } x = 2;` is
   accepted, and `if c { return; } x = 2;` is rejected for an `out` parameter
@@ -615,6 +631,10 @@ these differences.
 - Two `@union` alternatives with the same name are
   `union-duplicate-alternative`, at the second. Upstream generates both, and
   the Cpp1 compiler reports the overloads of their accessors.
+- A `@union` declaring a default, copy or move constructor or assignment, or a
+  destructor, which it generates, is `union-special-member`. Upstream
+  generates its own as well, and the Cpp1 compiler reports the redefinition
+  in generated code.
 - Two `@enum` or `@flag_enum` enumerators with the same name are
   `enum-duplicate-enumerator`, at the second. Upstream generates both, and
   the Cpp1 compiler reports the redeclaration in generated code.

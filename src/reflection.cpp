@@ -134,6 +134,19 @@ auto classify_special_member(const ir_declaration& type, ir_declaration& member,
                 "operator-assignment-return", diagnostic_severity::error, member.span,
                 "'operator=' may not have a declared return type"});
         }
+        // types.md: `operator=` sets the value of `this`, so `this` is not `in`.
+        if (const auto* self = receiver(member);
+            self != nullptr && self->passing == passing_style::in) {
+            diagnostics.push_back({
+                "operator-assignment-this", diagnostic_severity::error, self->name_span,
+                "an 'operator=' function's 'this' parameter must be inout, out, or move"});
+        }
+        if (member.body.source() == "default") {
+            diagnostics.push_back({
+                "operator-assignment-default", diagnostic_severity::error, member.span,
+                "Cpp2 has no '= default' - an 'operator=' with the body '= { }' is memberwise "
+                "by default"});
+        }
     }
     if (member.special_member == kind::none) {
         const auto constructor_kind = value_set_constructor_kind(member);
@@ -156,6 +169,11 @@ auto classify_special_member(const ir_declaration& type, ir_declaration& member,
                 diagnostics.push_back({
                     "invalid-destructor-parameters", diagnostic_severity::error, member.span,
                     "a destructor may not have parameters other than 'this'"});
+            }
+            if (!member.template_parameters.empty()) {
+                diagnostics.push_back({
+                    "destructor-template", diagnostic_severity::error, member.span,
+                    "a destructor may not have template parameters"});
             }
         }
     }
@@ -1168,6 +1186,13 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
                   "cause user confusion with the 'is_alternative' and 'set_alternative' "
                   "generated functions");
         }
+        using kind = ir_declaration::special_member_kind;
+        if (member.special_member != kind::none && member.special_member != kind::converting_constructor &&
+            member.special_member != kind::converting_assignment) {
+            error("union-special-member", member.span,
+                  "a union generates its default, copy and move constructors and assignments and "
+                  "its destructor, so it may not declare them");
+        }
         if (!is_data_member(member)) return false;
         if (member.access == access_kind::private_access ||
             member.access == access_kind::protected_access) {
@@ -1401,7 +1426,6 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
             }
             return nullptr;
         };
-        auto initialized = std::size_t{0};
         for (const auto* object : objects) {
             if (std::any_of(target.begin(), target.end(),
                             [&](const auto& set) { return set.member == object->name; })) {
@@ -1420,7 +1444,7 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
                 : is_base_member(*object) ? base_initializer(*statement, object->type.text)
                 : member_initializer(*statement, object->name);
             if (value) {
-                initialized = ++next;
+                ++next;
                 if (*value != "_") {
                     initializers.push_back({as_base ? base_type(*object) : object->name,
                                             *value, as_base, statement->id});
@@ -1465,9 +1489,7 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
                           "' does not have a default initializer)"});
             }
         }
-        while (!initializers.empty() && initializers.back().member.empty()) {
-            initializers.pop_back();
-        }
+        const auto initialized = next;
         // A base is set only by a leading statement, in declaration order.
         for (auto index = initialized; statements != nullptr && !function.is_generated &&
                  index < statements->size(); ++index) {
@@ -1581,6 +1603,12 @@ auto apply_moves_from_that(const ir_program& program, ir_declaration& type) -> v
             add_that_mentions(function.function_statements->statements, mentions);
         }
         for (const auto& contract : function.contracts) {
+            // A constructor takes its postcondition captures after its member initializers.
+            if (is_constructor(function)) {
+                for (const auto& capture : contract.captures) {
+                    add_that_mentions(capture.expression.tree(), mentions);
+                }
+            }
             add_that_mentions(contract.condition.tree(), mentions);
             add_that_mentions(contract.message.tree(), mentions);
             for (const auto& flag : contract.flags) add_that_mentions(flag.tree(), mentions);

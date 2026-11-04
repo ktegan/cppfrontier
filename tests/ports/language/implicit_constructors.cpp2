@@ -1,0 +1,23 @@
+// Source: types.md "implicit": `operator=: (implicit out this, ...)` is not
+// marked `explicit` when lowered to Cpp1.
+// Exercises: an implicit default constructor copy-list-initializes the
+// elements of an array and a returned `()`, and an implicit converting
+// constructor converts an argument.
+#include <array>
+#include <iostream>
+
+Cell: type = {
+    public v: int = 1;
+    operator=: (implicit out this) = { }
+    operator=: (implicit out this, x: int) = { v = x; }
+}
+
+value: (c: Cell) -> int = c.v;
+fresh: () -> Cell = { return (); }
+
+main: () = {
+    cells: std::array<Cell, 3> = ();
+    std::cout << cells[0].v + cells[2].v << "\n";
+    std::cout << value(5) << fresh().v << "\n";
+    std::cout << std::is_convertible_v<int, Cell> << "\n";
+}
