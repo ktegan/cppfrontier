@@ -628,6 +628,10 @@ these differences.
 - Two `@union` alternatives with the same name are
   `union-duplicate-alternative`, at the second. Upstream generates both, and
   the Cpp1 compiler reports the overloads of their accessors.
+- A `@union` declaring a default, copy or move constructor or assignment, or a
+  destructor, which it generates, is `union-special-member`. Upstream
+  generates its own as well, and the Cpp1 compiler reports the redefinition
+  in generated code.
 - Two `@enum` or `@flag_enum` enumerators with the same name are
   `enum-duplicate-enumerator`, at the second. Upstream generates both, and
   the Cpp1 compiler reports the redeclaration in generated code.

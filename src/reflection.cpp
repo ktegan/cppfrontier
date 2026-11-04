@@ -1180,6 +1180,13 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
                   "cause user confusion with the 'is_alternative' and 'set_alternative' "
                   "generated functions");
         }
+        using kind = ir_declaration::special_member_kind;
+        if (member.special_member != kind::none && member.special_member != kind::converting_constructor &&
+            member.special_member != kind::converting_assignment) {
+            error("union-special-member", member.span,
+                  "a union generates its default, copy and move constructors and assignments and "
+                  "its destructor, so it may not declare them");
+        }
         if (!is_data_member(member)) return false;
         if (member.access == access_kind::private_access ||
             member.access == access_kind::protected_access) {

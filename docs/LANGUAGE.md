@@ -502,10 +502,12 @@ leaves open.
   begin with `_` are free.
 - **`@union`.** Two alternatives with the same name are
   `union-duplicate-alternative`, and an alternative named `_`, which its
-  accessors cannot name, is `union-anonymous-alternative`. Any Cpp2 type can
-  be an alternative, a pointer or function pointer included. A move-only
-  alternative keeps the generated
-  copy members, since constraining them without types would work only in
+  accessors cannot name, is `union-anonymous-alternative`. A union generates
+  its default, copy and move constructors and assignments and its destructor,
+  so declaring one is `union-special-member`; converting ones are allowed.
+  Any Cpp2 type can be an alternative, a pointer or function pointer
+  included. A move-only alternative keeps the generated copy members, since
+  constraining them without types would work only in
   template unions.
 - **`@enum`** values start at 0, as metafunctions.md's prose ("one higher
   than the previous enumerator") says; the `skat_game` comment that says 1 is
