@@ -2407,8 +2407,8 @@ auto expression_body_text(const parsed_expression& body) -> parsed_expression {
     return body;
 }
 
-// Whether a checked postcondition of `declaration` mentions `name`, in a `$`
-// capture included.
+// Whether a checked postcondition of `declaration` mentions `name`, in a
+// constructor also by a capture, which follows the member initializers.
 auto in_postcondition(const ir_declaration& declaration, std::string_view name) -> bool {
     const auto mentions = [&](const parsed_expression& text) {
         auto found = false;
@@ -2423,8 +2423,9 @@ auto in_postcondition(const ir_declaration& declaration, std::string_view name) 
                 (mentions(contract.condition) || mentions(contract.message) ||
                  mentions(contract_group_text(contract)) ||
                  std::any_of(contract.flags.begin(), contract.flags.end(), mentions) ||
-                 std::any_of(contract.captures.begin(), contract.captures.end(),
-                     [&](const auto& capture) { return mentions(capture.expression); }));
+                 (is_constructor(declaration) &&
+                  std::any_of(contract.captures.begin(), contract.captures.end(),
+                      [&](const auto& capture) { return mentions(capture.expression); })));
         });
 }
 
