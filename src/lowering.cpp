@@ -4073,6 +4073,57 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 names.emplace(text.substr(text.rfind("::") == std::string::npos ? 0 : text.rfind("::") + 2));
             }
         }
+        // The operators each definition's source may call: its operator tokens,
+        // `[]` for a `[`, and `()` for a `(` after an operand.
+        auto source_tokens = std::vector<const token*>{};
+        for (const auto& value : tokens) source_tokens.push_back(&value);
+        std::stable_sort(source_tokens.begin(), source_tokens.end(),
+            [&](const auto* left, const auto* right) {
+                return at(left->span.begin) < at(right->span.begin);
+            });
+        const auto ends_operand = [](const token& value) {
+            return value.kind == token_kind::identifier || value.text == ")" ||
+                value.text == "]" || value.text == ">" ||
+                value.kind == token_kind::integer_literal ||
+                value.kind == token_kind::string_literal ||
+                value.kind == token_kind::character_literal;
+        };
+        auto symbols_of = std::vector<std::set<std::string>>(definitions.size());
+        for (std::size_t index = 0; index < definitions.size(); ++index) {
+            if (!defines_entity(index)) continue;
+            const auto& span = definitions[index].declaration->span;
+            auto first = std::lower_bound(source_tokens.begin(), source_tokens.end(),
+                at(span.begin),
+                [&](const auto* value, const auto& position) { return at(value->span.begin) < position; });
+            for (auto current = first;
+                 current != source_tokens.end() && at((*current)->span.begin) <= at(span.end);
+                 ++current) {
+                const auto& value = **current;
+                if (value.text == "(") {
+                    if (current != first && ends_operand(**(current - 1))) {
+                        symbols_of[index].insert("()");
+                    }
+                }
+                else if (value.text == "[") symbols_of[index].insert("[]");
+                else if (value.kind == token_kind::punctuation ||
+                         value.kind == token_kind::pointer_dereference ||
+                         value.kind == token_kind::pointer_suffix) {
+                    symbols_of[index].insert(value.text);
+                }
+            }
+        }
+        // Whether a definition may call the operator `name`; `==` is also
+        // called by `!=`, and `<=>` by each relation.
+        const auto calls_operator = [&](std::size_t index, std::string_view name) {
+            const auto& symbols = symbols_of[index];
+            const auto symbol = std::string{name.substr(8)};
+            if (symbol == "==") return symbols.contains("==") || symbols.contains("!=");
+            if (symbol == "<=>") {
+                return std::ranges::any_of(std::array{"<=>", "<", ">", "<=", ">="},
+                    [&](const char* relation) { return symbols.contains(relation); });
+            }
+            return symbols.contains(symbol);
+        };
         const auto ready = [&](std::size_t index) {
             if (definitions[index].declaration->kind == declaration_kind::object &&
                 std::any_of(objects.begin(), objects.end(), [&](std::size_t other) {
@@ -4087,14 +4138,10 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     if (!emitted[entry->second]) return false;
                 }
             }
-            // An operator is named by its symbol wherever that appears.
             return std::none_of(deduced.lower_bound("operator"), deduced.end(), [&](const auto& entry) {
                 const auto& [name, other] = entry;
-                if (!name.starts_with("operator") || name == own || emitted[other]) return false;
-                const auto symbol = std::string_view{name}.substr(8);
-                return std::any_of(definitions[index].text.pieces().begin(),
-                    definitions[index].text.pieces().end(),
-                    [&](const auto& piece) { return piece.text.find(symbol) != std::string::npos; });
+                return name.starts_with("operator") && name != own && !emitted[other] &&
+                    calls_operator(index, name);
             });
         };
         auto waiting = std::vector<std::size_t>{};

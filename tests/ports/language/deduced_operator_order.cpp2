@@ -1,0 +1,35 @@
+// Source: hello-world.md "Order-independent by default": a definition that
+// uses an operator whose return type is deduced, declared later, follows that
+// operator's definition. An operator is used where its token appears in the
+// source: `-` in `n - 1`, but not in a `->` return arrow, so a deduced
+// function with a declared return type is not taken to use `operator-`; `<`
+// and the other relations use `<=>`, `!=` uses `==`, and a call or
+// subscript uses `()` or `[]`. Mutually recursive functions where one
+// declares its return type, and an operator that calls a later deduced
+// function, are ordered too. Upstream emits the definitions in source
+// order, which does not compile.
+use: (a: V, b: V) = (a + b) + (a < b) + a[2] + a(3) + (a == b);
+V: type = {
+    public x: int = 0;
+    operator=: (out this, v: int) = { x = v; }
+    operator+: (this, o: V) -> _ = x + o.x;
+    operator<=>: (this, o: V) -> _ = x <=> o.x;
+    operator==: (this, o: V) -> bool = x == o.x;
+    operator[]: (this, i: int) -> _ = x * i;
+    operator(): (this, i: int) -> _ = x * i * 10;
+}
+W: @struct type = { x: int; }
+less: (a: W, b: W) = a < b;
+operator<=>: (a: W, b: W) -> _ = a.x <=> b.x;
+operator-: (a: V, b: V) -> _ = a.x - b.x + extra();
+operator*: (a: V, k: int) = a.x * k;
+use_free: (a: V, b: V) = (a - b) + (a * 3);
+extra: () = 100;
+even: (n: int) -> bool = { if n == 0 { return true; } return odd(n - 1); }
+odd: (n: int) -> _ = { if n == 0 { return false; } return even(n - 1); }
+main: () = {
+    a: V = 5;
+    b: V = 2;
+    std::cout << use(a, b) << " " << use_free(a, b) << " " << less(W(1), W(2))
+              << even(7) << odd(7) << "\n";
+}
