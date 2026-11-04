@@ -266,6 +266,8 @@ struct entry_capture_set final {
     std::set<std::size_t> captures;
     std::set<std::size_t> literals;
     std::set<std::string> parameters;
+    // The `)` that closes the parameter list.
+    std::size_t parameters_close = 0;
 };
 
 auto entry_captures(const token_list& body) -> entry_capture_set {
@@ -279,6 +281,7 @@ auto entry_captures(const token_list& body) -> entry_capture_set {
     if (open >= body.size() || body[open].text != "(") return result;
     const auto parameters_close = detail::bracket_close(body, open, body.size());
     if (!parameters_close) return result;
+    result.parameters_close = *parameters_close;
     auto& names = result.parameters;
     for (auto [at, end] : parser_detail::top_level_items(body, open + 1, *parameters_close)) {
         if (at + 1 < end && is_passing_word(body[at].text)) ++at;
@@ -494,6 +497,13 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
             return name;
         };
         const auto on_entry = entry_captures(body);
+        // A capture is a member of the lambda, which its default arguments cannot name.
+        const auto check_outside_parameters = [&](std::size_t at) {
+            if (at >= on_entry.parameters_close) return;
+            result.diagnostics.push_back({"capture-in-parameters", diagnostic_severity::error,
+                body[at].span, "a '$' capture cannot appear in its function expression's "
+                "parameters - a default argument cannot read a capture"});
+        };
         for (auto dollar = body.size(); dollar-- > 0;) {
             if (on_entry.captures.contains(dollar)) continue;
             if (body[dollar].kind == token_kind::string_literal) {
@@ -511,6 +521,7 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
                         return capture_name(captured);
                     });
                 if (text != body[dollar].text) {
+                    check_outside_parameters(dollar);
                     // The literal may already read as the names of its function expressions.
                     const auto span = body[dollar].span;
                     const auto existing = std::find_if(result.replacements.begin(),
@@ -558,6 +569,7 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
                     "local of the enclosing function first"});
                 break;
             }
+            check_outside_parameters(*captured);
             const auto name = capture_name(joined_text(body, *captured, dollar),
                                            body[*captured].span.begin);
             auto replacement = body[*captured];
