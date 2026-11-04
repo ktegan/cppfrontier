@@ -4082,19 +4082,42 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 objects.push_back(index);
             }
         }
+        // What each identifier of the source declares, or names where lookup
+        // found it.
+        auto referenced = std::map<std::pair<std::uint32_t, std::uint32_t>, symbol_id>{};
+        for (const auto& value : input.symbols) referenced.emplace(at(value.span.begin), value.id);
+        for (const auto& reference : input.references) {
+            referenced.emplace(at(reference.span.begin), reference.symbol);
+        }
+        const auto names_non_function = [&](const token& value) {
+            const auto found = referenced.find(at(value.span.begin));
+            if (found == referenced.end()) return false;
+            const auto* named = find_symbol(input, found->second);
+            return named != nullptr && named->kind != declaration_kind::function;
+        };
         // The names in each definition's text and in its source, which holds
-        // its function expressions.
+        // its function expressions, except a name that every use in the
+        // source finds declared as something other than a function, such as
+        // a local.
         auto names_of = std::vector<std::set<std::string>>(definitions.size());
         for (std::size_t index = 0; index < definitions.size(); ++index) {
             if (!defines_entity(index)) continue;
             auto& names = names_of[index];
             names = names_in(definitions[index].text);
+            auto other_uses = std::set<std::string>{};
+            auto function_uses = std::set<std::string>{};
             const auto& span = definitions[index].declaration->span;
             auto first = std::lower_bound(identifiers.begin(), identifiers.end(), at(span.begin),
                 [&](const auto* value, const auto& position) { return at(value->span.begin) < position; });
             for (; first != identifiers.end() && at((*first)->span.begin) <= at(span.end); ++first) {
                 const auto& text = (*first)->text;
-                names.emplace(text.substr(text.rfind("::") == std::string::npos ? 0 : text.rfind("::") + 2));
+                auto name = text.substr(text.rfind("::") == std::string::npos ? 0 : text.rfind("::") + 2);
+                if (name.size() == text.size() && names_non_function(**first)) other_uses.insert(name);
+                else function_uses.insert(name);
+                names.insert(std::move(name));
+            }
+            for (const auto& name : other_uses) {
+                if (!function_uses.contains(name)) names.erase(name);
             }
         }
         // The operators each definition's source may call: its operator tokens,

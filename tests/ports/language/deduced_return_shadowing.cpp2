@@ -1,0 +1,16 @@
+// Source: hello-world.md "Order-independent by default": a definition waits
+// for a later function whose return type is deduced only where it names that
+// function. A local, parameter or data member that shadows the function's
+// name does not, so `f` below is defined before `g`, which calls it.
+// Upstream emits the definitions in source order, which does not compile.
+g: () -> _ = f() + 1;
+f: () -> _ = { g := 3; return g; }
+S: type = {
+    public g: int = 1;
+    use: (this) -> _ = g + h();
+    h: (this) -> _ = f() + 1;
+}
+k: () -> _ = p(1) + q(2);
+p: (k: int) -> _ = k + 1;
+q: (p: int) -> _ = p * 2;
+main: () = std::cout << g() << S().use() << k() << "\n";

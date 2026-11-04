@@ -197,11 +197,12 @@ states the rules in full.
   order.
 - **Type definitions** are ordered by data members held whole, not through
   a pointer or a template argument.
-- **Deduced return types.** A definition that names a later function with a
-  deduced return type waits for it, found by the name in its text or by an
-  operator's token in its source: `-` in `n - 1` but not in `->`, `[` for
-  `[]`, a `(` after an operand for `()`, `!=` also for `==`, and each
-  relation also for `<=>`.
+- **Deduced return types.** A definition waits for a later function with a
+  deduced return type that it may call, found by the function's name in its
+  text, unless lookup finds each use of the name in its source to be a
+  local, parameter or data member, and by an operator's token in its
+  source: `-` in `n - 1` but not in `->`, `[` for `[]`, a `(` after an
+  operand for `()`, `!=` also for `==`, and each relation also for `<=>`.
 - **Namespace-scope objects** need a declared type unless they are `==`
   constants, since a deduced type cannot be declared before its definition.
 
