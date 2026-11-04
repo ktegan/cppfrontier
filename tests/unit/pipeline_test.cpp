@@ -2372,6 +2372,15 @@ TEST_CASE("a capture of sizeof... takes the whole pack size", "[pipeline][hunt]"
           std::string::npos);
 }
 
+TEST_CASE("a function expression's capture cannot hold an interpolated capture",
+          "[pipeline][interpolation][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "f: (n: int) -> std::string = :() -> std::string = (\"n=(n$)$\")$;();\n");
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics.front().code == "nested-capture");
+    CHECK(result.diagnostics.front().span.begin.column == 52);
+}
+
 TEST_CASE("function expressions inside string interpolations become lambdas",
           "[pipeline][interpolation]") {
     const auto result = cppfrontier::translator{}.translate_source(
