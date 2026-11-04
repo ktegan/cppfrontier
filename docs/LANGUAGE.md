@@ -334,10 +334,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   error; the adjacent literals `")" "$"` write it literally. A capture in an
   interpolation, as outside one, belongs to a function expression or a
   postcondition (its condition or message), and elsewhere is
-  `unsupported-capture`. A `$` capture appears at most once in a
-  postfix expression, so `x$.show$()` is an error, and a capture's
-  expression holds no capture, so `(n$)$` is `nested-capture`: every capture
-  is evaluated where its function expression or postcondition is written.
+  `unsupported-capture`. A `$` follows the expression it captures
+  (`invalid-capture`) and appears at most once in a postfix expression, so
+  `x$.show$()` and `v$[0]$` are `repeated-capture`, and a capture's
+  expression holds no capture, also in an interpolation, so `(n$)$` and
+  `("(n$)$")$` are `nested-capture`: every capture is evaluated where its
+  function expression or postcondition is written.
   An empty interpolation, `()$` or `( )$`, is `empty-interpolation`.
   An interpolation is a `std::string`, so a prefixed literal (`u8`, `u`,
   `U`, `L`) cannot hold one: `u8"(x)$"` and `$u8R"((x)$)"` are errors.

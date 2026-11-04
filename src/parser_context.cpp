@@ -1382,12 +1382,17 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
                 continue;
             }
             if (value.text != "$") continue;
-            const auto captured = capture_begin(*tokens_, piece, position);
-            if (!captured) {
+            const auto captured = capture_begin(*tokens_, begin, position);
+            if (!captured || *captured < piece) {
                 // `(x$)$` captures an expression that holds the capture before it.
-                if (capture_begin(*tokens_, begin, position)) {
+                if (captured) {
                     add_diagnostic("nested-capture", diagnostic_severity::error, value.span,
                                    "a '$' capture cannot contain another capture");
+                    return std::nullopt;
+                }
+                if (follows_capture(*tokens_, position)) {
+                    add_diagnostic("repeated-capture", diagnostic_severity::error, value.span,
+                        "$ (capture) can appear at most once in a single postfix-expression");
                     return std::nullopt;
                 }
                 add_diagnostic("invalid-capture", diagnostic_severity::error, value.span,

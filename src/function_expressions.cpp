@@ -209,6 +209,8 @@ auto capture_begin(const token_list& tokens, std::size_t begin, std::size_t posi
             current = *open;
             if (current == begin) return current;
             const auto& callee = tokens[current - 1];
+            // `x$[0]$` captures twice in one postfix expression.
+            if (callee.text == "$") return std::nullopt;
             if (callee.text == ">" && template_open(current - 1)) continue;
             if (callee.text == "..." && current >= begin + 2 && tokens[current - 2].text == "sizeof") {
                 return current - 2;
@@ -233,8 +235,6 @@ auto capture_begin(const token_list& tokens, std::size_t begin, std::size_t posi
     return std::nullopt;
 }
 
-// Whether the postfix expression ending just before the `$` at `position`
-// already holds a capture.
 auto is_passing_word(std::string_view text) -> bool {
     return text == "in" || text == "copy" || text == "inout" || text == "out" ||
         text == "move" || text == "forward" || text == "in_ref" || text == "forward_ref";
@@ -305,6 +305,8 @@ auto entry_captures(const token_list& body) -> entry_capture_set {
     return result;
 }
 
+// Whether the postfix expression ending just before the `$` at `position`
+// already holds a capture.
 auto follows_capture(const token_list& tokens, std::size_t position) -> bool {
     for (auto current = position; current-- > 0;) {
         const auto& value = tokens[current];
@@ -329,6 +331,10 @@ auto follows_capture(const token_list& tokens, std::size_t position) -> bool {
 auto parser_detail::capture_begin(const token_list& tokens, std::size_t begin,
                                   std::size_t position) -> std::optional<std::size_t> {
     return cppfrontier::capture_begin(tokens, begin, position);
+}
+
+auto parser_detail::follows_capture(const token_list& tokens, std::size_t position) -> bool {
+    return cppfrontier::follows_capture(tokens, position);
 }
 
 // A capture is the postfix expression before its `$`, as outside a string.
@@ -522,8 +528,12 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
                     result.diagnostics.push_back({"repeated-capture", diagnostic_severity::error,
                         body[dollar].span,
                         "$ (capture) can appear at most once in a single postfix-expression"});
-                    body.erase(body.begin() + static_cast<std::ptrdiff_t>(dollar));
                 }
+                else {
+                    result.diagnostics.push_back({"invalid-capture", diagnostic_severity::error,
+                        body[dollar].span, "a '$' capture must follow the expression it captures"});
+                }
+                body.erase(body.begin() + static_cast<std::ptrdiff_t>(dollar));
                 continue;
             }
             // A capture is evaluated where its function expression is written,
