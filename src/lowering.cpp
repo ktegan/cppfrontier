@@ -3445,19 +3445,17 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         return declaration.kind == declaration_kind::function && declaration.is_constexpr &&
             !is_defined_in_place(declaration);
     };
-    // The functions whose result type is deduced and that are defined after
-    // the types.
-    auto deduced_defined_late = std::multimap<std::string, const ir_declaration*>{};
+    // The functions whose result type is deduced, each with whether it is
+    // defined where it appears rather than after the types.
+    auto deduced_functions = std::multimap<std::string, std::pair<const ir_declaration*, bool>>{};
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
-        if (declaration.kind != declaration_kind::function || !deduces_result_type(declaration) ||
-            is_defined_in_place(declaration)) {
+        if (declaration.kind != declaration_kind::function || !deduces_result_type(declaration)) {
             return;
         }
-        if (declaration.scope == declaration_scope::type_scope && declaration.is_constexpr &&
-            !members_defined_late.contains(&declaration)) {
-            return;
-        }
-        deduced_defined_late.emplace(declaration.name, &declaration);
+        deduced_functions.emplace(declaration.name, std::pair{&declaration,
+            is_defined_in_place(declaration) ||
+                (declaration.scope == declaration_scope::type_scope && declaration.is_constexpr &&
+                 !members_defined_late.contains(&declaration))});
     });
     auto is_phase2 = [&](const ir_declaration& declaration) {
         return (declaration.kind == declaration_kind::function &&
@@ -3674,12 +3672,17 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 if (not_yet_defined(*other->object)) self(self, *other);
             }
             // A constexpr function cannot call a function whose result type is
-            // deduced before that function's definition.
+            // deduced before that function's definition: one moved already, or
+            // defined where it appears, before `user`.
+            const auto defined_before_user = [&](const auto& entry) {
+                const auto& [function, in_place] = entry.second;
+                return moved_objects.contains(function) ||
+                    (in_place && position(function->span.begin) < position(user.span.begin));
+            };
             if (moves_defined(*object) &&
                 std::ranges::any_of(names_in(rendering.text), [&](const auto& name) {
-                    const auto [first, last] = deduced_defined_late.equal_range(name);
-                    return name != object->name && std::any_of(first, last,
-                        [&](const auto& entry) { return !moved_objects.contains(entry.second); });
+                    const auto [first, last] = deduced_functions.equal_range(name);
+                    return name != object->name && !std::all_of(first, last, defined_before_user);
                 })) {
                 return false;
             }

@@ -3,7 +3,8 @@
 // before or after it that names a later constant; the function's definition
 // moves before that use, with the constants and constexpr functions it
 // names, also across namespaces. One that calls a later function whose result
-// type is deduced, here in a default argument, stays with the functions.
+// type is deduced and defined later stays with the functions: here one named
+// in a default argument, and one called by a function defined in place.
 f: (a: std::array<int, n()>) -> std::array<int, twice_n> = {
     r: std::array<int, twice_n> = ();
     r[0] = a.ssize();
@@ -32,9 +33,11 @@ w: () == base * 2;
 h: (x: int = v()) -> int = x;
 v: () -> int == base + later();
 later: () = 5;
+up: (n: int) -> _ == { if n <= 0 { return 0; } return down(n - 1) + 1; }
+down: (n: int) -> int == { if n <= 0 { return base; } return up(n - 1); }
 main: () = {
     a: std::array<int, 3> = ();
     b: std::array<int, 6> = ();
     std::cout << f(a)[0] << f(a).size() << " " << N::S().a.size() << N::g(b) << T().a.size()
-              << " " << U().a.size() << h() << "\n";
+              << " " << U().a.size() << h() << " " << up(3) << "\n";
 }
