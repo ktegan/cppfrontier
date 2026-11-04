@@ -166,9 +166,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   for the members and member functions they name; a local or parameter of
   the member function needs `$`, as in any other function.
 - **Function expressions.** A function expression begins where an
-  expression can begin, also after `is`, a loop's `next` and the `do (e)` of
-  a braceless `for` body. After an expression body,
-  `:(x) = f(x);(a)` invokes the function when the parenthesized text is an
+  expression can begin, also after `is`, a loop's `next`, a comprehension's
+  `yield` and the `do (e)` of a braceless `for` body. After an expression
+  body, `:(x) = f(x);(a)` invokes the function when the parenthesized text is an
   expression list; otherwise the `;` ends the statement. A capture in its
   parameters, `:(a: int = k$)`, is `capture-in-parameters`, since a
   default argument cannot read the lambda's captures.

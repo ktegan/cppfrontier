@@ -1,6 +1,7 @@
 // Experiment comprehension (docs/EXPERIMENTS.md): `for range do (x) [if guard]
 // yield value` is a lazy view over a range, or a monadic chain over an optional
-// or expected; `for ...` in place of `yield` nests a generator.
+// or expected; `for ...` in place of `yield` nests a generator. A function
+// expression may begin the yielded value.
 // flags: -experiment=comprehension
 #include <iostream>
 #include <optional>
@@ -28,4 +29,7 @@ main: () = {
     count := std::ranges::distance(for xs do (x) yield x);
     x = 0;
     std::cout << count + x << "\n";
+    k := 2;
+    for (for xs do (e) yield :(v: int) = v * k$;(e)) do (d) std::cout << d << " ";
+    std::cout << "\n";
 }

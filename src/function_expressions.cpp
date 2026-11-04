@@ -63,9 +63,9 @@ auto is_passing_word(std::string_view text) -> bool {
 
 // A `:` begins an unnamed function where an expression can begin: after an
 // operator, a bracket other than `)` or `]`, a keyword that an expression
-// follows (`return`, `for`, `if`, `while`, `throw`, `is` or a loop's `next`),
-// or the `)` of a `for` statement's `do (e)`. After a name it declares that
-// name.
+// follows (`return`, `for`, `if`, `while`, `throw`, `is`, a loop's `next` or a
+// comprehension's `yield`), or the `)` of a `for` statement's `do (e)`. After
+// a name it declares that name.
 auto begins_function_expression(const token_list& tokens, std::size_t position) -> bool {
     if (position == 0 || position + 1 >= tokens.size() || tokens[position].text != ":") {
         return false;
@@ -77,9 +77,10 @@ auto begins_function_expression(const token_list& tokens, std::size_t position) 
         previous.text == "while" || previous.text == "throw" || previous.text == "is") {
         return true;
     }
-    // A loop's `next` clause is an expression, but `next: (...)` that begins a
-    // declaration or a parameter declares `next`.
-    if (previous.text == "next" && position >= 2) {
+    // A loop's `next` clause and a comprehension's `yield` value are
+    // expressions, but `next: (...)` that begins a declaration or a parameter
+    // declares `next`.
+    if ((previous.text == "next" || previous.text == "yield") && position >= 2) {
         const auto& before = tokens[position - 2].text;
         return before != ";" && before != "{" && before != "}" && before != "(" &&
             before != "," && before != "public" && before != "protected" &&
