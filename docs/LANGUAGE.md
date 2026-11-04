@@ -166,9 +166,13 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Function expressions in member functions** capture `this` by reference,
   for the members and member functions they name; a local or parameter of
   the member function needs `$`, as in any other function.
-- **Function expressions.** After an expression body,
-  `:(x) = f(x);(a)` invokes the function when the parenthesized text is an
-  expression list; otherwise the `;` ends the statement.
+- **Function expressions.** A function expression begins where an
+  expression can begin, also after `is`, a loop's `next`, a comprehension's
+  `yield` and the `do (e)` of a braceless `for` body. After an expression
+  body, `:(x) = f(x);(a)` invokes the function when the parenthesized text is an
+  expression list; otherwise the `;` ends the statement. A capture in its
+  parameters, `:(a: int = k$)`, is `capture-in-parameters`, since a
+  default argument cannot read the lambda's captures.
 - **Virtual functions** may have an expression body. One that deduces its
   return type is `virtual-deduced-return`, since Cpp1 forbids it, and one
   with named returns is `virtual-named-returns`: each class would declare
@@ -199,9 +203,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   the init-capture pack `..._0 = xs`, in a function expression or a
   postcondition. `sizeof...(xs)$` is one value.
 - **Postcondition captures in a function expression.** A capture in a
-  function expression's postcondition whose expression names one of its
-  parameters, `:(inout v: int) post(v == v$ + 1) = ...`, is taken on entry to
-  each call, as in a named function. Any other capture there, such as an
+  function expression's postcondition, in its condition or message and also
+  in an interpolation, whose expression names one of its parameters (not as
+  a member name, as `size` in `items.size()$`),
+  `:(inout v: int) post(v == v$ + 1) = ...`, is taken on entry to each call,
+  as in a named function. Any other capture there, such as an
   enclosing local `limit$`, is a capture of the function expression, whose
   value on entry is the same unless the body changes it.
 
@@ -280,11 +286,13 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `v is int || v is double`). Template arguments, `sizeof(int)`, `int(3)`
   and the type of a typed value are unaffected.
 - **Values after `is`.** A parenthesized operand, a literal (`true`, `false`
-  and `nullptr` among them) and an operand beginning with `-`, `+` or `!` are
-  values; anything else is a type-id, so a variable is parenthesized,
-  `x is (y)`. The value is one prefix expression, like the operands of
-  binary operators, so `x is 1 + 1` is `(x is 1) + 1` and `x is 1 && y is 2`
-  is two tests. Upstream takes the rest of the expression as the value.
+  and `nullptr` among them), a function expression and an operand beginning
+  with `-`, `+` or `!` are values; anything else is a type-id, so a variable
+  is parenthesized, `x is (y)`. The value is one prefix expression, like the
+  operands of binary operators, so `x is 1 + 1` is `(x is 1) + 1` and
+  `x is 1 && y is 2` is two tests. Upstream takes the rest of the expression
+  as the value. An unparenthesized function expression's expression body
+  extends to the end of the statement, so `b := x is :(v) = v > 3;` works.
 - **Concept queries.** `x is C` with a concept `C` declared in this
   translation unit tests the type of `x`: `x is C<A>` is
   `C<CPP2_TYPEOF(x), A>`, without evaluating `x`. Any other name is a type or
@@ -336,10 +344,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   error; the adjacent literals `")" "$"` write it literally. A capture in an
   interpolation, as outside one, belongs to a function expression or a
   postcondition (its condition or message), and elsewhere is
-  `unsupported-capture`. A `$` capture appears at most once in a
-  postfix expression, so `x$.show$()` is an error, and a capture's
-  expression holds no capture, so `(n$)$` is `nested-capture`: every capture
-  is evaluated where its function expression or postcondition is written.
+  `unsupported-capture`. A `$` follows the expression it captures
+  (`invalid-capture`) and appears at most once in a postfix expression, so
+  `x$.show$()` and `v$[0]$` are `repeated-capture`, and a capture's
+  expression holds no capture, also in an interpolation, so `(n$)$` and
+  `("(n$)$")$` are `nested-capture`: every capture is evaluated where its
+  function expression or postcondition is written.
   An empty interpolation, `()$` or `( )$`, is `empty-interpolation`.
   An interpolation is a `std::string`, so a prefixed literal (`u8`, `u`,
   `U`, `L`) cannot hold one: `u8"(x)$"` and `$u8R"((x)$)"` are errors.

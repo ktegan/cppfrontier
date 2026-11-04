@@ -1,4 +1,5 @@
 #include <cppfrontier/expression.hpp>
+#include <cppfrontier/ir.hpp>
 #include <cppfrontier/type.hpp>
 
 #include "brackets.hpp"
@@ -336,12 +337,12 @@ private:
     }
 
     // `is` takes a value when its operand is parenthesized, a literal
-    // (`true`, `false` and `nullptr` among them), or begins with `-`, `+` or
-    // `!`; anything else is a type-id.
+    // (`true`, `false` and `nullptr` among them), a function expression, or
+    // begins with `-`, `+` or `!`; anything else is a type-id.
     auto pattern(bool allow_value) -> std::optional<expression> {
         const auto value = allow_value &&
             (at("(") || at("-") || at("+") || at("!") || at("true") || at("false") ||
-             at("nullptr") ||
+             at("nullptr") || is_function_expression_name(text(position_)) ||
              (is_operand_token(position_) && kind(position_) != expression_token_kind::identifier));
         return value ? prefix() : type_id();
     }

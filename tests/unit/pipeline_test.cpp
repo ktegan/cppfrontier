@@ -2372,6 +2372,36 @@ TEST_CASE("a capture of sizeof... takes the whole pack size", "[pipeline][hunt]"
           std::string::npos);
 }
 
+TEST_CASE("a function expression's capture cannot hold an interpolated capture",
+          "[pipeline][interpolation][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "f: (n: int) -> std::string = :() -> std::string = (\"n=(n$)$\")$;();\n");
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics.front().code == "nested-capture");
+    CHECK(result.diagnostics.front().span.begin.column == 52);
+}
+
+TEST_CASE("a capture follows an expression and appears once in a postfix expression",
+          "[pipeline][hunt]") {
+    const auto codes = [](const std::string& source) {
+        auto result = std::vector<std::pair<std::string, std::uint32_t>>{};
+        for (const auto& diagnostic : cppfrontier::translator{}.translate_source(source).diagnostics) {
+            result.emplace_back(diagnostic.code, diagnostic.span.begin.column);
+        }
+        return result;
+    };
+    using codes_t = std::vector<std::pair<std::string, std::uint32_t>>;
+    CHECK(codes("f: (v: std::vector<int>) = :() = v$[0]$;();\n") ==
+          codes_t{{"repeated-capture", 39}});
+    CHECK(codes("f: (v: std::vector<int>) = :() = v$(0)$;();\n") ==
+          codes_t{{"repeated-capture", 39}});
+    CHECK(codes("f: (inout v: std::vector<int>) post(v$[0]$ == 1) = { }\n") ==
+          codes_t{{"repeated-capture", 42}});
+    CHECK(codes("f: (inout v: std::vector<int>) post(v$.size()$ == 1) = { }\n") ==
+          codes_t{{"repeated-capture", 46}});
+    CHECK(codes("f: () = :() = $ + 1;();\n") == codes_t{{"invalid-capture", 15}});
+}
+
 TEST_CASE("function expressions inside string interpolations become lambdas",
           "[pipeline][interpolation]") {
     const auto result = cppfrontier::translator{}.translate_source(

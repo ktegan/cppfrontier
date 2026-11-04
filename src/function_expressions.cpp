@@ -44,20 +44,28 @@ auto is_braced_initializer_close(const token_list& tokens, std::size_t close) ->
 }
 
 // Whether the `(` at `open` begins an argument list: its contents read as an
-// expression list, not as statement parameters such as `(copy i := 0)`.
+// expression list, not as statement parameters such as `(copy i := 0)` or the
+// names of a destructuring `(a, b) := value;`.
 auto is_argument_list(const token_list& tokens, std::size_t open, std::size_t end) -> bool {
     const auto close = parser_detail::find_top_level(tokens, open + 1, end,
         parser_detail::angle_rule::expression, [&](std::size_t at) {
             return tokens[at].text == ":=" ||
                 (tokens[at].text == ":" && tokens[at - 1].kind == token_kind::identifier);
         });
-    return close < end && tokens[close].text == ")";
+    return close < end && tokens[close].text == ")" &&
+        (close + 1 == end || tokens[close + 1].text != ":=");
+}
+
+auto is_passing_word(std::string_view text) -> bool {
+    return text == "in" || text == "copy" || text == "inout" || text == "out" ||
+        text == "move" || text == "forward" || text == "in_ref" || text == "forward_ref";
 }
 
 // A `:` begins an unnamed function where an expression can begin: after an
-// operator, a bracket other than `)` or `]`, or a keyword that an expression
-// follows: `return`, `for`, `if`, `while` or `throw`. After a name it declares
-// that name.
+// operator, a bracket other than `)` or `]`, a keyword that an expression
+// follows (`return`, `for`, `if`, `while`, `throw`, `is`, a loop's `next` or a
+// comprehension's `yield`), or the `)` of a `for` statement's `do (e)`. After
+// a name it declares that name.
 auto begins_function_expression(const token_list& tokens, std::size_t position) -> bool {
     if (position == 0 || position + 1 >= tokens.size() || tokens[position].text != ":") {
         return false;
@@ -66,8 +74,22 @@ auto begins_function_expression(const token_list& tokens, std::size_t position) 
     if (next != "(" && next != "<") return false;
     const auto& previous = tokens[position - 1];
     if (previous.text == "return" || previous.text == "for" || previous.text == "if" ||
-        previous.text == "while" || previous.text == "throw") {
+        previous.text == "while" || previous.text == "throw" || previous.text == "is") {
         return true;
+    }
+    // A loop's `next` clause and a comprehension's `yield` value are
+    // expressions, but `next: (...)` that begins a declaration or a parameter
+    // declares `next`.
+    if ((previous.text == "next" || previous.text == "yield") && position >= 2) {
+        const auto& before = tokens[position - 2].text;
+        return before != ";" && before != "{" && before != "}" && before != "(" &&
+            before != "," && before != "public" && before != "protected" &&
+            before != "private" && !is_passing_word(before);
+    }
+    // A `for` body after `do (e)` may be a statement without braces.
+    if (previous.text == ")") {
+        const auto open = detail::bracket_open(tokens, 0, position - 1);
+        return open && *open > 0 && tokens[*open - 1].text == "do";
     }
     // The lexer reads `*` and `*=` as `pointer_suffix`, and `p*` as one token. A `*`
     // multiplies after an operand; elsewhere it begins a pointer type, as in `p: * :(...)`.
@@ -143,7 +165,7 @@ auto function_expression_extent(const token_list& tokens, std::size_t begin)
         if ((following == "(" && is_argument_list(tokens, position + 1, end)) ||
             following == ")" || following == "]" ||
             following == "," || following == "." || following == "is" ||
-            following == "as" ||
+            following == "as" || following == ">" || following == ">>" ||
             (following == "}" && is_braced_initializer_close(tokens, position + 1))) {
             ++position;
         }
@@ -209,6 +231,8 @@ auto capture_begin(const token_list& tokens, std::size_t begin, std::size_t posi
             current = *open;
             if (current == begin) return current;
             const auto& callee = tokens[current - 1];
+            // `x$[0]$` captures twice in one postfix expression.
+            if (callee.text == "$") return std::nullopt;
             if (callee.text == ">" && template_open(current - 1)) continue;
             if (callee.text == "..." && current >= begin + 2 && tokens[current - 2].text == "sizeof") {
                 return current - 2;
@@ -224,6 +248,11 @@ auto capture_begin(const token_list& tokens, std::size_t begin, std::size_t posi
             if (current > begin + 1 &&
                 (tokens[current - 1].text == "." || tokens[current - 1].text == "::")) {
                 --current;
+                // The lexer reads the member call `x..f()` as two `.`.
+                if (tokens[current].text == "." && current > begin + 1 &&
+                    tokens[current - 1].text == ".") {
+                    --current;
+                }
                 continue;
             }
             return current;
@@ -233,18 +262,31 @@ auto capture_begin(const token_list& tokens, std::size_t begin, std::size_t posi
     return std::nullopt;
 }
 
-// Whether the postfix expression ending just before the `$` at `position`
-// already holds a capture.
-auto is_passing_word(std::string_view text) -> bool {
-    return text == "in" || text == "copy" || text == "inout" || text == "out" ||
-        text == "move" || text == "forward" || text == "in_ref" || text == "forward_ref";
+// Whether the tokens [begin, end) name one of `parameters`, not as a member name.
+auto names_parameter(const token_list& tokens, std::size_t begin, std::size_t end,
+                     const std::set<std::string>& parameters) -> bool {
+    for (auto at = begin; at < end; ++at) {
+        if (parameters.contains(tokens[at].text) &&
+            (at == 0 || (tokens[at - 1].text != "." && tokens[at - 1].text != ".."))) {
+            return true;
+        }
+    }
+    return false;
 }
 
-// The `$` captures in the postconditions of the function expression `body`
-// whose expressions name one of its parameters: as in a named function, they
-// are taken on entry to each call.
-auto entry_captures(const token_list& body) -> std::set<std::size_t> {
-    auto result = std::set<std::size_t>{};
+// The postconditions' `$` captures, and their string literals, in the
+// function expression `body`. A capture whose expression names one of its
+// `parameters` is taken on entry to each call, as in a named function.
+struct entry_capture_set final {
+    std::set<std::size_t> captures;
+    std::set<std::size_t> literals;
+    std::set<std::string> parameters;
+    // The `)` that closes the parameter list.
+    std::size_t parameters_close = 0;
+};
+
+auto entry_captures(const token_list& body) -> entry_capture_set {
+    auto result = entry_capture_set{};
     auto open = std::size_t{1};
     if (open < body.size() && body[open].text == "<") {
         const auto close = detail::angle_close(body, open, body.size());
@@ -254,13 +296,11 @@ auto entry_captures(const token_list& body) -> std::set<std::size_t> {
     if (open >= body.size() || body[open].text != "(") return result;
     const auto parameters_close = detail::bracket_close(body, open, body.size());
     if (!parameters_close) return result;
-    auto names = std::set<std::string>{};
-    for (auto at = open + 1; at < *parameters_close; ++at) {
-        const auto& previous = body[at - 1].text;
-        if (body[at].kind == token_kind::identifier &&
-            (previous == "(" || previous == "," || is_passing_word(previous))) {
-            names.insert(body[at].text);
-        }
+    result.parameters_close = *parameters_close;
+    auto& names = result.parameters;
+    for (auto [at, end] : parser_detail::top_level_items(body, open + 1, *parameters_close)) {
+        if (at + 1 < end && is_passing_word(body[at].text)) ++at;
+        if (body[at].kind == token_kind::identifier) names.insert(body[at].text);
     }
     for (auto at = *parameters_close + 1;
          at < body.size() && body[at].text != "=" && body[at].text != "=="; ++at) {
@@ -275,14 +315,11 @@ auto entry_captures(const token_list& body) -> std::set<std::size_t> {
         const auto close = detail::bracket_close(body, condition, body.size());
         if (!close) break;
         for (auto dollar = condition + 1; dollar < *close; ++dollar) {
+            if (body[dollar].kind == token_kind::string_literal) result.literals.insert(dollar);
             if (body[dollar].text != "$") continue;
             const auto captured = capture_begin(body, condition + 1, dollar);
-            if (captured && std::any_of(body.begin() + static_cast<std::ptrdiff_t>(*captured),
-                                        body.begin() + static_cast<std::ptrdiff_t>(dollar),
-                                        [&](const token& value) {
-                                            return names.contains(value.text);
-                                        })) {
-                result.insert(dollar);
+            if (captured && names_parameter(body, *captured, dollar, names)) {
+                result.captures.insert(dollar);
             }
         }
         at = *close;
@@ -290,6 +327,8 @@ auto entry_captures(const token_list& body) -> std::set<std::size_t> {
     return result;
 }
 
+// Whether the postfix expression ending just before the `$` at `position`
+// already holds a capture.
 auto follows_capture(const token_list& tokens, std::size_t position) -> bool {
     for (auto current = position; current-- > 0;) {
         const auto& value = tokens[current];
@@ -314,6 +353,10 @@ auto follows_capture(const token_list& tokens, std::size_t position) -> bool {
 auto parser_detail::capture_begin(const token_list& tokens, std::size_t begin,
                                   std::size_t position) -> std::optional<std::size_t> {
     return cppfrontier::capture_begin(tokens, begin, position);
+}
+
+auto parser_detail::follows_capture(const token_list& tokens, std::size_t position) -> bool {
+    return cppfrontier::follows_capture(tokens, position);
 }
 
 // A capture is the postfix expression before its `$`, as outside a string.
@@ -469,12 +512,31 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
             return name;
         };
         const auto on_entry = entry_captures(body);
+        // A capture is a member of the lambda, which its default arguments cannot name.
+        const auto check_outside_parameters = [&](std::size_t at) {
+            if (at >= on_entry.parameters_close) return;
+            result.diagnostics.push_back({"capture-in-parameters", diagnostic_severity::error,
+                body[at].span, "a '$' capture cannot appear in its function expression's "
+                "parameters - a default argument cannot read a capture"});
+        };
         for (auto dollar = body.size(); dollar-- > 0;) {
-            if (on_entry.contains(dollar)) continue;
+            if (on_entry.captures.contains(dollar)) continue;
             if (body[dollar].kind == token_kind::string_literal) {
-                auto text =
-                    parser_detail::replace_interpolated_captures(body[dollar].text, capture_name);
+                const auto in_postcondition = on_entry.literals.contains(dollar);
+                auto text = parser_detail::replace_interpolated_captures(body[dollar].text,
+                    [&](const std::string& captured) {
+                        if (in_postcondition) {
+                            const auto source = source_text{captured};
+                            const auto tokens = tokenize(source, 1,
+                                static_cast<std::uint32_t>(source.line_starts().size() + 1));
+                            if (names_parameter(tokens, 0, tokens.size(), on_entry.parameters)) {
+                                return captured + "$";
+                            }
+                        }
+                        return capture_name(captured);
+                    });
                 if (text != body[dollar].text) {
+                    check_outside_parameters(dollar);
                     // The literal may already read as the names of its function expressions.
                     const auto span = body[dollar].span;
                     const auto existing = std::find_if(result.replacements.begin(),
@@ -496,20 +558,33 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
                     result.diagnostics.push_back({"repeated-capture", diagnostic_severity::error,
                         body[dollar].span,
                         "$ (capture) can appear at most once in a single postfix-expression"});
-                    body.erase(body.begin() + static_cast<std::ptrdiff_t>(dollar));
                 }
+                else {
+                    result.diagnostics.push_back({"invalid-capture", diagnostic_severity::error,
+                        body[dollar].span, "a '$' capture must follow the expression it captures"});
+                }
+                body.erase(body.begin() + static_cast<std::ptrdiff_t>(dollar));
                 continue;
             }
             // A capture is evaluated where its function expression is written,
-            // so its expression cannot capture again.
+            // so its expression cannot capture again, also in an interpolation.
             for (auto inner = *captured; inner < dollar; ++inner) {
-                if (body[inner].text != "$") continue;
+                auto nested = body[inner].text == "$";
+                if (body[inner].kind == token_kind::string_literal) {
+                    parser_detail::replace_interpolated_captures(body[inner].text,
+                        [&](const std::string& text) {
+                            nested = true;
+                            return text;
+                        });
+                }
+                if (!nested) continue;
                 result.diagnostics.push_back({"nested-capture", diagnostic_severity::error,
                     body[inner].span,
                     "a '$' capture cannot contain another capture - capture the value in a "
                     "local of the enclosing function first"});
                 break;
             }
+            check_outside_parameters(*captured);
             const auto name = capture_name(joined_text(body, *captured, dollar),
                                            body[*captured].span.begin);
             auto replacement = body[*captured];

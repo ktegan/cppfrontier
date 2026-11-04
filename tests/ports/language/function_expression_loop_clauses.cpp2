@@ -1,0 +1,21 @@
+// Source: expressions.md "Function expressions" and statements.md "for" and
+// "while": a function expression begins where an expression can begin, also
+// as a braceless `for` body after `do (e)` and as a loop's `next` clause, as
+// upstream. `next: (...)` beginning a declaration still declares `next`.
+counter: type = {
+    public n: int = 0;
+    next: (inout this) = { n++; }
+}
+next: (x: int) -> int = x + 1;
+main: () = {
+    v: std::vector = (1, 2, 3);
+    for v do (e) :() = { std::cout << e$; }();
+    std::cout << "\n";
+    for v do (copy e) :(x: int) = std::cout << x * 10 << " ";(e);
+    std::cout << "\n";
+    (copy i := 0) while i < 2 next :() = std::cout << "n";() { i++; }
+    std::cout << "\n";
+    c: counter = ();
+    c.next();
+    std::cout << c.n << next(1) << "\n";
+}

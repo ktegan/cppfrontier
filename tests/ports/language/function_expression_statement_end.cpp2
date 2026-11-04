@@ -4,8 +4,10 @@
 // a newline between them. Otherwise the `;` ends the enclosing statement, so
 // statement parameters after it begin a new statement, and a block's `}`
 // after it closes the block. Inside a larger expression the `;` stays in the
-// function expression before `)`, `,` or a braced initializer's `}`.
+// function expression before `)`, `,`, a template argument list's `>` or a
+// braced initializer's `}`.
 S: @struct type = { f: std::function<int()>; }
+call: <F: _> () -> int = F();
 
 main: () = {
     f := :() = 42;
@@ -26,5 +28,5 @@ main: () = {
         ();
     s := S{:() -> int = 6;};
     v: std::vector<std::function<int()>> = (:() = 7;, :() = 8;);
-    std::cout << a << b << d << s.f() << v[1]() << "\n";
+    std::cout << a << b << d << s.f() << v[1]() << call<:() = 9;>() << "\n";
 }

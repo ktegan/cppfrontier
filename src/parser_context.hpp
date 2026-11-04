@@ -41,6 +41,10 @@ enum class angle_rule : std::uint8_t { expression, type, declaration };
 [[nodiscard]] auto capture_begin(const token_list& tokens, std::size_t begin,
                                  std::size_t position) -> std::optional<std::size_t>;
 
+// Whether the `$` at `position` ends a postfix expression that already holds a
+// capture, as in `x$.size()$`.
+[[nodiscard]] auto follows_capture(const token_list& tokens, std::size_t position) -> bool;
+
 // `text` with each capture `x$` inside a string interpolation `(...)$`
 // replaced by the name `capture` gives it.
 [[nodiscard]] auto replace_interpolated_captures(

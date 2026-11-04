@@ -1003,7 +1003,7 @@ TEST_CASE("a diagnostic quotes a capture as written", "[validation][captures][hu
         return result.diagnostics.front().message;
     };
     CHECK(message("f := :() x$;") == "expected '=' before the function body 'x$'");
-    CHECK(message("f := :() = { return x$ (x + 1)$; };") ==
+    CHECK(message("f := :() = { return 1 (x + 1)$; };") ==
           "unexpected text '(x + 1)$' after an expression - is an operator or ';' missing?");
 }
 

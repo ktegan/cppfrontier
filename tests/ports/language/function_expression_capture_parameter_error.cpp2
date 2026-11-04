@@ -1,0 +1,10 @@
+// Source: expressions.md "Function expressions": a capture is a member of the
+// lambda, which the lambda's default arguments cannot read, so a capture in a
+// function expression's parameters is an error. Upstream emits a default
+// argument that names the capture, which does not compile.
+// expect-error: a '$' capture cannot appear in its function expression's parameters
+main: () = {
+    k := 3;
+    f := :(a: int = k$) -> int = a;
+    _ = f;
+}
