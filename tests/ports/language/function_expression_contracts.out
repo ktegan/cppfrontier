@@ -4,4 +4,6 @@ violation: not positive
 show 0
 violation: not incremented
 k 23
+violation: i was 1, limit 10
+i 2
 11 2 6

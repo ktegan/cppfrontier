@@ -2,8 +2,9 @@
 // function expression may have preconditions and postconditions with or
 // without a return type. A capture in a postcondition that names a parameter
 // is taken on entry to each call, as in a named function, and any other is a
-// capture of the function expression. Upstream reports that an unnamed
-// function cannot have contracts.
+// capture of the function expression, in the message's interpolations and the
+// group and flags too. Upstream reports that an unnamed function cannot have
+// contracts.
 #include <iostream>
 #include <vector>
 on_violation: (msg: *const char, copy loc: std::source_location) = {
@@ -18,6 +19,11 @@ main: () = {
     next := :(x: int) pre<cpp2::bounds_safety>(x < 100) = x + 1;
     step := :(inout n: int) post(n == n$ + limit$, "not stepped") = { n += limit$; };
     skip := :(inout n: int) post(n == n$ + 1, "not incremented") = { n += 2; };
+    enabled := true;
+    groups: std::array<cpp2::contract_group, 2> = ();
+    groups[1].set_handler(on_violation&);
+    bump := :(inout i: int) post<groups&$*[i$], enabled$>(i == 0, "i was (i$)$, limit (limit$)$")
+        = { i++; };
     w: std::vector<int> = (1, 2, 3, 4, 5, 6, 7, 8, 9);
     push(w);
     push(w);
@@ -28,5 +34,9 @@ main: () = {
     step(k);
     skip(k);
     std::cout << "k " << k << "\n";
+    enabled = false;
+    i := 1;
+    bump(i);
+    std::cout << "i " << i << "\n";
     std::cout << w.size() << " " << next(1) << " " << :(x: int) pre(x > 0) = x * 3;(2) << "\n";
 }

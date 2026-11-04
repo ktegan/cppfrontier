@@ -147,8 +147,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   upstream emits a `goto` for every named jump.
 - A function expression may have contracts, `:(x: int) pre(x > 0) = x;`, with
   or without a return type. A `$` in a postcondition that names a parameter
-  is taken on entry to each call, and any other `$` is a capture of the
-  function expression. Upstream reports that an unnamed function cannot have
+  is taken on entry to each call, in the message's interpolations and the
+  group and flags too, and any other `$` is a capture of the function
+  expression. Upstream reports that an unnamed function cannot have
   contracts.
 - `inspect` is accepted as a declaration initializer, an `=` function body
   (`f: (o) -> std::string = inspect o -> std::string { ... };`) and an

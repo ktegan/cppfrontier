@@ -2,7 +2,8 @@
 // `report_violation` and `is_active`, named by an expression such as a
 // heap group `assert<group_c*>(c)` or `pre<this>`. A group is a use of the
 // names it mentions, so `group_c` is not moved before its last assertion.
-// A group or flag may name a template, whose `>>` closes the group list too.
+// A group or flag may name a template, whose `>>` closes the group list too,
+// and a postcondition's group and flags may hold `$` captures taken on entry.
 // Upstream rejects `assert<group_c*>` and `pre<tagged<int>()>`.
 counter: type = {
     public count: int = 0;
@@ -25,6 +26,12 @@ enabled: <T> bool = std::is_integral_v<T>;
 
 positive: <T> (x: T) pre<tagged_group<T>, enabled<T>>(x > 0, "positive") = { }
 temporary: (x: i32) pre<tagged<i32>()>(x > 0, "temporary") = { }
+checking: bool = true;
+counters: std::array<counter, 2> = ();
+advance: (inout i: int) post<counters[i$], checking$>(i == 0, "advance") = {
+    i++;
+    checking = false;
+}
 
 main: () = {
     group_c := shared.new<counter>();
@@ -40,4 +47,7 @@ main: () = {
     positive(0.0);
     temporary(0);
     assert<tagged_group<i64>>(false, "assert");
+    i := 1;
+    advance(i);
+    std::cout << i << " " << counters[0].count << counters[1].count << "\n";
 }

@@ -182,6 +182,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `pre(!n.empty())` reads the argument that `name = n;` then moves; an
   assignment checks them before it assigns the members. Their postconditions'
   `$` captures are taken after the members are set, at the start of the body.
+  A `$` anywhere in a postcondition is a capture taken on entry, in its group
+  and flags too: `post<groups[i$], enabled$>(...)` reports to the group that
+  `i` chose on entry, if `enabled` was then true.
 - **Comparison operators**, member or not, have their return type checked:
   `==` to `>=` declare `-> bool`, and `<=>` is deduced or a `std::` ordering
   category (`comparison-return-type`).

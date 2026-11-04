@@ -1317,6 +1317,9 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
         return false;
     };
     auto open = index + 1;
+    // The group and flags, with whether `>>` also closes the last one's own list.
+    auto group_items = std::vector<std::pair<std::size_t, std::size_t>>{};
+    auto joined_close = false;
     if (token_at(open).text == "<") {
         const auto close = angle_close(*tokens_, open, token_count());
         // `>>` also closes the last item's own list, as in `pre<group<T>>`.
@@ -1332,18 +1335,8 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
                                "<group, flags...>'");
             return false;
         }
-        const auto items = top_level_items(*tokens_, open + 1, *close);
-        for (const auto& [begin, end] : items) {
-            const auto text = syntax_text(begin, end) +
-                (end == *close && closer == ">>" ? ">" : "");
-            if (begin == items.front().first) {
-                output.group = text;
-                output.group_begin = token_at(begin).span.begin;
-            }
-            else {
-                output.flags.emplace_back(text, false, false, false, token_at(begin).span.begin);
-            }
-        }
+        group_items = top_level_items(*tokens_, open + 1, *close);
+        joined_close = closer == ">>";
         open = *close + 1;
     }
     const auto close = token_at(open).text == "(" ? bracket_close(*tokens_, open, token_count())
@@ -1364,7 +1357,7 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
     // A capture's name is none that the contract mentions, in an interpolation
     // included, nor a function expression's own capture in it.
     auto taken = std::set<std::string>{};
-    for (auto position = open + 1; close && position < *close; ++position) {
+    for (auto position = index + 1; close && position < *close; ++position) {
         const auto& value = token_at(position);
         taken.insert(value.text);
         if (value.kind != token_kind::string_literal) continue;
@@ -1440,6 +1433,20 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
         diagnose_juxtaposition(result, begin, end);
         return result;
     };
+    for (const auto& [begin, end] : group_items) {
+        auto text = captured_text(begin, end);
+        if (!text) return false;
+        const auto at = *text == syntax_text(begin, end)
+            ? std::optional{token_at(begin).span.begin} : std::nullopt;
+        if (joined_close && &begin == &group_items.back().first) *text += ">";
+        if (begin == group_items.front().first) {
+            output.group = *text;
+            output.group_begin = at;
+        }
+        else {
+            output.flags.emplace_back(*text, false, false, false, at);
+        }
+    }
     auto condition = rewritten(items.front().first, items.front().second);
     if (!condition) return false;
     output.condition = *std::move(condition);

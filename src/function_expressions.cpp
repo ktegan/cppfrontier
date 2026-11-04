@@ -243,18 +243,28 @@ auto is_passing_word(std::string_view text) -> bool {
 // The `$` captures in the postconditions of the function expression `body`
 // whose expressions name one of its parameters: as in a named function, they
 // are taken on entry to each call.
-auto entry_captures(const token_list& body) -> std::set<std::size_t> {
-    auto result = std::set<std::size_t>{};
+struct entry_capture_set final {
+    // The positions of the `$` tokens.
+    std::set<std::size_t> dollars;
+    // The positions of the string literals, whose interpolated captures that
+    // name a parameter are taken on entry.
+    std::set<std::size_t> literals;
+    std::set<std::string> parameters;
+};
+
+auto entry_captures(const token_list& body) -> entry_capture_set {
+    auto output = entry_capture_set{};
+    auto& result = output.dollars;
+    auto& names = output.parameters;
     auto open = std::size_t{1};
     if (open < body.size() && body[open].text == "<") {
         const auto close = detail::angle_close(body, open, body.size());
-        if (!close) return result;
+        if (!close) return output;
         open = *close + 1;
     }
-    if (open >= body.size() || body[open].text != "(") return result;
+    if (open >= body.size() || body[open].text != "(") return output;
     const auto parameters_close = detail::bracket_close(body, open, body.size());
-    if (!parameters_close) return result;
-    auto names = std::set<std::string>{};
+    if (!parameters_close) return output;
     for (auto at = open + 1; at < *parameters_close; ++at) {
         const auto& previous = body[at - 1].text;
         if (body[at].kind == token_kind::identifier &&
@@ -274,9 +284,10 @@ auto entry_captures(const token_list& body) -> std::set<std::size_t> {
         if (condition >= body.size() || body[condition].text != "(") continue;
         const auto close = detail::bracket_close(body, condition, body.size());
         if (!close) break;
-        for (auto dollar = condition + 1; dollar < *close; ++dollar) {
+        for (auto dollar = at + 1; dollar < *close; ++dollar) {
+            if (body[dollar].kind == token_kind::string_literal) output.literals.insert(dollar);
             if (body[dollar].text != "$") continue;
-            const auto captured = capture_begin(body, condition + 1, dollar);
+            const auto captured = capture_begin(body, at + 1, dollar);
             if (captured && std::any_of(body.begin() + static_cast<std::ptrdiff_t>(*captured),
                                         body.begin() + static_cast<std::ptrdiff_t>(dollar),
                                         [&](const token& value) {
@@ -287,7 +298,7 @@ auto entry_captures(const token_list& body) -> std::set<std::size_t> {
         }
         at = *close;
     }
-    return result;
+    return output;
 }
 
 auto follows_capture(const token_list& tokens, std::size_t position) -> bool {
@@ -470,10 +481,20 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
         };
         const auto on_entry = entry_captures(body);
         for (auto dollar = body.size(); dollar-- > 0;) {
-            if (on_entry.contains(dollar)) continue;
+            if (on_entry.dollars.contains(dollar)) continue;
             if (body[dollar].kind == token_kind::string_literal) {
-                auto text =
-                    parser_detail::replace_interpolated_captures(body[dollar].text, capture_name);
+                const auto in_postcondition = on_entry.literals.contains(dollar);
+                auto text = parser_detail::replace_interpolated_captures(body[dollar].text,
+                    [&](const std::string& captured) {
+                        const auto source = source_text{captured};
+                        const auto tokens = tokenize(source, 1,
+                            static_cast<std::uint32_t>(source.line_starts().size() + 1));
+                        const auto on_entry_capture = in_postcondition &&
+                            std::any_of(tokens.begin(), tokens.end(), [&](const token& value) {
+                                return on_entry.parameters.contains(value.text);
+                            });
+                        return on_entry_capture ? captured + "$" : capture_name(captured);
+                    });
                 if (text != body[dollar].text) {
                     // The literal may already read as the names of its function expressions.
                     const auto span = body[dollar].span;
