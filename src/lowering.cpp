@@ -41,10 +41,12 @@ struct lowering_options final : cpp1_expression_options {
     line_anchor* anchor = nullptr;
     // What a bare `return;` returns in a function with named return values.
     std::string named_return_value;
-    // A named-value return first runs the postconditions.
+    // A return that computes no value, `return;` or `return name;`, first
+    // runs the postconditions; otherwise the guard's destructor runs them.
     bool run_postconditions = false;
-    // Experiment `defer`: the names that the defers registered so far in the
-    // enclosing blocks mention.
+    // Experiment `defer`: the names that are read after a `return`, by the
+    // defers registered so far in the enclosing blocks or by a postcondition,
+    // which the guard checks after the defers.
     std::vector<std::string> deferred_names;
     // The function has one typed return, so a returned expression list such
     // as `(1, 2)` is list-initialized.
@@ -1327,11 +1329,13 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         break;
     }
     case statement_kind::return_statement: {
-        // As upstream, postconditions run before the returned value is computed.
+        // Postconditions are checked after the returned value is computed, and
+        // before a returned name is moved into the result.
         const auto& text = statement.as<statement::expression_form>().text;
-        output += indent + (expression_options.run_postconditions
-            ? "cpp2_finally_presuccess.run(); " : "");
         const auto name = returned_name(text);
+        output += indent +
+            (expression_options.run_postconditions && (text.empty() || !name.empty())
+                ? "cpp2_finally_presuccess.run(); " : "");
         const auto options = text_options_for(text_key::part::text);
         const auto returned = [&](const std::string& value) {
             return value_return_check(expression_options, statement_key(statement), value) +
@@ -2417,6 +2421,17 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             }
             expression_options_with_out.run_postconditions =
                 has_postconditions(declaration) && !defers;
+            if (defers) {
+                for (const auto* contract : function_contracts(declaration, true)) {
+                    add_mentioned_names(contract->condition.tree(),
+                                        expression_options_with_out.deferred_names);
+                    add_mentioned_names(contract->message.tree(),
+                                        expression_options_with_out.deferred_names);
+                    for (const auto& flag : contract->flags) {
+                        add_mentioned_names(flag.tree(), expression_options_with_out.deferred_names);
+                    }
+                }
+            }
             auto postconditions = declaration.initializer_statements;
             while (postconditions < statements.size() &&
                    statements[postconditions]->is<statement::declaration_form>() &&
@@ -2500,6 +2515,8 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 result += "{ " + prefix + hoisted +
                     value_return_check(body_options, {declaration.symbol, text_key::part::body},
                                        body) +
+                    (has_postconditions(declaration) && !returned_name(declaration.body).empty()
+                        ? "cpp2_finally_presuccess.run(); " : "") +
                     "return " + body + "; }";
             }
         }

@@ -1,0 +1,63 @@
+// Source: contracts.md "Preconditions and postconditions": postconditions are
+// evaluated immediately before the function exits by a normal return, and
+// not when it exits by an exception. So a return checks them after its value
+// is computed, `return take(v);` as `= take(v);`, and a return whose value
+// throws does not check them. A parameter that a postcondition mentions is
+// not moved by the returned value, and a returned parameter is checked before
+// it is moved into the result. Upstream checks a `return`'s postconditions
+// before its value is computed, so `pop` reports a violation and `thrower`'s
+// postcondition runs, and `= s;` reads the moved-from `s`.
+#include <iostream>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+report: (msg: * const char, copy _: std::source_location) = {
+    std::cout << "violation: " << msg << "\n";
+}
+
+take: (inout v: std::vector<int>) -> int = {
+    x := v.back();
+    v.pop_back();
+    return x;
+}
+pop: (inout v: std::vector<int>) -> int post(v.ssize() == v.ssize()$ - 1, "pop") = {
+    return take(v);
+}
+pop_expression: (inout v: std::vector<int>) -> int
+    post(v.ssize() == v.ssize()$ - 1, "pop_expression")
+= take(v);
+
+fail: (x: int) -> int = {
+    if x > 0 { throw(std::runtime_error("thrown before the return")); }
+    return x;
+}
+thrower: (x: int) -> int post(false, "thrower") = { return fail(x); }
+
+length: (copy s: std::string) -> std::size_t = s.size();
+measured: (copy s: std::string) -> std::size_t post(!s.empty(), "measured") = {
+    return length(s);
+}
+returned: (copy s: std::string) -> std::string post(!s.empty(), "returned") = { return s; }
+returned_expression: (copy s: std::string) -> std::string post(!s.empty(), "expression") = s;
+owned: (move p: std::unique_ptr<int>) -> std::unique_ptr<int> post(p != nullptr, "owned") = {
+    return p;
+}
+
+main: () = {
+    cpp2::default.set_handler(report&);
+    v: std::vector<int> = (1, 2, 3);
+    std::cout << pop(v) << " " << pop_expression(v) << " " << v.ssize() << "\n";
+    try {
+        _ = thrower(1);
+    }
+    catch (e: std::exception) {
+        std::cout << e.what() << "\n";
+    }
+    long_text: std::string = "a string long enough to live on the heap";
+    std::cout << measured(long_text) << "\n";
+    std::cout << returned(long_text) << "\n";
+    std::cout << returned_expression(long_text) << "\n";
+    std::cout << owned(std::make_unique<int>(7))* << "\n";
+}

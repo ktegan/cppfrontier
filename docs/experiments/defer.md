@@ -212,10 +212,11 @@ is always an identifier.
   }
   ```
 - `return s;` of a name that a defer registered earlier in an enclosing
-  block mentions lowers to `return std::as_const(s);`, and named return
-  values are copied rather than moved. The defer then sees `s` intact, and
-  the result is the value at the `return`. A move-only `s` that a defer
-  mentions therefore cannot be returned. Falling off the end of the body
+  block, or a postcondition, mentions lowers to `return std::as_const(s);`,
+  and named return values are copied rather than moved. The defer and the
+  postcondition then see `s` intact, and the result is the value at the
+  `return`. A move-only `s` that one of them mentions therefore cannot be
+  returned. Falling off the end of the body
   returns there too, so a named return value must be initialized before
   the defers run: `f: () -> (r: int) = { defer { r = 1; } }` is
   `use-before-initialization`.

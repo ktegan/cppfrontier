@@ -101,12 +101,13 @@ entry here is the reference for its exact rules and implementation.
   defer, postconditions are checked after the defers have run, on every exit
   path: the guard that checks them is declared after the named return values
   and before any defer, and its destructor runs them. `return s;` of a name
-  that a defer registered before it in an enclosing block mentions lowers to
-  `return std::as_const(s);`, and named return values are copied rather than
-  moved: with Cpp1's implicit move on return the defer would see `s` moved
-  from, and its change to `s` would reach the result only under NRVO. So the
-  defer sees `s` intact and the result is the value at the `return`; a
-  move-only `s` that a defer mentions cannot be returned. Touches the line
+  that a defer registered before it in an enclosing block or a postcondition
+  mentions lowers to `return std::as_const(s);`, and named return values
+  are copied rather than moved: with Cpp1's implicit move on return the
+  defer would see `s` moved from, and its change to `s` would reach the
+  result only under NRVO. So the defer sees `s` intact and the result is the
+  value at the `return`; a move-only `s` that a defer or, in a function with
+  a defer, a postcondition mentions cannot be returned. Touches the line
   classifier (`src/source.cpp`), the parser (`parse_defer`), `ast.hpp`
   (`defer_statement`), `src/ir_builder.cpp`, `src/safety.cpp` (last uses) and
   `src/lowering.cpp`.
