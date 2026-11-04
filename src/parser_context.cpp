@@ -1304,12 +1304,30 @@ auto token_cursor::template_parameters(std::size_t& index,
 auto token_cursor::contract(std::size_t& index, contract_clause& output,
                             std::vector<function_contract::capture>* captures) -> bool {
     const auto& keyword = token_at(index);
+    // Whether a list in [begin, end) has an empty item, as `(, c)` or `<g, , f>`;
+    // a trailing comma ends the list.
+    const auto has_empty_item = [&](std::size_t begin, std::size_t end) {
+        for (auto item = begin; item < end;) {
+            const auto comma = find_top_level(*tokens_, item, end, angle_rule::expression,
+                [&](std::size_t position) { return token_at(position).text == ","; });
+            if (comma >= end || token_at(comma).text != ",") return false;
+            if (comma == item) return true;
+            item = comma + 1;
+        }
+        return false;
+    };
     auto open = index + 1;
     if (token_at(open).text == "<") {
         const auto close = angle_close(*tokens_, open, token_count());
         if (!close || token_at(*close).text != ">") {
             add_diagnostic("invalid-contract", diagnostic_severity::error, keyword.span,
                            "expected '>' after the contract group");
+            return false;
+        }
+        if (*close == open + 1 || has_empty_item(open + 1, *close)) {
+            add_diagnostic("invalid-contract", diagnostic_severity::error, token_at(open).span,
+                           "expected '" + keyword.text + "<group>' or '" + keyword.text +
+                               "<group, flags...>'");
             return false;
         }
         const auto items = top_level_items(*tokens_, open + 1, *close);
@@ -1334,7 +1352,7 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
     }
     const auto items = close ? top_level_items(*tokens_, open + 1, *close)
                              : std::vector<std::pair<std::size_t, std::size_t>>{};
-    if (items.empty() || items.size() > 2) {
+    if (items.empty() || items.size() > 2 || has_empty_item(open + 1, *close)) {
         add_diagnostic("invalid-contract", diagnostic_severity::error, keyword.span,
                        "expected '" + keyword.text + "(condition)' or '" + keyword.text +
                            "(condition, message)'");
