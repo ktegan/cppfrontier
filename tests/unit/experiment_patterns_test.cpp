@@ -268,7 +268,7 @@ TEST_CASE("patterns prove an inspect exhaustive wherever it appears", "[experime
         "N: namespace = {\n"
         "    f: (x: E) -> int = inspect x -> int { is (E::a) = 1; is (E::b) = 2; };\n"
         "}\n"
-        "g: (x: E) pre(inspect x -> bool { is (E::a) | (E::b) = true; }) -> int = {\n"
+        "g: (x: E) -> int pre(inspect x -> bool { is (E::a) | (E::b) = true; }) = {\n"
         "    l := :(y: E) -> int = inspect y -> int { is (E::a) | (E::b) = 3; };\n"
         "    return l(x);\n"
         "}\n"
