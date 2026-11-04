@@ -57,9 +57,10 @@ auto is_argument_list(const token_list& tokens, std::size_t open, std::size_t en
 }
 
 // A `:` begins an unnamed function where an expression can begin: after an
-// operator, a bracket other than `)` or `]`, or a keyword that an expression
-// follows: `return`, `for`, `if`, `while` or `throw`. After a name it declares
-// that name.
+// operator, a bracket other than `)` or `]`, a keyword that an expression
+// follows (`return`, `for`, `if`, `while`, `throw`, `is` or a loop's `next`),
+// or the `)` of a `for` statement's `do (e)`. After a name it declares that
+// name.
 auto begins_function_expression(const token_list& tokens, std::size_t position) -> bool {
     if (position == 0 || position + 1 >= tokens.size() || tokens[position].text != ":") {
         return false;
@@ -70,6 +71,18 @@ auto begins_function_expression(const token_list& tokens, std::size_t position) 
     if (previous.text == "return" || previous.text == "for" || previous.text == "if" ||
         previous.text == "while" || previous.text == "throw" || previous.text == "is") {
         return true;
+    }
+    // A loop's `next` clause is an expression, but `next: (...)` that begins a
+    // declaration declares `next`.
+    if (previous.text == "next" && position >= 2) {
+        const auto& before = tokens[position - 2].text;
+        return before != ";" && before != "{" && before != "}" && before != "public" &&
+            before != "protected" && before != "private";
+    }
+    // A `for` body after `do (e)` may be a statement without braces.
+    if (previous.text == ")") {
+        const auto open = detail::bracket_open(tokens, 0, position - 1);
+        return open && *open > 0 && tokens[*open - 1].text == "do";
     }
     // The lexer reads `*` and `*=` as `pointer_suffix`, and `p*` as one token. A `*`
     // multiplies after an operand; elsewhere it begins a pointer type, as in `p: * :(...)`.
