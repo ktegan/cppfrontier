@@ -1340,17 +1340,25 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
                            "(condition, message)'");
         return false;
     }
+    // A capture's name is none that the contract mentions, in an interpolation
+    // included, nor a function expression's own capture in it.
+    auto taken = std::set<std::string>{};
+    for (auto position = open + 1; close && position < *close; ++position) {
+        const auto& value = token_at(position);
+        taken.insert(value.text);
+        if (value.kind != token_kind::string_literal) continue;
+        for (const auto& nested : interpolated_expressions(value.text)) {
+            for (const auto& token : parse_expression_text(nested).tokens) {
+                taken.insert(token.text);
+            }
+        }
+    }
     // The text of [begin, end) with each `$` capture, also one in a string
     // interpolation, replaced by the name of a new capture; nullopt after an error.
     const auto captured_text = [&](std::size_t begin,
                                    std::size_t end) -> std::optional<std::string> {
         auto text = std::string{};
         auto piece = begin;
-        // A function expression's own captures in the condition keep their names.
-        auto taken = std::set<std::string>{};
-        for (auto position = begin; position < end; ++position) {
-            taken.insert(token_at(position).text);
-        }
         const auto add = [&](const std::string& expression, source_position at) {
             auto name = "_" + std::to_string(captures->size());
             for (auto number = captures->size(); taken.contains(name);) {
