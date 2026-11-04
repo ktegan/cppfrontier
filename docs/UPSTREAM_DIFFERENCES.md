@@ -130,6 +130,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - In a `requires` clause, `x.f()` is a member call and a function expression
   is an error (`requires-member-calls` and `requires-function-expression-error`
   ports); upstream emits UFCS lambdas, which do not compile there.
+- A constructor's leading statement may initialize a deduced `out`
+  parameter, `operator=: (out this, out y) = { y = 5; a = y; }`, which is
+  `auto y` there; upstream reads it in a member initializer before its prolog
+  declares it, which does not compile.
 - `return;` is accepted in a function declared `-> void`, as functions.md
   allows; upstream rejects it.
 - A `-> forward const T` member of an `in this` receiver returns
@@ -519,6 +523,11 @@ these differences.
   evaluate anything, and an assignment before it assigns the members, so
   `pre(!n.empty())` reads the argument that `name = n;` then moves. Upstream
   checks them in the body, after the member initializers.
+- An assignment takes its postconditions' `$` captures before it assigns the
+  members, so `post(count == count$ + x)` reads the value on entry; a
+  constructor's member initializers do not move a parameter or a member of
+  `that` that a capture names. Upstream takes the captures after the members
+  are set, and reads a moved-from value.
 - A branch that leaves by `return`, `throw`, `break` or `continue` does not
   join the merge after its `if`: `if c { x = 1; return; } x = 2;` is
   accepted, and `if c { return; } x = 2;` is rejected for an `out` parameter

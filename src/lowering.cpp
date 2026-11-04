@@ -1482,9 +1482,11 @@ auto render_function_parameters(const ir_declaration& declaration, bool with_def
             result += prefix + "cpp2::impl::out<" + type + "> " + name;
             continue;
         }
-        // A generic `out` parameter takes the caller's `cpp2::impl::out` by value.
+        // A generic `out` parameter takes the caller's `cpp2::impl::out` by value;
+        // outside a constructor, whose member initializers may initialize it,
+        // the prolog copies it.
         if (parsed_parameter.passing == passing_style::out && !is_this_parameter(parsed_parameter)) {
-            result += prefix + "auto " + name + "_";
+            result += prefix + "auto " + name + (is_constructor(declaration) ? "" : "_");
             continue;
         }
         auto qualifier = std::string_view{};
@@ -1562,7 +1564,7 @@ auto function_prolog(const ir_declaration& declaration) -> std::string {
     for (std::size_t index = 0; index < declaration.parameters.size(); ++index) {
         const auto& parameter = declaration.parameters[index];
         if (parameter.passing != passing_style::out || !has_deduced_type(parameter.type) ||
-            is_this_parameter(parameter)) {
+            is_this_parameter(parameter) || is_constructor(declaration)) {
             continue;
         }
         const auto name = render_parameter_name(parameter, index + 1);
@@ -2373,22 +2375,24 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         expression_options_with_out.braced_return_list = has_typed_return(declaration);
         if (declaration.function_statements) {
             auto body = line_text{result + member_initializers + " {\n"};
-            if (checks_before_assignments) {
-                body += render_function_contracts(declaration, false, expression_options_with_out);
-            }
-            if (!that_assignments.empty()) body += "    " + that_assignments + "\n";
             if (const auto prolog = function_prolog(declaration); !prolog.empty()) {
                 body += "    " + prolog + "\n";
             }
             const auto& statements = declaration.function_statements->statements;
-            auto anchor = line_anchor{&body, {declaration.span.begin.line},
-                                      declaration.span.begin};
             // The guard is declared first, or under experiment `defer` after the
             // named return values and before any defer, so that its destructor
             // checks the postconditions after the defers have run, on every exit
-            // path, while the named return values exist.
+            // path, while the named return values exist. An assignment, which has
+            // no named return values, takes the captures before it assigns the members.
             const auto defers = has_defer(statements);
-            if (!defers) body += postcondition_guard(declaration);
+            if (!defers || checks_before_assignments) body += postcondition_guard(declaration);
+            if (checks_before_assignments) {
+                body += render_function_contracts(declaration, false, expression_options_with_out);
+                body += render_function_contracts(declaration, true, expression_options_with_out);
+                body += "    " + that_assignments + "\n";
+            }
+            auto anchor = line_anchor{&body, {declaration.span.begin.line},
+                                      declaration.span.begin};
             // The contracts follow the named return values they may read.
             // Each check is on the line of its condition.
             const auto add_contracts = [&](bool post) {
@@ -2405,6 +2409,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 if (!initialization.remaining.empty()) {
                     body += "    " + initialization.remaining + ";\n";
                 }
+                if (checks_before_assignments) return;
                 if (defers) body += postcondition_guard(declaration);
                 add_contracts(true);
             };

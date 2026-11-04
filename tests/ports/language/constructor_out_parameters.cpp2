@@ -3,7 +3,8 @@
 // Exercises: a leading `out` parameter initialization that no member's
 // `member = value;` statement follows runs once, in a constructor and in the
 // assignment generated from it: before the members' defaults, before a base's
-// declared initializer, and before a skipped member `a = _;`.
+// declared initializer, and before a skipped member `a = _;`. A deduced `out`
+// parameter may be initialized there too.
 #include <iostream>
 
 count: (name: std::string_view) -> int = {
@@ -53,6 +54,14 @@ Between: type = {
     }
 }
 
+Deduced: type = {
+    public a: int;
+    operator=: (out this, out y) = {
+        y = count("deduced y");
+        a = y + 1;
+    }
+}
+
 main: () = {
     y1: int;
     d: Defaults = (out y1);
@@ -72,4 +81,7 @@ main: () = {
     z6: int;
     t: Between = (out y6, out z6);
     std::cout << y6 + z6 << t.a << "\n";
+    y7: int;
+    u: Deduced = (out y7);
+    std::cout << y7 << u.a << "\n";
 }

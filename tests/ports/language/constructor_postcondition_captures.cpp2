@@ -1,0 +1,61 @@
+// Source: contracts.md "The `$` captures are performed before entering the
+// function", and types.md "Memberwise by default".
+// Exercises: an assignment takes its postcondition captures before its
+// leading statements assign the members; a constructor, whose members are
+// initialized before its body, takes them after its member initializers,
+// which then do not move a parameter, or a member of `that`, that a capture
+// names.
+#include <iostream>
+#include <source_location>
+
+checks: cpp2::contract_group = ();
+log_violation: (msg: * const char, copy _: std::source_location) = { std::cout << "violation: " << msg << "\n"; }
+
+Counter: type = {
+    public count: int = 0;
+    operator=: (out this) = { }
+    operator=: (inout this, x: int) post<checks>(count == count$ + x, "added") = {
+        count = count + x;
+    }
+}
+
+Named: type = {
+    public name: std::string = "";
+    operator=: (out this, move s: std::string) post<checks>(s$.ssize() == 3, "kept") = {
+        name = s;
+    }
+}
+
+Copied: type = {
+    public items: std::vector<int> = (1, 2);
+    operator=: (out this) = { }
+    operator=: (out this, that) post<checks>(items.ssize() == that.items$.ssize(), "copied") = { }
+}
+
+Moved: type = {
+    public items: std::vector<int> = (1, 2);
+    operator=: (out this) = { }
+    operator=: (out this, move that) post<checks>(items.ssize() == that.items$.ssize(), "moved") = {
+        items = that.items;
+    }
+    operator=: (inout this, move that) post<checks>(items.ssize() == that.items$.ssize(), "assigned") = { }
+}
+
+main: () = {
+    _ = checks.set_handler(log_violation&);
+    c: Counter = ();
+    c = 2;
+    c = 3;
+    std::cout << c.count << "\n";
+    n: Named = std::string("abc");
+    std::cout << n.name << "\n";
+    a: Copied = ();
+    b: Copied = (move a);
+    std::cout << a.items.ssize() << b.items.ssize() << "\n";
+    m: Moved = ();
+    m2: Moved = (move m);
+    std::cout << m.items.ssize() << m2.items.ssize() << "\n";
+    m3: Moved = ();
+    m3 = (move m2);
+    std::cout << m2.items.ssize() << m3.items.ssize() << "\n";
+}

@@ -1590,6 +1590,12 @@ auto apply_moves_from_that(const ir_program& program, ir_declaration& type) -> v
             add_that_mentions(function.function_statements->statements, mentions);
         }
         for (const auto& contract : function.contracts) {
+            // A constructor takes its postcondition captures after its member initializers.
+            if (is_constructor(function)) {
+                for (const auto& capture : contract.captures) {
+                    add_that_mentions(capture.expression.tree(), mentions);
+                }
+            }
             add_that_mentions(contract.condition.tree(), mentions);
             add_that_mentions(contract.message.tree(), mentions);
             for (const auto& flag : contract.flags) add_that_mentions(flag.tree(), mentions);
