@@ -2,11 +2,12 @@
 // evaluated immediately before the function exits by a normal return, and
 // not when it exits by an exception. So a return checks them after its value
 // is computed, `return take(v);` as `= take(v);`, and a return whose value
-// throws does not check them. A parameter that a postcondition mentions is
+// throws does not check them, though a later return does. A parameter that a postcondition mentions is
 // not moved by the returned value, and a returned parameter is checked before
 // it is moved into the result. Upstream checks a `return`'s postconditions
 // before its value is computed, so `pop` reports a violation and `thrower`'s
-// postcondition runs, and `= s;` reads the moved-from `s`.
+// postcondition runs, `recovers` checks its postcondition before `handled`
+// changes and not at `return 0;`, and `= s;` reads the moved-from `s`.
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -34,6 +35,16 @@ fail: (x: int) -> int = {
     return x;
 }
 thrower: (x: int) -> int post(false, "thrower") = { return fail(x); }
+handled: int = 0;
+recovers: (x: int) -> int post(handled == 1, "recovers") = {
+    try {
+        return fail(x);
+    }
+    catch (e: std::exception) {
+        handled++;
+        return 0;
+    }
+}
 
 length: (copy s: std::string) -> std::size_t = s.size();
 measured: (copy s: std::string) -> std::size_t post(!s.empty(), "measured") = {
@@ -55,6 +66,7 @@ main: () = {
     catch (e: std::exception) {
         std::cout << e.what() << "\n";
     }
+    std::cout << recovers(1) << " " << handled << "\n";
     long_text: std::string = "a string long enough to live on the heap";
     std::cout << measured(long_text) << "\n";
     std::cout << returned(long_text) << "\n";
