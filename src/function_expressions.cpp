@@ -228,6 +228,11 @@ auto capture_begin(const token_list& tokens, std::size_t begin, std::size_t posi
             if (current > begin + 1 &&
                 (tokens[current - 1].text == "." || tokens[current - 1].text == "::")) {
                 --current;
+                // The lexer reads the member call `x..f()` as two `.`.
+                if (tokens[current].text == "." && current > begin + 1 &&
+                    tokens[current - 1].text == ".") {
+                    --current;
+                }
                 continue;
             }
             return current;
