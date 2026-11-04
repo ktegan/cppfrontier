@@ -1,0 +1,8 @@
+// Source: functions.md named return values: the return kinds are `out` and
+// `forward`. A named return value is a local the body initializes, so a
+// forwarding one would be a reference with nothing to bind; one value is
+// forwarded with `-> forward T`. Upstream emits Cpp1 that does not compile.
+// expect-error: a named return value cannot be 'forward'
+g: int = 3;
+f: () -> (forward r: int) = { r = g; }
+main: () = { }

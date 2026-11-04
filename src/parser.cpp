@@ -491,7 +491,7 @@ private:
                 parser_detail::angle_rule::type,
                 [&](std::size_t position) { return token_at(position).text == "="; });
             auto value = initialized_parameter{};
-            // `out` (the default) and `forward` are the only return passing styles.
+            // `out` (the default) and `forward` are the documented return passing styles.
             if (!consume_parameter_range(begin, equals, value.value) ||
                 value.value.type.is_wildcard() || token_at(begin).text == "in" ||
                 (value.value.passing != passing_style::in &&
@@ -499,6 +499,13 @@ private:
                  value.value.passing != passing_style::forward)) {
                 add_diagnostic("invalid-named-return", token_at(begin).span,
                                "a named return value needs a name and a type");
+                return false;
+            }
+            // A forwarding named return would be a reference the body binds.
+            if (value.value.passing == passing_style::forward) {
+                add_diagnostic("forward-named-return", token_at(begin).span,
+                               "a named return value cannot be 'forward' - return one "
+                               "value with '-> forward T'");
                 return false;
             }
             if (equals < end) value.initializer = parsed_expression{syntax_text(equals + 1, end)};

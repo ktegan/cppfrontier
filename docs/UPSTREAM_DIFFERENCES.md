@@ -276,6 +276,11 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `@interface` function) with named returns is `virtual-named-returns`: each
   class would declare its own result type, which Cpp1 rejects as an invalid
   covariant return type. Upstream emits that Cpp1.
+- A `forward` named return value, `-> (forward r: int)`, is
+  `forward-named-return`, though functions.md lists `forward` as a return
+  kind: the named value is a local the body initializes, so it cannot be a
+  reference. Upstream emits Cpp1 that does not compile
+  (`forward_named_return_error` port).
 - Contracts on a function without a body (a pure virtual or `@interface`
   function, a defaulted `operator==`) are `contract-without-body`, since
   they are checked in the body; upstream drops them silently.

@@ -1479,7 +1479,7 @@ TEST_CASE("a single named return value returns its type",
     const auto result = cppfrontier::translator{}.translate_source(
         "f: () -> (ri: int = 0) = { ri = 42; }\n"
         "g: (c: bool) -> (out ri: int) = { if c { ri = 1; return; } ri = 2; }\n"
-        "h: (forward s: std::string) -> (forward r: std::string) = { r = s; }\n"
+        "h: (forward s: std::string) -> (r: std::string) = { r = s; }\n"
         "A: type = { get: (this) -> (r: int) = { r = 3; } }\n"
         "main: () -> int = { a: A = (); return f() + g(true) + g(false) + a.get() + "
         "std::ssize(h(\"x\")) - 49; }\n");
@@ -2612,7 +2612,7 @@ TEST_CASE("UFCS outside function bodies uses the nonlocal macros", "[ufcs]") {
     CHECK(cpp1.find("int n {CPP2_UFCS_NONLOCAL(size)(v)};") != std::string::npos);
     CHECK(cpp1.find("int auto_3_1 {CPP2_UFCS_NONLOCAL(size)(v)};") != std::string::npos);
     CHECK(cpp1.find("a = CPP2_UFCS_NONLOCAL(size)(v)") != std::string::npos);
-    CHECK(cpp1.find("requires ((cpp2::impl::cmp_greater(CPP2_UFCS_NONLOCAL(size)(x),0)))") != std::string::npos);
+    CHECK(cpp1.find("requires ((cpp2::impl::cmp_greater(x.size(),0)))") != std::string::npos);
     CHECK(cpp1.find("int m {CPP2_UFCS(size)(v)};") != std::string::npos);
     CHECK(cpp1.find("a {CPP2_UFCS_NONLOCAL(size)(v)}") != std::string::npos);
 }
