@@ -1122,8 +1122,8 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                                     ", write the right operand with postfix operators, as 'a " +
                                     word + " p*'")
                    : code == "chained-assignment"
-                       ? std::string{"an assignment is not a value and cannot be chained - "
-                                     "instead of 'c = b = a;', write 'b = a; c = b;'"}
+                       ? std::string{"an assignment is not a value - write it as its own "
+                                     "statement, before the expression that uses it"}
                    : code == "braced-list"
                        ? std::string{"a braced list '{...}' is not Cpp2; write '(...)' or a "
                                      "typed value ':T = (...)'"}

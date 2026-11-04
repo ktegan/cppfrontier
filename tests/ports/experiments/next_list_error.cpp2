@@ -1,7 +1,7 @@
 // Experiment next-list: each item of a next list is checked as a next
 // clause, so an item may be one assignment but not a list or a chain.
 // flags: -experiment=next-list
-// expect-error: an assignment is not a value and cannot be chained
+// expect-error: an assignment is not a value - write it as its own statement
 // expect-error: Cpp2 has no comma operator, and a list '(a, b)' is not one value here
 main: () = {
     i := 0;
