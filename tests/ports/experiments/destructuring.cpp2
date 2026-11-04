@@ -2,6 +2,7 @@
 // the elements of a pair, tuple or array to deduced locals; `_` discards one.
 // A name's last use, including `return`, is forwarded: it moves an element
 // held by value and leaves one bound by reference, as through std::tie.
+// A destructuring after a function expression's `;` begins a new statement.
 // flags: -experiment=destructuring
 #include <array>
 #include <iostream>
@@ -31,4 +32,7 @@ main: () = {
     consume(a);
     std::cout << "s is [" << s << "] " << b << t << "\n";
     std::cout << first()* << "\n";
+    square := :(n: int) = n * n;
+    (u, v) := std::pair(3, 4);
+    std::cout << square(u) + square(v) << "\n";
 }

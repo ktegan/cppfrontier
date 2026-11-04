@@ -44,14 +44,16 @@ auto is_braced_initializer_close(const token_list& tokens, std::size_t close) ->
 }
 
 // Whether the `(` at `open` begins an argument list: its contents read as an
-// expression list, not as statement parameters such as `(copy i := 0)`.
+// expression list, not as statement parameters such as `(copy i := 0)` or the
+// names of a destructuring `(a, b) := value;`.
 auto is_argument_list(const token_list& tokens, std::size_t open, std::size_t end) -> bool {
     const auto close = parser_detail::find_top_level(tokens, open + 1, end,
         parser_detail::angle_rule::expression, [&](std::size_t at) {
             return tokens[at].text == ":=" ||
                 (tokens[at].text == ":" && tokens[at - 1].kind == token_kind::identifier);
         });
-    return close < end && tokens[close].text == ")";
+    return close < end && tokens[close].text == ")" &&
+        (close + 1 == end || tokens[close + 1].text != ":=");
 }
 
 // A `:` begins an unnamed function where an expression can begin: after an
