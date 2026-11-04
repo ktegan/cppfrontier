@@ -3443,9 +3443,31 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         }
     });
     expression_options.members_defined_late = &members_defined_late;
+    // The namespace members that `move_named_objects` declares or defines
+    // before an earlier member that names them.
+    auto moved_objects = std::set<const ir_declaration*>{};
+    // A constexpr function that is not defined in place moves with its
+    // definition, so that a constant or signature can evaluate it.
+    auto moves_defined = [&](const ir_declaration& declaration) {
+        return declaration.kind == declaration_kind::function && declaration.is_constexpr &&
+            !is_defined_in_place(declaration);
+    };
+    // The functions whose result type is deduced, each with whether it is
+    // defined where it appears rather than after the types.
+    auto deduced_functions = std::multimap<std::string, std::pair<const ir_declaration*, bool>>{};
+    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
+        if (declaration.kind != declaration_kind::function || !deduces_result_type(declaration)) {
+            return;
+        }
+        deduced_functions.emplace(declaration.name, std::pair{&declaration,
+            is_defined_in_place(declaration) ||
+                (declaration.scope == declaration_scope::type_scope && declaration.is_constexpr &&
+                 !members_defined_late.contains(&declaration))});
+    });
     auto is_phase2 = [&](const ir_declaration& declaration) {
         return (declaration.kind == declaration_kind::function &&
-                !is_defined_in_place(declaration)) ||
+                !is_defined_in_place(declaration) &&
+                !(moves_defined(declaration) && moved_objects.contains(&declaration))) ||
             is_function_using(declaration) || is_deferred_object(declaration);
     };
     // The type forward declarations and hoisted function declarations come
@@ -3519,7 +3541,6 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         std::multimap<std::string, named_object> objects;
         std::multimap<std::string, const ir_declaration*> declared;
     };
-    auto moved_objects = std::set<const ir_declaration*>{};
     // The Cpp1 text of each declaration that may move, and the declarations of
     // its member list that the text names.
     struct rendered_object final {
@@ -3570,7 +3591,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 }
                 else if ((member.kind == declaration_kind::object && member.cpp1_text.empty()) ||
                          (member.kind == declaration_kind::function &&
-                          (is_defined_in_place(member) || !is_hoisted_function(member))) ||
+                          (is_defined_in_place(member) || !is_hoisted_function(member) ||
+                           moves_defined(member))) ||
                          member.kind == declaration_kind::type) {
                     found->second.objects.emplace(member.name, named_object{&member, path});
                 }
@@ -3602,6 +3624,11 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         const auto after_user = [&](const ir_declaration& value) {
             return position(value.span.begin) > position(user.span.end);
         };
+        // An earlier constexpr function that moves with its definition is
+        // otherwise defined after every type.
+        const auto not_yet_defined = [&](const ir_declaration& value) {
+            return after_user(value) || moves_defined(value);
+        };
         const auto try_move = [&](const auto& self, const named_object& entry) -> bool {
             const auto* object = entry.object;
             if (moved_objects.contains(object)) return true;
@@ -3612,7 +3639,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             };
             auto cached = rendered_objects.find({object, &entries});
             if (cached == rendered_objects.end()) {
-                auto value = rendered_object{render(*object), {}, {}};
+                auto value = rendered_object{moves_defined(*object)
+                    ? render_declaration(*object, expression_options) : render(*object), {}, {}};
                 // Its own name does not name its overloads.
                 for (const auto& name : names_in(value.text)) {
                     if (name == object->name) continue;
@@ -3648,7 +3676,22 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 return false;
             }
             for (const auto* other : rendering.objects) {
-                if (after_user(*other->object)) self(self, *other);
+                if (not_yet_defined(*other->object)) self(self, *other);
+            }
+            // A constexpr function cannot call a function whose result type is
+            // deduced before that function's definition: one moved already, or
+            // defined where it appears, before `user`.
+            const auto defined_before_user = [&](const auto& entry) {
+                const auto& [function, in_place] = entry.second;
+                return moved_objects.contains(function) ||
+                    (in_place && position(function->span.begin) < position(user.span.begin));
+            };
+            if (moves_defined(*object) &&
+                std::ranges::any_of(names_in(rendering.text), [&](const auto& name) {
+                    const auto [first, last] = deduced_functions.equal_range(name);
+                    return name != object->name && !std::all_of(first, last, defined_before_user);
+                })) {
+                return false;
             }
             if (std::any_of(rendering.declared.begin(), rendering.declared.end(), blocks)) return false;
             if (file_scope && has_cpp1_line(user.span.begin.line, object->span.begin.line)) {
@@ -3668,7 +3711,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         auto named = std::vector<const named_object*>{};
         for (const auto& name : names_in(rendered)) {
             for (auto [entry, last] = entries.objects.equal_range(name); entry != last; ++entry) {
-                if (after_user(*entry->second.object)) named.push_back(&entry->second);
+                if (not_yet_defined(*entry->second.object)) named.push_back(&entry->second);
             }
         }
         std::sort(named.begin(), named.end(), [&](const auto* left, const auto* right) {
@@ -4049,54 +4092,134 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 objects.push_back(index);
             }
         }
+        // What each identifier of the source declares, or names where lookup
+        // found it.
+        auto referenced = std::map<std::pair<std::uint32_t, std::uint32_t>, symbol_id>{};
+        for (const auto& value : input.symbols) referenced.emplace(at(value.span.begin), value.id);
+        for (const auto& reference : input.references) {
+            referenced.emplace(at(reference.span.begin), reference.symbol);
+        }
+        const auto names_non_function = [&](const token& value) {
+            const auto found = referenced.find(at(value.span.begin));
+            if (found == referenced.end()) return false;
+            const auto* named = find_symbol(input, found->second);
+            return named != nullptr && named->kind != declaration_kind::function;
+        };
         // The names in each definition's text and in its source, which holds
-        // its function expressions.
+        // its function expressions, except a name that every use in the
+        // source finds declared as something other than a function, such as
+        // a local, and its own name unless its source uses it.
         auto names_of = std::vector<std::set<std::string>>(definitions.size());
         for (std::size_t index = 0; index < definitions.size(); ++index) {
             if (!defines_entity(index)) continue;
             auto& names = names_of[index];
             names = names_in(definitions[index].text);
+            auto other_uses = std::set<std::string>{};
+            auto function_uses = std::set<std::string>{};
             const auto& span = definitions[index].declaration->span;
             auto first = std::lower_bound(identifiers.begin(), identifiers.end(), at(span.begin),
                 [&](const auto* value, const auto& position) { return at(value->span.begin) < position; });
             for (; first != identifiers.end() && at((*first)->span.begin) <= at(span.end); ++first) {
+                if (at((*first)->span.begin) == at(span.begin)) continue;
                 const auto& text = (*first)->text;
-                names.emplace(text.substr(text.rfind("::") == std::string::npos ? 0 : text.rfind("::") + 2));
+                auto name = text.substr(text.rfind("::") == std::string::npos ? 0 : text.rfind("::") + 2);
+                if (name.size() == text.size() && names_non_function(**first)) other_uses.insert(name);
+                else function_uses.insert(name);
+                names.insert(std::move(name));
+            }
+            for (const auto& name : other_uses) {
+                if (!function_uses.contains(name)) names.erase(name);
+            }
+            if (const auto& own = definitions[index].declaration->name; !function_uses.contains(own)) {
+                names.erase(own);
             }
         }
-        const auto ready = [&](std::size_t index) {
-            if (definitions[index].declaration->kind == declaration_kind::object &&
-                std::any_of(objects.begin(), objects.end(), [&](std::size_t other) {
-                    return other < index && !emitted[other];
-                })) {
-                return false;
-            }
-            const auto& own = definitions[index].declaration->name;
-            for (const auto& name : names_of[index]) {
-                if (name == own) continue;
-                for (auto [entry, last] = deduced.equal_range(name); entry != last; ++entry) {
-                    if (!emitted[entry->second]) return false;
+        // The operators each definition's source may call: its operator tokens,
+        // `[]` for a `[`, and `()` for a `(` after an operand.
+        auto source_tokens = std::vector<const token*>{};
+        for (const auto& value : tokens) source_tokens.push_back(&value);
+        std::stable_sort(source_tokens.begin(), source_tokens.end(),
+            [&](const auto* left, const auto* right) {
+                return at(left->span.begin) < at(right->span.begin);
+            });
+        const auto ends_operand = [](const token& value) {
+            return value.kind == token_kind::identifier || value.text == ")" ||
+                value.text == "]" || value.text == ">" ||
+                value.kind == token_kind::integer_literal ||
+                value.kind == token_kind::string_literal ||
+                value.kind == token_kind::character_literal;
+        };
+        auto symbols_of = std::vector<std::set<std::string>>(definitions.size());
+        for (std::size_t index = 0; index < definitions.size(); ++index) {
+            if (!defines_entity(index)) continue;
+            const auto& span = definitions[index].declaration->span;
+            auto first = std::lower_bound(source_tokens.begin(), source_tokens.end(),
+                at(span.begin),
+                [&](const auto* value, const auto& position) { return at(value->span.begin) < position; });
+            for (auto current = first;
+                 current != source_tokens.end() && at((*current)->span.begin) <= at(span.end);
+                 ++current) {
+                const auto& value = **current;
+                if (value.text == "(") {
+                    if (current != first && ends_operand(**(current - 1))) {
+                        symbols_of[index].insert("()");
+                    }
+                }
+                else if (value.text == "[") symbols_of[index].insert("[]");
+                else if (value.kind == token_kind::punctuation ||
+                         value.kind == token_kind::pointer_dereference ||
+                         value.kind == token_kind::pointer_suffix) {
+                    symbols_of[index].insert(value.text);
                 }
             }
-            // An operator is named by its symbol wherever that appears.
-            return std::none_of(deduced.lower_bound("operator"), deduced.end(), [&](const auto& entry) {
-                const auto& [name, other] = entry;
-                if (!name.starts_with("operator") || name == own || emitted[other]) return false;
-                const auto symbol = std::string_view{name}.substr(8);
-                return std::any_of(definitions[index].text.pieces().begin(),
-                    definitions[index].text.pieces().end(),
-                    [&](const auto& piece) { return piece.text.find(symbol) != std::string::npos; });
-            });
+        }
+        // Whether a definition may call the operator `name`; `==` is also
+        // called by `!=`, and `<=>` by each relation.
+        const auto calls_operator = [&](std::size_t index, std::string_view name) {
+            const auto& symbols = symbols_of[index];
+            const auto symbol = std::string{name.substr(8)};
+            if (symbol == "==") return symbols.contains("==") || symbols.contains("!=");
+            if (symbol == "<=>") {
+                return std::ranges::any_of(std::array{"<=>", "<", ">", "<=", ">="},
+                    [&](const char* relation) { return symbols.contains(relation); });
+            }
+            return symbols.contains(symbol);
+        };
+        // Whether definition `index` waits for `other`, not yet emitted: an
+        // object for the earlier objects, and any definition for a deduced
+        // function it may call, its own other overloads included.
+        const auto waits_for = [&](std::size_t index, std::size_t other) {
+            if (other == index || emitted[other]) return false;
+            const auto& defined = *definitions[other].declaration;
+            if (defined.kind == declaration_kind::object) {
+                return definitions[index].declaration->kind == declaration_kind::object &&
+                    other < index;
+            }
+            return names_of[index].contains(defined.name) ||
+                (defined.name.starts_with("operator") && calls_operator(index, defined.name));
+        };
+        const auto ready = [&](std::size_t index) {
+            const auto waits = [&](std::size_t other) { return waits_for(index, other); };
+            if (std::any_of(objects.begin(), objects.end(), waits)) return false;
+            for (const auto& name : names_of[index]) {
+                for (auto [entry, last] = deduced.equal_range(name); entry != last; ++entry) {
+                    if (waits(entry->second)) return false;
+                }
+            }
+            return std::none_of(deduced.lower_bound("operator"), deduced.end(),
+                [&](const auto& entry) { return waits(entry.second); });
         };
         auto waiting = std::vector<std::size_t>{};
-        const auto emit_waiting = [&](bool all) {
+        // Emits the waiting definitions that are ready, after `forced`.
+        const auto emit_waiting = [&](std::optional<std::size_t> forced) {
             for (auto progress = true; progress;) {
                 progress = false;
                 for (auto entry = waiting.begin(); entry != waiting.end();) {
-                    if (!all && !ready(*entry)) {
+                    if (*entry != forced && !ready(*entry)) {
                         ++entry;
                         continue;
                     }
+                    forced.reset();
                     auto& chunk = definitions[*entry];
                     auto wrapped = line_text{};
                     for (const auto* space : paths[*entry]) {
@@ -4111,6 +4234,21 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     progress = true;
                 }
             }
+        };
+        // Whether a waiting definition waits for itself through others.
+        const auto in_cycle = [&](std::size_t start) {
+            auto seen = std::set<std::size_t>{};
+            auto pending = std::vector<std::size_t>{start};
+            while (!pending.empty()) {
+                const auto current = pending.back();
+                pending.pop_back();
+                for (const auto other : waiting) {
+                    if (!waits_for(current, other)) continue;
+                    if (other == start) return true;
+                    if (seen.insert(other).second) pending.push_back(other);
+                }
+            }
+            return false;
         };
         auto depth = std::size_t{0};
         for (std::size_t index = 0; index < definitions.size(); ++index) {
@@ -4130,9 +4268,15 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 output.add_raw("\n");
                 emit_line(chunk.line, std::move(chunk.text), chunk.end_line);
             }
-            if (depth == 0) emit_waiting(false);
+            if (depth == 0) emit_waiting(std::nullopt);
         }
-        emit_waiting(true);
+        // Definitions that wait for each other, as through a name that only
+        // seems to call a function, follow in source order, each with those
+        // that wait only for it.
+        while (!waiting.empty()) {
+            const auto first = std::find_if(waiting.begin(), waiting.end(), in_cycle);
+            emit_waiting(first == waiting.end() ? waiting.front() : *first);
+        }
     }
     emit_selected([](const ir_declaration& declaration) {
         return line_text{declaration.trailing_cpp1};

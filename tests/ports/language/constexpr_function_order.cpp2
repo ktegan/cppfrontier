@@ -1,0 +1,43 @@
+// Source: hello-world.md "Order-independent by default": a signature, a
+// member's type or a constant may evaluate a constexpr function declared
+// before or after it that names a later constant; the function's definition
+// moves before that use, with the constants and constexpr functions it
+// names, also across namespaces. One that calls a later function whose result
+// type is deduced and defined later stays with the functions: here one named
+// in a default argument, and one called by a function defined in place.
+f: (a: std::array<int, n()>) -> std::array<int, twice_n> = {
+    r: std::array<int, twice_n> = ();
+    r[0] = a.ssize();
+    return r;
+}
+n: () -> int == base + 1;
+base: int == 2;
+twice_n: int == n() * 2;
+N: namespace = {
+    S: type = { public a: std::array<int, M::p<2>()> = (); }
+    g: (x: std::array<int, q()>) -> int = x.ssize();
+    q: () -> int == C * 2;
+    C: int == 3;
+}
+M: namespace = {
+    p: <T: int> () -> int == T + D;
+    D: int == 1;
+}
+X: type = { public v: int = 0; }
+r: () -> int == xv.v + 7;
+xv: X == ();
+T: type = { public a: std::array<int, r()> = (); }
+U: type = { public a: std::array<int, u()> = (); }
+u: () -> int == w() + base;
+w: () == base * 2;
+h: (x: int = v()) -> int = x;
+v: () -> int == base + later();
+later: () = 5;
+up: (n: int) -> _ == { if n <= 0 { return 0; } return down(n - 1) + 1; }
+down: (n: int) -> int == { if n <= 0 { return base; } return up(n - 1); }
+main: () = {
+    a: std::array<int, 3> = ();
+    b: std::array<int, 6> = ();
+    std::cout << f(a)[0] << f(a).size() << " " << N::S().a.size() << N::g(b) << T().a.size()
+              << " " << U().a.size() << h() << " " << up(3) << "\n";
+}

@@ -432,19 +432,6 @@ auto block_parser::parse_statement(const token& current) -> step {
     }
     if (current.text == "return") return parse_return(current);
     if (current.kind == token_kind::keyword && current.text == "try") return parse_try(current);
-    // The body of a local function, type or namespace, which is diagnosed, is
-    // part of its declaration, not a block.
-    if (current.text == "{" && index > statement_begin + 2 &&
-        tokens[index - 1].text == "=") {
-        if (declares_function_type_or_namespace(
-                tokens, local_declaration_prefix_at(tokens, statement_begin, index).name)) {
-            if (const auto close = bracket_close(tokens, index, tokens.size() - 1)) {
-                index = *close + 1;
-                flush();
-                return step::next;
-            }
-        }
-    }
     if (current.text == "{") return parse_compound(current);
     if (current.text == "defer" && current.kind == token_kind::identifier &&
         statement_begin == index && !saw_expression_start &&
@@ -1835,10 +1822,11 @@ auto block_parser::parse_expression_statement(const token& current) -> step {
     }
     // `name: T = { ... }` or `name := { ... }` initializes an object with a block.
     const auto prefix = local_declaration_prefix_at(tokens, statement_begin, tokens.size());
+    const auto declares_body = declares_function_type_or_namespace(tokens, prefix.name);
     if (is_declaration_name(tokens[prefix.name]) &&
         (context.token_at(prefix.name + 1).text == ":" ||
          context.token_at(prefix.name + 1).text == ":=") &&
-        !declares_function_type_or_namespace(tokens, prefix.name)) {
+        !declares_body) {
         const auto equals = context.token_at(prefix.name + 1).text == ":=" ? prefix.name + 1
             : type_end(tokens, prefix.name + 2, tokens.size() - 1,
                        context.experiment_enabled("type-operators"));
@@ -1864,7 +1852,9 @@ auto block_parser::parse_expression_statement(const token& current) -> step {
     index = find_top_level(tokens, statement_begin, tokens.size() - 1, angle_rule::expression,
         [&](std::size_t position) {
             return position != statement_begin &&
-                (is_terminator(tokens[position]) || tokens[position].text == ";");
+                (is_terminator(tokens[position]) || tokens[position].text == ";" ||
+                 (declares_body && tokens[position].text == "{" &&
+                  tokens[position - 1].text == "="));
         },
         [&](std::size_t open) {
             if (!unclosed || open < *unclosed) unclosed = open;
@@ -1883,6 +1873,16 @@ auto block_parser::parse_expression_statement(const token& current) -> step {
         statement_begin = index;
         saw_expression_start = false;
         return step::next;
+    }
+    // The body of a local function, type or namespace, which `flush` reports,
+    // ends its declaration.
+    if (declares_body && context.token_at(index).text == "{") {
+        if (const auto close = bracket_close(tokens, index, tokens.size() - 1)) {
+            index = *close + 1;
+            if (context.token_at(index).text == ";") ++index;
+            flush();
+            return step::next;
+        }
     }
     if (const auto& next = context.token_at(index); index < tokens.size() - 1) {
         if (is_terminator(next)) {
