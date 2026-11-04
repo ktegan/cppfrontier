@@ -3,3 +3,6 @@ violation 1: heap group
 violation 1: x is -2
 violation 2: local group
 2 1
+tagged 4: positive
+tagged 4: temporary
+tagged 8: assert
