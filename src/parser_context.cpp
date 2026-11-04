@@ -1379,7 +1379,7 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
                 name = "_" + std::to_string(++number);
             }
             taken.insert(name);
-            captures->push_back({name, parsed_expression{expression, false, false, false, at}});
+            captures->push_back({name, this->expression(expression, at)});
             return name;
         };
         for (auto position = begin; captures != nullptr && position < end; ++position) {
@@ -1428,8 +1428,8 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
         const auto text = captured_text(begin, end);
         if (!text) return std::nullopt;
         const auto unchanged = *text == syntax_text(begin, end);
-        auto result = parsed_expression{*text, false, false, false,
-            unchanged ? std::optional{token_at(begin).span.begin} : std::nullopt};
+        auto result = expression(*text,
+            unchanged ? std::optional{token_at(begin).span.begin} : std::nullopt);
         diagnose_juxtaposition(result, begin, end);
         return result;
     };
@@ -1444,7 +1444,7 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
             output.group_begin = at;
         }
         else {
-            output.flags.emplace_back(*text, false, false, false, at);
+            output.flags.push_back(expression(*text, at));
         }
     }
     auto condition = rewritten(items.front().first, items.front().second);
