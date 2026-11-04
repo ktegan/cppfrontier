@@ -54,9 +54,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   object definition that names a later one, or uses a later operator's
   token, is defined after it, in its namespaces, and namespace-scope objects
   keep their order of initialization. A function that calls its own name
-  also follows that name's other overloads. Definitions that wait for each
-  other follow in source order, each as soon as it is the earliest left. A
-  default argument or a data member's initializer is part of a declaration,
+  also follows that name's other overloads. Of definitions that wait for
+  each other, the earliest is defined first, then each that waited only for
+  it. A default argument or a data member's initializer is part of a declaration,
   so it cannot call a later one.
 - **Object aliases** are `constexpr` in a function, `inline constexpr` at
   namespace scope and `static constexpr` members at type scope.
