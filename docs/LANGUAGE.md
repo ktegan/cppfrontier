@@ -64,7 +64,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   clause on an object or type without template parameters
   (`requires-without-template`), and a template declared in a function body
   (`local-template`), which Cpp1 does not allow. A `requires` clause follows
-  a function's declarator and precedes a type, object or alias. A template
+  a function's declarator and precedes a type, object or alias. In it,
+  `x.f()` is the member call `x.f()`, as in `decltype`, since the template is
+  declared and defined separately and a UFCS call is a lambda, which would
+  differ between them; for the same reason a function expression there is
+  `requires-function-expression`. A template
   parameter that shadows an enclosing one, a fold or `sizeof...` over a
   non-pack, and an unexpanded pack are left to the Cpp1 compiler.
 - **Access specifiers** begin only a type-scope declaration; on a namespace

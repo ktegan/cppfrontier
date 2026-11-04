@@ -365,11 +365,13 @@ auto nonlocal_options(cpp1_expression_options options) -> cpp1_expression_option
 }
 
 // `wrapped` holds the deferred locals and `out` parameters the clause may
-// name in `decltype`.
+// name in `decltype`. `x.f()` is a member call, as in `decltype`: a UFCS call
+// would be a lambda, which differs in each declaration of the template.
 auto render_requires_clause(
     const parsed_expression& text,
     const std::vector<cpp1_expression_options::wrapped_parameter>& wrapped = {}) -> std::string {
     auto options = nonlocal_options({});
+    options.member_calls = true;
     options.wrapped_parameters = wrapped;
     return render_cpp1_expression(text, options);
 }

@@ -127,6 +127,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - An unbraced range `for` body, `for r do (e) statement`, is exactly one
   complete statement, including nested `if` and loop statements; upstream
   parses it as a flat expression (#1426).
+- In a `requires` clause, `x.f()` is a member call and a function expression
+  is an error (`requires-member-calls` and `requires-function-expression-error`
+  ports); upstream emits UFCS lambdas, which do not compile there.
 - `return;` is accepted in a function declared `-> void`, as functions.md
   allows; upstream rejects it.
 - A `-> forward const T` member of an `in this` receiver returns

@@ -1,0 +1,8 @@
+// Source: declarations.md "requires": a template's constraint cannot contain
+// a function expression, since the declaration and the definition of the
+// template would each have their own lambda, and so declare different
+// templates. Upstream emits both, and the Cpp1 compiler reports an ambiguous
+// call.
+// expect-error: a 'requires' clause cannot contain a function expression
+f: <T> (x: T) -> int requires (:() -> bool = true;()) = 2;
+main: () = { }

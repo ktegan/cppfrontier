@@ -256,6 +256,15 @@ private:
         }
         output.requires_clause = parsed_expression{syntax_text(begin, index_)};
         context_.diagnose_juxtaposition(output.requires_clause, begin, index_);
+        // Each declaration of the template would have its own lambda, so they
+        // would declare different templates.
+        for (auto position = begin; position < index_; ++position) {
+            if (!is_function_expression_name(token_at(position).text)) continue;
+            add_diagnostic("requires-function-expression", token_at(position).span,
+                           "a 'requires' clause cannot contain a function expression - "
+                           "name a concept or a constexpr function instead");
+            break;
+        }
         // The constraint ends the declaration's kind.
         if (is_contract_start(index_)) {
             add_diagnostic("contract-after-requires", token_at(index_).span,

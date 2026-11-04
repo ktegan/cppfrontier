@@ -1,0 +1,19 @@
+// Source: declarations.md "requires": a function or type template's
+// constraint may call a member function written in UFCS form. It is a member
+// call, as in `decltype`, so the template's declaration and definition carry
+// the same constraint. Upstream emits a UFCS lambda, which a non-local lambda
+// cannot capture.
+#include <iostream>
+#include <string>
+#include <vector>
+first: <T> (x: T) -> int requires (T().empty()) = x.ssize();
+box: <T> type requires (T().size() == 0) = {
+    public v: T = ();
+    count: (this) -> int = v.ssize();
+}
+main: () = {
+    s: std::string = "abc";
+    b: box<std::vector<int>> = ();
+    b.v.push_back(1);
+    std::cout << first(s) << " " << b.count() << "\n";
+}
