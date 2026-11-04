@@ -1,0 +1,248 @@
+# Limits without type information
+
+cppfrontier does not type-check Cpp1. It knows the declared types of names
+declared in Cpp2 in this translation unit, the passing styles of functions
+declared here, and the type IR that metafunctions see. It does not know the
+type of an arbitrary expression, the members of a type from a Cpp1 header,
+overload sets, argument-dependent lookup, base-class members, or whether a
+Cpp1 name is a type, a template, a concept or a value.
+
+Where a rule depends on a type, the translator does one of three things:
+
+- **Asks the Cpp1 compiler** through a `static_assert`, a constrained helper,
+  an `if constexpr (requires ...)` guard or a macro that dispatches on
+  `CPP2_TYPEOF`. The rule is exact, and its error comes from the Cpp1 compile.
+- **Applies the rule only where the type is visible.** It applies to names
+  declared here with a written or simply deduced type, and other operands are
+  left to Cpp1 or unchecked.
+- **Uses a syntactic rule** that is the same for every type, even where a
+  type would allow a better result.
+
+This document lists the features, checks and decisions shaped by that
+constraint. It gives each rule and what it costs; [LANGUAGE.md](LANGUAGE.md)
+states the rules in full.
+
+## Moves and last use
+
+- **Move or forward.** A definite last use is `cpp2::move(x)` only when the
+  declared type of the local or `copy`/`move` parameter is visibly an object
+  type. That means a fundamental type, a pointer, or a type this translation
+  unit declares (or an alias of one). Any other type may be a Cpp1 reference
+  (`std::vector<T>::reference`, `cpp1_ref<T>`, a template parameter, a
+  member of a specialization, an alias from a header), so its last use is
+  `CPP2_FORWARD(x)`. This still moves an rvalue. Cost: library types such as
+  `std::string` read as `CPP2_FORWARD(s)` in the output.
+- **Callee parameters are not known.** A last-use argument is moved whatever
+  the parameter is. A last use passed to a non-const lvalue reference
+  parameter (`std::exchange(x, 0)`, an `inout` parameter of a local function
+  expression or of a function declared here) does not compile. A later
+  mention (`_ = x;`) is the workaround. The `move-only-to-known-callees`
+  experiment moves only into callees known to take the argument by value or
+  rvalue reference. Those are functions of this program, so it copies into
+  library calls instead.
+- **Member copies.** The `member-copied-not-moved` warning (`p.m` copied out
+  of a `move` parameter) is limited to a whole initializer, an `=` source or
+  a returned value, and to members known to have a fundamental, pointer or
+  lvalue reference type, since a callee may not copy and a member of unknown
+  type may be cheap. `p.a + p.b` is not reported.
+- **`typeid`** always counts as a use, since its operand is evaluated when
+  it is a polymorphic glvalue.
+- **Evaluation order.** A name mentioned twice in one statement, a capture
+  `x$` beside another mention of `x`, and a fold or pack expansion are not
+  moved. Which operand is read after a move depends on types (`m[k] = k`,
+  `T{s, s}` into `T(std::string const&, std::string)`).
+- **Contracts** never move, so a move-only by-value argument in an assertion
+  does not compile.
+- **Deduced returns.** In a function whose return type is deduced by
+  `decltype`, a returned name is not moved, since `cpp2::move(x)` would
+  return a reference.
+
+## Initialization
+
+- **Deferred references.** `uninitialized-reference` applies only to a type
+  that is visibly a reference (`cpp1_ref<T>`, `cpp1_rvalue_ref<T>` or an
+  alias declared here). A Cpp1 alias of a reference gets the Cpp1 error.
+- **First assignment of a deferred local.** The construction form is chosen
+  by syntax: a braced list is `construct_from(std::type_identity_t<T>{...})`,
+  an arithmetic literal is `construct(std::type_identity_t<T>{value})`, and
+  anything else is `.construct(value)`. Narrowing and aggregate checks come
+  from the Cpp1 compiler.
+- **`[[noreturn]]` calls** join the following path, since the attribute is
+  not visible. A `throw` ends a path. `let-else` likewise counts only
+  `return`, `throw`, `break`, `continue` and a fixed list of `std` functions
+  as leaving the block.
+- **Default constructibility** of a type (#1071) is not diagnosed.
+
+## Safety checks
+
+- **Mixed-sign comparisons.** Every `<`, `<=`, `>`, `>=` lowers to
+  `cpp2::impl::cmp_*`, whose `static_assert` rejects mixed-sign operands in
+  the Cpp1 compile. The translator reports `mixed-sign-comparison` itself
+  only when both operands are known integers. That means an unqualified name
+  declared with a fundamental integer type, or a decimal or `u`-suffixed
+  literal. `v.size() >= 3` fails only in the Cpp1 compile. `char` has no
+  known signedness, and hex, octal and binary literals may be unsigned.
+- **Division by zero.** Every `/` and `%` denominator is
+  `CPP2_ASSERT_NOT_ZERO(CPP2_TYPEOF(numerator), denominator)`, which checks
+  only integral operands when the Cpp1 is compiled.
+- **Pointers.** Null initialization and assignment, and pointer arithmetic,
+  are checked for names declared `*T` (or deduced from `x&`, `x*` or a
+  pointer-valued name or call) found by scope lookup, and for `*T` data
+  members reached through `this` or an object of a type declared here. A
+  pointer from a Cpp1 call or a member of a Cpp1 type is not checked.
+- **Null dereference.** `p*` stays a run-time `assert_not_null`, since writes
+  from Cpp1 code, containers and smart pointers cannot be followed.
+- **`type-as-operand`** recognizes only fundamental type names.
+
+## Calls and lookup
+
+- **UFCS.** `x.f(args)` lowers to `CPP2_UFCS(f)(x, args)`, so the Cpp1
+  compiler chooses the member or the free function. In a type's `decltype`,
+  a template's `requires` clause, a call named after the object it
+  initializes, and calls in metafunction-generated members, the call is a
+  member call, as upstream.
+- **Qualified UFCS.** `x.N::f(args)` is the free call `N::f(x, args)`,
+  unless `N::f` is a function with a `this` parameter of a type declared
+  here. A type from a Cpp1 header gets the free call. GCC and Clang each
+  reject one of the two spellings before choosing, so both cannot be
+  emitted.
+- **Lookup** finds the first declaration in the innermost scope that has
+  one. `x.m` resolves only through `this` or an object whose declared type
+  names a Cpp2 type. Overloads, ADL, base-class members and Cpp1
+  declarations are not modeled.
+- **Named arguments and by-name parameters** are not provided outside
+  experiments. They need the callee's signature and would stop working for
+  overloaded or Cpp1 functions.
+- **Standard headers** are inferred from a fixed table of library names.
+
+## Parameters, returns and templates
+
+- **Typed `in`.** A non-dependent type is `cpp2::impl::in<T>`, which chooses
+  by-value or `const&` in Cpp1. A dependent type is `T const&` and a deduced
+  one `auto const&`. No copy-cost analysis is made; `in_ref` asks for a
+  reference.
+- **`typename`** is added to a qualified name whose first component is an
+  enclosing template type parameter, or whose scope has template arguments
+  naming one. A member of a dependent base, or a name dependent only through
+  a Cpp1 alias, needs `type T::member`.
+- **Typed `forward` parameters and typed packs** emit a
+  `std::is_convertible_v` constraint. A deduced `move` parameter gets
+  `requires (!std::is_lvalue_reference_v<decltype(x)>)`. A deduced default
+  is a defaulted template argument `decltype(value)`.
+- **Constrained parameters** are `C auto` for `in`, `copy` and `inout`, so
+  Cpp1 orders overloads by subsumption, and keep `requires` for `move` and
+  `forward`, since `C auto&&` would check `C<T&>`.
+- **Forwarding returns.** What a return refers into is found syntactically:
+  its leading name, followed through member accesses, subscripts, calls and
+  postfix operators, up to a postfix `*`. `-> forward T` and
+  `-> forward_ref _` reject returns into locals and `copy`/`move`/`in`
+  parameters. `return s[0];` for a local `std::span` is rejected though the
+  element outlives the function, and a pointer to a local reached through
+  `p*` is accepted. `-> forward _` and expression bodies emit
+  `static_assert(!std::is_reference_v<decltype(expr)>)` for a return into a
+  local or a `copy` or `move` parameter, so the Cpp1 compiler decides.
+- **Comparison return types** are checked by spelling: `==` returns `bool`,
+  and `<=>` returns a `std::` ordering category spelled as such, or deduces.
+- **Concepts.** For a concept declared here, the translator checks that it
+  is a concept, that its first parameter is a type and the argument count.
+  Satisfaction, and constraints naming Cpp1 concepts, are left to Cpp1.
+- **Checks left to the Cpp1 compiler.** A default followed by a parameter
+  without one, a template `main`, a `requires` clause on a non-template, a
+  shadowed template parameter, a fold or `sizeof...` over a non-pack and an
+  unexpanded pack are reported clearly by Cpp1.
+- **Fixed-width aliases.** `i64` and `u64` are `std::int64_t` and
+  `std::uint64_t`, whose fundamental types differ between platforms. A
+  qualified `my::u16` is not an alias.
+
+## Function expressions
+
+- **Captures are always `mutable`.** A capture may be changed by a non-const
+  member call (`rng$()`) that cannot be told apart from a const one, so a
+  capturing function expression is `mutable` whether or not it writes one.
+- **Calls through a local function expression** do not see its parameters,
+  so a last-use argument to its `inout` parameter is moved (see "Callee
+  parameters are not known").
+
+## `is`, `as` and `inspect`
+
+- **Type subjects.** `T is X` is a compile-time query only when `T` is
+  visibly a type: a template type parameter, a fundamental type, or a type
+  declared here (or an alias of one). Any other subject is a value, so
+  `std::string is X` asks about a value.
+- **Concepts after `is`.** `x is C` is `C<CPP2_TYPEOF(x)>` only for a concept
+  declared here. A Cpp1 concept such as `std::integral` is read as a type or
+  template and does not compile there; constrain a parameter instead.
+- **Value or type after `is`** is syntactic: a parenthesized operand, a
+  literal, or one starting with `-`, `+` or `!` is a value, and anything else
+  is a type-id, so a variable is written `x is (y)`.
+- **Alternatives.** Each `inspect` alternative is guarded by
+  `if constexpr (requires ...)` and `std::is_convertible_v`, so a generic
+  `inspect` skips alternatives that are invalid for the subject's type, and
+  an ill-formed alternative takes the same path (as upstream, #433).
+
+## Metafunctions
+
+- **`@union`** with a move-only alternative keeps its copy members, since
+  constraining them on copyability would work only in template unions.
+- **Postfix `++`/`--`** counterparts are generated unless reflection sees a
+  deleted copy constructor on a type declared here.
+- **`@enum` values** must fit the underlying type, computed from literals.
+
+## Declaration order
+
+- **Hoisting and definition order** follow the names that signatures,
+  defaults and `requires` clauses mention, and words in Cpp1 lines. Other
+  Cpp1 names, such as a `constexpr` variable in a parameter type, are not
+  tracked. A function naming something Cpp1 lines declare is kept in source
+  order.
+- **Type definitions** are ordered by data members held whole, not through
+  a pointer or a template argument.
+- **Deduced return types.** A definition that names a later function with a
+  deduced return type waits for it, found by the name or operator symbol in
+  its text.
+- **Namespace-scope objects** need a declared type unless they are `==`
+  constants, since a deduced type cannot be declared before its definition.
+
+## Parsing without lookup
+
+- **`<`.** `>=` and `>>=` after `<` are operators, since a template cannot
+  be told from a comparison.
+- **`*` and `&` in template arguments.** `std::vector<Foo*>` is
+  `postfix-star-in-template-argument`, since `Foo` may be a type or a value.
+  `|` and `&` in a template argument are Cpp1 operators unless the argument
+  is marked `type`. An argument spelled with a leading `*`, `const` or `type`
+  is a type.
+- **`sizeof`, `alignof` and `typeid`** take a Cpp2 type-id only when the
+  argument begins with `*` or `const`.
+- **Binary folds.** Which operand of `(init op ... op pack)` is the pack is
+  not checked.
+- **Cpp2 nested in a Cpp1 body** is left to the Cpp1 compiler, since it
+  cannot be told from a label.
+
+## Experiments
+
+The opt-in experiments ([EXPERIMENTS.md](EXPERIMENTS.md)) rely on what is
+known in this translation unit:
+
+- `use-after-move` follows only names whose type is known not to be a
+  scalar. That means written, or deduced from a literal, `:T = v`, `x as T`,
+  a constructor of a type declared here, a call of a function declared here
+  with a written return type, or a name or member of known type. Range-for
+  and destructuring know only standard containers, `std::pair` and
+  `std::tuple`. `n := args.ssize()` is not followed, and
+  `std::getline(in, line)` counts as a read.
+- `linear`, `exclusivity` and `move-only-to-known-callees` see the passing
+  styles of functions declared here and skip calls they cannot resolve,
+  including UFCS calls on library types. Overloads must agree.
+- `checked-arithmetic` checks operators over known integers. Calls, `t.v`,
+  range-for variables, deduced parameters and floats stay plain, and so does
+  the rest of a chain after the first unknown operand.
+- `sealed` and `patterns` check exhaustiveness only for a subject declared
+  with a sealed, `@adt` or `@enum` type (or `p*` of one), so a smart pointer
+  subject needs `is _`.
+- `newtype`, `delegate`, `given` and `try-operator` match declared types by
+  spelling. `delegate` forwards only members of a non-template type declared
+  here. `try-operator` leaves the failure conversion to Cpp1.
+- `trait` checks satisfaction and the archetype with Cpp1 `static_assert`s.
+- `condition-bindings`: a binding is `auto&&`, so `use-after-move` and
+  `linear` do not track moves out of it.

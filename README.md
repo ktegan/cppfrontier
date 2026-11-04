@@ -116,6 +116,8 @@ patches listed in `runtime/README.md`, under upstream's license
   way cppfrontier differs from upstream cppfront.
 - [docs/UPSTREAM_AUDIT.md](docs/UPSTREAM_AUDIT.md): comparison with upstream
   behavior, issues, and deliberate differences.
+- [docs/TYPE_INFORMATION.md](docs/TYPE_INFORMATION.md): the rules shaped by
+  the absence of Cpp1 type information.
 - [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md): language questions still
   open.
 - [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md): opt-in language experiments, and

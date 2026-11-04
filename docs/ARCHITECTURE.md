@@ -488,6 +488,9 @@ translation test alone does not establish compatibility.
 
 ## Known Limitations
 
+[TYPE_INFORMATION.md](TYPE_INFORMATION.md) lists the rules shaped by the
+absence of Cpp1 type information.
+
 - Parser and statement recovery are bounded and diagnostic-oriented; malformed
   input is not guaranteed to recover with a complete AST.
 - Name lookup follows Cpp2 scopes but is not a C++ lookup engine: a name finds
