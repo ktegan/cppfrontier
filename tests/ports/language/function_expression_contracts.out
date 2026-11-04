@@ -2,4 +2,6 @@ violation: full
 show 2
 violation: not positive
 show 0
+violation: not incremented
+k 23
 11 2 6

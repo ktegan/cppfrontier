@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cctype>
 #include <optional>
+#include <set>
 
 namespace cppfrontier {
 
@@ -234,6 +235,61 @@ auto capture_begin(const token_list& tokens, std::size_t begin, std::size_t posi
 
 // Whether the postfix expression ending just before the `$` at `position`
 // already holds a capture.
+auto is_passing_word(std::string_view text) -> bool {
+    return text == "in" || text == "copy" || text == "inout" || text == "out" ||
+        text == "move" || text == "forward" || text == "in_ref" || text == "forward_ref";
+}
+
+// The `$` captures in the postconditions of the function expression `body`
+// whose expressions name one of its parameters: as in a named function, they
+// are taken on entry to each call.
+auto entry_captures(const token_list& body) -> std::set<std::size_t> {
+    auto result = std::set<std::size_t>{};
+    auto open = std::size_t{1};
+    if (open < body.size() && body[open].text == "<") {
+        const auto close = detail::angle_close(body, open, body.size());
+        if (!close) return result;
+        open = *close + 1;
+    }
+    if (open >= body.size() || body[open].text != "(") return result;
+    const auto parameters_close = detail::bracket_close(body, open, body.size());
+    if (!parameters_close) return result;
+    auto names = std::set<std::string>{};
+    for (auto at = open + 1; at < *parameters_close; ++at) {
+        const auto& previous = body[at - 1].text;
+        if (body[at].kind == token_kind::identifier &&
+            (previous == "(" || previous == "," || is_passing_word(previous))) {
+            names.insert(body[at].text);
+        }
+    }
+    for (auto at = *parameters_close + 1;
+         at < body.size() && body[at].text != "=" && body[at].text != "=="; ++at) {
+        if (body[at].text != "post") continue;
+        auto condition = at + 1;
+        if (condition < body.size() && body[condition].text == "<") {
+            const auto close = detail::angle_close(body, condition, body.size());
+            if (!close) break;
+            condition = *close + 1;
+        }
+        if (condition >= body.size() || body[condition].text != "(") continue;
+        const auto close = detail::bracket_close(body, condition, body.size());
+        if (!close) break;
+        for (auto dollar = condition + 1; dollar < *close; ++dollar) {
+            if (body[dollar].text != "$") continue;
+            const auto captured = capture_begin(body, condition + 1, dollar);
+            if (captured && std::any_of(body.begin() + static_cast<std::ptrdiff_t>(*captured),
+                                        body.begin() + static_cast<std::ptrdiff_t>(dollar),
+                                        [&](const token& value) {
+                                            return names.contains(value.text);
+                                        })) {
+                result.insert(dollar);
+            }
+        }
+        at = *close;
+    }
+    return result;
+}
+
 auto follows_capture(const token_list& tokens, std::size_t position) -> bool {
     for (auto current = position; current-- > 0;) {
         const auto& value = tokens[current];
@@ -412,7 +468,9 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
             expression.captures.push_back({name, parsed_expression{text, false, false, false, begin}});
             return name;
         };
+        const auto on_entry = entry_captures(body);
         for (auto dollar = body.size(); dollar-- > 0;) {
+            if (on_entry.contains(dollar)) continue;
             if (body[dollar].kind == token_kind::string_literal) {
                 auto text =
                     parser_detail::replace_interpolated_captures(body[dollar].text, capture_name);

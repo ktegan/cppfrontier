@@ -1346,8 +1346,17 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
                                    std::size_t end) -> std::optional<std::string> {
         auto text = std::string{};
         auto piece = begin;
+        // A function expression's own captures in the condition keep their names.
+        auto taken = std::set<std::string>{};
+        for (auto position = begin; position < end; ++position) {
+            taken.insert(token_at(position).text);
+        }
         const auto add = [&](const std::string& expression, source_position at) {
             auto name = "_" + std::to_string(captures->size());
+            for (auto number = captures->size(); taken.contains(name);) {
+                name = "_" + std::to_string(++number);
+            }
+            taken.insert(name);
             captures->push_back({name, parsed_expression{expression, false, false, false, at}});
             return name;
         };

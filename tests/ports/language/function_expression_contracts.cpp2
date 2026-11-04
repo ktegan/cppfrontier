@@ -1,7 +1,9 @@
 // Source: functions.md "Contracts" and expressions.md "Function expressions": a
 // function expression may have preconditions and postconditions with or
-// without a return type, and a capture in one is a capture of the function
-// expression. Upstream reports that an unnamed function cannot have contracts.
+// without a return type. A capture in a postcondition that names a parameter
+// is taken on entry to each call, as in a named function, and any other is a
+// capture of the function expression. Upstream reports that an unnamed
+// function cannot have contracts.
 #include <iostream>
 #include <vector>
 on_violation: (msg: *const char, copy loc: std::source_location) = {
@@ -14,10 +16,17 @@ main: () = {
     push := :(inout v: std::vector<int>) post(v.ssize() <= limit$, "full") = { v.push_back(1); };
     show := :(x: int) pre(x > 0, "not positive") = { std::cout << "show " << x << "\n"; };
     next := :(x: int) pre<cpp2::bounds_safety>(x < 100) = x + 1;
+    step := :(inout n: int) post(n == n$ + limit$, "not stepped") = { n += limit$; };
+    skip := :(inout n: int) post(n == n$ + 1, "not incremented") = { n += 2; };
     w: std::vector<int> = (1, 2, 3, 4, 5, 6, 7, 8, 9);
     push(w);
     push(w);
     show(2);
     show(0);
+    k := 1;
+    step(k);
+    step(k);
+    skip(k);
+    std::cout << "k " << k << "\n";
     std::cout << w.size() << " " << next(1) << " " << :(x: int) pre(x > 0) = x * 3;(2) << "\n";
 }

@@ -192,6 +192,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   parameter pack, `xs$...` or `(xs + 1)$...`, captures each element: it is
   the init-capture pack `..._0 = xs`, in a function expression or a
   postcondition. `sizeof...(xs)$` is one value.
+- **Postcondition captures in a function expression.** A capture in a
+  function expression's postcondition whose expression names one of its
+  parameters, `:(inout v: int) post(v == v$ + 1) = ...`, is taken on entry to
+  each call, as in a named function. Any other capture there, such as an
+  enclosing local `limit$`, is a capture of the function expression, whose
+  value on entry is the same unless the body changes it.
 
 ## Returns
 
