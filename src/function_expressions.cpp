@@ -273,12 +273,9 @@ auto entry_captures(const token_list& body) -> entry_capture_set {
     const auto parameters_close = detail::bracket_close(body, open, body.size());
     if (!parameters_close) return result;
     auto& names = result.parameters;
-    for (auto at = open + 1; at < *parameters_close; ++at) {
-        const auto& previous = body[at - 1].text;
-        if (body[at].kind == token_kind::identifier &&
-            (previous == "(" || previous == "," || is_passing_word(previous))) {
-            names.insert(body[at].text);
-        }
+    for (auto [at, end] : parser_detail::top_level_items(body, open + 1, *parameters_close)) {
+        if (at + 1 < end && is_passing_word(body[at].text)) ++at;
+        if (body[at].kind == token_kind::identifier) names.insert(body[at].text);
     }
     for (auto at = *parameters_close + 1;
          at < body.size() && body[at].text != "=" && body[at].text != "=="; ++at) {

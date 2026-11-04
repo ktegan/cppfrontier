@@ -3,9 +3,11 @@
 // parameters is taken on entry to each call, in the condition and in the
 // message's interpolations alike, and any other capture is the function
 // expression's, which keeps its value beside the entry captures. A member
-// named like a parameter, `items.size()$`, does not name the parameter.
+// named like a parameter, `items.size()$`, and a name in a parameter's
+// default argument, `seed`, do not name a parameter.
 #include <iostream>
 #include <vector>
+seed: int = 1;
 on_violation: (msg: *const char, copy loc: std::source_location) = {
     _ = loc;
     std::cout << "violation: " << msg << "\n";
@@ -20,6 +22,13 @@ main: () = {
     sized := :(size: int) post(items.size()$ == 3, "size (size$)$ of (items.size()$)$") = {
         std::cout << "size " << size << "\n";
     };
+    seeded := :(inout x: int, k: int = std::max(seed, 2)) post(x == seed$ + k, "seed") = {
+        x = seed$ + k;
+    };
+    seed = 10;
+    q := 0;
+    seeded(q);
+    std::cout << "q " << q << "\n";
     a := 5;
     twice(a);
     named(a);
