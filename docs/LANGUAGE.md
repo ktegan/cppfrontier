@@ -194,7 +194,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   it assigns the members. A constructor takes the captures after its member
   initializers, as Cpp1 runs those before any statement, so its member
   initializers do not move a parameter, or a member of `that`, that a capture
-  names.
+  names. A `$` anywhere in a postcondition is a capture taken on entry, in its group
+  and flags too: `post<groups[i$], enabled$>(...)` reports to the group that
+  `i` chose on entry, if `enabled` was then true.
 - **Comparison operators**, member or not, have their return type checked:
   `==` to `>=` declare `-> bool`, and `<=>` is deduced or a `std::` ordering
   category (`comparison-return-type`).
@@ -414,10 +416,11 @@ leaves open.
   (`if b { g(x); return; }`), unless it is inside a loop the name outlives. A
   `catch` handler's last mention is a last use; a mention in the `try` body
   is not when a handler may mention the name after it.
-- **Postconditions.** A parameter that a postcondition mentions is moved only
-  by a `return`, which runs the postconditions first. In a constructor, a
-  capture `p$` is such a mention, since it is taken after the member
-  initializers.
+- **Postconditions** are checked after a `return`'s value is computed, so
+  a parameter that a postcondition mentions, in a `$` capture included, is
+  never moved, and `return s;` checks them before Cpp1 moves `s` into the
+  result. A constructor's member initializers run before its captures are
+  taken, so `name = s;` does not move the `s` that `s$` reads.
 - **Reference parameters.** A definite last use is moved even as an argument
   to a non-const lvalue reference parameter, so `std::exchange(x, 0)` as a
   last use does not compile, and a later mention (`_ = x;`) keeps the call

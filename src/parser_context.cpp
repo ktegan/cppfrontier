@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <iostream>
 
 namespace cppfrontier::parser_detail {
@@ -1306,25 +1305,39 @@ auto token_cursor::template_parameters(std::size_t& index,
 auto token_cursor::contract(std::size_t& index, contract_clause& output,
                             std::vector<function_contract::capture>* captures) -> bool {
     const auto& keyword = token_at(index);
+    // Whether a list in [begin, end) has an empty item, as `(, c)` or `<g, , f>`;
+    // a trailing comma ends the list.
+    const auto has_empty_item = [&](std::size_t begin, std::size_t end) {
+        for (auto item = begin; item < end;) {
+            const auto comma = find_top_level(*tokens_, item, end, angle_rule::expression,
+                [&](std::size_t position) { return token_at(position).text == ","; });
+            if (comma >= end || token_at(comma).text != ",") return false;
+            if (comma == item) return true;
+            item = comma + 1;
+        }
+        return false;
+    };
     auto open = index + 1;
+    // The group and flags, with whether `>>` also closes the last one's own list.
+    auto group_items = std::vector<std::pair<std::size_t, std::size_t>>{};
+    auto joined_close = false;
     if (token_at(open).text == "<") {
         const auto close = angle_close(*tokens_, open, token_count());
-        if (!close || token_at(*close).text != ">") {
+        // `>>` also closes the last item's own list, as in `pre<group<T>>`.
+        const auto closer = close ? std::string_view{token_at(*close).text} : "";
+        if (closer != ">" && closer != ">>") {
             add_diagnostic("invalid-contract", diagnostic_severity::error, keyword.span,
                            "expected '>' after the contract group");
             return false;
         }
-        const auto items = top_level_items(*tokens_, open + 1, *close);
-        for (const auto& [begin, end] : items) {
-            if (begin == items.front().first) {
-                output.group = syntax_text(begin, end);
-                output.group_begin = token_at(begin).span.begin;
-            }
-            else {
-                output.flags.emplace_back(syntax_text(begin, end), false, false, false,
-                                          token_at(begin).span.begin);
-            }
+        if (*close == open + 1 || has_empty_item(open + 1, *close)) {
+            add_diagnostic("invalid-contract", diagnostic_severity::error, token_at(open).span,
+                           "expected '" + keyword.text + "<group>' or '" + keyword.text +
+                               "<group, flags...>'");
+            return false;
         }
+        group_items = top_level_items(*tokens_, open + 1, *close);
+        joined_close = closer == ">>";
         open = *close + 1;
     }
     const auto close = token_at(open).text == "(" ? bracket_close(*tokens_, open, token_count())
@@ -1336,22 +1349,23 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
     }
     const auto items = close ? top_level_items(*tokens_, open + 1, *close)
                              : std::vector<std::pair<std::size_t, std::size_t>>{};
-    if (items.empty() || items.size() > 2) {
+    if (items.empty() || items.size() > 2 || has_empty_item(open + 1, *close)) {
         add_diagnostic("invalid-contract", diagnostic_severity::error, keyword.span,
                        "expected '" + keyword.text + "(condition)' or '" + keyword.text +
                            "(condition, message)'");
         return false;
     }
-    // A function expression's own captures in the condition and the message,
-    // also in a string interpolation, keep their names.
+    // A capture's name is none that the contract mentions, in an interpolation
+    // included, nor a function expression's own capture in it.
     auto taken = std::set<std::string>{};
-    const auto is_word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
-    for (auto position = open + 1; position < *close; ++position) {
-        const auto& text = token_at(position).text;
-        for (auto word = text.begin(); word != text.end();) {
-            const auto last = std::find_if_not(word, text.end(), is_word);
-            if (last != word) taken.emplace(word, last);
-            word = last == text.end() ? last : last + 1;
+    for (auto position = index + 1; close && position < *close; ++position) {
+        const auto& value = token_at(position);
+        taken.insert(value.text);
+        if (value.kind != token_kind::string_literal) continue;
+        for (const auto& nested : interpolated_expressions(value.text)) {
+            for (const auto& token : parse_expression_text(nested).tokens) {
+                taken.insert(token.text);
+            }
         }
     }
     // The text of [begin, end) with each `$` capture, also one in a string
@@ -1366,7 +1380,7 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
                 name = "_" + std::to_string(++number);
             }
             taken.insert(name);
-            captures->push_back({name, parsed_expression{expression, false, false, false, at}});
+            captures->push_back({name, this->expression(expression, at)});
             return name;
         };
         for (auto position = begin; captures != nullptr && position < end; ++position) {
@@ -1420,11 +1434,25 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
         const auto text = captured_text(begin, end);
         if (!text) return std::nullopt;
         const auto unchanged = *text == syntax_text(begin, end);
-        auto result = parsed_expression{*text, false, false, false,
-            unchanged ? std::optional{token_at(begin).span.begin} : std::nullopt};
+        auto result = expression(*text,
+            unchanged ? std::optional{token_at(begin).span.begin} : std::nullopt);
         diagnose_juxtaposition(result, begin, end);
         return result;
     };
+    for (const auto& [begin, end] : group_items) {
+        auto text = captured_text(begin, end);
+        if (!text) return false;
+        const auto at = *text == syntax_text(begin, end)
+            ? std::optional{token_at(begin).span.begin} : std::nullopt;
+        if (joined_close && &begin == &group_items.back().first) *text += ">";
+        if (begin == group_items.front().first) {
+            output.group = *text;
+            output.group_begin = at;
+        }
+        else {
+            output.flags.push_back(expression(*text, at));
+        }
+    }
     auto condition = rewritten(items.front().first, items.front().second);
     if (!condition) return false;
     output.condition = *std::move(condition);

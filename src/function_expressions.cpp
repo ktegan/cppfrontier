@@ -274,8 +274,8 @@ auto names_parameter(const token_list& tokens, std::size_t begin, std::size_t en
     return false;
 }
 
-// The postconditions' `$` captures, and their string literals, in the
-// function expression `body`. A capture whose expression names one of its
+// The postconditions' `$` captures, in their groups and flags too, and their
+// string literals, in the function expression `body`. A capture whose expression names one of its
 // `parameters` is taken on entry to each call, as in a named function.
 struct entry_capture_set final {
     std::set<std::size_t> captures;
@@ -314,10 +314,10 @@ auto entry_captures(const token_list& body) -> entry_capture_set {
         if (condition >= body.size() || body[condition].text != "(") continue;
         const auto close = detail::bracket_close(body, condition, body.size());
         if (!close) break;
-        for (auto dollar = condition + 1; dollar < *close; ++dollar) {
+        for (auto dollar = at + 1; dollar < *close; ++dollar) {
             if (body[dollar].kind == token_kind::string_literal) result.literals.insert(dollar);
             if (body[dollar].text != "$") continue;
-            const auto captured = capture_begin(body, condition + 1, dollar);
+            const auto captured = capture_begin(body, at + 1, dollar);
             if (captured && names_parameter(body, *captured, dollar, names)) {
                 result.captures.insert(dollar);
             }
@@ -571,11 +571,11 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
             for (auto inner = *captured; inner < dollar; ++inner) {
                 auto nested = body[inner].text == "$";
                 if (body[inner].kind == token_kind::string_literal) {
-                    parser_detail::replace_interpolated_captures(body[inner].text,
+                    static_cast<void>(parser_detail::replace_interpolated_captures(body[inner].text,
                         [&](const std::string& text) {
                             nested = true;
                             return text;
-                        });
+                        }));
                 }
                 if (!nested) continue;
                 result.diagnostics.push_back({"nested-capture", diagnostic_severity::error,

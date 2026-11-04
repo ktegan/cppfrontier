@@ -494,6 +494,37 @@ TEST_CASE("a contract after the requires constraint is rejected",
     CHECK_FALSE(valid.has_errors());
 }
 
+TEST_CASE("a function's signature parts are in order", "[validation][contracts][hunt]") {
+    for (const auto& source : {
+             "f: (x: int) pre(x > 0) -> int = x;\n",
+             "f: (x: int) -> int pre(x > 0) -> long = x;\n",
+             "f: (x: int) pre(x > 0) throws = { }\n",
+             "f: (x: int) throws throws = { }\n",
+             "t: type = { f: (this, x: int) pre(x > 0) -> int = x; }\n",
+         }) {
+        CAPTURE(source);
+        CHECK(has_diagnostic(translates(source), "signature-order"));
+    }
+    const auto valid = translates(
+        "f: (x: int) throws -> int pre(x > 0) post(x > 0) pre(x < 9) = x;\n");
+    INFO(valid.cpp1);
+    CHECK_FALSE(valid.has_errors());
+}
+
+TEST_CASE("a contract written as a function body is juxtaposed with the value",
+          "[validation][contracts][hunt]") {
+    for (const auto& source : {
+             "f: (x: int) -> int == pre(x >= 0) x * x;\n",
+             "f: (x: int) -> int = { return post(x) x; }\n",
+         }) {
+        CAPTURE(source);
+        CHECK(has_diagnostic(translates(source), "juxtaposed-operands"));
+    }
+    const auto valid = translates("pre: (x: int) -> int = x;\nf: (x: int) -> int = pre(x) + 1;\n");
+    INFO(valid.cpp1);
+    CHECK_FALSE(valid.has_errors());
+}
+
 TEST_CASE("string interpolations are checked as expressions",
           "[validation][expressions][review]") {
     CHECK(has_diagnostic(translates("f: (a: int) = { s := \"(a a)$\"; }\n"),

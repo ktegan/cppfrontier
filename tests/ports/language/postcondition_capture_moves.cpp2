@@ -1,0 +1,52 @@
+// Source: LANGUAGE.md "Moves and last use": a parameter that a postcondition
+// mentions, in a `$` capture included, is moved only by a `return`. A
+// constructor takes its postconditions' captures after its member
+// initializers, so `name = s;` and the memberwise move of `that.other` must
+// not move what `s$` and `that.other$` read. Upstream moves them, and the
+// postconditions fail.
+#include <iostream>
+#include <string>
+
+report: (msg: * const char, copy _: std::source_location) = {
+    std::cout << "violation: " << msg << "\n";
+}
+
+person: type = {
+    name: std::string;
+    other: std::string;
+    operator=: (out this, move s: std::string) post(name == s$, "s$") = {
+        name = s;
+        other = "-";
+    }
+    operator=: (out this, copy s: std::string, n: int)
+        post(name.ssize() == s$.ssize() + n$, "copy s$")
+    = {
+        name = s;
+        other = s;
+        name += std::string(n, '!');
+    }
+    operator=: (out this, move that) post(name == that.name$ && other == that.other$, "that") = {
+        name = that.name;
+    }
+    show: (this) = std::cout << name << " | " << other << "\n";
+}
+
+// A capture in a function other than a constructor is taken on entry.
+grow: (move s: std::string) -> std::string post(s$.ssize() > 0, "grow") = {
+    t := s;
+    t += "?";
+    return t;
+}
+
+main: () = {
+    cpp2::default.set_handler(report&);
+    p: person = ("a name longer than the small string buffer");
+    p.show();
+    q: person = (move p);
+    q.show();
+    r: person = ("another name longer than the small string buffer", 2);
+    r.show();
+    r = std::string("a third name longer than the small string buffer");
+    r.show();
+    std::cout << grow("a value longer than the small string buffer") << "\n";
+}

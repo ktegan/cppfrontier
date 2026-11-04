@@ -1,6 +1,8 @@
 // Source: contracts.md: a postcondition captures `x$` inside and outside a
 // string interpolation, in its condition and its message. Upstream ends an
-// interpolation at the first `)$`, so it rejects `(v.ssize()$)$`.
+// interpolation at the first `)$`, so it rejects `(v.ssize()$)$`. A capture's
+// name is none that the contract mentions, so the message of `pick` reads the
+// parameter `_0`.
 #include <source_location>
 
 sizes: cpp2::contract_group = ();
@@ -15,9 +17,16 @@ grow: (inout v: std::vector<int>, x: int)
     v.push_back(x);
 }
 
+pick: (_0: int, inout x: int) post<sizes>(x == x$, "_0 is (_0)$, x was (x$)$") = {
+    x = _0;
+}
+
 main: () = {
     _ = sizes.set_handler(log_violation);
     v: std::vector<int> = (1, 2);
     grow(v, 3);
     std::cout << v.ssize() << "\n";
+    x := 1;
+    pick(5, x);
+    std::cout << x << "\n";
 }

@@ -198,6 +198,15 @@ TEST_CASE("try operator is rejected outside a statement that can return early",
     expect_context("t: type = {\n    m: int = half(2)?;\n}\n", 13, "outside a function");
 }
 
+TEST_CASE("a contract parses a try operator as the body does", "[experiments][try-operator][hunt]") {
+    const auto result = translate(std::string{prelude} +
+        "f: (n: int) -> std::optional<int> pre(half(n)? == 1) = {\n"
+        "    assert(half(n)? == 1);\n"
+        "    return 2;\n}\n");
+    CHECK(codes_of(result) ==
+          std::vector<std::string>{"try-operator-context", "try-operator-context"});
+}
+
 TEST_CASE("try operator is rejected where it would run once or in a lambda",
           "[experiments][try-operator][review]") {
     const auto expect_context = [](const std::string& body, std::string_view where,

@@ -151,8 +151,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   upstream emits a `goto` for every named jump.
 - A function expression may have contracts, `:(x: int) pre(x > 0) = x;`, with
   or without a return type. A `$` in a postcondition that names a parameter
-  is taken on entry to each call, and any other `$` is a capture of the
-  function expression. Upstream reports that an unnamed function cannot have
+  is taken on entry to each call, in the message's interpolations and the
+  group and flags too, and any other `$` is a capture of the function
+  expression. Upstream reports that an unnamed function cannot have
   contracts.
 - `inspect` is accepted as a declaration initializer, an `=` function body
   (`f: (o) -> std::string = inspect o -> std::string { ... };`) and an
@@ -469,9 +470,17 @@ these differences.
   `decltype`, `noexcept`, a requires-expression or a template argument list) is
   not a use and is never moved; upstream moves inside it, as in
   `h<cpp2::move(x)>()` and `sizeof(cpp2::move(x))`.
-- A parameter mentioned in a postcondition is moved only by a `return`
-  statement, which runs the postconditions first; upstream moves it in the
-  body, so the postcondition sees a moved-from value.
+- Postconditions are checked after a `return` statement's value is
+  computed, as contracts.md says, so they see the effects of
+  `return take(v);` and are not checked when the value throws; upstream
+  checks them before the value is computed, though after an expression
+  body's.
+- A parameter mentioned in a postcondition, in a `$` capture included, is
+  never moved, and `return s;` checks the postconditions before Cpp1 moves
+  `s` into the result; upstream moves it in the body, so the postcondition
+  sees a moved-from value, as it does for an expression body `= s;`, and a
+  constructor's capture `s$` or `that.m$` copies the value its member
+  initializers moved from.
 - A mention in an `assert` statement is a use but is never moved, so whether an
   earlier statement moves does not depend on contract checking; upstream moves
   inside the assertion.
@@ -715,9 +724,12 @@ these differences.
   right line; upstream keeps the statements on one line. A loop's `next`
   clause, emitted after the body, gets a `#line` back to its own line, where
   upstream's maps to the loop's closing line. Each of a function's
-  `pre` and `post` checks names the line of its condition, where upstream's
-  name the line of the first statement, or a later one when there are named
-  return values or the body is on the header's line. Statements a metafunction generates keep no
+  `pre` and `post` checks names the line of its condition, in a block or
+  expression body and in a destructor, except that a constructor's
+  preconditions checked in its first member initializer name the
+  declaration's line; upstream's name the line of the first statement, or a
+  later one when there are named return values or the body is on the
+  header's line. Statements a metafunction generates keep no
   line of their own.
 - UFCS details: `x.f()` inside `decltype(...)` in a type stays a member call; a
   non-type template argument in a type uses the `_NONLOCAL` UFCS macros even

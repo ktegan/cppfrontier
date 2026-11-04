@@ -1838,8 +1838,8 @@ struct last_use_candidate final {
     bool initialized_local = false;
     // For a `move this` receiver, the type whose members are named without `this.`.
     const scope_entry* type = nullptr;
-    // Mentioned by a postcondition, which is checked after the body's statements
-    // but before a `return` statement's value.
+    // Mentioned by a postcondition, which is checked after the returned value
+    // is computed.
     bool in_postcondition = false;
 };
 
@@ -1895,8 +1895,6 @@ private:
     bool live_at_exit_ = false;
     // The mentions found, so that a probe can tell whether it found one.
     std::size_t mentions_found_ = 0;
-    // Set while scanning a `return` statement.
-    bool in_return_ = false;
     std::map<text_key, std::vector<use_site>> sites_;
     // For each statement list, the statements that may mention each declaration.
     std::unordered_map<const statement_list*,
@@ -2016,7 +2014,7 @@ private:
         }
         if (uses.empty()) return live;
         ++mentions_found_;
-        if (live || returned || (candidate_->in_postcondition && !in_return_)) return true;
+        if (live || returned || candidate_->in_postcondition) return true;
         // A definite last use is the only use of the name in its statement,
         // except for uses in other alternatives of an inspect, which are not
         // evaluated with it, so each alternative may hold one.
@@ -2190,11 +2188,8 @@ private:
         }
         case statement_kind::return_statement: {
             const auto& form = value.as<statement::expression_form>();
-            in_return_ = true;
-            const auto before = scan_text(key(text), form.text, point, live_at_exit_,
-                                          returns_candidate(form.text));
-            in_return_ = false;
-            return before;
+            return scan_text(key(text), form.text, point, live_at_exit_,
+                             returns_candidate(form.text));
         }
         case statement_kind::block:
         case statement_kind::unsafe_block: {
@@ -2412,8 +2407,8 @@ auto expression_body_text(const parsed_expression& body) -> parsed_expression {
     return body;
 }
 
-// Whether a checked postcondition of `declaration` mentions `name`, in a
-// constructor also by a capture, which follows the member initializers.
+// Whether a checked postcondition of `declaration` mentions `name`, in a `$`
+// capture included.
 auto in_postcondition(const ir_declaration& declaration, std::string_view name) -> bool {
     const auto mentions = [&](const parsed_expression& text) {
         auto found = false;
@@ -2428,9 +2423,8 @@ auto in_postcondition(const ir_declaration& declaration, std::string_view name) 
                 (mentions(contract.condition) || mentions(contract.message) ||
                  mentions(contract_group_text(contract)) ||
                  std::any_of(contract.flags.begin(), contract.flags.end(), mentions) ||
-                 (is_constructor(declaration) &&
-                  std::any_of(contract.captures.begin(), contract.captures.end(),
-                      [&](const auto& capture) { return mentions(capture.expression); })));
+                 std::any_of(contract.captures.begin(), contract.captures.end(),
+                     [&](const auto& capture) { return mentions(capture.expression); }));
         });
 }
 

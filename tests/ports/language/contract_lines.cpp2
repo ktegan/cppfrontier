@@ -1,0 +1,29 @@
+// A contract violation names the line of its condition, in a block or
+// expression body and a destructor; a constructor's preconditions, checked in
+// its first member initializer, name the declaration's line (14).
+report: (msg: * const char, copy where: std::source_location) = {
+    std::cout << where.line() << ": " << msg << "\n";
+}
+block: (x: int)
+    pre(x > 0, "block pre")
+    post(x > 1, "block post")
+= { }
+expression: (x: int) -> int pre(x > 0, "expression pre") post(x > 1, "expression post") = x;
+holder: type = {
+    n: int;
+    operator=: (out this, v: int)
+        pre(v > 0, "constructor pre")
+        post(n > 1, "constructor post")
+    = {
+        n = v;
+    }
+    operator=: (move this)
+        pre(n > 5, "destructor pre")
+    = { }
+}
+main: () = {
+    cpp2::default.set_handler(report&);
+    block(0);
+    _ = expression(0);
+    _ = holder(0);
+}

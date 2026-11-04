@@ -3263,7 +3263,7 @@ TEST_CASE("a UFCS function name is not a member of a move this receiver", "[revi
     CHECK(cpp1.find("return CPP2_UFCS(g)(cpp2::move((*this)));") != std::string::npos);
 }
 
-TEST_CASE("postconditions run before a returned value moves from a parameter", "[review][last-use]") {
+TEST_CASE("postconditions are checked after a returned value is computed", "[review][last-use]") {
     const auto cpp1 = last_use_output(
         "#include <iostream>\n"
         "take: (copy s: std::string) -> int = s.ssize();\n"
@@ -3271,8 +3271,8 @@ TEST_CASE("postconditions run before a returned value moves from a parameter", "
         "g: (b: bool) post(b || !b) = { if b { return; } }\n"
         "main: () = { std::cout << f(\"ab\"); g(true); }\n");
     INFO(cpp1);
-    CHECK(cpp1.find("cpp2_finally_presuccess.run(); return take(CPP2_FORWARD(s));") !=
-          std::string::npos);
+    // The guard checks them; a parameter they mention is not moved.
+    CHECK(cpp1.find("\n    return take(s);") != std::string::npos);
     CHECK(cpp1.find("cpp2_finally_presuccess.run(); return;") != std::string::npos);
     CHECK(run_mixed_program(cpp1, "postcondition-last-use") == "2");
 }
@@ -3508,7 +3508,9 @@ TEST_CASE("last uses in contracts, inspect and statement parameters", "[last-use
     CHECK(cpp1.find("!(cpp2::impl::cmp_greater(x,0)) ) { cpp2::cpp2_default.report_violation(\"\"); }} );\n"
                     "#line 3\n    g(x);\n}") !=
           std::string::npos);
-    CHECK(cpp1.find("report_violation(\"\"); }} );\n    return x; }") != std::string::npos);
+    // A returned name is checked before it is moved into the result.
+    CHECK(cpp1.find("report_violation(\"\"); }} );\n#line 4\n    cpp2_finally_presuccess.run(); return x; }") !=
+          std::string::npos);
     CHECK(cpp1.find("g(cpp2::move(y));\n}") != std::string::npos);
     // A mention in an assertion is a use that is never moved.
     CHECK(cpp1.find("g(x);\n#line 6\n"
