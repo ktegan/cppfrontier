@@ -66,7 +66,7 @@ auto begins_function_expression(const token_list& tokens, std::size_t position) 
     if (next != "(" && next != "<") return false;
     const auto& previous = tokens[position - 1];
     if (previous.text == "return" || previous.text == "for" || previous.text == "if" ||
-        previous.text == "while" || previous.text == "throw") {
+        previous.text == "while" || previous.text == "throw" || previous.text == "is") {
         return true;
     }
     // The lexer reads `*` and `*=` as `pointer_suffix`, and `p*` as one token. A `*`
