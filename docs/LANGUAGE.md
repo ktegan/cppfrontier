@@ -53,8 +53,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   as `f: () = 10;`, may be called before its definition: a function or
   object definition that names a later one, or uses a later operator's
   token, is defined after it, in its namespaces, and namespace-scope objects
-  keep their order of initialization. A default argument or a data member's
-  initializer is part of a declaration, so it cannot call a later one.
+  keep their order of initialization. A function that calls its own name
+  also follows that name's other overloads. Definitions that wait for each
+  other follow in source order, each as soon as it is the earliest left. A
+  default argument or a data member's initializer is part of a declaration,
+  so it cannot call a later one.
 - **Object aliases** are `constexpr` in a function, `inline constexpr` at
   namespace scope and `static constexpr` members at type scope.
 - **Templates.** Metafunctions come before template parameters, and a

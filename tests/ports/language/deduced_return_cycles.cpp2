@@ -1,0 +1,13 @@
+// Source: hello-world.md "Order-independent by default": a function that
+// calls its own name waits for that name's later overloads, and definitions
+// that seem to wait for each other follow in source order, each as soon as
+// it is the earliest left in the cycle, with the others that wait for it.
+// Here `helper` seems to call `value`, through the member call
+// `opt.value()`, while `value` calls `helper`; `early` waits for both.
+// Upstream emits the definitions in source order, which does not compile.
+early: () -> _ = helper(1) + show(2);
+helper: (x: int) -> _ = std::optional<int>(x).value() + 1;
+value: (x: int) -> _ = helper(x) * 10;
+show: (x: int) -> _ = show(x * 1.5) + 1.0;
+show: (x: double) -> _ = x * 2.0;
+main: () = std::cout << early() << " " << value(3) << "\n";

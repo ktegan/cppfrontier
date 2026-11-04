@@ -4101,7 +4101,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         // The names in each definition's text and in its source, which holds
         // its function expressions, except a name that every use in the
         // source finds declared as something other than a function, such as
-        // a local.
+        // a local, and its own name unless its source uses it.
         auto names_of = std::vector<std::set<std::string>>(definitions.size());
         for (std::size_t index = 0; index < definitions.size(); ++index) {
             if (!defines_entity(index)) continue;
@@ -4113,6 +4113,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             auto first = std::lower_bound(identifiers.begin(), identifiers.end(), at(span.begin),
                 [&](const auto* value, const auto& position) { return at(value->span.begin) < position; });
             for (; first != identifiers.end() && at((*first)->span.begin) <= at(span.end); ++first) {
+                if (at((*first)->span.begin) == at(span.begin)) continue;
                 const auto& text = (*first)->text;
                 auto name = text.substr(text.rfind("::") == std::string::npos ? 0 : text.rfind("::") + 2);
                 if (name.size() == text.size() && names_non_function(**first)) other_uses.insert(name);
@@ -4121,6 +4122,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             }
             for (const auto& name : other_uses) {
                 if (!function_uses.contains(name)) names.erase(name);
+            }
+            if (const auto& own = definitions[index].declaration->name; !function_uses.contains(own)) {
+                names.erase(own);
             }
         }
         // The operators each definition's source may call: its operator tokens,
@@ -4174,35 +4178,41 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             }
             return symbols.contains(symbol);
         };
-        const auto ready = [&](std::size_t index) {
-            if (definitions[index].declaration->kind == declaration_kind::object &&
-                std::any_of(objects.begin(), objects.end(), [&](std::size_t other) {
-                    return other < index && !emitted[other];
-                })) {
-                return false;
+        // Whether definition `index` waits for `other`, not yet emitted: an
+        // object for the earlier objects, and any definition for a deduced
+        // function it may call, its own other overloads included.
+        const auto waits_for = [&](std::size_t index, std::size_t other) {
+            if (other == index || emitted[other]) return false;
+            const auto& defined = *definitions[other].declaration;
+            if (defined.kind == declaration_kind::object) {
+                return definitions[index].declaration->kind == declaration_kind::object &&
+                    other < index;
             }
-            const auto& own = definitions[index].declaration->name;
+            return names_of[index].contains(defined.name) ||
+                (defined.name.starts_with("operator") && calls_operator(index, defined.name));
+        };
+        const auto ready = [&](std::size_t index) {
+            const auto waits = [&](std::size_t other) { return waits_for(index, other); };
+            if (std::any_of(objects.begin(), objects.end(), waits)) return false;
             for (const auto& name : names_of[index]) {
-                if (name == own) continue;
                 for (auto [entry, last] = deduced.equal_range(name); entry != last; ++entry) {
-                    if (!emitted[entry->second]) return false;
+                    if (waits(entry->second)) return false;
                 }
             }
-            return std::none_of(deduced.lower_bound("operator"), deduced.end(), [&](const auto& entry) {
-                const auto& [name, other] = entry;
-                return name.starts_with("operator") && name != own && !emitted[other] &&
-                    calls_operator(index, name);
-            });
+            return std::none_of(deduced.lower_bound("operator"), deduced.end(),
+                [&](const auto& entry) { return waits(entry.second); });
         };
         auto waiting = std::vector<std::size_t>{};
-        const auto emit_waiting = [&](bool all) {
+        // Emits the waiting definitions that are ready, after `forced`.
+        const auto emit_waiting = [&](std::optional<std::size_t> forced) {
             for (auto progress = true; progress;) {
                 progress = false;
                 for (auto entry = waiting.begin(); entry != waiting.end();) {
-                    if (!all && !ready(*entry)) {
+                    if (*entry != forced && !ready(*entry)) {
                         ++entry;
                         continue;
                     }
+                    forced.reset();
                     auto& chunk = definitions[*entry];
                     auto wrapped = line_text{};
                     for (const auto* space : paths[*entry]) {
@@ -4217,6 +4227,21 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     progress = true;
                 }
             }
+        };
+        // Whether a waiting definition waits for itself through others.
+        const auto in_cycle = [&](std::size_t start) {
+            auto seen = std::set<std::size_t>{};
+            auto pending = std::vector<std::size_t>{start};
+            while (!pending.empty()) {
+                const auto current = pending.back();
+                pending.pop_back();
+                for (const auto other : waiting) {
+                    if (!waits_for(current, other)) continue;
+                    if (other == start) return true;
+                    if (seen.insert(other).second) pending.push_back(other);
+                }
+            }
+            return false;
         };
         auto depth = std::size_t{0};
         for (std::size_t index = 0; index < definitions.size(); ++index) {
@@ -4236,9 +4261,15 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 output.add_raw("\n");
                 emit_line(chunk.line, std::move(chunk.text), chunk.end_line);
             }
-            if (depth == 0) emit_waiting(false);
+            if (depth == 0) emit_waiting(std::nullopt);
         }
-        emit_waiting(true);
+        // Definitions that wait for each other, as through a name that only
+        // seems to call a function, follow in source order, each with those
+        // that wait only for it.
+        while (!waiting.empty()) {
+            const auto first = std::find_if(waiting.begin(), waiting.end(), in_cycle);
+            emit_waiting(first == waiting.end() ? waiting.front() : *first);
+        }
     }
     emit_selected([](const ir_declaration& declaration) {
         return line_text{declaration.trailing_cpp1};
