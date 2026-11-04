@@ -3445,6 +3445,20 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         return declaration.kind == declaration_kind::function && declaration.is_constexpr &&
             !is_defined_in_place(declaration);
     };
+    // The functions whose result type is deduced and that are defined after
+    // the types.
+    auto deduced_defined_late = std::multimap<std::string, const ir_declaration*>{};
+    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
+        if (declaration.kind != declaration_kind::function || !deduces_result_type(declaration) ||
+            is_defined_in_place(declaration)) {
+            return;
+        }
+        if (declaration.scope == declaration_scope::type_scope && declaration.is_constexpr &&
+            !members_defined_late.contains(&declaration)) {
+            return;
+        }
+        deduced_defined_late.emplace(declaration.name, &declaration);
+    });
     auto is_phase2 = [&](const ir_declaration& declaration) {
         return (declaration.kind == declaration_kind::function &&
                 !is_defined_in_place(declaration) &&
@@ -3658,6 +3672,16 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             }
             for (const auto* other : rendering.objects) {
                 if (not_yet_defined(*other->object)) self(self, *other);
+            }
+            // A constexpr function cannot call a function whose result type is
+            // deduced before that function's definition.
+            if (moves_defined(*object) &&
+                std::ranges::any_of(names_in(rendering.text), [&](const auto& name) {
+                    const auto [first, last] = deduced_defined_late.equal_range(name);
+                    return name != object->name && std::any_of(first, last,
+                        [&](const auto& entry) { return !moved_objects.contains(entry.second); });
+                })) {
+                return false;
             }
             if (std::any_of(rendering.declared.begin(), rendering.declared.end(), blocks)) return false;
             if (file_scope && has_cpp1_line(user.span.begin.line, object->span.begin.line)) {
