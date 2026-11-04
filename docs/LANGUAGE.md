@@ -190,9 +190,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `==` to `>=` declare `-> bool`, and `<=>` is deduced or a `std::` ordering
   category (`comparison-return-type`).
 - **`==` functions** with side effects are left to the Cpp1 constexpr rules.
-- **`that$` in a copy constructor** (`operator=: (out this, that)`) is
-  `copy-captures-that`, since copying `that` calls the constructor again.
-  Its members can be captured, `that.n$`.
+- **`that$` in a copy constructor** (`operator=: (out this, that)`), in a
+  function expression or a postcondition, is `copy-captures-that`, since
+  copying `that` calls the constructor again. Its members can be captured,
+  `that.n$`.
 - **Pack captures.** A capture whose expression mentions an unexpanded
   parameter pack, `xs$...` or `(xs + 1)$...`, captures each element: it is
   the init-capture pack `..._0 = xs`, in a function expression or a

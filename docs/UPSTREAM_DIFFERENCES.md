@@ -258,7 +258,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   initialized in declaration order, after the preconditions. Upstream emits
   the read of the uninitialized member.
 - A capture of `that` whole, `that$`, in a copy constructor
-  (`operator=: (out this, that)`) is `copy-captures-that`: copying `that`
+  (`operator=: (out this, that)`), in a function expression or a
+  postcondition, is `copy-captures-that`: copying `that`
   calls the constructor again. Upstream's Cpp1 recurses until the stack
   overflows. Its members can be captured, `that.n$`.
 - In an expression, a joined `>=` or `>>=` is an operator and never closes a

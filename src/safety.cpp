@@ -658,6 +658,10 @@ auto names(const scope_model& scopes, const scope_entry* local, const local_stat
     return scopes.lookup(state.name, point) == local;
 }
 
+constexpr auto copy_captures_that_message = std::string_view{
+    "capturing 'that' copies it with this copy constructor, which recurses; capture its "
+    "members instead, as 'that.member$'"};
+
 // The uses in `text` of the locals of `state` its mentions name at `point`,
 // in declaration order. With `initializer`, the text initializes a value, as
 // a capture `x$` initializes the capture.
@@ -688,8 +692,7 @@ auto uses_of_locals(const parsed_expression& text, const analysis_state& state,
             if (entry == context.copied_that && value.capture->source() == "that" &&
                 context.first_report(*entry, "copy-captures-that", at)) {
                 context.diagnostics.push_back({"copy-captures-that", diagnostic_severity::error,
-                    at, "capturing 'that' copies it with this copy constructor, which recurses; "
-                        "capture its members instead, as 'that.member$'"});
+                    at, std::string{copy_captures_that_message}});
             }
         }
     }, &context.expressions);
@@ -1384,7 +1387,15 @@ auto check_entry_contracts(const ir_declaration& declaration, analysis_state& st
         if (contract.group == "unevaluated") continue;
         auto texts = std::vector<const parsed_expression*>{};
         if (contract.is_post) {
-            for (const auto& capture : contract.captures) texts.push_back(&capture.expression);
+            for (const auto& capture : contract.captures) {
+                texts.push_back(&capture.expression);
+                const auto at = token_span(capture.expression, 0, declaration.span);
+                if (context.copied_that != nullptr && capture.expression.source() == "that" &&
+                    context.first_report(*context.copied_that, "copy-captures-that", at)) {
+                    context.diagnostics.push_back({"copy-captures-that",
+                        diagnostic_severity::error, at, std::string{copy_captures_that_message}});
+                }
+            }
         }
         else {
             texts = {&contract.condition, &contract.message};
