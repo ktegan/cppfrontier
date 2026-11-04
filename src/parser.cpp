@@ -238,6 +238,26 @@ private:
         return true;
     }
 
+    // After its parameters, a function declares `throws`, then `->` and its
+    // return type, then its contracts, each part but a contract at most once.
+    // `part` is the part at the current token, numbered in that order.
+    auto in_signature_order(int& last, int part) -> bool {
+        constexpr auto contract_part = 3;
+        if (part > last || (part == last && part == contract_part)) {
+            last = part;
+            return true;
+        }
+        add_diagnostic("signature-order", token_at(index_).span,
+                       "'" + token_at(index_).text + "' is out of order - a function's "
+                       "parameters are followed by 'throws', then '->' and the return type, "
+                       "then the contracts");
+        return false;
+    }
+    auto signature_part() const -> int {
+        const auto& text = token_at(index_).text;
+        return text == "throws" ? 1 : text == "->" ? 2 : is_contract_start(index_) ? 3 : 0;
+    }
+
     auto consume_requires(declaration& output) -> bool {
         if (at_eof() || !is_keyword(token_at(index_), "requires")) return false;
         ++index_;
@@ -714,11 +734,16 @@ private:
                 }
             }
             auto complete = true;
+            auto stage = 0;
             while (!at_eof() && (token_at(index_).kind == token_kind::punctuation ||
                                  is_keyword(token_at(index_), "requires") ||
                                  token_at(index_).text == "throws" || is_contract_start(index_) ||
                                  member->kind == declaration_kind::function)) {
-                if (token_at(index_).text == "throws") ++index_;
+                if (const auto part = signature_part();
+                    part != 0 && !in_signature_order(stage, part)) {
+                    complete = false;
+                }
+                else if (token_at(index_).text == "throws") ++index_;
                 else if (is_contract_start(index_)) complete = consume_contract(*member);
                 else if (token_at(index_).text == "@") complete = consume_metaclass(*member);
                 else if (token_at(index_).text == "(" &&
@@ -1141,11 +1166,16 @@ private:
         }
 
         auto complete = true;
+        auto stage = 0;
         while (!at_eof() && (token_at(index_).kind == token_kind::punctuation ||
                              is_keyword(token_at(index_), "requires") ||
                              token_at(index_).text == "throws" || is_contract_start(index_) ||
                              output->kind == declaration_kind::function)) {
-            if (token_at(index_).text == "throws") ++index_;
+            if (const auto part = signature_part();
+                part != 0 && !in_signature_order(stage, part)) {
+                complete = false;
+            }
+            else if (token_at(index_).text == "throws") ++index_;
             else if (is_contract_start(index_)) complete = consume_contract(*output);
             else if (token_at(index_).text == "@") complete = consume_metaclass(*output);
             else if (token_at(index_).text == "(" &&

@@ -494,6 +494,23 @@ TEST_CASE("a contract after the requires constraint is rejected",
     CHECK_FALSE(valid.has_errors());
 }
 
+TEST_CASE("a function's signature parts are in order", "[validation][contracts][hunt]") {
+    for (const auto& source : {
+             "f: (x: int) pre(x > 0) -> int = x;\n",
+             "f: (x: int) -> int pre(x > 0) -> long = x;\n",
+             "f: (x: int) pre(x > 0) throws = { }\n",
+             "f: (x: int) throws throws = { }\n",
+             "t: type = { f: (this, x: int) pre(x > 0) -> int = x; }\n",
+         }) {
+        CAPTURE(source);
+        CHECK(has_diagnostic(translates(source), "signature-order"));
+    }
+    const auto valid = translates(
+        "f: (x: int) throws -> int pre(x > 0) post(x > 0) pre(x < 9) = x;\n");
+    INFO(valid.cpp1);
+    CHECK_FALSE(valid.has_errors());
+}
+
 TEST_CASE("a contract written as a function body is juxtaposed with the value",
           "[validation][contracts][hunt]") {
     for (const auto& source : {
