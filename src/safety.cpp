@@ -2401,7 +2401,8 @@ auto expression_body_text(const parsed_expression& body) -> parsed_expression {
     return body;
 }
 
-// Whether a checked postcondition of `declaration` mentions `name`.
+// Whether a checked postcondition of `declaration` mentions `name`, in a `$`
+// capture included.
 auto in_postcondition(const ir_declaration& declaration, std::string_view name) -> bool {
     const auto mentions = [&](const parsed_expression& text) {
         auto found = false;
@@ -2415,7 +2416,9 @@ auto in_postcondition(const ir_declaration& declaration, std::string_view name) 
             return contract.is_post && contract.group != "unevaluated" &&
                 (mentions(contract.condition) || mentions(contract.message) ||
                  mentions(contract_group_text(contract)) ||
-                 std::any_of(contract.flags.begin(), contract.flags.end(), mentions));
+                 std::any_of(contract.flags.begin(), contract.flags.end(), mentions) ||
+                 std::any_of(contract.captures.begin(), contract.captures.end(),
+                     [&](const auto& capture) { return mentions(capture.expression); }));
         });
 }
 

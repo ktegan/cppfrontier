@@ -180,7 +180,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   them (`contract-without-body`). A constructor's preconditions are checked
   on entry, before its member initializers evaluate anything, so
   `pre(!n.empty())` reads the argument that `name = n;` then moves; an
-  assignment checks them before it assigns the members.
+  assignment checks them before it assigns the members. Their postconditions'
+  `$` captures are taken after the members are set, at the start of the body.
 - **Comparison operators**, member or not, have their return type checked:
   `==` to `>=` declare `-> bool`, and `<=>` is deduced or a `std::` ordering
   category (`comparison-return-type`).
@@ -393,8 +394,10 @@ leaves open.
   (`if b { g(x); return; }`), unless it is inside a loop the name outlives. A
   `catch` handler's last mention is a last use; a mention in the `try` body
   is not when a handler may mention the name after it.
-- **Postconditions.** A parameter that a postcondition mentions is moved only
-  by a `return`, which runs the postconditions first.
+- **Postconditions.** A parameter that a postcondition mentions, in a `$`
+  capture included, is moved only by a `return`, which runs the
+  postconditions first. A constructor's member initializers run before its
+  captures are taken, so `name = s;` does not move the `s` that `s$` reads.
 - **Reference parameters.** A definite last use is moved even as an argument
   to a non-const lvalue reference parameter, so `std::exchange(x, 0)` as a
   last use does not compile, and a later mention (`_ = x;`) keeps the call

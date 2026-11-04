@@ -1584,6 +1584,9 @@ auto apply_moves_from_that(const ir_program& program, ir_declaration& type) -> v
             add_that_mentions(contract.condition.tree(), mentions);
             add_that_mentions(contract.message.tree(), mentions);
             for (const auto& flag : contract.flags) add_that_mentions(flag.tree(), mentions);
+            for (const auto& capture : contract.captures) {
+                add_that_mentions(capture.expression.tree(), mentions);
+            }
         }
         if (mentions.whole) continue;
         const auto reads_only_own_members = std::all_of(mentions.members.begin(),

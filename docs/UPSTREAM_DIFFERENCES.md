@@ -458,9 +458,11 @@ these differences.
   `decltype`, `noexcept`, a requires-expression or a template argument list) is
   not a use and is never moved; upstream moves inside it, as in
   `h<cpp2::move(x)>()` and `sizeof(cpp2::move(x))`.
-- A parameter mentioned in a postcondition is moved only by a `return`
-  statement, which runs the postconditions first; upstream moves it in the
-  body, so the postcondition sees a moved-from value.
+- A parameter mentioned in a postcondition, in a `$` capture included, is
+  moved only by a `return` statement, which runs the postconditions first;
+  upstream moves it in the body, so the postcondition sees a moved-from value,
+  and a constructor's capture `s$` or `that.m$` copies the value its member
+  initializers moved from.
 - A mention in an `assert` statement is a use but is never moved, so whether an
   earlier statement moves does not depend on contract checking; upstream moves
   inside the assertion.
