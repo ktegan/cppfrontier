@@ -56,6 +56,11 @@ auto is_argument_list(const token_list& tokens, std::size_t open, std::size_t en
         (close + 1 == end || tokens[close + 1].text != ":=");
 }
 
+auto is_passing_word(std::string_view text) -> bool {
+    return text == "in" || text == "copy" || text == "inout" || text == "out" ||
+        text == "move" || text == "forward" || text == "in_ref" || text == "forward_ref";
+}
+
 // A `:` begins an unnamed function where an expression can begin: after an
 // operator, a bracket other than `)` or `]`, a keyword that an expression
 // follows (`return`, `for`, `if`, `while`, `throw`, `is` or a loop's `next`),
@@ -73,11 +78,12 @@ auto begins_function_expression(const token_list& tokens, std::size_t position) 
         return true;
     }
     // A loop's `next` clause is an expression, but `next: (...)` that begins a
-    // declaration declares `next`.
+    // declaration or a parameter declares `next`.
     if (previous.text == "next" && position >= 2) {
         const auto& before = tokens[position - 2].text;
-        return before != ";" && before != "{" && before != "}" && before != "public" &&
-            before != "protected" && before != "private";
+        return before != ";" && before != "{" && before != "}" && before != "(" &&
+            before != "," && before != "public" && before != "protected" &&
+            before != "private" && !is_passing_word(before);
     }
     // A `for` body after `do (e)` may be a statement without braces.
     if (previous.text == ")") {
@@ -253,11 +259,6 @@ auto capture_begin(const token_list& tokens, std::size_t begin, std::size_t posi
         return std::nullopt;
     }
     return std::nullopt;
-}
-
-auto is_passing_word(std::string_view text) -> bool {
-    return text == "in" || text == "copy" || text == "inout" || text == "out" ||
-        text == "move" || text == "forward" || text == "in_ref" || text == "forward_ref";
 }
 
 // Whether the tokens [begin, end) name one of `parameters`, not as a member name.
