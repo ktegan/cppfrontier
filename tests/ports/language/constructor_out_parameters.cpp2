@@ -1,0 +1,75 @@
+// Source: types.md "Memberwise by default" and "operator= can generalize
+// (A)ssignment from construction".
+// Exercises: a leading `out` parameter initialization that no member's
+// `member = value;` statement follows runs once, in a constructor and in the
+// assignment generated from it: before the members' defaults, before a base's
+// declared initializer, and before a skipped member `a = _;`.
+#include <iostream>
+
+count: (name: std::string_view) -> int = {
+    std::cout << name << "\n";
+    return 7;
+}
+
+Base: type = {
+    public b: int = 0;
+    operator=: (out this, x: int) = { b = x; std::cout << "Base (x)$\n"; }
+}
+
+Defaults: type = {
+    public a: int = 1;
+    operator=: (out this, out y: int) = {
+        y = count("defaults y");
+        std::cout << "Defaults a=(a)$\n";
+    }
+}
+
+Based: type = {
+    this: Base = (2);
+    public a: int = 1;
+    operator=: (out this, out y: int) = {
+        y = count("based y");
+        std::cout << "Based a=(a)$\n";
+    }
+}
+
+Skipped: type = {
+    public a: int = 1;
+    operator=: (out this, out y: int) = {
+        y = count("skipped y");
+        a = _;
+        std::cout << "Skipped a=(a)$\n";
+    }
+}
+
+Between: type = {
+    public a: int;
+    public c: int = 3;
+    operator=: (out this, out y: int, out z: int) = {
+        y = count("between y");
+        a = 5;
+        z = count("between z");
+        std::cout << "Between a=(a)$ c=(c)$\n";
+    }
+}
+
+main: () = {
+    y1: int;
+    d: Defaults = (out y1);
+    y2: int;
+    d = (out y2);
+    std::cout << y1 + y2 << "\n";
+    y3: int;
+    b: Based = (out y3);
+    std::cout << y3 << b.b << "\n";
+    y4: int;
+    s: Skipped = (out y4);
+    s.a = 9;
+    y5: int;
+    s = (out y5);
+    std::cout << y4 + y5 << s.a << "\n";
+    y6: int;
+    z6: int;
+    t: Between = (out y6, out z6);
+    std::cout << y6 + z6 << t.a << "\n";
+}

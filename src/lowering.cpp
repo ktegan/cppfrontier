@@ -2113,6 +2113,7 @@ auto render_member_initializers(const ir_declaration& declaration,
             : name + "{" + render_cpp1_expression(value, options) + "}";
         result += expansion;
     }
+    if (first) result.clear();
     if (out_initializations.size() >= 2) {
         out_initializations.resize(out_initializations.size() - 2);
         output.remaining = std::move(out_initializations);

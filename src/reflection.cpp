@@ -1401,7 +1401,6 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
             }
             return nullptr;
         };
-        auto initialized = std::size_t{0};
         for (const auto* object : objects) {
             if (std::any_of(target.begin(), target.end(),
                             [&](const auto& set) { return set.member == object->name; })) {
@@ -1420,7 +1419,7 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
                 : is_base_member(*object) ? base_initializer(*statement, object->type.text)
                 : member_initializer(*statement, object->name);
             if (value) {
-                initialized = ++next;
+                ++next;
                 if (*value != "_") {
                     initializers.push_back({as_base ? base_type(*object) : object->name,
                                             *value, as_base, statement->id});
@@ -1465,9 +1464,7 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
                           "' does not have a default initializer)"});
             }
         }
-        while (!initializers.empty() && initializers.back().member.empty()) {
-            initializers.pop_back();
-        }
+        const auto initialized = next;
         // A base is set only by a leading statement, in declaration order.
         for (auto index = initialized; statements != nullptr && !function.is_generated &&
                  index < statements->size(); ++index) {
