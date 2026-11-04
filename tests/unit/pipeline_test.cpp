@@ -3479,7 +3479,7 @@ TEST_CASE("last uses in contracts, inspect and statement parameters", "[last-use
                     "#line 3\n    g(x);\n}") !=
           std::string::npos);
     // A returned name is checked before it is moved into the result.
-    CHECK(cpp1.find("report_violation(\"\"); }} );\n    cpp2_finally_presuccess.run(); return x; }") !=
+    CHECK(cpp1.find("report_violation(\"\"); }} );\n#line 4\n    cpp2_finally_presuccess.run(); return x; }") !=
           std::string::npos);
     CHECK(cpp1.find("g(cpp2::move(y));\n}") != std::string::npos);
     // A mention in an assertion is a use that is never moved.

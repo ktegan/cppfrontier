@@ -703,9 +703,12 @@ these differences.
   right line; upstream keeps the statements on one line. A loop's `next`
   clause, emitted after the body, gets a `#line` back to its own line, where
   upstream's maps to the loop's closing line. Each of a function's
-  `pre` and `post` checks names the line of its condition, where upstream's
-  name the line of the first statement, or a later one when there are named
-  return values or the body is on the header's line. Statements a metafunction generates keep no
+  `pre` and `post` checks names the line of its condition, in a block or
+  expression body and in a destructor, except that a constructor's
+  preconditions checked in its first member initializer name the
+  declaration's line; upstream's name the line of the first statement, or a
+  later one when there are named return values or the body is on the
+  header's line. Statements a metafunction generates keep no
   line of their own.
 - UFCS details: `x.f()` inside `decltype(...)` in a type stays a member call; a
   non-type template argument in a type uses the `_NONLOCAL` UFCS macros even

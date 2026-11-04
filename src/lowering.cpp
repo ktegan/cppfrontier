@@ -792,13 +792,19 @@ auto function_contracts(const ir_declaration& declaration, bool post) {
     return result;
 }
 
-auto render_function_contracts(const ir_declaration& declaration, bool post,
-                               const lowering_options& expression_options) -> std::string {
-    auto result = std::string{};
+// Appends the checks of `declaration`'s evaluated preconditions (`post` false)
+// or postconditions to `body`, each on the line of its condition unless a
+// metafunction generated `declaration`.
+auto add_function_contracts(const ir_declaration& declaration, bool post, line_anchor& anchor,
+                            line_text& body, const lowering_options& expression_options)
+    -> void {
     for (const auto* contract : function_contracts(declaration, post)) {
-        result += render_function_contract(*contract, expression_options);
+        const auto begin = contract->condition.position_of(0);
+        if (!declaration.is_generated && begin && begin->column < generated_column) {
+            place_on_line(anchor, body, begin->line);
+        }
+        body += render_function_contract(*contract, expression_options);
     }
-    return result;
 }
 
 auto render_statement_text(const statement& statement, line_text& output, int depth,
@@ -2241,18 +2247,20 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         auto result = render_function_signature(declaration, false,
             mode == member_mode::definition ? qualifier : std::string_view{});
         if (mode == member_mode::declaration) return result + ";";
-        const auto contracts = postcondition_guard(declaration) +
-            render_function_contracts(declaration, false, expression_options) +
-            render_function_contracts(declaration, true, expression_options);
+        if (!declaration.cpp1_body.empty()) return result + " " + declaration.cpp1_body;
+        const auto contracts = !declaration.contracts.empty();
+        if (!declaration.function_statements && !contracts) {
+            if (declaration.body.empty()) return result + " { }";
+        }
+        auto body = line_text{result + (contracts || declaration.function_statements
+                                             ? " {\n" : " { ")};
+        auto anchor = line_anchor{&body, {declaration.span.begin.line}, declaration.span.begin};
+        body += postcondition_guard(declaration);
+        add_function_contracts(declaration, false, anchor, body, expression_options);
+        add_function_contracts(declaration, true, anchor, body, expression_options);
         if (declaration.function_statements) {
-            auto body = line_text{result + " {\n" + contracts};
             render_statements(declaration.function_statements->statements, body, 1,
                               expression_options);
-            body += "}";
-            return body;
-        }
-        else if (!declaration.cpp1_body.empty()) {
-            result += " " + declaration.cpp1_body;
         }
         else if (!declaration.body.empty()) {
             auto body_options = expression_options;
@@ -2261,13 +2269,10 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                     {declaration.symbol, text_key::part::body});
             }
             const auto expression = render_cpp1_expression(declaration.body, body_options);
-            result += contracts.empty() ? " { " + expression + "; }"
-                                        : " {\n" + contracts + "    " + expression + ";\n}";
+            body += contracts ? "    " + expression + ";\n" : expression + "; ";
         }
-        else {
-            result += contracts.empty() ? " { }" : " {\n" + contracts + "}";
-        }
-        return result;
+        body += "}";
+        return body;
     }
     case ir_declaration::special_member_kind::deleted_copy_constructor:
         return render_name(declaration.special_member_owner) + "(" +
@@ -2376,16 +2381,17 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         expression_options_with_out.braced_return_list = has_typed_return(declaration);
         if (declaration.function_statements) {
             auto body = line_text{result + member_initializers + " {\n"};
+            auto anchor = line_anchor{&body, {declaration.span.begin.line},
+                                      declaration.span.begin};
             if (checks_before_assignments) {
-                body += render_function_contracts(declaration, false, expression_options_with_out);
+                add_function_contracts(declaration, false, anchor, body,
+                                       expression_options_with_out);
             }
             if (!that_assignments.empty()) body += "    " + that_assignments + "\n";
             if (const auto prolog = function_prolog(declaration); !prolog.empty()) {
                 body += "    " + prolog + "\n";
             }
             const auto& statements = declaration.function_statements->statements;
-            auto anchor = line_anchor{&body, {declaration.span.begin.line},
-                                      declaration.span.begin};
             // The guard is declared first, or under experiment `defer` after the
             // named return values and before any defer, so that its destructor
             // checks the postconditions after the defers have run, on every exit
@@ -2393,15 +2399,8 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             const auto defers = has_defer(statements);
             if (!defers) body += postcondition_guard(declaration);
             // The contracts follow the named return values they may read.
-            // Each check is on the line of its condition.
             const auto add_contracts = [&](bool post) {
-                for (const auto* contract : function_contracts(declaration, post)) {
-                    const auto begin = contract->condition.position_of(0);
-                    if (begin && begin->column < generated_column) {
-                        place_on_line(anchor, body, begin->line);
-                    }
-                    body += render_function_contract(*contract, expression_options_with_out);
-                }
+                add_function_contracts(declaration, post, anchor, body, expression_options_with_out);
             };
             const auto contracts = [&] {
                 if (!initialization.checked && !checks_before_assignments) add_contracts(false);
@@ -2472,14 +2471,23 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         }
         else if (!declaration.body.empty()) {
             const auto prolog = function_prolog(declaration);
-            auto prefix = prolog.empty() ? std::string{} : prolog + " ";
+            auto prefix = line_text{prolog.empty() ? std::string{} : prolog + " "};
             if (!declaration.contracts.empty()) {
-                prefix = "\n" + postcondition_guard(declaration) +
-                    (initialization.checked ? std::string{}
-                        : render_function_contracts(declaration, false,
-                                                    expression_options_with_out)) +
-                    render_function_contracts(declaration, true, expression_options_with_out) +
-                    "    " + prefix;
+                // The prefix follows the `{ ` on the declaration's line.
+                prefix = line_text{"\n" + postcondition_guard(declaration)};
+                auto anchor = line_anchor{&prefix, {declaration.span.begin.line},
+                                          declaration.span.begin};
+                if (!initialization.checked) {
+                    add_function_contracts(declaration, false, anchor, prefix,
+                                           expression_options_with_out);
+                }
+                add_function_contracts(declaration, true, anchor, prefix,
+                                       expression_options_with_out);
+                if (const auto begin = declaration.body.position_of(0);
+                    !declaration.is_generated && begin && begin->column < generated_column) {
+                    place_on_line(anchor, prefix, begin->line);
+                }
+                prefix += "    " + prolog + (prolog.empty() ? "" : " ");
             }
             auto body_options = expression_options_with_out;
             if (body_options.plan != nullptr) {
@@ -2503,22 +2511,24 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                     (body_options.braced_return_list && is_braced_initializer(declaration.body))
                 ? render_object_initializer(declaration.body, body_options)
                 : render_cpp1_expression(declaration.body, body_options);
-            result += member_initializers;
+            auto output = line_text{result + member_initializers + "{ "};
+            output.append(std::move(prefix));
             const auto hoisted = take_try_hoists(body_options);
             if (is_assignment_operator(declaration)) {
-                result += "{ " + prefix + that_assignments + hoisted + body + "; return *this; }";
+                output += that_assignments + hoisted + body + "; return *this; }";
             }
             else if (uses_expression_statement_body(declaration)) {
-                result += "{ " + prefix + hoisted + body + "; }";
+                output += hoisted + body + "; }";
             }
             else {
-                result += "{ " + prefix + hoisted +
+                output += hoisted +
                     value_return_check(body_options, {declaration.symbol, text_key::part::body},
                                        body) +
                     (has_postconditions(declaration) && !returned_name(declaration.body).empty()
                         ? "cpp2_finally_presuccess.run(); " : "") +
                     "return " + body + "; }";
             }
+            return output;
         }
         else if (is_pure_virtual(declaration)) {
             result += "= 0;";
