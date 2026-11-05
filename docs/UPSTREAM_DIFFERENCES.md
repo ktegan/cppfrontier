@@ -107,11 +107,16 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - A namespace-scope constant or object named by an earlier signature or member
   initializer is declared ahead of that use. Upstream emits it in source
   order, so the use does not compile.
-- A `==` function that an earlier signature, data member type or constant
-  evaluates, `g: (x: std::array<int, k()>)` before `k: () -> int == 3;`, is
-  defined ahead of that use, with the later constants it names
-  (`constexpr_function_order` port). Upstream declares it in source order and
-  defines it after the types, so the use does not compile.
+- A `==` function that a signature, data member type or constant evaluates,
+  as `g: (x: std::array<int, k()>)` does `k: () -> int == 3;`, is defined
+  ahead of that use, with the later constants it names, whether it is
+  declared before or after it (`constexpr_function_order` port). Upstream
+  declares it in source order and defines it after the types, so the use does
+  not compile.
+- A function with a deduced return type may be called before its
+  definition; upstream defines the caller first, which does not compile.
+- A using-directive may precede the namespace it names, which is declared
+  first; upstream emits the directive before any declaration of it.
 - A `==` (constexpr) function that names no Cpp2 type and no later function is
   defined at its source position, so a file-scope Cpp1 `static_assert` after
   it can call it (#1074).
@@ -131,6 +136,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 
 ### Statements and expressions
 
+- A comparison, compound assignment or `operator~` may be a non-member
+  function, as any other operator may. Upstream requires `this` as their
+  first parameter.
 - An unbraced range `for` body, `for r do (e) statement`, is exactly one
   complete statement, including nested `if` and loop statements; upstream
   parses it as a flat expression (#1426).
@@ -245,6 +253,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 These programs are rejected during translation. In most cases upstream emits
 Cpp1 that the Cpp1 compiler rejects, and the item says so.
 
+- A namespace declared in a function body is `local-namespace`, as a local
+  function and a local type are for both translators. Upstream emits the
+  namespace inside the function, which does not compile.
 - One object passed as `out` twice in one expression, `f(out x, out x)`, is
   `out-argument-twice` (alternatives of one `inspect` may each pass it).
   Upstream accepts it; for a deferred local the second initialization fails
@@ -343,15 +354,6 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `std::` ordering categories spelled exactly or a deduced type
   (`comparison-return-type`). Upstream checks by substring, so it accepts any
   type whose spelling contains `strong_ordering`.
-- A function with a deduced return type may be called before its
-  definition; upstream defines the caller first, which does not compile.
-- A using-directive may precede the namespace it names, which is declared
-  first; upstream emits the directive before any declaration of it.
-- A using-declaration in a type, `using Base::f;`, is public; upstream makes
-  it private.
-- A comparison, compound assignment or `operator~` may be a non-member
-  function, as any other operator may. Upstream requires `this` as their
-  first parameter.
 - The runtime support names (`unchecked_*`, `finally`, `cpp1_ref`,
   `cpp1_rvalue_ref`) are reserved: declaring one is `reserved-support-name`.
   Upstream lets a user declaration be replaced by the runtime's.
@@ -599,6 +601,8 @@ these differences.
 
 ### Other rules
 
+- A using-declaration in a type, `using Base::f;`, is public; upstream makes
+  it private.
 - A converting constructor is `explicit` unless `this` is declared
   `implicit`, as types.md says `implicit` reverses the Cpp1 default
   (`explicit_constructors` port). Upstream marks `explicit` only a
