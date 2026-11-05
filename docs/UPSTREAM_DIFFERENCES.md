@@ -475,8 +475,12 @@ these differences.
   `return take(v);` and are not checked when the value throws; upstream
   checks them before the value is computed, though after an expression
   body's.
-- A parameter mentioned in a postcondition, in a `$` capture included, is
-  never moved, and `return s;` checks the postconditions before Cpp1 moves
+- A `==` function's contracts can be checked in a constant evaluation, where
+  a violation makes it not a constant expression; upstream's checks read the
+  contract group, which a constant evaluation cannot, so such a function
+  with contracts is never a constant expression.
+- A parameter mentioned in a postcondition is never moved by its last
+  mention in the body, since the postcondition uses it later, and `return s;` checks the postconditions before Cpp1 moves
   `s` into the result; upstream moves it in the body, so the postcondition
   sees a moved-from value, as it does for an expression body `= s;`, and a
   constructor's capture `s$` or `that.m$` copies the value its member

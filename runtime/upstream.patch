@@ -14,7 +14,18 @@
  }
  
  
-@@ -1224,14 +1229,14 @@
+@@ -555,6 +560,10 @@
+     handler reporter;
+ };
+ 
++//  A contract that fails in a constant evaluation calls this function, which is
++//  not constexpr, so the evaluation is not a constant expression
++inline auto contract_violation_in_constant_evaluation() -> void { }
++
+ [[noreturn]] inline auto report_and_terminate(std::string_view group, CPP2_MESSAGE_PARAM msg = "" CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) noexcept -> void {
+     std::cerr
+ #ifdef CPP2_USE_SOURCE_LOCATION
+@@ -1224,14 +1233,14 @@
          if constexpr (std::is_signed_v<CPP2_TYPEOF(arg)>) { return std::ssize(x); } \
          else { return std::size(x); } \
      }; \
@@ -36,7 +47,7 @@
          bounds_safety.report_violation(msg.c_str()  CPP2_SOURCE_LOCATION_ARG); \
      } \
      return CPP2_FORWARD(x) [ arg ]; \
-@@ -1493,6 +1498,9 @@
+@@ -1493,6 +1502,9 @@
      constexpr auto value()     noexcept -> T& { cpp2_default.enforce(init);  return t(); }
  
      constexpr auto construct(auto&& ...args) -> void { cpp2_default.enforce(!init);  new (&data) T{CPP2_FORWARD(args)...};  init = true; }
@@ -46,7 +57,7 @@
  };
  
  
-@@ -1561,6 +1569,19 @@
+@@ -1561,6 +1573,19 @@
          }
      }
  
@@ -66,3 +77,65 @@
      constexpr auto value() noexcept -> T& {
          if (has_t) {
              cpp2_default.enforce( t );
+@@ -2306,24 +2331,43 @@
+ 
+ class finally_presuccess
+ {
++    //  The checks are stored without std::function, which is not constexpr,
++    //  so that a constexpr function's postconditions run in a constant evaluation
++    struct check {
++        constexpr virtual ~check() = default;
++        constexpr virtual auto operator()() const -> void = 0;
++    };
++    template<typename F>
++    struct check_of final : check {
++        F f;
++        constexpr explicit check_of(F const& f_) : f{f_} { }
++        constexpr auto operator()() const -> void override { f(); }
++    };
++
+ public:
+-    finally_presuccess() = default;
++    constexpr finally_presuccess() {
++        if (!std::is_constant_evaluated()) { ecount = std::uncaught_exceptions(); }
++    }
+ 
+-    auto add(const auto& f) { fs.push_back(f); }
++    constexpr auto add(const auto& f) {
++        fs.reserve(fs.size() + 1);
++        fs.push_back(new check_of<std::remove_cvref_t<decltype(f)>>(f));
++    }
+ 
+     //  In compiled Cpp2 code, this function will be called
+     //  immediately before 'return' (both explicit and implicit)
+-    auto run() {
+-        if (invoke && ecount == std::uncaught_exceptions()) {
+-            for (auto const& f : fs) {
+-                f();
++    constexpr auto run() {
++        if (invoke && (std::is_constant_evaluated() || ecount == std::uncaught_exceptions())) {
++            for (auto const* f : fs) {
++                (*f)();
+             }
+         }
+         invoke = false;
+     }
+ 
+-    ~finally_presuccess() noexcept {
++    constexpr ~finally_presuccess() noexcept {
+         run();
++        for (auto const* f : fs) { delete f; }
+     }
+ 
+     finally_presuccess(finally_presuccess const&) = delete;
+@@ -2331,8 +2375,8 @@
+     void operator=    (finally_presuccess &&)     = delete;
+ 
+ private:
+-    std::vector<std::function<void()>> fs;
+-    int  ecount = std::uncaught_exceptions();
++    std::vector<check const*> fs;
++    int  ecount = 0;
+     bool invoke = true;
+ };
+ 

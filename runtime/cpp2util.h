@@ -560,6 +560,10 @@ private:
     handler reporter;
 };
 
+//  A contract that fails in a constant evaluation calls this function, which is
+//  not constexpr, so the evaluation is not a constant expression
+inline auto contract_violation_in_constant_evaluation() -> void { }
+
 [[noreturn]] inline auto report_and_terminate(std::string_view group, CPP2_MESSAGE_PARAM msg = "" CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) noexcept -> void {
     std::cerr
 #ifdef CPP2_USE_SOURCE_LOCATION
@@ -2374,24 +2378,43 @@ private:
 
 class finally_presuccess
 {
-public:
-    finally_presuccess() = default;
+    //  The checks are stored without std::function, which is not constexpr,
+    //  so that a constexpr function's postconditions run in a constant evaluation
+    struct check {
+        constexpr virtual ~check() = default;
+        constexpr virtual auto operator()() const -> void = 0;
+    };
+    template<typename F>
+    struct check_of final : check {
+        F f;
+        constexpr explicit check_of(F const& f_) : f{f_} { }
+        constexpr auto operator()() const -> void override { f(); }
+    };
 
-    auto add(const auto& f) { fs.push_back(f); }
+public:
+    constexpr finally_presuccess() {
+        if (!std::is_constant_evaluated()) { ecount = std::uncaught_exceptions(); }
+    }
+
+    constexpr auto add(const auto& f) {
+        fs.reserve(fs.size() + 1);
+        fs.push_back(new check_of<std::remove_cvref_t<decltype(f)>>(f));
+    }
 
     //  In compiled Cpp2 code, this function will be called
     //  immediately before 'return' (both explicit and implicit)
-    auto run() {
-        if (invoke && ecount == std::uncaught_exceptions()) {
-            for (auto const& f : fs) {
-                f();
+    constexpr auto run() {
+        if (invoke && (std::is_constant_evaluated() || ecount == std::uncaught_exceptions())) {
+            for (auto const* f : fs) {
+                (*f)();
             }
         }
         invoke = false;
     }
 
-    ~finally_presuccess() noexcept {
+    constexpr ~finally_presuccess() noexcept {
         run();
+        for (auto const* f : fs) { delete f; }
     }
 
     finally_presuccess(finally_presuccess const&) = delete;
@@ -2399,8 +2422,8 @@ public:
     void operator=    (finally_presuccess &&)     = delete;
 
 private:
-    std::vector<std::function<void()>> fs;
-    int  ecount = std::uncaught_exceptions();
+    std::vector<check const*> fs;
+    int  ecount = 0;
     bool invoke = true;
 };
 

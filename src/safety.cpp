@@ -1838,8 +1838,8 @@ struct last_use_candidate final {
     bool initialized_local = false;
     // For a `move this` receiver, the type whose members are named without `this.`.
     const scope_entry* type = nullptr;
-    // Mentioned by a postcondition, which is checked after the returned value
-    // is computed.
+    // Mentioned by a postcondition, a use after every exit (checked after the
+    // returned value is computed), so the name is live throughout the body.
     bool in_postcondition = false;
 };
 

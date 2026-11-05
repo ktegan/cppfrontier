@@ -7,7 +7,7 @@ upstream cppfront `include/` (checkout 66eb614) so that language experiments can
 change the runtime too. `cpp2try.h` is cppfrontier's own: the `try-operator`
 experiment's `cpp2::try_hold` and `cpp2::try_failure` (docs/EXPERIMENTS.md).
 
-Differences from upstream in `cpp2util.h`. The first three are collected in
+Differences from upstream in `cpp2util.h`. The first four are collected in
 `upstream.patch` for submission upstream, the rest in `experiments.patch`:
 
 - `CPP2_ASSERT_IN_BOUNDS_IMPL` builds its message only when the check fails, so
@@ -20,6 +20,10 @@ Differences from upstream in `cpp2util.h`. The first three are collected in
   object from the prvalue `make()` returns, so a list `x = (1, 2)` assigned
   to a deferred local or an uninitialized `out` parameter needs no copy or
   move of the object and still does not narrow.
+- `finally_presuccess` stores its checks without `std::function` and is
+  constexpr, and `contract_violation_in_constant_evaluation()`, which is not,
+  is what a failed check calls in a constant evaluation, so a `==` function's
+  contracts are checked when it is evaluated at compile time.
 - `as<C, literal>()` constructs a type `C` that declares `cpp2_newtype_rep`
   (a `@newtype`, `@quantity` or `@unit` type of experiment `newtype`) from a
   literal when `C{literal}` is valid, so `7 as Count` works. No other type

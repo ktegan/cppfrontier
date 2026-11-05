@@ -56,6 +56,9 @@ struct lowering_options final : cpp1_expression_options {
     std::string lambda_head;
     // The constexpr member functions defined after all types.
     const std::set<const ir_declaration*>* members_defined_late = nullptr;
+    // In a `==` (constexpr) function, whose contracts may be checked in a
+    // constant evaluation.
+    bool constant_evaluable = false;
 };
 
 namespace {
@@ -658,10 +661,14 @@ auto render_contract_check(const statement::contract_form& form,
     const auto message = form.message.empty() ? std::string{"\"\""}
         : "CPP2_CONTRACT_MSG(" + render_cpp1_expression(form.message,
               options(text_key::part::message)) + ")";
-    return "if (" + condition + group + ".is_active() && !(" +
-        render_cpp1_expression(form.condition, options(text_key::part::condition)) +
-        ") ) { " + group +
-        ".report_violation(" + message + "); }";
+    const auto checked = render_cpp1_expression(form.condition, options(text_key::part::condition));
+    const auto check = "if (" + condition + group + ".is_active() && !(" + checked + ") ) { " +
+        group + ".report_violation(" + message + "); }";
+    // A constant evaluation cannot read the group, so it checks the condition
+    // and fails to be a constant expression on a violation.
+    if (!expression_options.constant_evaluable) return check;
+    return "if (std::is_constant_evaluated()) { if (" + condition + "!(" + checked +
+        ") ) { cpp2::contract_violation_in_constant_evaluation(); } } else " + check;
 }
 
 auto has_postconditions(const ir_declaration& declaration) -> bool {
@@ -2217,6 +2224,9 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
     if (expression_options.scopes != nullptr) {
         expression_options = options_at(expression_options,
                                         expression_options.scopes->inside(declaration.symbol));
+    }
+    if (declaration.kind == declaration_kind::function) {
+        expression_options.constant_evaluable = declaration.is_constexpr;
     }
     // Members of a type are declared or defined in its mode.
     const auto members_mode = mode == member_mode::declaration ? mode : member_mode::inline_body;
