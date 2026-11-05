@@ -102,8 +102,9 @@ struct ir_declaration final : declaration_signature {
     special_member_kind special_member = special_member_kind::none;
     bool is_static_function = false;
     bool is_generated = false;
-    // A converting constructor declared `explicit`, as `@newtype` generates it.
-    bool is_explicit = false;
+    // A converting constructor that generates no converting assignment, as
+    // `@newtype`'s from its underlying type.
+    bool generates_no_assignment = false;
     // Declared directly inside a type.
     bool is_type_member = false;
     // An `operator++` or `operator--` of a type that has no copy constructor,
@@ -140,6 +141,14 @@ struct ir_declaration final : declaration_signature {
     default:
         return false;
     }
+}
+
+// A converting constructor is `explicit` unless its `this` is `implicit`.
+[[nodiscard]] inline auto is_explicit_constructor(const ir_declaration& declaration) noexcept
+    -> bool {
+    return declaration.special_member ==
+            ir_declaration::special_member_kind::converting_constructor &&
+        !declaration.parameters.front().is_implicit;
 }
 
 // An assignment, from a Cpp2 `operator=: (inout this, ...)` or generated, and not deleted.

@@ -253,12 +253,11 @@ entry here is the reference for its exact rules and implementation.
   `x as T` or `T(...)`, as `newtype-conversion`. The runtime gains
   `as<C, literal>()` for a type that declares `cpp2_newtype_rep` (only these
   types do), so `7 as Count` works. Touches `src/reflection.cpp`
-  (`apply_newtype`, `apply_unit`, no converting assignment for an
-  `explicit` constructor in `generate_value_set`), `src/safety.cpp`
+  (`apply_newtype`, `apply_unit`, no converting assignment in
+  `generate_value_set`), `src/safety.cpp`
   (`distinct_types_of`, `deduced_distinct_type`), `src/lowering.cpp`
-  (`explicit` for the generated constructor, the include),
-  `include/cppfrontier/ir.hpp` (`ir_declaration::is_explicit`) and
-  `runtime/cpp2util.h`.
+  (the include), `include/cppfrontier/ir.hpp`
+  (`ir_declaration::generates_no_assignment`) and `runtime/cpp2util.h`.
 - [`checked-arithmetic`](experiments/checked-arithmetic.md) (none): `+`, `-`, `*`, unary `-`, `+=`, `-=`, `*=`,
   `++` and `--` whose operands are all known integers (integer literals,
   names declared with an integer type or deduced from a known initializer,

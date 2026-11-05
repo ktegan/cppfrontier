@@ -345,6 +345,9 @@ auto generate_value_set(ir_program& program, ir_declaration& type) -> void {
         });
     };
 
+    // As upstream, assignments come from `(out this, that)` only when no more
+    // specific copy or move function is written, so writing the copy and move
+    // constructors, as `@copy_constructible` does, keeps a type unassignable.
     if (general_constructor != nullptr) {
         if (!declared.move_constructor) {
             generated.push_back(make_value_set_member(
@@ -378,11 +381,10 @@ auto generate_value_set(ir_program& program, ir_declaration& type) -> void {
             ir_declaration::special_member_kind::move_constructor));
     }
 
-    // As upstream, a polymorphic type has no generated converting assignment;
-    // nor has an `explicit` converting constructor, which converts only explicitly.
+    // As upstream, a polymorphic type has no generated converting assignment.
     if (is_polymorphic(type)) conversions.clear();
     std::erase_if(conversions, [](const ir_declaration* conversion) {
-        return conversion->is_explicit;
+        return conversion->generates_no_assignment;
     });
     for (const auto* conversion : conversions) {
         const auto& source_type = conversion->parameters[1].type.text;
@@ -704,6 +706,7 @@ auto apply_struct(ir_program& program, ir_declaration& declaration,
     constructor.special_member_owner = declaration.name;
     constructor.is_generated = true;
     constructor.parameters = {parameter{passing_style::out, parse_type(declaration.name), "this"}};
+    constructor.parameters.front().is_implicit = true;
     auto body = std::make_shared<function_body>();
     auto has_all_initializers = true;
     for (const auto& member : declaration.members) {
@@ -2132,7 +2135,7 @@ auto apply_newtype(metafunction_context& context) -> void {
     }
     add_generated_members(context.program, declaration, text, diagnostics);
     for (auto& member : declaration.members) {
-        member.is_explicit = member.is_generated && member.special_member ==
+        member.generates_no_assignment = member.is_generated && member.special_member ==
             ir_declaration::special_member_kind::converting_constructor;
     }
     // Cpp2 spells neither a conversion function nor a friend. `as` cannot use

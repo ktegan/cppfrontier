@@ -582,6 +582,12 @@ these differences.
 
 ### Other rules
 
+- A converting constructor is `explicit` unless `this` is declared
+  `implicit`, as types.md says `implicit` reverses the Cpp1 default
+  (`explicit_constructors` port). Upstream marks `explicit` only a
+  constructor with no parameter besides `this`, so its converting
+  constructors convert implicitly. A list `return (a, b);` from `-> T` is
+  `return T{a, b};`, where upstream writes `return { a, b };`.
 - A function expression directly in a member function with `this` captures
   `[this]`, so it reads members and calls member functions by UFCS, and a
   local or parameter of the member function named without `$` is rejected by

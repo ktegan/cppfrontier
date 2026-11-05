@@ -21,7 +21,7 @@
 
 nanometers: @value type = {
     public count: i64 = 0;
-    operator=: (out this, c: i64) = { count = c; }
+    operator=: (implicit out this, c: i64) = { count = c; }
 }
 nm: (value: i64) -> nanometers == value;
 um: (value: i64) -> nanometers == value * 1000;

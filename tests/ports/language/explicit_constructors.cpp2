@@ -1,0 +1,24 @@
+// Source: types.md "implicit": `implicit` "reverses the Cpp1 default", so a
+// constructor is `explicit` unless it is declared `implicit`.
+// Exercises: a converting constructor does not convert an argument, yet a
+// list returned to a named type and the generated converting assignment use it.
+#include <iostream>
+#include <type_traits>
+
+Span: type = {
+    public lo: int = 0;
+    public hi: int = 0;
+    operator=: (out this, n: int) = { hi = n; }
+    operator=: (out this, a: int, b: int) = { lo = a; hi = b; }
+}
+
+make: () -> Span = { return (2, 5); }
+whole: (n: int) -> Span = (0, n);
+
+main: () = {
+    s := make();
+    std::cout << s.lo << s.hi << whole(7).hi << "\n";
+    s = 9;
+    std::cout << s.lo << s.hi << "\n";
+    std::cout << std::is_convertible_v<int, Span> << std::is_constructible_v<Span, int> << "\n";
+}

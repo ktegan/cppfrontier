@@ -566,8 +566,7 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
     if (begin >= end) return false;
 
     auto position = begin;
-    // `implicit out this` keeps a default constructor from being `explicit`;
-    // other constructors are never emitted `explicit`.
+    // `implicit out this` keeps a default or converting constructor from being `explicit`.
     if (token_at(position).text == "implicit") {
         if (position + 2 >= end || token_at(position + 1).text != "out" ||
             token_at(position + 2).text != "this") {

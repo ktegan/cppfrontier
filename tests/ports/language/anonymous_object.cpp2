@@ -7,7 +7,7 @@ guard: type = {
     operator=: (move this) = { std::cout << "unlock " << name << "\n"; }
 }
 
-make: (n: std::string) -> guard = n;
+make: (n: std::string) -> guard = guard(n);
 
 main: () = {
     _: guard = make("held");

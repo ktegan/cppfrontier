@@ -59,7 +59,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   it. A default argument or a data member's initializer is part of a declaration,
   so it cannot call a later one.
 - **Object aliases** are `constexpr` in a function, `inline constexpr` at
-  namespace scope and `static constexpr` members at type scope.
+  namespace scope and `static constexpr` members at type scope. A typed one
+  is list-initialized, `k: P == 4;` as `P k {4}`, as a typed object is.
 - **Templates.** Metafunctions come before template parameters, and a
   trailing comma in `<...>` is dropped, as in every list. A template
   parameter declared twice, and a pack that is not the last parameter of a
@@ -139,6 +140,18 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `constraint-not-concept` wherever the name is declared. Whether a type
   satisfies a concept, and constraints on names declared elsewhere, are left
   to the Cpp1 compiler.
+- **Constructors are `explicit`** unless `this` is declared `implicit`, as
+  `operator=: (implicit out this, x: int)`, so a converting constructor
+  converts neither an argument nor a list `f((a, b))`. A list returned to a
+  named type, `return (a, b);` from `-> T`, is `return T{a, b};`, which may
+  call one.
+- **Generated assignments** follow types.md's graphic. A copy constructor
+  `(out this, that)` gives the move constructor, and also both assignments
+  when no more specific copy or move function is written; a copy assignment
+  gives the move assignment; and a converting constructor gives the
+  assignment from its parameter's type, except in a polymorphic type. So a
+  type that writes its copy and move constructors, as `@copy_constructible`
+  does, is not assignable, which Cpp2, without `= delete`, says no other way.
 
 ## Functions and parameters
 

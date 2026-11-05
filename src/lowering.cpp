@@ -51,6 +51,9 @@ struct lowering_options final : cpp1_expression_options {
     // The function has one typed return, so a returned expression list such
     // as `(1, 2)` is list-initialized.
     bool braced_return_list = false;
+    // A named `-> T` return type, as `T` in `return T{1, 2};`, so that a list
+    // may call an explicit constructor.
+    std::string braced_return_type;
     // `[captures]<T>(params) mutable -> R`, which replaces the signature of the
     // function declaration standing in for a function expression.
     std::string lambda_head;
@@ -1363,7 +1366,8 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         }
         else if (is_list_expression(text) ||
                  (expression_options.braced_return_list && is_braced_initializer(text))) {
-            output += "return " + render_object_initializer(text, options) + ";\n";
+            output += "return " + expression_options.braced_return_type +
+                render_object_initializer(text, options) + ";\n";
         }
         else if (!text.empty()) {
             output += returned(render_cpp1_expression(text, options));
@@ -1889,7 +1893,7 @@ auto render_function_signature(const ir_declaration& declaration, bool with_defa
     }
     if (declaration.special_member ==
         ir_declaration::special_member_kind::converting_constructor) {
-        return (in_class && declaration.is_explicit ? "explicit " : "") + owner + "(" +
+        return (in_class && is_explicit_constructor(declaration) ? "explicit " : "") + owner + "(" +
             render_function_parameters(declaration, with_defaults) + ")";
     }
     auto result = "auto " + std::string{qualifier} + render_name(declaration.name) + "(" +
@@ -2403,6 +2407,10 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 : render_name(assignment.member) + " = " + value + "; ";
         }
         expression_options_with_out.braced_return_list = has_typed_return(declaration);
+        if (return_form_of(declaration) == return_form::declared &&
+            declaration.named_returns.empty() && declaration.type.kind == type_kind::name) {
+            expression_options_with_out.braced_return_type = render_cpp1_type(declaration.type);
+        }
         if (declaration.function_statements) {
             auto body = line_text{result + member_initializers + " {\n"};
             if (const auto prolog = function_prolog(declaration); !prolog.empty()) {
@@ -2535,7 +2543,8 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 ? render_cpp1_expression(declaration.body, body_options)
                 : is_list_expression(declaration.body) ||
                     (body_options.braced_return_list && is_braced_initializer(declaration.body))
-                ? render_object_initializer(declaration.body, body_options)
+                ? body_options.braced_return_type +
+                    render_object_initializer(declaration.body, body_options)
                 : render_cpp1_expression(declaration.body, body_options);
             auto output = line_text{result + member_initializers + "{ "};
             output.append(std::move(prefix));
@@ -2775,9 +2784,9 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 ? std::string{"constexpr "}
                 : std::string{"inline constexpr "};
             const auto name = render_name(declaration.name);
-            // A typed list `== (1, 2)` or `== ()` is list-initialized.
-            const auto braced = !declaration.type.is_wildcard() &&
-                is_braced_initializer(parsed_expression{declaration.alias});
+            // A typed value is list-initialized, as a typed object is, so it
+            // may call an explicit constructor.
+            const auto braced = !declaration.type.is_wildcard();
             auto result = render_template_prefix(declaration) + render_constraint(declaration) +
                 storage + (declaration.type.is_wildcard()
                     ? render_deduced_type(declaration.type) + " " + name

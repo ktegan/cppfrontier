@@ -906,7 +906,7 @@ TEST_CASE("base types are initialized, copied, and assigned", "[reflection][base
         "    d: derived = ();\n"
         "    n: named = (3);\n"
         "    c := n;\n"
-        "    c = 4;\n"
+        "    c = named(4);\n"
         "    if d.x == 42 && c.x == 8 && c.tag == 4 { return 0; } return 1;\n"
         "}\n"};
     const auto result = cppfrontier::translator{}.translate_source(source);

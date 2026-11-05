@@ -513,7 +513,7 @@ TEST_CASE("function and object aliases lower as constexpr declarations", "[pipel
     CHECK(result.cpp1.find(
         "constexpr auto square(cpp2::impl::in<int> i) -> int { return i * i; }") !=
           std::string::npos);
-    CHECK(result.cpp1.find("constexpr int BufferSize = 8;") != std::string::npos);
+    CHECK(result.cpp1.find("constexpr int BufferSize {8};") != std::string::npos);
 }
 
 TEST_CASE("function alias forward declarations preserve constexpr", "[pipeline][aliases][emitter]") {
@@ -538,8 +538,8 @@ TEST_CASE("object alias storage follows declaration scope", "[pipeline][aliases]
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
-    CHECK(result.cpp1.find("inline constexpr int BufferSize = 8;") != std::string::npos);
-    CHECK(result.cpp1.find("inline constexpr int NamespaceSize = 16;") != std::string::npos);
+    CHECK(result.cpp1.find("inline constexpr int BufferSize {8};") != std::string::npos);
+    CHECK(result.cpp1.find("inline constexpr int NamespaceSize {16};") != std::string::npos);
     CHECK(result.cpp1.find("constexpr int LocalSize {4};") != std::string::npos);
 }
 
@@ -3294,8 +3294,8 @@ TEST_CASE("a returned expression list is list-initialized", "[review]") {
         "mk2: (n: int) -> P = { return (n, (n)); }\n"
         "main: () = { std::cout << mk(1).b << mk2(2).a; }\n");
     INFO(cpp1);
-    CHECK(cpp1.find("return {n, n + 1}; }") != std::string::npos);
-    CHECK(cpp1.find("return {n, (n)};") != std::string::npos);
+    CHECK(cpp1.find("return P{n, n + 1}; }") != std::string::npos);
+    CHECK(cpp1.find("return P{n, (n)};") != std::string::npos);
     CHECK(run_mixed_program(cpp1, "returned-list") == "22");
 }
 
