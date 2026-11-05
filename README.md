@@ -44,10 +44,13 @@ open, the rule is chosen by these criteria, in order:
 3. the more ergonomic for the user;
 4. the more consistent with Cpp1.
 
-The translator gathers no type information. A rule that depends on a type is
-left to the Cpp1 compiler, through a `static_assert` in the generated Cpp1
-where the translator states the rule. A check that only reports earlier what
-the Cpp1 compiler already reports clearly is not added.
+The translator does not type-check: it knows only the declared types of
+names declared in Cpp2 in the translation unit. A rule that depends on a type
+is left to the Cpp1 compiler, through a `static_assert` in the generated Cpp1
+where the translator states the rule, or applied only where the type is
+visible ([docs/TYPE_INFORMATION.md](docs/TYPE_INFORMATION.md)). A check that
+only reports earlier what the Cpp1 compiler already reports clearly is not
+added.
 
 ## Building and testing
 
@@ -59,7 +62,7 @@ lexy and Catch2.
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 cmake --build build
 (cd build && ctest -j6)             # everything; needs g++
-(cd build && ctest -j6 -LE corpus)  # unit and runtime tests only
+(cd build && ctest -j6 -LE corpus)  # all but the corpus checks
 ./build/cppfrontier-tests "[cli]"   # one tag: [cli], [lsp], [source-map], ...
 ```
 

@@ -44,9 +44,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   named by a signature or member initializer earlier in its namespace is
   declared before that use, with the later constants and constexpr functions
   it names. A constexpr function named there is defined before that use, with
-  the later constants it names, whether it is declared before or after it.
-  Either stays in place when something it names, or a Cpp1 line, comes
-  between the two.
+  the later constants and constexpr functions it names, whether it is
+  declared before or after it, unless it calls a function whose return type
+  is deduced and that is not defined before that use. Either stays in place
+  when something it names, or a Cpp1 line, comes between the two.
 - **Using-directives.** `using M::_;` may precede the definition of `M`: a
   namespace that a using-directive names is declared first.
 - **Deduced return types.** A function whose return type is deduced, such
@@ -77,6 +78,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `requires-function-expression`. A template
   parameter that shadows an enclosing one, a fold or `sizeof...` over a
   non-pack, and an unexpanded pack are left to the Cpp1 compiler.
+- **Local declarations.** A function body declares objects and aliases: a
+  function there is `local-function`, which suggests a local initialized
+  with a function expression, `f := :(x) = x + 1;`, a type is `local-type`
+  and a namespace is `local-namespace`.
 - **Access specifiers** begin only a type-scope declaration; on a namespace
   member or a local they are `misplaced-access`. A using-declaration in a
   type, `using Base::f;` or `using B<T>::f;`, is public, as the functions and
@@ -181,6 +186,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   left to the Cpp1 compiler, for function and template parameters alike.
 - **Requires-expression parameters** use Cpp2 parameter syntax,
   `requires (inout a: T) { a += a; }`.
+- **Signature order.** After its parameters, a function declares `throws`,
+  then `->` and its return type, then its contracts, then its `requires`
+  clause; any other order is `signature-order` or `contract-after-requires`.
 - **Function expressions in member functions** capture `this` by reference,
   for the members and member functions they name; a local or parameter of
   the member function needs `$`, as in any other function.
@@ -188,8 +196,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   expression can begin, also after `is`, a loop's `next`, a comprehension's
   `yield` and the `do (e)` of a braceless `for` body. After an expression
   body, `:(x) = f(x);(a)` invokes the function when the parenthesized text is an
-  expression list; otherwise the `;` ends the statement. A capture in its
-  parameters, `:(a: int = k$)`, is `capture-in-parameters`, since a
+  expression list. Before `)`, `]`, `,`, `.`, `is`, `as`, a template argument
+  list's `>` or a braced initializer's `}`, the `;` ends only the function
+  expression, as in `f(:() = 0;)`; otherwise it ends the statement. A capture
+  in its parameters, `:(a: int = k$)`, is `capture-in-parameters`, since a
   default argument cannot read the lambda's captures.
 - **Virtual functions** may have an expression body. One that deduces its
   return type is `virtual-deduced-return`, since Cpp1 forbids it, and one
@@ -201,6 +211,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   body is pure; a body-less virtual destructor, `operator=: (virtual move
   this);`, is too, and is also defined, empty, after the type, since every
   derived destructor calls it.
+- **`operator=` and `that`.** `that` is the second and last parameter
+  (`that-parameter-position`). An `operator=` sets `this`, so an `in this`
+  one is `operator-assignment-this`; a destructor has no template parameters
+  (`destructor-template`); and the Cpp1 body `= default;` is
+  `operator-assignment-default`, since the body `= { }` is memberwise.
 - **Contracts** are checked by the body, so a function without one (a pure
   virtual or `@interface` function, a defaulted `operator==`) cannot have
   them (`contract-without-body`). A constructor's preconditions are checked
@@ -229,9 +244,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   the init-capture pack `..._0 = xs`, in a function expression or a
   postcondition. `sizeof...(xs)$` is one value.
 - **Postcondition captures in a function expression.** A capture in a
-  function expression's postcondition, in its condition or message and also
-  in an interpolation, whose expression names one of its parameters (not as
-  a member name, as `size` in `items.size()$`),
+  function expression's postcondition, in its condition, message, group or
+  flags and also in an interpolation, whose expression names one of its
+  parameters (not as a member name, as `size` in `items.size()$`),
   `:(inout v: int) post(v == v$ + 1) = ...`, is taken on entry to each call,
   as in a named function. Any other capture there, such as an
   enclosing local `limit$`, is a capture of the function expression, whose
@@ -462,7 +477,8 @@ leaves open.
   read `p.m` of a `move` parameter that copies the member whole: an
   initializer, an `=` source or a returned value. A call argument, including
   an operator's operand as in `p.a + p.b`, is not warned about, since the
-  callee may not copy.
+  callee may not copy, and neither is a member declared with a fundamental,
+  pointer or lvalue reference type, which a move copies too.
 
 ## Initialization
 

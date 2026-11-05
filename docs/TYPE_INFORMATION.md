@@ -42,9 +42,10 @@ states the rules in full.
   library calls instead.
 - **Member copies.** The `member-copied-not-moved` warning (`p.m` copied out
   of a `move` parameter) is limited to a whole initializer, an `=` source or
-  a returned value, and to members known to have a fundamental, pointer or
-  lvalue reference type, since a callee may not copy and a member of unknown
-  type may be cheap. `p.a + p.b` is not reported.
+  a returned value, since a callee may not copy, so `p.a + p.b` is not
+  reported. A member known to have a fundamental, pointer or lvalue reference
+  type, which a move copies too, is not reported; a member of unknown type
+  is, though it may be cheap to copy.
 - **`typeid`** always counts as a use, since its operand is evaluated when
   it is a polymorphic glvalue.
 - **Evaluation order.** A name mentioned twice in one statement, a capture
@@ -100,7 +101,7 @@ states the rules in full.
   compiler chooses the member or the free function. In a type's `decltype`,
   a template's `requires` clause, a call named after the object it
   initializes, and calls in metafunction-generated members, the call is a
-  member call, as upstream.
+  member call.
 - **Qualified UFCS.** `x.N::f(args)` is the free call `N::f(x, args)`,
   unless `N::f` is a function with a `this` parameter of a type declared
   here. A type from a Cpp1 header gets the free call. GCC and Clang each
@@ -128,7 +129,7 @@ states the rules in full.
 - **Typed `forward` parameters and typed packs** emit a
   `std::is_convertible_v` constraint. A deduced `move` parameter gets
   `requires (!std::is_lvalue_reference_v<decltype(x)>)`. A deduced default
-  is a defaulted template argument `decltype(value)`.
+  is a defaulted template argument `std::remove_cvref_t<decltype(value)>`.
 - **Constrained parameters** are `C auto` for `in`, `copy` and `inout`, so
   Cpp1 orders overloads by subsumption, and keep `requires` for `move` and
   `forward`, since `C auto&&` would check `C<T&>`.
@@ -141,15 +142,16 @@ states the rules in full.
   `p*` is accepted. `-> forward _` and expression bodies emit
   `static_assert(!std::is_reference_v<decltype(expr)>)` for a return into a
   local or a `copy` or `move` parameter, so the Cpp1 compiler decides.
-- **Comparison return types** are checked by spelling: `==` returns `bool`,
-  and `<=>` returns a `std::` ordering category spelled as such, or deduces.
+- **Comparison return types** are checked by spelling: `==` to `>=` return
+  `bool`, and `<=>` returns a `std::` ordering category spelled as such, or
+  deduces.
 - **Concepts.** For a concept declared here, the translator checks that it
   is a concept, that its first parameter is a type and the argument count.
   Satisfaction, and constraints naming Cpp1 concepts, are left to Cpp1.
 - **Checks left to the Cpp1 compiler.** A default followed by a parameter
-  without one, a template `main`, a `requires` clause on a non-template, a
-  shadowed template parameter, a fold or `sizeof...` over a non-pack and an
-  unexpanded pack are reported clearly by Cpp1.
+  without one, a template `main`, a `requires` clause on a non-template
+  function, a shadowed template parameter, a fold or `sizeof...` over a
+  non-pack and an unexpanded pack are reported clearly by Cpp1.
 - **Fixed-width aliases.** `i64` and `u64` are `std::int64_t` and
   `std::uint64_t`, whose fundamental types differ between platforms. A
   qualified `my::u16` is not an alias.
@@ -173,8 +175,8 @@ states the rules in full.
   declared here. A Cpp1 concept such as `std::integral` is read as a type or
   template and does not compile there; constrain a parameter instead.
 - **Value or type after `is`** is syntactic: a parenthesized operand, a
-  literal, or one starting with `-`, `+` or `!` is a value, and anything else
-  is a type-id, so a variable is written `x is (y)`.
+  literal, a function expression, or one starting with `-`, `+` or `!` is a
+  value, and anything else is a type-id, so a variable is written `x is (y)`.
 - **Alternatives.** Each `inspect` alternative is guarded by
   `if constexpr (requires ...)` and `std::is_convertible_v`, so a generic
   `inspect` skips alternatives that are invalid for the subject's type, and
