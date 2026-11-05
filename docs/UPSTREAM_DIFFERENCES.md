@@ -293,6 +293,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   kind: the named value is a local the body initializes, so it cannot be a
   reference. Upstream emits Cpp1 that does not compile
   (`forward_named_return_error` port).
+- A body-less virtual destructor, `operator=: (virtual move this);`, is pure
+  and is defined, empty, after the type; upstream declares it pure without a
+  definition, so a derived type does not link.
 - Contracts on a function without a body (a pure virtual or `@interface`
   function, a defaulted `operator==`) are `contract-without-body`, since
   they are checked in the body; upstream drops them silently.

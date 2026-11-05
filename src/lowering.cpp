@@ -1820,6 +1820,13 @@ auto is_pure_virtual(const ir_declaration& declaration) -> bool {
         declaration.body.empty() && !declaration.function_statements;
 }
 
+// A written virtual destructor without a body is pure, and defined after the
+// type, since every derived destructor calls it; a generated one is empty.
+auto is_pure_virtual_destructor(const ir_declaration& declaration) -> bool {
+    return declaration.special_member == ir_declaration::special_member_kind::destructor &&
+        !declaration.is_generated && is_pure_virtual(declaration);
+}
+
 // A member `operator==` or `operator<=>` without a body is defaulted.
 auto is_defaulted_comparison(const ir_declaration& declaration) -> bool {
     return declaration.scope == declaration_scope::type_scope &&
@@ -2192,7 +2199,8 @@ auto is_defined_out_of_line(const ir_declaration& declaration, const lowering_op
         declaration.special_member != kind::defaulted_default_constructor &&
         declaration.special_member != kind::deleted_copy_constructor &&
         declaration.special_member != kind::deleted_copy_assignment &&
-        !is_pure_virtual(declaration) && !is_defaulted_comparison(declaration);
+        (!is_pure_virtual(declaration) || is_pure_virtual_destructor(declaration)) &&
+        !is_defaulted_comparison(declaration);
 }
 
 // A type-scope object alias whose type names its enclosing type, which is
@@ -2260,7 +2268,9 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
     case ir_declaration::special_member_kind::destructor: {
         auto result = render_function_signature(declaration, false,
             mode == member_mode::definition ? qualifier : std::string_view{});
-        if (mode == member_mode::declaration) return result + ";";
+        if (mode == member_mode::declaration) {
+            return result + (is_pure_virtual_destructor(declaration) ? " = 0;" : ";");
+        }
         if (!declaration.cpp1_body.empty()) return result + " " + declaration.cpp1_body;
         const auto contracts = !declaration.contracts.empty();
         if (!declaration.function_statements && !contracts) {

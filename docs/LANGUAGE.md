@@ -184,7 +184,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   its own result struct, an invalid covariant return type in Cpp1, and a
   single named return is rejected alike, so the rule does not depend on the
   count.
-  `override`, `final` and `@interface` functions are virtual.
+  `override`, `final` and `@interface` functions are virtual. One without a
+  body is pure; a body-less virtual destructor, `operator=: (virtual move
+  this);`, is too, and is also defined, empty, after the type, since every
+  derived destructor calls it.
 - **Contracts** are checked by the body, so a function without one (a pure
   virtual or `@interface` function, a defaulted `operator==`) cannot have
   them (`contract-without-body`). A constructor's preconditions are checked
