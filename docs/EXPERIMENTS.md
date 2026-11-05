@@ -40,11 +40,12 @@ translator flags chooses the experiments too.
    names its experiment in the `metafunctions` table of `src/reflection.cpp`.
 3. Keep the default path unchanged and the change in as few stages as
    possible.
-4. Test both behaviors: a `[experiments]` case in
-   `tests/unit/experiments_test.cpp`, and a port in `tests/ports/experiments/`
-   with a `// flags: -experiment=name` line, which `tools/run-port.sh` passes
-   to the translator, and where the default differs, `<port>_default.cpp2`,
-   the program without the flag, changed only where the default requires.
+4. Test both behaviors: `[experiments][name]` cases in
+   `tests/unit/experiment_name_test.cpp` (listed in `CMakeLists.txt`), and a
+   port in `tests/ports/experiments/` with a `// flags: -experiment=name`
+   line, which `tools/run-port.sh` passes to the translator, and where the
+   default differs, `<port>_default.cpp2`, the program without the flag,
+   changed only where the default requires.
 5. Write `docs/experiments/name.md`, linked from its entry below: what it
    enables, why that is useful, prior art in other languages or proposals,
    an example with its output, a grammar rule for any lexing or parsing

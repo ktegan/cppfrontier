@@ -71,7 +71,7 @@ The Cpp1 is the same with and without the flag:
 ```cpp
     send(outbox, std::move(msg));
     msg = "world";
-    send(outbox, std::move(cpp2::move(msg)));
+    send(outbox, std::move(CPP2_FORWARD(msg)));
 ```
 
 Output:

@@ -88,7 +88,7 @@ It lowers to:
 // ...
 [[nodiscard]] auto elapsed(cpp2::impl::in<unsigned int> start, cpp2::impl::in<unsigned int> stop) -> unsigned int { return cpp2::checked_sub(stop, start); }
 // ...
-        h = cpp2::wrapping_mul((h ^ (cpp2::impl::as_<unsigned char>(c))), 16777619);
+        h = cpp2::wrapping_mul((h ^ (cpp2::impl::as_<cpp2::u8>(c))), 16777619);
 ```
 
 The third call is reported, and the program stops:

@@ -81,7 +81,7 @@ With the flag, every comparison calls a `_literal` helper:
 // ...
     if (cpp2::impl::cmp_greater_literal(count,0)) {
 // ...
-    std::cout << (cpp2::impl::cmp_greater_eq_literal(CPP2_UFCS(size)(cpp2::move(v)),3)) << "\n";
+    std::cout << (cpp2::impl::cmp_greater_eq_literal(CPP2_UFCS(size)(CPP2_FORWARD(v)),3)) << "\n";
 ```
 
 Output:

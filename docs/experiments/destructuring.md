@@ -86,7 +86,7 @@ name, and each name's last use is forwarded:
             std::cout << "ignored " << CPP2_FORWARD(key) << "=" << CPP2_FORWARD(value) << "\n";
         }
     }
-    for (auto const& entry : cpp2::move(settings)) {
+    for (auto const& entry : CPP2_FORWARD(settings)) {
         auto [key, value] = entry;
         std::cout << CPP2_FORWARD(key) << ": " << CPP2_FORWARD(value) << "\n";
     }

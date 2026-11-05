@@ -19,6 +19,8 @@ source bytes
   -> resolve_symbols: token-to-symbol references by scope lookup
   -> check_constraints: `_ is C` constraints against concepts declared here
   -> analyze_safety: initialization diagnostics and the deferred-construction plan
+  -> check_pointer_safety: null, arithmetic and bitwise operations on pointers
+  -> check_inspect_patterns, check_try_operator, check_exclusivity: experiments' checks
   -> emit_cpp1: Cpp1 text, safety rewrites, includes, and source map
 ```
 
@@ -43,8 +45,14 @@ The project, its namespace, include paths and targets are named
 - `include/cppfrontier/pipeline.hpp`, `src/cpp2_validation.cpp`:
   token-level validation for Cpp1-only type spellings, prefix address-of, and
   unsupported capture syntax.
+- `include/cppfrontier/pipeline.hpp`, `src/function_expressions.cpp`:
+  `extract_function_expressions`, which replaces each unnamed function
+  expression with a generated name and appends its declaration to the tokens.
 - `include/cppfrontier/ast.hpp`, `src/parser.cpp`, `src/statement_parser.cpp`:
   bounded recursive-descent declaration and statement parsing.
+- `include/cppfrontier/expression.hpp`, `src/expression_parser.cpp`: the
+  untyped expression tree parsed from an expression's tokens, and the
+  expression-level checks that read it.
 - `include/cppfrontier/ir.hpp`, `src/ir_builder.cpp`: AST-to-IR construction,
   stable symbol allocation, and scope records for parameters (including
   statement, range and catch parameters), locals, and blocks.
@@ -71,6 +79,12 @@ The project, its namespace, include paths and targets are named
   subjects.
 - `src/exclusivity.cpp`: `check_exclusivity`, the `exclusivity` experiment's
   check that an `inout` or `out` argument is not used by another argument.
+- `src/try_operator.cpp`: `check_try_operator`, where the `try-operator`
+  experiment's `?` may appear.
+- `src/known_types.*`: the types the declarations state for values and the
+  functions a call may name, for the flow analyses of `src/safety.cpp` and
+  for `check_exclusivity`.
+- `src/pretty_print.cpp`: `pretty_print_declaration`, the `@print` output.
 - `src/ir_walk.hpp`: small declaration and statement traversal helpers shared by
   IR transforms. Traversal is post-order for declarations; it is not a general
   visitor framework.
@@ -110,7 +124,9 @@ The project, its namespace, include paths and targets are named
   upstream, rather than lookup.
 - `src/symbol_resolver.cpp`: token-to-symbol references by scope lookup; a
   capture `x$` refers to what `x` names where its function expression appears.
-- `src/safety.cpp`: initialization diagnostics. Default-on integer division and
+- `src/safety.cpp`: `analyze_safety` (initialization, definite last uses,
+  mixed-sign comparisons, and the `use-after-move` and `linear` flow
+  analyses) and `check_pointer_safety`. Default-on integer division and
   modulo checks are emitted by the expression renderer, not by this analyzer.
 - `src/include_policy.cpp`: standard-header inference and shared `#include`
   parsing.
@@ -231,14 +247,23 @@ remove exception or RTTI syntax from user source.
   constrains),
   then type definitions, Cpp1 lines and
   remaining function declarations (and `extern` declarations of typed
-  namespace-scope objects) in source order, then function definitions,
-  using-declarations of Cpp2 functions, and the objects' definitions. A
+  namespace-scope objects) in source order, then the declarations marked
+  `is_defined_last` (a trait's `Trait_calls`), then function and out-of-line
+  member definitions,
+  using-declarations of Cpp2 functions, and the objects' definitions in source
+  order, and last the metafunctions' `trailing_cpp1`. A definition that names
+  a later function with a deduced return type, or uses the token of a later
+  deduced operator, waits until after that function's definition and is
+  emitted in its namespaces; objects keep their order. Of definitions that
+  wait for each other, the earliest is emitted first, then those that waited
+  only for it. A
   namespace-scope object, `==` constant, function or type named by the Cpp1
   text of an earlier member of its namespace is declared (a constexpr function
   or a type defined) before that member, with the later constants and constexpr
   functions it names, when nothing it names is declared between them; a
   constexpr function defined with the other functions moves its definition
-  there. Namespace-scope objects need a declared type unless
+  there, unless it calls a function with a deduced return type that is not
+  yet defined. Namespace-scope objects need a declared type unless
   they are `==` constants, so each can be declared ahead. Member
   functions of types outside functions are declared in their type and defined
   with the function definitions, qualified by their enclosing types' names and
@@ -431,7 +456,7 @@ translation test alone does not establish compatibility.
   `requires` clauses.
 - Built-in `@value` expansion, as upstream's `@ordered` plus `@basic_value`:
   a defaulted strong `operator<=>`, the memberwise copy/move set, and a public
-  explicit default constructor when none is declared. Protected or virtual
+  default constructor when none is declared. Protected or virtual
   functions and non-public destructors are diagnosed.
 - Built-in `@singleton` expansion for types with default-initialized data
   members. It generates a private explicit default constructor, a public
@@ -541,6 +566,7 @@ absence of Cpp1 type information.
   cannot name a member type of its own type.
 - `virtual`, `override`, and `final this` lower to Cpp1 virtual functions
   without ref-qualifiers; a bodyless `virtual` or `override` function is pure.
+  A bodyless virtual destructor is also defined, empty, after its type.
 - Unnamed function expressions are extracted before parsing into generated
   function declarations and rendered as lambdas where they are used; `x$`
   inside them, including inside string interpolations, becomes a capture.
@@ -553,9 +579,15 @@ absence of Cpp1 type information.
   result; statement-form `inspect` and `as` alternatives are diagnosed. The
   `patterns` experiment (`docs/EXPERIMENTS.md`) adds destructuring, guards,
   alternatives, bindings and exhaustiveness over `@adt`/`@enum` subjects.
-- `pre`/`post` contracts, with optional groups and `$` captures in
-  postconditions, lower to `cpp2_default`-style checks and
-  `cpp2::finally_presuccess`.
+- `pre`/`post` contracts, with optional groups and flags and `$` captures in
+  postconditions, lower to `if (group.is_active() && !(condition))` checks
+  that call `report_violation`. Postconditions are added to a
+  `cpp2::finally_presuccess` guard, whose destructor checks them after a
+  return's value is computed; in a function without a `defer`, `return;` and
+  `return name;` run them first, before Cpp1 moves the name into the result.
+  In a `==` function each check has a `std::is_constant_evaluated()` branch
+  that tests the flags and the condition and calls
+  `cpp2::contract_violation_in_constant_evaluation()`.
 - UFCS: a call `x.f(args)` lowers to `CPP2_UFCS(f)(x, args)` (with
   `_TEMPLATE`, `_MOVE`/`_FORWARD` and `_NONLOCAL` variants, as upstream),
   which calls a member `f` if there is one and otherwise `f(x, args)`. A
