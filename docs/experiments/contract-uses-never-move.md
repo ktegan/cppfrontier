@@ -2,7 +2,7 @@
 
 This is the default language ([`LANGUAGE.md` "Moves and last use"](../LANGUAGE.md#moves-and-last-use)).
 
-Explored: `OPEN_QUESTIONS.md` L4, moves inside `assert`.
+Explored: moves inside `assert`.
 
 ## What it enables
 

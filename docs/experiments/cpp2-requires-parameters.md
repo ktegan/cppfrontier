@@ -1,8 +1,7 @@
 # `cpp2-requires-parameters`
 
 This is the default language ([`LANGUAGE.md` "Functions and parameters"](../LANGUAGE.md#functions-and-parameters)).
-Explored: `OPEN_QUESTIONS.md` Y4,
-requires-expressions.
+Explored: Cpp2 parameter syntax in requires-expressions.
 
 ## What it enables
 

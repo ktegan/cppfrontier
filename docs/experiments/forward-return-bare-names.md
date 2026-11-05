@@ -2,7 +2,7 @@
 
 A default rule covers this experiment ([`LANGUAGE.md` "Returns"](../LANGUAGE.md#returns)).
 
-Explored: `OPEN_QUESTIONS.md` Q15, returning a local through `-> forward`.
+Explored: returning a local through `-> forward`.
 
 ## What it enables
 

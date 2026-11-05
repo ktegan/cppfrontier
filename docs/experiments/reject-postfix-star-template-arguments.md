@@ -1,8 +1,7 @@
 # `reject-postfix-star-template-arguments`
 
 This is the default language ([`LANGUAGE.md` "Types"](../LANGUAGE.md#types)).
-Explored: `OPEN_QUESTIONS.md` Y3,
-`std::vector<Foo*>` in a template argument.
+Explored: `std::vector<Foo*>` in a template argument.
 
 ## What it enables
 
