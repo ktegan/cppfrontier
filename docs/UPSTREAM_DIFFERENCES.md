@@ -71,7 +71,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   does not parse a pack base.
 - The named-return struct of a function template carries the function's
   template head (`template<typename X> struct g_ret`, returned as `g_ret<X>`),
-  where upstream asserts. Operators get valid names such as
+  where upstream asserts, and so does a single named return's alias
+  (`template<typename T> using f_ret = T;`), which upstream declares outside
+  it, so a type naming `T` does not compile. Operators get valid names such as
   `operator_subscript_ret` where upstream would emit `operator[]_ret`.
 - `<T = int>` means `<T: type = int>`; upstream accepts only the latter. A
   trailing comma in template arguments, `std::vector<int,>`, is dropped as in
@@ -105,6 +107,11 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - A namespace-scope constant or object named by an earlier signature or member
   initializer is declared ahead of that use. Upstream emits it in source
   order, so the use does not compile.
+- A `==` function that an earlier signature, data member type or constant
+  evaluates, `g: (x: std::array<int, k()>)` before `k: () -> int == 3;`, is
+  defined ahead of that use, with the later constants it names
+  (`constexpr_function_order` port). Upstream declares it in source order and
+  defines it after the types, so the use does not compile.
 - A `==` (constexpr) function that names no Cpp2 type and no later function is
   defined at its source position, so a file-scope Cpp1 `static_assert` after
   it can call it (#1074).
@@ -155,6 +162,11 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   group and flags too, and any other `$` is a capture of the function
   expression. Upstream reports that an unnamed function cannot have
   contracts.
+- A contract's group is a value expression, as contracts.md's
+  `assert<group_c*>(c)`, and a postcondition's group and flags may hold `$`
+  captures taken on entry, `post<groups[i$], enabled$>(c)`
+  (`contract_group_expressions` port). Upstream accepts only a name, `g` or
+  `g<T>`, as the group and rejects a `$` in the group list.
 - A function expression may have a single named return value,
   `:(x: int) -> (r: int) = { r = x; }`, as a named function may
   (`function_expression_returns` port); upstream rejects every named return
@@ -201,6 +213,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   compile (#889).
 - A constructor or destructor with an expression body emits the expression as
   a statement, not a `return` (#822).
+- A body-less virtual destructor, `operator=: (virtual move this);`, is pure
+  and is defined, empty, after the type (`pure_virtual_destructor` port);
+  upstream declares it pure without a definition, so a derived type does not
+  link.
 - A typed `in` statement parameter whose initializer is a parenthesized list
   constructs a `T const` object, so `(_: std::unique_lock = (m))` deduces its
   template arguments (#1003).
@@ -297,9 +313,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   kind: the named value is a local the body initializes, so it cannot be a
   reference. Upstream emits Cpp1 that does not compile
   (`forward_named_return_error` port).
-- A body-less virtual destructor, `operator=: (virtual move this);`, is pure
-  and is defined, empty, after the type; upstream declares it pure without a
-  definition, so a derived type does not link.
+- A capture in a function expression's parameters, `:(a: int = k$)`, is
+  `capture-in-parameters`, since a default argument cannot read the lambda's
+  captures. Upstream emits a default argument that names the capture, which
+  does not compile.
 - Contracts on a function without a body (a pure virtual or `@interface`
   function, a defaulted `operator==`) are `contract-without-body`, since
   they are checked in the body; upstream drops them silently.
@@ -487,11 +504,11 @@ these differences.
   contract group, which a constant evaluation cannot, so such a function
   with contracts is never a constant expression.
 - A parameter mentioned in a postcondition is never moved by its last
-  mention in the body, since the postcondition uses it later, and `return s;` checks the postconditions before Cpp1 moves
-  `s` into the result; upstream moves it in the body, so the postcondition
-  sees a moved-from value, as it does for an expression body `= s;`, and a
-  constructor's capture `s$` or `that.m$` copies the value its member
-  initializers moved from.
+  mention in the body, since the postcondition uses it later, and `return s;`
+  checks the postconditions before Cpp1 moves `s` into the result; upstream
+  moves it in the body, so the postcondition sees a moved-from value, as it
+  does for an expression body `= s;`, and a constructor's capture `s$` or
+  `that.m$` copies the value its member initializers moved from.
 - A mention in an `assert` statement is a use but is never moved, so whether an
   earlier statement moves does not depend on contract checking; upstream moves
   inside the assertion.
@@ -763,11 +780,13 @@ these differences.
   produces, so a type with no copy or move constructor can be initialized from
   a list without narrowing.
 - Generated code includes the headers in `runtime/`, which are upstream's
-  `include/` headers with three patches to `cpp2util.h`: a bounds-checked
+  `include/` headers with four patches to `cpp2util.h`: a bounds-checked
   subscript builds its message only on failure, so it works in a constant
   expression; `unchecked_cast` falls back to `reinterpret_cast` when
-  `static_cast` does not apply; and `deferred_init` and `out` have
-  `construct_from`. See [runtime/README.md](../runtime/README.md).
+  `static_cast` does not apply; `deferred_init` and `out` have
+  `construct_from`; and `finally_presuccess` is constexpr, so a `==`
+  function's postconditions are checked in a constant evaluation. See
+  [runtime/README.md](../runtime/README.md).
 - The runtime also carries additions and headers used only by experiments,
   listed in [runtime/README.md](../runtime/README.md). They do not change
   programs that enable no experiment.
