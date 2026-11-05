@@ -3391,19 +3391,24 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     is_function_expression_name(name);
             });
         };
-        // A signature naming a function declared after it waits for that declaration.
+        // A signature naming a function declared after it waits for that
+        // declaration, and one naming a constexpr function, which it may
+        // evaluate, for that function's definition.
         auto last_function_at = std::map<std::string, std::pair<std::uint32_t, std::uint32_t>>{};
+        auto constexpr_functions = std::set<std::string>{};
         ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
             if (declaration.kind != declaration_kind::function) return;
             auto& last = last_function_at[declaration.name];
             last = std::max(last, std::pair{declaration.span.begin.line, declaration.span.begin.column});
+            if (declaration.is_constexpr) constexpr_functions.insert(declaration.name);
         });
         const auto names_later_function = [&](const ir_declaration& declaration,
                                               const std::set<std::string>& used) {
             const auto begin = std::pair{declaration.span.begin.line, declaration.span.begin.column};
             return std::any_of(used.begin(), used.end(), [&](const auto& name) {
                 const auto found = last_function_at.find(name);
-                return found != last_function_at.end() && found->second > begin;
+                return constexpr_functions.contains(name) ||
+                    (found != last_function_at.end() && found->second > begin);
             });
         };
         const auto collect = [&](const auto& self, const ir_declaration& declaration) -> void {
