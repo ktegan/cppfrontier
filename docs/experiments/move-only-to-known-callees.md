@@ -92,10 +92,11 @@ Without the flag, every last use moves. The move of `file` into the
 auto send(Message m) -> decltype(auto) { return archive(cpp2::move(m)); }
 auto store(Message m, std::vector<Message>& box) -> decltype(auto) { return CPP2_UFCS(push_back)(box, cpp2::move(m)); }
 // ...
-    write_report(cpp2::move(file), CPP2_UFCS(size)(cpp2::move(box)));
+    write_report(CPP2_FORWARD(file), CPP2_UFCS(size)(CPP2_FORWARD(box)));
 ```
 ```
-mk.cpp:54:28: error: cannot bind non-const lvalue reference of type ‘std::ostream&’ {aka ‘std::basic_ostream<char>&’} to an rvalue of type ‘std::basic_ostream<char>’
+cpp2util.h:333:62: error: cannot bind non-const lvalue reference of type ‘std::ostream&’ {aka ‘std::basic_ostream<char>&’} to an rvalue of type ‘std::basic_ostream<char>’
+mk.cpp:54:18: note: in expansion of macro ‘CPP2_FORWARD’
 ```
 
 With the flag, `archive` is known to take `m` by `copy`, so `send` still

@@ -1,11 +1,11 @@
 # Cpp2 runtime
 
-The headers that generated Cpp1 includes: `cpp2util.h` and its companions
-`cpp2regex.h`, `cpp2taylor.h`, `cpp2ad_stack.h` and `cpp2units.h`. All but
-the last are copied from
+The headers that generated Cpp1 includes. `cpp2util.h` and its companions
+`cpp2regex.h`, `cpp2taylor.h` and `cpp2ad_stack.h` are copied from
 upstream cppfront `include/` (checkout 66eb614) so that language experiments can
-change the runtime too. `cpp2try.h` is cppfrontier's own: the `try-operator`
-experiment's `cpp2::try_hold` and `cpp2::try_failure` (docs/EXPERIMENTS.md).
+change the runtime too; the others are this project's own. `cpp2try.h` holds
+the `try-operator` experiment's `cpp2::try_hold` and `cpp2::try_failure`
+(docs/EXPERIMENTS.md), included when lowering hoists a `?` operand.
 
 Differences from upstream in `cpp2util.h`. The first four are collected in
 `upstream.patch` for submission upstream, the rest in `experiments.patch`:
@@ -44,21 +44,22 @@ Differences from upstream in `cpp2util.h`. The first four are collected in
   or an aggregate.
 
 Differences in `cpp2regex.h`, collected in `regex.patch`, which follow Perl's
-matching rules (notes/regex_status.md) and go with the matchers that
+matching rules and go with the matchers that
 `src/regex_metafunction.cpp` generates:
 
 - A lazy quantifier backtracks into its repetitions as a greedy one does, and a
-  possessive one takes the first greedy match; both used to take each
-  repetition's first match only, so `(?:a|ab)+?c` did not match `abc`.
+  possessive one takes the first greedy match; upstream's take each
+  repetition's first match only, so there `(?:a|ab)+?c` does not match `abc`.
 - A repetition that matches nothing ends the loop, also at the end of the
-  string, so `(a?)+?b` no longer loops forever and `(a?)?` matches `""` with
-  group 1 set.
+  string, so `(a?)+?b` does not loop forever, as upstream's does, and
+  `(a?)?` matches `""` with group 1 set.
 - A backreference to a group that has not matched fails.
 - `^`, `$` and `\Z` test the position in the forward string, so they also work
   in a lookbehind, and `^` with the `m` flag does not match after a newline
   that ends the string.
 - A search tries every position also for a pattern with `\G`, which the
-  generated matcher checks as an assertion, so `matcher::is_start_match` is gone.
+  generated matcher checks as an assertion, so there is no
+  `matcher::is_start_match`.
 - `search`, `match` and `find_all` with a string and a `start` search the
   string from `start` as Perl does from pos(): `^`, `\A`, `\b` and lookbehind
   see the text before `start`, group positions count from the start of the
@@ -67,10 +68,10 @@ matching rules (notes/regex_status.md) and go with the matchers that
 - A group is opened (`open_group`) and closed (`close_group`); its match
   changes only when it closes, so a backreference inside the group sees its
   previous repetition. A generated function that fails restores the groups
-  as they were on entry, so the group reset functions are gone.
+  as they were on entry, so there are no group reset functions.
 
-`cpp2units.h` is cppfrontier's own: the `cpp2::quantity` template that `@unit`
-types alias (docs/EXPERIMENTS.md).
+`cpp2units.h` is this project's own: the `cpp2::quantity` template that `@unit`
+types alias (docs/EXPERIMENTS.md), included when a file uses `@unit`.
 
 `cpp2checked.h` is this project's own: the `cpp2::checked_*` helpers of
 experiment `checked-arithmetic`, included after `cpp2util.h` when the
