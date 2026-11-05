@@ -233,7 +233,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `return expr;` is an error there, even when `expr` is a `void` call.
 - **Named return values** are `out` (the default). A `forward` named return
   is `forward-named-return`: it would be a reference the body binds, and one
-  value is forwarded with `-> forward T`.
+  value is forwarded with `-> forward T`. A function expression may have a
+  single named return value, `:(x: int) -> (r: int) = { r = x; }`, returned
+  as the value itself as in a named function, but not several.
 - **What a return refers into** is the object named by its leading name,
   followed through member accesses, subscripts, calls, postfix operators and
   parentheses, up to a postfix `*` dereference. So `return s.x;` refers into

@@ -203,6 +203,11 @@ states the rules in full.
   local, parameter or data member, and by an operator's token in its
   source: `-` in `n - 1` but not in `->`, `[` for `[]`, a `(` after an
   operand for `()`, `!=` also for `==`, and each relation also for `<=>`.
+  Only definitions move: a default argument, a data member's initializer or
+  a `decltype` that calls a later deduced function stays an error. Moving that
+  function's definition ahead would rely on the same name matching, and a
+  member `size` and a free `size` would look alike, so it could reorder code
+  that compiles today.
 - **Namespace-scope objects** need a declared type unless they are `==`
   constants, since a deduced type cannot be declared before its definition.
 

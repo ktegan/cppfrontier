@@ -155,6 +155,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   group and flags too, and any other `$` is a capture of the function
   expression. Upstream reports that an unnamed function cannot have
   contracts.
+- A function expression may have a single named return value,
+  `:(x: int) -> (r: int) = { r = x; }`, as a named function may
+  (`function_expression_returns` port); upstream rejects every named return
+  there, reporting that it "currently cannot return multiple values".
 - `inspect` is accepted as a declaration initializer, an `=` function body
   (`f: (o) -> std::string = inspect o -> std::string { ... };`) and an
   alternative value, where upstream reports that only inspect expressions are
