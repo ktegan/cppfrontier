@@ -4025,7 +4025,7 @@ TEST_CASE("a function alias returning an empty list value-initializes", "[ports]
         "pair: () -> std::pair<int, int> == (3, 4);\n"
         "main: () = { std::cout << empty().size() << pair().second; }\n");
     INFO(cpp1);
-    CHECK(cpp1.find("return {}; }") != std::string::npos);
+    CHECK(cpp1.find("return std::string{}; }") != std::string::npos);
     CHECK(run_mixed_program(cpp1, "ports-alias-empty-list") == "04");
 }
 
