@@ -185,9 +185,11 @@ target_link_libraries(cppfrontier-tests PRIVATE
 )
 
 # Warnings for the project's own code only. Aggregates are initialized
-# partially by design, leaving the other members to their defaults.
+# partially by design, leaving the other members to their defaults. A function
+# name used as a condition, such as `!f`, is an error.
 foreach(target cppfrontier cppfrontier-bin cppfrontier-lsp cppfrontier-tests)
-  target_compile_options(${target} PRIVATE -Wall -Wextra -Wswitch -Wno-missing-field-initializers)
+  target_compile_options(${target} PRIVATE -Wall -Wextra -Wswitch -Wno-missing-field-initializers
+    -Werror=address)
 endforeach()
 
 include(CTest)
