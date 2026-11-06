@@ -1,0 +1,60 @@
+// Source: types.md "implicit" and LANGUAGE.md "Constructors are explicit".
+// Exercises: a list returned to a type whose constructors are explicit, in
+// every return form: block and expression bodies, `==` functions, member
+// functions and operators, branches, `inspect` results, function templates,
+// members of a type template, and function expressions.
+#include <iostream>
+#include <vector>
+
+Span: type = {
+    public lo: int = 0;
+    public hi: int = 0;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { lo = that.lo; hi = that.hi; }
+    operator=: (out this, a: int, b: int) = { lo = a; hi = b; }
+    operator+: (this, o: Span) -> Span = (lo + o.lo, hi + o.hi);
+    shift: (this, d: int) -> Span = { return (lo + d, hi + d); }
+}
+
+show: (s: Span) = { std::cout << s.lo << s.hi << " "; }
+
+block: () -> Span = { return (1, 2); }
+generic: <T: type> () -> T = { return (3, 4); }
+branch: (b: bool) -> Span = { if b { return (5, 6); } else { return (); } }
+constant: () -> Span == (7, 8);
+choose: (x: int) -> Span = inspect x -> Span { is 1 = (1, 1); is _ = (9, 9); };
+nested: () -> Span = {
+    f := :() -> std::vector<int> = { return (1, 2, 3); };
+    v := f();
+    return (unchecked_narrow<int>(v.ssize()), v[2]);
+}
+
+Pair: <T: type> type = {
+    public a: T = ();
+    public b: T = ();
+    operator=: (out this, x: T, y: T) = { a = x; b = y; }
+    operator=: (out this, that) = { a = that.a; b = that.b; }
+    swapped: (this) -> Pair = (b, a);
+    pick: <U: type> (this, u: U) -> Pair<U> = (u, u);
+}
+
+main: () = {
+    show(block());
+    show(generic<Span>());
+    show(branch(true));
+    show(branch(false));
+    show(constant());
+    show(choose(1));
+    show(choose(2));
+    show(nested());
+    std::cout << "\n";
+
+    s: Span = (1, 2);
+    show(s + s);
+    show(s.shift(10));
+    lambda := :(x: int) -> Span = { if x > 0 { return (x, x); } return (); };
+    show(lambda(4));
+    show(lambda(0));
+    p: Pair<int> = (1, 2);
+    std::cout << p.swapped().a << p.pick(2.5).b << "\n";
+}
