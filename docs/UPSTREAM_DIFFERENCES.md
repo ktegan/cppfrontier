@@ -375,8 +375,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `cpp2::impl::cmp_*` when the Cpp1 is compiled.
 - A returned expression that refers into an object the function owns, a
   local or a `copy` or `move` parameter (its leading name, through member
-  accesses, subscripts, calls, postfix operators and parentheses, up to a
-  postfix `*`), is rejected in a `-> forward T` or `-> forward_ref _`
+  accesses, subscripts, calls, postfix operators, parentheses and `move`
+  and `forward`, up to a postfix `*`), is rejected in a `-> forward T` or `-> forward_ref _`
   function, which always returns a reference; so is an `in` parameter there,
   which may be passed by value. A `-> forward _` function or an expression
   body deduces by value or by reference from the returned expression's

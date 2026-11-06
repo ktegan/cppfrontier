@@ -274,8 +274,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   single named return value, `:(x: int) -> (r: int) = { r = x; }`, returned
   as the value itself as in a named function, but not several.
 - **What a return refers into** is the object named by its leading name,
-  followed through member accesses, subscripts, calls, postfix operators and
-  parentheses, up to a postfix `*` dereference. So `return s.x;` refers into
+  followed through member accesses, subscripts, calls, postfix operators,
+  parentheses and `move` and `forward` arguments, up to a postfix `*`
+  dereference. So `return s.x;` refers into
   `s`, and `return it*.second*;` does not refer into `it`.
 - **Forwarding returns.** A reference return may not refer into an object the
   function owns: a local or a `copy` or `move` parameter. A `-> forward T` or

@@ -2198,7 +2198,7 @@ TEST_CASE("forward returns cannot return references into locals or by-value para
         "t: type = { public x: int = 0; get: (inout this) -> forward int = x; }\n"
         "f: () -> forward int = {\n    s: t = ();\n    v: std::vector<int> = ();\n    "};
     for (const auto* body : {"return s;", "return s.x;", "return v[0];", "return s.get();",
-                             "return (s).x;"}) {
+                             "return (s).x;", "return (move s).x;"}) {
         CAPTURE(body);
         CHECK(has_error(error_lines(local + body + "\n}\n"), "5:5: " + message));
     }
@@ -2209,6 +2209,19 @@ TEST_CASE("forward returns cannot return references into locals or by-value para
                       "    it := m.begin();\n    return it*.second;\n}\n"
                       "g: (p: *std::pair<int, int>) -> forward int = (p*).first;\n"
                       "h: (p: *int) -> forward int = p*;\n").empty());
+}
+
+TEST_CASE("a deduced forward return of a moved owned object is checked to be a value",
+          "[pipeline][returns][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "f: (copy v: std::string) = (move v);\n"
+        "g: () -> forward _ = { s: std::string = \"s\"; return (move s); }\n"
+        "h: (inout v: std::string) -> forward _ = (move v);\n");
+    REQUIRE(result.diagnostics.empty());
+    const auto check = std::string{"static_assert(!std::is_reference_v<decltype("};
+    CHECK(result.cpp1.find(check + "(std::move(CPP2_FORWARD(v))))") != std::string::npos);
+    CHECK(result.cpp1.find(check + "(std::move(CPP2_FORWARD(s))))") != std::string::npos);
+    CHECK(result.cpp1.find("-> decltype(auto) { return (std::move(v)); }") != std::string::npos);
 }
 
 TEST_CASE("branch initialization mismatch is reported at the declaration",
