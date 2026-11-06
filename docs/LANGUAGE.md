@@ -228,6 +228,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `_` type is a deduced `auto x_` with the prolog
   `auto x = cpp2::impl::out(x_);`, except in a constructor, whose member
   initializers may initialize it before any prolog: there it is `auto x`.
+  A function with a body must initialize it, so it cannot be named `_`
+  (`unnamed-out-parameter`).
 - **Typed `forward` parameters** add the constraint
   `std::is_convertible_v<CPP2_TYPEOF(x), std::add_const_t<T>&>`, combined with
   any written `requires` clause.

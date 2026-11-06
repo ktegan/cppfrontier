@@ -3470,6 +3470,12 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
             nullptr, copies_that ? scopes.declared_as(*that) : nullptr, declaration.span};
         auto state = analysis_state{};
         for (const auto& parameter : declaration.parameters) {
+            // The body initializes an `out` parameter, which `_` cannot name.
+            if (parameter.passing == passing_style::out && parameter.name == "_") {
+                diagnostics.push_back({"unnamed-out-parameter", diagnostic_severity::error,
+                    parameter.name_span, "an 'out' parameter must be named, since the "
+                    "function must initialize it"});
+            }
             const auto* entry = scopes.declared_as(parameter);
             if (entry != nullptr && !is_this_parameter(parameter) && parameter.name != "_") {
                 declare(state, *entry, 0, context);

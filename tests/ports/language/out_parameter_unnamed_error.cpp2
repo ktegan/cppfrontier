@@ -1,0 +1,15 @@
+// Source: functions.md "Parameters": a function initializes its `out`
+// parameter, which it cannot do when the parameter is named `_`. A body-less
+// `@interface` function and a function type may still name it `_`.
+// expect-error: (9,12): error: an 'out' parameter must be named
+// expect-error: (12,16): error: an 'out' parameter must be named
+I: @interface type = { f: (this, out _: int); }
+fp: type == * (out _: int) -> void;
+set: (out x: int) = { x = 1; }
+skip: (out _: int) = { }
+main: () = {
+    i: int;
+    f := :(out _: int) = { };
+    skip(out i);
+    f(out i);
+}
