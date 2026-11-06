@@ -761,8 +761,16 @@ private:
             split_colon_equals();
             // Only an enumerator, `name;`, omits the ':'.
             if (!at_eof() && token_at(index_).text != ":" && token_at(index_).text != ";") {
-                add_diagnostic("missing-declaration-separator", token_at(name).span,
-                               "expected ':' after declaration name");
+                if ((has_metaclass(output, "enum") || has_metaclass(output, "flag_enum")) &&
+                    token_at(index_).text != "=") {
+                    add_diagnostic("missing-semicolon", token_at(name).span,
+                                   "expected ';' after the enumerator '" +
+                                       context_.quoted(token_at(name)) + "'");
+                }
+                else {
+                    add_diagnostic("missing-declaration-separator", token_at(name).span,
+                                   "expected ':' after declaration name");
+                }
                 skip_member(before);
                 continue;
             }

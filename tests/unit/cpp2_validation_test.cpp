@@ -1351,3 +1351,10 @@ TEST_CASE("a misplaced 'throws' or contract is reported at it", "[validation][re
     CHECK(rejects_once("main: () = {\n    x: int throws = 1;\n}\n", "signature-on-object", 2, 12));
     CHECK_FALSE(translates("throws: type = { }\nh: (t: throws) -> throws = t;\n").has_errors());
 }
+
+TEST_CASE("an enumerator without its ';' is reported as missing it",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("t: @flag_enum<int> type = {\n    a;\n    b\n}\n", "missing-semicolon", 3, 5));
+    CHECK(rejects_once("t: @enum type = {\n    a\n    b;\n}\n", "missing-semicolon", 2, 5));
+    CHECK(rejects_once("t: type = {\n    a\n    b;\n}\n", "missing-declaration-separator", 2, 5));
+}
