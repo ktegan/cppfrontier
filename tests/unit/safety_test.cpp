@@ -1251,3 +1251,35 @@ TEST_CASE("a handler starts from the states in which a nested statement of its t
     CHECK(messages("try { try { x = may(); g(); } catch (e: std::runtime_error) { return 0; } } "
                    "catch (_) { x = 2; }") == some_paths);
 }
+
+TEST_CASE("an out argument in a condition initializes in the branch where it is evaluated",
+          "[safety][initializers][hunt]") {
+    const auto messages = [](const std::string& body) {
+        auto result = std::string{};
+        for (const auto& issue : cppfrontier::translator{}.translate_source(
+                 "parse: (s: std::string, out v: int) -> bool = { v = 1; return true; }\n"
+                 "f: (s: std::string) -> int = { y: int; " + body + " }\n").diagnostics) {
+            result += issue.message + "; ";
+        }
+        return result;
+    };
+    const auto not_evaluated = std::string{
+        "local variable y is used before it was initialized (an 'out' argument after '&&' or "
+        "'||' or in one inspect alternative may not be evaluated, and does not initialize it); "};
+    CHECK(messages("if s.empty() || !parse(s, out y) { return -1; } return y;").empty());
+    CHECK(messages("if !(!s.empty() && parse(s, out y)) { return -1; } return y;").empty());
+    CHECK(messages("if s.empty() || (parse(s, out y) && y > 3) { return -1; } return y;")
+              .empty());
+    CHECK(messages("if !s.empty() && parse(s, out y) { std::cout << y; return y; } else "
+                   "{ return 0; }") == "local variable y must be initialized on every path "
+                                       "(an 'out' argument after '&&' or '||' or in one "
+                                       "inspect alternative may not be evaluated, and does "
+                                       "not initialize it); ");
+    CHECK(messages("if s.empty() && parse(s, out y) { return -1; } return y;") == not_evaluated);
+    CHECK(messages("if s.empty() || (parse(s, out y) || y > 3) { return -1; } return y;")
+              .empty());
+    CHECK(messages("if !s.empty() || parse(s, out y) { return y; } return -1;") ==
+          not_evaluated);
+    CHECK(messages("for (1, 2) do (e) { if s.empty() || !parse(s, out y) { continue; } } "
+                   "return 0;") == "local variable y cannot be initialized inside a loop; ");
+}

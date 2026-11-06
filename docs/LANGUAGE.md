@@ -593,7 +593,13 @@ leaves open.
   bound where it is declared.
 - **`out` arguments** initialize only where they are evaluated on every
   path, as an assignment does, in every expression, a returned value
-  included; a `throw` ends a path. Within one expression, the initialization analysis
+  included; a `throw` ends a path. Every operand of a chain of `&&` is
+  evaluated where it is true, and of `||` where it is false, so an `if`
+  condition's `out` argument after one initializes in the branch that this
+  outcome selects, through `!` and parentheses:
+  `if !ok || !parse(out n) { return; } use(n);`. Inside a loop, an `out`
+  argument of a local declared outside it is `initialization-in-loop`,
+  whether or not it is evaluated on every path. Within one expression, the initialization analysis
   follows C++17 sequencing: the operands of `<<`, `>>`, `&&` and `||` and
   the elements of a list `(a, b)` are evaluated left to right, an
   assignment's right operand before its left, and an `inspect` subject

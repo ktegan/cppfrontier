@@ -304,6 +304,43 @@ auto evaluated_before(const expression_text& text, std::size_t first, std::size_
     }
 }
 
+// Whether the mention at token `token` of `text`, a condition, is evaluated
+// whenever the condition is `outcome`: every operand of a chain of `&&` is
+// evaluated when it is true, and of `||` when it is false, through `!` and
+// parentheses.
+auto evaluated_on_outcome(const expression_text& text, std::size_t token, bool outcome)
+    -> bool {
+    auto known = std::optional<bool>{outcome};
+    for (const auto* node = &text.root;;) {
+        const auto index = child_holding(*node, token);
+        if (!index) return true;
+        const auto& child = node->children[*index];
+        if (is_short_circuit(text, *node)) {
+            const auto conjunction = text.tokens[node->children.front().last].text == "&&";
+            if (!known || *known != conjunction) {
+                if (*index > 0) return false;
+                known.reset();
+            }
+        }
+        else if (node->kind == expression_kind::inspect &&
+                 child.kind == expression_kind::alternative) {
+            return false;
+        }
+        else if (known && node->kind == expression_kind::prefix) {
+            for (auto op = node->first; op < child.first; ++op) {
+                if (text.tokens[op].text == "!") known = !*known;
+                else known.reset();
+                if (!known) break;
+            }
+        }
+        else if ((node->kind != expression_kind::group &&
+                  node->kind != expression_kind::sequence) || node->children.size() != 1) {
+            known.reset();
+        }
+        node = &child;
+    }
+}
+
 // Whether one of `outs`, `out` arguments, is evaluated on every path through
 // the operands from the choices at `depth`.
 auto evaluated_on_every_path(const std::vector<const local_use*>& outs, std::size_t depth = 0)
@@ -997,10 +1034,16 @@ auto analyze_expression(const statement& statement, const parsed_expression& tex
                     (condition ? "in a condition " : "") + "before it was initialized" +
                     out_hint(local));
         }
-        else if (access.conditional_out && !access.assignment && !access.out_argument &&
-                 local.initialization == initialization_state::uninitialized) {
-            local.initialization = initialization_state::partial;
-            local.conditional_out = true;
+        else if (access.conditional_out && !access.assignment && !access.out_argument) {
+            if (loop_depth > local.loop_depth) {
+                report_once(local, context.diagnostics, "initialization-in-loop",
+                    at(access.position),
+                    "local variable " + local.name + " cannot be initialized inside a loop");
+            }
+            else if (local.initialization == initialization_state::uninitialized) {
+                local.initialization = initialization_state::partial;
+                local.conditional_out = true;
+            }
         }
     }
     // Deferred locals other than named return values are initialized in declaration order.
@@ -1042,6 +1085,34 @@ auto analyze_expression(const statement& statement, const parsed_expression& tex
         }
     }
     for (auto* local : initialized) local->initialization = initialization_state::initialized;
+}
+
+// Initializes, in `when_true` and `when_false`, the deferred locals that
+// `condition`, evaluated by `statement` from `entered`, passes as `out`
+// arguments evaluated whenever it is true or false, as in
+// `if ok && parse(out n) { use(n); }`.
+auto initialize_on_outcome(const statement& statement, const parsed_expression& condition,
+                           const analysis_state& entered, analysis_state& when_true,
+                           analysis_state& when_false, const analysis_context& context) -> void {
+    const auto point = context.scopes.at(statement);
+    for (const auto& [entry, uses] : uses_of_locals(condition, entered, context, point, false)) {
+        const auto& local = when_true.locals.at(entry);
+        if (entered.locals.at(entry).initialization != initialization_state::uninitialized ||
+            local.initialization != initialization_state::partial || !local.conditional_out ||
+            local.reported) {
+            continue;
+        }
+        for (auto [state, outcome] : {std::pair{&when_true, true}, {&when_false, false}}) {
+            if (std::any_of(uses.begin(), uses.end(), [&](const local_use& use) {
+                    return use.role == mention_role::out &&
+                        evaluated_on_outcome(condition.tree(), use.token, outcome);
+                })) {
+                auto& initialized = state->locals.at(entry);
+                initialized.initialization = initialization_state::initialized;
+                initialized.conditional_out = false;
+            }
+        }
+    }
 }
 
 // Reports a read in `texts`, the texts of a contract, of a deferred local
@@ -1337,14 +1408,19 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
             record_throw(&entered);
         }
         else if (const auto* branch = std::get_if<statement::if_form>(&statement.form)) {
+            const auto entered = state;
             analyze_expression(statement, branch->condition, state, context, loop_depth,
                                text_kind::condition, point);
             record_throw();
             auto bound = state;
+            auto otherwise = state;
+            initialize_on_outcome(statement, branch->condition, entered, bound, otherwise,
+                                  context);
             declare_bindings(bound, branch->bindings, loop_depth, context);
             auto then_state = analyze_branch(branch->body, bound, context, loop_depth);
             close_scope(state, then_state, context);
-            const auto else_state = analyze_branch(branch->else_body, state, context, loop_depth);
+            const auto else_state = analyze_branch(branch->else_body, otherwise, context,
+                                                   loop_depth);
             check_branch_initialization(state, then_state.leaves ? else_state : then_state,
                                         else_state.leaves ? then_state : else_state,
                                         statement.span, context.diagnostics);

@@ -663,8 +663,11 @@ these differences.
 - A path that ends in `throw` needs nothing initialized, so
   `f: (out x: int) = { throw(1); }` is accepted; upstream rejects it.
 - An `out` argument initializes only where it is evaluated on every path. One
-  after `&&` or `||` or in one inspect alternative does not, and a later use is reported as a use before initialization with a note;
-  upstream counts it as initializing.
+  after `&&` or `||` or in one inspect alternative does not, and a later use
+  is reported as a use before initialization with a note, except in the
+  branch of an `if` where the condition's outcome means it was evaluated, as
+  in `if !ok || !parse(out n) { return; } use(n);`; upstream counts it as
+  initializing everywhere.
 - Within one expression, an `out` argument initializes only the reads that
   C++17 sequences after it: the later operands of `<<`, `>>`, `&&` and `||`,
   the later elements of a list, an assignment's left operand, and the
