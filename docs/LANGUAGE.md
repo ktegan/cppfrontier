@@ -329,7 +329,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   group that `i` chose on entry, if `enabled` was then true. In a constant
   evaluation of a `==` function, which cannot read the group, the checks
   test the flags and the condition, and a violation makes the evaluation not a
-  constant expression.
+  constant expression. A group named like a predefined group, `testing`, is
+  the program's own declaration of that name where one is in scope, and
+  `cpp2::testing` elsewhere.
 - **`operator++` and `operator--`** take a single `inout` parameter
   (`increment-parameters`), since they update their operand in place; the
   postfix form that Cpp1 callers use is generated, member or not, unless the

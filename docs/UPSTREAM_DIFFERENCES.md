@@ -214,6 +214,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   captures taken on entry, `post<groups[i$], enabled$>(c)`
   (`contract_group_expressions` port). Upstream accepts only a name, `g` or
   `g<T>`, as the group and rejects a `$` in the group list.
+- A group named like a predefined group, `testing` or `bounds_safety`, is
+  the program's own declaration of that name where one is in scope, and the
+  `cpp2::` group elsewhere (`contract_group_names` port); upstream always
+  reports to the `cpp2::` group.
 - A function expression may have a single named return value,
   `:(x: int) -> (r: int) = { r = x; }`, as a named function may
   (`function_expression_returns` port); upstream rejects every named return

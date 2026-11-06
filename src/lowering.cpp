@@ -826,7 +826,10 @@ auto render_contract_check(const statement::contract_form& form,
         ? std::string{"cpp2_default"} : form.group;
     static constexpr auto predefined = std::array<std::string_view, 5>{
         "cpp2_default", "bounds_safety", "null_safety", "type_safety", "testing"};
-    if (std::find(predefined.begin(), predefined.end(), group) != predefined.end()) {
+    // A predefined group's name, unless it names a declaration of the program.
+    if (std::find(predefined.begin(), predefined.end(), group) != predefined.end() &&
+        (form.group != group || expression_options.scopes == nullptr ||
+         expression_options.scopes->lookup(group, expression_options.point) == nullptr)) {
         group = "cpp2::" + group;
     }
     else {
