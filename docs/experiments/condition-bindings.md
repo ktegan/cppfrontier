@@ -92,14 +92,20 @@ big 42, small 3, text x
 The subject of each pattern test is evaluated once, into
 `auto&& __cpp2_subject_L_C_k`, and each binding is a reference declared in
 the branch where the test held: `auto&& n = cpp2::impl::as<int>(subject);`
-or `auto&& [w, h] = cpp2::impl::as<Shape::Rect>(subject);`. A chain becomes
-nested `if`s, consecutive plain operands joined by `&&`:
+or `auto&& [w, h] = cpp2::impl::as<Shape::Rect>(subject);`. As in a
+`patterns` alternative, the bindings are compiled only where they are valid,
+which a template's subject may not be: where `subject as T` converts to a
+value, or for `(a, b)`, where the subject is `cpp2::impl::destructurable`.
+Elsewhere the test fails. A chain becomes nested `if`s, consecutive plain
+operands joined by `&&`:
 
 ```cpp
 if (auto&& __cpp2_subject_15_5_0 = s; cpp2::impl::is<Shape::Rect>(__cpp2_subject_15_5_0)) {
-    [[maybe_unused]] auto&& [w, h] = cpp2::impl::as<Shape::Rect>(__cpp2_subject_15_5_0);
-    if (cpp2::impl::cmp_greater(w,0.0)) {
-        return w * h;
+    if constexpr (requires{cpp2::impl::as<Shape::Rect>(__cpp2_subject_15_5_0);}) if constexpr (!std::is_same_v<CPP2_TYPEOF((cpp2::impl::as<Shape::Rect>(__cpp2_subject_15_5_0))), cpp2::nonesuch_>) {
+        [[maybe_unused]] auto&& [w, h] = cpp2::impl::as<Shape::Rect>(__cpp2_subject_15_5_0);
+        if (cpp2::impl::cmp_greater(w,0.0)) {
+            return w * h;
+        }
     }
 }
 ```
@@ -111,9 +117,11 @@ result, and the `else` runs when it is unset:
 {
     bool __cpp2_matched_14_5 = false;
     if (auto&& __cpp2_subject_14_5_0 = s; cpp2::impl::is<Shape::Circle>(__cpp2_subject_14_5_0)) {
-        [[maybe_unused]] auto&& [r] = cpp2::impl::as<Shape::Circle>(__cpp2_subject_14_5_0);
-        __cpp2_matched_14_5 = true;
-        area = 3.0 * r * r;
+        if constexpr (/* as above */) {
+            [[maybe_unused]] auto&& [r] = cpp2::impl::as<Shape::Circle>(__cpp2_subject_14_5_0);
+            __cpp2_matched_14_5 = true;
+            area = 3.0 * r * r;
+        }
     }
     if (!__cpp2_matched_14_5) {
         // the else-if statement
@@ -125,17 +133,19 @@ A body that ends with `return`, `break` or `continue` needs no flag: the
 `else` follows the nested `if`s in a plain block, which only a failed test
 reaches, so the Cpp1 compiler sees that both branches return.
 
-A `while` tests each operand in turn and leaves the loop when one fails;
-the `next` clause becomes the `for`'s increment, so it runs on every path
-that continues:
+A `while` tests each operand in turn and leaves the loop when one fails,
+or where its bindings are invalid; the `next` clause becomes the `for`'s
+increment, so it runs on every path that continues:
 
 ```cpp
 for (;; CPP2_UFCS(pop)(queue)) {
     if (!(!CPP2_UFCS(empty)(queue))) break;
     auto&& __cpp2_subject_33_5_1 = CPP2_UFCS(front)(queue);
     if (!(cpp2::impl::is<int>(__cpp2_subject_33_5_1))) break;
-    [[maybe_unused]] auto&& x = cpp2::impl::as<int>(__cpp2_subject_33_5_1);
-    sum += CPP2_FORWARD(x);
+    if constexpr (!(requires{cpp2::impl::as<int>(__cpp2_subject_33_5_1);})) break; else if constexpr (!(!std::is_same_v<CPP2_TYPEOF((cpp2::impl::as<int>(__cpp2_subject_33_5_1))), cpp2::nonesuch_>)) break; else {
+        [[maybe_unused]] auto&& x = cpp2::impl::as<int>(__cpp2_subject_33_5_1);
+        sum += CPP2_FORWARD(x);
+    }
 }
 ```
 
@@ -208,5 +218,6 @@ Full entry: [`docs/EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
 
 Tests: [`condition_bindings.cpp2`](../../tests/ports/experiments/condition_bindings.cpp2),
 [`condition_bindings_error.cpp2`](../../tests/ports/experiments/condition_bindings_error.cpp2),
-[`condition_bindings_default.cpp2`](../../tests/ports/experiments/condition_bindings_default.cpp2);
+[`condition_bindings_default.cpp2`](../../tests/ports/experiments/condition_bindings_default.cpp2),
+[`condition_bindings_templates.cpp2`](../../tests/ports/experiments/condition_bindings_templates.cpp2);
 [`experiment_condition_bindings_test.cpp`](../../tests/unit/experiment_condition_bindings_test.cpp).

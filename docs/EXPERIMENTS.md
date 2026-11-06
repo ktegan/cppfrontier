@@ -437,6 +437,8 @@ entry here is the reference for its exact rules and implementation.
   node whose second child is an `alternative`. The names are `auto&&`
   references in scope in the later operands and the guarded body only
   (`if_form::bindings`, `loop_form::bindings`; `scope_model::add_bound`).
+  As in an alternative, a test whose bindings are invalid for a template's
+  subject fails without them being compiled.
   A pattern test anywhere else is `condition-binding-position`, including
   under `||`, `!` or parentheses, and in `do`-`while`, `next`, `if
   constexpr` and `for`; a binding that is not a name, `as _` and a name

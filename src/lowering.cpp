@@ -1073,6 +1073,11 @@ auto render_bound_if(const statement& statement, const cpp1_expression_options& 
         output += indent(level) + "if (auto&& " + name + " = " + operand.subject + "; " +
             operand.test + ") {\n";
         ++level;
+        if (!operand.guards.empty()) {
+            output += indent(level++);
+            for (const auto& guard : operand.guards) output += "if constexpr (" + guard + ") ";
+            output += "{\n";
+        }
         output += indent(level) + operand.bindings + "\n";
     }
     flush();
@@ -1104,24 +1109,35 @@ auto render_bound_while(const statement& statement,
                         const std::string& next, line_text& output, int depth,
                         lowering_options& expression_options) -> void {
     const auto& form = statement.as<statement::loop_form>();
-    const auto indent = std::string(depth * 4, ' ');
-    const auto inner = std::string((depth + 1) * 4, ' ');
     const auto prefix = std::string{generated_name_prefix} + "subject_" +
         generated_suffix(statement) + "_";
     const auto operands = render_cpp1_condition(form.condition, condition_options, prefix);
-    output += indent + (next.empty() ? std::string{"while (true) {\n"}
-                                     : "for (;; " + next + ") {\n");
+    output += std::string(depth * 4, ' ') + (next.empty() ? std::string{"while (true) {\n"}
+                                                          : "for (;; " + next + ") {\n");
+    auto level = depth + 1;
+    const auto indent = [&] { return std::string(level * 4, ' '); };
     for (const auto& operand : operands) {
         if (!operand.subject.empty()) {
-            output += inner + "auto&& " + prefix + std::to_string(&operand - operands.data()) +
+            output += indent() + "auto&& " + prefix + std::to_string(&operand - operands.data()) +
                 " = " + operand.subject + ";\n";
         }
-        output += inner + "if (!(" + operand.test + ")) break;\n";
-        if (!operand.bindings.empty()) output += inner + operand.bindings + "\n";
+        output += indent() + "if (!(" + operand.test + ")) break;\n";
+        if (!operand.guards.empty()) {
+            output += indent();
+            for (const auto& guard : operand.guards) {
+                output += "if constexpr (!(" + guard + ")) break; else ";
+            }
+            output += "{\n";
+            ++level;
+        }
+        if (!operand.bindings.empty()) output += indent() + operand.bindings + "\n";
     }
     auto loop_options = expression_options;
-    render_labeled_iteration(cpp1_label(form), form.body, output, depth + 1, loop_options);
-    output += indent + "}\n";
+    render_labeled_iteration(cpp1_label(form), form.body, output, level, loop_options);
+    while (level > depth) {
+        --level;
+        output += indent() + "}\n";
+    }
 }
 
 // A let-else declaration (experiment `let-else`): the value held in a
