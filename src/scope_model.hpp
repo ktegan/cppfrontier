@@ -142,8 +142,14 @@ private:
         std::vector<source_span> spans;
         std::vector<item> items;
         std::vector<std::size_t> children;
-        // `using N::_;` directives, with the ordinal where each appears.
-        std::vector<std::pair<std::size_t, std::string>> using_namespaces;
+        // `using N::_;` directives, with the ordinal where each appears and the
+        // scope of the namespace it names, once resolved.
+        struct using_directive final {
+            std::size_t ordinal = scope_point::none;
+            std::string target;
+            std::size_t named = scope_point::none;
+        };
+        std::vector<using_directive> using_namespaces;
         bool generated = false;
         // The entry of the namespace or type that opens this scope.
         std::size_t owner = scope_point::none;
@@ -199,6 +205,9 @@ private:
 
     [[nodiscard]] auto ordered(std::size_t scope) const -> bool;
     [[nodiscard]] auto find_in(std::size_t scope, std::size_t ordinal, std::string_view name) const
+        -> const entry*;
+    // A member of `scope`, or of a namespace a using-directive in it names.
+    [[nodiscard]] auto find_member(std::size_t scope, std::string_view name) const
         -> const entry*;
     [[nodiscard]] auto qualified(std::string_view name, scope_point point, int depth) const
         -> const entry*;

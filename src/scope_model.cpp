@@ -85,6 +85,21 @@ scope_model::scope_model(const ir_program& program) {
                                              point.scope, point.ordinal, false));
     }
     parameter_symbols_.clear();
+    // Each using-directive names the namespace its target finds where it
+    // appears, through the directives resolved before it.
+    for (auto changed = true; changed;) {
+        changed = false;
+        for (auto scope = std::size_t{0}; scope < scopes_.size(); ++scope) {
+            for (auto& directive : scopes_[scope].using_namespaces) {
+                if (directive.named != none) continue;
+                const auto* named = qualified(directive.target, {scope, directive.ordinal}, 0);
+                if (named != nullptr) named = resolve(*named);
+                if (named == nullptr || named->inner == none) continue;
+                directive.named = named->inner;
+                changed = true;
+            }
+        }
+    }
 }
 
 auto scope_model::add_scope(scope_kind kind, std::size_t parent, std::size_t anchor,
@@ -194,9 +209,8 @@ auto scope_model::add_declaration(const ir_declaration& declaration, std::size_t
     generated = generated || declaration.is_generated;
     if (declaration.kind == declaration_kind::using_declaration &&
         declaration.using_name.ends_with("::_")) {
-        scopes_[scope].using_namespaces.emplace_back(
-            scopes_[scope].items.size(),
-            declaration.using_name.substr(0, declaration.using_name.size() - 3));
+        scopes_[scope].using_namespaces.push_back({scopes_[scope].items.size(),
+            declaration.using_name.substr(0, declaration.using_name.size() - 3)});
         return;
     }
     if (declaration.name == "this") return;
@@ -338,8 +352,8 @@ auto scope_model::add_statement(const statement& value, std::size_t scope, bool 
         }
         else if constexpr (std::is_same_v<form_type, statement::using_form>) {
             if (form.name.ends_with("::_")) {
-                scopes_[scope].using_namespaces.emplace_back(
-                    ordinal, form.name.substr(0, form.name.size() - 3));
+                scopes_[scope].using_namespaces.push_back(
+                    {ordinal, form.name.substr(0, form.name.size() - 3)});
                 return;
             }
             auto local = entry{};
@@ -475,13 +489,26 @@ auto scope_model::unqualified(std::string_view name, scope_point point, int dept
     for (auto scope = point.scope, ordinal = point.ordinal; scope != none;
          ordinal = scopes_[scope].anchor, scope = scopes_[scope].parent) {
         if (const auto* found = find_in(scope, ordinal, name)) return found;
-        for (const auto& [at, target] : scopes_[scope].using_namespaces) {
-            if (ordered(scope) && at > ordinal) continue;
-            const auto* named = qualified(target, {scope, at}, depth + 1);
-            if (named == nullptr) continue;
-            named = resolve(*named, depth + 1);
-            if (named == nullptr || named->inner == none) continue;
-            if (const auto* found = find_in(named->inner, none, name)) return found;
+        for (const auto& directive : scopes_[scope].using_namespaces) {
+            if ((ordered(scope) && directive.ordinal > ordinal) || directive.named == none) {
+                continue;
+            }
+            if (const auto* found = find_member(directive.named, name)) return found;
+        }
+    }
+    return nullptr;
+}
+
+auto scope_model::find_member(std::size_t scope, std::string_view name) const -> const entry* {
+    auto searched = std::vector<std::size_t>{scope};
+    for (auto index = std::size_t{0}; index < searched.size(); ++index) {
+        if (const auto* found = find_in(searched[index], none, name)) return found;
+        if (scopes_[searched[index]].kind != scope_kind::namespace_scope) continue;
+        for (const auto& directive : scopes_[searched[index]].using_namespaces) {
+            if (directive.named != none &&
+                std::ranges::find(searched, directive.named) == searched.end()) {
+                searched.push_back(directive.named);
+            }
         }
     }
     return nullptr;
@@ -496,7 +523,7 @@ auto scope_model::qualified(std::string_view name, scope_point point, int depth)
     for (auto index = std::size_t{0}; index + 1 < parts.size(); ++index) {
         if (index == 0 && parts.front().empty()) continue;
         const auto* found = index == 0 ? unqualified(parts[index], point, depth)
-                                       : find_in(scope, none, parts[index]);
+                                       : find_member(scope, parts[index]);
         if (found != nullptr) found = resolve(*found, depth + 1);
         // An alias of a type that is not a specialization, as `A` in `A::f`.
         if (found != nullptr && found->kind == entry_kind::type && !found->alias.empty() &&
@@ -509,7 +536,7 @@ auto scope_model::qualified(std::string_view name, scope_point point, int depth)
         }
         scope = found->inner;
     }
-    return find_in(scope, none, parts.back());
+    return find_member(scope, parts.back());
 }
 
 auto scope_model::resolve(const entry& value, int depth) const -> const entry* {
