@@ -266,8 +266,9 @@ TEST_CASE("CLI writes only the Cpp1 to stdout when an output goes there", "[cli]
     test_support::write_file(input, "p: @print type = { x: int = 1; }\nmain: () = { }\n");
     test_support::write_file(other, "f: () = { }\n");
     const auto stdout_of = [&](const std::string& command) {
-        return test_support::run_process({"sh", "-c", command + " 2>/dev/null", CPPFRONTIER_CLI,
-            input.string(), other.string()}, scratch.directory, std::chrono::seconds{10});
+        return test_support::run_process({"sh", "-c", "cd \"$3\" && " + command + " 2>/dev/null",
+            CPPFRONTIER_CLI, input.string(), other.string(), scratch.directory.string()},
+            scratch.directory, std::chrono::seconds{10});
     };
     for (const auto& command : {std::string{"exec \"$0\" stdin < \"$1\""},
                                 std::string{"exec \"$0\" -o stdout \"$1\""},
