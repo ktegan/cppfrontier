@@ -301,9 +301,22 @@ inline auto update_forward_depths(char value, delimiter_depths& depths) -> void 
     }
 }
 
-// Splits `expression:format` at the first top-level single colon outside literals.
+// Splits `expression:format` at the first top-level single colon outside
+// literals that does not begin a function expression, as the `:` of
+// `1 + :() = 2;()` does after an operator.
 inline auto split_interpolation(std::string_view expression)
     -> std::pair<std::string_view, std::optional<std::string_view>> {
+    const auto begins_function_expression = [&](std::size_t colon) {
+        const auto next = expression.find_first_not_of(" \t", colon + 1);
+        const auto previous = expression.find_last_not_of(" \t", colon - 1);
+        if (next == std::string_view::npos || previous == std::string_view::npos ||
+            (expression[next] != '(' && expression[next] != '<')) {
+            return false;
+        }
+        const auto before = expression[previous];
+        return !is_identifier_continue(before) && before != ')' && before != ']' &&
+            before != '\'' && before != '"';
+    };
     auto depths = delimiter_depths{};
     for (auto position = std::size_t{0}; position < expression.size(); ++position) {
         if (const auto found = lexeme_at(expression, position);
@@ -316,7 +329,8 @@ inline auto split_interpolation(std::string_view expression)
             ++position;
             continue;
         }
-        if (value == ':' && depths.at_top_level() && position != 0) {
+        if (value == ':' && depths.at_top_level() && position != 0 &&
+            !begins_function_expression(position)) {
             return {expression.substr(0, position), expression.substr(position + 1)};
         }
         update_forward_depths(value, depths);
