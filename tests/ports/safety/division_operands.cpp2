@@ -3,7 +3,8 @@
 // denominator are integers. `x / i / 0` divides the double `x / i`, so it is
 // not checked; upstream checks it against the type of `i`. Operands holding
 // commas, in template arguments or a function expression's captures, are one
-// macro argument each.
+// macro argument each. A fold over `/` or `%` is not checked, since its
+// denominators are not single operands; upstream's check does not compile.
 #include <iostream>
 #include <stdexcept>
 #include <utility>
@@ -13,6 +14,9 @@ throw_violation: (msg: * const char, copy _: std::source_location) = {
 }
 
 size_sum: <A, B> () -> int = sizeof(A) + sizeof(B);
+right: <Ts...: type> (xs...: Ts) -> _ = (xs / ...);
+left: <Ts...: type> (xs...: Ts) -> _ = (1000 / ... / xs);
+remainder: <Ts...: type> (xs...: Ts) -> _ = (... % xs);
 
 attempt: (name: std::string_view, copy f) = {
     std::cout << name << ": ";
@@ -44,4 +48,5 @@ main: () = {
     e /= size_sum<int, char>();
     s := sizeof(type_of(std::pair<int, char>(1, 'a')));
     std::cout << a << " " << b << " " << c << " " << d << " " << e << " " << s << "\n";
+    std::cout << right(100, 5, 2) << " " << left(5, 2) << " " << remainder(17, 5) << "\n";
 }

@@ -393,7 +393,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A division's zero check takes the type of everything before the operator,
   so `x / i / 0` with a `double x` divides a `double` and is not checked.
   Upstream takes the type of the operand just before it, `i`, and reports a
-  division by zero.
+  division by zero. A fold over `/` or `%` is not checked; upstream's check
+  of `(... / xs)` does not compile.
 - An operand of a division, a subscript or `type_of` that holds a comma
   outside parentheses, such as `f<a, b>()`, is parenthesized in its checking
   macro; upstream passes it as two macro arguments, which does not compile.

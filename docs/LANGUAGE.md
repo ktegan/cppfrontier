@@ -595,6 +595,9 @@ leaves open.
   an object, a constant (`p: *int == nullptr;`), a parameter or a template
   parameter
   (`pointer-null-initialization`, `pointer-null-assignment`).
+- **Division by zero.** A `/` or `%` is checked when its numerator, everything
+  before the operator, and its denominator are integers. A fold over `/` or
+  `%` is not checked, since its denominators are not single operands.
 - **Constant expressions.** A bounds-checked subscript works in a constant
   expression: the runtime builds the failure message only on failure.
 
