@@ -3724,8 +3724,13 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     auto directive_namespaces = std::set<std::string>{};
     const auto add_directive_namespace = [&](std::string_view target) {
         const auto separator = target.rfind("::");
-        directive_namespaces.emplace(
-            separator == std::string_view::npos ? target : target.substr(separator + 2));
+        auto name = separator == std::string_view::npos ? target : target.substr(separator + 2);
+        // A namespace's name omits the `__identifier__` that may spell it.
+        if (constexpr auto escape = std::string_view{"__identifier__"};
+            name.starts_with(escape) && name.size() > escape.size()) {
+            name.remove_prefix(escape.size());
+        }
+        directive_namespaces.emplace(name);
     };
     for (std::size_t index = 0; index < source.lines().size(); ++index) {
         const auto& line = source.lines()[index];
