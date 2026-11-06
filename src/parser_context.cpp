@@ -25,26 +25,6 @@ auto empty_initializer(const token_list& tokens, std::size_t begin, std::size_t 
     return equals;
 }
 
-namespace {
-
-auto token_text(const token_list& tokens) {
-    return [&](std::size_t index) -> std::string_view {
-        return index < tokens.size() ? std::string_view{tokens[index].text} : std::string_view{};
-    };
-}
-
-auto token_operand(const token_list& tokens) {
-    return [&](std::size_t index) {
-        if (index >= tokens.size()) return false;
-        const auto kind = tokens[index].kind;
-        return (kind == token_kind::identifier || kind == token_kind::integer_literal ||
-                kind == token_kind::string_literal || kind == token_kind::character_literal) &&
-            !detail::is_statement_word(tokens[index].text);
-    };
-}
-
-}
-
 auto template_argument_close(const token_list& tokens, std::size_t open)
     -> std::optional<std::size_t> {
     return detail::template_argument_close(token_text(tokens), token_operand(tokens), open,
@@ -75,14 +55,6 @@ auto is_requires_body(const token_list& tokens, std::size_t open) -> bool {
         before = *parameters - 1;
     }
     return tokens[before].text == "requires";
-}
-
-auto template_list_close(const token_list& tokens, std::size_t open, std::size_t end, bool type)
-    -> std::optional<std::size_t> {
-    if (type || (open != 0 && tokens[open - 1].text == ":")) return angle_close(tokens, open, end);
-    if (open == 0 || tokens[open - 1].kind != token_kind::identifier) return std::nullopt;
-    const auto close = template_argument_close(tokens, open);
-    return close && *close < end ? close : std::nullopt;
 }
 
 auto top_level_items(const token_list& tokens, std::size_t begin, std::size_t end, angle_rule rule)

@@ -88,3 +88,15 @@ TEST_CASE("an inspect of many alternatives is translated in linear time", "[scal
         return text + "    is _ = -1;\n};\nmain: () = { }\n";
     }, 250) < 8);
 }
+
+TEST_CASE("many function expressions are translated in linear time", "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{};
+        for (auto index = 0; index < count; ++index) {
+            const auto number = std::to_string(index);
+            text += "f" + number + ": () -> int = { g := :() -> int = " + number +
+                "; return g(); }\n";
+        }
+        return text + "main: () = { }\n";
+    }, 150) < 8);
+}

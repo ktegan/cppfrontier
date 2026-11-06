@@ -10,6 +10,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <unordered_map>
 #include <utility>
 #include "ir_walk.hpp"
 #include "lowering_detail.hpp"
@@ -4716,15 +4717,32 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         for (const auto& member : declaration.members) self(self, member);
     };
     for (const auto& declaration : program.declarations) collect_functions(collect_functions, declaration);
-    const auto enclosing_function = [&](const ir_declaration& lambda) {
-        const ir_declaration* innermost = nullptr;
-        for (const auto* candidate : functions) {
-            if (encloses(*candidate, lambda) &&
-                (innermost == nullptr || key(innermost->span.begin) < key(candidate->span.begin))) {
-                innermost = candidate;
+    // Spans nest, so a sweep in source order keeps on `open` the functions
+    // whose spans may enclose the next one, innermost last.
+    auto innermost_enclosing = std::unordered_map<const ir_declaration*, const ir_declaration*>{};
+    {
+        auto ordered = functions;
+        std::ranges::stable_sort(ordered, [&](const auto* left, const auto* right) {
+            return key(left->span.begin) != key(right->span.begin)
+                ? key(left->span.begin) < key(right->span.begin)
+                : key(right->span.end) < key(left->span.end);
+        });
+        auto open = std::vector<const ir_declaration*>{};
+        for (const auto* candidate : ordered) {
+            while (!open.empty() && key(open.back()->span.end) < key(candidate->span.begin)) {
+                open.pop_back();
             }
+            if (is_function_expression_name(candidate->name)) {
+                const auto outer = std::find_if(open.rbegin(), open.rend(),
+                    [&](const auto* value) { return encloses(*value, *candidate); });
+                innermost_enclosing.emplace(candidate, outer == open.rend() ? nullptr : *outer);
+            }
+            open.push_back(candidate);
         }
-        return innermost;
+    }
+    const auto enclosing_function = [&](const ir_declaration& lambda) {
+        const auto found = innermost_enclosing.find(&lambda);
+        return found == innermost_enclosing.end() ? nullptr : found->second;
     };
     const auto in_default_argument = [&](const ir_declaration& lambda) {
         const auto* innermost = enclosing_function(lambda);
@@ -4749,32 +4767,38 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     };
     const auto unsafe_blocks = options.experiments.enabled("unsafe")
         ? ir_detail::unsafe_spans(program.declarations) : std::vector<source_span>{};
+    // The first lambda and function expression of each name.
+    auto lambdas_named = std::unordered_map<std::string_view, const ir_declaration*>{};
+    for (const auto* lambda : lambda_declarations) lambdas_named.emplace(lambda->name, lambda);
+    auto function_expressions_named =
+        std::unordered_map<std::string_view, const function_expression*>{};
+    for (const auto& expression : input.function_expressions) {
+        function_expressions_named.emplace(expression.name, &expression);
+    }
     const auto render_lambda = [&](const std::string& name) -> std::optional<line_text> {
         if (!is_function_expression_name(name)) return std::nullopt;
-        const auto declaration = std::find_if(lambda_declarations.begin(),
-            lambda_declarations.end(), [&](const auto* value) { return value->name == name; });
-        const auto expression = std::find_if(input.function_expressions.begin(),
-            input.function_expressions.end(),
-            [&](const auto& candidate) { return candidate.name == name; });
-        if (declaration == lambda_declarations.end() ||
-            expression == input.function_expressions.end()) {
+        const auto declaration = lambdas_named.find(name);
+        const auto expression = function_expressions_named.find(name);
+        if (declaration == lambdas_named.end() ||
+            expression == function_expressions_named.end()) {
             return std::nullopt;
         }
         // Everything lexically inside an `unsafe` block is unchecked.
         auto lambda_options = expression_options;
         // Captures of `that` move at its last uses in the enclosing function.
-        if (const auto* enclosing = enclosing_function(**declaration);
+        if (const auto* enclosing = enclosing_function(*declaration->second);
             enclosing != nullptr && lambda_options.plan != nullptr) {
             lambda_options.that_last_uses = lambda_options.plan->that_last_uses_in(enclosing->symbol);
         }
-        if (ir_detail::inside_any(unsafe_blocks, (*declaration)->span)) {
+        const auto& lambda = *declaration->second;
+        if (ir_detail::inside_any(unsafe_blocks, lambda.span)) {
             disable_runtime_checks(lambda_options);
         }
         // Captures outside any function body, or in a default argument, are nonlocal.
-        lambda_options.nonlocal = enclosing_function(**declaration) == nullptr ||
-            in_default_argument(**declaration);
-        return render_function_expression(**declaration, *expression, lambda_options,
-                                          in_member_with_this(**declaration));
+        lambda_options.nonlocal = enclosing_function(lambda) == nullptr ||
+            in_default_argument(lambda);
+        return render_function_expression(lambda, *expression->second, lambda_options,
+                                          in_member_with_this(lambda));
     };
     // The concepts in source order, each after the later ones it names, in its
     // namespaces.
