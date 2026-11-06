@@ -3463,6 +3463,25 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
                 "uninitialized-namespace-object", diagnostic_severity::error,
                 declaration.span, "namespace-scope object must have an initializer"});
         }
+        // A default argument is evaluated in the caller, where the parameters are not.
+        for (auto later = declaration.parameters.begin(); later != declaration.parameters.end();
+             ++later) {
+            if (later->default_value.empty() || declaration.is_generated) continue;
+            auto read = std::string{};
+            for_each_mention(later->default_value.tree(), [&](const mention& value) {
+                if (!read.empty() || value.compile_time || value.function_name) return;
+                if (std::any_of(declaration.parameters.begin(), later,
+                        [&](const parameter& item) { return item.name == value.name(); })) {
+                    read = value.name();
+                }
+            });
+            if (!read.empty()) {
+                diagnostics.push_back({"default-reads-parameter", diagnostic_severity::error,
+                    later->name_span, "the default argument of '" + later->name +
+                        "' reads the parameter '" + read + "', which a default argument "
+                        "cannot do"});
+            }
+        }
         const auto expression_body = declaration.kind == declaration_kind::function &&
             !declaration.function_statements && !declaration.body.empty() &&
             !declaration.is_generated;

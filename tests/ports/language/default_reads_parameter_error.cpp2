@@ -1,0 +1,15 @@
+// Source: functions.md "Parameters": a default argument is evaluated in the
+// caller, where the parameters are not, so it cannot read one (Cpp1
+// [dcl.fct.default]). A deduced default `y := x` would otherwise lower to a
+// template default that names `x` before it is declared. `sizeof(x)` does not
+// read `x`.
+// expect-error: (10,17): error: the default argument of 'y' reads the parameter 'x'
+// expect-error: (11,19): error: the default argument of 'y' reads the parameter 'x'
+// expect-error: (13,28): error: the default argument of 'b' reads the parameter 'a'
+size_of: (x: int, y: std::size_t = sizeof(x)) -> std::size_t = y;
+typed: (x: int, y: int = x) -> int = y;
+deduced: (x: int, y := x + 1) -> int = y;
+main: () = {
+    f := :(a: std::string, b: std::size_t = a.size()) -> std::size_t = b;
+    _ = f("a", 1u);
+}
