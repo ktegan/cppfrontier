@@ -2357,13 +2357,22 @@ auto is_defined_out_of_line(const ir_declaration& declaration, const lowering_op
         !is_defaulted_comparison(declaration);
 }
 
+// A nested type of `type`, other than an alias.
+auto is_nested_type(const ir_declaration& member) -> bool {
+    return member.kind == declaration_kind::type && member.alias.empty();
+}
+
 // A type-scope object alias whose type names its enclosing type, which is
-// incomplete in the class, is declared `static const` there and defined after
-// all type definitions, as upstream.
+// incomplete in the class, or one of its nested types, whose constructors and
+// enumerators cannot be evaluated there, is declared `static const` there and
+// defined after all type definitions, as upstream.
 auto is_alias_defined_out_of_line(const ir_declaration& type, const ir_declaration& member)
     -> bool {
     return member.kind == declaration_kind::object && !member.alias.empty() &&
-        mentions_name(member.type, type.name);
+        (mentions_name(member.type, type.name) ||
+         std::ranges::any_of(type.members, [&](const ir_declaration& nested) {
+             return is_nested_type(nested) && mentions_name(member.type, nested.name);
+         }));
 }
 
 auto render_declaration(const ir_declaration& declaration,
@@ -3075,11 +3084,16 @@ auto render_out_of_line_members(const ir_declaration& type,
         }
         else if (member.is_lazy || is_alias_defined_out_of_line(type, member)) {
             // The type's name is qualified, with its template arguments,
-            // outside the type.
+            // outside the type, as are its nested types' names.
             auto alias_type = member.type;
             if (!outer.empty() || !type.template_parameters.empty()) {
                 qualify_name(alias_type, type.name,
                              parse_type(qualifier.substr(0, qualifier.size() - 2)), in_template);
+            }
+            for (const auto& nested : type.members) {
+                if (!is_nested_type(nested)) continue;
+                qualify_name(alias_type, nested.name, parse_type(qualifier + nested.name),
+                             in_template || !type.template_parameters.empty());
             }
             if (member.is_lazy) {
                 result.push_back({member.span.begin.line,

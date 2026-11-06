@@ -77,8 +77,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   namespace scope and `static constexpr` members at type scope. A typed one
   is list-initialized, `k: P == 4;` as `P k {4}`, as a typed object is.
   One whose type names its enclosing type, as an `@enum`'s enumerators do,
-  is defined right after its outermost type when that type defines its
-  constexpr functions in it (they name no type outside it) and the alias
+  or one of that type's nested types, whose constructors and enumerators
+  cannot be evaluated in it, is defined right after its outermost type when
+  that type defines its constexpr functions in it (they name no type outside it) and the alias
   names no function and nothing declared later, so a constant after the type
   can evaluate it; otherwise it is defined after all type definitions. A
   constexpr member function is defined in its type unless it names a type
