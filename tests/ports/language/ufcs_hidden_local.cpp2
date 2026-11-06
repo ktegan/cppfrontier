@@ -3,7 +3,9 @@
 // a local, a parameter or a statement parameter of an enclosing function.
 // The function expression cannot name that local, so the call is the member
 // call `x.f()`; upstream emits `CPP2_UFCS(f)(x)`, whose free-call test names
-// the local and fails as "not captured".
+// the local and fails as "not captured". With template arguments, as for a
+// call `f := y.f<T>()` in the initializer of `f`, it is `x.template f<T>()`,
+// since `x` may be dependent.
 #include <iostream>
 #include <string>
 #include <vector>
@@ -24,6 +26,19 @@ report: (b: box, total: int) = {
     std::cout << total << "\n";
 }
 
+wrapper: @value type = {
+    pick: <T> (this) -> T = T(1);
+    other: <T> (this) -> T = T(2);
+}
+
+picks: <W> (w: W) -> int = {
+    pick := w.pick<int>();
+    other := 10;
+    generic := :(x) -> int = x.other<int>() + x.pick<int>();
+    typed := :(x: W) -> int = x.other<int>();
+    return pick + other + generic(w) + typed(w);
+}
+
 main: () = {
     b: box = ();
     b.items = (1, 2, 3);
@@ -40,4 +55,5 @@ main: () = {
         each := :(x: box) -> int = x.total();
         std::cout << each(b) + total << "\n";
     }
+    std::cout << picks(wrapper()) << "\n";
 }

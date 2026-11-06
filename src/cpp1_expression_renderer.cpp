@@ -1420,7 +1420,7 @@ private:
         if (found == nullptr) return call_kind::ufcs;
         if (options_.scopes->under_initialization(*found, options_.point) ||
             options_.scopes->outside_function_expression(*found, options_.point)) {
-            return call_kind::member;
+            return templated ? call_kind::member_template : call_kind::member;
         }
         found = options_.scopes->resolve(*found);
         using kind = scope_model::entry_kind;
@@ -1522,7 +1522,7 @@ private:
             token(callee.children.front().first) == "type") {
             texts.front() = render(callee.children.front());
         }
-        // `x.template f<T>()`, since lookup from the call finds an object `f`.
+        // `x.template f<T>()`, since `x` may be dependent and `f` is a member.
         if (kind == call_kind::member_template) {
             const auto& callee = node.children.front();
             texts.front() = receiver(callee.children[0]) + ".template " + render(callee.children[1]);
