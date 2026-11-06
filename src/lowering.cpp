@@ -3662,9 +3662,55 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     std::stable_sort(identifiers.begin(), identifiers.end(), [&](const auto* left, const auto* right) {
         return at(left->span.begin) < at(right->span.begin);
     });
+    auto source_tokens = std::vector<const token*>{};
+    for (const auto& value : tokens) source_tokens.push_back(&value);
+    std::stable_sort(source_tokens.begin(), source_tokens.end(),
+        [&](const auto* left, const auto* right) {
+            return at(left->span.begin) < at(right->span.begin);
+        });
+    // The operator functions that the source of `declaration` may call: one
+    // for each operator token, `operator[]` for a `[`, `operator()` for a `(`
+    // after an operand, `operator==` also for `!=`, and `operator<=>` also for
+    // each relation.
+    const auto called_operators = [&](const ir_declaration& declaration) {
+        const auto ends_operand = [](const token& value) {
+            return value.kind == token_kind::identifier || value.text == ")" ||
+                value.text == "]" || value.text == ">" ||
+                value.kind == token_kind::integer_literal ||
+                value.kind == token_kind::string_literal ||
+                value.kind == token_kind::character_literal;
+        };
+        auto result = std::set<std::string>{};
+        const auto& span = declaration.span;
+        const auto first = std::lower_bound(source_tokens.begin(), source_tokens.end(),
+            at(span.begin),
+            [&](const auto* value, const auto& position) { return at(value->span.begin) < position; });
+        for (auto current = first;
+             current != source_tokens.end() && at((*current)->span.begin) <= at(span.end);
+             ++current) {
+            const auto& value = **current;
+            if (value.text == "(") {
+                if (current != first && ends_operand(**(current - 1))) result.insert("operator()");
+            }
+            else if (value.text == "[") result.insert("operator[]");
+            else if (value.kind == token_kind::punctuation ||
+                     value.kind == token_kind::pointer_dereference ||
+                     value.kind == token_kind::pointer_suffix) {
+                result.insert("operator" + value.text);
+                if (value.text == "!=") result.insert("operator==");
+                if (value.text == "<" || value.text == ">" || value.text == "<=" ||
+                    value.text == ">=") {
+                    result.insert("operator<=>");
+                }
+            }
+        }
+        return result;
+    };
     // Whether the text of `declaration` names a Cpp2 type or concept, or
-    // anything not declared ahead of all type definitions.
-    const auto names_late = [&](const ir_declaration& declaration) {
+    // anything not declared ahead of all type definitions, other than the
+    // types `enclosing` it.
+    const auto names_late = [&](const ir_declaration& declaration,
+                                const std::vector<std::string_view>& enclosing = {}) {
         auto first = std::lower_bound(identifiers.begin(), identifiers.end(),
             at(declaration.span.begin),
             [&](const auto* value, const auto& position) { return at(value->span.begin) < position; });
@@ -3675,7 +3721,11 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             for (std::size_t begin = 0; begin < text.size();) {
                 const auto end = std::min(text.find("::", begin), text.size());
                 const auto part = text.substr(begin, end - begin);
-                if (type_names.contains(part) || unhoisted_names.contains(part)) return true;
+                if ((type_names.contains(part) &&
+                     std::ranges::find(enclosing, part) == enclosing.end()) ||
+                    unhoisted_names.contains(part)) {
+                    return true;
+                }
                 begin = end + 2;
             }
         }
@@ -3689,14 +3739,23 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             !names_late(declaration);
     };
     // Likewise a constexpr member function that names nothing declared later is
-    // defined in its type.
+    // defined in its type, where the types enclosing it are complete.
     auto members_defined_late = std::set<const ir_declaration*>{};
-    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
-        if (declaration.kind == declaration_kind::function && declaration.is_constexpr &&
-            declaration.scope == declaration_scope::type_scope && names_late(declaration)) {
-            members_defined_late.insert(&declaration);
-        }
-    });
+    {
+        auto enclosing = std::vector<std::string_view>{};
+        const auto collect = [&](const auto& self, const ir_declaration& declaration) -> void {
+            if (declaration.kind == declaration_kind::function && declaration.is_constexpr &&
+                declaration.scope == declaration_scope::type_scope &&
+                names_late(declaration, enclosing)) {
+                members_defined_late.insert(&declaration);
+            }
+            const auto type = declaration.kind == declaration_kind::type;
+            if (type) enclosing.push_back(declaration.name);
+            for (const auto& member : declaration.members) self(self, member);
+            if (type) enclosing.pop_back();
+        };
+        for (const auto& declaration : program.declarations) collect(collect, declaration);
+    }
     expression_options.members_defined_late = &members_defined_late;
     // The namespace members that `move_named_objects` declares or defines
     // before an earlier member that names them.
@@ -3996,7 +4055,11 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 auto value = rendered_object{moves_defined(*object)
                     ? render_declaration(*object, expression_options) : render(*object), {}, {}};
                 // Its own name does not name its overloads.
-                for (const auto& name : names_in(value.text)) {
+                auto names = names_in(value.text);
+                if (!is_type(*object) && !is_namespace(*object)) {
+                    names.merge(called_operators(*object));
+                }
+                for (const auto& name : names) {
                     if (name == object->name) continue;
                     for (auto [other, last] = entries.objects.equal_range(name); other != last;
                          ++other) {
@@ -4095,7 +4158,12 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             return true;
         };
         auto named = std::vector<const named_object*>{};
-        for (const auto& name : names_in(rendered)) {
+        auto names = names_in(rendered);
+        // A function names itself, as the identifiers of its declaration do
+        // unless it is an operator.
+        if (user.kind == declaration_kind::function) names.insert(user.name);
+        if (!is_type(user) && !is_namespace(user)) names.merge(called_operators(user));
+        for (const auto& name : names) {
             for (auto [entry, last] = entries.objects.equal_range(name); entry != last; ++entry) {
                 if (not_yet_defined(*entry->second.object)) named.push_back(&entry->second);
             }
@@ -4694,57 +4762,12 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 names.erase(own);
             }
         }
-        // The operators each definition's source may call: its operator tokens,
-        // `[]` for a `[`, and `()` for a `(` after an operand.
-        auto source_tokens = std::vector<const token*>{};
-        for (const auto& value : tokens) source_tokens.push_back(&value);
-        std::stable_sort(source_tokens.begin(), source_tokens.end(),
-            [&](const auto* left, const auto* right) {
-                return at(left->span.begin) < at(right->span.begin);
-            });
-        const auto ends_operand = [](const token& value) {
-            return value.kind == token_kind::identifier || value.text == ")" ||
-                value.text == "]" || value.text == ">" ||
-                value.kind == token_kind::integer_literal ||
-                value.kind == token_kind::string_literal ||
-                value.kind == token_kind::character_literal;
-        };
-        auto symbols_of = std::vector<std::set<std::string>>(definitions.size());
+        auto operators_of = std::vector<std::set<std::string>>(definitions.size());
         for (std::size_t index = 0; index < definitions.size(); ++index) {
-            if (!defines_entity(index)) continue;
-            const auto& span = definitions[index].declaration->span;
-            auto first = std::lower_bound(source_tokens.begin(), source_tokens.end(),
-                at(span.begin),
-                [&](const auto* value, const auto& position) { return at(value->span.begin) < position; });
-            for (auto current = first;
-                 current != source_tokens.end() && at((*current)->span.begin) <= at(span.end);
-                 ++current) {
-                const auto& value = **current;
-                if (value.text == "(") {
-                    if (current != first && ends_operand(**(current - 1))) {
-                        symbols_of[index].insert("()");
-                    }
-                }
-                else if (value.text == "[") symbols_of[index].insert("[]");
-                else if (value.kind == token_kind::punctuation ||
-                         value.kind == token_kind::pointer_dereference ||
-                         value.kind == token_kind::pointer_suffix) {
-                    symbols_of[index].insert(value.text);
-                }
+            if (defines_entity(index)) {
+                operators_of[index] = called_operators(*definitions[index].declaration);
             }
         }
-        // Whether a definition may call the operator `name`; `==` is also
-        // called by `!=`, and `<=>` by each relation.
-        const auto calls_operator = [&](std::size_t index, std::string_view name) {
-            const auto& symbols = symbols_of[index];
-            const auto symbol = std::string{name.substr(8)};
-            if (symbol == "==") return symbols.contains("==") || symbols.contains("!=");
-            if (symbol == "<=>") {
-                return std::ranges::any_of(std::array{"<=>", "<", ">", "<=", ">="},
-                    [&](const char* relation) { return symbols.contains(relation); });
-            }
-            return symbols.contains(symbol);
-        };
         // Whether definition `index` waits for `other`, not yet emitted: an
         // object for the earlier objects, and any definition for a deduced
         // function it may call, its own other overloads included.
@@ -4756,7 +4779,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     other < index;
             }
             return names_of[index].contains(defined.name) ||
-                (defined.name.starts_with("operator") && calls_operator(index, defined.name));
+                operators_of[index].contains(defined.name);
         };
         const auto ready = [&](std::size_t index) {
             const auto waits = [&](std::size_t other) { return waits_for(index, other); };

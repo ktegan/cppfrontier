@@ -43,10 +43,14 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   rejected. Declaration order does not matter: a `==` constant or object
   named by a signature or member initializer earlier in its namespace is
   declared before that use, with the later constants and constexpr functions
-  it names. A constexpr function named there is defined before that use, with
-  the later constants and constexpr functions it names, whether it is
-  declared before or after it, unless it calls a function whose return type
-  is deduced and that is not defined before that use. Either stays in place
+  it names. A constexpr function named there, or an operator function whose
+  operator token is used there (`*` for `operator*`, also `!=` for
+  `operator==` and each relation for `operator<=>`), is defined before that
+  use, with the later constants and constexpr functions it names, whether it
+  is declared before or after it, unless it calls a function whose return
+  type is deduced and that is not defined before that use. A constexpr
+  member function is defined in its type, where the types enclosing it are
+  complete, unless it names another type or a later function. Either stays in place
   when something it names, or a Cpp1 line, comes between the two. A concept,
   or a type's template head or `requires` clause, may name a type alias or
   `==` constant, which is then defined before every type, with the aliases
