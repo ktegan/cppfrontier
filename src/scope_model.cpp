@@ -401,7 +401,16 @@ auto scope_model::add_statement(const statement& value, std::size_t scope, bool 
         }
         else if constexpr (std::is_same_v<form_type, statement::if_form>) {
             add_bound(value, form.bindings, form.body, scope, ordinal, generated);
-            add_nested(form.else_body, scope, ordinal, nullptr, generated);
+            // An else-if is an item of the chain's scope, which keeps a long
+            // chain's scopes shallow.
+            const auto* chained = form.else_body.size() == 1
+                ? std::get_if<statement::if_form>(&form.else_body.front()->form) : nullptr;
+            if (chained != nullptr && chained->is_else_if) {
+                add_statement(*form.else_body.front(), scope, generated);
+            }
+            else {
+                add_nested(form.else_body, scope, ordinal, nullptr, generated);
+            }
         }
         else if constexpr (std::is_same_v<form_type, statement::loop_form>) {
             const auto body = form.bindings.empty()

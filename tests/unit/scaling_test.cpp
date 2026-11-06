@@ -44,3 +44,14 @@ TEST_CASE("a chain of UFCS calls is rendered in linear time", "[scaling][hunt]")
             repeat(".g()", count) + "; }\n";
     }, 250) < 8);
 }
+
+TEST_CASE("an else-if chain is translated in linear time", "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{"f: (x: int) -> int = {\n"};
+        for (auto index = 0; index < count; ++index) {
+            text += (index == 0 ? "    if x == " : "    else if x == ") + std::to_string(index) +
+                " { return " + std::to_string(index) + "; }\n";
+        }
+        return text + "    return -1;\n}\nmain: () = { }\n";
+    }, 500) < 8);
+}
