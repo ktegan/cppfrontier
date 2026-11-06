@@ -1,0 +1,148 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: event bus: variadic templates, fold expressions,
+// std::variant with inspect, type-erased handlers, and a tiny ECS-style
+// component store. Upstream: inspect as a function's = body and a member
+// function named post, which upstream rejects; `e as E` where E is the
+// variant type itself, which upstream's runtime finds ambiguous.
+
+key_press: @value type = {
+    public key: char = ' ';
+    operator=: (out this, k: char) = { key = k; }
+}
+mouse_move: @value type = {
+    public x: int = 0;
+    public y: int = 0;
+    operator=: (out this, a: int, b: int) = { x = a; y = b; }
+}
+resize: @value type = {
+    public w: int = 0;
+    public h: int = 0;
+    operator=: (out this, a: int, b: int) = { w = a; h = b; }
+}
+
+event: type == std::variant<key_press, mouse_move, resize>;
+
+describe: (e: event) -> std::string = inspect e -> std::string {
+    is key_press = "key '" + std::string(1, (e as key_press).key) + "'";
+    is mouse_move = "move to ((e as mouse_move).x)$,((e as mouse_move).y)$";
+    is resize = "resize (std::get<resize>(e).w)$x(std::get<resize>(e).h)$";
+    is _ = "?";
+};
+
+sum_all: <Ts...: type> (xs...: Ts) -> _ = (xs + ... + 0);
+all_positive: <Ts...: type> (xs...: Ts) -> bool = (true && ... && (xs > 0));
+print_all: <Ts...: type> (xs...: Ts) = {
+    sep := "";
+    ((std::cout << std::exchange(sep, ", ") << xs), ...);
+    std::cout << "\n";
+}
+
+count_of: <T, Ts...: type> (xs...: Ts) -> int = ((std::is_same_v<T, Ts> as int) + ... + 0);
+
+bus: type = {
+    handlers: std::vector<std::function<(e: event) -> bool>> = ();
+    queue: std::deque<event> = ();
+    delivered: int = 0;
+
+    subscribe: <E> (inout this, f: std::function<(e: E) -> void>) = {
+        handlers.push_back(:(e: event) -> bool = {
+            if e is E {
+                f$(e as E);
+                return true;
+            }
+            return false;
+        });
+    }
+
+    post: <E> (inout this, e: E) = queue.push_back(event(e));
+
+    post_many: <Es...: type> (inout this, es...: Es) = { (post(es), ...); }
+
+    pump: (inout this) -> int = {
+        n := 0;
+        while !queue.empty() {
+            e := queue.front();
+            queue.pop_front();
+            for handlers do (h) {
+                if h(e) { delivered++; }
+            }
+            n++;
+        }
+        return n;
+    }
+
+    delivered_count: (this) -> int = delivered;
+}
+
+position: @struct type = { x: int = 0; y: int = 0; }
+velocity: @struct type = { dx: int = 0; dy: int = 0; }
+name_tag: @struct type = { name: std::string = (); }
+
+store: <Cs...: type> type = {
+    data: std::tuple<std::map<int, Cs>...> = ();
+    next: int = 0;
+
+    create: (inout this) -> int = next++;
+
+    put: <C> (inout this, id: int, c: C) = {
+        std::get<std::map<int, C>>(data).insert_or_assign(id, c);
+    }
+
+    get: <C> (inout this, id: int) -> *C = {
+        m: _ = std::get<std::map<int, C>>(data)&;
+        it := m*.find(id);
+        if it == m*.end() { return nullptr; }
+        return it*.second&;
+    }
+
+    each: <A, B, F> (inout this, f: F) = {
+        for std::get<std::map<int, A>>(data) do (inout kv) {
+            b := get<B>(kv.first);
+            if b { f(kv.first, kv.second, b*); }
+        }
+    }
+}
+
+main: () = {
+    std::cout << "sum (sum_all(1, 2, 3, 4.5))$ empty (sum_all())$\n";
+    std::cout << "positive (all_positive(1, 2.0, 3L))$ (all_positive(1, -2))$\n";
+    print_all(1, "two", 3.0, 'c');
+    std::cout << "ints (count_of<int>(1, 2L, 3, 'x', 4))$\n";
+
+    b: bus = ();
+    keys: std::string = "";
+    b.subscribe<key_press>(:(k: key_press) = keys&$*.push_back(k.key););
+    area := 0;
+    b.subscribe<resize>(:(r: resize) = { area&$* = r.w * r.h; });
+    log: std::vector<std::string> = ();
+    b.subscribe<event>(:(e: event) = log&$*.push_back(describe(e)););
+    b.post(key_press('h'));
+    b.post_many(key_press('i'), mouse_move(3, 4), resize(80, 24), key_press('!'));
+    n := b.pump();
+    std::cout << "pumped (n)$ delivered (b.delivered_count())$ keys '(keys)$' area (area)$\n";
+    for log do (l) { std::cout << "  " << l << "\n"; }
+
+    s: store<position, velocity, name_tag> = ();
+    a := s.create();
+    c := s.create();
+    d := s.create();
+    s.put(a, position(0, 0));
+    s.put(a, velocity(1, 2));
+    s.put(a, name_tag("ship"));
+    s.put(c, position(10, 10));
+    s.put(d, position(5, 5));
+    s.put(d, velocity(-1, 0));
+    for (1, 2, 3) do (_) {
+        s.each<position, velocity>(:(id: int, inout p: position, v: velocity) = {
+            p.x += v.dx;
+            p.y += v.dy;
+        });
+    }
+    for (a, c, d) do (id) {
+        p := s.get<position>(id);
+        t := s.get<name_tag>(id);
+        nm: std::string = "anon";
+        if t { nm = t*.name; }
+        std::cout << "(id)$ (nm)$ at (p*.x)$,(p*.y)$\n";
+    }
+}

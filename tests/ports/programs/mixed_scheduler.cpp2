@@ -1,0 +1,141 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a mixed Cpp1/Cpp2 event scheduler: Cpp1 utilities and
+// macros used from Cpp2, and Cpp2 types and templates used from Cpp1.
+// Upstream: a member function named post, which upstream parses as a
+// postcondition.
+#include <iostream>
+#include <queue>
+#include <functional>
+#include <string>
+#include <vector>
+#include <map>
+
+#define SCHED_VERSION 3
+#define SQUARE(x) ((x) * (x))
+
+namespace legacy {
+    struct clock {
+        long now = 0;
+        void advance(long dt) { now += dt; }
+    };
+
+    template <typename T>
+    T clamp_to(T v, T lo, T hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+    inline std::string banner(const std::string& s) { return "== " + s + " =="; }
+}
+
+priority: @enum type = { low; normal; high; }
+
+task: @value type = {
+    public at: i64 = 0;
+    public prio: priority = priority::normal;
+    public name: std::string = ();
+    public seq: int = 0;
+
+    operator=: (out this, a: i64, p: priority, n: std::string, s: int) = {
+        at = a;
+        prio = p;
+        name = n;
+        seq = s;
+    }
+}
+
+later: (a: task, b: task) -> bool = {
+    if a.at != b.at { return a.at > b.at; }
+    if a.prio != b.prio { return a.prio < b.prio; }
+    return a.seq > b.seq;
+}
+
+// A Cpp1 comparator wrapping the Cpp2 function.
+struct task_order {
+    bool operator()(const task& a, const task& b) const { return later(a, b); }
+};
+
+scheduler: type = {
+    queue: std::priority_queue<task, std::vector<task>, task_order> = ();
+    handlers: std::map<std::string, std::function<(inout s: scheduler, t: task) -> void>> = ();
+    public clk: legacy::clock = ();
+    public trace: std::vector<std::string> = ();
+    counter: int = 0;
+
+    operator=: (out this) = { }
+
+    on: (inout this, name: std::string, f: std::function<(inout s: scheduler, t: task) -> void>) = {
+        handlers[name] = f;
+    }
+
+    post: (inout this, delay: i64, p: priority, name: std::string) = {
+        counter++;
+        queue.push(task(clk.now + delay, p, name, counter));
+    }
+
+    run_until: (inout this, limit: i64) -> int = {
+        n := 0;
+        while !queue.empty() && queue.top().at <= limit {
+            t := queue.top();
+            queue.pop();
+            clk.advance(t.at - clk.now);
+            trace.push_back("t=(t.at)$ [(t.prio.to_string())$] (t.name)$");
+            it := handlers.find(t.name);
+            if it != handlers.end() {
+                it*.second(this, t);
+            }
+            n++;
+        }
+        return n;
+    }
+
+    pending: (this) -> int = unchecked_narrow<int>(queue.size());
+}
+
+#if SCHED_VERSION >= 3
+#define VERSION_NAME "new"
+#else
+#define VERSION_NAME "old"
+#endif
+version_text: () -> std::string = "v(SCHED_VERSION)$ (VERSION_NAME)$ squares (SQUARE(4))$";
+
+// Cpp1 code calling a Cpp2 template.
+stats: <T> type = {
+    public values: std::vector<T> = ();
+    add: (inout this, v: T) = { values.push_back(v); }
+    mean: (this) -> double = {
+        if values.empty() { return 0.0; }
+        s: double = 0.0;
+        for values do (v) { s += v; }
+        return s / unchecked_narrow<double>(values.size());
+    }
+}
+
+double cpp1_mean_of_squares(int n) {
+    stats<int> s;
+    for (int i = 1; i <= n; ++i) s.add(SQUARE(i));
+    return s.mean();
+}
+
+main: () = {
+    std::cout << legacy::banner(version_text()) << "\n";
+    s: scheduler = ();
+    ticks := 0;
+    s.on("tick", :(inout sch: scheduler, t: task) = {
+        ticks&$*++;
+        if ticks&$* < 4 { sch.post(10, priority::low, "tick"); }
+    });
+    s.on("alarm", :(inout sch: scheduler, t: task) = {
+        sch.post(0, priority::high, "wake");
+        sch.trace.push_back("  alarm seq (t.seq)$ queued wake");
+    });
+    s.on("wake", :(inout sch: scheduler, _: task) = {
+        sch.trace.push_back("  awake at (sch.clk.now)$");
+    });
+    s.post(0, priority::low, "tick");
+    s.post(15, priority::normal, "alarm");
+    s.post(15, priority::high, "report");
+    s.post(100, priority::normal, "too-late");
+    n := s.run_until(50);
+    for s.trace do (line) { std::cout << line << "\n"; }
+    std::cout << "ran (n)$, pending (s.pending())$, ticks (ticks)$, clock (s.clk.now)$\n";
+    std::cout << "clamped (legacy::clamp_to(s.clk.now, 0l, 30l))$\n";
+    std::cout << "mean of squares (cpp1_mean_of_squares(4))$\n";
+}
