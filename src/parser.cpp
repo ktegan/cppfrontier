@@ -815,17 +815,7 @@ private:
                         break;
                     }
                     ++index_;
-                    const auto alias_begin = index_;
-                    while (!at_eof() && token_at(index_).text != ";") ++index_;
-                    if (index_ == alias_begin) {
-                        add_diagnostic("missing-alias-value", token_at(index_).span,
-                                       "expected a type or namespace after '=='");
-                        complete = false;
-                    }
-                    else {
-                        member->alias = syntax_text(alias_begin, index_);
-                        check_alias_value(*member, alias_begin, index_);
-                    }
+                    complete = consume_alias(*member);
                     break;
                 }
                 else if (token_at(index_).text == "=") {
@@ -899,7 +889,10 @@ private:
                     complete = false;
                     break;
                 }
-                else break;
+                else {
+                    expect_semicolon();
+                    break;
+                }
                 if (!complete) break;
             }
             if (!complete) {
@@ -1135,6 +1128,26 @@ private:
         return true;
     }
 
+    // The value of an alias after its `==`, which ends at its `;` or where
+    // one is missing.
+    auto consume_alias(declaration& output) -> bool {
+        const auto begin = index_;
+        index_ = parser_detail::find_top_level(tokens_, begin, context_.token_count() - 1,
+            parser_detail::angle_rule::expression, [&](std::size_t position) {
+                return token_at(position).text == ";" ||
+                    (position != begin && diagnose_declaration_start(position));
+            });
+        if (index_ == begin) {
+            add_diagnostic("missing-alias-value", token_at(index_).span,
+                           "expected a type or namespace after '=='");
+            return false;
+        }
+        expect_semicolon();
+        output.alias = syntax_text(begin, index_);
+        check_alias_value(output, begin, index_);
+        return true;
+    }
+
     auto consume_definition(declaration& output) -> bool {
         if (at_eof()) return false;
         if (token_at(index_).text == "==") {
@@ -1146,15 +1159,7 @@ private:
                 }
                 if (consume_expression_body(output)) return true;
             }
-            const auto begin = index_;
-            while (!at_eof() && token_at(index_).text != ";") ++index_;
-            if (index_ == begin) {
-                add_diagnostic("missing-alias-value", token_at(index_).span,
-                               "expected a type or namespace after '=='");
-                return false;
-            }
-            output.alias = syntax_text(begin, index_);
-            check_alias_value(output, begin, index_);
+            if (!consume_alias(output)) return false;
             if (!at_eof() && token_at(index_).text == ";") ++index_;
             return true;
         }
@@ -1278,7 +1283,10 @@ private:
                 complete = false;
                 break;
             }
-            else break;
+            else {
+                expect_semicolon();
+                break;
+            }
             if (!complete) break;
         }
         output->span.end = index_ > first ? token_at(index_ - 1).span.end : output->span.begin;

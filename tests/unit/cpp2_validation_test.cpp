@@ -1273,3 +1273,17 @@ TEST_CASE("after a brace without its match only the unmatched braces are reporte
     CHECK(rejects_once("t: type = {\n    f: (this) = {\n        x := 1;\n    g: (this) = { }\n}\n"
                        "main: () = { }\n", "unterminated-block", 1, 11));
 }
+
+TEST_CASE("an alias or an object without an initializer reports its missing ';' at the end of "
+          "its scope", "[validation][recovery][hunt]") {
+    CHECK(rejects_once("t: type = {\n    u: type == int\n}\n", "missing-semicolon", 2, 16));
+    CHECK(rejects_once("u: type == int\nmain: () = { x: u = 1; }\n", "missing-semicolon", 1, 12));
+    CHECK(rejects_once("u: type == int\n", "missing-semicolon", 1, 12));
+    CHECK(rejects_once("t: type = {\n    a: int = 1;\n    b: int\n}\n", "missing-semicolon", 3, 8));
+    CHECK(rejects_once("t: @union type = {\n    a: int;\n    b: std::string\n}\n",
+                       "missing-semicolon", 3, 8));
+    CHECK(rejects_once("t: type = {\n    u: type == int;;\n}\n", "empty-declaration", 2, 20));
+    CHECK_FALSE(translates("t: type = {\n    u: type == int;\n    v: int == 2;\n"
+                           "    w: type == std::vector<u>;\n}\nn: namespace == std;\n"
+                           "w: type == std::array<int, (3 > 2)>;\n").has_errors());
+}
