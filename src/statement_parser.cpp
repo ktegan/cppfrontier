@@ -553,7 +553,8 @@ auto block_parser::flush() -> void {
         const auto type = context.syntax_text(statement_begin, *operand);
         const auto cpp1_declaration = is_declaration_name(name) &&
             (next == "=" || next == "{" || next == "(" ||
-             (next == ";" && is_builtin_type_name(type)));
+             (next == ";" && (is_builtin_type_name(type) ||
+                              type.find("::") != std::string::npos)));
         context.add_diagnostic(
             "invalid-statement-expression", diagnostic_severity::error,
             tokens[statement_begin].span, !cpp1_declaration
