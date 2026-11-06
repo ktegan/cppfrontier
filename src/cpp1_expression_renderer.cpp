@@ -1642,7 +1642,8 @@ private:
     // A comparison with an `either_sign_literal` is `cmp_less_literal(a,b)`, which
     // rejects only `bool` operands.
     // `a < b <= c` evaluates each operand once, as upstream:
-    // `[_0 = a, _1 = b, _2 = c]{ return cmp_less(_0,_1) && cmp_less_eq(_1,_2); }()`.
+    // `[_0 = a, _1 = b, _2 = c]{ return cmp_less(_0,_1) && cmp_less_eq(_1,_2); }()`,
+    // or with `constant`, `(cmp_less(a,b) && cmp_less_eq(b,c))`.
     // Chains mixing `<` with `>`, or containing `!=`, are rendered unchanged.
     auto render_comparison_chain(const expression& node, const std::vector<std::string>& texts)
         -> std::optional<std::string> {
@@ -1681,6 +1682,14 @@ private:
         if (node.children.size() == 2) {
             if (kinds == "e" || !options_.check_comparisons) return std::nullopt;
             return checked(1, texts[0], texts[1]);
+        }
+        if (options_.constant) {
+            auto body = std::string{};
+            for (auto index = std::size_t{1}; index < node.children.size(); ++index) {
+                if (!body.empty()) body += " && ";
+                body += checked(index, texts[index - 1], texts[index]);
+            }
+            return "(" + body + ")";
         }
         // A literal operand is compared as itself, a constant the compiler knows is non-negative.
         const auto literal = [&](std::size_t index) {

@@ -45,6 +45,11 @@ struct cpp1_expression_options {
     // `x.f(args)` is a member call, as in the operand of `decltype` in a type,
     // which is rendered without name lookup.
     bool member_calls = false;
+    // The text is a `requires` clause or part of a type, which is a constant
+    // or unevaluated, so a chained comparison repeats its middle operands
+    // instead of holding them in a lambda, which differs in each declaration
+    // of a template.
+    bool constant = false;
     // Name lookup for the rendered text, which appears at `point`.
     const scope_model* scopes = nullptr;
     scope_point point;

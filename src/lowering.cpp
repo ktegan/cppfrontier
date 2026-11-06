@@ -443,6 +443,7 @@ auto render_requires_clause(
     const std::vector<cpp1_expression_options::wrapped_parameter>& wrapped = {}) -> std::string {
     auto options = nonlocal_options({});
     options.member_calls = true;
+    options.constant = true;
     options.wrapped_parameters = wrapped;
     return render_cpp1_expression(text, options);
 }

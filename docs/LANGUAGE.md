@@ -606,6 +606,10 @@ leaves open.
   The literal `0` is passed as `cpp2::impl::zero`, which a comparison
   category, such as the result of `<=>`, compares with as the literal, so
   `(a <=> b) < 0` works; any other operand is compared with `0`.
+  A chain `a < b <= c` evaluates each operand once; in a `requires` clause
+  or a type, which is a constant or unevaluated, it repeats `b` instead, as
+  `cmp_less(a,b) && cmp_less_eq(b,c)`, so that each declaration of a
+  template has the same signature.
 - **Null pointers.** A pointer initialized or assigned from `nullptr`, an
   integer or `()`, also in grouping parentheses, is rejected, whether it is
   an object, a constant (`p: *int == nullptr;`), a parameter or a template

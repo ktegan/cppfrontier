@@ -270,6 +270,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   comparison category compares with it: `(a <=> b) < 0` and `a <=> b < 0`
   work. Upstream passes an `int`, which `std::strong_ordering` does not
   compare with, so neither compiles there.
+- A chained comparison in a `requires` clause or a type repeats its middle
+  operands, `(cmp_less(a,b) && cmp_less_eq(b,c))`. Upstream holds them in a
+  lambda there too, which differs in each declaration of a template, so a
+  call to a template with such a signature is ambiguous.
 
 ## Rejected where upstream accepts
 
