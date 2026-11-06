@@ -766,7 +766,7 @@ private:
             // Only an enumerator, `name;`, omits the ':'.
             if (!at_eof() && token_at(index_).text != ":" && token_at(index_).text != ";") {
                 if ((has_metaclass(output, "enum") || has_metaclass(output, "flag_enum")) &&
-                    token_at(index_).text != "=") {
+                    (token_at(index_).text == "}" || is_declaration_name(token_at(index_)))) {
                     add_diagnostic("missing-semicolon", token_at(name).span,
                                    "expected ';' after the enumerator '" +
                                        context_.quoted(token_at(name)) + "'");
