@@ -76,6 +76,13 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Object aliases** are `constexpr` in a function, `inline constexpr` at
   namespace scope and `static constexpr` members at type scope. A typed one
   is list-initialized, `k: P == 4;` as `P k {4}`, as a typed object is.
+  One whose type names its enclosing type, as an `@enum`'s enumerators do,
+  is defined right after its outermost type when that type defines its
+  constexpr functions in it (they name no type outside it) and the alias
+  names no function and nothing declared later, so a constant after the type
+  can evaluate it; otherwise it is defined after all type definitions. A
+  constexpr member function is defined in its type unless it names a type
+  outside its outermost type or something declared later.
 - **Templates.** Metafunctions come before template parameters, and a
   trailing comma in `<...>` is dropped, as in every list. A template
   parameter declared twice, and a pack that is not the last parameter of a

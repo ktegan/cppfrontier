@@ -60,6 +60,8 @@ struct lowering_options final : cpp1_expression_options {
     std::string lambda_head;
     // The constexpr member functions defined after all types.
     const std::set<const ir_declaration*>* members_defined_late = nullptr;
+    // The out-of-line object aliases defined right after their outermost type.
+    const std::set<const ir_declaration*>* aliases_defined_early = nullptr;
     // In a `==` (constexpr) function, whose contracts may be checked in a
     // constant evaluation.
     bool constant_evaluable = false;
@@ -2919,19 +2921,25 @@ struct line_chunk final {
 };
 
 // The out-of-line definitions of the member functions of `type` and its nested
-// types, each at its own line; `heads` holds the template heads of the
-// enclosing types.
+// types, each at its own line, without the object aliases defined early, or
+// (`early`) only those; `heads` holds the template heads of the enclosing types.
 auto render_out_of_line_members(const ir_declaration& type,
                                 lowering_options expression_options,
-                                std::vector<line_chunk>& result,
+                                std::vector<line_chunk>& result, bool early = false,
                                 std::string heads = {}, std::string qualifier = {}) -> void {
     const auto in_template = !heads.empty();
     heads += render_template_prefix(type, false) + render_constraint(type);
     const auto outer = qualifier;
     qualifier += render_name(type.name) + render_template_arguments(type) + "::";
     for (const auto& member : type.members) {
+        const auto defined_early = expression_options.aliases_defined_early != nullptr &&
+            expression_options.aliases_defined_early->contains(&member);
         if (member.kind == declaration_kind::type && member.alias.empty()) {
-            render_out_of_line_members(member, expression_options, result, heads, qualifier);
+            render_out_of_line_members(member, expression_options, result, early, heads,
+                                       qualifier);
+        }
+        else if (early != defined_early) {
+            continue;
         }
         else if (is_defined_out_of_line(member, expression_options)) {
             result.push_back({member.span.begin.line,
@@ -3590,7 +3598,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     });
     // Whether the text of `declaration` names a Cpp2 type or concept, or
     // anything not declared ahead of all type definitions.
-    const auto names_late = [&](const ir_declaration& declaration) {
+    const auto names_any = [&](const ir_declaration& declaration, const auto& predicate) {
         auto first = std::lower_bound(identifiers.begin(), identifiers.end(),
             at(declaration.span.begin),
             [&](const auto* value, const auto& position) { return at(value->span.begin) < position; });
@@ -3600,12 +3608,19 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             const auto& text = (*first)->text;
             for (std::size_t begin = 0; begin < text.size();) {
                 const auto end = std::min(text.find("::", begin), text.size());
-                const auto part = text.substr(begin, end - begin);
-                if (type_names.contains(part) || unhoisted_names.contains(part)) return true;
+                if (predicate(text.substr(begin, end - begin))) return true;
                 begin = end + 2;
             }
         }
         return false;
+    };
+    // Types named in `complete` are not late.
+    const auto names_late = [&](const ir_declaration& declaration,
+                                const std::set<std::string>& complete = {}) {
+        return names_any(declaration, [&](const std::string& part) {
+            return (type_names.contains(part) && !complete.contains(part)) ||
+                unhoisted_names.contains(part);
+        });
     };
     // A hoisted constexpr function that names nothing declared later is defined
     // where it appears, so Cpp1 code after it, such as a `static_assert`, and
@@ -3615,15 +3630,76 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             !names_late(declaration);
     };
     // Likewise a constexpr member function that names nothing declared later is
-    // defined in its type.
+    // defined in its type. Its body sees the types in its outermost enclosing
+    // type complete.
     auto members_defined_late = std::set<const ir_declaration*>{};
-    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
-        if (declaration.kind == declaration_kind::function && declaration.is_constexpr &&
-            declaration.scope == declaration_scope::type_scope && names_late(declaration)) {
-            members_defined_late.insert(&declaration);
+    const auto find_late_members = [&](const auto& self, const ir_declaration& declaration,
+                                       const std::set<std::string>& complete) -> void {
+        for (const auto& member : declaration.members) {
+            if (member.kind == declaration_kind::function && member.is_constexpr &&
+                member.scope == declaration_scope::type_scope && names_late(member, complete)) {
+                members_defined_late.insert(&member);
+            }
+            if (is_type(member)) self(self, member, complete);
         }
-    });
+    };
+    const auto find_types = [&](const auto& self, const ir_declaration& declaration) -> void {
+        if (is_type(declaration)) {
+            auto complete = std::set<std::string>{};
+            const auto collect = [&](const auto& inner, const ir_declaration& type) -> void {
+                complete.insert(type.name);
+                for (const auto& member : type.members) {
+                    if (is_type(member)) inner(inner, member);
+                }
+            };
+            collect(collect, declaration);
+            find_late_members(find_late_members, declaration, complete);
+            return;
+        }
+        for (const auto& member : declaration.members) self(self, member);
+    };
+    for (const auto& declaration : program.declarations) find_types(find_types, declaration);
     expression_options.members_defined_late = &members_defined_late;
+    // An object alias of its own type is defined right after its outermost
+    // type, so that a constant after that type can evaluate it, when the
+    // type's constexpr functions are defined in it and the alias names no
+    // function and nothing declared later but the types in that outermost type.
+    auto aliases_defined_early = std::set<const ir_declaration*>{};
+    const auto find_early_aliases = [&](const auto& self, const ir_declaration& declaration)
+        -> void {
+        if (!is_type(declaration)) {
+            for (const auto& member : declaration.members) self(self, member);
+            return;
+        }
+        if (declaration.is_defined_last) return;
+        auto complete = std::set<std::string>{};
+        auto aliases = std::vector<const ir_declaration*>{};
+        auto ready = true;
+        const auto collect = [&](const auto& inner, const ir_declaration& type) -> void {
+            complete.insert(type.name);
+            for (const auto& member : type.members) {
+                if (is_type(member)) inner(inner, member);
+                else if (members_defined_late.contains(&member)) ready = false;
+                else if (!member.is_lazy && is_alias_defined_out_of_line(type, member)) {
+                    aliases.push_back(&member);
+                }
+            }
+        };
+        collect(collect, declaration);
+        if (!ready) return;
+        for (const auto* alias : aliases) {
+            if (!names_late(*alias, complete) &&
+                !names_any(*alias, [&](const std::string& part) {
+                    return function_names.contains(part);
+                })) {
+                aliases_defined_early.insert(alias);
+            }
+        }
+    };
+    for (const auto& declaration : program.declarations) {
+        find_early_aliases(find_early_aliases, declaration);
+    }
+    expression_options.aliases_defined_early = &aliases_defined_early;
     // The namespace members that `move_named_objects` declares or defines
     // before an earlier member that names them.
     auto moved_objects = std::set<const ir_declaration*>{};
@@ -4064,14 +4140,23 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             result += "\n}";
             return result;
         }
+        auto result = line_text{};
         if (is_declared_at_definition(declaration)) {
-            auto result = line_text{render_template_prefix(declaration) +
-                render_constraint(declaration) + "struct " + render_name(declaration.name) + ";\n"};
-            result.append(render_declaration(declaration, expression_options,
-                                             member_mode::declaration));
-            return result;
+            result += render_template_prefix(declaration) + render_constraint(declaration) +
+                "struct " + render_name(declaration.name) + ";\n";
         }
-        return render_declaration(declaration, expression_options, member_mode::declaration);
+        result.append(render_declaration(declaration, expression_options,
+                                         member_mode::declaration));
+        if (is_type(declaration)) {
+            auto aliases = std::vector<line_chunk>{};
+            render_out_of_line_members(declaration, expression_options, aliases, true);
+            for (auto& alias : aliases) {
+                result += "\n";
+                result.begin_line(alias.line, alias.end_line);
+                result.append(std::move(alias.text));
+            }
+        }
+        return result;
     };
     auto has_out_of_line_members = [&](const auto& self, const ir_declaration& declaration)
         -> bool {
@@ -4079,7 +4164,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             std::any_of(declaration.members.begin(), declaration.members.end(),
                 [&](const auto& member) {
                     return is_defined_out_of_line(member, expression_options) || member.is_lazy ||
-                        is_alias_defined_out_of_line(declaration, member) || self(self, member);
+                        (is_alias_defined_out_of_line(declaration, member) &&
+                         !aliases_defined_early.contains(&member)) ||
+                        self(self, member);
                 });
     };
     auto is_definition = [&](const ir_declaration& declaration) {

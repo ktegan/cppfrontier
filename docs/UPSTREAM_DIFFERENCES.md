@@ -129,7 +129,11 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   bound (#1221). An alias whose type names its enclosing type also works in
   nested and templated types, where upstream reports an alpha limitation, and
   a deduced alias `w :== 7` is `static constexpr auto`, where upstream emits a
-  `static const auto` declaration that does not compile.
+  `static const auto` declaration that does not compile. Such an alias, an
+  `@enum`'s enumerators among them, is defined right after its outermost type
+  when it can be, so a constant after the type, `k: color == color::blue;`,
+  can evaluate it; upstream defines it, and the type's constexpr functions,
+  after every type, where no constant can.
 - A file that begins with `module;` or a module declaration produces output
   that begins with `module;`, then the generated includes, the global module
   fragment, the module declaration and its imports (#1190, #1358).

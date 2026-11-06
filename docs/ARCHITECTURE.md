@@ -346,7 +346,9 @@ translation test alone does not establish compatibility.
   parameters. Function-local type aliases lower to `using`; a function-local
   template alias is left to the Cpp1 compiler, which rejects it. Type-scope
   object aliases are `static constexpr` members; one whose type names its enclosing type is
-  declared `static const` and defined after all type definitions.
+  declared `static const` and defined right after its outermost type, or after all type
+  definitions when that type defines a constexpr function late or the alias names a
+  function or something declared later.
 - `using` declarations at file, namespace, type, and block scope. Qualified
   names use `using namespace::name;`; the `using namespace::_;` wildcard lowers
   to `using namespace namespace;`. The Cpp1 `using namespace` spelling is
