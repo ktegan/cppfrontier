@@ -512,6 +512,17 @@ TEST_CASE("a function naming what a Cpp1 line before it may declare is not hoist
     CHECK(cpp1.find("auto k(cpp2::impl::in<int> x) -> void;") < made);
 }
 
+TEST_CASE("a Cpp1 specialization in std does not stop hoisting", "[emitter][hunt]") {
+    const auto cpp1 = translated(
+        "#include <functional>\n"
+        "first: () = { }\n"
+        "template<> struct std::hash<int*> { std::size_t operator()(int*) const { return mix(1); } };\n"
+        "namespace std { }\n"
+        "mix: (a: int) -> std::size_t = 1u;\n");
+    CHECK(cpp1.find("auto mix(cpp2::impl::in<int> a) -> std::size_t;") <
+          cpp1.find("template<> struct std::hash"));
+}
+
 TEST_CASE("an #include with spaces after # is an include", "[emitter][hunt]") {
     const auto cpp1 = translated(
         "first: () = { }\n"

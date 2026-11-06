@@ -3178,6 +3178,8 @@ auto substitute_function_expressions(const line_text& text,
 // Names that Cpp1 lines declare as types, namespaces or concepts, or bring in
 // with a using-declaration: `struct X`, `class X`, `union X`, `enum (class) X`,
 // `using X =`, `namespace X`, `concept X`, `using a::X;` and `typedef ... X;`.
+// A qualified `struct a::X` declares nothing new, and only a header declares
+// what `std` holds.
 auto cpp1_declared_names(const source_text& source) -> std::set<std::string> {
     auto result = std::set<std::string>{};
     // The words of the Cpp1 lines; a declaration may span lines.
@@ -3199,6 +3201,10 @@ auto cpp1_declared_names(const source_text& source) -> std::set<std::string> {
                 words.push_back(text.substr(position, end - position));
                 position = end;
             }
+            else if (text.substr(position, 2) == "::") {
+                words.emplace_back("::");
+                position += 2;
+            }
             else {
                 if (value == '=') words.emplace_back("=");
                 if (value == ';') words.emplace_back(";");
@@ -3211,7 +3217,10 @@ auto cpp1_declared_names(const source_text& source) -> std::set<std::string> {
         if (word == "struct" || word == "class" || word == "union" || word == "enum") {
             auto name = index + 1;
             if (word == "enum" && (words[name] == "class" || words[name] == "struct")) ++name;
-            if (name < words.size() && words[name] != "=") result.emplace(words[name]);
+            if (name < words.size() && words[name] != "=" &&
+                (name + 1 == words.size() || words[name + 1] != "::")) {
+                result.emplace(words[name]);
+            }
         }
         else if (word == "using" && index + 2 < words.size() && words[index + 2] == "=") {
             result.emplace(words[index + 1]);
@@ -3227,6 +3236,7 @@ auto cpp1_declared_names(const source_text& source) -> std::set<std::string> {
             if (end < words.size() && words[end] == ";") result.emplace(words[end - 1]);
         }
     }
+    result.erase("std");
     return result;
 }
 
