@@ -3937,12 +3937,22 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         }
         return false;
     };
-    // Types named in `complete` are not late.
+    // A function whose result type is deduced and that is not constexpr is
+    // defined with the other functions, which is late for a call. Types named
+    // in `complete` are not late.
+    auto deduced_runtime_names = std::set<std::string>{};
+    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
+        if (declaration.kind == declaration_kind::function && !declaration.is_constexpr &&
+            deduces_result_type(declaration)) {
+            deduced_runtime_names.insert(declaration.name);
+        }
+    });
     const auto names_late = [&](const ir_declaration& declaration,
                                 const std::set<std::string>& complete = {}) {
         return names_any(declaration, [&](const std::string& part) {
             return (type_names.contains(part) && !complete.contains(part)) ||
-                unhoisted_names.contains(part);
+                unhoisted_names.contains(part) ||
+                (part != declaration.name && deduced_runtime_names.contains(part));
         });
     };
     // A hoisted constexpr function that names nothing declared later is defined
