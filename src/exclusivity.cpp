@@ -12,6 +12,7 @@
 #include <variant>
 #include <vector>
 
+#include "generated_members.hpp"
 #include "ir_walk.hpp"
 #include "known_types.hpp"
 #include "mentions.hpp"
@@ -378,6 +379,8 @@ private:
     // and ordinal there.
     [[nodiscard]] auto locate(const expression_text& text, std::size_t index,
                               source_span span) const -> source_span {
+        // Generated text has no tokens in the file.
+        if (span.begin.column >= generated_column) return span;
         const auto word = token_text(text, index);
         auto ordinal = std::count_if(text.tokens.begin(), text.tokens.begin() +
             static_cast<std::ptrdiff_t>(index),

@@ -1,5 +1,7 @@
 // Source: cppreference "if consteval" (C++23), which Cpp2 spells as Cpp1 does:
-// `if consteval` and `if !consteval` take no parentheses in the lowered Cpp1.
+// `if consteval` and `if !consteval` take no parentheses in the lowered Cpp1,
+// and an else-if after one is braced, since its else must be a compound
+// statement.
 where: () -> int == {
     if consteval { return 1; } else { return 2; }
 }
@@ -7,9 +9,16 @@ runtime_only: () -> int == {
     if !consteval { return 3; }
     return 4;
 }
+chain: (x: int) -> int == {
+    if consteval { return 0; }
+    else if x > 1 { return 2; }
+    else if x > 0 { return 1; }
+    else { return -1; }
+}
 
 main: () = {
     static_assert(where() == 1);
     static_assert(runtime_only() == 4);
-    std::cout << where() << runtime_only() << "\n";
+    static_assert(chain(5) == 0);
+    std::cout << where() << runtime_only() << " " << chain(5) << chain(1) << chain(0) << "\n";
 }

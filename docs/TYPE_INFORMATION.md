@@ -239,6 +239,10 @@ states the rules in full.
   function's definition ahead would rely on the same name matching, and a
   member `size` and a free `size` would look alike, so it could reorder code
   that compiles today.
+- **Constants defined after the types.** A constant or constexpr function
+  names a definition emitted after the types by what lookup finds for each
+  name, else by the name, a constructor by its type's name and an operator
+  by its token, as above, but for the `==` that declares it.
 - **Namespace-scope objects** need a declared type unless they are `==`
   constants, since a deduced type cannot be declared before its definition.
 

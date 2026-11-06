@@ -1,0 +1,39 @@
+// Source: LANGUAGE.md "Returns": `-> forward _` deduces by `decltype`, so it
+// returns a value for an object the function owns (a deferred local, a `copy`
+// range or statement parameter) and a reference for a name that refers into
+// the caller's object (an `inout` range or statement parameter).
+#include <iostream>
+#include <string>
+#include <type_traits>
+#include <vector>
+
+deferred: (c: bool) -> forward _ = {
+    s: std::string;
+    if c { s = "yes"; } else { s = "no"; }
+    return s;
+}
+
+first_long: (v: std::vector<std::string>) -> forward _ = {
+    for v do (copy e) { if e.ssize() > 2 { return e; } }
+    return std::string();
+}
+
+counted: (n: int) -> forward _ = {
+    (copy s: std::string = "n=") { s += std::to_string(n); return s; }
+}
+
+first_short: (inout v: std::vector<std::string>) -> forward _ = {
+    for v do (inout e) { (inout r := e) { if r.ssize() < 3 { return r; } } }
+    return v.back();
+}
+
+main: () = {
+    static_assert(std::is_same_v<decltype(deferred(true)), std::string>);
+    static_assert(std::is_same_v<decltype(first_long(std::vector<std::string>())), std::string>);
+    static_assert(std::is_same_v<decltype(counted(1)), std::string>);
+    v: std::vector<std::string> = ("abc", "de", "fghi");
+    static_assert(std::is_lvalue_reference_v<decltype(first_short(v))>);
+    first_short(v) += "!";
+    std::cout << deferred(true) << " " << deferred(false) << " " << first_long(v) << " "
+              << counted(3) << " " << v[1] << "\n";
+}

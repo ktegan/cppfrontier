@@ -229,6 +229,8 @@ public:
     [[nodiscard]] auto empty() const noexcept -> bool { return source_.empty(); }
     // The source position of token `index` of the tree, when the text knows where it begins.
     [[nodiscard]] auto position_of(std::size_t index) const -> std::optional<source_position>;
+    // Forgets where the text begins, as for generated text, whose source is not the file's.
+    auto forget_position() noexcept -> void { begin_.reset(); }
 
 private:
     std::string source_;
