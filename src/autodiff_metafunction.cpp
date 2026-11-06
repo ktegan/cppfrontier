@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <list>
 #include <optional>
+#include <set>
 #include <string_view>
 #include <unordered_map>
 
@@ -246,12 +247,17 @@ struct addition final {
 
 class declaration_handler;
 
+// The declarations each `@autodiff` options key has differentiated, across all uses.
+using differentiated_set = std::set<std::pair<symbol_id, std::string>>;
+
 class context final {
 public:
     context(const autodiff_options& value, const std::unordered_map<const ir_declaration*,
-            ir_declaration*>& parents, std::vector<diagnostic>& diagnostics)
+            ir_declaration*>& parents, differentiated_set& differentiated,
+            std::vector<diagnostic>& diagnostics)
         : fwd_suffix{value.fwd_suffix}, rws_suffix{value.rws_suffix}, order_{value.order},
-          reverse_{value.reverse}, parents_{&parents}, diagnostics_{&diagnostics} {
+          reverse_{value.reverse}, parents_{&parents}, differentiated_{&differentiated},
+          diagnostics_{&diagnostics} {
         if (order_ != 1) {
             if (reverse_) {
                 fwd_ad_type = "cpp2::taylor<double, " + std::to_string(order_ - 1) + ">";
@@ -364,6 +370,14 @@ public:
         return result;
     }
 
+    // A function called without an object is a member function, called on `this`.
+    auto is_member_function(const std::string& name) -> bool {
+        const auto functions = lookup_function_declaration(name);
+        return std::any_of(functions.begin(), functions.end(), [](const ir_declaration* f) {
+            return !f->parameters.empty() && f->parameters.front().name == "this";
+        });
+    }
+
     auto lookup_type_declaration(const std::string& name) -> std::vector<ir_declaration*> {
         auto result = lookup_declaration(name);
         std::erase_if(result, [](const ir_declaration* value) {
@@ -410,6 +424,8 @@ public:
         switch (value.kind()) {
         case expression_kind::name: return is_variable_active(value.to_string());
         case expression_kind::literal: return value.to_string().find('.') != std::string::npos;
+        // The type is not a value.
+        case expression_kind::is_as: return is_active(value.child(0));
         case expression_kind::typed_value:
         case expression_kind::sequence:
             error("AD: Unknown primary expression kind: " + value.to_string());
@@ -432,6 +448,10 @@ public:
             if (!is_func || form.terms.size() != 1) {
                 result |= is_variable_active(form.primary.to_string());
             }
+            // A member function called on `this` depends on its derivative.
+            else if (is_member_function(form.primary.to_string())) {
+                result = true;
+            }
             if (is_func) {
                 const auto call = form.terms.back().value;
                 for (std::size_t index = 1; index < call.size(); ++index) {
@@ -445,6 +465,11 @@ public:
             result |= is_active(value.child(index));
         }
         return result;
+    }
+
+    // The derivative of a passive scalar, where an expression needs one.
+    [[nodiscard]] auto zero_derivative() const -> std::string {
+        return is_taylor() ? fwd_ad_type + "()" : "0.0";
     }
 
     auto get_fwd_ad_type(const std::string& type) -> std::string {
@@ -473,12 +498,17 @@ public:
 
     auto add_as_differentiated(ir_declaration& value) -> void {
         stack.back().diff_done.push_back(&value);
+        differentiated_->emplace(value.symbol, options_key());
     }
 
     auto add_for_differentiation(ir_declaration& value) -> void {
         const auto* parent = parent_of(value);
-        // An @autodiff declaration with these options, or a member of one, has its derivative.
-        if (has_same_autodiff(value) || (parent != nullptr && has_same_autodiff(*parent))) return;
+        // An @autodiff declaration with these options, or a member of one, has its derivative,
+        // as has one that another use with these options differentiated.
+        if (has_same_autodiff(value) || (parent != nullptr && has_same_autodiff(*parent)) ||
+            differentiated_->contains({value.symbol, options_key()})) {
+            return;
+        }
         for (auto item = stack.rbegin(); item != stack.rend(); ++item) {
             if (parent != nullptr && item->decl == parent) {
                 if (std::find(item->diff_request.begin(), item->diff_request.end(), &value) ==
@@ -557,7 +587,13 @@ private:
     std::vector<std::string> restored_;
     std::vector<std::string> assigned_;
     const std::unordered_map<const ir_declaration*, ir_declaration*>* parents_;
+    differentiated_set* differentiated_;
     std::vector<diagnostic>* diagnostics_;
+
+    [[nodiscard]] auto options_key() const -> std::string {
+        return fwd_suffix + " " + rws_suffix + " " + std::to_string(order_) +
+            (reverse_ ? " reverse" : "");
+    }
     std::list<parsed_expression> parsed_;
 
     auto ad_type(const std::string& type, const std::string& suffix, const std::string& ad)
@@ -709,7 +745,10 @@ public:
                           term.child(0).to_string());
                 return {"error", "", "", false};
             }
-            return handle_expression_term(term.child(0));
+            auto inner = handle_expression_term(term.child(0));
+            // A passive group keeps its parentheses.
+            if (!inner.active) inner.primal = term.to_string();
+            return inner;
         }
         if (ctx.is_active(term)) {
             auto handler = expression_handler{ctx};
@@ -791,7 +830,7 @@ public:
             call_fwd += object_d + ", ";
             call_rws += object_b + ", ";
         }
-        else if (calls_member_function(function_name)) {
+        else if (ctx.is_member_function(function_name)) {
             // A call of a member function on `this` passes this function's `this` derivative.
             call_fwd += "this" + ctx.fwd_suffix + ", ";
             call_rws += "this" + ctx.rws_suffix + ", ";
@@ -869,15 +908,21 @@ public:
         call_rws += ");\n";
         diff.add_forward(call_fwd);
         primal_expr = call_primal;
+        // A call that may change its arguments runs once: the derivative returns its value.
+        const auto& parameters = functions.front()->parameters;
+        if (std::any_of(parameters.begin(), parameters.end(), [](const auto& value) {
+                return value.passing != passing_style::in && value.passing != passing_style::in_ref &&
+                    value.passing != passing_style::copy;
+            })) {
+            if (ctx.is_reverse()) {
+                ctx.error("AD: Alpha limitation: reverse mode for a call that may change its "
+                          "arguments: " + text);
+                return;
+            }
+            primal_expr = ret_temp + "." + ret_name;
+        }
         fwd_expr = ret_temp + "." + ret_name + ctx.fwd_suffix;
         rws_expr = "_ = " + call_rws;
-    }
-
-    auto calls_member_function(const std::string& function_name) -> bool {
-        const auto functions = ctx.lookup_function_declaration(function_name);
-        return std::any_of(functions.begin(), functions.end(), [](const ir_declaration* f) {
-            return !f->parameters.empty() && f->parameters.front().name == "this";
-        });
     }
 
     auto handle_special_function(const std::string& object, const std::string& object_d,
@@ -904,12 +949,13 @@ public:
         for (std::size_t index = 0; index < args.size(); ++index) {
             const auto number = std::to_string(index + 1);
             const auto& arg = args[index];
+            const auto arg_fwd = arg.active ? arg.fwd : ctx.zero_derivative();
             code_primal = replace_all(code_primal, "_a" + number + "_", arg.primal);
-            code_primal = replace_all(code_primal, "_ad" + number + "_", arg.fwd);
+            code_primal = replace_all(code_primal, "_ad" + number + "_", arg_fwd);
             code_fwd = replace_all(code_fwd, "_a" + number + "_", arg.primal);
-            code_fwd = replace_all(code_fwd, "_ad" + number + "_", arg.fwd);
+            code_fwd = replace_all(code_fwd, "_ad" + number + "_", arg_fwd);
             code_rws = replace_all(code_rws, "_a" + number + "_", arg.primal);
-            code_rws = replace_all(code_rws, "_ad" + number + "_", arg.fwd);
+            code_rws = replace_all(code_rws, "_ad" + number + "_", arg_fwd);
             code_rws = replace_all(code_rws, "_ab" + number + "_", arg.rws);
         }
         primal_expr = std::move(code_primal);
@@ -919,6 +965,13 @@ public:
     }
 
     auto traverse(node value) -> void {
+        if (value.kind() != expression_kind::name && value.kind() != expression_kind::assignment &&
+            !ctx.is_active(value)) {
+            // A passive expression has a zero derivative.
+            primal_expr = value.to_string();
+            fwd_expr = "()";
+            return;
+        }
         switch (value.kind()) {
         case expression_kind::assignment:
             ctx.error("AD: Assign expressions are not yet handled.");
@@ -986,14 +1039,28 @@ private:
     }
 
     auto multiplicative(node value) -> void {
+        // A Taylor operand without a derivative takes part as a zero polynomial.
+        const auto taylor_fwd = [&](const names& var) {
+            return var.active ? var.fwd : ctx.zero_derivative();
+        };
         auto var_a = handle_expression_term(value.child(0));
         for (std::size_t index = 1; index < value.size(); ++index) {
-            const auto var_b = handle_expression_term(value.child(index));
+            auto var_b = handle_expression_term(value.child(index));
             const auto& op = value.op_before(index);
             auto fwd = std::string{};
             auto rws = std::string{};
             auto primal = std::string{};
-            if (op == "*") {
+            const auto active = var_a.active || var_b.active;
+            if (ctx.is_taylor() && active) {
+                var_a.fwd = taylor_fwd(var_a);
+                var_b.fwd = taylor_fwd(var_b);
+            }
+            if (!active) {
+                // A passive product has no derivative, so it needs no temporary.
+                primal = var_a.primal + " " + op + " " + var_b.primal;
+                fwd = "()";
+            }
+            else if (op == "*") {
                 if (ctx.is_taylor()) {
                     fwd = var_a.fwd + "..mul(" + var_b.fwd + ", " + var_a.primal + ", " +
                         var_b.primal + ")";
@@ -1058,6 +1125,9 @@ private:
                 fwd_expr = std::move(fwd);
                 rws_expr = std::move(rws);
             }
+            else if (!active) {
+                var_a.primal = std::move(primal);
+            }
             else {
                 var_a.primal = ctx.gen_temporary();
                 var_a.fwd = var_a.primal + ctx.fwd_suffix;
@@ -1082,7 +1152,7 @@ private:
         append(handler);
         const auto& op = value.token(value.value->first);
         primal_expr = op + handler.primal_expr;
-        fwd_expr = op + handler.fwd_expr;
+        fwd_expr = handler.fwd_expr == "()" ? "()" : op + handler.fwd_expr;
     }
 
     auto postfix(node value) -> void {
@@ -1133,6 +1203,11 @@ private:
         else if (value.kind() == expression_kind::group) {
             if (value.size() == 0) {
                 primal_expr = fwd_expr = "()";
+            }
+            else if (value.size() == 1 && value.child(0).kind() != expression_kind::assignment) {
+                traverse(value.child(0));
+                primal_expr = "(" + primal_expr + ")";
+                if (fwd_expr != "()") fwd_expr = "(" + fwd_expr + ")";
             }
             else {
                 ctx.error("AD: Do not know how to handle non empty expression list inside of "
@@ -1265,7 +1340,8 @@ public:
             const auto variable = ctx.lookup_variable_declaration(name);
             ctx.add_restored(name);
             pushes += "cpp2::ad_stack::push<" + variable.decl + ">(" + name + ");";
-            pops += name + " = cpp2::ad_stack::pop<" + variable.decl + ">();";
+            // The stack pops the last push first.
+            pops = name + " = cpp2::ad_stack::pop<" + variable.decl + ">();" + pops;
         }
         diff.add_reverse_primal("{\n" + pushes + handler.diff.rws_primal + "}\n");
         diff.add_reverse_backprop("{\n" + pops + rerun.diff.rws_primal + rerun.diff.rws_backprop +
@@ -1380,8 +1456,11 @@ private:
                     diff.append(handler.diff);
                     prim_init = " = " + handler.primal_expr;
                     fwd_init = " = " + handler.fwd_expr;
-                    // The reset keeps a call's `inout` adjoint argument from being a last use.
-                    diff.add_reverse_backprop(lhs + ctx.rws_suffix + " = 0.0;\n");
+                    // The reset keeps a call's `inout` adjoint argument from being a last
+                    // use; an adjoint of a type, which may not be assignable, is discarded.
+                    diff.add_reverse_backprop(rws_ad_type == ctx.rws_ad_type
+                        ? lhs + ctx.rws_suffix + " = 0.0;\n"
+                        : "_ = " + lhs + ctx.rws_suffix + ";\n");
                     diff.add_reverse_backprop(handler.prepare_backprop(handler.rws_expr, lhs));
                     if (type == "_" && handler.fwd_expr == "()") {
                         // A deduced type initialized from a literal.
@@ -1553,6 +1632,13 @@ private:
             compound(form.body);
             return;
         }
+        // An active range's derivative is the range's name with the suffix.
+        if (const auto parsed = ctx.parse(range); !ctx.is_reverse() && parsed &&
+            !parsed->is_identifier()) {
+            ctx.error("AD: Alpha limitation: a for loop over an active range that is not a "
+                      "variable: " + range);
+            return;
+        }
         auto rws = std::string{"("};
         auto rws_restore = std::string{};
         diff.add_forward("(");
@@ -1572,29 +1658,35 @@ private:
         }
         diff.add_forward("copy " + name + ctx.fwd_suffix + "_iter := " + range + ctx.fwd_suffix +
                          ".begin())\n");
-        diff.add_forward("for " + range + " next (");
+        // The iterator advances in `next`, or, since `next` is one expression, where it is
+        // read when the loop has its own `next`.
+        const auto iter = name + ctx.fwd_suffix + "_iter";
+        diff.add_forward("for " + range + " next " + (next.empty() ? "(" + iter + "++)" : next));
         rws += "copy " + name + ctx.rws_suffix + "_iter := " + range + ctx.rws_suffix +
             ".rbegin())\n";
         rws += "for std::ranges::reverse_view(" + range + ") next (";
         diff.add_reverse_primal("for " + range + " next (");
         if (!next.empty()) {
-            diff.add_forward(next + ", ");
             diff.add_reverse_primal(next + ", ");
-            rws += reverse_next(ctx, next) + ", ";
+            // Only reverse mode runs the `next` statement backwards.
+            if (ctx.is_reverse()) rws += reverse_next(ctx, next) + ", ";
         }
-        diff.add_forward(name + ctx.fwd_suffix + "_iter++");
-        diff.add_forward(") do (" + style + " " + name + ": " + type + ") {\n");
+        diff.add_forward(" do (" + style + " " + name + ": " + type + ") {\n");
         rws += name + ctx.rws_suffix + "_iter++";
         rws += ") do (" + style + " " + name + ": " + type + ") {\n";
         rws += "(inout " + name + ctx.rws_suffix + " := " + name + ctx.rws_suffix + "_iter*)\n";
         diff.add_reverse_primal(") do (" + style + " " + name + ": " + type + ")");
-        diff.add_forward("(" + style + " " + name + ctx.fwd_suffix + ": " + type + " = " + name +
-                         ctx.fwd_suffix + "_iter*)");
+        diff.add_forward("(" + style + " " + name + ctx.fwd_suffix + ": " +
+                         ctx.get_fwd_ad_type(type) + " = " +
+                         (next.empty() ? iter : "std::exchange(" + iter + ", std::next(" + iter +
+                                                    "))") + "*)");
         ctx.add_variable_declaration(name, type, true);
         diff.add_reverse_backprop("}\n");
         compound(form.body);
         diff.add_forward("}\n");
-        if (!next.empty()) diff.add_reverse_primal(reverse_next(ctx, next) + ";\n");
+        if (!next.empty() && ctx.is_reverse()) {
+            diff.add_reverse_primal(reverse_next(ctx, next) + ";\n");
+        }
         if (!plain) diff.add_reverse_primal(rws_restore);
         diff.add_reverse_primal("}\n");
         diff.add_reverse_backprop(rws);
@@ -1623,6 +1715,16 @@ private:
     ir_declaration* decl_;
     diff_code diff;
 
+    // In a namespace, where order matters, a derivative follows the declaration it
+    // comes from, which is where it is reported; in a type it is added at the end.
+    auto after(const ir_declaration& origin) const -> const ir_declaration* {
+        if (decl_->kind == declaration_kind::type) return nullptr;
+        const auto found = std::find_if(decl_->members.begin(), decl_->members.end(),
+            [&](const ir_declaration& member) { return &member == &origin; });
+        return found == decl_->members.end() || found + 1 == decl_->members.end()
+            ? nullptr : &*(found + 1);
+    }
+
     auto function(ir_declaration& f) -> void {
         const auto saved_span = std::exchange(ctx.span, f.span);
         if (f.deduction != return_deduction::none &&
@@ -1649,10 +1751,6 @@ private:
             const auto fwd_style = passing_name(parameter.passing);
             const auto rws_style = std::string{"inout"};
             if (name == "this") {
-                // Only forward mode generates the type of member derivatives.
-                if (ctx.is_reverse()) {
-                    ctx.error("AD: Alpha limitation: reverse mode for member functions: " + f.name);
-                }
                 const auto fwd_ad_type = ctx.get_fwd_ad_type(decl_->name);
                 const auto rws_ad_type = ctx.get_rws_ad_type(decl_->name);
                 diff.add_forward(fwd_style + " " + name + ", ");
@@ -1712,13 +1810,15 @@ private:
             for (const auto& named : f.named_returns) {
                 const auto& name = named.value.name;
                 const auto& type = named.value.type.text;
-                diff.add_forward("out " + name + " : " + type + " = 0.0, ");
+                // As upstream, a `double` starts at `0.0`; another type is value-initialized.
+                const auto zero = std::string{type == "double" ? " = 0.0, " : " = (), "};
+                diff.add_forward("out " + name + " : " + type + zero);
                 diff.add_forward("out " + name + ctx.fwd_suffix + " : " +
-                                 ctx.get_fwd_ad_type(type) + " = 0.0, ");
-                diff.add_reverse_primal("out " + name + " : " + type + " = 0.0, ");
+                                 ctx.get_fwd_ad_type(type) + zero);
+                diff.add_reverse_primal("out " + name + " : " + type + zero);
                 if (ctx.is_taylor()) {
                     diff.add_reverse_primal("out " + name + ctx.fwd_suffix + " : " +
-                                            ctx.get_fwd_ad_type(type) + " = 0.0, ");
+                                            ctx.get_fwd_ad_type(type) + zero);
                 }
                 ctx.add_variable_declaration(name, type, true);
             }
@@ -1758,8 +1858,8 @@ private:
         diff.add_reverse_primal("}");
         ctx.leave_function();
 
-        if (ctx.is_forward()) ctx.add_member(*decl_, diff.fwd);
-        if (ctx.is_reverse()) ctx.add_member(*decl_, diff.rws_primal);
+        if (ctx.is_forward()) ctx.add_member(*decl_, diff.fwd, after(f));
+        if (ctx.is_reverse()) ctx.add_member(*decl_, diff.rws_primal, after(f));
         diff = diff_code{&ctx};
         ctx.add_as_differentiated(f);
         ctx.span = saved_span;
@@ -1777,12 +1877,15 @@ private:
                     ctx.error("AD: The initializer of a differentiated member must be a simple "
                               "expression: " + o.body.source());
                 }
-                init = " = " + handler.fwd_expr;
+                // An adjoint starts at zero.
+                init = " = " + (ctx.is_forward() ? handler.fwd_expr : std::string{"()"});
             }
         }
-        const auto text = o.name + ctx.fwd_suffix + " : " + ctx.get_fwd_ad_type(type) + init + ";";
+        const auto text = ctx.is_forward()
+            ? o.name + ctx.fwd_suffix + " : " + ctx.get_fwd_ad_type(type) + init + ";"
+            : o.name + ctx.rws_suffix + " : " + ctx.get_rws_ad_type(type) + init + ";";
         if (is_type_context) diff_ad_type += "public " + text + "\n";
-        else ctx.add_member(*decl_, text);
+        else ctx.add_member(*decl_, text, after(o));
         ctx.add_variable_declaration(o.name, type, true, true);
         ctx.span = saved_span;
     }
@@ -1795,10 +1898,9 @@ private:
         for (auto& member : t.members) handler.traverse(member);
         ctx.pop_stack();
         ctx.add_as_differentiated(t);
-        if (!handler.diff_ad_type.empty()) {
-            ctx.add_member(*decl_, t.name + ctx.fwd_suffix + " : type = {\n" +
-                           handler.diff_ad_type + "}", &t);
-        }
+        // Generated even when empty, as the type of member functions' `this` derivative.
+        ctx.add_member(*decl_, t.name + (ctx.is_forward() ? ctx.fwd_suffix : ctx.rws_suffix) +
+                       " : type = {\n" + handler.diff_ad_type + "}", &t);
         ctx.span = saved_span;
     }
 };
@@ -1836,8 +1938,9 @@ auto find_declaration(std::vector<ir_declaration>& declarations, symbol_id symbo
 
 // Parses a generated member of `target` into IR, allocating its symbols in `program`.
 auto parse_generated(const addition& value, const ir_declaration& target, ir_program& program,
-                     std::vector<diagnostic>& diagnostics) -> std::vector<ir_declaration> {
-    auto parsed = parse_generated_members(value.text, target, program, value.span);
+                     const experiment_set& experiments, std::vector<diagnostic>& diagnostics)
+    -> std::vector<ir_declaration> {
+    auto parsed = parse_generated_members(value.text, target, program, value.span, experiments);
     if (!parsed.error.empty()) {
         diagnostics.push_back({"autodiff", diagnostic_severity::error, value.span,
                                "AD: Generated code is not valid Cpp2 (" + parsed.error + "):\n" +
@@ -1846,33 +1949,41 @@ auto parse_generated(const addition& value, const ir_declaration& target, ir_pro
     return std::move(parsed.members);
 }
 
+// Adds the generated declarations; one whose target is `invalid_symbol` is at file scope.
 auto apply_additions(ir_program& program, const std::vector<addition>& additions,
-                     std::vector<diagnostic>& diagnostics) -> void {
+                     const experiment_set& experiments, std::vector<diagnostic>& diagnostics)
+    -> void {
+    auto file_scope = ir_declaration{};
+    file_scope.kind = declaration_kind::namespace_node;
     for (const auto& value : additions) {
-        auto* target = find_declaration(program.declarations, value.target);
+        auto* target = value.target == invalid_symbol
+            ? &file_scope : find_declaration(program.declarations, value.target);
         if (target == nullptr) continue;
-        auto members = parse_generated(value, *target, program, diagnostics);
-        auto position = target->members.end();
+        auto& declarations = target == &file_scope ? program.declarations : target->members;
+        auto members = parse_generated(value, *target, program, experiments, diagnostics);
+        if (target == &file_scope) {
+            for (auto& member : members) member.scope = declaration_scope::file;
+        }
+        auto position = declarations.end();
         if (value.before != invalid_symbol) {
-            position = std::find_if(target->members.begin(), target->members.end(),
+            position = std::find_if(declarations.begin(), declarations.end(),
                 [&](const ir_declaration& member) { return member.symbol == value.before; });
         }
         auto generated = ir_declaration::generated_member{value.text, std::nullopt};
-        if (position != target->members.end() && !position->is_generated) {
+        if (position != declarations.end() && !position->is_generated) {
             generated.before = position->span.begin;
         }
         target->generated_members.push_back(std::move(generated));
-        target->members.insert(position, std::make_move_iterator(members.begin()),
-                               std::make_move_iterator(members.end()));
+        declarations.insert(position, std::make_move_iterator(members.begin()),
+                            std::make_move_iterator(members.end()));
     }
 }
 
 // Runs one `@autodiff` on `type`.
 auto autodiff(ir_program& program, symbol_id type_symbol,
-              const std::vector<std::string>& arguments,
+              const std::vector<std::string>& arguments, differentiated_set& differentiated,
+              const experiment_set& experiments,
               std::vector<diagnostic>& diagnostics) -> void {
-    auto parents = std::unordered_map<const ir_declaration*, ir_declaration*>{};
-    parents_of(program.declarations, nullptr, parents);
     auto* type = find_declaration(program.declarations, type_symbol);
     const auto settings = parse_autodiff_options(arguments);
     if (!settings.error.empty()) {
@@ -1885,35 +1996,35 @@ auto autodiff(ir_program& program, symbol_id type_symbol,
         return;
     }
     const auto previous_diagnostics = diagnostics.size();
-    auto ctx = context{settings, parents, diagnostics};
+    // The file scope is a namespace that holds the declarations while they are differentiated;
+    // moving them keeps their addresses.
+    auto file_scope = ir_declaration{};
+    file_scope.kind = declaration_kind::namespace_node;
+    file_scope.members = std::move(program.declarations);
+    auto parents = std::unordered_map<const ir_declaration*, ir_declaration*>{};
+    parents_of(file_scope.members, &file_scope, parents);
+    auto ctx = context{settings, parents, differentiated, diagnostics};
     ctx.span = type->span;
-    if (auto* parent = parents[type]) {
-        auto chain = std::vector<ir_declaration*>{};
-        for (auto* scope = parent; scope != nullptr; scope = parents[scope]) chain.push_back(scope);
-        for (auto scope = chain.rbegin(); scope != chain.rend(); ++scope) ctx.push_stack(**scope);
-        auto handler = declaration_handler{ctx, *parent};
-        handler.traverse(*type);
+    auto chain = std::vector<ir_declaration*>{};
+    for (auto* scope = parents[type]; scope != nullptr; scope = parents[scope]) {
+        chain.push_back(scope);
     }
-    else {
-        // At file scope only the type's own functions are differentiated.
-        ctx.push_stack(*type);
-        auto handler = declaration_handler{ctx, *type};
-        for (auto& member : type->members) {
-            if (member.kind == declaration_kind::function) handler.traverse(member);
-        }
-        ctx.pop_stack();
-    }
+    for (auto scope = chain.rbegin(); scope != chain.rend(); ++scope) ctx.push_stack(**scope);
+    auto handler = declaration_handler{ctx, *parents[type]};
+    handler.traverse(*type);
     ctx.finish();
+    program.declarations = std::move(file_scope.members);
     // Code generated after an error is incomplete; parsing it would only report that again.
     const auto has_error = std::any_of(
         diagnostics.begin() + static_cast<std::ptrdiff_t>(previous_diagnostics), diagnostics.end(),
         [](const diagnostic& value) { return value.severity == diagnostic_severity::error; });
-    if (!has_error) apply_additions(program, ctx.additions, diagnostics);
+    if (!has_error) apply_additions(program, ctx.additions, experiments, diagnostics);
 }
 
 }
 
-auto apply_autodiff(ir_program& program, std::vector<diagnostic>& diagnostics) -> void {
+auto apply_autodiff(ir_program& program, const experiment_set& experiments,
+                    std::vector<diagnostic>& diagnostics) -> void {
     auto uses = std::vector<std::pair<symbol_id, std::vector<std::string>>>{};
     const auto collect = [&](const auto& self, const std::vector<ir_declaration>& declarations)
         -> void {
@@ -1925,8 +2036,9 @@ auto apply_autodiff(ir_program& program, std::vector<diagnostic>& diagnostics) -
         }
     };
     collect(collect, program.declarations);
+    auto differentiated = differentiated_set{};
     for (const auto& [symbol, arguments] : uses) {
-        autodiff(program, symbol, arguments, diagnostics);
+        autodiff(program, symbol, arguments, differentiated, experiments, diagnostics);
     }
 }
 

@@ -1354,9 +1354,11 @@ auto parse_cpp2(const source_text& source, const token_list& tokens,
                      });
     auto eof = token{};
     eof.kind = token_kind::end_of_file;
-    eof.span.begin = source.data().empty()
-        ? source_position{}
-        : source_position{static_cast<std::uint32_t>(source.lines().size()) + 1, 1};
+    // The end of the source.
+    const auto& starts = source.line_starts();
+    eof.span.begin = source.data().empty() ? source_position{}
+        : source_position{static_cast<std::uint32_t>(starts.size()),
+                          static_cast<std::uint32_t>(source.data().size() - starts.back() + 1)};
     eof.span.end = eof.span.begin;
     parser_tokens.push_back(eof);
     if (auto too_deep = validate_nesting_depth(parser_tokens)) {

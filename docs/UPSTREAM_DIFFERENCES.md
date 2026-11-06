@@ -879,6 +879,10 @@ these differences.
   with a flag rather than upstream's `cpp2::regex::make_on_return` guard.
 - A `@regex` member's raw string may have a delimiter, `R"d(...)d"`, so a
   pattern can hold `)"`; upstream reports an unknown string format.
+- `@regex` diagnoses groups nested more than 256 levels deep, the limit on
+  brackets in source; upstream overflows its stack.
+- `@regex` diagnoses two members with one name; upstream diagnoses only two
+  named `regex` and keeps the last of any others.
 - `@regex` diagnoses patterns that upstream accepts and miscompiles: a group
   without its closing bracket, an initializer that is not a single string
   literal, a backslash before an unknown word character (`\Q`, `\R`, `\cK`), a
@@ -896,14 +900,40 @@ these differences.
   such as `\d`, where it is an error, and a bound with a leading zero, a
   `*`, `+` or `?` after `|` or `(?i)`, and a quantifier after a quantifier
   (`a**`, `a{2}{3}`; a lazy or possessive suffix such as `a*?` is not one) are
-  errors. Only a pattern's first parse
-  error is reported.
+  errors. As in Perl, `\0` and a number of two or more digits that is not a
+  group before it are an octal character of up to three digits (`\01`, `\12`,
+  and `\18` is `\1` and `8`), where upstream rejects them as references or
+  reads every digit of a longer number, a group may be referenced before it
+  (`(?:\1b|(a))+`), which upstream rejects, and `\g0` is an error. With the
+  `x` modifier, whitespace and comments at the start of a pattern are skipped,
+  where upstream matches them (`/ a/x` does not match `a`). As in Perl, an
+  unmatched `)` is an error (upstream matches it as a character), a group
+  name must be a word that does not start with a digit, and the character set
+  modifiers `a`, `aa` and `d`, which match ASCII as the default rules do, and
+  `p` are accepted, as notes/regex_status.md lists them (upstream rejects
+  them); `u` and `l`, Unicode and locale rules, are errors. Only a
+  pattern's first parse error is reported.
 - `@regex` objects' `search(str, start)`, `match(str, start)` and
   `find_all(f, str, start)`, also with a length, search `str` from `start` as
   Perl does from pos(): `\G` matches at `start`, `^`, `\A`, `\b` and
   lookbehind see the text before it, and group positions count from the start
   of `str`; `find_all` starts each search, and `\G`, where the previous match
   ended. Upstream treats `start` as the start of the string.
+- A `@regex` quantifier on an element of a fixed width that cannot backtrack
+  or set a group (a character, a class, `.`, a sequence of them, or
+  alternatives of one width) repeats in a loop, so `a*b` matches a string of
+  a million characters; upstream recurses once per repetition and exhausts the
+  stack. A repeated capturing group or element of variable width still
+  recurses once per repetition.
+- A `@regex` object's `match` backtracks until a match ends at the end of the
+  string, as metafunctions.md says ("match the entire string"), so `a|ab`
+  matches `ab` and `a+?` matches `aaa`; upstream takes the first match and
+  fails when it ends earlier. `find_all` continues after an empty match, as
+  Perl's //g, where upstream stops at the first one, and a `start` may be a
+  signed integer, which upstream's `find_all(f, str, start)` rejects.
+  `start` and `start + length` are clamped to the string, and a negative
+  `length` is an empty range; upstream reads before the string for a negative
+  `start` and searches past the range for a negative `length`.
 - `@regex` matches as Perl's documented rules (perlre) say. Where Perl's
   result depends on its optimizer, it deliberately differs: a group in a loop
   keeps the match of the last repetition that set it, as in PCRE and Python,
@@ -915,7 +945,7 @@ these differences.
   its pattern fails (Perl keeps the group from the failed attempt; PCRE and
   Python leave it unset).
 - `@autodiff` reverse mode handles `if` (the primal pass records the branch
-  taken and the backprop pass replays it) and diagnoses `for` loops, member
+  taken and the backprop pass replays it) and member functions, and diagnoses `for` loops, member
   access such as `t.a`, `break`, `continue`, prefix operators and a `return`
   before the end of the function, and rejects `order=` greater than 1, whose
   derivatives upstream generates with mismatched Taylor orders. Upstream's
@@ -924,6 +954,11 @@ these differences.
   a literal has no backprop statement, a copy `r = x` propagates `x_b += r_b`,
   an assignment that overwrites a value saves the old value for the backprop
   pass, and in forward mode a `return` before the end of the function returns.
+  An `@autodiff` type at file scope is differentiated as one in a namespace,
+  with its data members and the file-scope functions it calls. A passive
+  expression has a zero derivative and a passive parenthesized
+  operand keeps its parentheses, where upstream generates `r_d = ;` or
+  computes `x * (n + 1)` as `x * n + 1`.
   A function with an unnamed return cannot declare `r`, the name of its
   differentiated return value.
 - `@autodiff`'s `rws_suffix=` sets the reverse-mode suffix; upstream sets the
@@ -997,6 +1032,9 @@ these differences.
 - Status lines, `file(line,col): error: message` and `-format-colon-errors`
   follow upstream, but the file is printed as given on the command line, where
   upstream strips its directory.
+- When an output goes to stdout (`-output stdout`, or the input `stdin`),
+  status lines and `@print` listings go to stderr, so stdout holds only the
+  Cpp1; upstream writes them to stdout with it.
 - Messages do not end with upstream's `(at 'token')`.
 - Every error is reported, where upstream reports some only once and stops at
   the first lex or parse error: the first syntax error of each statement, and

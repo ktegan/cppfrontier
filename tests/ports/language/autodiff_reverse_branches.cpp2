@@ -1,0 +1,54 @@
+// Source: notes/autodiff_status.md (reverse mode: intermediate variables) and
+// docs/UPSTREAM_AUDIT.md (`if` in reverse mode): branches that overwrite two
+// variables, nested `if`/`else if` chains and a value read after the branch.
+// Each block saves the variables it overwrites and the backprop pass restores
+// them in the reverse order. The adjoints are checked against central finite
+// differences. Upstream cppfront does not parse its reverse derivatives.
+#include <cmath>
+#include <iostream>
+
+rv: @autodiff<"reverse"> type = {
+    nested: (x: double, y: double) -> (r: double) = {
+        t := x * y;
+        if x > 0.5 {
+            t = t * x;
+            if y > 1.0 { t = t * y; r = t; }
+            else if y > 0.5 { r = t + x; }
+            else { r = sin(t); }
+        } else {
+            r = t * t;
+        }
+        r = r * t;
+    }
+    two: (x: double) -> (r: double) = {
+        a: double = x;
+        b: double = 0.0;
+        if x > 0.0 { b = a * a; a = b * x; } else { a = x; }
+        r = a * b;
+    }
+}
+
+main: () = {
+    h := 1e-6;
+    for (0.3, 0.7, 1.2) do (y) {
+        for (0.3, 0.8) do (x) {
+            fd_x := (rv::nested(x + h, y) - rv::nested(x - h, y)) / (2.0 * h);
+            fd_y := (rv::nested(x, y + h) - rv::nested(x, y - h)) / (2.0 * h);
+            x_b := 0.0;
+            y_b := 0.0;
+            r_b := 1.0;
+            _ = rv::nested_b(x, x_b, y, y_b, r_b);
+            _ = r_b;
+            std::cout << "nested " << x << " " << y << ": d/dx " << (std::abs(x_b - fd_x) < 1e-5)
+                      << ", d/dy " << (std::abs(y_b - fd_y) < 1e-5) << "\n";
+        }
+    }
+    for (-0.5, 1.2) do (x) {
+        fd := (rv::two(x + h) - rv::two(x - h)) / (2.0 * h);
+        x_b := 0.0;
+        r_b := 1.0;
+        _ = rv::two_b(x, x_b, r_b);
+        _ = r_b;
+        std::cout << "two " << x << ": d/dx " << (std::abs(x_b - fd) < 1e-5) << "\n";
+    }
+}

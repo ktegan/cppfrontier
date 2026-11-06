@@ -321,9 +321,11 @@ entry here is the reference for its exact rules and implementation.
   parameter of a free `f` when the type of `x` has no member `f`), a whole
   initializer (including a capture `x$`), `return x;`, or `move x`; a mention
   in a contract never consumes, and reading a part never does, so a function
-  ending a value's life passes it on, such as to a `move this` member. A path
-  leaving the value's scope without consuming it, or assigning over it
-  (`x = ...`, `out x`) before it is consumed, is `linear-not-consumed`; an
+  ending a value's life passes it on, such as to a `move this` member. A
+  path leaving the value's scope without consuming it, assigning over it
+  (`x = ...`, `out x`) before it is consumed, or passing it on without
+  `move` in a defer body that does not declare it, which does not move it,
+  is `linear-not-consumed`; an
   `inout` or `out` parameter instead must not be left moved from. A second
   consumption is `linear-consumed-twice`, and a path ending in `throw` is not
   checked. Touches `src/reflection.cpp` (`apply_linear`) and `src/safety.cpp`.
@@ -405,11 +407,13 @@ entry here is the reference for its exact rules and implementation.
   `src/safety.cpp` (`for_each_mention`), `src/include_policy.cpp` and
   `src/lowering.cpp`.
 - [`type-operators`](experiments/type-operators.md) (none): in a type position (an object, parameter or return
-  type, a `type`-marked template argument, a type alias's target) `A | B` is a union type
+  type, a `type`-marked template argument, a type alias's target, an `inspect`'s
+  result type) `A | B` is a union type
   and lowers to `std::variant<A, B>`; `|` binds loosest, `*` and `const`
   apply to one operand, and a parenthesized operand groups. In a template
   argument `|` and `&` are Cpp1 operators, as in `std::bitset<A | B>`,
-  unless the argument is marked `type`: `std::vector<type int | std::string>`;
+  unless the argument is marked `type`: `std::vector<type int | std::string>`,
+  `std::vector<type (*int) | long>`;
   an unmarked argument with an operand that can only be a type is
   `type-operator-argument`. A written nested
   union is flattened, alternatives spelled alike in Cpp1 are kept once, and
@@ -418,14 +422,16 @@ entry here is the reference for its exact rules and implementation.
   `_ is A | B`, `&` and `|` are a conjunction and disjunction of concepts;
   Cpp1 has no `A & B auto`, so the parameter becomes `typename T` (or
   `auto`) and the check `A<T> && B<T>` goes into the declaration's `requires`
-  clause, joined with a written one by `&&`; an object `x: _ is A | B = v`,
-  local or at namespace scope, and a loop or statement parameter become
-  `auto x` and a `static_assert`. Each operand is checked by
+  clause, joined with a written one by `&&`; a local `x: _ is A | B = v`, a
+  namespace-scope constant `m: _ is A | B == v`, and a loop or statement
+  parameter become `auto x` and a `static_assert`. Each operand is checked by
   `constraint-not-concept`. Diagnostics: `type-operator-single` (an operand
   missing; outside a constraint, `int&` stays `cpp1-reference-type`) and `type-operator-constraint` (`&` in a type position). Without
   the experiment the operators stay Cpp1 text. Not covered: operators in
   expressions (`x is (A | B)`, `as` targets), where `|` and `&` keep their
-  meaning. Touches `src/type_model.cpp` (`union_type`, `intersection_type`,
+  meaning. Code a metafunction generates is parsed with the same
+  experiments, so its members may have union types. Touches
+  `src/type_model.cpp` (`union_type`, `intersection_type`,
   `type_parse_options`), the parser (`type_end`, `syntax_type`,
   `template_parameters`, type aliases), `ast.hpp`
   (`template_parameter::constraint`), `src/cpp1_type_renderer.cpp`,
@@ -437,6 +443,8 @@ entry here is the reference for its exact rules and implementation.
   node whose second child is an `alternative`. The names are `auto&&`
   references in scope in the later operands and the guarded body only
   (`if_form::bindings`, `loop_form::bindings`; `scope_model::add_bound`).
+  As in an alternative, a test whose bindings are invalid for a template's
+  subject fails without them being compiled.
   A pattern test anywhere else is `condition-binding-position`, including
   under `||`, `!` or parentheses, and in `do`-`while`, `next`, `if
   constexpr` and `for`; a binding that is not a name, `as _` and a name

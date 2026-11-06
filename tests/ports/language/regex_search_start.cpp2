@@ -5,6 +5,8 @@
 // from the start of `str`. `find_all` starts each search where the previous
 // match ended, as Perl's //g, so `\G` reads consecutive tokens. As an
 // assertion `\G` applies only to its own alternative and may be quantified.
+// `start` and `start + length` are clamped to the string, and a negative
+// `length` is an empty range.
 // Each line was checked against perl 5.40 (with pos()). Upstream cppfront
 // treats `start` as the start of the string, anchors the whole search for
 // `\Gx|b` and `\G?b`, and rejects `\G` anywhere but at the start of the pattern.
@@ -66,4 +68,13 @@ main: () = {
     show("G from 2", v.regex_at_start.search("xab", 2u));
     show("match from 1", v.regex_whole.match("xab", 1u));
     show("end at length", v.regex_end.search("abc", 0u, 2u));
+    show("negative start", v.regex_group.search("ab", -1));
+    show("negative length", v.regex_group.search("abb", 2, -1));
+    show("start past end", v.regex_group.search("ab", 5));
+    show("length past end", v.regex_end.search("ab", 1, 9));
+    show("match negative start", v.regex_whole.match("ab", -3, 5));
+    _ = v.regex_group.find_all(:(r) -> bool = {
+        std::cout << "found from -2 at " << r.group_start(0) << "\n";
+        return true;
+    }, "bab", -2, 3);
 }

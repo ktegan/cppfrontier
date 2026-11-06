@@ -193,7 +193,8 @@ lcopy.cpp2:4:5: error: a @linear type cannot be copied: operator= must take 'mov
   The receiver of a UFCS call `x.f(c)` binds `this` of a member function
   `f` of the type of `x` when it has one, and otherwise the first parameter
   of the function `f` that lookup finds. Contracts and reads of a part
-  never consume.
+  never consume. A [`defer`](defer.md) body does not move a name declared
+  outside it, so there only `move x` consumes such a value.
 - A local or a `move`, `copy` or `forward` parameter is consumed exactly
   once on every path to the end of its scope, including `return`, `break`
   and `continue`, and the early return of a hoisted
@@ -215,8 +216,9 @@ Diagnostics:
 - `linear-copy`: the type declares a copy `operator=` taking `that`.
 - `linear-not-consumed`: some path leaves the value's scope without
   consuming it (reported at the declaration), the value is assigned over
-  before it is consumed, or an `inout` or `out` parameter is left moved
-  from.
+  before it is consumed, an `inout` or `out` parameter is left moved
+  from, or a defer body passes on a value declared outside it without
+  `move`.
 - `linear-consumed-twice`: a consumption after one on every path, or
   after one on some path ("may have been consumed").
 - `use-after-move`, `move-in-loop`: as in `use-after-move`, for a followed
@@ -226,4 +228,6 @@ Full entry: [`docs/EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
 
 Tests: [`linear.cpp2`](../../tests/ports/experiments/linear.cpp2),
 [`linear_error.cpp2`](../../tests/ports/experiments/linear_error.cpp2),
+[`linear_defer.cpp2`](../../tests/ports/experiments/linear_defer.cpp2),
+[`linear_defer_error.cpp2`](../../tests/ports/experiments/linear_defer_error.cpp2),
 [`experiment_linear_test.cpp`](../../tests/unit/experiment_linear_test.cpp).

@@ -1,0 +1,13 @@
+alternative: 0-2
+lazy: 0-4 0-2 2-4
+atomic: 0-2
+atomic no: no
+lookahead: 0-2 0-2
+alternative from 1: 1-3
+alternative with length: 2-4
+search from 1: 1-3
+digits: 0-0 1-3 3-3 4-4
+keep: 1-1 2-2 3-3
+empty or char: 0-0 0-1 1-1 1-2
+word: 0-0 2-2 3-3 5-5
+digits from 2: 2-3 3-3 4-4

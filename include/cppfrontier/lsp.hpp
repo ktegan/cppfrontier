@@ -43,6 +43,9 @@ private:
         std::vector<std::string> lines;
         // Whether each line is ASCII, so that its byte and UTF-16 columns agree.
         std::vector<bool> ascii;
+        // Whether the text begins with a byte order mark, which the translator
+        // skips and the client counts as a character of the first line.
+        bool byte_order_mark = false;
     };
 
     auto dispatch(const std::string& method, const json::value& params,
