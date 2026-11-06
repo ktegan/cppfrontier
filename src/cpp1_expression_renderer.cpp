@@ -669,18 +669,31 @@ private:
                 const std::vector<std::string>& texts,
                 const std::vector<std::size_t>& templated = {}) -> std::string {
         auto result = std::string{};
+        // A space keeps two pieces from joining into another token, as `-` and
+        // `--b` into `---b`, which Cpp1 reads as `-- -b`.
+        const auto append = [&](std::string_view piece) {
+            if (!result.empty() && !piece.empty()) {
+                const auto left = result.back();
+                const auto right = piece.front();
+                if ((left == right && (left == '+' || left == '-' || left == '&')) ||
+                    (left == '/' && (right == '*' || right == '/'))) {
+                    result += ' ';
+                }
+            }
+            result += piece;
+        };
         auto child = std::size_t{0};
         for (auto index = first; index < last;) {
             while (child < children.size() && children[child].last <= index) ++child;
             if (index != first) result += leading(index);
             if (child < children.size() && children[child].first == index) {
-                result += texts[child];
+                append(texts[child]);
                 index = children[child].last;
                 ++child;
             }
             else {
                 if (std::ranges::find(templated, index) != templated.end()) result += "template ";
-                result += token_text(index++);
+                append(token_text(index++));
             }
         }
         return result;
