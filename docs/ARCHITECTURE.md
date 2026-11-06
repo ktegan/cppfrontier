@@ -211,7 +211,7 @@ The project, its namespace, include paths and targets are named
 Positions are source lines and byte columns; the LSP adapter converts columns
 to UTF-16. The lexer emits only non-empty lexemes, the last token of a
 section ends at the section's end, and the parser appends an end-of-file token
-positioned after the last source line.
+positioned at the end of the source.
 
 Lowering produces pieces of text that each begin on a recorded source line,
 and both the `#line` directives and the source map are derived from those

@@ -312,6 +312,25 @@ TEST_CASE("LSP session rejects a second initialize and clamps a large character"
     CHECK(definition(5, 4294967311.0).is_null());
 }
 
+TEST_CASE("LSP places an error at the end of a text within the text",
+          "[lsp][hunt]") {
+    auto server = lsp::session{};
+    const auto uri = std::string{"file:///work/end.cpp2"};
+    static_cast<void>(server.handle(request(1, "initialize", json::object{})));
+    for (const auto& [text, end] : {std::pair{std::string{"x: int = 1;\nmain: () ="}, position(1, 10)},
+                                    std::pair{std::string{"x: int = 1;\nmain: () =\n"}, position(2, 0)}}) {
+        CAPTURE(text);
+        const auto replies = server.handle(notify("textDocument/didOpen", json::object{
+            {"textDocument", json::object{{"uri", uri}, {"version", 1}, {"text", text}}}}));
+        REQUIRE(replies.size() == 1);
+        const auto published = parse(replies.front());
+        const auto& diagnostics = published.find("params")->find("diagnostics")->as_array();
+        REQUIRE(diagnostics.size() == 1);
+        const auto& range = *diagnostics.front().find("range");
+        CHECK(range_of(range) == range_of(json::object{{"start", end}, {"end", end}}));
+    }
+}
+
 TEST_CASE("LSP exit without shutdown fails", "[lsp]") {
     auto server = lsp::session{};
     server.handle(request(1, "initialize", json::object{}));
