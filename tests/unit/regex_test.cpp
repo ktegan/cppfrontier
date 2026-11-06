@@ -467,3 +467,17 @@ TEST_CASE("@regex rejects two regular expressions with one name", "[regex][diagn
           "Type can only contain one regular expression named 'regex_x'.");
     CHECK(result.diagnostics.front().span.begin.line == 4);
 }
+
+TEST_CASE("@regex rejects groups nested deeper than the source nesting limit",
+          "[regex][diagnostics][hunt]") {
+    const auto translate = [](int depth) {
+        return cppfrontier::translator{}.translate_source(
+            "t: @regex type = { regex := R\"(" + std::string(depth, '(') + "a" +
+            std::string(depth, ')') + ")\"; }\n");
+    };
+    CHECK(translate(256).diagnostics.empty());
+    const auto deep = translate(20000);
+    REQUIRE(deep.diagnostics.size() == 1);
+    CHECK(deep.diagnostics.front().message.ends_with(
+        "at position '257': Groups are nested more than 256 levels deep."));
+}

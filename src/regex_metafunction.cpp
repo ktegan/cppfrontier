@@ -1,5 +1,7 @@
 #include "regex_metafunction.hpp"
 
+#include <cppfrontier/pipeline.hpp>
+
 #include <algorithm>
 #include <cctype>
 #include <map>
@@ -855,6 +857,7 @@ private:
 
     std::string_view regex_;
     std::size_t pos_ = 0;
+    int group_depth_ = 0;
     token_ptr root_;
     group_state cur_group_state_;
     branch_reset_state cur_branch_reset_state_;
@@ -1597,6 +1600,18 @@ auto parse_context::parse_until(char term) -> bool {
         hexadecimal_parse, line_end_parse, line_start_parse, named_class_parse, octal_parse,
         range_parse, special_range_parse, start_match_parse, word_boundary_parse,
         unknown_escape_parse, char_parse};
+    // Parsing and generation recurse once per group.
+    if (term != '\0' && group_depth_ == max_nesting_depth) {
+        return fail("Groups are nested more than " + std::to_string(max_nesting_depth) +
+                    " levels deep.");
+    }
+    struct depth_guard {
+        int& depth;
+        bool group;
+        ~depth_guard() { if (group) --depth; }
+    };
+    const auto guard = depth_guard{group_depth_, term != '\0'};
+    if (guard.group) ++group_depth_;
     for (; valid(); next()) {
         if (current() == term) return true;
         auto token = token_ptr{};
