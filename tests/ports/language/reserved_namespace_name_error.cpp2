@@ -1,0 +1,22 @@
+// Source: declarations.md "Names": the translated code names `cpp2::` and
+// `std::`, so a namespace, type or type template parameter named `cpp2` or
+// `std` would hide them where it is visible; a namespace at file scope reopens
+// it, and an object or function does not hide a namespace before `::`.
+// Upstream emits `N::cpp2`, and `cpp2::impl::in` in `N` then fails to compile.
+// expect-error: reserved_namespace_name_error.cpp2(12,5): error: 'cpp2' names a namespace the translated code uses (cpp2::), so it can be declared only as a namespace at file scope
+// expect-error: reserved_namespace_name_error.cpp2(14,5): error: 'std' names a namespace the translated code uses (std::), so it can be declared only as a namespace at file scope
+// expect-error: reserved_namespace_name_error.cpp2(16,1): error: 'std' names a namespace the translated code uses (std::), so it can be declared only as a namespace at file scope
+cpp2: namespace = { mine: () -> int = 1; }
+std: namespace = { }
+N: namespace = {
+    cpp2: namespace = { helper: () -> int = 1; }
+    f: (x: int) -> int = x + cpp2::helper();
+    std: type == int;
+}
+T: <std: type> type = { }
+U: <cpp2: int> type = { }
+g: () = {
+    std := 1;
+    _ = std;
+}
+main: () = std::cout << cpp2::mine() << "\n";

@@ -1,9 +1,10 @@
 // Source: objects.md "guaranteed initialization" with the common Cpp1
 // pattern of a fallback value set in a handler.
-// Exercises: a local initialized by the last statement of a `try` block,
-// directly or as an `out` argument, initialized again in a handler, since a
-// throw from that statement undoes its initialization (an `out` argument's
-// object is destroyed when its expression throws).
+// Exercises: a local initialized by the last statement of a `try` block on
+// each path, directly or as an `out` argument, also in a nested `if`, block or
+// `try`, initialized again in a handler, since a throw from that statement
+// undoes its initialization (an `out` argument's object is destroyed when its
+// expression throws).
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -37,4 +38,21 @@ main: () = {
         m = 0;
     }
     std::cout << m << "\n";
+    for ("3", "", "4") do (text) {
+        k: int;
+        try {
+            if text == "4" { k = parse(text) * 10; }
+            else { { k = parse(text); } }
+        } catch (_) {
+            k = -2;
+        }
+        j: int;
+        try {
+            try { j = parse(text); }
+            catch (e: std::invalid_argument) { j = parse("5"); }
+        } catch (_) {
+            j = -3;
+        }
+        std::cout << k << " " << j << "\n";
+    }
 }

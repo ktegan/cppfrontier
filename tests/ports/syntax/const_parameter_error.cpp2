@@ -1,0 +1,21 @@
+// Source: Cpp1 `void f(const int& x)`, `void g(const std::string&& s)` and
+// `template<class T> void h(const T&& t)` ported with their `const`.
+// functions.md: only a `copy` parameter, a local copy, may be declared
+// const: an `inout` or `out` parameter changes its argument, a `move` one
+// moves from it and a `forward` one passes along its constness. Upstream
+// rejects them alike.
+// expect-error: (12,14): error: an 'inout' parameter can't be const
+// expect-error: (13,13): error: a 'move' parameter can't be const
+// expect-error: (14,12): error: an 'out' parameter can't be const
+// expect-error: (15,16): error: a 'forward' parameter can't be const
+// expect-error: (18,15): error: an 'inout' parameter can't be const
+f: (inout x: const int) = { std::cout << x; }
+g: (move s: const std::string) = { std::cout << s; }
+o: (out x: const int) = { x = 1; }
+h: (forward t: const int) = { std::cout << t; }
+main: () = {
+    n := 1;
+    (inout m: const int = n) { f(m); }
+    c: const int = 2;
+    (copy k: const int = c) { std::cout << k; }
+}

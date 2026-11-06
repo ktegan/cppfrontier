@@ -703,6 +703,11 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
     ++position;
     if (!receiver && position < end && token_at(position).text == "...") {
         output.is_variadic = true;
+        // A body cannot initialize each element of an `out` pack.
+        if (output.passing == passing_style::out) {
+            add_diagnostic("out-parameter-pack", diagnostic_severity::error,
+                           token_at(position).span, "an 'out' parameter cannot be a pack");
+        }
         ++position;
     }
 
@@ -1279,13 +1284,28 @@ auto token_cursor::diagnose_block_initializer(std::size_t open, source_span name
     return std::nullopt;
 }
 
-auto token_cursor::check_in_parameter_type(const parameter& value) -> void {
-    if ((value.passing == passing_style::in || value.passing == passing_style::in_ref) &&
-        value.type.kind == type_kind::constant) {
-        add_diagnostic("const-in-parameter", diagnostic_severity::error, value.type.span,
-                       "an 'in' parameter is always const, 'const' isn't needed and isn't "
-                       "allowed");
-    }
+// A `const` type is only for a `copy` parameter: `in` is always const, and
+// `inout`, `out`, `move` and `forward` must be able to change their argument
+// or pass along its constness.
+auto token_cursor::check_parameter_constness(const parameter& value) -> void {
+    if (value.type.kind != type_kind::constant || value.passing == passing_style::copy) return;
+    const auto message = [&]() -> std::string {
+        switch (value.passing) {
+        case passing_style::in:
+        case passing_style::in_ref:
+            return "an 'in' parameter is always const, 'const' isn't needed and isn't allowed";
+        case passing_style::inout:
+            return "an 'inout' parameter can't be const; a const parameter is 'in'";
+        case passing_style::out:
+            return "an 'out' parameter can't be const, since the function initializes it";
+        case passing_style::move:
+            return "a 'move' parameter can't be const, since the function moves from it";
+        default:
+            return "a 'forward' parameter can't be const, since it passes along the "
+                   "argument's constness";
+        }
+    }();
+    add_diagnostic("const-parameter", diagnostic_severity::error, value.type.span, message);
 }
 
 auto token_cursor::template_parameters(std::size_t& index,
