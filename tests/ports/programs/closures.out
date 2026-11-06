@@ -1,0 +1,11 @@
+compose: 12 11
+curry: 321
+counters: 3 1
+repeat: 8 abababababababababababababababab
+fib 80 = 23416728348467685
+4 16 36 64 100 | copy continues at 196, original restarts at 144
+56 63 70 
+'123abc' -> ok=true value='123' rest='abc'
+'x9y rest' -> ok=true value='x9y' rest=' rest'
+'?' -> ok=false value='' rest='?'
+'abc' -> ok=true value='abc' rest=''

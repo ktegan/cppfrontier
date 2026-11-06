@@ -1,0 +1,17 @@
+a circle of radius 1.5 at (0.0, 0.0), area 7.07
+a 3.0x0.5 rect at (2.0, 1.0), area 1.50
+a square of side 2.0 at (-1.0, 4.0), area 4.00
+largest after scaling: circle 28.27
+largest of none: false
+squares 1 rects 2
+measure 0.000 is nothing
+measure 5.000 is small
+measure 0.785 is tiny
+measure 25.000 is large
+count: int 3
+flag: unknown
+label: string 'demo'
+origin: vec2 (1.0, 2.0)
+ratio: double 0.250000
+total area 50.27
+midpoint (2.0, 3.0) length 3.606

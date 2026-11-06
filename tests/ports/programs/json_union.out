@@ -1,0 +1,45 @@
+{
+  "name": "inventory",
+  "version": 3,
+  "ratio": 0.750000,
+  "active": true,
+  "owner": null,
+  "users": [
+    {
+      "name": "ann",
+      "age": 31
+    },
+    {
+      "name": "bob",
+      "age": 27,
+      "tags": [
+        "admin",
+        "ops"
+      ]
+    }
+  ],
+  "notes": "line1\nline \"two\"",
+  "empty": {},
+  "none": []
+}
+users: 2
+users.0.name -> "ann"
+users.1.tags.1 -> "ops"
+users.1.age -> 27
+missing.path -> null
+version -> 3
+total age 58.000000
+{
+    "pi": 3.141590,
+    "squares": [
+      1,
+      4,
+      9
+    ],
+    "label": "built"
+  }
+sizes 4 4
+error 'expected , or ]' at 5 in [1, 2
+error 'expected :' at 5 in {"a" 1}
+error 'trailing characters' at 4 in [1] x
+error 'unterminated string' at 5 in "open

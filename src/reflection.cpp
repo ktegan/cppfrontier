@@ -3215,6 +3215,14 @@ auto apply_reflection(ir_program input, const experiment_set& experiments) -> re
                 "comparison-return-type", diagnostic_severity::error, value.span,
                 std::move(message)});
         }
+        if (value.kind == declaration_kind::function &&
+            (value.name == "operator==" || value.name == "operator<=>") &&
+            value.body.source() == "default") {
+            result.diagnostics.push_back({
+                "comparison-default", diagnostic_severity::error, value.span,
+                "Cpp2 has no '= default' - an '" + value.name + "' without a body is "
+                "memberwise by default"});
+        }
         // Cpp1 does not allow a virtual function to deduce its return type.
         if (const auto form = return_form_of(value);
             value.kind == declaration_kind::function && !value.parameters.empty() &&
@@ -3225,6 +3233,21 @@ auto apply_reflection(ir_program input, const experiment_set& experiments) -> re
                 "virtual-deduced-return", diagnostic_severity::error, value.span,
                 "a virtual function cannot deduce its return type; declare it, as in "
                 "'f: (virtual this) -> int = 1;'"});
+        }
+        // Template parameters, a `forward` parameter or a deduced parameter
+        // type make a template, which Cpp1 does not allow to be virtual.
+        if (value.kind == declaration_kind::function && !value.parameters.empty() &&
+            value.parameters.front().this_specifier != virtual_specifier::none &&
+            (!value.template_parameters.empty() ||
+             std::any_of(std::next(value.parameters.begin()), value.parameters.end(),
+                 [](const parameter& item) {
+                     return item.passing == passing_style::forward ||
+                         (item.type.core().is_wildcard() && item.name != "that");
+                 }))) {
+            result.diagnostics.push_back({
+                "virtual-template", diagnostic_severity::error, value.span,
+                "a virtual function cannot be a template, which template parameters, a "
+                "'forward' parameter or a deduced parameter type make it"});
         }
         // Each class would declare its own result type, which Cpp1 rejects
         // as an invalid covariant return type.

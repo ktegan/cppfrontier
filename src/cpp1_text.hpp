@@ -316,20 +316,27 @@ inline auto update_forward_depths(char value, delimiter_depths& depths) -> void 
 }
 
 // Splits `expression:format` at the first top-level single colon outside
-// literals that does not begin a function expression, as the `:` of
-// `1 + :() = 2;()` does after an operator.
+// literals that does not begin an operand: a typed value or function
+// expression, as the `:` of `v == :T = (1, 2)` follows a character that no
+// operand ends with, and the `:` of `1 + :() = 2;()`, before `(` or `<`, may
+// also follow a postfix `*`, `&`, `~` or `$`.
 inline auto split_interpolation(std::string_view expression)
     -> std::pair<std::string_view, std::optional<std::string_view>> {
-    const auto begins_function_expression = [&](std::size_t colon) {
+    const auto begins_operand = [&](std::size_t colon) {
         const auto next = expression.find_first_not_of(" \t", colon + 1);
         const auto previous = expression.find_last_not_of(" \t", colon - 1);
-        if (next == std::string_view::npos || previous == std::string_view::npos ||
-            (expression[next] != '(' && expression[next] != '<')) {
+        if (next == std::string_view::npos || previous == std::string_view::npos) {
             return false;
         }
         const auto before = expression[previous];
-        return !is_identifier_continue(before) && before != ')' && before != ']' &&
-            before != '\'' && before != '"';
+        if (is_identifier_continue(before) || before == ')' || before == ']' ||
+            before == '\'' || before == '"') {
+            return false;
+        }
+        const auto postfix = std::string_view{"*&~$>}."}.find(before) != std::string_view::npos ||
+            ((before == '+' || before == '-') && previous > 0 &&
+             expression[previous - 1] == before);
+        return !postfix || expression[next] == '(' || expression[next] == '<';
     };
     auto depths = delimiter_depths{};
     for (auto position = std::size_t{0}; position < expression.size(); ++position) {
@@ -344,7 +351,7 @@ inline auto split_interpolation(std::string_view expression)
             continue;
         }
         if (value == ':' && depths.at_top_level() && position != 0 &&
-            !begins_function_expression(position)) {
+            !begins_operand(position)) {
             return {expression.substr(0, position), expression.substr(position + 1)};
         }
         update_forward_depths(value, depths);

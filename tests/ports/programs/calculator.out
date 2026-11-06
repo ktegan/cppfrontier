@@ -1,0 +1,13 @@
+(1.000000 + (2.000000 * 3.000000)) => 7.000
+x = 4.000000 => 4.000
+y = ((x * (x - 1.000000)) / 2.000000) => 6.000
+((-y) + (max(1.000000, x, 3.000000) % 3.000000)) => -5.000
+(sum(1.000000, 2.000000, 3.000000, 4.000000) + sqrt(16.000000)) => 14.000
+scaled(x) => 40.000
+error: unknown variable z
+error: unexpected token '*' at 4
+error: unexpected character '$' at 2
+error: expected ')' at 6
+error: unknown function nope
+x = 4.000000
+y = 6.000000

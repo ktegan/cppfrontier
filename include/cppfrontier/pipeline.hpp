@@ -41,6 +41,8 @@ struct function_expression_result final {
     std::vector<source_replacement> replacements;
     // A second capture `$` in one postfix expression, which is removed.
     std::vector<diagnostic> diagnostics;
+    // The names each function expression mentions, nested ones included.
+    std::map<std::string, std::set<std::string>> mentioned;
 };
 
 // Replaces each unnamed function expression `:(params) -> R = body` with an

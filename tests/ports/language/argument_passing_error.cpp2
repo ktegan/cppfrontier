@@ -1,12 +1,15 @@
 // An argument is marked only `out`, `move` or `forward` (expressions.md:
 // "write that keyword before the variable name"; upstream also accepts
-// `forward`); `inout` and `copy` mark parameters.
+// `forward`); `inout` and `copy` mark parameters. A statement parameter
+// `(copy t := v)` goes before its statement, not in its condition.
 // expect-error: 'inout' cannot mark an argument - an argument is marked only 'out', 'move' or 'forward'
 // expect-error: 'copy' cannot mark an argument
+// expect-error: 'copy t := ...' is a statement parameter, which goes before the statement it belongs to, as '(copy t := value) if t { ... }'
 f: (inout x: int, y: int) -> int = { x++; return x + y; }
 
 main: () = {
     a := 1;
     b := f(inout a, 2);
     std::cout << f(a, copy b) << "\n";
+    if (copy t := a) > 1 { std::cout << t << "\n"; }
 }

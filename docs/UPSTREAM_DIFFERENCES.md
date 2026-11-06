@@ -157,6 +157,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 
 ### Statements and expressions
 
+- The name before `::` finds only a namespace or a type, as in Cpp1, so a
+  local `N` does not hide the namespace in `N::f()` or `x is N::C`. Upstream
+  rejects `N::` when `N` names an object ("use 'N.' to refer to an object
+  member").
 - A comparison, compound assignment or `operator~` may be a non-member
   function, as any other operator may. Upstream requires `this` as their
   first parameter.
@@ -207,6 +211,11 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - An `inspect` alternative whose value is a list, `is 1 = (a, b);` or
   `is _ = ();`, initializes the result type, `T{a, b}` or `T{}`; upstream emits
   the comma operator.
+- An `inspect` alternative whose value is invalid or does not initialize the
+  result type as a `return` would is skipped, and the next alternative is
+  tested; upstream returns `T{}`, which needs a default constructor, and tests
+  `std::is_convertible_v`, which rejects a prvalue of a type that cannot be
+  moved.
 - An `inspect` alternative whose value holds a function expression or another
   `inspect` keeps only its convertibility check, since a requires-expression
   cannot hold a lambda that captures; upstream puts the value in
@@ -224,9 +233,11 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   without the string's escapes, so `('\\')$` works, and a string literal in
   it may hold an escaped quote, so `(std::string(\"say \\\"hi\\\"\"))$` is
   `std::string("say \"hi\"")`; upstream rejects both. The format specification follows the
-  first top-level single `:`, where upstream takes the last single `:`
-  anywhere, so `((:() = 42)():>4)$` and `((:(x) = x + 1)(2))$` work; upstream
-  rejects the latter.
+  first top-level single `:` that does not begin an operand, as the `:` of a
+  typed value or function expression after an operator does, where upstream
+  takes the last single `:` anywhere, so `(:() = 42;():>4)$`,
+  `(:(x) = x + 1;(2))$` and `(x == :int = 5)$` work; upstream rejects the
+  latter two.
 - An interpolated string literal is parenthesized where it is an operand of
   an operator that binds tighter than `+`, of a `+` or `-` on its left, or of
   a fold expression, so `"a(x)$" * 2` and `(std::cout << ... << "(xs)$")`
@@ -240,6 +251,11 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   captures `f()`; upstream ends one at the first `)$` and rejects it.
 - In a raw interpolated string `$R"(...)"`, `(expr:spec)$` adds `"{:spec}"`
   as in ordinary strings; upstream emits Cpp1 that does not parse.
+- A function expression's capture is named `_N` with a number that gives a
+  name the function expression does not mention, nested function expressions
+  and interpolations included, as a postcondition's is. Upstream names the
+  first capture `_0`, so `_0` in the body reads the capture, not the
+  namespace-scope `_0`, and a parameter `_0` does not compile.
 - A capture of an unexpanded parameter pack, `xs$...` or `(xs + 1)$...`, in a
   function expression or a postcondition is a pack init-capture
   `..._0 = xs`; upstream emits `_0 = xs`, which does not compile.
@@ -301,6 +317,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 These programs are rejected during translation. In most cases upstream emits
 Cpp1 that the Cpp1 compiler rejects, and the item says so.
 
+- A namespace, type or type template parameter named `cpp2` or `std`, other
+  than a namespace at file scope, is `reserved-namespace-name`; upstream
+  emits it, and the `cpp2::` and `std::` names of the code it hides do not
+  compile.
 - A namespace declared in a function body is `local-namespace`, as a local
   function and a local type are for both translators. Upstream emits the
   namespace inside the function, which does not compile.
@@ -336,6 +356,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - An `operator=` with the Cpp1 body `= default;` is
   `operator-assignment-default`, since `= { }` is memberwise. Upstream emits
   the name `cpp2_default`, which is not declared.
+- An `operator==` or `operator<=>` with the body `= default;` is
+  `comparison-default`, since one without a body is memberwise. Upstream
+  returns `cpp2_default`, which is not declared.
 - In a constructor or assignment, a `Base = value;` statement after the
   leading statements that set the bases and data members in declaration
   order (types.md "memberwise operator=") is `base-initialization-order`.
@@ -374,6 +397,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `@interface` function) with named returns is `virtual-named-returns`: each
   class would declare its own result type, which Cpp1 rejects as an invalid
   covariant return type. Upstream emits that Cpp1.
+- A virtual function with template parameters, a `forward` parameter or a
+  deduced parameter type is `virtual-template`; upstream emits a virtual
+  template, which Cpp1 rejects, or for an `@interface` function a pure
+  specifier after the `requires` clause, which does not parse.
 - A `forward` named return value, `-> (forward r: int)`, is
   `forward-named-return`, though functions.md lists `forward` as a return
   kind: the named value is a local the body initializes, so it cannot be a
@@ -492,8 +519,11 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - An object whose initializer names itself, `g: int = g + 1;`, is
   `own-initializer` in every scope; upstream rejects it only for a local.
 - A declaration name that is reserved in Cpp1 and outside the `cpp2_<name>`
-  escape set, such as `namespace`, is rejected; upstream emits it as is. Names
+  escape set, such as `namespace`, is `cpp1-keyword-name`; upstream emits it
+  as is or reports a parse error. Names
   beginning with `__cpp2_` are reserved for the translator (`reserved-name`).
+  A name in the escape set is spelled `cpp2_<name>` in using-declarations,
+  using-directives and namespace aliases too; upstream emits `using and::or;`.
 - `_` in a template argument, `h: std::vector<_> = ();`, is `nested-wildcard`;
   upstream emits `std::vector<_>`.
 - `static` on an alias is diagnosed; upstream drops it silently (#1093).
@@ -685,21 +715,28 @@ these differences.
 - A path that ends in `throw` needs nothing initialized, so
   `f: (out x: int) = { throw(1); }` is accepted; upstream rejects it.
 - An `out` argument initializes only where it is evaluated on every path. One
-  after `&&` or `||` or in one inspect alternative does not, and a later use is reported as a use before initialization with a note;
-  upstream counts it as initializing.
+  after `&&` or `||` or in one inspect alternative does not, and a later use
+  is reported as a use before initialization with a note, except in the
+  branch of an `if` where the condition's outcome means it was evaluated, as
+  in `if !ok || !parse(out n) { return; } use(n);`; upstream counts it as
+  initializing everywhere.
 - Within one expression, an `out` argument initializes only the reads that
   C++17 sequences after it: the later operands of `<<`, `>>`, `&&` and `||`,
   the later elements of a list, an assignment's left operand, and the
   alternatives of an `inspect` after its subject, so
   `v[i] = init(out i);` is accepted, and `_ = init(out a) + a;` and
   `g(init(out a), a)`, whose operands are unsequenced, are rejected.
+  An assignment `x = init(out x);` assigns the object that its `out`
+  argument initialized.
   Upstream follows the text, accepting a read after the `out` argument and
-  rejecting one before it. The declaration order of locals initialized by
+  rejecting one before it, and emits `x.construct(init(cpp2::impl::out(&x.value())))`,
+  which reads `x` uninitialized. The declaration order of locals initialized by
   one expression is checked in the evaluation order too, so `a = f(out b);`
   with `a` declared first is rejected and with `b` declared first is
   accepted; upstream does the reverse.
-- A local that the last statement of a `try` block initializes may be
-  initialized in a `catch` handler, `try { n = f(); } catch (_) { n = -1; }`;
+- A local that the last statement on each path through a `try` block
+  initializes may be initialized in a `catch` handler,
+  `try { n = f(); } catch (_) { n = -1; }`;
   upstream emits a handler assignment that does not compile.
 - A local named like an uninitialized local of the same function is accepted
   and does not initialize the outer one, since lookup tells the two apart;
@@ -826,6 +863,8 @@ these differences.
   than as Cpp2 source, escapes quotes and control characters in string and
   character literals, and invalidates a capture group on a later failed match
   with a flag rather than upstream's `cpp2::regex::make_on_return` guard.
+- A `@regex` member's raw string may have a delimiter, `R"d(...)d"`, so a
+  pattern can hold `)"`; upstream reports an unknown string format.
 - `@regex` diagnoses patterns that upstream accepts and miscompiles: a group
   without its closing bracket, an initializer that is not a single string
   literal, a backslash before an unknown word character (`\Q`, `\R`, `\cK`), a
@@ -922,7 +961,7 @@ these differences.
   produces, so a type with no copy or move constructor can be initialized from
   a list without narrowing.
 - Generated code includes the headers in `runtime/`, which are upstream's
-  `include/` headers with five patches to `cpp2util.h`: a bounds-checked
+  `include/` headers with six patches to `cpp2util.h`: a bounds-checked
   subscript builds its message only on failure, so it works in a constant
   expression; `unchecked_cast` falls back to `reinterpret_cast` when
   `static_cast` does not apply; `deferred_init` and `out` have
@@ -931,7 +970,9 @@ these differences.
   `deferred_init` holds its object in a union, and `out` reads the count of
   uncaught exceptions only at run time, so a `==` function with a named
   return value, a local initialized later or an `out` argument is a constant
-  expression (`constexpr-deferred` port). See
+  expression (`constexpr-deferred` port); and `x as T` where `x` is a
+  `std::variant`, `std::any` or `std::optional` of type `T` is `x`, where
+  upstream's overloads are ambiguous (`as_same_type` port). See
   [runtime/README.md](../runtime/README.md).
 - The runtime also carries additions and headers used only by experiments,
   listed in [runtime/README.md](../runtime/README.md). They do not change

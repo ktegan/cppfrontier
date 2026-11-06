@@ -526,3 +526,12 @@ TEST_CASE("requires-expressions are parsed into parameters and requirements",
     CHECK(requirements == std::vector<std::vector<std::string>>{
         {"c.f()"}, {"T::v"}, {"c.g()", "C<int>"}, {"N>1"}});
 }
+
+TEST_CASE("a function type is a template argument in an expression", "[hunt][types]") {
+    using cppfrontier::render_cpp1_expression;
+    CHECK(render_cpp1_expression("std::make_shared<std::function<(n: int) -> int>>()") ==
+          "std::make_shared<std::function<int(cpp2::impl::in<int> n)>>()");
+    CHECK(render_cpp1_expression("sizeof(std::function<(copy x: int) -> void>)") ==
+          "sizeof(std::function<void(int x)>)");
+    CHECK(render_cpp1_expression("f<(a), (b)>()") == "f<(a), (b)>()");
+}

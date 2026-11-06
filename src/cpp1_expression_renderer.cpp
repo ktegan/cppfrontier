@@ -422,12 +422,20 @@ private:
     // Positive while rendering a requires-expression, whose UFCS calls must
     // fail substitution rather than compilation.
     int requirements_ = 0;
+    // Positive while rendering the body of an inspect expression's lambda, a
+    // block scope where a lambda may capture.
+    int inspect_bodies_ = 0;
     // The hoisted name of each `?` rendered, by path and operator token, so
     // that rendering an operand again hoists nothing more.
     std::map<std::pair<std::vector<std::size_t>, std::size_t>, std::string> try_names_;
     // The names bound by the for-comprehension generators and inspect
     // alternatives (experiment `patterns`) enclosing the text being rendered.
     std::vector<std::string> bound_names_;
+
+    // The capture-default of a lambda in the rendered text, none outside a function.
+    [[nodiscard]] auto capture_default() const -> std::string {
+        return options_.nonlocal && inspect_bodies_ == 0 ? "" : "&";
+    }
 
     [[nodiscard]] auto token(std::size_t index) const -> std::string_view {
         return index < tokens_->size() ? std::string_view{(*tokens_)[index].text}
@@ -603,8 +611,7 @@ private:
         }
         if (!member && names_lazy_object(index)) return cpp1_identifier(value.text) + ".value()";
         if (!member && previous != "::" && wrapped(value.text) && previous != "out" &&
-            next != "=" &&
-            !(next == "." && (token(index + 2) == "construct" || token(index + 2) == "value"))) {
+            next != "=") {
             return cpp1_identifier(value.text) + ".value()";
         }
         if (!member && previous != "::" && next != "::" && is_support_name(value.text)) {
@@ -904,7 +911,7 @@ private:
     }
 
     // The rendered template argument lists of a name. Template arguments
-    // spelled with a leading `*`, `const` or `type` are types.
+    // spelled with a leading `*`, `const` or `type`, and function types, are types.
     auto name_texts(const expression& node) -> std::vector<std::string> {
         auto texts = render_children(node);
         for (std::size_t index = 0; index < node.children.size(); ++index) {
@@ -922,10 +929,25 @@ private:
                 }
             }
             arguments.emplace_back(begin, child.last);
+            // A function type `(x: int) -> int`: a parenthesized list followed
+            // by `->` or `throws`, which no expression is.
+            const auto is_function_type = [&](const auto& argument) {
+                if (token(argument.first) != "(") return false;
+                auto nesting = 0;
+                for (auto position = argument.first; position < argument.second; ++position) {
+                    const auto value = token(position);
+                    if (value == "(" || value == "[" || value == "{") ++nesting;
+                    else if ((value == ")" || value == "]" || value == "}") && --nesting == 0) {
+                        return position + 1 < argument.second &&
+                            (token(position + 1) == "->" || token(position + 1) == "throws");
+                    }
+                }
+                return false;
+            };
             const auto is_type = [&](const auto& argument) {
                 return argument.first < argument.second &&
                     (token(argument.first) == "*" || token(argument.first) == "const" ||
-                     is_marked_type(argument.first));
+                     is_marked_type(argument.first) || is_function_type(argument));
             };
             if (std::none_of(arguments.begin(), arguments.end(), is_type)) continue;
             auto text = std::string{};
@@ -1218,11 +1240,11 @@ private:
             options_.scopes, options_.point, {}, type_options()), options_);
     }
 
-    // An immediately invoked lambda testing each alternative in order; an
-    // alternative whose value is invalid or not convertible to the result
-    // type yields a value-initialized result. With the `patterns` experiment
-    // the alternatives are independent `if`s, since a failed guard falls
-    // through, each with its bindings, and the lambda ends in
+    // An immediately invoked lambda, capturing by reference in a function,
+    // testing each alternative in order, as
+    // independent `if`s: an alternative whose value is invalid or not
+    // convertible to the result type, or (with the `patterns` experiment) whose
+    // guard fails, falls through to the next. The lambda ends in
     // `std::terminate()` unless an alternative matches anything. The subject is
     // unused when every alternative is a wildcard. A subject that is visibly a
     // type is tested as the type, as `T is X` is.
@@ -1233,9 +1255,12 @@ private:
         const auto type = render_cpp1_expression_type(result_type);
         const auto type_subject = subject_type(node.children[0]);
         const auto subject = type_subject.value_or("__cpp2_expr");
-        auto result = "[&] () -> " + type + " {" + (type_subject ? std::string{} :
-            " [[maybe_unused]] " + qualifier + "auto&& __cpp2_expr = " +
-            render(node.children[0]) + ";");
+        auto result = "[" + capture_default() + "] () -> " + type + " {";
+        ++inspect_bodies_;
+        if (!type_subject) {
+            result += " [[maybe_unused]] " + qualifier + "auto&& __cpp2_expr = " +
+                render(node.children[0]) + ";";
+        }
         auto wildcard = false;
         for (auto index = std::size_t{2}; index < node.children.size(); ++index) {
             const auto& alternative = node.children[index];
@@ -1252,23 +1277,21 @@ private:
             --inspect_values_;
             const auto guard = parts.guard != nullptr ? render(*parts.guard) : std::string{};
             bound_names_.resize(bound_names_.size() - names.size());
-            result += leading(alternative.first) + (index == 2 || patterns ? "" : "else ");
+            result += leading(alternative.first);
             if (pattern.kind == expression_kind::sequence && raw(pattern) == "_" &&
                 (!patterns || (parts.matches_anything() && names.empty()))) {
                 result += "return " + value + ";";
                 wildcard = true;
                 break;
             }
-            const auto fallback = "; else return " + value_initialized(result_type);
-            // A requires-expression cannot hold a lambda that captures, so a
-            // value holding a function or inspect expression is not checked
-            // for validity.
-            const auto valid = holds_lambda(*parts.value)
-                ? std::string{}
-                : "if constexpr( requires{" + checked + ";} ) ";
-            const auto returns = valid + "if constexpr( std::is_convertible_v<CPP2_TYPEOF((" +
-                checked + "))," + type + "> ) return " + value + fallback +
-                (valid.empty() ? "" : fallback) + ";";
+            // The value is used when it initializes the result as `return` does,
+            // as a parameter of the result type. A requires-expression cannot
+            // hold a lambda that captures, so a value holding a function or
+            // inspect expression is only checked for convertibility.
+            const auto returns = "if constexpr( " + (holds_lambda(*parts.value)
+                ? "std::is_convertible_v<CPP2_TYPEOF((" + checked + "))," + type + ">"
+                : "requires (void (&__cpp2_result)(" + type + ")) { __cpp2_result(" + checked +
+                      "); }") + " ) return " + value + ";";
             if (!patterns) {
                 result += "if " + qualifier + "(" +
                     render_is(subject, pattern, type_subject.has_value()) + ") { " +
@@ -1302,7 +1325,8 @@ private:
                 break;
             }
         }
-        if (patterns && !wildcard) result += " std::terminate();";
+        if (!wildcard) result += " std::terminate();";
+        --inspect_bodies_;
         return result + leading(node.last - 1) + "}()";
     }
 
@@ -1388,7 +1412,7 @@ private:
         const auto& value = node.children.back();
         const auto name = cpp1_identifier(token(node.children[1].first));
         const auto capture = [&, enclosing = bound_names_](const std::string& body) {
-            auto result = std::string{options_.nonlocal ? "[" : "[&"};
+            auto result = "[" + capture_default();
             for (const auto& bound : enclosing) {
                 if (detail::names_word(body, bound)) {
                     result += (result.size() > 1 ? ", " : "") + bound;
@@ -1874,7 +1898,7 @@ private:
                             token.kind == expression_token_kind::string;
                     });
                 if (!parameter->type.empty() && (value.kind == expression_kind::group ||
-                        (has_literal && (is_arithmetic_type(parameter->type) || reassigned)))) {
+                        (has_literal && is_arithmetic_type(parameter->type) && !reassigned))) {
                     text = "std::type_identity_t<" +
                         parameter->type + ">{" +
                         (value.kind == expression_kind::group ? text.substr(1, text.size() - 2)

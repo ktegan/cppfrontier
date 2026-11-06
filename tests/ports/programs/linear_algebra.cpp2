@@ -1,0 +1,233 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a small linear-algebra and geometry library:
+// fixed-size vectors and matrices as templates, rationals with <=>, and
+// generic algorithms. Upstream: a typed value after == inside a string
+// interpolation, which upstream rejects.
+
+gcd: (a: i64, b: i64) -> i64 = {
+    if b == 0 { return std::abs(a); }
+    return gcd(b, a % b);
+}
+
+rational: @value type = {
+    num: i64 = 0;
+    den: i64 = 1;
+
+    operator=: (implicit out this) = { }
+    operator=: (implicit out this, n: i64) = { num = n; den = 1; }
+    operator=: (out this, n: i64, d: i64)
+        pre(d != 0, "zero denominator")
+    = {
+        g := gcd(n, d);
+        s: i64 = 1;
+        if d < 0 { s = -1; }
+        num = s * n / g;
+        den = s * d / g;
+    }
+
+    numerator: (this) -> i64 = num;
+    denominator: (this) -> i64 = den;
+
+    operator+: (this, o: rational) -> rational = (num * o.den + o.num * den, den * o.den);
+    operator-: (this, o: rational) -> rational = (num * o.den - o.num * den, den * o.den);
+    operator*: (this, o: rational) -> rational = (num * o.num, den * o.den);
+    operator/: (this, o: rational) -> rational
+        pre(o.num != 0)
+    = (num * o.den, den * o.num);
+    operator-: (this) -> rational = (-num, den);
+    operator+=: (inout this, o: rational) = { this = this + o; }
+
+    operator<=>: (this, o: rational) -> std::strong_ordering = (num * o.den) <=> (o.num * den);
+    operator==: (this, o: rational) -> bool = num == o.num && den == o.den;
+
+    to_string: (this) -> std::string = {
+        if den == 1 { return "(num)$"; }
+        return "(num)$/(den)$";
+    }
+}
+
+operator<<: (inout os: std::ostream, r: rational) -> forward std::ostream = os << r.to_string();
+
+vec: @copyable <T, N: int> type = {
+    public e: std::array<T, N> = ();
+
+    operator=: (implicit out this) = { }
+    operator=: (out this, list: std::initializer_list<T>)
+        pre(list.ssize() == N)
+    = {
+        (copy i := 0)
+        for list do (x) { e[i] = x; i++; }
+    }
+
+    operator[]: (inout this, i: int) -> forward T = e[i];
+    operator[]: (this, i: int) -> forward const T = e[i];
+
+    operator+: (this, o: vec) -> vec = {
+        r: vec = ();
+        (copy i := 0)
+        while i < N next i++ { r[i] = e[i] + o[i]; }
+        return r;
+    }
+    operator*: (this, k: T) -> vec = {
+        r: vec = this;
+        for r.e do (inout x) { x = x * k; }
+        return r;
+    }
+    dot: (this, o: vec) -> T = {
+        s: T = ();
+        (copy i := 0)
+        while i < N next i++ { s += e[i] * o[i]; }
+        return s;
+    }
+    operator==: (this, o: vec) -> bool = e == o.e;
+}
+
+mat: @copyable <T, R: int, C: int> type = {
+    rows: std::array<vec<T, C>, R> = ();
+
+    operator=: (implicit out this) = { }
+
+    identity: () -> mat requires (R == C) = {
+        m: mat = ();
+        (copy i := 0)
+        while i < R next i++ { m.rows[i][i] = T(1); }
+        return m;
+    }
+
+    at: (inout this, r: int, c: int) -> forward T = rows[r][c];
+    get: (this, r: int, c: int) -> T = rows[r][c];
+
+    operator*: <K: int> (this, o: mat<T, C, K>) -> mat<T, R, K> = {
+        out: mat<T, R, K> = ();
+        (copy i := 0)
+        while i < R next i++ {
+            (copy j := 0)
+            while j < K next j++ {
+                s: T = ();
+                (copy k := 0)
+                while k < C next k++ { s += get(i, k) * o.get(k, j); }
+                out.at(i, j) = s;
+            }
+        }
+        return out;
+    }
+
+    apply: (this, v: vec<T, C>) -> vec<T, R> = {
+        r: vec<T, R> = ();
+        (copy i := 0)
+        while i < R next i++ { r[i] = rows[i].dot(v); }
+        return r;
+    }
+
+    transpose: (this) -> mat<T, C, R> = {
+        t: mat<T, C, R> = ();
+        (copy i := 0)
+        while i < R next i++ {
+            (copy j := 0)
+            while j < C next j++ { t.at(j, i) = get(i, j); }
+        }
+        return t;
+    }
+
+    print: (this, name: std::string_view) = {
+        std::cout << name << ":\n";
+        for rows do (row) {
+            std::cout << " ";
+            for row.e do (x) { std::cout << " " << x; }
+            std::cout << "\n";
+        }
+    }
+}
+
+// Gaussian elimination over rationals: returns the determinant.
+determinant: <N: int> (copy m: mat<rational, N, N>) -> rational = {
+    det: rational = 1;
+    (copy col := 0)
+    while col < N next col++ {
+        pivot := -1;
+        (copy r := col)
+        while r < N next r++ {
+            if m.get(r, col) != rational() { pivot = r; break; }
+        }
+        if pivot < 0 { return 0; }
+        if pivot != col {
+            std::swap(m.at(pivot, 0)&*, m.at(col, 0)&*);
+            (copy c := 1)
+            while c < N next c++ { std::swap(m.at(pivot, c), m.at(col, c)); }
+            det = -det;
+        }
+        p := m.get(col, col);
+        det = det * p;
+        (copy r := col + 1)
+        while r < N next r++ {
+            f := m.get(r, col) / p;
+            (copy c := col)
+            while c < N next c++ {
+                m.at(r, c) = m.get(r, c) - f * m.get(col, c);
+            }
+        }
+    }
+    return det;
+}
+
+sum_all: <T> (xs: std::vector<T>) -> T = {
+    s: T = ();
+    for xs do (x) { s += x; }
+    return s;
+}
+
+min_max: <T> (xs: std::vector<T>) -> (lo: T, hi: T)
+    pre(!xs.empty())
+= {
+    lo = xs.front();
+    hi = xs.front();
+    for xs do (x) {
+        if x < lo { lo = x; }
+        if hi < x { hi = x; }
+    }
+}
+
+main: () = {
+    a: rational = (1, 2);
+    b: rational = (-3, 4);
+    std::cout << "a=(a)$ b=(b)$ a+b=(a + b)$ a*b=(a * b)$ a/b=(a / b)$ -b=(-b)$\n";
+    std::cout << "a<b (a < b)$ a>b (a > b)$ a==1/2 (a == rational(2, 4))$\n";
+
+    rs: std::vector<rational> = (rational(1, 3), rational(1, 6), rational(1, 2), 2);
+    std::cout << "sum (sum_all(rs))$\n";
+    mm := min_max(rs);
+    std::cout << "min (mm.lo)$ max (mm.hi)$\n";
+
+    v: vec<int, 3> = (1, 2, 3);
+    w: vec<int, 3> = (4, 5, 6);
+    std::cout << "dot (v.dot(w))$, v+w==(5,7,9) ((v + w) == :vec<int, 3> = (5, 7, 9))$\n";
+    s := v * 3;
+    std::cout << "3v = (s[0])$ (s[1])$ (s[2])$\n";
+
+    m: mat<int, 2, 3> = ();
+    (copy i := 0)
+    while i < 2 next i++ {
+        (copy j := 0)
+        while j < 3 next j++ { m.at(i, j) = i * 3 + j; }
+    }
+    m.print("m");
+    m.transpose().print("mT");
+    (m * m.transpose()).print("m mT");
+    mat<int, 3, 3>::identity().print("I3");
+    mv := m.apply(v);
+    std::cout << "m v = (mv[0])$ (mv[1])$\n";
+
+    q: mat<rational, 3, 3> = ();
+    vals: std::array<i64, 9> = (2, 1, 3, 0, -1, 4, 1, 2, 0);
+    (copy k := 0)
+    while k < 9 next k++ { q.at(k / 3, k % 3) = vals[k]; }
+    q.print("q");
+    std::cout << "det q = (determinant(q))$\n";
+    h: mat<rational, 2, 2> = ();
+    h.at(0, 0) = rational(1, 2);
+    h.at(0, 1) = rational(1, 3);
+    h.at(1, 0) = rational(1, 3);
+    h.at(1, 1) = rational(1, 4);
+    std::cout << "det hilbert2 = (determinant(h))$\n";
+    std::cout << "det I = (determinant(mat<rational, 4, 4>::identity()))$\n";
+}

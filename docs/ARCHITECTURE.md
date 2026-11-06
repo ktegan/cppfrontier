@@ -710,6 +710,8 @@ documentation.
     `--full` also compiles and runs the tests that use the translated
     `cpp2regex.h` or `cpp2taylor.h` and compares their output with
     upstream's gcc-14 results.
+  - `runtime-patches.sh` checks that upstream's `cpp2util.h` and
+    `cpp2regex.h` with `runtime/`'s patches applied are `runtime/`'s headers.
   - `strict-compile.sh` compiles the Cpp1 of every `pure2-*` and `mixed-*`
     test and every port with `-Wall -Wextra -Wpedantic`,
     `-fsanitize=address,undefined` and `-D_GLIBCXX_ASSERTIONS`, runs it, and

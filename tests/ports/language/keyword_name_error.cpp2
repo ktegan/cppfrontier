@@ -1,0 +1,17 @@
+// Source: declarations.md "Names": a Cpp1 keyword outside the escape set has
+// no Cpp1 spelling, so it cannot be declared, escaped or not; the parser
+// alone reports only that the declaration or expression does not parse.
+// expect-error: keyword_name_error.cpp2(9,1): error: 'int' is a Cpp1 keyword, so it cannot be declared as a name
+// expect-error: keyword_name_error.cpp2(10,1): error: 'register' is a Cpp1 keyword, so it cannot be declared as a name
+// expect-error: keyword_name_error.cpp2(11,5): error: 'virtual' is a Cpp1 keyword, so it cannot be declared as a name
+// expect-error: keyword_name_error.cpp2(12,28): error: 'template' is a Cpp1 keyword, so it cannot be declared as a name
+// expect-error: keyword_name_error.cpp2(14,5): error: 'bool' is a Cpp1 keyword, so it cannot be declared as a name
+int: int = 3;
+__identifier__register: int = 1;
+f: (virtual: int) = { }
+T: type = { this: int = 1; template: int = 2; }
+main: () = {
+    bool: int = 1;
+    class: int = 2;
+    _ = class;
+}

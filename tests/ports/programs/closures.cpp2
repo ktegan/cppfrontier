@@ -1,0 +1,171 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: functional programming: closures, combinators, lazy
+// sequences, memoization and a parser-combinator library built from function
+// expressions. Upstream: none; upstream prints the same output.
+
+compose: (f, g) -> _ = :(x) = f$(g$(x));
+
+curry_add: (a: int) -> _ = :(b: int) -> _ = {
+    a2 := a$;
+    return :(c: int) -> int = a2$ + b$ + c;
+};
+
+counter: () -> _ = {
+    n := std::make_shared<int>(0);
+    return :() -> int = {
+        n$*++;
+        return n$*;
+    };
+}
+
+repeat_n: <F> (n: int, f: F) -> _ = :(x) -> _ = {
+    r := x;
+    (copy i := 0)
+    while i < n$ next i++ { r = f$(r); }
+    return r;
+};
+
+memo_fib: () -> std::function<(n: int) -> i64> = {
+    cache := std::make_shared<std::map<int, i64>>();
+    self := std::make_shared<std::function<(n: int) -> i64>>();
+    self* = :(n: int) -> i64 = {
+        if n < 2 { return n; }
+        c := cache$;
+        it := c*.find(n);
+        if it != c*.end() { return it*.second; }
+        r := (self$*)(n - 1) + (self$*)(n - 2);
+        c*[n] = r;
+        return r;
+    };
+    return self*;
+}
+
+// A lazy integer generator.
+generator: type = {
+    next_fn: std::function<() -> std::optional<int>>;
+    operator=: (out this, f: std::function<() -> std::optional<int>>) = { next_fn = f; }
+    operator=: (out this, that) = { }
+
+    take: (this, n: int) -> std::vector<int> = {
+        out: std::vector<int> = ();
+        while out.ssize() < n {
+            v := next_fn();
+            if !v { break; }
+            out.push_back(v*);
+        }
+        return out;
+    }
+
+    filter: (move this, pred: std::function<(x: int) -> bool>) -> generator = {
+        src := next_fn;
+        return generator(:() -> std::optional<int> = {
+            while true {
+                v := src$();
+                if !v || pred$(v*) { return v; }
+            }
+        });
+    }
+
+    map: (move this, f: std::function<(x: int) -> int>) -> generator = {
+        src := next_fn;
+        return generator(:() -> std::optional<int> = {
+            v := src$();
+            if !v { return std::nullopt; }
+            return f$(v*);
+        });
+    }
+}
+
+naturals: (from: int) -> generator = {
+    cur := std::make_shared<int>(from);
+    return generator(:() -> std::optional<int> = {
+        v := cur$*;
+        cur$*++;
+        return v;
+    });
+}
+
+// Parser combinators over string_view.
+parse_result: @struct type = {
+    ok: bool = false;
+    value: std::string = ();
+    rest: std::string_view = ();
+}
+
+parser_fn: type == std::function<(s: std::string_view) -> parse_result>;
+
+char_if: (pred: std::function<(c: char) -> bool>) -> parser_fn = :(s: std::string_view) -> parse_result = {
+    if !s.empty() && pred$(s[0]) { return (true, std::string(1, s[0]), s.substr(1)); }
+    return (false, "", s);
+};
+
+many1: (p: parser_fn) -> parser_fn = :(s: std::string_view) -> parse_result = {
+    acc: std::string = ();
+    rest := s;
+    while true {
+        r := p$(rest);
+        if !r.ok { break; }
+        acc += r.value;
+        rest = r.rest;
+    }
+    if acc.empty() { return (false, "", s); }
+    return (true, acc, rest);
+};
+
+seq: (a: parser_fn, b: parser_fn) -> parser_fn = :(s: std::string_view) -> parse_result = {
+    r1 := a$(s);
+    if !r1.ok { return r1; }
+    r2 := b$(r1.rest);
+    if !r2.ok { return (false, "", s); }
+    return (true, r1.value + r2.value, r2.rest);
+};
+
+alt: (a: parser_fn, b: parser_fn) -> parser_fn = :(s: std::string_view) -> parse_result = {
+    r := a$(s);
+    if r.ok { return r; }
+    return b$(s);
+};
+
+main: () = {
+    inc := :(x: int) -> int = x + 1;
+    dbl := :(x: int) -> int = x * 2;
+    inc_then_dbl := compose(dbl, inc);
+    dbl_then_inc := compose(inc, dbl);
+    std::cout << "compose: (inc_then_dbl(5))$ (dbl_then_inc(5))$\n";
+    std::cout << "curry: (curry_add(1)(20)(300))$\n";
+
+    c1 := counter();
+    c2 := counter();
+    _ = c1();
+    _ = c1();
+    std::cout << "counters: (c1())$ (c2())$\n";
+
+    eight_times := repeat_n(3, dbl);
+    std::cout << "repeat: (eight_times(1))$ (repeat_n(4, :(s: std::string) -> std::string = s + s;)(std::string(\"ab\")))$\n";
+
+    fib := memo_fib();
+    std::cout << "fib 80 = (fib(80))$\n";
+
+    evens_squared := naturals(1)
+        .filter(:(x: int) -> bool = x % 2 == 0;)
+        .map(:(x: int) -> int = x * x;);
+    sq := evens_squared;
+    first := sq.take(5);
+    for first do (v) { std::cout << v << " "; }
+    std::cout << "| copy continues at (sq.take(1)[0])$, original restarts at (evens_squared.take(1)[0])$\n";
+    threshold := 50;
+    big := naturals(1).map(:(x: int) -> int = x * 7;).filter(:(x: int) -> bool = x > threshold$;);
+    for big.take(3) do (v) { std::cout << v << " "; }
+    std::cout << "\n";
+
+    digit := char_if(:(c: char) -> bool = std::isdigit(c as int) != 0;);
+    letter := char_if(:(c: char) -> bool = std::isalpha(c as int) != 0;);
+    number := many1(digit);
+    word := many1(letter);
+    ident := seq(letter, many1(alt(letter, digit)));
+    token := alt(number, alt(ident, word));
+    for (std::string_view("123abc"), std::string_view("x9y rest"), std::string_view("?"), std::string_view("abc")) do (input) {
+        r := token(input);
+        std::cout << "'(input)$' -> ok=(r.ok)$ value='(r.value)$' rest='(r.rest)$'\n";
+    }
+}

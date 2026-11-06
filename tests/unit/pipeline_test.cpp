@@ -1847,14 +1847,13 @@ TEST_CASE("inspect expressions lower to immediately invoked lambdas", "[pipeline
     INFO(result.cpp1);
     CHECK(result.cpp1.find("return [&] () -> std::string { [[maybe_unused]] auto&& __cpp2_expr = x;") != std::string::npos);
     CHECK(result.cpp1.find(
-              "if (cpp2::impl::is<int>(__cpp2_expr)) { if constexpr( requires{std::to_string("
-              "cpp2::impl::as<int>(x));} ) if constexpr( std::is_convertible_v<CPP2_TYPEOF(("
-              "std::to_string(cpp2::impl::as<int>(x)))),std::string> ) return std::to_string("
-              "cpp2::impl::as<int>(x)); else return std::string{}; else return std::string{}; }") !=
-          std::string::npos);
-    CHECK(result.cpp1.find("else if (cpp2::impl::is(__cpp2_expr, (in(1, 2))))") != std::string::npos);
-    CHECK(result.cpp1.find("else return [&] () -> std::string { [[maybe_unused]] constexpr auto&& __cpp2_expr = 1; "
+              "if (cpp2::impl::is<int>(__cpp2_expr)) { if constexpr( requires (void (&__cpp2_result)"
+              "(std::string)) { __cpp2_result(std::to_string(cpp2::impl::as<int>(x))); } ) return "
+              "std::to_string(cpp2::impl::as<int>(x)); }") != std::string::npos);
+    CHECK(result.cpp1.find("\n        if (cpp2::impl::is(__cpp2_expr, (in(1, 2))))") != std::string::npos);
+    CHECK(result.cpp1.find("\n        return [&] () -> std::string { [[maybe_unused]] constexpr auto&& __cpp2_expr = 1; "
                            "if constexpr (cpp2::impl::is(__cpp2_expr, (1)))") != std::string::npos);
+    CHECK(result.cpp1.find("else") == std::string::npos);
     CHECK(result.cpp1.find("}();") != std::string::npos);
     CHECK(result.cpp1.find("if constexpr (std::is_integral_v<T>)") != std::string::npos);
 }
@@ -2483,6 +2482,25 @@ TEST_CASE("function expressions inside string interpolations become lambdas",
     CHECK(result.cpp1.find("cpp2::to_string(std::string(\"a\") + 'b') + cpp2::to_string('\\n')") !=
           std::string::npos);
     CHECK(run_mixed_program(result.cpp1, "interpolated-lambdas") == "3 12   42\n3 10\nraw 8 \\n\nab\n");
+}
+
+TEST_CASE("a typed value after an operator in an interpolation is not its format",
+          "[pipeline][interpolation][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "#include <iostream>\n"
+        "#include <vector>\n"
+        "main: () = {\n"
+        "    x := 5;\n"
+        "    p := x&;\n"
+        "    v: std::vector<int> = (1, 2);\n"
+        "    std::cout << \"[(v == :std::vector<int> = (1, 2))$] [(x != :int = 5)$] \"\n"
+        "        \"[(1 + :int = 2:3)$] [(p*:>3)$] [(x~:3)$] [(-x:3)$]\\n\";\n"
+        "}\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    CHECK(run_mixed_program(result.cpp1, "interpolated-typed-values") ==
+          "[true] [false] [  3] [  5] [ -6] [ -5]\n");
 }
 
 TEST_CASE("a labeled break or continue may skip a local's initialization",
@@ -3665,13 +3683,13 @@ TEST_CASE("inspect value-initializes a compound result type", "[upstream-724]") 
         "        is 3 = \"three\";\n"
         "        is _ = \"\";\n"
         "    };\n"
+        "    t: * const char = inspect v -> * const char { is 4 = \"four\"; is _ = (); };\n"
         "    i := inspect v -> int { is 4 = 1; is _ = 7; };\n"
-        "    std::cout << s << i;\n"
+        "    std::cout << s << (t == nullptr) << i;\n"
         "}\n");
     INFO(cpp1);
-    CHECK(cpp1.find("else return std::type_identity_t<char const*>{};") != std::string::npos);
-    CHECK(cpp1.find("else return int{};") != std::string::npos);
-    CHECK(run_mixed_program(cpp1, "inspect-pointer-result") == "three7");
+    CHECK(cpp1.find("return std::type_identity_t<char const*>{};") != std::string::npos);
+    CHECK(run_mixed_program(cpp1, "inspect-pointer-result") == "three17");
 }
 
 TEST_CASE("a call named after the local being initialized is a member call",

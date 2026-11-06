@@ -1,0 +1,251 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a predator-prey simulation on a grid with polymorphic
+// creatures. Upstream: a postcondition on a named return value, which
+// upstream reports as a use before initialization.
+
+rng: type = {
+    state: u64 = 88172645463325252;
+    operator=: (out this, seed: u64) = { state = seed; }
+    next: (inout this) -> u64 = {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        return state;
+    }
+    below: (inout this, n: int) -> (v: int)
+        pre(n > 0)
+        post(0 <= v < n)
+    = {
+        v = unchecked_narrow<int>(next() % (n as u64));
+    }
+}
+
+direction: @enum type = { north; east; south; west; }
+
+traits: @flag_enum<u8> type = {
+    fast;
+    hungry;
+    old;
+}
+
+dir_of: (i: int) -> direction = {
+    dirs: std::array<direction, 4> = (direction::north, direction::east, direction::south, direction::west);
+    return dirs[i];
+}
+
+pos: @value type = {
+    public x: int = 0;
+    public y: int = 0;
+    operator=: (out this, a: int, b: int) = { x = a; y = b; }
+    moved: (this, d: direction, w: int, h: int) -> pos = {
+        r := this;
+        if d == direction::north { r.y = (r.y + h - 1) % h; }
+        else if d == direction::south { r.y = (r.y + 1) % h; }
+        else if d == direction::east { r.x = (r.x + 1) % w; }
+        else { r.x = (r.x + w - 1) % w; }
+        return r;
+    }
+}
+
+
+creature: @interface type = {
+    name: (this) -> std::string;
+    glyph: (this) -> char;
+    act: (inout this, inout w: world, inout r: rng);
+    alive: (this) -> bool;
+    where: (this) -> pos;
+}
+
+animal: @polymorphic_base type = {
+    this: creature = ();
+    protected p: pos = ();
+    protected energy: int = 10;
+    protected age: int = 0;
+    protected flags: traits = traits::none;
+
+    operator=: (out this, at: pos, e: int) = {
+        p = at;
+        energy = e;
+    }
+
+    alive: (override this) -> bool = energy > 0 && age < 40;
+    where: (override this) -> pos = p;
+
+    tick: (inout this) = {
+        age++;
+        energy--;
+        if age > 20 { flags |= traits::old; }
+        if energy < 5 { flags |= traits::hungry; }
+        else { flags.clear(traits::hungry); }
+    }
+
+    status: (this) -> std::string = "(name())$@((p.x)$,(p.y)$) e=(energy)$ (flags.to_string())$";
+}
+
+world: type = {
+    public width: int;
+    public height: int;
+    public grass: std::vector<int> = ();
+    public creatures: std::vector<std::unique_ptr<creature>> = ();
+    public born: std::vector<std::unique_ptr<creature>> = ();
+    public log: std::vector<std::string> = ();
+
+    operator=: (out this, w: int, h: int) = {
+        width = w;
+        height = h;
+        grass = std::vector<int>((w * h) as size_t, 3);
+    }
+
+    cell: (inout this, at: pos) -> forward int
+        pre(0 <= at.x < width && 0 <= at.y < height)
+    = grass[(at.y * width + at.x) as size_t];
+
+    find_at: (inout this, at: pos, g: char) -> *creature = {
+        for creatures do (c) {
+            if c*.alive() && c*.glyph() == g && c*.where() == at {
+                return c.get();
+            }
+        }
+        return nullptr;
+    }
+
+    regrow: (inout this) = {
+        for grass do (inout g) {
+            if g < 5 { g++; }
+        }
+    }
+
+    census: (this) -> (rabbits: int, foxes: int) = {
+        rabbits = 0;
+        foxes = 0;
+        for creatures do (c) {
+            if !c*.alive() { continue; }
+            g := c*.glyph();
+            if g == 'r' { rabbits++; }
+            else if g == 'F' { foxes++; }
+        }
+    }
+}
+
+rabbit: type = {
+    this: animal;
+    id: int;
+    operator=: (out this, at: pos, n: int) = {
+        animal = (at, 6);
+        id = n;
+    }
+    name: (override this) -> std::string = "rabbit(id)$";
+    glyph: (override this) -> char = 'r';
+    eaten: (inout this) = { energy = 0; }
+    act: (override inout this, inout w: world, inout r: rng) = {
+        tick();
+        p = p.moved(dir_of(r.below(4)), w.width, w.height);
+        g := w.cell(p)&;
+        if g* > 0 {
+            bite := std::min(g*, 2);
+            g* -= bite;
+            energy += bite;
+        }
+        if energy > 9 {
+            energy -= 5;
+            w.born.push_back(unique.new<rabbit>(p, id * 10 + w.born.ssize()));
+            w.log.push_back("(name())$ breeds");
+        }
+    }
+}
+
+fox: type = {
+    this: animal;
+    kills: int = 0;
+    operator=: (out this, at: pos) = {
+        animal = (at, 12);
+        flags = traits::fast;
+    }
+    name: (override this) -> std::string = "fox";
+    glyph: (override this) -> char = 'F';
+    act: (override inout this, inout w: world, inout r: rng) = {
+        tick();
+        steps := 1;
+        if flags.has(traits::fast) { steps = 2; }
+        (copy i := 0)
+        hunt: while i < steps next i++ {
+            p = p.moved(dir_of(r.below(4)), w.width, w.height);
+            prey := w.find_at(p, 'r');
+            if prey != nullptr {
+                (prey* as rabbit).eaten();
+                energy += 6;
+                kills++;
+                w.log.push_back("fox eats at ((p.x)$,(p.y)$)");
+                break hunt;
+            }
+        }
+    }
+}
+
+event: @union type = {
+    birth: int;
+    note: std::string;
+}
+
+describe: (e: event) -> std::string = {
+    if e.is_birth() { return "births: (e.birth())$"; }
+    return "note: (e.note())$";
+}
+
+render: (inout w: world) -> std::string = {
+    s: std::string = ();
+    (copy y := 0)
+    while y < w.height next y++ {
+        (copy x := 0)
+        while x < w.width next x++ {
+            at: pos = (x, y);
+            ch: char = '.';
+            if w.find_at(at, 'F') != nullptr { ch = 'F'; }
+            else if w.find_at(at, 'r') != nullptr { ch = 'r'; }
+            else if w.cell(at) >= 4 { ch = '"'; }
+            s.push_back(ch);
+        }
+        s.push_back('\n');
+    }
+    return s;
+}
+
+main: () = {
+    r: rng = (12345u);
+    w: world = (8, 5);
+    (copy i := 0)
+    while i < 6 next i++ {
+        w.creatures.push_back(unique.new<rabbit>(pos(r.below(8), r.below(5)), i + 1));
+    }
+    w.creatures.push_back(unique.new<fox>(pos(0, 0)));
+
+    history: std::vector<event> = ();
+    turn: for std::views::iota(1, 13) do (t) {
+        for w.creatures do (c) {
+            if c*.alive() { c*.act(w, r); }
+        }
+        nb := w.born.ssize();
+        for w.born do (inout b) {
+            w.creatures.push_back((move b));
+        }
+        w.born.clear();
+        std::erase_if(w.creatures, :(c: std::unique_ptr<creature>) = !c*.alive());
+        w.regrow();
+        e: event = ();
+        if nb > 0 { e.set_birth(unchecked_narrow<int>(nb)); }
+        else { e.set_note("quiet turn (t)$"); }
+        history.push_back(e);
+        cs := w.census();
+        std::cout << "turn (t:2)$: (cs.rabbits)$ rabbits, (cs.foxes)$ foxes\n";
+        if cs.rabbits == 0 {
+            std::cout << "rabbits extinct\n";
+            break turn;
+        }
+    }
+    std::cout << render(w);
+    for history do (e) { std::cout << describe(e) << "\n"; }
+    for w.log do (l) { std::cout << l << "\n"; }
+    for w.creatures do (c) {
+        if c* is animal { std::cout << (c* as animal).status() << "\n"; }
+    }
+}
