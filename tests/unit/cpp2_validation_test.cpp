@@ -1328,3 +1328,16 @@ TEST_CASE("a signature part after a requires clause is reported as out of order"
     CHECK_FALSE(translates("g: <T> (x: T) -> T requires requires(t: T) { { t + 1 } -> "
                            "std::same_as<T>; } = x;\nmain: () = { _ = g(1); }\n").has_errors());
 }
+
+TEST_CASE("an inspect alternative that does not parse is reported in it",
+          "[validation][recovery][hunt]") {
+    const auto inspect = [](std::string_view alternative) {
+        return "main: () = {\n    x := 1;\n    r := inspect x -> int {\n        " +
+            std::string{alternative} + "\n        is _ = 20;\n    };\n}\n";
+    };
+    CHECK(rejects_once(inspect("is 1 => 10;"), "incomplete-expression", 4, 15));
+    CHECK(rejects_once(inspect("1 = 10;"), "invalid-inspect", 4, 9));
+    CHECK(rejects_once(inspect("is 1: 10;"), "invalid-inspect", 4, 9));
+    CHECK(rejects_once("main: () = {\n    x := 1;\n    std::cout << (inspect x -> int "
+                       "{ is 1 = 10 +; is _ = 20; });\n}\n", "incomplete-expression", 3, 48));
+}

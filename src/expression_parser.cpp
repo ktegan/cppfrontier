@@ -107,9 +107,10 @@ auto contains(const std::array<std::string_view, N>& values, std::string_view va
 class parser final {
 public:
     parser(const std::vector<expression_token>& tokens, bool try_operator, bool comprehension,
-           bool bindings = false)
+           bool bindings = false, std::map<std::size_t, std::size_t>* inspect_failures = nullptr)
         : tokens_{tokens}, try_operator_{try_operator}, comprehension_{comprehension},
-          bindings_{bindings}, template_closes_{template_closes(tokens)} {}
+          bindings_{bindings}, inspect_failures_{inspect_failures},
+          template_closes_{template_closes(tokens)} {}
 
     auto sequence(std::size_t begin, std::size_t end) -> expression {
         const auto saved = std::pair{position_, end_};
@@ -176,6 +177,8 @@ private:
     bool comprehension_ = false;
     // An `is` may be a pattern test with bindings.
     bool bindings_ = false;
+    // Where each failed inspect alternative stopped, when requested.
+    std::map<std::size_t, std::size_t>* inspect_failures_ = nullptr;
     std::size_t position_ = 0;
     std::size_t end_ = 0;
     std::vector<std::optional<std::size_t>> template_closes_;
@@ -440,6 +443,7 @@ private:
         while (position_ < *close) {
             auto parsed = alternative(*close);
             if (!parsed) {
+                if (inspect_failures_ != nullptr) (*inspect_failures_)[start] = position_;
                 position_ = start;
                 return std::nullopt;
             }
@@ -1266,7 +1270,8 @@ auto parse_expression_text(std::string_view text, bool try_operator, bool compre
                            bool bindings) -> expression_text {
     auto result = expression_text{};
     tokenize(text, result);
-    result.root = parser{result.tokens, try_operator, comprehension, bindings}
+    result.root = parser{result.tokens, try_operator, comprehension, bindings,
+                         &result.inspect_failures}
                       .sequence(0, result.tokens.size());
     return result;
 }

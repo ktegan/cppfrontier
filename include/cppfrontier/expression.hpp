@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -85,6 +86,9 @@ struct expression_text final {
     std::vector<expression_token> tokens;
     std::string trailing;
     expression root;
+    // For each `inspect` whose alternative does not parse, the token at which
+    // it failed, indexed by the `inspect` token.
+    std::map<std::size_t, std::size_t> inspect_failures;
 };
 
 enum class last_use_kind : std::uint8_t {

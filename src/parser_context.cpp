@@ -900,6 +900,11 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
             if (next == unparsed.end() || *next > *close) break;
             ++first;
         }
+        // An inspect expression is missing what its alternative needs at the failure.
+        if (const auto failure = tree.inspect_failures.find(*first);
+            failure != tree.inspect_failures.end() && failure->second < tree.tokens.size()) {
+            return problem("incomplete-expression", failure->second);
+        }
         return problem(tree.tokens[*first].text == "{" ? "braced-list" : "incomplete-expression",
                        *first);
     }
