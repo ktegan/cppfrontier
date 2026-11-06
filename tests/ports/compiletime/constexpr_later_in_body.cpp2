@@ -1,0 +1,35 @@
+// Source: functions.md "== functions" and declarations.md order independence:
+// a function body may evaluate a `==` function declared after it, here one
+// that names a later alias and one that calls a later function, in a
+// static_assert, a template argument, `if constexpr` and a member function.
+#include <array>
+#include <iostream>
+#include <utility>
+
+main: () = {
+    static_assert(area(3) == 9);
+    a: std::array<int, area(2)> = ();
+    if constexpr twice(2) == 4 {
+        std::cout << "constexpr branch\n";
+    }
+    s: S = ();
+    std::cout << a.size() << " " << s.f() << " " << area(5) << "\n";
+}
+
+S: type = {
+    f: (this) -> int = {
+        b: std::array<int, twice(3)> = ();
+        return b.ssize();
+    }
+}
+
+area: (n: int) -> int == {
+    p: P = (n, n);
+    return p.first * p.second;
+}
+
+twice: (n: int) -> int == add(n, n);
+
+add: (a: int, b: int) -> int == a + b;
+
+P: type == std::pair<int, int>;

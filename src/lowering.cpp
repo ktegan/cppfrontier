@@ -4901,9 +4901,10 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             : line_text{};
     });
     // The definitions in source order, except that one naming a function
-    // whose return type is deduced, defined later, waits until after it, since
-    // Cpp1 cannot call such a function before its definition. A definition
-    // that waits is emitted at file scope, in its namespaces.
+    // whose return type is deduced, or a constexpr function, defined later,
+    // waits until after it, since Cpp1 cannot call the one, or evaluate the
+    // other, before its definition. A definition that waits is emitted at
+    // file scope, in its namespaces.
     {
         auto definitions = std::vector<line_chunk>{};
         auto paths = std::vector<std::vector<const ir_declaration*>>{};
@@ -4928,7 +4929,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         for (std::size_t index = 0; index < definitions.size(); ++index) {
             if (const auto* declaration = definitions[index].declaration;
                 defines_entity(index) && declaration->kind == declaration_kind::function &&
-                deduces_result_type(*declaration)) {
+                (deduces_result_type(*declaration) || declaration->is_constexpr)) {
                 deduced.emplace(declaration->name, index);
             }
         }

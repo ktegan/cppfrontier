@@ -68,9 +68,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   one whose signature names a type is, it waits until each such `f` is
   declared, moved ahead of an earlier use or at its place, else follows
   every declaration.
-- **Deduced return types.** A function whose return type is deduced, such
-  as `f: () = 10;`, may be called before its definition: a function or
-  object definition that names a later one, or uses a later operator's
+- **Deduced return types and `==` functions.** A function whose return type
+  is deduced, such as `f: () = 10;`, may be called, and a `==` function
+  evaluated, before its definition: a function or object definition that
+  names a later one, or uses a later operator's
   token, is defined after it, in its namespaces, and namespace-scope objects
   keep their order of initialization. A function that calls its own name
   also follows that name's other overloads. Of definitions that wait for
