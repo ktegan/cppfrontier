@@ -257,20 +257,44 @@ private:
     }
 };
 
-// The text of an ordinary-string interpolation in [begin, end): a backslash escapes
-// the next character, except one beginning a character literal's escape sequence,
-// as in `'\\n'`.
+// The expression that the ordinary-string interpolation text [begin, end) spells.
 auto unescape_interpolation(std::string_view literal, std::size_t begin, std::size_t end)
     -> std::string {
     auto chunk = std::string{};
-    for (auto index = begin; index < end; ++index) {
-        if (literal[index] == '\\') {
-            if (literal[index - 1] == '\'') chunk += '\\';
-            if (index + 1 < end) ++index;
-        }
-        chunk += literal[index];
-    }
+    detail::read_interpolation(literal, begin, end, false, [&](char value, std::size_t, bool) {
+        chunk += value;
+        return false;
+    });
     return chunk;
+}
+
+// `expression` with each comment replaced by a space: a line comment in an
+// interpolation would otherwise end the Cpp1 line after it.
+auto without_comments(std::string_view expression) -> std::string {
+    auto result = std::string{};
+    for (auto position = std::size_t{0}; position < expression.size();) {
+        const auto found = detail::lexeme_at(expression, position);
+        const auto end = std::max(found.end, position + 1);
+        if (found.kind == detail::lexeme_kind::line_comment ||
+            found.kind == detail::lexeme_kind::block_comment) {
+            result += ' ';
+        }
+        else {
+            result.append(expression, position, end - position);
+        }
+        position = end;
+    }
+    return result;
+}
+
+// The argument `,"{:spec}"` of `cpp2::to_string` for the format specification `spec`.
+auto format_argument(std::string_view spec) -> std::string {
+    auto result = std::string{",\"{:"};
+    for (const auto value : spec) {
+        if (value == '"' || value == '\\') result += '\\';
+        result += value;
+    }
+    return result + "}\"";
 }
 
 // Whether `entry` is a template parameter or an alias of a type that names one
@@ -429,13 +453,33 @@ private:
         return nullptr;
     }
 
+    // Whether the interpolated string literal `index`, rendered as a `+`
+    // concatenation, is the operand of an operator that binds tighter than
+    // `+`, of a `+` or `-` on its left, or of a fold expression.
+    [[nodiscard]] auto concatenation_needs_parentheses(std::size_t index) const -> bool {
+        static constexpr auto tighter = std::array<std::string_view, 9>{
+            "*", "/", "%", ".", "[", "->", ".*", "->*", "("};
+        const auto binary = [&](std::size_t at) {
+            return at < tokens_->size() && (*tokens_)[at].kind == expression_token_kind::punctuation &&
+                token(at) != "(" && token(at) != ")" && token(at) != "," && token(at) != "...";
+        };
+        const auto before = index > 0 ? token(index - 1) : std::string_view{};
+        const auto after = token(index + 1);
+        return std::find(tighter.begin(), tighter.end(), after) != tighter.end() ||
+            before == "*" || before == "/" || before == "%" || before == "+" || before == "-" ||
+            before == "!" || before == "~" || before == "&" || before == "..." ||
+            (index > 1 && binary(index - 1) && token(index - 2) == "...") ||
+            (binary(index + 1) && token(index + 2) == "...");
+    }
+
     auto token_text(std::size_t index) -> std::string {
         const auto& value = (*tokens_)[index];
         if (value.kind == expression_token_kind::string) {
             path_.push_back(index);
             auto text = render_string(value.text);
             path_.pop_back();
-            return text;
+            return text != value.text && concatenation_needs_parentheses(index)
+                ? "(" + text + ")" : text;
         }
         if (value.kind != expression_token_kind::identifier) return value.text;
         auto text = identifier_text(index);
@@ -536,9 +580,9 @@ private:
             const auto [expression, format] =
                 detail::split_interpolation(text.substr(start + 1, end - start - 1));
             path_.push_back(ordinal++);
-            auto piece = "cpp2::to_string(" + render_text(expression);
+            auto piece = "cpp2::to_string(" + render_text(without_comments(expression));
             path_.pop_back();
-            if (format) piece += ",\"{:" + std::string{*format} + "}\"";
+            if (format) piece += format_argument(*format);
             pieces.push_back(piece + ")");
             chunk_begin = end + 2;
         }
@@ -571,9 +615,9 @@ private:
             const auto chunk = unescape_interpolation(text, open + 1, close);
             const auto [expression, format] = detail::split_interpolation(chunk);
             path_.push_back(ordinal++);
-            auto piece = "cpp2::to_string(" + render_text(expression);
+            auto piece = "cpp2::to_string(" + render_text(without_comments(expression));
             path_.pop_back();
-            if (format) piece += ",\"{:" + std::string{*format} + "}\"";
+            if (format) piece += format_argument(*format);
             pieces.push_back(piece + ")");
             chunk_begin = close + 2;
         }
@@ -1924,14 +1968,22 @@ auto with_declared_types(type_id type, const cpp1_expression_options& options) -
                           options.point, 0);
 }
 
-auto interpolated_expressions(std::string_view literal) -> std::vector<std::string> {
-    auto result = std::vector<std::string>{};
+auto read_interpolations(std::string_view literal) -> std::vector<interpolation> {
+    auto result = std::vector<interpolation>{};
     const auto raw = literal.starts_with("$R\"");
     for (const auto& [open, close] : detail::scan_interpolations(literal).parts) {
-        result.emplace_back(detail::split_interpolation(
-            raw ? std::string{literal.substr(open + 1, close - open - 1)}
-                : unescape_interpolation(literal, open + 1, close)).first);
+        const auto text = raw ? std::string{literal.substr(open + 1, close - open - 1)}
+                              : unescape_interpolation(literal, open + 1, close);
+        const auto [expression, format] = detail::split_interpolation(text);
+        result.push_back({std::string{expression},
+                          format ? std::optional<std::string>{*format} : std::nullopt});
     }
+    return result;
+}
+
+auto interpolated_expressions(std::string_view literal) -> std::vector<std::string> {
+    auto result = std::vector<std::string>{};
+    for (auto& part : read_interpolations(literal)) result.push_back(std::move(part.expression));
     return result;
 }
 
@@ -1939,17 +1991,10 @@ auto interpolated_offset(std::string_view literal, std::size_t ordinal, std::siz
     -> std::size_t {
     const auto [open, close] = detail::scan_interpolations(literal).parts.at(ordinal);
     if (literal.starts_with("$R\"")) return open + 1 + offset;
-    // As `unescape_interpolation` reads it.
     auto read = std::size_t{0};
-    for (auto index = open + 1; index < close; ++index) {
-        const auto at = index;
-        if (literal[index] == '\\') {
-            if (literal[index - 1] == '\'') ++read;
-            if (index + 1 < close) ++index;
-        }
-        if (++read > offset) return at;
-    }
-    return close;
+    const auto at = detail::read_interpolation(literal, open + 1, close, false,
+        [&](char, std::size_t, bool) { return read++ == offset; });
+    return at == std::string_view::npos ? close : at;
 }
 
 auto is_type_subject(const std::vector<expression_token>& tokens, const expression& node,

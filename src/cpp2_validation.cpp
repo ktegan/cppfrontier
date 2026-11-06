@@ -137,9 +137,11 @@ auto validate_captures(const token_list& tokens,
             }) != value.text;
         if ((value.text != "$" && !interpolated) || position < post_end) continue;
         diagnostics.push_back({
-            "unsupported-capture", diagnostic_severity::error, value.span,
-            "$ captures are supported only in unnamed function expressions, postconditions "
-            "and string interpolations"});
+            "unsupported-capture", diagnostic_severity::error, value.span, interpolated
+                ? "a $ capture inside a string interpolation is supported only in unnamed "
+                  "function expressions and postconditions - '(expr)$' already reads expr"
+                : "$ captures are supported only in unnamed function expressions, "
+                  "postconditions and string interpolations"});
     }
 }
 

@@ -6,6 +6,7 @@
 #include "cpp1_type_renderer.hpp"
 #include "scope_model.hpp"
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -120,8 +121,6 @@ struct cpp1_condition_operand final {
 [[nodiscard]] auto render_cpp1_let_else(const parsed_expression& initializer,
                                         cpp1_expression_options options, std::string_view name)
     -> cpp1_condition_operand;
-// The expressions of the interpolations `(expr)$` in a string literal token,
-// in order, without format specifications.
 // Tokens `first` to `last` as a type, with the names that depend on a template
 // parameter found from `point`, or in `parameters`, marked; see `mark_dependent_names`.
 [[nodiscard]] auto parse_dependent_type(const std::vector<expression_token>& tokens,
@@ -145,6 +144,13 @@ struct cpp1_condition_operand final {
 [[nodiscard]] auto with_declared_types(type_id type, const cpp1_expression_options& options)
     -> type_id;
 
+struct interpolation final {
+    std::string expression;
+    std::optional<std::string> format;
+};
+// The interpolations `(expr)$` and `(expr:format)$` in a string literal token, in order.
+[[nodiscard]] auto read_interpolations(std::string_view literal) -> std::vector<interpolation>;
+// The expressions of the interpolations in a string literal token, in order.
 [[nodiscard]] auto interpolated_expressions(std::string_view literal) -> std::vector<std::string>;
 // The offset in `literal` of the character at `offset` in the interpolated
 // expression `ordinal` of `interpolated_expressions(literal)`.

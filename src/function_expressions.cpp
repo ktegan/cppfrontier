@@ -398,25 +398,42 @@ auto parser_detail::follows_capture(const token_list& tokens, std::size_t positi
     return cppfrontier::follows_capture(tokens, position);
 }
 
-// A capture is the postfix expression before its `$`, as outside a string.
+// A capture is the postfix expression before its `$`, as outside a string, in
+// the expression that the interpolation spells.
 auto parser_detail::replace_interpolated_captures(
     std::string text, const std::function<std::string(const std::string&)>& capture)
     -> std::string {
+    const auto raw = text.starts_with("$R");
     const auto parts = detail::scan_interpolations(text).parts;
     // From the back, so that a replacement keeps the earlier offsets.
     for (auto part = parts.rbegin(); part != parts.rend(); ++part) {
         const auto [open, close] = *part;
-        for (auto dollar = close; dollar-- > open + 1;) {
-            if (text[dollar] != '$') continue;
-            const auto before = source_text{text.substr(open + 1, dollar - open - 1)};
+        auto expression = std::string{};
+        // Where each character's spelling begins, and whether it is outside literals.
+        auto origin = std::vector<std::size_t>{};
+        auto in_code = std::vector<bool>{};
+        detail::read_interpolation(text, open + 1, close, raw,
+            [&](char value, std::size_t at, bool code) {
+                expression += value;
+                origin.push_back(at);
+                in_code.push_back(code);
+                return false;
+            });
+        origin.push_back(close);
+        for (auto dollar = expression.size(); dollar-- > 0;) {
+            if (expression[dollar] != '$' || !in_code[dollar]) continue;
+            const auto before = source_text{expression.substr(0, dollar)};
             const auto tokens = tokenize(before, 1,
                 static_cast<std::uint32_t>(before.line_starts().size() + 1));
             const auto captured = capture_begin(tokens, 0, tokens.size());
             if (!captured) continue;
             const auto position = tokens[*captured].span.begin;
-            const auto begin = open + 1 + before.line_starts()[position.line - 1] +
-                position.column - 1;
-            text.replace(begin, dollar + 1 - begin, capture(text.substr(begin, dollar - begin)));
+            const auto begin = before.line_starts()[position.line - 1] + position.column - 1;
+            const auto captured_text = expression.substr(begin, dollar - begin);
+            const auto replacement = capture(captured_text);
+            if (replacement != captured_text + "$") {
+                text.replace(origin[begin], origin[dollar + 1] - origin[begin], replacement);
+            }
             dollar = begin;
         }
     }
@@ -460,22 +477,17 @@ auto extract_interpolated(token& value, token_list& declarations,
     const auto chunks = detail::scan_interpolations(value.text).parts;
     for (auto chunk = chunks.rbegin(); chunk != chunks.rend(); ++chunk) {
         const auto [open, close] = *chunk;
-        // An ordinary string's interpolation is tokenized without its escapes, as
-        // `unescape_interpolation` reads it; `origin` maps each character to its offset.
+        // An ordinary string's interpolation is tokenized as `unescape_interpolation`
+        // reads it; `origin` maps each character to where its spelling begins.
         auto expression = std::string{};
         auto origin = std::vector<std::size_t>{};
         const auto raw = value.text.starts_with("$R");
-        for (auto index = open; index <= close; ++index) {
-            if (!raw && value.text[index] == '\\' && value.text[index - 1] != '\'' && index < close) {
-                ++index;
-            }
-            else if (!raw && value.text[index] == '\\' && index < close) {
-                origin.push_back(index);
-                expression += value.text[index++];
-            }
-            origin.push_back(index);
-            expression += value.text[index];
-        }
+        detail::read_interpolation(value.text, open, close + 1, raw,
+            [&](char character, std::size_t offset, bool) {
+                expression += character;
+                origin.push_back(offset);
+                return false;
+            });
         origin.push_back(close + 1);
         if (expression.find(':') == std::string::npos) continue;
         // Tokenize the interpolation at its own column, then move it to its line.
@@ -490,10 +502,9 @@ auto extract_interpolated(token& value, token_list& declarations,
             moved.span.begin.line += begin.line - 1;
             moved.span.end.line += begin.line - 1;
             if (raw) continue;
-            // A token begins after the character before it, so it includes its escapes.
+            // A token's span includes the escapes that spell it.
             const auto after = [&](std::size_t index) {
-                return begin.column + static_cast<std::uint32_t>(
-                    (index == 0 ? origin[0] : origin[index - 1] + 1) - open);
+                return begin.column + static_cast<std::uint32_t>(origin[index] - open);
             };
             moved.span.begin.column = after(moved.span.begin.column - begin.column);
             moved.span.end.column = after(moved.span.end.column - begin.column);

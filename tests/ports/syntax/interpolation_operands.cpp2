@@ -1,0 +1,29 @@
+// Source: expressions.md "Capture in string interpolation": a string literal
+// that interpolates is a std::string, so it is one operand wherever it
+// appears: of `*`, of a `+` after a literal, of a member call or subscript,
+// and of a fold expression. Upstream emits the concatenation unparenthesized,
+// so the fold does not compile and `*` and `-` apply to its last piece.
+#include <iostream>
+#include <string>
+
+operator*: (s: std::string, n: int) -> std::string = {
+    r: std::string = ();
+    for 0 ..< n do (_) r += s;
+    return r;
+}
+operator-: (s: std::string, n: int) -> std::string = s.substr(0, s.size() - n);
+joined: (xs...: _) -> std::string = (std::string() + ... + "(xs)$,");
+wrapped: (xs...: _) -> std::string = ("<(xs)$>" + ... + std::string());
+print_all: (xs...: _) = {
+    (std::cout << ... << "[(xs)$]");
+    std::cout << "\n";
+}
+
+main: () = {
+    x := 4;
+    y: std::string = "y";
+    std::cout << "ab(x)$" * 2 << " " << "lit " + "(x)$" << " " << "(x)$xyz" - 2 << "\n";
+    std::cout << y + "(x)$" + y << " " << ("(x)$" == "4") << " " << "a(x)$b".size() << "\n";
+    std::cout << joined(1, 2, 3) << " " << wrapped(5, 6) << "\n";
+    print_all(1, "two", 3.5);
+}
