@@ -82,10 +82,12 @@ public:
         }
     }
 
-    auto parse(std::size_t first, std::size_t last) -> type_id {
+    // `uncombined` says that [first, last) is known to have no top-level `|`
+    // or `&`, as the operand of a prefix `*` or `const` whose range had none.
+    auto parse(std::size_t first, std::size_t last, bool uncombined = false) -> type_id {
         auto result = type_id{};
         if (first >= last) return result;
-        if (options_.type_operators) {
+        if (options_.type_operators && !uncombined) {
             // `type A | B` is `A | B`, as in a template argument marked a type.
             const auto begin = word(first, "type") && first + 1 < last ? first + 1 : first;
             if (auto combined = combination(begin, last)) return std::move(*combined);
@@ -106,7 +108,7 @@ public:
             result.kind = text(first) == "*" ? type_kind::pointer : type_kind::constant;
             // A type that ends in a qualifier omits the `_` wildcard: `p: * = x&;`.
             result.children.push_back(first + 1 < last
-                ? parse(first + 1, last)
+                ? parse(first + 1, last, true)
                 : type_id{.kind = type_kind::deduced, .text = "_"});
         }
         else {

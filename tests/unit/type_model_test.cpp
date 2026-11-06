@@ -3,6 +3,7 @@
 #include <cppfrontier/type.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include "../../src/cpp1_type_renderer.hpp"
 
 using cppfrontier::parse_type;
@@ -361,4 +362,27 @@ TEST_CASE("a type requirement and a concept body name dependent member templates
           std::string::npos);
     CHECK(cpp1.find("std::map<int, std::vector<typename T::template y<int>>> m {};") !=
           std::string::npos);
+}
+
+TEST_CASE("a type of many prefix qualifiers parses in linear time", "[type-model][scaling]") {
+    // Four times the qualifiers take under eight times as long, as each nested
+    // type copies its text; a scan of the rest of the type at each one takes 16.
+    const auto seconds = [](int depth) {
+        auto text = std::string{};
+        for (auto level = 0; level < depth; ++level) text += level % 2 == 0 ? "* " : "const ";
+        text += "int";
+        auto fastest = 1e9;
+        for (auto run = 0; run < 3; ++run) {
+            const auto start = std::chrono::steady_clock::now();
+            const auto type = parse_type(text, {}, {.type_operators = true});
+            CHECK(type.kind == type_kind::pointer);
+            fastest = std::min(fastest,
+                std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+        }
+        return fastest;
+    };
+    const auto small = seconds(2000);
+    const auto large = seconds(8000);
+    INFO(small << " s for 2000 qualifiers, " << large << " s for 8000");
+    CHECK(large < 12 * small);
 }
