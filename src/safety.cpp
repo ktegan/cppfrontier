@@ -1554,6 +1554,13 @@ private:
         return index < tokens_.size() ? std::string_view{tokens_[index].text} : "";
     }
 
+    // The name token `index` spells, without the `*` of `p*`.
+    auto name_text(std::size_t index) const -> std::string_view {
+        auto result = text(index);
+        if (tokens_[index].kind == token_kind::pointer_dereference) result.remove_suffix(1);
+        return result;
+    }
+
     // Whether the value beginning at `index` is null or an integer: `nullptr`,
     // an integer literal or `()`, in any number of grouping parentheses.
     auto is_null_value(std::size_t index) const -> bool {
@@ -1602,7 +1609,7 @@ private:
         const symbol* result = nullptr;
         for (const auto& member : program_.symbols) {
             const auto* type = find_symbol(program_, member.parent);
-            if (member.kind != declaration_kind::object || member.name != text(index) ||
+            if (member.kind != declaration_kind::object || member.name != name_text(index) ||
                 type == nullptr || type->kind != declaration_kind::type ||
                 type->name != object->type.text) {
                 continue;
@@ -1748,9 +1755,34 @@ private:
         }
     }
 
+    // Whether the `*` that ends token `index` is postfix: it is binary when an
+    // operand follows, and `p*()` calls `p*`.
+    auto postfix_star(std::size_t index) const -> bool {
+        const auto next = index + 1;
+        if (text(next) == "(") return text(next + 1) == ")";
+        if (next >= tokens_.size()) return true;
+        const auto kind = tokens_[next].kind;
+        if (kind == token_kind::punctuation || kind == token_kind::pointer_suffix) {
+            return text(next) != "::" && text(next) != "!" && text(next) != ":";
+        }
+        return kind == token_kind::end_of_file || detail::is_statement_word(text(next));
+    }
+
+    // Whether the `(` at `index` groups rather than calls or begins a list.
+    auto grouping(std::size_t index) const -> bool {
+        if (index == 0) return true;
+        const auto& previous = tokens_[index - 1];
+        if (previous.kind == token_kind::identifier) {
+            return detail::is_statement_word(previous.text);
+        }
+        return previous.text != ")" && previous.text != "]" && previous.text != ">" &&
+            previous.text != "$" && previous.text != "...";
+    }
+
     auto check_use(std::size_t index) -> void {
         const auto& value = tokens_[index];
-        if (value.kind != token_kind::identifier) return;
+        const auto star = value.kind == token_kind::pointer_dereference;
+        if (value.kind != token_kind::identifier && !star) return;
         // A member named through `this.` is checked like the bare name, and
         // one named through an object like the member of its type.
         const auto through_this =
@@ -1761,13 +1793,31 @@ private:
             return;
         }
         if (text(index + 1) == ":" || text(index + 1) == ":=") return;
+        // `p*` is one token, whose `*` may still be binary, as in `p*(2)`.
+        if (star && !postfix_star(index)) return;
         const auto* found = through_object ? member_referenced(index) : referenced(index);
-        if (found == nullptr || !is_pointer(found, 0, 0)) return;
-        // The whole right operand of a binary `+`, after an integer literal or a
-        // name that is neither a pointer nor of class type, as in `1 + p`.
+        // The operand is the name, its postfix dereferences `pp**`, and any
+        // grouping parentheses around them, `(p)`.
         auto start = through_this || through_object ? index - 2 : index;
         while (start > 1 && text(start - 1) == "::") start -= 2;
-        const auto next = text(index + 1);
+        auto last = index;
+        auto dereferences = star ? 1 : 0;
+        if (star || text(index + 1) != "(") {
+            for (; is_star_run(text(last + 1)) && postfix_star(last + 1); ++last) {
+                dereferences += static_cast<int>(text(last + 1).size());
+            }
+        }
+        if (found == nullptr || !is_pointer(found, dereferences, 0)) return;
+        auto grouped = false;
+        while (start > 0 && text(start - 1) == "(" && text(last + 1) == ")" &&
+               grouping(start - 1)) {
+            --start;
+            ++last;
+            grouped = true;
+        }
+        // The whole right operand of a binary `+`, after an integer literal or a
+        // name that is neither a pointer nor of class type, as in `1 + p`.
+        const auto next = text(last + 1);
         const auto whole = next != "." && next != ".." && next != "(" && next != "[" &&
             next != "->" && next != "*" && next != "&" && next != "$" && next != "::" &&
             next != "++" && next != "--";
@@ -1782,8 +1832,8 @@ private:
                     "+ - pointer arithmetic is illegal - use std::span or gsl::span instead");
             }
         }
-        auto op = index + 1;
-        const auto called = text(op) == "(";
+        auto op = last + 1;
+        const auto called = !grouped && dereferences == 0 && text(op) == "(";
         if (called) op = detail::bracket_end(tokens_, op, tokens_.size()) + 1;
         const auto operation = text(op);
         if (called && found->kind != declaration_kind::function &&
@@ -1799,10 +1849,7 @@ private:
                 " - pointer bitwise manipulation is illegal - use std::bit_cast to convert to "
                 "raw bytes first");
         }
-        else if (called) {
-            return;
-        }
-        else if (is_assignment_operator(operation) && is_null_value(op + 1)) {
+        else if (!called && is_assignment_operator(operation) && is_null_value(op + 1)) {
             add(op, "pointer-null-assignment", std::string{operation} +
                 " - pointer assignment from null or integer is illegal");
         }
@@ -1902,6 +1949,25 @@ auto let_else_initializer(const statement& value) -> const parsed_expression* {
     return nullptr;
 }
 
+// The text lowering renders for a single-expression body: `_ = value` discards `value`.
+auto expression_body_text(const parsed_expression& body) -> parsed_expression {
+    const auto& tokens = body.tree().tokens;
+    if (tokens.size() > 2 && tokens[0].text == "_" && tokens[1].text == "=") {
+        return parsed_expression{body.source().substr(body.source().find('=') + 1)};
+    }
+    return body;
+}
+
+// Whether `entry` is a member of `owner` whose mention uses an object of it:
+// not a nested type, an `==` member or a template parameter.
+auto object_member(const scope_model& scopes, const scope_entry& entry, const scope_entry& owner)
+    -> bool {
+    using enum scope_model::entry_kind;
+    return entry.kind != template_parameter && entry.kind != type &&
+        entry.kind != concept_declaration && !(entry.kind == object && entry.is_static_or_alias) &&
+        scopes.declared_in(entry, owner);
+}
+
 struct last_use_candidate final {
     const scope_entry* target = nullptr;
     last_use_kind kind = last_use_kind::move;
@@ -1953,6 +2019,15 @@ public:
         static_cast<void>(scan_text(key, text, point, false));
     }
 
+    // Whether the body of `function` mentions the candidate.
+    auto mentioned_in(const last_use_candidate& candidate, const ir_declaration& function)
+        -> bool {
+        candidate_ = &candidate;
+        if (const auto* body = function.function_statements.get()) return probe(body->statements);
+        return probe(text_key{function.symbol, text_key::part::body},
+                     expression_body_text(function.body), scopes_.inside(function.symbol));
+    }
+
 private:
     const ir_program& program_;
     const scope_model& scopes_;
@@ -1994,7 +2069,8 @@ private:
                                       (move_only_to_known_callees_ && unmoved(value, point)),
                                   value.alternatives});
                 if (output.back().target != nullptr) {
-                    add_referents(*output.back().target, key, output, 0);
+                    auto seen = std::vector<const scope_entry*>{};
+                    add_referents(*output.back().target, key, output, seen);
                 }
             }
             if (value.compile_time) {
@@ -2012,28 +2088,57 @@ private:
         return value.call != nullptr && !callees_.passes_by_value(value, point);
     }
 
-    // A binding refers to its pattern test's subject, so a mention of it is
-    // also an unmoved use of the names the subject mentions.
+    // A binding refers to its pattern test's subject, and an `in`, `inout` or
+    // `forward` statement parameter to its initializer, so a mention of it is
+    // also an unmoved use of the names the subject mentions. `seen` holds the
+    // bindings whose subjects were added.
     auto add_referents(const scope_entry& binding, const text_key& key,
-                       std::vector<use_site>& output, int depth) -> void {
+                       std::vector<use_site>& output,
+                       std::vector<const scope_entry*>& seen) -> void {
+        if (std::ranges::find(seen, &binding) != seen.end()) return;
+        seen.push_back(&binding);
         const auto* declaring = binding.declaring_statement;
         const auto* condition = declaring != nullptr ? condition_of(*declaring) : nullptr;
         const auto* initializer = declaring != nullptr ? let_else_initializer(*declaring)
                                                        : nullptr;
-        if ((condition == nullptr && initializer == nullptr) || depth > 8) return;
-        const auto& tree = (condition != nullptr ? condition : initializer)->tree();
+        const auto* parameter = declaring != nullptr
+            ? referring_parameter(*declaring, binding) : nullptr;
+        if (condition == nullptr && initializer == nullptr && parameter == nullptr) return;
+        const auto& tree = (condition != nullptr ? condition
+                            : initializer != nullptr ? initializer
+                                                     : &parameter->initializer)->tree();
         // A let-else name refers into the value its initializer casts.
         const auto* subject = condition != nullptr
             ? bound_subject(tree, tree.root, binding.name).first
-            : &tree.root.children.front().children[0];
+            : initializer != nullptr ? &tree.root.children.front().children[0]
+                                     : &tree.root;
         if (subject == nullptr) return;
-        const auto point = scopes_.at(*declaring);
+        const auto point = parameter != nullptr ? scopes_.at(*parameter) : scopes_.at(*declaring);
         for_each_mention(tree, [&](const mention& value) {
             if (value.token < subject->first || value.token >= subject->last) return;
             const auto* target = scopes_.lookup(value.name(), point);
             output.push_back({key, value.path, value.name(), target, false, false, false, true});
-            if (target != nullptr) add_referents(*target, key, output, depth + 1);
+            if (target != nullptr) add_referents(*target, key, output, seen);
         });
+    }
+
+    // The `in`, `inout` or `forward` statement parameter of `block` that
+    // `entry` declares, which refers to the object its initializer names.
+    [[nodiscard]] static auto referring_parameter(const statement& block,
+                                                  const scope_entry& entry)
+        -> const initialized_parameter* {
+        const auto* form = std::get_if<statement::block_form>(&block.form);
+        if (form == nullptr || entry.kind != scope_model::entry_kind::statement_parameter) {
+            return nullptr;
+        }
+        for (const auto& parameter : form->parameters) {
+            if (&parameter.value != entry.declared_parameter) continue;
+            const auto passing = parameter.value.passing;
+            return passing == passing_style::copy || passing == passing_style::move ||
+                    passing == passing_style::out
+                ? nullptr : &parameter;
+        }
+        return nullptr;
     }
 
     // A function expression's captures are mentions where it appears.
@@ -2067,8 +2172,7 @@ private:
         if (site.target == nullptr) return false;
         if (site.target == candidate_->target) return true;
         return candidate_->type != nullptr && !site.function_name &&
-            site.target->kind != scope_model::entry_kind::template_parameter &&
-            scopes_.declared_in(*site.target, *candidate_->type);
+            object_member(scopes_, *site.target, *candidate_->type);
     }
 
     // Records the last mention in `sites` unless `live`, `returned` or it is not
@@ -2470,22 +2574,14 @@ auto find_local_last_uses(last_use_finder& finder, const scope_model& scopes,
     }
 }
 
-// The text lowering renders for a single-expression body: `_ = value` discards `value`.
-auto expression_body_text(const parsed_expression& body) -> parsed_expression {
-    const auto& tokens = body.tree().tokens;
-    if (tokens.size() > 2 && tokens[0].text == "_" && tokens[1].text == "=") {
-        return parsed_expression{body.source().substr(body.source().find('=') + 1)};
-    }
-    return body;
-}
-
-// Whether a checked postcondition of `declaration` mentions `name`, in a
-// constructor also by a capture, which follows the member initializers.
-auto in_postcondition(const ir_declaration& declaration, std::string_view name) -> bool {
+// Whether a checked postcondition of `declaration` has a mention that
+// `named` accepts, in a constructor also by a capture, which follows the
+// member initializers.
+auto in_postcondition(const ir_declaration& declaration, const auto& named) -> bool {
     const auto mentions = [&](const parsed_expression& text) {
         auto found = false;
         for_each_mention(text.tree(), [&](const mention& value) {
-            found = found || value.name() == name;
+            found = found || named(value);
         });
         return found;
     };
@@ -2579,15 +2675,34 @@ auto find_last_uses(const ir_program& program, const scope_model& scopes,
             const auto* entry = scopes.declared_as(parameter);
             if (entry != nullptr && kind && movable_name(parameter.name)) {
                 candidates.push_back({entry, *kind, parameter.passing != passing_style::forward,
-                                      nullptr, in_postcondition(declaration, parameter.name)});
+                                      nullptr, in_postcondition(declaration,
+                                          [&](const mention& value) {
+                                              return value.name() == parameter.name;
+                                          })});
             }
         }
         const auto inside = scopes.inside(declaration.symbol);
         if (const auto* type = scopes.enclosing_type(inside);
             type != nullptr && declaration.is_type_member &&
             has_receiver(declaration, passing_style::move)) {
-            if (const auto* self = scopes.declared_as(declaration.parameters.front())) {
-                candidates.push_back({self, last_use_kind::this_member, false, type});
+            // A function expression in the function captures `this` by
+            // reference, so after one that names a member, the object may be
+            // read wherever it is called: no member is moved.
+            const auto* self = scopes.declared_as(declaration.parameters.front());
+            // A postcondition that mentions a member uses the object after every exit.
+            const auto candidate = last_use_candidate{self, last_use_kind::this_member, false, type,
+                in_postcondition(declaration, [&](const mention& value) {
+                    const auto* target = scopes.lookup(value.name(), inside);
+                    return target != nullptr &&
+                        (target == self || object_member(scopes, *target, *type));
+                })};
+            if (self != nullptr && std::ranges::none_of(program.declarations,
+                    [&](const ir_declaration& lambda) {
+                        return is_function_expression_name(lambda.name) &&
+                            ir_detail::inside_any({declaration.span}, lambda.span) &&
+                            finder.mentioned_in(candidate, lambda);
+                    })) {
+                candidates.push_back(candidate);
             }
         }
         if (body != nullptr) {

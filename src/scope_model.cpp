@@ -381,6 +381,7 @@ auto scope_model::add_statement(const statement& value, std::size_t scope, bool 
                     local.ordinal = add_item(parameters, parameter.value.name_span);
                     local.type = parameter.value.type;
                     local.declared_parameter = &parameter.value;
+                    local.declaring_statement = &value;
                     if (!generated) local.symbol = parameter_symbol(parameter.value, {});
                     statement_points_.try_emplace(&parameter,
                                                   scope_point{parameters, local.ordinal});

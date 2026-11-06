@@ -1,0 +1,7 @@
+// Source: types.md: an access-specifier begins one member declaration, so a
+// Cpp1-style `private:` label is diagnosed at the ':'.
+// expect-error: (5,12): error: ':' is not allowed after an access-specifier, which begins one declaration, as in 'private x: int = 0;'
+t: type = {
+    private: int = 3;
+}
+main: () = {}

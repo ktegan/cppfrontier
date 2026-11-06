@@ -1,0 +1,28 @@
+nested type
+  move a
+  inner 3
+alias
+  move a
+  numbers 2
+constant
+  move a
+  k 7
+member
+  copy a
+  a a
+lambda member
+  copy a
+  show a
+lambda capture
+  copy a
+  move a
+  show a
+lambda other
+  twice 4
+  move a
+postcondition
+  copy a
+  checked
+postcondition capture
+  move a
+  captured

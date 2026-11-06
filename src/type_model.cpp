@@ -170,6 +170,13 @@ private:
                                  : detail::bracket_close(tokens_, open, last);
     }
 
+    // The `->` after the parameter list closed at `close`, which `throws` may
+    // precede, or `last`.
+    [[nodiscard]] auto arrow(std::size_t close, std::size_t last) const -> std::size_t {
+        const auto at = close + 1 + (word(close + 1, "throws") ? 1 : 0);
+        return at < last && text(at) == "->" ? at : last;
+    }
+
     // The first top-level `symbol` in [first, last), or `last`. A function
     // type `(...) -> R` and a constrained `_ is C` have no top-level operators:
     // the return type and the constraint extend to the end.
@@ -179,7 +186,7 @@ private:
         if (word(first, "_") && word(first + 1, "is")) return last;
         if (text(first) == "(") {
             const auto close = matching(first, last);
-            if (close && *close + 1 < last && text(*close + 1) == "->") return last;
+            if (close && arrow(*close, last) < last) return last;
         }
         const auto found = detail::find_top_level(tokens_, first, last,
             [&](std::size_t open) { return matching(open, last); },
@@ -242,7 +249,7 @@ private:
         auto result = type_id{};
         if (text(first) == "(") {
             const auto close = matching(first, last);
-            if (close && *close + 2 < last && text(*close + 1) == "->") {
+            if (close && arrow(*close, last) + 1 < last) {
                 return function(first, *close, last);
             }
             return passthrough();
@@ -404,7 +411,7 @@ private:
                 result.children.push_back(std::move(type));
             }
         }
-        auto returns = close + 2;
+        auto returns = arrow(close, last) + 1;
         if (word(returns, "forward") && returns + 1 < last) {
             result.returns_forward = true;
             ++returns;
@@ -612,6 +619,23 @@ auto mark_dependent_names(type_id& type, const std::vector<std::string>& names) 
     default:
         break;
     }
+}
+
+auto mark_dependent_function_parameters(type_id& type, const std::vector<std::string>& names)
+    -> void {
+    if (names.empty()) return;
+    if (type.is_function()) {
+        for (std::size_t index = 0; index < type.parameters.size(); ++index) {
+            type.parameters[index].dependent = std::any_of(names.begin(), names.end(),
+                [&](const std::string& name) { return mentions_name(type.children[index], name); });
+        }
+    }
+    for (auto& component : type.components) {
+        for (auto& argument : component.arguments) {
+            mark_dependent_function_parameters(argument, names);
+        }
+    }
+    for (auto& child : type.children) mark_dependent_function_parameters(child, names);
 }
 
 auto cpp1_fundamental_spelling(std::string_view name) noexcept -> std::string_view {

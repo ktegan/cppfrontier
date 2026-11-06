@@ -49,10 +49,14 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   rejected. Declaration order does not matter: a `==` constant or object
   named by a signature or member initializer earlier in its namespace is
   declared before that use, with the later constants and constexpr functions
-  it names. A constexpr function named there is defined before that use, with
-  the later constants and constexpr functions it names, whether it is
-  declared before or after it, unless it calls a function whose return type
-  is deduced and that is not defined before that use. Either stays in place
+  it names. A constexpr function named there, or an operator function whose
+  operator token is used there (`*` for `operator*`, also `!=` for
+  `operator==` and each relation for `operator<=>`), is defined before that
+  use, with the later constants and constexpr functions it names, whether it
+  is declared before or after it, unless it calls a function whose return
+  type is deduced and that is not defined before that use. A constexpr
+  member function is defined in its type, where the types enclosing it are
+  complete, unless it names another type or a later function. Either stays in place
   when something it names, or a Cpp1 line, comes between the two. A concept,
   or a type's template head or `requires` clause, may name a type alias or
   `==` constant, which is then defined before every type, with the aliases
@@ -84,12 +88,14 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   namespace scope and `static constexpr` members at type scope. A typed one
   is list-initialized, `k: P == 4;` as `P k {4}`, as a typed object is.
   One whose type names its enclosing type, as an `@enum`'s enumerators do,
-  is defined right after its outermost type when that type defines its
-  constexpr functions in it (they name no type outside it) and the alias
+  or one of that type's nested types, whose constructors and enumerators
+  cannot be evaluated in it, is defined right after its outermost type when
+  that type defines its constexpr functions in it (they name no type outside it) and the alias
   names no function and nothing declared later, so a constant after the type
   can evaluate it; otherwise it is defined after all type definitions. A
   constexpr member function is defined in its type unless it names a type
-  outside its outermost type or something declared later.
+  outside its outermost type, a nested type that derives from or holds its
+  enclosing type (which is defined after it), or something declared later.
 - **Templates.** Metafunctions come before template parameters, and a
   trailing comma in `<...>` is dropped, as in every list. A template
   parameter declared twice, and a pack that is not the last parameter of a
@@ -109,14 +115,20 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `requires-function-expression`. A template
   parameter that shadows an enclosing one, a fold or `sizeof...` over a
   non-pack, and an unexpanded pack are left to the Cpp1 compiler.
+- **Type and namespace bodies.** A type or namespace is defined by its
+  `= { ... }` body, and every type is forward-declared for the Cpp1 output,
+  so one declared without a body, `n: type;`, is `missing-body`.
 - **Local declarations.** A function body declares objects and aliases: a
   function there is `local-function`, which suggests a local initialized
   with a function expression, `f := :(x) = x + 1;`, a type is `local-type`
   and a namespace is `local-namespace`.
 - **Access specifiers** begin only a type-scope declaration; on a namespace
-  member or a local they are `misplaced-access`. A using-declaration in a
+  member or a local they are `misplaced-access`, and a Cpp1-style label
+  `private:` is `invalid-member-start`. A using-declaration in a
   type, `using Base::f;` or `using B<T>::f;`, is public, as the functions and
-  nested types it names are by default.
+  nested types it names are by default. A using-directive `using N::_;` in a
+  type is `using-directive-in-type`, since Cpp1 allows one only in a
+  namespace or a function.
 - **Conversion functions** `operator T: ...` are `conversion-function`, which
   suggests a named function or `operator=: (implicit out this, ...)`.
 - **Left to the Cpp1 compiler:** a parameter or local declared twice in one
@@ -138,6 +150,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   alias's value and `decltype(e)&` included, is `cpp1-reference-type`:
   passing styles pass by reference, and `cpp1_ref<T>` names a Cpp1
   reference.
+- **No Cpp1 declarators.** A declared type, parameter type, return type or
+  alias value that ends in a Cpp1 declarator's `*`, `const` or `volatile`
+  (`int*`, `int const`, `const char*`, `int const* const`) is
+  `cpp1-declarator`, with the Cpp2 spelling (`*int`, `const int`,
+  `*const char`, `const *const int`); one that also has a `&` or `&&`
+  (`std::string const&`) is `cpp1-reference-type`.
 - **Template arguments** use Cpp2 type syntax: a Cpp1 declarator such as
   `T const` or `int*` is `cpp1-declarator-in-template-argument`. Since `Foo*`
   is a dereference in Cpp2 and `*Foo` the pointer type, a trailing `*` is
@@ -155,18 +173,32 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Dependent names.** `type T::x` marks a type wherever a type-id may
   appear, and an alias of a dependent type carries the dependence. In a type
   position, a qualified name whose first component is an enclosing template
-  type parameter, or whose scope has template arguments that mention one, is
-  dependent and lowers with `typename` (and `template` before a later
+  type parameter or a nested type of an enclosing template, or whose scope
+  has template arguments that mention one, is dependent and lowers with `typename` (and `template` before a later
   templated component). Template arguments are not marked, since Cpp2 does
   not say whether `T::x` there is a type or a value; the `type` marker
   decides.
+- **Members of a base.** As types.md says, a member's name means
+  `this.member`, an inherited one included. In a template, an unqualified
+  name that no lookup finds and that is a data member or function of a base
+  declared in this translation unit is `this->name` (`Base::name` in a
+  function without `this`), since Cpp1 does not look into a dependent base.
+  A dependent base's nested type or type alias is named qualified,
+  `b<T>::vt`.
 - **Pack bases.** `this: Ts...` declares one base per pack element, and
   `Ts... = ts...;` initializes or assigns each from the matching element of
   `ts`; any other value, `Ts... = (k);`, sets every base from it.
 - **Function types.** A function pointer parameter takes its passing style
   as any type does (`in` and `copy` pass it by value), a function type may
   return a function pointer, and named returns in a function type are
-  rejected (`function-type-named-returns`).
+  rejected (`function-type-named-returns`). A function type may declare
+  `throws`, `*(x: int) throws -> int`, which, as for a function, does not
+  change its Cpp1 type. A parameter declared with a
+  function type, `f: (x: int) -> int`, declares a function, so it is
+  `function-parameter`; it takes a pointer, `f: *(x: int) -> int`. In a
+  function template, a function type's `in` parameter whose type names one
+  of the template's parameters is `T const&`, as the template's own
+  parameters are, so `id<T>&` converts to `*(x: T) -> T`.
 - **Constraints.** For `_ is C<...>`, when `C` is declared in this
   translation unit, the translator checks what needs no C++ semantics: `C` is
   a concept, its first parameter takes a type, and it accepts the written
@@ -268,6 +300,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   evaluation of a `==` function, which cannot read the group, the checks
   test the flags and the condition, and a violation makes the evaluation not a
   constant expression.
+- **`operator++` and `operator--`** take a single `inout` parameter
+  (`increment-parameters`), since they update their operand in place; the
+  postfix form that Cpp1 callers use is generated, member or not, unless the
+  operand is a type declared here that cannot be copied.
 - **Comparison operators**, member or not, have their return type checked:
   `==` to `>=` declare `-> bool`, and `<=>` is deduced or a `std::` ordering
   category (`comparison-return-type`).
@@ -372,7 +408,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `(r *= ... *= xs)`.
 - **Arithmetic on an address.** `x&` is a pointer, so `x& + 1`, `1 + x&`,
   `x&[i]`, `x&++` and the parenthesized `(x&) - 1` are `pointer-arithmetic`,
-  as on a pointer object.
+  as on a pointer object. So are `(p) + 1` and `pp* - 1` for a `**int pp`,
+  and `f() + 1` for a function returning a pointer.
 - **A fundamental type is not an operand.** `i32`, `int`, `double` and the
   other fundamental type names are types, so as an operand of a binary or
   prefix operator they are `type-as-operand`: `v is int | double` tests
@@ -523,6 +560,11 @@ leaves open.
   inspect's alternatives are exclusive paths: in
   `inspect v -> T { is 1 = take(x); is _ = x; }` each mention is a last use.
   A mention in the subject, a pattern or a guard is evaluated with them.
+- **Statement parameters.** An `in`, `inout` or `forward` statement
+  parameter refers to the object its initializer names, so a mention of it
+  is a use of the names the initializer mentions that is never moved: in
+  `(x := s) { sink(s); look(x); }`, `sink(s)` is not a last use. A `copy` or
+  `move` parameter is an object of its own.
 - **Leaving the scope.** A `return`, `throw`, `break` or `continue` leaves the
   name's scope, so the last mention before it is a definite last use
   (`if b { g(x); return; }`), unless it is inside a loop the name outlives. A
@@ -530,7 +572,8 @@ leaves open.
   is not when a handler may mention the name after it.
 - **Postconditions** are checked after a `return`'s value is computed, and a
   postcondition's mention is a use after every exit, so no mention in the
-  body of a parameter that a postcondition mentions is its last use, and
+  body of a parameter that a postcondition mentions is its last use, nor in a
+  `move this` function a member's when a postcondition mentions a member, and
   `return s;` checks them before Cpp1 moves `s` into the result. A
   constructor's member initializers run before its captures are taken, so
   `name = s;` does not move the `s` that `s$` reads. `(move s)` moves
@@ -544,6 +587,13 @@ leaves open.
 - **Returned names.** Where the return type is deduced by `decltype`, a
   returned name is not moved, since `cpp2::move(x)` would return a reference;
   elsewhere `return x;` is left to Cpp1's implicit move.
+- **`move this`.** In a `move this` member function, a mention of a member
+  is a use of `this`, and the last one moves the object, `cpp2::move(*this).m`.
+  A nested type, a type alias and an `==` member are not part of the object:
+  a mention of one is not a use, so `x := inner();` is not moved. A
+  function expression there captures `this` by reference, so when one names
+  a member, the object may be read wherever it is called, and no member is
+  moved.
 - **`move that`.** In a `move that` function, `that` is an ordinary `move`
   parameter: every mention, including `that.m`, is a use, and only the
   definite last use moves (`cpp2::move(that).m`). The generated memberwise
@@ -620,6 +670,13 @@ leaves open.
   translator reports a mixed-sign comparison itself
   (`mixed-sign-comparison`). An unsuffixed literal is signed, like any other
   operand, so `s > 0` for an unsigned `s` needs `0u`; the message says so.
+  The literal `0` is passed as `cpp2::impl::zero`, which a comparison
+  category, such as the result of `<=>`, compares with as the literal, so
+  `(a <=> b) < 0` works; any other operand is compared with `0`.
+  A chain `a < b <= c` evaluates each operand once; in a `requires` clause
+  or a type, which is a constant or unevaluated, it repeats `b` instead, as
+  `cmp_less(a,b) && cmp_less_eq(b,c)`, so that each declaration of a
+  template has the same signature.
 - **Null pointers.** A pointer initialized or assigned from `nullptr`, an
   integer or `()`, also in grouping parentheses, is rejected, whether it is
   an object, a constant (`p: *int == nullptr;`), a parameter or a template

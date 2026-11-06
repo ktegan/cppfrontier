@@ -403,7 +403,7 @@ TEST_CASE("a joined '>=' or '>>=' is an operator, never a template list's close"
     CHECK(cppfrontier::render_cpp1_expression("f(a < b, c >= d)") ==
           "f(cpp2::impl::cmp_less(a,b), cpp2::impl::cmp_greater_eq(c,d))");
     CHECK(cppfrontier::render_cpp1_expression("std::is_same_v<int, long> >= 0") ==
-          "cpp2::impl::cmp_greater_eq(std::is_same_v<int, long>,0)");
+          "cpp2::impl::cmp_greater_eq(std::is_same_v<int, long>,cpp2::impl::zero)");
     CHECK(cppfrontier::render_cpp1_expression("a<b>>=c").find("a<b>") == std::string::npos);
 }
 

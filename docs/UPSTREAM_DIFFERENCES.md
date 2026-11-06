@@ -32,9 +32,14 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - In type positions, `typename` (and `template` before a later templated
   component) is added to a qualified name that begins with an enclosing
   template type parameter, with an alias of a dependent type (`A: type == T;`
-  then `A::x`), or with a scope whose template arguments name one
+  then `A::x`), with a nested type of an enclosing template (`nest::deep` in
+  `outer<T>`), or with a scope whose template arguments name one
   (`std::vector<T>::size_type`), and to a member of a `decltype(e)` scope.
   Upstream omits them. Template arguments still need the `type` marker.
+- In a template, an unqualified name of a data member or function of a
+  Cpp2 base is `this->name`, as Cpp1 does not look into a dependent base;
+  upstream emits the bare name, which does not compile
+  (`dependent_base_members` port).
 - The value of a type alias marks dependent names as other type positions do:
   `a: <H> type == H::rebind<int>;` is
   `using a = typename H::template rebind<int>;`, where upstream emits
@@ -135,7 +140,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   a templated `@enum` works here.
 - A type-scope object alias is a `static constexpr` member defined in the
   class, so later members can use it in constant expressions, such as an array
-  bound (#1221). An alias whose type names its enclosing type also works in
+  bound (#1221). An alias whose type names its enclosing type or one of its nested
+  types also works in
   nested and templated types, where upstream reports an alpha limitation, and
   a deduced alias `w :== 7` is `static constexpr auto`, where upstream emits a
   `static const auto` declaration that does not compile. Such an alias, an
@@ -285,7 +291,17 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   are values, so `b is true`, `p is nullptr` and `is !0 = v;` work; upstream
   reads the keywords as type-ids and rejects `!` in an inspect alternative.
 - The postfix `--` generated from a prefix `operator--` applies `--`; upstream's
-  generated free postfix `--` applies `++`.
+  generated free postfix `--` applies `++`. A non-member `++` or `--` on a
+  type declared here that cannot be copied gets no postfix form, as a member
+  one does not; upstream generates one, which does not compile.
+- A checked comparison passes the literal `0` as `cpp2::impl::zero`, so a
+  comparison category compares with it: `(a <=> b) < 0` and `a <=> b < 0`
+  work. Upstream passes an `int`, which `std::strong_ordering` does not
+  compare with, so neither compiles there.
+- A chained comparison in a `requires` clause or a type repeats its middle
+  operands, `(cmp_less(a,b) && cmp_less_eq(b,c))`. Upstream holds them in a
+  lambda there too, which differs in each declaration of a template, so a
+  call to a template with such a signature is ambiguous.
 
 ## Rejected where upstream accepts
 
@@ -403,6 +419,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   there.
 - A function type's parameter that is `*(int)`, `*(x)`, `this`, has a default
   or is a pack is diagnosed, where upstream emits invalid Cpp1.
+- A pack of function pointers, `fs...: *(x: int) -> int`, deduces its
+  elements as any typed pack does; upstream drops the pack's name.
 - Every prefix `*` is rejected, including `2 * *p`, since common.md lists only
   `!`, `+` and `-` as prefix operators; `reinterpret_cast` is rejected with the
   other Cpp1 casts, and `unchecked_cast` covers it. Upstream accepts both.
@@ -481,7 +499,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   type; upstream's is `T&` from `x.value()`, so `y: decltype(x) = 5;` does
   not compile.
 - A data member may hold a nested type defined after it (`a: inner = ();`
-  before `inner: type`); upstream emits nested types in source order.
+  before `inner: type`), and a nested type may derive from or hold its
+  enclosing type, being defined after it (`struct expr::lit : public expr`);
+  upstream emits nested types in source order and in place.
 - An object whose initializer names itself, `g: int = g + 1;`, is
   `own-initializer` in every scope; upstream rejects it only for a local.
 - A declaration name that is reserved in Cpp1 and outside the `cpp2_<name>`
@@ -525,6 +545,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   not compile.
 - Arithmetic on an address, `x& + 1`, `x&[i]` or `(x&) - 1`, is
   `pointer-arithmetic`; upstream checks only pointer objects.
+- A pointer in grouping parentheses, `(p) + 1` or `(p) = nullptr`, a
+  dereference that is still a pointer, `pp* + 1` for a `**int`, and a call
+  that returns one, `f() + 1`, are checked as the pointer name is; upstream
+  checks none of them (and of a call only `f()[i]`, `f()++` and `f()--`).
 - A fundamental type name as an operand, as `double` in `v is int | double`,
   is `type-after-is` or `type-as-operand`; upstream emits Cpp1 that does not
   compile.
@@ -551,6 +575,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - `throw()`, `throw(a, b)` and `throw((a, b))` are `invalid-throw`. Upstream
   emits `throw()`, the Cpp1 comma expression `throw(a, b)`, and
   `throw({a, b})`.
+- A declared type, parameter type, return type or alias value written as a
+  Cpp1 declarator (`p: int* = x&;`, `-> int*`, `x: int const = 1;`) is
+  `cpp1-declarator`, with the Cpp2 spelling. Upstream reports a missing `;`
+  or an unexpected token.
 - A Cpp1 declarator in a template argument (`T const`, `T&&`, `int*`,
   `const char*`) is `cpp1-declarator-in-template-argument`, with the Cpp2
   spelling, and one ending in a postfix `*`, `T*`, is
@@ -588,7 +616,8 @@ these differences.
   contract group, which a constant evaluation cannot, so such a function
   with contracts is never a constant expression.
 - A parameter mentioned in a postcondition is never moved by its last
-  mention in the body, since the postcondition uses it later, and `return s;`
+  mention in the body, since the postcondition uses it later, nor a member of
+  a `move this` receiver when a postcondition mentions a member, and `return s;`
   checks the postconditions before Cpp1 moves `s` into the result; upstream
   moves it in the body, so the postcondition sees a moved-from value, as it
   does for an expression body `= s;`, and a constructor's capture `s$` or
@@ -613,6 +642,10 @@ these differences.
   when `take` takes a `move` parameter.
 - An `inout` statement parameter's initializer is never moved; upstream emits
   the ill-formed `auto& t{cpp2::move(x)}`.
+- A mention of an `in`, `inout` or `forward` statement parameter is a use of
+  the names its initializer mentions, so `(x := s) { sink(s); look(x); }`
+  does not move `s`; upstream moves it, and `look(x)` reads a moved-from
+  value.
 - The last mention before a `return`, `throw`, `break` or `continue` that
   leaves the name's scope is a definite last use, and so is a `catch`
   handler's last mention; upstream moves neither. A mention in a `catch`
@@ -635,6 +668,13 @@ these differences.
 - Constructor member initializers lowered from leading `m = value;`
   statements, and generated `@struct`-style constructors, are not rewritten
   for last use; upstream forwards `a_` there.
+- In a `move this` member function, a nested type, a type alias or an `==`
+  member is not part of the object, so a mention of one is not a use of
+  `this` and is not moved; upstream emits `cpp2::move(*this).inner()`, which
+  does not compile. When a function expression there names a member, which
+  it reads through the `this` it captures by reference, no member is moved;
+  upstream moves the member at its last mention outside the function
+  expression, which then reads a moved-from value.
 - In a function with a `move that` parameter, `that` is an ordinary `move`
   parameter: only its definite last use moves (`cpp2::move(that).m`).
   Upstream moves at every mention of `that`, so `that.id = 0;` assigns to an
@@ -684,7 +724,9 @@ these differences.
 ### Other rules
 
 - A using-declaration in a type, `using Base::f;`, is public; upstream makes
-  it private.
+  it private. A using-directive in a type, `using std::_;`, is
+  `using-directive-in-type`; upstream emits `using namespace std;` in the
+  class, which does not compile.
 - A converting constructor is `explicit` unless `this` is declared
   `implicit`, as types.md says `implicit` reverses the Cpp1 default
   (`explicit_constructors` port). Upstream marks `explicit` only a

@@ -47,6 +47,9 @@ struct type_parameter final {
     passing_style passing = passing_style::in;
     // Empty when unnamed.
     std::string name;
+    // The type mentions a template parameter of the enclosing function, so an
+    // `in` parameter is `T const&`, as that function's own parameters are.
+    bool dependent = false;
 };
 
 // A Cpp2 type-id, parsed once where it is written.
@@ -130,6 +133,11 @@ struct type_parse_options final {
 // not type positions, since a dependent name there may be a value, unless
 // marked `type`.
 auto mark_dependent_names(type_id& type, const std::vector<std::string>& names) -> void;
+
+// Marks the parameters of the function types in `type` whose types mention
+// one of the function template parameters `names`.
+auto mark_dependent_function_parameters(type_id& type, const std::vector<std::string>& names)
+    -> void;
 
 // Replaces the first component `name` of each name in `type` with the name
 // `scope`, which ends in `name`, keeping arguments written on `name`, as

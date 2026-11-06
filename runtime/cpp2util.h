@@ -3033,6 +3033,42 @@ CPP2_CMP_LITERAL(cmp_greater_eq_literal, >=)
 #pragma GCC diagnostic pop
 
 
+//  The literal 0 as an operand of a checked comparison, which a comparison
+//  category, such as the result of <=>, compares with only as a literal; any
+//  other operand is compared with 0 as usual
+struct zero_literal { };
+inline constexpr auto zero = zero_literal{};
+
+template<typename T>
+concept comparison_category =
+    std::is_same_v<T, std::partial_ordering> ||
+    std::is_same_v<T, std::weak_ordering> ||
+    std::is_same_v<T, std::strong_ordering>;
+
+#define CPP2_CMP_ZERO(name, op) \
+CPP2_FORCE_INLINE constexpr auto name(auto&& t, zero_literal) \
+    -> decltype(auto) \
+{ \
+    if constexpr (comparison_category<CPP2_TYPEOF(t)>) { return CPP2_FORWARD(t) op 0; } \
+    else { return ::cpp2::impl::name(CPP2_FORWARD(t), 0); } \
+} \
+CPP2_FORCE_INLINE constexpr auto name(zero_literal, auto&& u) \
+    -> decltype(auto) \
+{ \
+    if constexpr (comparison_category<CPP2_TYPEOF(u)>) { return 0 op CPP2_FORWARD(u); } \
+    else { return ::cpp2::impl::name(0, CPP2_FORWARD(u)); } \
+}
+CPP2_CMP_ZERO(cmp_less, <)
+CPP2_CMP_ZERO(cmp_less_eq, <=)
+CPP2_CMP_ZERO(cmp_greater, >)
+CPP2_CMP_ZERO(cmp_greater_eq, >=)
+CPP2_CMP_ZERO(cmp_less_literal, <)
+CPP2_CMP_ZERO(cmp_less_eq_literal, <=)
+CPP2_CMP_ZERO(cmp_greater_literal, >)
+CPP2_CMP_ZERO(cmp_greater_eq_literal, >=)
+#undef CPP2_CMP_ZERO
+
+
 //-----------------------------------------------------------------------
 //
 //  A static-asserting "as" for better diagnostics than raw 'nonesuch'
