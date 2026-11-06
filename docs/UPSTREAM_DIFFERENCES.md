@@ -155,8 +155,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `T const&`; upstream adds the receiver's `const` again, `int const const&`,
   which does not compile.
 - `throw;` rethrows, as in Cpp1; upstream rejects it.
-- A catch parameter may be `copy` or `inout`, `catch (inout e: E)`; upstream
-  requires `in`.
+- A catch parameter may be `copy` or `inout`, `catch (inout e: E)`, but not
+  `move` or `forward`; upstream requires `in`.
 - Loops of one function may share a name, and a nested loop's name hides an
   enclosing loop's (`loop_label_reuse` port); upstream emits the same Cpp1
   labels twice, which does not compile.

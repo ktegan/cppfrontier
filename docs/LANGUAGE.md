@@ -456,7 +456,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`const-in-parameter`), and `copy` catches by value and `inout` by
   reference. Each is initialized where it is declared, by the initializer,
   an element or the exception, so none can be `out`
-  (`statement-parameter-out`). A deduced `move` one takes only an rvalue, so
+  (`statement-parameter-out`), and a catch parameter, bound to the exception
+  object, cannot be `move` or `forward` (`catch-parameter-passing`). A deduced `move` one takes only an rvalue, so
   `for v do (move x)` over an lvalue `v` does not compile
   (`std::views::as_rvalue` gives rvalue elements), and a typed `forward` one
   takes an lvalue or an rvalue convertible to its type, as function

@@ -237,13 +237,21 @@ auto escaping_jump(const statement_list& statements, std::vector<std::string> la
 // Checks a statement, loop or catch parameter as a function parameter's
 // passing and type. It is initialized where it is declared, by its
 // initializer, an element or the exception, so it cannot be `out`, which
-// would construct it; `kind` names the parameter for the message.
+// would construct it, and the exception is an lvalue, so a catch parameter
+// cannot be `move` or `forward`; `kind` names the parameter for the message.
 auto check_statement_parameter(token_cursor& context, const parameter& value,
                                const token& head, std::string_view kind) -> void {
     context.check_in_parameter_type(value);
-    if (value.passing != passing_style::out) return;
-    context.add_diagnostic("statement-parameter-out", diagnostic_severity::error, head.span,
-                           "a " + std::string{kind} + " parameter cannot be 'out'");
+    if (value.passing == passing_style::out) {
+        context.add_diagnostic("statement-parameter-out", diagnostic_severity::error, head.span,
+                               "a " + std::string{kind} + " parameter cannot be 'out'");
+    }
+    else if (kind == "catch" && (value.passing == passing_style::move ||
+                                 value.passing == passing_style::forward)) {
+        context.add_diagnostic("catch-parameter-passing", diagnostic_severity::error, head.span,
+                               "a catch parameter cannot be 'move' or 'forward' - "
+                               "use 'copy' to own the exception, or 'inout' to change it");
+    }
 }
 
 // Reports each `break` or `continue` in `statements` naming no enclosing
