@@ -121,6 +121,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   alias's value and `decltype(e)&` included, is `cpp1-reference-type`:
   passing styles pass by reference, and `cpp1_ref<T>` names a Cpp1
   reference.
+- **No Cpp1 declarators.** A declared type, parameter type, return type or
+  alias value that ends in a Cpp1 declarator's `*`, `const` or `volatile`
+  (`int*`, `int const`, `const char*`, `int const* const`) is
+  `cpp1-declarator`, with the Cpp2 spelling (`*int`, `const int`,
+  `*const char`, `const *const int`); one that also has a `&` or `&&`
+  (`std::string const&`) is `cpp1-reference-type`.
 - **Template arguments** use Cpp2 type syntax: a Cpp1 declarator such as
   `T const` or `int*` is `cpp1-declarator-in-template-argument`. Since `Foo*`
   is a dereference in Cpp2 and `*Foo` the pointer type, a trailing `*` is

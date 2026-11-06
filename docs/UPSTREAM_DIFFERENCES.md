@@ -522,6 +522,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - `throw()`, `throw(a, b)` and `throw((a, b))` are `invalid-throw`. Upstream
   emits `throw()`, the Cpp1 comma expression `throw(a, b)`, and
   `throw({a, b})`.
+- A declared type, parameter type, return type or alias value written as a
+  Cpp1 declarator (`p: int* = x&;`, `-> int*`, `x: int const = 1;`) is
+  `cpp1-declarator`, with the Cpp2 spelling. Upstream reports a missing `;`
+  or an unexpected token.
 - A Cpp1 declarator in a template argument (`T const`, `T&&`, `int*`,
   `const char*`) is `cpp1-declarator-in-template-argument`, with the Cpp2
   spelling, and one ending in a postfix `*`, `T*`, is
