@@ -3189,6 +3189,14 @@ auto apply_reflection(ir_program input, const experiment_set& experiments) -> re
                 "comparison-return-type", diagnostic_severity::error, value.span,
                 std::move(message)});
         }
+        if (value.kind == declaration_kind::function &&
+            (value.name == "operator==" || value.name == "operator<=>") &&
+            value.body.source() == "default") {
+            result.diagnostics.push_back({
+                "comparison-default", diagnostic_severity::error, value.span,
+                "Cpp2 has no '= default' - an '" + value.name + "' without a body is "
+                "memberwise by default"});
+        }
         // Cpp1 does not allow a virtual function to deduce its return type.
         if (const auto form = return_form_of(value);
             value.kind == declaration_kind::function && !value.parameters.empty() &&

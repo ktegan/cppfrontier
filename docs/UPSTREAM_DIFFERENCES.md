@@ -336,6 +336,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - An `operator=` with the Cpp1 body `= default;` is
   `operator-assignment-default`, since `= { }` is memberwise. Upstream emits
   the name `cpp2_default`, which is not declared.
+- An `operator==` or `operator<=>` with the body `= default;` is
+  `comparison-default`, since one without a body is memberwise. Upstream
+  returns `cpp2_default`, which is not declared.
 - In a constructor or assignment, a `Base = value;` statement after the
   leading statements that set the bases and data members in declaration
   order (types.md "memberwise operator=") is `base-initialization-order`.
