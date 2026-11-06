@@ -1408,13 +1408,14 @@ private:
             token(node.op) != "(") {
             return call_kind::ordinary;
         }
-        if (options_.member_calls) return call_kind::member;
         const auto& member = callee.children[1];
+        const auto templated = member.kind == expression_kind::name &&
+            !last_separator(member) && has_template_arguments(member);
+        if (options_.member_calls) return templated ? call_kind::member_template : call_kind::member;
         if (options_.scopes == nullptr || member.kind != expression_kind::name ||
             last_separator(member)) {
             return call_kind::ufcs;
         }
-        const auto templated = has_template_arguments(member);
         if (member.last != member.first + 1 && !templated) return call_kind::ufcs;
         const auto* found = options_.scopes->lookup(token(member.first), options_.point);
         if (found == nullptr) return call_kind::ufcs;
