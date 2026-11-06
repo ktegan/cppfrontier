@@ -207,6 +207,9 @@ private:
     // A `qualifier` lookup, of a name before `::`, finds only namespaces and types.
     [[nodiscard]] auto find_in(std::size_t scope, std::size_t ordinal, std::string_view name,
                                bool qualifier = false, int depth = 0) const -> const entry*;
+    // A member of a base of the type whose scope is `scope`.
+    [[nodiscard]] auto find_in_bases(std::size_t scope, std::string_view name, bool qualifier,
+                                     int depth) const -> const entry*;
     // A member of `scope`, or of a namespace a using-directive in it names.
     [[nodiscard]] auto find_member(std::size_t scope, std::string_view name,
                                    bool qualifier = false, int depth = 0) const -> const entry*;

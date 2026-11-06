@@ -509,6 +509,7 @@ auto scope_model::unqualified(std::string_view name, scope_point point, bool qua
     for (auto scope = point.scope, ordinal = point.ordinal; scope != none;
          ordinal = scopes_[scope].anchor, scope = scopes_[scope].parent) {
         if (const auto* found = find_in(scope, ordinal, name, qualifier, depth)) return found;
+        if (const auto* found = find_in_bases(scope, name, qualifier, depth)) return found;
         for (const auto& directive : scopes_[scope].using_namespaces) {
             if ((!ordered(scope) || directive.ordinal <= ordinal) && directive.named != none) {
                 nominated.push_back(directive.named);
@@ -524,11 +525,49 @@ auto scope_model::unqualified(std::string_view name, scope_point point, bool qua
     return nullptr;
 }
 
+auto scope_model::find_in_bases(std::size_t scope, std::string_view name, bool qualifier,
+                                int depth) const -> const entry* {
+    if (scopes_[scope].kind != scope_kind::type || scopes_[scope].owner == none || depth > 8) {
+        return nullptr;
+    }
+    // Only a base that names a type declared here without template arguments,
+    // which a template parameter cannot make dependent.
+    auto searched = std::vector<std::size_t>{scope};
+    for (auto index = std::size_t{0}; index < searched.size(); ++index) {
+        const auto& owner = entries_[scopes_[searched[index]].owner];
+        for (const auto& base : owner.bases) {
+            if (base.kind != type_kind::name ||
+                std::ranges::any_of(base.components, &type_name_component::has_arguments)) {
+                continue;
+            }
+            auto base_name = std::string{base.is_global ? "::" : ""};
+            for (const auto& component : base.components) {
+                if (&component != &base.components.front()) base_name += "::";
+                base_name += component.identifier;
+            }
+            const auto* found = qualified(base_name, {owner.scope, owner.ordinal}, depth + 1);
+            if (found != nullptr) found = resolve(*found, depth + 1);
+            if (found == nullptr || found->kind != entry_kind::type || found->inner == none ||
+                std::ranges::find(searched, found->inner) != searched.end()) {
+                continue;
+            }
+            if (const auto* member = find_in(found->inner, none, name, qualifier, depth)) {
+                return member;
+            }
+            searched.push_back(found->inner);
+        }
+    }
+    return nullptr;
+}
+
 auto scope_model::find_member(std::size_t scope, std::string_view name, bool qualifier,
                               int depth) const -> const entry* {
     auto searched = std::vector<std::size_t>{scope};
     for (auto index = std::size_t{0}; index < searched.size(); ++index) {
         if (const auto* found = find_in(searched[index], none, name, qualifier, depth)) return found;
+        if (const auto* found = find_in_bases(searched[index], name, qualifier, depth)) {
+            return found;
+        }
         if (scopes_[searched[index]].kind != scope_kind::namespace_scope) continue;
         for (const auto& directive : scopes_[searched[index]].using_namespaces) {
             if (directive.named != none &&
@@ -585,7 +624,7 @@ auto scope_model::member(const entry& owner, std::string_view name) const -> con
         resolved->kind == entry_kind::function) {
         return nullptr;
     }
-    return find_in(resolved->inner, none, name);
+    return find_member(resolved->inner, name);
 }
 
 auto scope_model::enclosing_type(scope_point point) const -> const entry* {
