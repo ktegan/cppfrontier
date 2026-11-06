@@ -467,7 +467,11 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   Upstream treats both as pointers and rejects arithmetic on them.
 - A `+` or `-` of a pointer and a name declared with a class type, such as
   `p + s` for a `std::string s`, is an operator call, not pointer
-  arithmetic; upstream rejects `p + s`.
+  arithmetic; upstream rejects `p + s`. A pointer after `+`, `1 + p`, is
+  pointer arithmetic after an integer literal or a name that is neither a
+  pointer nor of class type, not after a call, a subscript or a member, so
+  `name() + p` concatenates a returned string; upstream checks no pointer
+  after `+`.
 - `[]`, `+`, `-`, `++` and `--` on a `*T` data member, named in a member
   function with or without `this.`, are pointer arithmetic, as on a `*T` local
   or parameter. Upstream checks only locals and parameters.

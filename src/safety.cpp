@@ -1762,21 +1762,21 @@ private:
         if (text(index + 1) == ":" || text(index + 1) == ":=") return;
         const auto* found = through_object ? member_referenced(index) : referenced(index);
         if (found == nullptr || !is_pointer(found, 0, 0)) return;
-        // The whole right operand of a binary `+`, after an operand that is
-        // not a pointer, as in `1 + p`.
+        // The whole right operand of a binary `+`, after an integer literal or a
+        // name that is neither a pointer nor of class type, as in `1 + p`.
         auto start = through_this || through_object ? index - 2 : index;
         while (start > 1 && text(start - 1) == "::") start -= 2;
         const auto next = text(index + 1);
         const auto whole = next != "." && next != ".." && next != "(" && next != "[" &&
             next != "->" && next != "*" && next != "&" && next != "$" && next != "::" &&
             next != "++" && next != "--";
-        if (whole && start > 1 && text(start - 1) == "+" &&
-            (tokens_[start - 2].kind == token_kind::identifier ||
-             tokens_[start - 2].kind == token_kind::integer_literal ||
-             text(start - 2) == ")" || text(start - 2) == "]")) {
-            const auto* left = tokens_[start - 2].kind == token_kind::identifier
-                ? referenced(start - 2) : nullptr;
-            if ((left == nullptr || !is_pointer(left, 0, 0)) && !is_class_object(start - 2)) {
+        if (const auto left = start - 2; whole && start > 1 && text(start - 1) == "+" &&
+            (tokens_[left].kind == token_kind::integer_literal ||
+             (tokens_[left].kind == token_kind::identifier && text(left - 1) != "." &&
+              text(left - 1) != ".."))) {
+            const auto* named = tokens_[left].kind == token_kind::identifier
+                ? referenced(left) : nullptr;
+            if ((named == nullptr || !is_pointer(named, 0, 0)) && !is_class_object(left)) {
                 add(start - 1, "pointer-arithmetic",
                     "+ - pointer arithmetic is illegal - use std::span or gsl::span instead");
             }

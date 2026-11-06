@@ -1,8 +1,12 @@
 // Source: safety.md "Pointer arithmetic": `+` and `-` of a pointer with an
 // object of class type call an operator, so a `std::string` concatenates with
-// a C string on either side. Upstream rejects `p + s`; both reject `p + n`.
+// a C string on either side. A pointer after `+` is pointer arithmetic only
+// after an integer literal or a name of such a type, so a string returned by a
+// call or a subscript also concatenates. Upstream rejects `p + s`; both reject
+// `p + n`.
 #include <iostream>
 #include <string>
+#include <vector>
 
 greet: (name: *const char) -> std::string = {
     s: std::string = "hello ";
@@ -16,4 +20,6 @@ main: () = {
     std::cout << greet(p) << "|" << (p + s) << "\n";
     s += p;
     std::cout << s << "\n";
+    names: std::vector<std::string> = ("a", "b");
+    std::cout << (std::string("<") + p) << (greet(p) + p) << (names[1] + p) << (s.substr(1, 4) + p) << "\n";
 }
