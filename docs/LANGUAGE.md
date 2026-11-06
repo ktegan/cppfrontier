@@ -153,6 +153,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   templated component). Template arguments are not marked, since Cpp2 does
   not say whether `T::x` there is a type or a value; the `type` marker
   decides.
+- **Members of a base.** As types.md says, a member's name means
+  `this.member`, an inherited one included. In a template, an unqualified
+  name that no lookup finds and that is a data member or function of a base
+  declared in this translation unit is `this->name` (`Base::name` in a
+  function without `this`), since Cpp1 does not look into a dependent base.
 - **Pack bases.** `this: Ts...` declares one base per pack element, and
   `Ts... = ts...;` initializes or assigns each from the matching element of
   `ts`; any other value, `Ts... = (k);`, sets every base from it.

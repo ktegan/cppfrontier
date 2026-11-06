@@ -529,6 +529,56 @@ private:
             [&](const auto& object) { return named(object) && object.symbol == found->symbol; });
     }
 
+    // The qualifier of an unqualified `name` that no lookup finds and that is a
+    // data member or function of a base of the enclosing type, in a template,
+    // since Cpp1 does not look into a dependent base: `this->`, or the base's
+    // name where there is no `this`.
+    [[nodiscard]] auto base_member_qualifier(std::string_view name) const -> std::string {
+        if (options_.scopes == nullptr || !options_.point.valid()) return {};
+        const auto& scopes = *options_.scopes;
+        const auto* type = scopes.enclosing_type(options_.point);
+        if (type == nullptr || type->bases.empty() ||
+            scopes.lookup(name, options_.point) != nullptr) {
+            return {};
+        }
+        auto in_template = false;
+        for (const auto* outer = type; outer != nullptr && !in_template;
+             outer = scopes.enclosing_type({outer->scope, outer->ordinal})) {
+            in_template = outer->is_template;
+        }
+        if (!in_template) return {};
+        // Whether a base of `owner`, whose names are found at `point`, has the member.
+        const auto has_member = [&](const auto& self, const scope_model::entry& owner,
+                                    scope_point point, int depth) -> bool {
+            if (depth > 16) return false;
+            for (const auto& base : owner.bases) {
+                if (base.kind != type_kind::name || base.components.empty()) continue;
+                auto qualified = std::string{};
+                for (const auto& component : base.components) {
+                    qualified += (qualified.empty() ? "" : "::") + component.identifier;
+                }
+                const auto* found = scopes.lookup(qualified, point);
+                if (found == nullptr) continue;
+                found = scopes.resolve(*found);
+                if (found == nullptr || found->kind != scope_model::entry_kind::type) continue;
+                if (const auto* member = scopes.member(*found, name); member != nullptr) {
+                    return member->kind == scope_model::entry_kind::object ||
+                        member->kind == scope_model::entry_kind::function;
+                }
+                if (self(self, *found, {found->scope, found->ordinal}, depth + 1)) return true;
+            }
+            return false;
+        };
+        for (const auto& base : type->bases) {
+            auto single = *type;
+            single.bases = {base};
+            if (!has_member(has_member, single, options_.point, 0)) continue;
+            return scopes.lookup("this", options_.point) != nullptr
+                ? std::string{"this->"} : render_cpp1_expression_type(base) + "::";
+        }
+        return {};
+    }
+
     auto identifier_text(std::size_t index) -> std::string {
         const auto& value = (*tokens_)[index];
         // `__identifier__name` is an ordinary identifier spelled like a keyword.
@@ -568,6 +618,9 @@ private:
         // Unqualified `type_of(x)` is `CPP2_TYPEOF(x)`, as in a type.
         if (!member && previous != "::" && value.text == "type_of" && next == "(") {
             return "CPP2_TYPEOF";
+        }
+        if (!member && previous != "::" && next != "::") {
+            return base_member_qualifier(value.text) + cpp1_identifier(value.text);
         }
         return cpp1_identifier(value.text);
     }

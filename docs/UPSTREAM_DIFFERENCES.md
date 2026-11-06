@@ -36,6 +36,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `outer<T>`), or with a scope whose template arguments name one
   (`std::vector<T>::size_type`), and to a member of a `decltype(e)` scope.
   Upstream omits them. Template arguments still need the `type` marker.
+- In a template, an unqualified name of a data member or function of a
+  Cpp2 base is `this->name`, as Cpp1 does not look into a dependent base;
+  upstream emits the bare name, which does not compile
+  (`dependent_base_members` port).
 - The value of a type alias marks dependent names as other type positions do:
   `a: <H> type == H::rebind<int>;` is
   `using a = typename H::template rebind<int>;`, where upstream emits

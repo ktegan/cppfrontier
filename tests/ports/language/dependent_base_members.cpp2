@@ -1,0 +1,50 @@
+// Source: types.md "this": inside a type, a member's name means `this.member`,
+// inherited members included. In a template, Cpp1 does not look a name up in a
+// dependent base, so a data member or function of a Cpp2 base that no other
+// lookup finds is `this->name`. A function expression's parameters, loop and
+// statement parameters, and locals still hide it, and a type nested in a
+// template uses it too. Upstream emits the bare name, which does not compile.
+b: <T> type = {
+    public bv: T = 5;
+    public items: std::vector<T> = (1, 2, 3);
+    helper: (this, x: T) -> T = bv * x;
+    stat: () -> int = 3;
+    vf: (virtual this) -> int = 1;
+    operator=: (out this) = {}
+    operator=: (virtual move this) = {}
+}
+d: <T> type = {
+    this: b<T> = ();
+    public w: T = bv + 1;
+    vf: (override this) -> int = 2;
+    sum: (this) -> T pre(bv > 0) = {
+        f := :(bv: T) -> T = bv + 1;
+        s: T = 0;
+        for items do (bv) s += bv;
+        (copy items := 10) { s += items; }
+        return f(100) + s + helper(1) + vf() + w;
+    }
+    name: (this) -> std::string = inspect bv -> std::string { is 5 = "five"; is _ = "other"; };
+    captured: (this) -> T = {
+        h := :() -> T = bv$ * 2;
+        return h();
+    }
+    operator=: (out this) = {}
+}
+dd: <T> type = {
+    this: d<T> = ();
+    deep: (this) -> T = bv + helper(2) + stat();
+    operator=: (out this) = {}
+}
+outer: <T> type = {
+    inner: type = {
+        this: b<T> = ();
+        twice: (this) -> T = helper(2);
+        operator=: (out this) = {}
+    }
+}
+main: () = {
+    x: d<int> = ();
+    std::cout << x.sum() << " " << x.name() << " " << x.captured() << "\n";
+    std::cout << dd<int>().deep() << " " << outer<long>::inner().twice() << "\n";
+}

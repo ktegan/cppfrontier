@@ -136,6 +136,9 @@ states the rules in full.
   template, or whose scope has template arguments
   naming one. A member of a dependent base, or a name dependent only through
   a Cpp1 alias, needs `type T::member`.
+- **Members of a dependent base** are found by their name in a base declared
+  in this translation unit; one of a Cpp1 base or of a template parameter
+  base, such as `size()` with `this: std::vector<T>`, needs `this.size()`.
 - **Typed `forward` parameters and typed packs** emit a
   `std::is_convertible_v` constraint. A deduced `move` parameter gets
   `requires (!std::is_lvalue_reference_v<decltype(x)>)`. A deduced default
