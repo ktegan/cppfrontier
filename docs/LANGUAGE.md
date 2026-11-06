@@ -390,6 +390,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Unreachable alternatives.** Alternatives are tested in order, so one
   after an unguarded `is _` can never be chosen and is
   `unreachable-alternative`.
+- **Line splices.** Cpp2 code has no line splices: a backslash at the end of
+  a line is an error, also in a string or character literal, which ends with
+  its line. A line comment ends with its line too; one kept in the Cpp1 code
+  drops a trailing backslash.
 - **Character literals** hold exactly one character or escape sequence, so
   `'ab'`, `'\\n'` and `''` are errors; Cpp1 gives a multi-character literal
   an implementation-defined `int` value. An unprefixed or `u8` literal holds
@@ -427,9 +431,17 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   expression holds no capture, also in an interpolation, so `(n$)$` and
   `("(n$)$")$` are `nested-capture`: every capture is evaluated where its
   function expression or postcondition is written.
+  An ordinary string's interpolation is read with the string's escapes
+  removed (`\"` is `"`, `\\` is `\`), except inside a character literal,
+  which is spelled as in Cpp1 (`('\n')$`, `('\\')$`); its `)` and format
+  specification are found outside its string and character literals.
+  Outside those literals a backslash escapes only `"` and `\`, so
+  `(\n)$` is an error.
   An empty interpolation, `()$` or `( )$`, is `empty-interpolation`.
   An interpolation is a `std::string`, so a prefixed literal (`u8`, `u`,
   `U`, `L`) cannot hold one: `u8"(x)$"` and `$u8R"((x)$)"` are errors.
+  Nor can a literal with a suffix, which calls a literal operator:
+  `"(x)$"sv` is an error.
 
 ## Statements
 

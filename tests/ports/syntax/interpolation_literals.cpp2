@@ -1,0 +1,27 @@
+// Source: expressions.md "Capture in string interpolation" and LANGUAGE.md
+// "Expressions": an ordinary string's interpolation is read with the string's
+// escapes removed, except inside a character literal, which is spelled as in
+// Cpp1; string and character literals in it may hold `(`, `)`, `)$`, `'` and
+// escaped quotes and `$`, a format specification may use `\` as its fill,
+// a comment is not emitted, and a capture follows the literals before it.
+// Upstream rejects most of these lines.
+#include <iostream>
+#include <string>
+
+main: () = {
+    x := 5;
+    s: std::string = "ab";
+    std::cout << "1 (std::string(\"'\\n\").size())$ (std::string(\"x\\n\").size())$\n";
+    std::cout << "2 (std::string(\"'\\\"\").size())$ (std::string(\"say \\\"hi\\\"\"))$\n";
+    std::cout << "3 ('(')$ (')')$ ('\'')$ ('\"')$ ('\\')$ (int('\n'))$ (1'000)$\n";
+    std::cout << "4 (std::string(\"it's (\"))$ (std::string(\")$\"))$ (s + \"'\")$\n";
+    std::cout << "5 (:() -> std::string = \"in(\\\"x\\\")\";())$ (:() = x$ * 2;())$\n";
+    std::cout << "6 (x:>3)$ (s.size():03)$ (std::max(x, (7)))$\n";
+    std::cout << $R"(7 "(x)$" '(s + "'")$' \n)" << "\n";
+    std::cout << "8 [(x:\\>4)$] [(s:*^6)$]" << $R"( [(x:\<4)$])" << "\n";
+    std::cout << "9 (x /* note */ + 1)$ (x // note)$ ";
+    std::cout << $R"((x // note
+        * 2)$ end)" << "\n";
+    f := :() -> std::string = "10 (std::string(\"$\") + s$)$ (\"'\" + s$)$ ('$')$ (std::string(\"a\")$)$";
+    std::cout << f() << "\n";
+}

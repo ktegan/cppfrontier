@@ -302,7 +302,11 @@ TEST_CASE("lexer reports text that is not a token", "[lexer][lexy][diagnostics]"
     CHECK(lexer_messages("x := 1 ` 2;\n") == strings{"unexpected text '`'"});
     CHECK(lexer_messages("x := 1 \\ 2 # 3;\n") ==
           strings{"unexpected text '\\'", "unexpected text '#'"});
-    CHECK(lexer_messages("x := 1 \xc3\xa9 2;\n") == strings{"unexpected text '\xc3\xa9'"});
+    CHECK(lexer_messages("x := 1 \xc3\xa9 2;\n") ==
+          strings{"unexpected character '\xc3\xa9' - outside literals and comments, Cpp2 code "
+                  "is ASCII"});
+    CHECK(lexer_messages("x := 1 \xff \xc3 \x80 2;\n") ==
+          strings{"invalid UTF-8 byte 0xff", "invalid UTF-8 byte 0xc3", "invalid UTF-8 byte 0x80"});
     CHECK(lexer_messages("x := 1 \x01;\n") == strings{"unexpected control character 0x01"});
     CHECK(lexer_messages("x := (1 - 2, 3)?.y$ * 4;\n").empty());
 }
@@ -376,6 +380,61 @@ TEST_CASE("lexer reports an interpolation in a prefixed string literal",
     CHECK(lexer_messages("s := u8\"(x)\" + u8R\"((x)$)\" + L\"\\\\(x)\" + $R\"((x)$)\" + "
                          "\"(x)$\";\n")
               .empty());
+}
+
+TEST_CASE("lexer reports a literal suffix on an interpolated string literal",
+          "[lexer][lexy][diagnostics][interpolation][hunt]") {
+    using strings = std::vector<std::string>;
+    const auto message = [](const std::string& suffix) {
+        return "a string literal with an interpolation '(...)$' cannot have the suffix '" +
+            suffix + "' - an interpolation is a std::string, not a literal";
+    };
+    CHECK(lexer_messages("s := \"a(x)$b\"sv;\n") == strings{message("sv")});
+    CHECK(lexer_messages("s := \"(x)$\"_x1;\n") == strings{message("_x1")});
+    CHECK(lexer_messages("s := $R\"((x)$)\"s;\n") == strings{message("s")});
+    CHECK(lexer_messages("s := \"(x)\"sv + R\"((x)$)\"s + $R\"((x)$)\" + \"(x)$\";\n").empty());
+}
+
+TEST_CASE("lexer ends a literal at its line, also after a backslash",
+          "[lexer][lexy][diagnostics][hunt]") {
+    using strings = std::vector<std::string>;
+    const auto message = [](const std::string& kind) {
+        return kind + " literal is missing its closing " + (kind == "string" ? "\"" : "'") +
+            " - a literal cannot continue on the next line";
+    };
+    CHECK(lexer_messages("s := \"abc\\\ndef\";\n") ==
+          strings{message("string"), "string literal is missing its closing \""});
+    CHECK(lexer_messages("s := \"abc\\\r\n\";\n") ==
+          strings{message("string"), "string literal is missing its closing \""});
+    CHECK(lexer_messages("c := '\\\n';\n") ==
+          strings{message("character"), "character literal is missing its closing '"});
+    CHECK(lexer_messages("s := \"a\\\\\";\n").empty());
+}
+
+TEST_CASE("lexer checks the character literals in an interpolation",
+          "[lexer][lexy][diagnostics][interpolation][hunt]") {
+    using strings = std::vector<std::string>;
+    const auto message = [](const std::string& literal) {
+        return "character literal " + literal + " must hold exactly one character or escape "
+            "sequence - use a string literal for text";
+    };
+    CHECK(lexer_messages("s := \"a (int('ab'))$ b ('\\\\n')$\";\n") ==
+          strings{message("'ab'"), message("'\\\\n'")});
+    CHECK(lexer_messages("s := $R\"((u8'')$)\";\n") == strings{message("u8''")});
+    CHECK(lexer_messages("s := \"('\\n')$ ('\\\\')$ (1'000)$ (\\\"it's\\\")$ (x'y)$\";\n").empty());
+}
+
+TEST_CASE("lexer reports a backslash that escapes no quote or backslash in an interpolation",
+          "[lexer][lexy][diagnostics][interpolation][hunt]") {
+    using strings = std::vector<std::string>;
+    const auto message = [](const std::string& escape) {
+        return "'" + escape + "' in a string interpolation's expression is not an escape - "
+            "outside its literals, a backslash escapes only '\"' and '\\'";
+    };
+    CHECK(lexer_messages("s := \"(\\n x)$ (x:\\\\>4)$ (x \\t y)$\";\n") ==
+          strings{message("\\n"), message("\\t")});
+    CHECK(lexer_messages("s := \"(\\\"a\\\\n\\\")$ ('\\n')$ (x)$\\n\";\n").empty());
+    CHECK(lexer_messages("s := $R\"((\"\\n\")$)\";\n").empty());
 }
 
 TEST_CASE("operator names lex as one token before a colon", "[lexer][lexy][names]") {

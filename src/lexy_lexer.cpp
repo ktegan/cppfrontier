@@ -356,12 +356,22 @@ auto unlexable_message(std::string_view text) -> std::string {
     if (!literal.empty()) literal.remove_prefix(detail::encoding_prefix_size(literal, 0));
     if (text.starts_with("/*")) return "block comment is missing its closing */";
     if (literal.starts_with("R\"")) return "raw string literal is missing its closing )\"";
-    if (literal.starts_with('"')) return "string literal is missing its closing \"";
-    if (literal.starts_with('\'')) return "character literal is missing its closing '";
+    // Cpp2 has no line splices.
+    const auto last = literal.find_last_not_of('\r');
+    const auto spliced = last != std::string_view::npos && literal[last] == '\\'
+        ? std::string{" - a literal cannot continue on the next line"} : std::string{};
+    if (literal.starts_with('"')) return "string literal is missing its closing \"" + spliced;
+    if (literal.starts_with('\'')) return "character literal is missing its closing '" + spliced;
     const auto byte = static_cast<unsigned char>(text.front());
-    if (byte < 0x20 || byte == 0x7f) {
-        constexpr auto digits = std::string_view{"0123456789abcdef"};
-        return std::string{"unexpected control character 0x"} + digits[byte >> 4] + digits[byte & 15];
+    constexpr auto digits = std::string_view{"0123456789abcdef"};
+    const auto hex = std::string{"0x"} + digits[byte >> 4] + digits[byte & 15];
+    if (byte < 0x20 || byte == 0x7f) return "unexpected control character " + hex;
+    // A UTF-8 lead byte and the continuation bytes it announces.
+    const auto expected = byte >= 0xf0 && byte < 0xf8 ? 4u : byte >= 0xe0 ? 3u : byte >= 0xc2 ? 2u : 0u;
+    if (byte >= 0x80 && (byte >= 0xf8 || expected != text.size())) return "invalid UTF-8 byte " + hex;
+    if (byte >= 0x80) {
+        return "unexpected character '" + std::string{text} + "' - outside literals and "
+            "comments, Cpp2 code is ASCII";
     }
     return "unexpected text '" + std::string{text} + "'";
 }
@@ -464,18 +474,69 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
         const auto literal = std::string_view{tokens.back().text};
         const auto dollar = literal.starts_with('$');
         const auto prefix = detail::encoding_prefix_size(literal.substr(dollar), 0);
-        if (prefix != 0 && (dollar || !detail::scan_interpolations(literal).parts.empty())) {
+        const auto interpolates = dollar || !detail::scan_interpolations(literal).parts.empty();
+        if (prefix != 0 && interpolates) {
             diagnostics->push_back({"lexer", diagnostic_severity::error, tokens.back().span,
                 "a string interpolation '(...)$' is not allowed in a '" +
                 std::string{literal.substr(dollar, prefix)} + "' string literal - an "
                 "interpolation is a std::string; use an unprefixed literal"});
             return;
         }
-        const auto unmatched = detail::scan_interpolations(literal).unmatched;
-        if (unmatched != std::string_view::npos) {
-            const auto at = position_after(line_starts, offset + position + unmatched);
+        // A literal operator, as in `"(x)$"sv`, takes a literal, not a std::string.
+        if (interpolates && end < text.size() && detail::is_identifier_continue(text[end])) {
+            auto suffix = end;
+            while (suffix < text.size() && detail::is_identifier_continue(text[suffix])) ++suffix;
+            diagnostics->push_back({"lexer", diagnostic_severity::error, tokens.back().span,
+                "a string literal with an interpolation '(...)$' cannot have the suffix '" +
+                std::string{text.substr(end, suffix - end)} + "' - an interpolation is a "
+                "std::string, not a literal"});
+            return;
+        }
+        const auto interpolations = detail::scan_interpolations(literal);
+        if (interpolations.unmatched != std::string_view::npos) {
+            const auto at = position_after(line_starts, offset + position + interpolations.unmatched);
             diagnostics->push_back({"lexer", diagnostic_severity::error, {at, at},
                 "no matching ( for string interpolation ending in )$"});
+        }
+        // The escapes and character literals in each interpolation, as its
+        // expression spells them.
+        for (const auto& [open, close] : interpolations.parts) {
+            auto expression = std::string{};
+            auto origin = std::vector<std::size_t>{};
+            detail::read_interpolation(literal, open + 1, close, literal.starts_with("$R"),
+                [&](char value, std::size_t at, bool in_code) {
+                    if (in_code && literal[at] == '\\' && value != '"' && value != '\\') {
+                        const auto where = position_after(line_starts, offset + position + at);
+                        diagnostics->push_back({"lexer", diagnostic_severity::error,
+                            {where, position_after(line_starts, offset + position + at + 2)},
+                            std::string{"'\\"} + value + "' in a string interpolation's "
+                            "expression is not an escape - outside its literals, a backslash "
+                            "escapes only '\"' and '\\'"});
+                    }
+                    expression += value;
+                    origin.push_back(at);
+                    return false;
+                });
+            origin.push_back(close);
+            for (auto at = std::size_t{0}; at < expression.size();) {
+                const auto found = detail::lexeme_at(expression, at);
+                auto next = std::max(found.end, at + 1);
+                if (found.kind == detail::lexeme_kind::none) {
+                    while (next < expression.size() && detail::is_identifier_continue(expression[next])) {
+                        ++next;
+                    }
+                }
+                else if (found.kind == detail::lexeme_kind::character && found.terminated) {
+                    if (auto problem = character_literal_problem(expression.substr(at, next - at));
+                        !problem.empty()) {
+                        diagnostics->push_back({"lexer", diagnostic_severity::error,
+                            {position_after(line_starts, offset + position + origin[at]),
+                             position_after(line_starts, offset + position + origin[next])},
+                            std::move(problem)});
+                    }
+                }
+                at = next;
+            }
         }
     };
     // The end of the token `rule` matches at `position`, or `position`.

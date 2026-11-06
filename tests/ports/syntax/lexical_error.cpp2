@@ -3,7 +3,7 @@
 // interpolation (expressions.md: `(expr)$`), and an unterminated string.
 // expect-error: unexpected text '`'
 // expect-error: unexpected text '#'
-// expect-error: unexpected text 'é'
+// expect-error: unexpected character 'é' - outside literals and comments, Cpp2 code is ASCII
 // expect-error: no matching ( for string interpolation ending in )$
 // expect-error: string literal is missing its closing "
 main: () = {
