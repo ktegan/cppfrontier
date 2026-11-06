@@ -148,6 +148,22 @@ auto pure_cpp2_diagnostics(const source_text& source) -> std::vector<diagnostic>
     return {};
 }
 
+// Whether the code of an interpolation in the string literal `literal` names
+// a name beginning with the translator's prefix.
+auto interpolation_names_reserved(std::string_view literal) -> bool {
+    for (const auto& expression : interpolated_expressions(literal)) {
+        for (const auto& value : parse_expression_text(expression).tokens) {
+            if (value.kind == expression_token_kind::identifier
+                    ? value.text.starts_with(generated_name_prefix)
+                    : value.kind == expression_token_kind::string &&
+                          interpolation_names_reserved(value.text)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 auto contains(const source_span& outer, const source_position& inner) -> bool {
     const auto before = [](const source_position& left, const source_position& right) {
         return left.line != right.line ? left.line < right.line : left.column < right.column;
@@ -200,11 +216,10 @@ translation_result translator::translate_source(const std::string& source_data,
         auto tokens = tokenize(source, section.begin_line, section.end_line_exclusive,
                                &result.diagnostics);
         for (const auto& value : tokens) {
-            const auto interpolated = value.kind == token_kind::string_literal &&
-                value.text.find(")$") != std::string::npos;
-            if ((value.kind == token_kind::identifier || interpolated) &&
-                (interpolated ? value.text.find(generated_name_prefix) != std::string::npos
-                              : value.text.starts_with(generated_name_prefix))) {
+            if (value.kind == token_kind::identifier
+                    ? value.text.starts_with(generated_name_prefix)
+                    : value.kind == token_kind::string_literal &&
+                          interpolation_names_reserved(value.text)) {
                 result.diagnostics.push_back({"reserved-name", diagnostic_severity::error,
                     value.span, "names beginning with `" + std::string{generated_name_prefix} +
                     "` are reserved for the translator"});
