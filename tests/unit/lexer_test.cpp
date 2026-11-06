@@ -398,26 +398,32 @@ TEST_CASE("a bare identifier escape is an ordinary identifier", "[lexer][lexy][n
 }
 
 TEST_CASE("tokenizing every section is linear in the file size", "[lexer][lexy][performance]") {
-    auto text = std::string{};
-    constexpr auto sections = 40000;
-    for (auto index = 0; index < sections; ++index) {
-        text += "// note\nf" + std::to_string(index) + ": () = { }\n";
-    }
-    const auto start = std::chrono::steady_clock::now();
-    const auto source = cppfrontier::source_text::from_bytes(text);
-    REQUIRE(source.cpp2_sections().size() == sections);
-    auto count = std::size_t{0};
-    for (const auto& section : source.cpp2_sections()) {
-        const auto tokens = cppfrontier::tokenize(source, section.begin_line,
-                                                  section.end_line_exclusive);
-        count += tokens.size();
-        if (section.begin_line == 2 * sections) {
-            REQUIRE(!tokens.empty());
-            CHECK(tokens.front().span.begin.line == 2 * sections);
+    // Four times the sections take about four times as long; a quadratic pass takes 16.
+    const auto seconds = [](std::uint32_t sections) {
+        auto text = std::string{};
+        for (auto index = std::uint32_t{0}; index < sections; ++index) {
+            text += "// note\nf" + std::to_string(index) + ": () = { }\n";
         }
-    }
-    CHECK(count == 7 * static_cast<std::size_t>(sections));
-    CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds{10});
+        const auto start = std::chrono::steady_clock::now();
+        const auto source = cppfrontier::source_text::from_bytes(text);
+        REQUIRE(source.cpp2_sections().size() == sections);
+        auto count = std::size_t{0};
+        for (const auto& section : source.cpp2_sections()) {
+            const auto tokens = cppfrontier::tokenize(source, section.begin_line,
+                                                      section.end_line_exclusive);
+            count += tokens.size();
+            if (section.begin_line == 2 * sections) {
+                REQUIRE(!tokens.empty());
+                CHECK(tokens.front().span.begin.line == 2 * sections);
+            }
+        }
+        CHECK(count == 7 * std::size_t{sections});
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    };
+    const auto small = seconds(10000);
+    const auto large = seconds(40000);
+    INFO(small << " s for 10000 sections, " << large << " s for 40000");
+    CHECK(large < 8 * small);
 }
 
 TEST_CASE("a declaration's template close before '=' is split", "[lexer][lexy][review]") {

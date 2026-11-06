@@ -1450,7 +1450,8 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
                 ++next;
                 if (*value != "_") {
                     initializers.push_back({as_base ? base_type(*object) : object->name,
-                                            *value, as_base, statement->id});
+                                            *value, as_base, statement->id, false,
+                                            as_base ? type_id{} : object->type});
                 }
             }
             else if (has_that) {
