@@ -4336,9 +4336,12 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     [&](const auto& other) { return blocks(other) && !movable(other); })) {
                 return false;
             }
+            // A type that holds it whole is defined after it.
             holders.push_back(object);
             for (const auto* other : rendering.objects) {
-                if (not_yet_defined(*other->object)) self(self, *other);
+                if (not_yet_defined(*other->object) && !names_holder(other->object)) {
+                    self(self, *other);
+                }
             }
             holders.pop_back();
             // A constexpr function cannot call a function whose result type is
