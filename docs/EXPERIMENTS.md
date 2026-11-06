@@ -103,7 +103,9 @@ entry here is the reference for its exact rules and implementation.
   path: the guard that checks them is declared after the named return values
   and before any defer, and its destructor runs them. `return s;` of a name
   that a defer registered before it in an enclosing block or a postcondition
-  mentions lowers to `return std::as_const(s);`, and named return values
+  mentions lowers to `return std::as_const(s);` (in a `-> forward`
+  function, to `return s;`, or to a copy of a local the `-> forward _`
+  function returns by value), and named return values
   are copied rather than moved: with Cpp1's implicit move on return the
   defer would see `s` moved from, and its change to `s` would reach the
   result only under NRVO. So the defer sees `s` intact and the result is the

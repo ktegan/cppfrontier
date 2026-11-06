@@ -318,10 +318,22 @@ inline auto update_forward_depths(char value, delimiter_depths& depths) -> void 
 // Splits `expression:format` at the first top-level single colon outside
 // literals that does not begin an operand: a typed value or function
 // expression, as the `:` of `v == :T = (1, 2)` follows a character that no
-// operand ends with, and the `:` of `1 + :() = 2;()`, before `(` or `<`, may
-// also follow a postfix `*`, `&`, `~` or `$`.
+// operand ends with. The `:` of a function expression `1 * :() = 2;()` or
+// `1 * :<T> (v: T) = v;(2)` may also follow a postfix `*`, `&`, `~` or `$`;
+// a format that begins with `<`, as `(p*:<3)$`, has no template parameter.
 inline auto split_interpolation(std::string_view expression)
     -> std::pair<std::string_view, std::optional<std::string_view>> {
+    const auto template_parameter_list = [&](std::size_t open) {
+        auto at = expression.find_first_not_of(" \t", open + 1);
+        if (at == std::string_view::npos || std::isdigit(static_cast<unsigned char>(expression[at])) ||
+            !is_identifier_continue(expression[at])) {
+            return false;
+        }
+        while (at < expression.size() && is_identifier_continue(expression[at])) ++at;
+        at = expression.find_first_not_of(" \t", at);
+        return at != std::string_view::npos &&
+            std::string_view{">:,.="}.find(expression[at]) != std::string_view::npos;
+    };
     const auto begins_operand = [&](std::size_t colon) {
         const auto next = expression.find_first_not_of(" \t", colon + 1);
         const auto previous = expression.find_last_not_of(" \t", colon - 1);
@@ -336,7 +348,8 @@ inline auto split_interpolation(std::string_view expression)
         const auto postfix = std::string_view{"*&~$>}."}.find(before) != std::string_view::npos ||
             ((before == '+' || before == '-') && previous > 0 &&
              expression[previous - 1] == before);
-        return !postfix || expression[next] == '(' || expression[next] == '<';
+        return !postfix ||
+            expression[next] == '(' || (expression[next] == '<' && template_parameter_list(next));
     };
     auto depths = delimiter_depths{};
     for (auto position = std::size_t{0}; position < expression.size(); ++position) {

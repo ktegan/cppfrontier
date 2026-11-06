@@ -496,7 +496,18 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `return i;` of `pure2-forward-return-diagnostics-error.cpp2` included, but
   not of a function expression, so it accepts `:(x) = x` and rejects
   `f: (x) = x`. It checks the leading name of any postfix chain, so it
-  accepts `return (s).x;` and rejects `return it*.second;`.
+  accepts `return (s).x;` and rejects `return it*.second;`. A statement or
+  range parameter other than `copy` refers into what its initializer or
+  range does, and a `copy` one or a catch parameter is a local, so
+  `for v do (inout e) { return e; }` is accepted for an `inout v`; upstream
+  rejects every local name, a statement or range parameter included.
+  `this` is never owned, so `(this) -> forward T = this;` and `= this.m;`
+  are accepted as `= m;` is; upstream rejects `this` of an `in this`
+  receiver. A `-> forward T` or `-> forward_ref _` return of a temporary is
+  rejected: a list during translation, any other prvalue by a `static_assert`
+  in the Cpp1 compile. Upstream rejects only a literal and a postfix `&` or
+  `~`, and accepts `-> forward const int = x + 1;`, which returns a dangling
+  reference.
 - An object named `_` with a deduced type (`_ := f();`, `_: _ = f();`,
   `_: const _ = f();`) is `anonymous-object` in every scope, with upstream's
   message and at the name. Upstream gives that message for a local; it
@@ -639,7 +650,9 @@ these differences.
   computed, as contracts.md says, so they see the effects of
   `return take(v);` and are not checked when the value throws; upstream
   checks them before the value is computed, though after an expression
-  body's.
+  body's. A violation handler may throw from a check after the value is
+  computed; upstream's guard checks there in a `noexcept` destructor, so such
+  a handler calls `std::terminate` in an expression body.
 - A `==` function's contracts can be checked in a constant evaluation, where
   a violation makes it not a constant expression; upstream's checks read the
   contract group, which a constant evaluation cannot, so such a function
@@ -680,8 +693,8 @@ these differences.
   handler's last mention; upstream moves neither. A mention in a `catch`
   handler blocks moves in its `try` block, where upstream moves anyway.
 - A returned name, `return x;` or an expression body that is just `x`, of an
-  initialized local or a `copy` or `move` parameter is left to Cpp1's implicit
-  move: `return x;` where upstream writes `return cpp2::move(x);`. Where the
+  initialized local, a `copy` or `move` parameter, or a statement or range
+  parameter that is not `forward`, is left to Cpp1's implicit move: `return x;` where upstream writes `return cpp2::move(x);`. Where the
   return type is `decltype(auto)`, `cpp2::move(x)` would return a reference
   to `x`.
 - A mention inside a fold, or inside the operand of a pack expansion `x...`,

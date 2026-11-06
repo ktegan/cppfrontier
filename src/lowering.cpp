@@ -49,6 +49,11 @@ struct lowering_options final : cpp1_expression_options {
     // defers registered so far in the enclosing blocks or by a postcondition,
     // which the guard checks after the defers.
     std::vector<std::string> deferred_names;
+    // The function returns `-> forward`, a reference or by `decltype`, so a
+    // returned name is the object itself unless it is the function's own.
+    bool forwarding_return = false;
+    // The function returns a reference, `-> forward T` or `-> forward_ref _`.
+    bool reference_return = false;
     // The function has one typed return, so a returned expression list such
     // as `(1, 2)` is list-initialized.
     bool braced_return_list = false;
@@ -935,9 +940,14 @@ auto returned_name(const parsed_expression& text) -> std::string_view {
 
 // For a returned text that lowering must check (`initialization_plan::value_returns`),
 // a `static_assert` that its lowered `value` is not a reference, which the
-// deduced return type would return; otherwise empty.
+// deduced return type would return; in a reference return, that `value` is
+// not a prvalue, a temporary; otherwise empty.
 auto value_return_check(const lowering_options& options, const text_key& key,
                         const std::string& value) -> std::string {
+    if (options.reference_return) {
+        return "static_assert(std::is_reference_v<decltype((" + value + "))>, \"" +
+            std::string{forward_temporary_message} + "\"); ";
+    }
     if (options.plan == nullptr || !options.plan->value_returns.contains(key)) return {};
     return "static_assert(!std::is_reference_v<decltype(" + value + ")>, \"" +
         std::string{forward_return_message} + "\"); ";
@@ -1573,9 +1583,24 @@ auto render_statement_text(const statement& statement, line_text& output, int de
             return value_return_check(expression_options, statement_key(statement), value) +
                 "return " + value + ";\n";
         };
-        if (!name.empty() && std::find(expression_options.deferred_names.begin(),
-                                       expression_options.deferred_names.end(),
-                                       name) != expression_options.deferred_names.end()) {
+        const auto deferred_read = !name.empty() &&
+            std::find(expression_options.deferred_names.begin(),
+                      expression_options.deferred_names.end(),
+                      name) != expression_options.deferred_names.end();
+        const auto owned = expression_options.plan != nullptr &&
+            expression_options.plan->value_returns.contains(statement_key(statement));
+        const auto deferred_local = std::ranges::any_of(expression_options.wrapped_parameters,
+            [&](const auto& value) { return value.name == name; });
+        if (owned && (deferred_read || deferred_local)) {
+            // The `decltype(auto)` result is a value: a copy, or the moved
+            // value of a deferred local, which is an object.
+            const auto value = render_cpp1_expression(text, options);
+            output += (deferred_local ? std::string{}
+                           : value_return_check(expression_options, statement_key(statement),
+                                                value)) +
+                "return std::remove_cvref_t<decltype(" + value + ")>(" + value + ");\n";
+        }
+        else if (deferred_read && !expression_options.forwarding_return) {
             // A copy, so that a defer neither sees the name moved from nor
             // changes the result.
             output += returned("std::as_const(" + render_cpp1_expression(text, options) + ")");
@@ -2706,6 +2731,13 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 : assignment.is_base ? call + "; "
                 : render_name(assignment.member) + " = " + value + "; ";
         }
+        expression_options_with_out.forwarding_return =
+            declaration.deduction == return_deduction::by_forwarding ||
+            declaration.deduction == return_deduction::by_forwarding_ref ||
+            declaration.deduction == return_deduction::by_forwarding_typed;
+        expression_options_with_out.reference_return =
+            declaration.deduction == return_deduction::by_forwarding_ref ||
+            declaration.deduction == return_deduction::by_forwarding_typed;
         expression_options_with_out.braced_return_list = has_typed_return(declaration);
         if (has_typed_return(declaration) &&
             return_form_of(declaration) == return_form::declared) {

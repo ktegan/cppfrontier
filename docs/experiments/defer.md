@@ -223,13 +223,17 @@ is always an identifier.
   x = 3; }` is `use-before-initialization`.
 - `return s;` of a name that a defer registered earlier in an enclosing
   block, or a postcondition, mentions lowers to `return std::as_const(s);`,
-  and named return values are copied rather than moved. The defer and the
+  and named return values are copied rather than moved. A `-> forward`
+  function returns `s` itself, `return s;`, or, when `-> forward _` returns
+  a local of its own by value, a copy of it. The defer and the
   postcondition then see `s` intact, and the result is the value at the
   `return`. A move-only `s` that one of them mentions therefore cannot be
   returned. Falling off the end of the body
   returns there too, so a named return value must be initialized before
   the defers run: `f: () -> (r: int) = { defer { r = 1; } }` is
-  `use-before-initialization`.
+  `use-before-initialization`. An `out` parameter is the caller's object,
+  so a defer may initialize it: `f: (out x: int) = { defer x = 1; }` is
+  valid, also when `f` returns early.
 - In a function with a defer, postconditions are checked after the defers
   have run, on every exit path.
 - A `?` (experiment [`try-operator`](try-operator.md)) in a defer body is
