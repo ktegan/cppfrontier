@@ -312,8 +312,6 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   than a namespace at file scope, is `reserved-namespace-name`; upstream
   emits it, and the `cpp2::` and `std::` names of the code it hides do not
   compile.
-- A using-directive `using N::_;` in a type is `type-using-directive`;
-  upstream emits `using namespace N;` in the class.
 - A namespace declared in a function body is `local-namespace`, as a local
   function and a local type are for both translators. Upstream emits the
   namespace inside the function, which does not compile.
