@@ -59,8 +59,16 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   is declared before or after it, unless it calls a function whose return
   type is deduced and that is not defined before that use. A constexpr
   member function is defined in its type, where the types enclosing it are
-  complete, unless it names another type or a later function. Either stays in place
-  when something it names, or a Cpp1 line, comes between the two. A concept,
+  complete, unless it names another type, a later function or one whose
+  return type is deduced and that is not constexpr. Either stays in place
+  when something it names, or a Cpp1 line, comes between the two. A constant
+  that evaluates what is defined after the types (a constexpr member function
+  defined after them, a type-scope constant defined after all type
+  definitions, or a constexpr function or constant that names one) is
+  defined with the function definitions, after what it names, and a
+  constexpr member function that names one is defined after the types; a
+  namespace function whose signature, or object whose type, names such a
+  constant or member is first declared at its definition, after it. A concept,
   or a type's template head or `requires` clause, may name a type alias or
   `==` constant, which is then defined before every type, with the aliases
   and constants it names, unless it names another object, a function, a
@@ -95,10 +103,13 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   cannot be evaluated in it, is defined right after its outermost type when
   that type defines its constexpr functions in it (they name no type outside it) and the alias
   names no function and nothing declared later, so a constant after the type
-  can evaluate it; otherwise it is defined after all type definitions. A
+  can evaluate it; otherwise it is defined after all type definitions. So is
+  a typed one whose value names its type, one of its nested types or a member
+  function of either, which the class cannot evaluate before it is complete. A
   constexpr member function is defined in its type unless it names a type
   outside its outermost type, a nested type that derives from or holds its
-  enclosing type (which is defined after it), or something declared later.
+  enclosing type (which is defined after it), something declared later, or a
+  function whose return type is deduced and that is not constexpr.
 - **Templates.** Metafunctions come before template parameters, and a
   trailing comma in `<...>` is dropped, as in every list. A template
   parameter declared twice, and a pack that is not the last parameter of a

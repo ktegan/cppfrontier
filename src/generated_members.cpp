@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <memory>
 #include <optional>
+#include <type_traits>
+#include <variant>
 
 #include "ir_walk.hpp"
 
@@ -24,8 +26,58 @@ auto relocate(source_span& span, source_span origin) -> void {
     relocate(span.end, origin);
 }
 
+// The positions in a generated text are in the generated source, so its tokens are
+// located by the spans of their statements and declarations.
+auto forget_positions(std::vector<parameter>& parameters) -> void {
+    for (auto& parameter : parameters) parameter.default_value.forget_position();
+}
+
+auto forget_positions(std::vector<initialized_parameter>& parameters) -> void {
+    for (auto& parameter : parameters) {
+        parameter.value.default_value.forget_position();
+        parameter.initializer.forget_position();
+    }
+}
+
+auto forget_positions(contract_clause& clause) -> void {
+    clause.group_begin.reset();
+    for (auto& flag : clause.flags) flag.forget_position();
+    clause.condition.forget_position();
+    clause.message.forget_position();
+}
+
+auto forget_positions(statement& value) -> void {
+    std::visit([](auto& form) {
+        using form_type = std::remove_cvref_t<decltype(form)>;
+        if constexpr (std::is_same_v<form_type, statement::expression_form>) {
+            form.text.forget_position();
+        }
+        else if constexpr (std::is_same_v<form_type, statement::declaration_form>) {
+            form.text.forget_position();
+            if (form.declaration) form.declaration->initializer.forget_position();
+        }
+        else if constexpr (std::is_same_v<form_type, statement::destructuring_form>) {
+            form.initializer.forget_position();
+        }
+        else if constexpr (std::is_same_v<form_type, statement::block_form>) {
+            forget_positions(form.parameters);
+        }
+        else if constexpr (std::is_same_v<form_type, statement::if_form>) {
+            form.condition.forget_position();
+        }
+        else if constexpr (std::is_same_v<form_type, statement::loop_form>) {
+            form.condition.forget_position();
+            form.next.forget_position();
+        }
+        else if constexpr (std::is_same_v<form_type, statement::contract_form>) {
+            forget_positions(form);
+        }
+    }, value.form);
+}
+
 auto relocate(statement_list& statements, source_span origin) -> void {
     ir_detail::visit_statements(statements, [&](statement& value) {
+        forget_positions(value);
         relocate(value.span, origin);
         if (auto* block = std::get_if<statement::block_form>(&value.form)) {
             for (auto& parameter : block->parameters) relocate(parameter.value.name_span, origin);
@@ -40,6 +92,14 @@ auto relocate(statement_list& statements, source_span origin) -> void {
 
 auto relocate(ir_declaration& declaration, source_span origin) -> void {
     relocate(declaration.span, origin);
+    declaration.body.forget_position();
+    declaration.requires_clause.forget_position();
+    forget_positions(declaration.parameters);
+    forget_positions(declaration.named_returns);
+    for (auto& contract : declaration.contracts) {
+        forget_positions(contract);
+        for (auto& capture : contract.captures) capture.expression.forget_position();
+    }
     for (auto& parameter : declaration.parameters) relocate(parameter.name_span, origin);
     for (auto& named : declaration.named_returns) relocate(named.value.name_span, origin);
     if (declaration.function_statements) {
