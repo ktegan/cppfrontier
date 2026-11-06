@@ -1318,3 +1318,13 @@ TEST_CASE("a contract condition without parentheses is reported at it",
     CHECK_FALSE(translates("main: () = {\n    assert := 3;\n    pre := 1;\n    post := pre + 1;\n"
                            "    std::cout << assert + post;\n}\n").has_errors());
 }
+
+TEST_CASE("a signature part after a requires clause is reported as out of order",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("f: <T> (x: T) requires std::integral<T> -> T = x;\n",
+                       "contract-after-requires", 1, 41));
+    CHECK(rejects_once("f: <T> (x: T) requires std::integral<T> throws = { }\n",
+                       "contract-after-requires", 1, 41));
+    CHECK_FALSE(translates("g: <T> (x: T) -> T requires requires(t: T) { { t + 1 } -> "
+                           "std::same_as<T>; } = x;\nmain: () = { _ = g(1); }\n").has_errors());
+}

@@ -253,9 +253,10 @@ private:
                        "then the contracts");
         return false;
     }
-    auto signature_part() const -> int {
-        const auto& text = token_at(index_).text;
-        return text == "throws" ? 1 : text == "->" ? 2 : is_contract_start(index_) ? 3 : 0;
+    auto signature_part() const -> int { return signature_part_at(index_); }
+    auto signature_part_at(std::size_t position) const -> int {
+        const auto& text = token_at(position).text;
+        return text == "throws" ? 1 : text == "->" ? 2 : is_contract_start(position) ? 3 : 0;
     }
 
     auto consume_requires(declaration& output) -> bool {
@@ -267,7 +268,7 @@ private:
                 const auto& text = token_at(position).text;
                 return text == "=" || text == "==" || text == ";" || text == "}" ||
                     (text == "{" && !parser_detail::is_requires_body(tokens_, position)) ||
-                    is_contract_start(position);
+                    signature_part_at(position) != 0;
             });
         if (index_ == begin) {
             add_diagnostic("missing-requires-clause", token_at(index_).span,
@@ -304,7 +305,7 @@ private:
             }
         }
         // The constraint ends the declaration's kind.
-        if (is_contract_start(index_)) {
+        if (signature_part() != 0) {
             add_diagnostic("contract-after-requires", token_at(index_).span,
                            "'" + token_at(index_).text + "' must come before the 'requires' "
                            "constraint, which ends the declaration's kind");
