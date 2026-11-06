@@ -3747,19 +3747,21 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             }
             const auto& rendering = cached->second;
             if (rendering.text.empty()) return false;
-            // A type that `user`, or a type moved for it, holds whole may name
-            // those types that it does not hold whole, since every type is
-            // declared ahead.
+            // A type may name a type that holds it whole, or one of `user` and
+            // the types moved for it when one of them does, unless it holds
+            // that type whole too, since every type is declared ahead.
             const auto names = complete_type_names(*object);
             const auto held = [&](const ir_declaration* holder) {
+                if (!is_type(*holder)) return false;
                 const auto holds = complete_type_names(*holder);
                 return holds.contains(object->name) || std::ranges::any_of(entry.path,
                     [&](const auto* space) { return holds.contains(space->name); });
             };
-            const auto is_held = is_type(*object) && std::ranges::any_of(holders, held);
+            const auto chain_holds = std::ranges::any_of(holders, held);
             const auto names_holder = [&](const ir_declaration* other) {
-                return is_held && is_type(*other) && !names.contains(other->name) &&
-                    std::ranges::find(holders, other) != holders.end();
+                return is_type(*object) && is_type(*other) && !names.contains(other->name) &&
+                    (held(other) ||
+                     (chain_holds && std::ranges::find(holders, other) != holders.end()));
             };
             // A declaration between the two that it names and that is not moved ahead.
             const auto blocks = [&](const auto& other) {

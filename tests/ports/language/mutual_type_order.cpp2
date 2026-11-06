@@ -1,8 +1,9 @@
 // Source: hello-world.md "Order-independent by default": a type that holds a
 // later type whole follows that type's definition, also when the later type
 // names it in a member function's signature, since every type is declared
-// ahead; through a chain of held types and namespaces too. A type that needs
-// the earlier one complete, as `B::arr` needs `A::k`, stays after it.
+// ahead; through a chain of held types, namespaces and reopened namespaces
+// too. A type that needs the earlier one complete, as `B::arr` needs `A::k`,
+// stays after it.
 // Upstream emits them in source order, which does not compile.
 Graph: type = {
     public root: Node = ();
@@ -22,6 +23,12 @@ N: namespace = {
         }
     }
 }
+R: namespace = {
+    Holder: type = { public part: Part = (); }
+}
+R: namespace = {
+    Part: type = { public p: int = 5; of: (this, h: Holder) -> int = h.part.p; }
+}
 A: type = {
     f: (this) -> B = ();
     k: int == 4;
@@ -29,5 +36,5 @@ A: type = {
 B: @struct type = { arr: std::array<int, A::k> = (); }
 main: () = {
     std::cout << Graph().size() << " " << N::M::Leaf().of(N::Outer()) << " "
-              << A().f().arr.size() << "\n";
+              << R::Part().of(R::Holder()) << " " << A().f().arr.size() << "\n";
 }
