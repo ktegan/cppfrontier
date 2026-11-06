@@ -454,11 +454,15 @@ translation test alone does not establish compatibility.
   `runtime/cpp2util.h`.
 - Ordinary string interpolation for `(expr)$` and `(expr:spec)$` inside string
   literals. A capture emits `cpp2::to_string(expr)`, a format specification
-  emits `cpp2::to_string(expr,"{:spec}")`, and an empty specification emits
-  `cpp2::to_string(expr,"{:}")`. Captures may use qualified names and nested
+  emits `cpp2::to_string(expr,"{:spec}")`, with `"` and `\` in `spec`
+  escaped, and an empty specification emits `cpp2::to_string(expr,"{:}")`.
+  The concatenation is parenthesized where it is the operand of an operator
+  that binds tighter than `+`, of a `+` or `-` on its left, or of a fold, and
+  comments in an interpolation are dropped. Captures may use qualified names and nested
   parentheses; as upstream, a backslash inside an interpolation escapes the
-  next character (`(std::string(\"a\"))$`), except at the start of a
-  character literal's escape sequence. `$` without a preceding capture is
+  next character (`(std::string(\"a\"))$`), except inside a character
+  literal; `detail::read_interpolation` reads it for rendering, checks and
+  function expressions alike. `$` without a preceding capture is
   literal text. `$R"(...)"` raw strings are interpolated the same way; other raw
   strings are not rewritten. General `$` capture
   syntax outside string interpolation is rejected.
@@ -588,9 +592,7 @@ absence of Cpp1 type information.
   inside them, including inside string interpolations, becomes a capture.
   A function expression inside an interpolation `(...)$`, including in a
   `$R` raw string, is tokenized at its own source position and extracted the
-  same way; the literal then reads as the generated name. An ordinary-string
-  interpolation containing a backslash is not searched for function
-  expressions, since its tokens would not match the source text.
+  same way; the literal then reads as the generated name.
 - `inspect` is supported as an expression with `is` alternatives and a `-> T`
   result; statement-form `inspect` and `as` alternatives are diagnosed. The
   `patterns` experiment (`docs/EXPERIMENTS.md`) adds destructuring, guards,

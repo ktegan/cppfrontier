@@ -207,6 +207,9 @@ struct function_expression final {
     struct capture final {
         std::string name;
         parsed_expression expression;
+        // Whether the function expression expands the capture, as `x$...`
+        // does, so that a capture of a pack captures each element.
+        bool expanded = false;
     };
     std::string name;
     // `x$` in the body is the capture `_0 = x`.

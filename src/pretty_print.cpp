@@ -1,6 +1,8 @@
 #include <cppfrontier/pipeline.hpp>
 
 #include "brackets.hpp"
+#include "cpp1_expression_renderer.hpp"
+#include "cpp1_text.hpp"
 
 #include <algorithm>
 #include <array>
@@ -30,65 +32,35 @@ auto contains(const std::array<std::string_view, N>& values, std::string_view va
 
 auto pre(int indent) -> std::string { return std::string(static_cast<std::size_t>(indent) * 4, ' '); }
 
-// Upstream's lexer expansion of an interpolated string literal:
-// `"a(x)$b"` reads as `"a" + cpp2::to_string(x) + "b"`.
+// Upstream's lexer expansion of an interpolated string literal, read as
+// lowering reads it: `"a(x)$b"` is `"a" + cpp2::to_string(x) + "b"`, and
+// `$R"(a(x)$)"` is `R"(a)" + cpp2::to_string(x)`.
 auto expand_interpolation(const std::string& text) -> std::string {
-    const auto quote = text.find('"');
-    if (quote == std::string::npos || text.back() != '"' || text.starts_with('$') ||
-        (quote > 0 && text[quote - 1] == 'R')) {
-        return text;
-    }
-    const auto prefix = text.substr(0, quote + 1);
-    struct part final {
-        bool is_code;
-        std::string text;
+    const auto parts = detail::scan_interpolations(text).parts;
+    if (parts.empty()) return text;
+    const auto raw = text.starts_with("$R\"");
+    const auto quote = text.find(raw ? '(' : '"');
+    const auto open = raw ? "R\"" + text.substr(3, quote - 3) + "(" : text.substr(0, quote + 1);
+    const auto close = raw ? ")" + text.substr(3, quote - 3) + "\"" : std::string{"\""};
+    const auto end = raw ? text.rfind(')') : text.size() - 1;
+    const auto interpolations = read_interpolations(text);
+    auto pieces = std::vector<std::string>{};
+    // A raw string omits its empty pieces; an ordinary one only those between interpolations.
+    const auto add_text = [&](std::size_t begin, std::size_t last, bool edge) {
+        if (begin != last || (edge && !raw)) pieces.push_back(open + text.substr(begin, last - begin) + close);
     };
-    auto parts = std::vector<part>{};
     auto current = quote + 1;
-    auto escape = false;
-    for (auto position = current; position + 1 < text.size(); ++position) {
-        escape = text[position] == '\\' && !escape;
-        if (text[position] != '$' || text[position - 1] != ')') continue;
-        auto depth = 1;
-        auto open = position - 2;
-        for (; open > current; --open) {
-            if (text[open] == ')') ++depth;
-            else if (text[open] == '(' && --depth == 0) break;
-        }
-        if (text[open] != '(') return text;
-        if (open != current || parts.empty()) parts.push_back({false, text.substr(current, open - current)});
-        auto chunk = text.substr(open, position - open);
-        auto unescaped = std::string{};
-        auto previous = ' ';
-        auto escaping = false;
-        for (const auto character : chunk) {
-            escaping = !escaping && previous != '\'' && character == '\\';
-            previous = character;
-            if (!escaping) unescaped += character;
-        }
-        chunk = unescaped;
-        if (const auto colon = chunk.find_last_of(':');
-            colon != std::string::npos && colon > 0 && chunk[colon - 1] != ':') {
-            chunk.insert(colon, ", \"{");
-            chunk.insert(chunk.size() - 1, "}\"");
-        }
-        parts.push_back({true, "cpp2::to_string" + chunk});
-        current = position + 1;
+    for (auto index = std::size_t{0}; index < parts.size(); ++index) {
+        add_text(current, parts[index].first, index == 0);
+        const auto& [expression, format] = interpolations[index];
+        pieces.push_back("cpp2::to_string(" + expression +
+                         (format ? ", \"{:" + *format + "}\"" : std::string{}) + ")");
+        current = parts[index].second + 2;
     }
-    if (std::none_of(parts.begin(), parts.end(), [](const part& value) { return value.is_code; })) {
-        return text;
-    }
-    parts.push_back({false, text.substr(current, text.size() - current - 1)});
-    auto result = parts.front().is_code ? parts.front().text : prefix + parts.front().text;
-    for (auto index = std::size_t{1}; index < parts.size(); ++index) {
-        const auto& left = parts[index - 1];
-        const auto& right = parts[index];
-        if (!left.is_code && right.is_code) result += "\" + " + right.text;
-        else if (left.is_code && !right.is_code) result += " + " + prefix + right.text;
-        else if (!left.is_code) result += right.text;
-        else result += " + " + right.text;
-    }
-    return result + (parts.back().is_code ? "" : "\"");
+    add_text(current, end, true);
+    auto result = std::string{};
+    for (const auto& piece : pieces) result += (result.empty() ? "" : " + ") + piece;
+    return result;
 }
 
 // Upstream's `pretty_print_visualize`, reading the declaration's tokens.

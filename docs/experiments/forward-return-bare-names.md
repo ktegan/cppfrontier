@@ -10,7 +10,7 @@ A `-> forward` function returns a reference, so it must not return a
 reference into a local or an `in`, `copy` or `move` parameter, which die
 when the function returns. The translator follows the returned expression
 from its leading name through member accesses, subscripts, calls, postfix
-operators and parentheses, up to a postfix `*`, which dereferences and so
+operators, parentheses and `move` and `forward`, up to a postfix `*`, which dereferences and so
 leaves the object. For a local `s` or `v`, `return s;`, `return s.x;`,
 `return v[0];` and `return s.get();` refer into it. `return it*.second;`,
 `return (p*).x;` and `return p*;` do not, so the result can be a reference
@@ -113,8 +113,8 @@ fv.cpp2:3:5: error: a 'forward' return cannot return a reference into a local va
 ## Rules and diagnostics
 
 - A returned expression refers into the object its leading name names,
-  followed through member accesses, subscripts, calls, postfix operators
-  and parentheses, up to a postfix `*`.
+  followed through member accesses, subscripts, calls, postfix operators,
+  parentheses and `move` and `forward`, up to a postfix `*`.
 - In a `-> forward T` or `-> forward_ref _` function, a `return` statement
   or an expression body that refers into a non-static local or an `in`,
   `copy` or `move` parameter is rejected.

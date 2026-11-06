@@ -85,12 +85,19 @@ states the rules in full.
   known signedness, and hex, octal and binary literals may be unsigned.
 - **Division by zero.** Every `/` and `%` denominator is
   `CPP2_ASSERT_NOT_ZERO(CPP2_TYPEOF(numerator), denominator)`, which checks
-  only integral operands when the Cpp1 is compiled.
+  only integral operands when the Cpp1 is compiled. The numerator is
+  everything before the operator, so `x / i / 0` with a `double x` is not
+  checked.
 - **Pointers.** Null initialization and assignment, and pointer arithmetic,
-  are checked for names declared `*T` (or deduced from `x&`, `x*` or a
-  pointer-valued name or call) found by scope lookup, and for `*T` data
-  members reached through `this` or an object of a type declared here. A
-  pointer from a Cpp1 call or a member of a Cpp1 type is not checked.
+  are checked for names declared `*T` (or deduced from an initializer that is
+  only `x&`, `x*` or a pointer-valued name or call) found by scope lookup,
+  and for `*T` data members reached through `this` or an object of a type
+  declared here. A call through a function pointer gives the function's
+  result type. A `+` or `-` whose other operand is a name declared with a
+  named type that is not a `<cstdint>` integer, such as `std::string`, is an
+  operator call, so `p + i` for an `i` of an integer alias declared elsewhere
+  is not checked. A pointer from a Cpp1 call or a member of a Cpp1 type is
+  not checked.
 - **Null dereference.** `p*` stays a run-time `assert_not_null`, since writes
   from Cpp1 code, containers and smart pointers cannot be followed.
 - **`type-as-operand`** recognizes only fundamental type names.
@@ -136,8 +143,8 @@ states the rules in full.
   Cpp1 orders overloads by subsumption, and keep `requires` for `move` and
   `forward`, since `C auto&&` would check `C<T&>`.
 - **Forwarding returns.** What a return refers into is found syntactically:
-  its leading name, followed through member accesses, subscripts, calls and
-  postfix operators, up to a postfix `*`. `-> forward T` and
+  its leading name, followed through member accesses, subscripts, calls,
+  postfix operators and `move` and `forward`, up to a postfix `*`. `-> forward T` and
   `-> forward_ref _` reject returns into locals and `copy`/`move`/`in`
   parameters. `return s[0];` for a local `std::span` is rejected though the
   element outlives the function, and a pointer to a local reached through

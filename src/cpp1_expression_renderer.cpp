@@ -24,29 +24,20 @@ namespace {
 // The objects of the innermost `lazy_objects_scope` on this thread.
 thread_local const std::vector<lazy_object>* current_lazy_objects = nullptr;
 
-struct delimiter_depths final {
-    std::size_t angle = 0;
-    std::size_t parenthesis = 0;
-    std::size_t bracket = 0;
-    std::size_t brace = 0;
-
-    [[nodiscard]] auto at_top_level() const noexcept -> bool {
-        return angle == 0 && parenthesis == 0 && bracket == 0 && brace == 0;
+// `text` as one macro argument: parenthesized when it may hold a comma outside
+// parentheses, as in template arguments, a braced list or a lambda's captures.
+auto macro_argument(std::string text) -> std::string {
+    // A function expression is a placeholder for a lambda, whose captures may hold commas.
+    auto comma = text.find("__cpp2_function_expression_") != std::string::npos;
+    // A literal may hold parentheses, so any comma counts after one.
+    const auto literal = text.find_first_of("\"'") != std::string::npos;
+    auto depth = 0;
+    for (const auto value : text) {
+        if (value == '(') ++depth;
+        else if (value == ')') --depth;
+        else if (value == ',' && (depth == 0 || literal)) comma = true;
     }
-};
-
-auto update_forward_depths(char value, delimiter_depths& depths) -> void {
-    switch (value) {
-    case '<': ++depths.angle; break;
-    case '>': if (depths.angle != 0) --depths.angle; break;
-    case '(': ++depths.parenthesis; break;
-    case ')': if (depths.parenthesis != 0) --depths.parenthesis; break;
-    case '[': ++depths.bracket; break;
-    case ']': if (depths.bracket != 0) --depths.bracket; break;
-    case '{': ++depths.brace; break;
-    case '}': if (depths.brace != 0) --depths.brace; break;
-    default: break;
-    }
+    return comma ? "(" + text + ")" : text;
 }
 
 constexpr std::array support_names{
@@ -282,43 +273,44 @@ private:
     }
 };
 
-// The text of an ordinary-string interpolation in [begin, end): a backslash escapes
-// the next character, except one beginning a character literal's escape sequence,
-// as in `'\\n'`.
+// The expression that the ordinary-string interpolation text [begin, end) spells.
 auto unescape_interpolation(std::string_view literal, std::size_t begin, std::size_t end)
     -> std::string {
     auto chunk = std::string{};
-    for (auto index = begin; index < end; ++index) {
-        if (literal[index] == '\\') {
-            if (literal[index - 1] == '\'') chunk += '\\';
-            if (index + 1 < end) ++index;
-        }
-        chunk += literal[index];
-    }
+    detail::read_interpolation(literal, begin, end, false, [&](char value, std::size_t, bool) {
+        chunk += value;
+        return false;
+    });
     return chunk;
 }
 
-// Splits `expression:format` at the first top-level single colon outside literals.
-auto split_interpolation(std::string_view expression)
-    -> std::pair<std::string_view, std::optional<std::string_view>> {
-    auto depths = delimiter_depths{};
-    for (auto position = std::size_t{0}; position < expression.size(); ++position) {
-        if (const auto found = detail::lexeme_at(expression, position);
-            found.kind != detail::lexeme_kind::none && found.end > position) {
-            position = found.end - 1;
-            continue;
+// `expression` with each comment replaced by a space: a line comment in an
+// interpolation would otherwise end the Cpp1 line after it.
+auto without_comments(std::string_view expression) -> std::string {
+    auto result = std::string{};
+    for (auto position = std::size_t{0}; position < expression.size();) {
+        const auto found = detail::lexeme_at(expression, position);
+        const auto end = std::max(found.end, position + 1);
+        if (found.kind == detail::lexeme_kind::line_comment ||
+            found.kind == detail::lexeme_kind::block_comment) {
+            result += ' ';
         }
-        const auto value = expression[position];
-        if (value == ':' && position + 1 < expression.size() && expression[position + 1] == ':') {
-            ++position;
-            continue;
+        else {
+            result.append(expression, position, end - position);
         }
-        if (value == ':' && depths.at_top_level() && position != 0) {
-            return {expression.substr(0, position), expression.substr(position + 1)};
-        }
-        update_forward_depths(value, depths);
+        position = end;
     }
-    return {expression, std::nullopt};
+    return result;
+}
+
+// The argument `,"{:spec}"` of `cpp2::to_string` for the format specification `spec`.
+auto format_argument(std::string_view spec) -> std::string {
+    auto result = std::string{",\"{:"};
+    for (const auto value : spec) {
+        if (value == '"' || value == '\\') result += '\\';
+        result += value;
+    }
+    return result + "}\"";
 }
 
 // Whether `entry` is a template parameter or an alias of a type that names one
@@ -477,13 +469,33 @@ private:
         return nullptr;
     }
 
+    // Whether the interpolated string literal `index`, rendered as a `+`
+    // concatenation, is the operand of an operator that binds tighter than
+    // `+`, of a `+` or `-` on its left, or of a fold expression.
+    [[nodiscard]] auto concatenation_needs_parentheses(std::size_t index) const -> bool {
+        static constexpr auto tighter = std::array<std::string_view, 9>{
+            "*", "/", "%", ".", "[", "->", ".*", "->*", "("};
+        const auto binary = [&](std::size_t at) {
+            return at < tokens_->size() && (*tokens_)[at].kind == expression_token_kind::punctuation &&
+                token(at) != "(" && token(at) != ")" && token(at) != "," && token(at) != "...";
+        };
+        const auto before = index > 0 ? token(index - 1) : std::string_view{};
+        const auto after = token(index + 1);
+        return std::find(tighter.begin(), tighter.end(), after) != tighter.end() ||
+            before == "*" || before == "/" || before == "%" || before == "+" || before == "-" ||
+            before == "!" || before == "~" || before == "&" || before == "..." ||
+            (index > 1 && binary(index - 1) && token(index - 2) == "...") ||
+            (binary(index + 1) && token(index + 2) == "...");
+    }
+
     auto token_text(std::size_t index) -> std::string {
         const auto& value = (*tokens_)[index];
         if (value.kind == expression_token_kind::string) {
             path_.push_back(index);
             auto text = render_string(value.text);
             path_.pop_back();
-            return text;
+            return text != value.text && concatenation_needs_parentheses(index)
+                ? "(" + text + ")" : text;
         }
         if (value.kind != expression_token_kind::identifier) return value.text;
         auto text = identifier_text(index);
@@ -582,11 +594,11 @@ private:
         for (const auto& [start, end] : detail::scan_interpolations(text).parts) {
             add_raw(text.substr(chunk_begin, start - chunk_begin));
             const auto [expression, format] =
-                split_interpolation(text.substr(start + 1, end - start - 1));
+                detail::split_interpolation(text.substr(start + 1, end - start - 1));
             path_.push_back(ordinal++);
-            auto piece = "cpp2::to_string(" + render_text(expression);
+            auto piece = "cpp2::to_string(" + render_text(without_comments(expression));
             path_.pop_back();
-            if (format) piece += ",\"{:" + std::string{*format} + "}\"";
+            if (format) piece += format_argument(*format);
             pieces.push_back(piece + ")");
             chunk_begin = end + 2;
         }
@@ -617,11 +629,11 @@ private:
                                  "\"");
             }
             const auto chunk = unescape_interpolation(text, open + 1, close);
-            const auto [expression, format] = split_interpolation(chunk);
+            const auto [expression, format] = detail::split_interpolation(chunk);
             path_.push_back(ordinal++);
-            auto piece = "cpp2::to_string(" + render_text(expression);
+            auto piece = "cpp2::to_string(" + render_text(without_comments(expression));
             path_.pop_back();
-            if (format) piece += ",\"{:" + std::string{*format} + "}\"";
+            if (format) piece += format_argument(*format);
             pieces.push_back(piece + ")");
             chunk_begin = close + 2;
         }
@@ -1523,6 +1535,10 @@ private:
             token(callee.children.front().first) == "type") {
             texts.front() = render(callee.children.front());
         }
+        // `type_of(x)` is the macro `CPP2_TYPEOF(x)`.
+        if (texts.front() == "CPP2_TYPEOF" && texts.size() == 2) {
+            texts[1] = macro_argument(texts[1]);
+        }
         // `x.template f<T>()`, since `x` may be dependent and `f` is a member.
         if (kind == call_kind::member_template) {
             const auto& callee = node.children.front();
@@ -1544,19 +1560,9 @@ private:
         const auto& index = node.children[1];
         const auto literal = index.kind == expression_kind::literal &&
             index.last == index.first + 1 && is_integer_literal(token(index.first));
-        // A macro argument cannot hold a comma outside parentheses, as in a lambda's captures.
-        const auto argument = [](std::string text) {
-            auto depth = 0;
-            auto comma = text.find("__cpp2_function_expression_") != std::string::npos;
-            for (const auto value : text) {
-                if (value == '(') ++depth;
-                else if (value == ')') --depth;
-                else if (value == ',' && depth == 0) comma = true;
-            }
-            return comma ? "(" + text + ")" : text;
-        };
         return std::string{literal ? "CPP2_ASSERT_IN_BOUNDS_LITERAL(" : "CPP2_ASSERT_IN_BOUNDS("} +
-            argument(receiver(node.children.front())) + ", " + argument(render(index)) + ")";
+            macro_argument(receiver(node.children.front())) + ", " +
+            macro_argument(render(index)) + ")";
     }
 
     [[nodiscard]] auto is_number(const expression& node) const -> bool {
@@ -1603,7 +1609,8 @@ private:
         const auto literal = denominator.kind == expression_kind::literal &&
             denominator.last == denominator.first + 1 && is_integer_literal(token(denominator.first));
         return std::string{literal ? "CPP2_ASSERT_NOT_ZERO_LITERAL" : "CPP2_ASSERT_NOT_ZERO"} +
-            "(CPP2_TYPEOF(" + std::string{numerator} + ")," + std::string{text} + ")";
+            "(CPP2_TYPEOF(" + macro_argument(std::string{numerator}) + ")," +
+            macro_argument(std::string{text}) + ")";
     }
 
     // Whether `node`, with experiment `nonnegative-literal-comparisons`, is a decimal literal
@@ -1727,13 +1734,15 @@ private:
             if (auto chain = render_checked_arithmetic(node, texts)) return *std::move(chain);
         }
         if (options_.check_division_by_zero) {
-            const auto rendered = texts;
+            // The numerator is everything before the operator: `a * b / c` divides `a * b`.
+            auto numerator = texts.front();
             for (auto index = std::size_t{1}; index < node.children.size(); ++index) {
                 const auto op = token(node.children[index - 1].last);
+                const auto denominator = texts[index];
                 if (op == "/" || op == "%") {
-                    texts[index] = checked_denominator(rendered[index - 1], node.children[index],
-                                                       rendered[index]);
+                    texts[index] = checked_denominator(numerator, node.children[index], denominator);
                 }
+                numerator += " " + std::string{op} + " " + denominator;
             }
         }
         return verbatim(node, texts);
@@ -1972,14 +1981,22 @@ auto with_declared_types(type_id type, const cpp1_expression_options& options) -
                           options.point, 0);
 }
 
-auto interpolated_expressions(std::string_view literal) -> std::vector<std::string> {
-    auto result = std::vector<std::string>{};
+auto read_interpolations(std::string_view literal) -> std::vector<interpolation> {
+    auto result = std::vector<interpolation>{};
     const auto raw = literal.starts_with("$R\"");
     for (const auto& [open, close] : detail::scan_interpolations(literal).parts) {
-        result.emplace_back(split_interpolation(
-            raw ? std::string{literal.substr(open + 1, close - open - 1)}
-                : unescape_interpolation(literal, open + 1, close)).first);
+        const auto text = raw ? std::string{literal.substr(open + 1, close - open - 1)}
+                              : unescape_interpolation(literal, open + 1, close);
+        const auto [expression, format] = detail::split_interpolation(text);
+        result.push_back({std::string{expression},
+                          format ? std::optional<std::string>{*format} : std::nullopt});
     }
+    return result;
+}
+
+auto interpolated_expressions(std::string_view literal) -> std::vector<std::string> {
+    auto result = std::vector<std::string>{};
+    for (auto& part : read_interpolations(literal)) result.push_back(std::move(part.expression));
     return result;
 }
 
@@ -1987,17 +2004,10 @@ auto interpolated_offset(std::string_view literal, std::size_t ordinal, std::siz
     -> std::size_t {
     const auto [open, close] = detail::scan_interpolations(literal).parts.at(ordinal);
     if (literal.starts_with("$R\"")) return open + 1 + offset;
-    // As `unescape_interpolation` reads it.
     auto read = std::size_t{0};
-    for (auto index = open + 1; index < close; ++index) {
-        const auto at = index;
-        if (literal[index] == '\\') {
-            if (literal[index - 1] == '\'') ++read;
-            if (index + 1 < close) ++index;
-        }
-        if (++read > offset) return at;
-    }
-    return close;
+    const auto at = detail::read_interpolation(literal, open + 1, close, false,
+        [&](char, std::size_t, bool) { return read++ == offset; });
+    return at == std::string_view::npos ? close : at;
 }
 
 auto is_type_subject(const std::vector<expression_token>& tokens, const expression& node,

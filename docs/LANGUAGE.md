@@ -211,8 +211,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   for the members and member functions they name; a local or parameter of
   the member function needs `$`, as in any other function.
 - **Function expressions.** A function expression begins where an
-  expression can begin, also after `is`, a loop's `next`, a comprehension's
-  `yield` and the `do (e)` of a braceless `for` body. After an expression
+  expression can begin, also after `is`, `inspect`, a loop's `next`, a
+  comprehension's `yield` and the `do (e)` of a braceless `for` body, but not
+  after a member access `.` or `..`. After an expression
   body, `:(x) = f(x);(a)` invokes the function when the parenthesized text is an
   expression list. Before `)`, `]`, `,`, `.`, `is`, `as`, a template argument
   list's `>` or a braced initializer's `}`, the `;` ends only the function
@@ -260,7 +261,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Pack captures.** A capture whose expression mentions an unexpanded
   parameter pack, `xs$...` or `(xs + 1)$...`, captures each element: it is
   the init-capture pack `..._0 = xs`, in a function expression or a
-  postcondition. `sizeof...(xs)$` is one value.
+  postcondition. `sizeof...(xs)$` is one value. A function expression
+  captures each element only when it expands the capture, in an item of a
+  list, block or fold that holds a `...`, as in `f(xs$...)`, `(... + xs$)` or
+  `sizeof...(xs$)`; otherwise it is the pattern of an expansion around it,
+  `(:() = xs$ * 2;() + ...)`, and captures one element, `_0 = xs`.
 - **Postcondition captures in a function expression.** A capture in a
   function expression's postcondition, in its condition, message, group or
   flags and also in an interpolation, whose expression names one of its
@@ -279,12 +284,22 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `return expr;` is an error there, even when `expr` is a `void` call.
 - **Named return values** are `out` (the default). A `forward` named return
   is `forward-named-return`: it would be a reference the body binds, and one
-  value is forwarded with `-> forward T`. A function expression may have a
+  value is forwarded with `-> forward T`. Any other passing style is
+  `invalid-named-return`, and a name that a parameter or an earlier named
+  return value has is `duplicate-named-return`, since all are locals of one
+  scope. The result type of `f`'s named return values is `f_ret`, and of
+  each later overload of `f` with named return values in the same namespace
+  or type, `f_ret_2`, `f_ret_3`, and so on. Of the operators, `operator()`,
+  `operator[]` and `operator*` may have named return values, returning
+  `operator_call_ret`, `operator_subscript_ret` and
+  `operator_dereference_ret` as upstream names them; any other operator's are
+  `unsupported-named-return`. A function expression may have a
   single named return value, `:(x: int) -> (r: int) = { r = x; }`, returned
   as the value itself as in a named function, but not several.
 - **What a return refers into** is the object named by its leading name,
-  followed through member accesses, subscripts, calls, postfix operators and
-  parentheses, up to a postfix `*` dereference. So `return s.x;` refers into
+  followed through member accesses, subscripts, calls, postfix operators,
+  parentheses and `move` and `forward` arguments, up to a postfix `*`
+  dereference. So `return s.x;` refers into
   `s`, and `return it*.second*;` does not refer into `it`.
 - **Forwarding returns.** A reference return may not refer into an object the
   function owns: a local or a `copy` or `move` parameter. A `-> forward T` or
@@ -380,6 +395,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Unreachable alternatives.** Alternatives are tested in order, so one
   after an unguarded `is _` can never be chosen and is
   `unreachable-alternative`.
+- **Line splices.** Cpp2 code has no line splices: a backslash at the end of
+  a line is an error, also in a string or character literal, which ends with
+  its line. A line comment ends with its line too; one kept in the Cpp1 code
+  drops a trailing backslash.
 - **Character literals** hold exactly one character or escape sequence, so
   `'ab'`, `'\\n'` and `''` are errors; Cpp1 gives a multi-character literal
   an implementation-defined `int` value. An unprefixed or `u8` literal holds
@@ -417,9 +436,17 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   expression holds no capture, also in an interpolation, so `(n$)$` and
   `("(n$)$")$` are `nested-capture`: every capture is evaluated where its
   function expression or postcondition is written.
+  An ordinary string's interpolation is read with the string's escapes
+  removed (`\"` is `"`, `\\` is `\`), except inside a character literal,
+  which is spelled as in Cpp1 (`('\n')$`, `('\\')$`); its `)` and format
+  specification are found outside its string and character literals.
+  Outside those literals a backslash escapes only `"` and `\`, so
+  `(\n)$` is an error.
   An empty interpolation, `()$` or `( )$`, is `empty-interpolation`.
   An interpolation is a `std::string`, so a prefixed literal (`u8`, `u`,
   `U`, `L`) cannot hold one: `u8"(x)$"` and `$u8R"((x)$)"` are errors.
+  Nor can a literal with a suffix, which calls a literal operator:
+  `"(x)$"sv` is an error.
 
 ## Statements
 
@@ -569,8 +596,13 @@ leaves open.
   (`mixed-sign-comparison`). An unsuffixed literal is signed, like any other
   operand, so `s > 0` for an unsigned `s` needs `0u`; the message says so.
 - **Null pointers.** A pointer initialized or assigned from `nullptr`, an
-  integer or `()`, also in grouping parentheses, is rejected
+  integer or `()`, also in grouping parentheses, is rejected, whether it is
+  an object, a constant (`p: *int == nullptr;`), a parameter or a template
+  parameter
   (`pointer-null-initialization`, `pointer-null-assignment`).
+- **Division by zero.** A `/` or `%` is checked when its numerator, everything
+  before the operator, and its denominator are integers. A fold over `/` or
+  `%` is not checked, since its denominators are not single operands.
 - **Constant expressions.** A bounds-checked subscript works in a constant
   expression: the runtime builds the failure message only on failure.
 

@@ -7,7 +7,7 @@ change the runtime too; the others are this project's own. `cpp2try.h` holds
 the `try-operator` experiment's `cpp2::try_hold` and `cpp2::try_failure`
 (docs/EXPERIMENTS.md), included when lowering hoists a `?` operand.
 
-Differences from upstream in `cpp2util.h`. The first four are collected in
+Differences from upstream in `cpp2util.h`. The first five are collected in
 `upstream.patch` for submission upstream, the rest in `experiments.patch`:
 
 - `CPP2_ASSERT_IN_BOUNDS_IMPL` builds its message only when the check fails, so
@@ -24,6 +24,11 @@ Differences from upstream in `cpp2util.h`. The first four are collected in
   constexpr, and `contract_violation_in_constant_evaluation()`, which is not,
   is what a failed check calls in a constant evaluation, so a `==` function's
   contracts are checked when it is evaluated at compile time.
+- `deferred_init` holds its object in a union member rather than a byte
+  array, and constructs it with `std::construct_at` in a constant evaluation,
+  which cannot use placement new; `out` reads `std::uncaught_exceptions()`
+  only at run time. So a named return value, a local initialized later and
+  an `out` argument work in a `==` function evaluated at compile time.
 - `as<C, literal>()` constructs a type `C` that declares `cpp2_newtype_rep`
   (a `@newtype`, `@quantity` or `@unit` type of experiment `newtype`) from a
   literal when `C{literal}` is valid, so `7 as Count` works. No other type

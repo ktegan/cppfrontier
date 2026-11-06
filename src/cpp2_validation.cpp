@@ -73,20 +73,25 @@ auto validate_conditional_operator(const token_list& tokens,
 }
 
 // `.*` and `->*` have no Cpp2 spelling; cppfront reads them as `.` or `->`
-// without a member name. (`-> *T` is a pointer return type.)
+// without a member name. (`-> *T` is a pointer return type.) A `.` or `..`
+// before `:` would begin a function expression, which is not a member name.
 auto validate_pointer_to_member(const token_list& tokens,
                                 std::vector<diagnostic>& diagnostics) -> void {
     for (auto position = std::size_t{0}; position < tokens.size(); ++position) {
         const auto& text = tokens[position].text;
+        const auto next = position + 1 < tokens.size() ? std::string_view{tokens[position + 1].text}
+                                                       : std::string_view{};
         auto op = std::string{};
+        auto code = "pointer-to-member-operator";
         if (text == ".*" || text == "->*") op = text.substr(0, text.size() - 1);
-        else if (text == "." && position + 1 < tokens.size() &&
-                 tokens[position + 1].text == "*") {
+        else if (text == "." && next == "*") op = text;
+        else if ((text == "." || text == "..") && next == ":") {
             op = text;
+            code = "missing-member-name";
         }
         else continue;
         diagnostics.push_back({
-            "pointer-to-member-operator", diagnostic_severity::error, tokens[position].span,
+            code, diagnostic_severity::error, tokens[position].span,
             "'" + op + "' must be followed by a valid member name"});
     }
 }
@@ -132,9 +137,11 @@ auto validate_captures(const token_list& tokens,
             }) != value.text;
         if ((value.text != "$" && !interpolated) || position < post_end) continue;
         diagnostics.push_back({
-            "unsupported-capture", diagnostic_severity::error, value.span,
-            "$ captures are supported only in unnamed function expressions, postconditions "
-            "and string interpolations"});
+            "unsupported-capture", diagnostic_severity::error, value.span, interpolated
+                ? "a $ capture inside a string interpolation is supported only in unnamed "
+                  "function expressions and postconditions - '(expr)$' already reads expr"
+                : "$ captures are supported only in unnamed function expressions, "
+                  "postconditions and string interpolations"});
     }
 }
 

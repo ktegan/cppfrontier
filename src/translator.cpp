@@ -308,6 +308,7 @@ translation_result translator::translate_source(const std::string& source_data,
     result.diagnostics.insert(result.diagnostics.end(), reflected.diagnostics.begin(),
                               reflected.diagnostics.end());
     result.program = std::move(reflected.program);
+    name_named_return_types(result.program);
     const auto scopes = scope_model{result.program};
     result.program.references = resolve_symbols(result.program, scopes, result.tokens);
     auto constraint_issues = check_constraints(result.program, scopes);

@@ -1636,9 +1636,11 @@ auto function_return_type(const ir_declaration& declaration) -> std::string {
     }
     default: break;
     }
-    // The named-return struct of a function template is a template too.
+    // The named-return struct of a function template is a template too; a
+    // function expression returns its single named value's type.
     const auto arguments =
-        declaration.named_returns.empty() ? std::string{} : render_template_arguments(declaration);
+        declaration.named_returns.empty() || is_function_expression_name(declaration.name)
+        ? std::string{} : render_template_arguments(declaration);
     return render_cpp1_type(declaration.type) + arguments;
 }
 
@@ -3052,7 +3054,10 @@ auto render_function_expression(const ir_declaration& declaration,
     for (auto index = std::size_t{0}; index < expression.captures.size(); ++index) {
         const auto& capture = expression.captures[index];
         if (head.size() > 1) head += ", ";
-        head += capture_name(capture, captures_options) + " = " +
+        // A capture of a pack that the body does not expand is one element of
+        // an expansion around the function expression.
+        head += (capture.expanded ? capture_name(capture, captures_options) : capture.name) +
+            " = " +
             render_cpp1_expression(capture.expression,
             text_options(with_wrapped_names(captures_options, capture.expression),
                          {declaration.symbol, text_key::part::capture,
@@ -4073,6 +4078,12 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 return false;
             }
             auto wrapped = line_text{};
+            // A function's named return struct is declared with it, unless that
+            // declaration is emitted already.
+            if (moves_defined(*object) && object->scope != declaration_scope::type_scope &&
+                position(object->span.begin) >= position(user.span.begin)) {
+                wrapped += render_named_return_struct(*object);
+            }
             for (const auto* space : entry.path) {
                 wrapped += namespace_head(space->name) + " { ";
             }
@@ -4144,6 +4155,11 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     result.append(std::move(pending->text));
                     late_usings.erase(pending->declaration);
                     pending = waiting_usings.erase(pending);
+                }
+                // A function that moved its own definition ahead is declared by it.
+                if (moved_objects.contains(&member)) {
+                    empty = false;
+                    continue;
                 }
                 if (is_late_using(member)) {
                     late_usings.insert(&member);
@@ -4543,7 +4559,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     late_usings.insert(&*next_declaration);
                     waiting_usings.push_back({&*next_declaration, {}, std::move(rendered)});
                 }
-                else {
+                else if (!moved_objects.contains(&*next_declaration)) {
                     emit_line(next_declaration->span.begin.line, std::move(rendered),
                               next_declaration->span.end.line);
                 }

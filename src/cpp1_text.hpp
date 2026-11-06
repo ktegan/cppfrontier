@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -124,8 +125,9 @@ inline auto lexeme_at(std::string_view text, std::size_t position) -> lexeme {
     const auto quote = text[literal];
     if (quote != '"' && quote != '\'') return {};
     const auto kind = quote == '"' ? lexeme_kind::string : lexeme_kind::character;
+    // A literal ends with its line: Cpp2 has no line splices.
     for (auto at = literal + 1; at < text.size() && text[at] != '\n'; ++at) {
-        if (text[at] == '\\') ++at;
+        if (text[at] == '\\' && at + 1 < text.size() && text[at + 1] != '\n') ++at;
         else if (text[at] == quote) return {kind, at + 1};
     }
     return {kind, std::min(text.find('\n', literal), text.size()), false};
@@ -182,54 +184,67 @@ struct string_interpolations final {
     std::size_t unmatched = std::string_view::npos;
 };
 
-// A `)` matching the `(` at `open` in [open, end) of `text`, skipping escaped
-// characters (when not `raw`) and character and string literals, or npos.
-inline auto interpolation_close(std::string_view text, std::size_t open, std::size_t end, bool raw)
-    -> std::size_t {
-    // The end of the literal whose opening quote ends at `begin`, or npos.
-    const auto skip_literal = [&](std::size_t begin, char quote, bool escaped_quote) {
-        for (auto position = begin; position < end; ++position) {
-            if (escaped_quote && text[position] == '\\' && position + 1 < end &&
-                text[position + 1] == quote) {
-                return position + 2;
-            }
+// Calls `visit(character, offset, in_code)` for each character of the
+// expression that the interpolation text [begin, end) of the string literal
+// `text` spells, where `offset` is where its spelling begins and `in_code` is
+// whether it is outside string and character literals, until `visit` returns
+// true; returns that offset, or npos. In an ordinary string a backslash
+// escapes the next character, except in a character literal, which is spelled
+// as in Cpp1, as in `'\n'`; a raw string spells the expression as it is.
+template<class Visit>
+auto read_interpolation(std::string_view text, std::size_t begin, std::size_t end, bool raw,
+                        Visit visit) -> std::size_t {
+    enum class context : std::uint8_t { code, string, character };
+    auto in = context::code;
+    // The previous character in a literal is a backslash that escapes this one.
+    auto escaped = false;
+    // Whether the `'` spelled at `quote` begins a character literal that closes
+    // before `end`, rather than being a digit separator, as in `1'000`.
+    const auto begins_character = [&](std::size_t quote, std::size_t after) {
+        auto word = quote;
+        while (word > begin && is_identifier_continue(text[word - 1])) --word;
+        if (word != quote && encoding_prefix_size(text, word) != quote - word) return false;
+        for (auto position = after; position < end; ++position) {
             if (text[position] == '\\') ++position;
-            else if (!escaped_quote && text[position] == quote) return position + 1;
+            else if (text[position] == '\'') return true;
         }
-        return std::string_view::npos;
+        return false;
     };
-    auto depth = std::size_t{0};
-    for (auto position = open; position < end;) {
-        const auto value = text[position];
-        auto next = position + 1;
-        if (!raw && value == '\\') {
-            next = position + 2;
-            if (position + 1 < end && text[position + 1] == '"') {
-                next = skip_literal(position + 2, '"', true);
-            }
+    for (auto position = begin; position < end;) {
+        const auto spelling = position;
+        auto value = text[position++];
+        const auto in_code = in == context::code;
+        if (in != context::character && !raw && value == '\\' && position < end) {
+            value = text[position++];
         }
-        else if (raw && value == '"') {
-            next = skip_literal(position + 1, '"', false);
+        if (in == context::code) {
+            if (value == '"') in = context::string;
+            else if (value == '\'' && begins_character(spelling, position)) in = context::character;
         }
-        else if (value == '\'') {
-            auto word = position;
-            while (word > open && is_identifier_continue(text[word - 1])) --word;
-            // Not a digit separator, as in `1'000`.
-            if (word == position || encoding_prefix_size(text, word) == position - word) {
-                const auto literal_end = skip_literal(position + 1, '\'', false);
-                if (literal_end != std::string_view::npos) next = literal_end;
-            }
+        else if (escaped) {
+            escaped = false;
         }
-        else if (value == '(') {
-            ++depth;
+        else if (value == '\\') {
+            escaped = true;
         }
-        else if (value == ')' && --depth == 0) {
-            return position;
+        else if (value == (in == context::string ? '"' : '\'')) {
+            in = context::code;
         }
-        if (next == std::string_view::npos) return next;
-        position = next;
+        if (visit(value, spelling, in_code)) return spelling;
     }
     return std::string_view::npos;
+}
+
+// A `)` matching the `(` at `open` in [open, end) of `text`, outside
+// literals, or npos.
+inline auto interpolation_close(std::string_view text, std::size_t open, std::size_t end, bool raw)
+    -> std::size_t {
+    auto depth = std::size_t{0};
+    return read_interpolation(text, open, end, raw, [&](char value, std::size_t, bool in_code) {
+        if (!in_code) return false;
+        if (value == '(') ++depth;
+        return value == ')' && --depth == 0;
+    });
 }
 
 inline auto scan_interpolations(std::string_view literal) -> string_interpolations {
@@ -273,6 +288,68 @@ inline auto scan_interpolations(std::string_view literal) -> string_interpolatio
         ++position;
     }
     return result;
+}
+
+struct delimiter_depths final {
+    std::size_t angle = 0;
+    std::size_t parenthesis = 0;
+    std::size_t bracket = 0;
+    std::size_t brace = 0;
+
+    [[nodiscard]] auto at_top_level() const noexcept -> bool {
+        return angle == 0 && parenthesis == 0 && bracket == 0 && brace == 0;
+    }
+};
+
+inline auto update_forward_depths(char value, delimiter_depths& depths) -> void {
+    switch (value) {
+    case '<': ++depths.angle; break;
+    case '>': if (depths.angle != 0) --depths.angle; break;
+    case '(': ++depths.parenthesis; break;
+    case ')': if (depths.parenthesis != 0) --depths.parenthesis; break;
+    case '[': ++depths.bracket; break;
+    case ']': if (depths.bracket != 0) --depths.bracket; break;
+    case '{': ++depths.brace; break;
+    case '}': if (depths.brace != 0) --depths.brace; break;
+    default: break;
+    }
+}
+
+// Splits `expression:format` at the first top-level single colon outside
+// literals that does not begin a function expression, as the `:` of
+// `1 + :() = 2;()` does after an operator.
+inline auto split_interpolation(std::string_view expression)
+    -> std::pair<std::string_view, std::optional<std::string_view>> {
+    const auto begins_function_expression = [&](std::size_t colon) {
+        const auto next = expression.find_first_not_of(" \t", colon + 1);
+        const auto previous = expression.find_last_not_of(" \t", colon - 1);
+        if (next == std::string_view::npos || previous == std::string_view::npos ||
+            (expression[next] != '(' && expression[next] != '<')) {
+            return false;
+        }
+        const auto before = expression[previous];
+        return !is_identifier_continue(before) && before != ')' && before != ']' &&
+            before != '\'' && before != '"';
+    };
+    auto depths = delimiter_depths{};
+    for (auto position = std::size_t{0}; position < expression.size(); ++position) {
+        if (const auto found = lexeme_at(expression, position);
+            found.kind != lexeme_kind::none && found.end > position) {
+            position = found.end - 1;
+            continue;
+        }
+        const auto value = expression[position];
+        if (value == ':' && position + 1 < expression.size() && expression[position + 1] == ':') {
+            ++position;
+            continue;
+        }
+        if (value == ':' && depths.at_top_level() && position != 0 &&
+            !begins_function_expression(position)) {
+            return {expression.substr(0, position), expression.substr(position + 1)};
+        }
+        update_forward_depths(value, depths);
+    }
+    return {expression, std::nullopt};
 }
 
 }

@@ -196,11 +196,25 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `-> *const char` (#724).
 - A character literal with an octal escape of more than one digit, such as
   `'\101'`, is accepted; upstream reports it unterminated.
-- In a string interpolation, a backslash that begins a character literal's
-  escape is kept, so `('\\')$` works. The format specification follows the
+- In a string interpolation's expression, outside its literals, a backslash
+  before a character other than `"` and `\` is an error; upstream drops the
+  backslash, so `(\n)$` reads the name `n`.
+- In a string interpolation, a character literal is spelled as in Cpp1,
+  without the string's escapes, so `('\\')$` works, and a string literal in
+  it may hold an escaped quote, so `(std::string(\"say \\\"hi\\\"\"))$` is
+  `std::string("say \"hi\"")`; upstream rejects both. The format specification follows the
   first top-level single `:`, where upstream takes the last single `:`
   anywhere, so `((:() = 42)():>4)$` and `((:(x) = x + 1)(2))$` work; upstream
   rejects the latter.
+- An interpolated string literal is parenthesized where it is an operand of
+  an operator that binds tighter than `+`, of a `+` or `-` on its left, or of
+  a fold expression, so `"a(x)$" * 2` and `(std::cout << ... << "(xs)$")`
+  work; upstream emits the `+` concatenation bare. A comment in an
+  interpolation is not emitted, so `(x // note)$` works; upstream emits it,
+  and the rest of the Cpp1 line is commented out.
+- A line comment ending with a backslash that is kept in the Cpp1 code, as in
+  an expression split over lines, drops the backslash; upstream emits it, and
+  the Cpp1 compiler splices the next line into the comment.
 - An interpolation ends at the `)` that matches its `(`, so `(f()$)$`
   captures `f()`; upstream ends one at the first `)$` and rejects it.
 - In a raw interpolated string `$R"(...)"`, `(expr:spec)$` adds `"{:spec}"`
@@ -278,6 +292,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `$u8R"((x)$)"`, is an error; upstream emits `u8"" + cpp2::to_string(x)`,
   which does not compile, and rejects the raw form as an ill-formed
   initializer.
+- An interpolation in a string literal with a suffix, `"a(x)$b"sv`, is an
+  error; upstream applies the suffix to the last piece,
+  `"a" + cpp2::to_string(x) + "b"sv`.
 - A destructor with template parameters, `operator=: <T> (move this)`, is
   `destructor-template`. Upstream emits a member template destructor, which
   does not compile.
@@ -327,6 +344,14 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   kind: the named value is a local the body initializes, so it cannot be a
   reference. Upstream emits Cpp1 that does not compile
   (`forward_named_return_error` port).
+- A named return value with the name of a parameter, `f: (r: int) -> (r: int)`,
+  is `duplicate-named-return`, as one with the name of an earlier named return
+  value is. Upstream emits a local that shadows the parameter, which does not
+  compile.
+- Overloads with named return values in one namespace or type have distinct
+  result types, `f_ret` and then `f_ret_2`, `f_ret_3`, ...
+  (`named_return_overloads` port). Upstream declares `f_ret` for each, which
+  does not compile.
 - A capture in a function expression's parameters, `:(a: int = k$)`, is
   `capture-in-parameters`, since a default argument cannot read the lambda's
   captures. Upstream emits a default argument that names the capture, which
@@ -365,10 +390,18 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   signedness is reported as `mixed-sign-comparison` during translation.
   Upstream also rejects it, but only through the `static_assert` in
   `cpp2::impl::cmp_*` when the Cpp1 is compiled.
+- A division's zero check takes the type of everything before the operator,
+  so `x / i / 0` with a `double x` divides a `double` and is not checked.
+  Upstream takes the type of the operand just before it, `i`, and reports a
+  division by zero. A fold over `/` or `%` is not checked; upstream's check
+  of `(... / xs)` does not compile.
+- An operand of a division, a subscript or `type_of` that holds a comma
+  outside parentheses, such as `f<a, b>()`, is parenthesized in its checking
+  macro; upstream passes it as two macro arguments, which does not compile.
 - A returned expression that refers into an object the function owns, a
   local or a `copy` or `move` parameter (its leading name, through member
-  accesses, subscripts, calls, postfix operators and parentheses, up to a
-  postfix `*`), is rejected in a `-> forward T` or `-> forward_ref _`
+  accesses, subscripts, calls, postfix operators, parentheses and `move`
+  and `forward`, up to a postfix `*`), is rejected in a `-> forward T` or `-> forward_ref _`
   function, which always returns a reference; so is an `in` parameter there,
   which may be passed by value. A `-> forward _` function or an expression
   body deduces by value or by reference from the returned expression's
@@ -392,8 +425,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   reports only that the type is deduced. `_: T = f();` declares an unnamed
   object.
 - A pointer initialized or assigned from `nullptr`, an integer or `()` in
-  grouping parentheses, `p = (nullptr);`, is rejected as without them;
-  upstream accepts it.
+  grouping parentheses, `p = (nullptr);`, is rejected as without them, and so
+  is a constant pointer, `p: *int == nullptr;`; upstream accepts both.
 - A data member named `_` is copied, moved and hashed by generated members
   under its unique name; upstream's generated members name it `_`, which
   does not compile.
@@ -428,6 +461,17 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A `:=` initializer that assigns to a built-in type name, `my_int := i32 = 300`,
   is diagnosed with the `name: type = value` spelling; upstream emits invalid
   Cpp1 (#436).
+- A call through a function pointer, `fp(3)`, is what the function returns,
+  so `fp(3)++` and `make()[0]` are not pointer arithmetic, and a local
+  deduced from a comparison of pointers, `same := p == q;`, is a `bool`.
+  Upstream treats both as pointers and rejects arithmetic on them.
+- A `+` or `-` of a pointer and a name declared with a class type, such as
+  `p + s` for a `std::string s`, is an operator call, not pointer
+  arithmetic; upstream rejects `p + s`. A pointer after `+`, `1 + p`, is
+  pointer arithmetic after an integer literal or a name that is neither a
+  pointer nor of class type, not after a call, a subscript or a member, so
+  `name() + p` concatenates a returned string; upstream checks no pointer
+  after `+`.
 - `[]`, `+`, `-`, `++` and `--` on a `*T` data member, named in a member
   function with or without `this.`, are pointer arithmetic, as on a `*T` local
   or parameter. Upstream checks only locals and parameters.
@@ -752,7 +796,8 @@ these differences.
   generated from.
 - `@print` writes upstream's form, but members generated by metafunctions such
   as a nested `@enum`'s are not printed, and a declaration the printer does not
-  understand is printed as written.
+  understand is printed as written. Interpolations are expanded as lowering
+  reads them, so `('\\')$` prints `cpp2::to_string('\\')`.
 - `@sample_traverser` does not print upstream's trace of the reflected
   statement and expression grammar; its effect on generated code is the same.
 
@@ -795,12 +840,16 @@ these differences.
   produces, so a type with no copy or move constructor can be initialized from
   a list without narrowing.
 - Generated code includes the headers in `runtime/`, which are upstream's
-  `include/` headers with four patches to `cpp2util.h`: a bounds-checked
+  `include/` headers with five patches to `cpp2util.h`: a bounds-checked
   subscript builds its message only on failure, so it works in a constant
   expression; `unchecked_cast` falls back to `reinterpret_cast` when
   `static_cast` does not apply; `deferred_init` and `out` have
-  `construct_from`; and `finally_presuccess` is constexpr, so a `==`
-  function's postconditions are checked in a constant evaluation. See
+  `construct_from`; `finally_presuccess` is constexpr, so a `==`
+  function's postconditions are checked in a constant evaluation; and
+  `deferred_init` holds its object in a union, and `out` reads the count of
+  uncaught exceptions only at run time, so a `==` function with a named
+  return value, a local initialized later or an `out` argument is a constant
+  expression (`constexpr-deferred` port). See
   [runtime/README.md](../runtime/README.md).
 - The runtime also carries additions and headers used only by experiments,
   listed in [runtime/README.md](../runtime/README.md). They do not change

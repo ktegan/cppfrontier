@@ -1,7 +1,9 @@
 // Source: expressions.md "Capture" with variadic parameters: a capture of an
 // unexpanded pack, `xs$...` or `(xs + 1)$...`, captures each element, in a
 // function expression and in a postcondition; `sizeof...(xs)$` is one value.
-// Upstream emits a single capture `_0 = xs`, which does not compile.
+// Upstream emits a single capture `_0 = xs`, which does not compile. A function
+// expression that does not expand its capture is one element of an expansion
+// around it, `(:() = xs$ * 2;() + ...)`, and captures one element, as upstream.
 sum: (xs...: int) -> int = (0 + ... + xs);
 counts: (xs...: int) -> int = {
     l := :() -> int = sum(xs$...) * 100 + sum((xs + 1)$...) * 10 + sizeof...(xs)$;
@@ -15,7 +17,17 @@ push: (inout v: std::vector<int>, xs...: int)
     post((0 + ... + xs$) == sum(v[v.ssize()$], v[v.ssize()$ + 1])) = {
     (v.push_back(xs), ...);
 }
+doubled: (xs...: int) -> int = (:() = xs$ * 2;() + ...);
+each: (xs...: int) = {
+    (:() = { std::cout << xs$ << "(xs$)$"; }(), ...);
+    std::cout << "\n";
+}
+listed: (xs...: int) -> std::vector<int> = (:() = xs$ + 1;()...);
 main: () = {
+    std::cout << doubled(1, 2, 3) << "\n";
+    each(4, 5);
+    for listed(1, 2) do (x) std::cout << x;
+    std::cout << "\n";
     std::cout << counts(1, 2) << " " << joined("a", std::string("b")) << "\n";
     v: std::vector<int> = ();
     push(v, 3, 4);

@@ -100,6 +100,10 @@ struct build_result final {
 
 [[nodiscard]] auto build_ir(const ast& tree, ir_program program = {}) -> build_result;
 
+// Gives the overloads of a function in one Cpp1 scope distinct named return
+// types: `f_ret`, then `f_ret_2`, `f_ret_3`, ...
+auto name_named_return_types(ir_program& program) -> void;
+
 struct reflection_result final {
     ir_program program;
     std::vector<diagnostic> diagnostics;
