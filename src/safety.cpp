@@ -1193,19 +1193,27 @@ auto run_defers(analysis_state& state, std::size_t registered, const analysis_co
 // uninitialized one is reported at its declaration.
 auto leave_function(analysis_state& state, source_span at, const analysis_context& context,
                     bool end, const scope_entry* returned_name) -> void {
-    for (auto& [entry, local] : state.locals) {
-        if (local.returned && is_pending(local)) {
+    const auto report_pending = [&](bool named_returns) {
+        for (auto& [entry, local] : state.locals) {
+            if (!local.returned || local.named_return != named_returns || !is_pending(local)) {
+                continue;
+            }
             if (end) report_uninitialized(local, context.diagnostics);
             else report_once(local, context.diagnostics, "use-before-initialization", at,
                              local.name + " must be initialized before 'return'" +
                                  out_hint(local));
             local.reported = true;
         }
+    };
+    report_pending(true);
+    for (auto& [entry, local] : state.locals) {
         if (local.named_return && local.tracks_moves && context.follows_moves()) {
             report_moved_use(*entry, local, at, false, context);
         }
     }
     run_defers(state, 0, context);
+    // The defers may initialize an `out` parameter, which is the caller's.
+    report_pending(false);
     if (const auto found = state.locals.find(returned_name);
         found != state.locals.end() && found->second.tracks_moves) {
         found->second.moved = move_state::moved;
