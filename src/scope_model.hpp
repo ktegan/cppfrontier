@@ -154,13 +154,16 @@ private:
         bool generated = false;
         // The entry of the namespace or type that opens this scope.
         std::size_t owner = scope_point::none;
-        // The spans of the other non-generated child scopes, ordered by begin.
+        // The spans of the other non-generated child scopes: disjoint ones
+        // ordered by begin, which allow a binary search in `at`, and those
+        // that overlap one of them, as an implicit member's spans its type.
         std::vector<std::pair<source_span, std::size_t>> regions;
-        // Whether item begins, and item ends, are non-decreasing, and whether
-        // `regions` are disjoint; each allows a binary search in `at`.
-        bool begins_sorted = true;
-        bool ends_sorted = true;
-        bool regions_disjoint = true;
+        std::vector<std::pair<source_span, std::size_t>> overlapping_regions;
+        // The items whose begins, and in a scope without order also ends,
+        // are not before the previous such item's, which allow a binary
+        // search in `at`, and the others, as an implicit member's spans its type.
+        std::vector<std::size_t> sorted_items;
+        std::vector<std::size_t> unsorted_items;
         // The entries declared in this scope by name.
         std::unordered_map<std::string, std::vector<std::size_t>, name_hash, std::equal_to<>>
             names;

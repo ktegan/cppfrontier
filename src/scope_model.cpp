@@ -120,12 +120,14 @@ auto scope_model::add_scope(scope_kind kind, std::size_t parent, std::size_t anc
 
 auto scope_model::add_item(std::size_t scope, source_span span) -> std::size_t {
     auto& owner = scopes_[scope];
-    if (!owner.items.empty()) {
-        owner.begins_sorted = owner.begins_sorted && !before(span.begin, owner.items.back().span.begin);
-        owner.ends_sorted = owner.ends_sorted && !before(span.end, owner.items.back().span.end);
-    }
+    const auto index = owner.items.size();
+    const auto sorted = owner.sorted_items.empty() || [&] {
+        const auto& last = owner.items[owner.sorted_items.back()].span;
+        return !before(span.begin, last.begin) && (ordered(scope) || !before(span.end, last.end));
+    }();
+    (sorted ? owner.sorted_items : owner.unsorted_items).push_back(index);
     owner.items.push_back({span, {}});
-    return owner.items.size() - 1;
+    return index;
 }
 
 auto scope_model::add_region(std::size_t scope, source_span span, std::size_t child) -> void {
@@ -134,10 +136,12 @@ auto scope_model::add_region(std::size_t scope, source_span span, std::size_t ch
         [](const source_position& value, const auto& region) {
             return before(value, region.first.begin);
         });
-    const auto inserted = regions.insert(position, {span, child});
-    if ((inserted != regions.begin() && !before(std::prev(inserted)->first.end, span.begin)) ||
-        (std::next(inserted) != regions.end() && !before(span.end, std::next(inserted)->first.begin))) {
-        scopes_[scope].regions_disjoint = false;
+    if ((position != regions.begin() && !before(std::prev(position)->first.end, span.begin)) ||
+        (position != regions.end() && !before(span.end, position->first.begin))) {
+        scopes_[scope].overlapping_regions.emplace_back(span, child);
+    }
+    else {
+        regions.insert(position, {span, child});
     }
 }
 
@@ -725,53 +729,39 @@ auto scope_model::at(const initialized_parameter& value) const -> scope_point {
 // block scope or item of its parent, or to its end when that is known. Items
 // and regions in source order are searched by bisection.
 auto scope_model::at(source_position position) const -> scope_point {
-    const auto starts_after = [&](const source_position& value, const auto& element) {
-        return before(value, element.span.begin);
-    };
     auto scope = std::size_t{0};
     for (;;) {
         const auto& current = scopes_[scope];
         const auto& items = current.items;
-        auto ordinal = ordered(scope) ? std::size_t{0} : none;
-        if (current.begins_sorted && (ordered(scope) || current.ends_sorted)) {
-            const auto count = static_cast<std::size_t>(
-                std::upper_bound(items.begin(), items.end(), position, starts_after) -
-                items.begin());
-            if (count > 0 && (ordered(scope) || contains(items[count - 1].span, position))) {
-                ordinal = count - 1;
-            }
+        // The last item that begins at or before `position`, or in a scope
+        // without order the last that contains it.
+        const auto at_item = [&](std::size_t index) {
+            return ordered(scope) ? !before(position, items[index].span.begin)
+                                  : contains(items[index].span, position);
+        };
+        auto ordinal = none;
+        const auto& sorted = current.sorted_items;
+        const auto count = static_cast<std::size_t>(
+            std::upper_bound(sorted.begin(), sorted.end(), position,
+                [&](const source_position& value, std::size_t index) {
+                    return before(value, items[index].span.begin);
+                }) - sorted.begin());
+        if (count > 0 && at_item(sorted[count - 1])) ordinal = sorted[count - 1];
+        for (const auto index : current.unsorted_items) {
+            if (at_item(index) && (ordinal == none || ordinal < index)) ordinal = index;
         }
-        else {
-            for (auto index = std::size_t{0}; index < items.size(); ++index) {
-                if (ordered(scope) ? !before(position, items[index].span.begin)
-                                   : contains(items[index].span, position)) {
-                    ordinal = index;
-                }
-            }
-        }
+        if (ordinal == none && ordered(scope)) ordinal = 0;
+        // The first child scope containing `position`.
         auto next = none;
-        if (current.regions_disjoint) {
-            const auto found = std::upper_bound(current.regions.begin(), current.regions.end(),
-                position, [](const source_position& value, const auto& region) {
-                    return before(value, region.first.begin);
-                });
-            if (found != current.regions.begin() && contains(std::prev(found)->first, position)) {
-                next = std::prev(found)->second;
-            }
+        const auto found = std::upper_bound(current.regions.begin(), current.regions.end(),
+            position, [](const source_position& value, const auto& region) {
+                return before(value, region.first.begin);
+            });
+        if (found != current.regions.begin() && contains(std::prev(found)->first, position)) {
+            next = std::prev(found)->second;
         }
-        else {
-            for (const auto child : current.children) {
-                const auto& candidate = scopes_[child];
-                if (candidate.generated || candidate.kind == scope_kind::block ||
-                    candidate.kind == scope_kind::statement_parameters) {
-                    continue;
-                }
-                if (std::any_of(candidate.spans.begin(), candidate.spans.end(),
-                                [&](const source_span& span) { return contains(span, position); })) {
-                    next = child;
-                    break;
-                }
-            }
+        for (const auto& [span, child] : current.overlapping_regions) {
+            if (child < next && contains(span, position)) next = child;
         }
         if (next == none && ordinal < items.size()) {
             for (const auto child : items[ordinal].blocks) {

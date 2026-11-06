@@ -131,3 +131,17 @@ TEST_CASE("a name of many qualifiers is resolved in linear time", "[scaling][hun
             "; }\nmain: () = { }\n";
     }, 1000) < 8);
 }
+
+TEST_CASE("a type of many initialized members is translated in linear time",
+          "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto members = std::string{};
+        auto functions = std::string{};
+        for (auto index = 0; index < count; ++index) {
+            const auto number = std::to_string(index);
+            members += "    m" + number + ": int = " + number + ";\n";
+            functions += "    f" + number + ": (this) -> int = m" + number + ";\n";
+        }
+        return "S: type = {\n" + members + functions + "}\nmain: () = { }\n";
+    }, 250) < 8);
+}
