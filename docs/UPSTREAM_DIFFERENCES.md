@@ -287,6 +287,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 These programs are rejected during translation. In most cases upstream emits
 Cpp1 that the Cpp1 compiler rejects, and the item says so.
 
+- A namespace, type or type template parameter named `cpp2` or `std`, other
+  than a namespace at file scope, is `reserved-namespace-name`; upstream
+  emits it, and the `cpp2::` and `std::` names of the code it hides do not
+  compile.
 - A using-directive `using N::_;` in a type is `type-using-directive`;
   upstream emits `using namespace N;` in the class.
 - A namespace declared in a function body is `local-namespace`, as a local

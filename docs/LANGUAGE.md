@@ -25,7 +25,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`reserved-name`). The runtime support names (`unchecked_*`, `finally`,
   `cpp1_ref`, `cpp1_rvalue_ref`) cannot be declared
   (`reserved-support-name`): the translator qualifies them unconditionally,
-  so a user declaration would give one spelling two meanings.
+  so a user declaration would give one spelling two meanings. For the same
+  reason a namespace, type or type template parameter named `cpp2` or `std`
+  is `reserved-namespace-name`, since it would hide the namespace that the
+  Cpp1 code names; a namespace at file scope reopens it, and an object or
+  function does not hide a namespace before `::`.
 - **Fundamental aliases.** Exactly the aliases of common.md "Fundamental data
   types" are keywords, `uint` included; `f32` and `f64` are ordinary names.
 - **Anonymous objects.** An object can have an anonymous name or an
