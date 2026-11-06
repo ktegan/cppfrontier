@@ -153,7 +153,8 @@ The project, its namespace, include paths and targets are named
   `textDocument/didOpen`/`didChange`/`didClose` (each publishing
   diagnostics), `textDocument/documentSymbol` (flat `SymbolInformation`), and
   `textDocument/definition`, converting between byte columns and UTF-16 code
-  units. It exits 0 after `shutdown` then `exit`, else 1. Editor features use
+  units, in which a leading byte order mark, which the translator skips, is a
+  character of the first line. It exits 0 after `shutdown` then `exit`, else 1. Editor features use
   the compiler's own tokens, symbols, diagnostics and source maps; there is
   no second grammar.
 - `include/cppfrontier/json.hpp`, `src/json.cpp`: the JSON reader and writer
