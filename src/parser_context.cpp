@@ -1117,6 +1117,7 @@ auto token_cursor::check_typed_values(const parsed_expression& value, std::size_
 auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::size_t begin,
                                           std::size_t end, bool statement, bool list,
                                           std::vector<statement::binding>* bindings) -> bool {
+    if (diagnose_incomplete_function_expression(begin, end)) return true;
     check_pattern_tests(value, begin, end, bindings);
     check_typed_values(value, begin, end);
     const auto& tree = value.tree();
@@ -1612,8 +1613,8 @@ auto token_cursor::diagnose_invalid_using(std::size_t index) -> void {
     }
 }
 
-auto token_cursor::unsupported_expression(std::size_t begin, std::size_t end) const
-    -> std::optional<source_span> {
+auto token_cursor::diagnose_incomplete_function_expression(std::size_t begin, std::size_t end)
+    -> bool {
     end = std::min(end, tokens_->size());
     for (auto position = begin; position < end; ++position) {
         const auto& current = (*tokens_)[position];
@@ -1628,9 +1629,28 @@ auto token_cursor::unsupported_expression(std::size_t begin, std::size_t end) co
                 continue;
             }
         }
-        if (next.text == "(" || next.text == "<" || next.text == ":") return current.span;
+        if (next.text != "(" && next.text != "<" && next.text != ":") continue;
+        auto parameters = position + 1;
+        if (next.text == "<") {
+            const auto close = angle_close(*tokens_, parameters, end);
+            if (!close) {
+                add_diagnostic("unmatched-template-parameter-list", diagnostic_severity::error,
+                               next.span, "expected '>' to close template parameter list");
+                return true;
+            }
+            parameters = *close + 1;
+        }
+        if (parameters < end && token_at(parameters).text == "(" &&
+            !bracket_close(*tokens_, parameters, end)) {
+            add_diagnostic("unmatched-open-parenthesis", diagnostic_severity::error,
+                           token_at(parameters).span, "expected ')'");
+            return true;
+        }
+        add_diagnostic("function-expression-body", diagnostic_severity::error, current.span,
+                       "a function expression needs a body - write ':(parameters) = body'");
+        return true;
     }
-    return std::nullopt;
+    return false;
 }
 
 auto token_cursor::add_diagnostic(std::string_view code,

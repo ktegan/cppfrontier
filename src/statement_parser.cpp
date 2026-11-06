@@ -488,10 +488,7 @@ auto is_function_signature(const token_list& tokens, std::size_t begin, std::siz
 
 auto block_parser::flush() -> void {
     if (statement_begin == index && !saw_expression_start) return;
-    if (const auto unsupported = context.unsupported_expression(statement_begin, index)) {
-        context.add_diagnostic(
-            "unsupported-function-expression", diagnostic_severity::error, *unsupported,
-            "unnamed function expressions are not supported");
+    if (context.diagnose_incomplete_function_expression(statement_begin, index)) {
         statement_begin = index;
         saw_expression_start = false;
         return;
@@ -1274,7 +1271,10 @@ auto block_parser::parse_return(const token& current) -> step {
     const auto typed_temporary = context.token_at(index).text == ":" &&
         (context.token_at(index + 1).kind == token_kind::identifier ||
          context.token_at(index + 1).text == "::");
-    if ((context.token_at(index).text == ":" && !typed_temporary) ||
+    // A function expression that extraction left in place is incomplete.
+    const auto function_expression = context.token_at(index).text == ":" &&
+        (context.token_at(index + 1).text == "(" || context.token_at(index + 1).text == "<");
+    if ((context.token_at(index).text == ":" && !typed_temporary && !function_expression) ||
         context.token_at(index).text == ":=" || context.token_at(index).text == "=") {
         context.add_diagnostic(
             "invalid-return-expression", diagnostic_severity::error,
@@ -1672,10 +1672,7 @@ auto block_parser::parse_destructuring(const token& current) -> step {
                                "std::tuple(...) for a list");
         return finish();
     }
-    if (const auto unsupported = context.unsupported_expression(initializer_begin, semicolon)) {
-        context.add_diagnostic(
-            "unsupported-function-expression", diagnostic_severity::error, *unsupported,
-            "unnamed function expressions are not supported");
+    if (context.diagnose_incomplete_function_expression(initializer_begin, semicolon)) {
         return finish();
     }
     form.initializer =

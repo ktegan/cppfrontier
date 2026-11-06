@@ -997,9 +997,7 @@ private:
         }
         if (index_ == begin) return false;
         context_.diagnose_top_level_comma(begin, index_);
-        if (const auto unsupported = context_.unsupported_expression(begin, index_)) {
-            add_diagnostic("unsupported-function-expression", *unsupported,
-                           "unnamed function expressions are not supported");
+        if (context_.diagnose_incomplete_function_expression(begin, index_)) {
             if (!at_eof() && token_at(index_).text == ";") ++index_;
             return true;
         }

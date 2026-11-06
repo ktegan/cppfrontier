@@ -1217,3 +1217,18 @@ TEST_CASE("a ':=' after a declared type is reported at it", "[validation][recove
     CHECK(rejects_once("t: type = {\n    x: int := 1;\n}\n", "unexpected-type-token", 2, 12));
     CHECK(rejects_once("f: (x: int := 1) = { }\n", "unexpected-type-token", 1, 12));
 }
+
+TEST_CASE("an incomplete function expression is reported at it, in every expression",
+          "[validation][recovery][hunt]") {
+    const auto body = [](std::string_view statement) {
+        return "main: () = {\n    " + std::string{statement} + "\n}\n";
+    };
+    CHECK(rejects_once(body("f := :(x);"), "function-expression-body", 2, 10));
+    CHECK(rejects_once(body("f := :(x) -> int;"), "function-expression-body", 2, 10));
+    CHECK(rejects_once(body("x := (:(a) -> int);"), "function-expression-body", 2, 11));
+    CHECK(rejects_once(body("return :(a);"), "function-expression-body", 2, 12));
+    CHECK(rejects_once(body("g := :(a) = :(b);"), "function-expression-body", 2, 17));
+    CHECK(rejects_once(body("(x := :(a)) { }"), "function-expression-body", 2, 11));
+    CHECK(rejects_once(body("f := :<T (x: T) = x;"), "unmatched-template-parameter-list", 2, 11));
+    CHECK(rejects_once("f: () -> int = :(a);\n", "function-expression-body", 1, 16));
+}

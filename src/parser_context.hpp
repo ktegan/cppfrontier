@@ -228,8 +228,9 @@ public:
     // postcondition, receives each `x$` of the condition, which then reads its name.
     auto contract(std::size_t& index, contract_clause& output,
                   std::vector<function_contract::capture>* captures = nullptr) -> bool;
-    [[nodiscard]] auto unsupported_expression(std::size_t begin, std::size_t end) const
-        -> std::optional<source_span>;
+    // Reports a function expression in [begin, end) that extraction left in
+    // place because it is incomplete.
+    auto diagnose_incomplete_function_expression(std::size_t begin, std::size_t end) -> bool;
     [[nodiscard]] auto diagnostic_count() const noexcept -> std::size_t {
         return diagnostics_->size();
     }
