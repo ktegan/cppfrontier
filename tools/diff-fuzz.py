@@ -17,7 +17,8 @@ Constructs listed in docs/UPSTREAM_DIFFERENCES.md, and features upstream
 lacks, are not generated; KNOWN lists the remaining tolerated differences.
 
 usage: tools/diff-fuzz.py [--seeds A:B | --seed N] [--jobs N] [--out DIR]
-                          [--bin PATH] [--flags FLAGS] [--upstream-bin PATH] [--upstream DIR]
+                          [--bin PATH] [--flags FLAGS] [--cxxflags FLAGS]
+                          [--upstream-bin PATH] [--upstream DIR]
                           [--print] [--no-reduce] [--keep] [--file PROGRAM]
 """
 import argparse, collections, concurrent.futures, hashlib, os, random, re, shutil, subprocess, sys
@@ -1466,7 +1467,8 @@ class Gen:
         self.ordered = '\n'.join(l for d in cpp1 + self.decls for l in d) + '\n'
         if self.chance(0.5):
             # declarations may be in any order: functions, or all of them
-            first = functions if self.chance(0.5) else 0
+            # a type does not move ahead of its user across a Cpp1 line
+            first = functions if cpp1 or self.chance(0.5) else 0
             tail = self.decls[first:]
             r.shuffle(tail)
             self.decls[first:] = tail
@@ -1500,8 +1502,8 @@ class Runner:
             header = os.path.join(include, 'cpp2util.h')
             os.makedirs(d, exist_ok=True)
             if not os.path.exists(gch) or os.path.getmtime(gch) < os.path.getmtime(header):
-                subprocess.run(['timeout', '300', self.args.cxx, '-std=c++23', '-x', 'c++-header', header,
-                                '-o', gch], check=True)
+                subprocess.run(['timeout', '300', self.args.cxx, '-std=c++23'] + self.args.cxxflags.split() +
+                               ['-x', 'c++-header', header, '-o', gch], check=True)
             self.pch[side] = d
 
     def run_side(self, side, source, work):
@@ -1516,14 +1518,17 @@ class Runner:
             msg = t.stdout.decode(errors='replace') + t.stderr.decode(errors='replace')
             kind = 'translate-crash' if t.returncode >= 124 or t.returncode < 0 else 'translate'
             return (kind, first_error(msg))
-        c = subprocess.run(['timeout', '120', self.args.cxx, '-std=c++23', '-I', self.pch[side], '-I', include,
-                            cpp, '-o', exe], capture_output=True, cwd=work)
+        c = subprocess.run(['timeout', '120', self.args.cxx, '-std=c++23'] + self.args.cxxflags.split() +
+                           ['-I', self.pch[side], '-I', include, cpp, '-o', exe], capture_output=True, cwd=work)
         if c.returncode != 0:
             return ('compile', first_error(c.stderr.decode(errors='replace')))
         try:
             p = subprocess.run(['timeout', '10', exe], capture_output=True, cwd=work)
         except OSError as e:
             return ('run', str(e))
+        report = re.search(r'runtime error: .*|ERROR: AddressSanitizer: \S+', p.stderr.decode(errors='replace'))
+        if report:
+            return ('sanitizer', report.group(0)[:300])
         return ('run', p.returncode, p.stdout.decode(errors='replace'))
 
     def run(self, text, work, ordered=None):
@@ -1758,6 +1763,7 @@ def main():
     p.add_argument('--runtime', default=os.path.join(repo, 'runtime'))
     p.add_argument('--cxx', default='g++')
     p.add_argument('--flags', default='', help='more cppfrontier flags, such as -experiment=all')
+    p.add_argument('--cxxflags', default='', help='more compiler flags, such as -fsanitize=address,undefined')
     p.add_argument('--out', default=os.path.join(repo, 'build', 'corpus', 'diff-fuzz'))
     p.add_argument('--seeds', default='1:2001', help='half-open seed range A:B')
     p.add_argument('--seed', type=int, help='run one seed (with --print, only print its program)')
