@@ -476,19 +476,16 @@ auto value_initialized_type(const type_id& type) -> std::string {
     return is_simple_type_specifier(type) ? spelling : "std::type_identity_t<" + spelling + ">";
 }
 
-// Whether `type` is `cpp1_ref<T>` or `cpp1_rvalue_ref<T>`, which a braced
-// value binds and `T{x}` does not.
-auto names_cpp1_reference(const type_id& type) -> bool {
-    if (type.kind != type_kind::name || type.components.empty()) return false;
-    const auto& name = type.components.back().identifier;
-    return name == "cpp1_ref" || name == "cpp1_rvalue_ref";
-}
-
 // The type that a braced value initializing `type` names, or empty for a
-// deduced type or a reference.
-auto braced_value_type(const type_id& type) -> std::string {
-    return type.core().is_wildcard() || names_cpp1_reference(type)
-        ? std::string{} : value_initialized_type(type);
+// deduced type or a reference (`cpp1_ref<T>` or an alias of one), which a
+// braced value binds and `T{x}` does not.
+auto braced_value_type(const type_id& type, const scope_model* scopes, scope_point point)
+    -> std::string {
+    const auto reference = scopes != nullptr ? is_reference_type(type, *scopes, point)
+        : type.kind == type_kind::name && !type.components.empty() &&
+            (type.components.back().identifier == "cpp1_ref" ||
+             type.components.back().identifier == "cpp1_rvalue_ref");
+    return type.core().is_wildcard() || reference ? std::string{} : value_initialized_type(type);
 }
 
 // `= 5` stays an expression; `= (1, 2)`, `= (x)` and `= ()` initialize a
@@ -505,7 +502,8 @@ auto render_default_argument(const parsed_expression& text, const type_id& type,
         options.point = point;
     }
     if (is_braced_initializer(text)) {
-        return braced_value_type(type) + render_object_initializer(text, options);
+        return braced_value_type(type, options.scopes, options.point) +
+            render_object_initializer(text, options);
     }
     auto result = render_cpp1_expression(text, options);
     const auto holds = [&](std::string_view text) {
@@ -2712,7 +2710,8 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         if (has_typed_return(declaration) &&
             return_form_of(declaration) == return_form::declared) {
             expression_options_with_out.braced_return_type =
-                braced_value_type(declaration.type);
+                braced_value_type(declaration.type, expression_options_with_out.scopes,
+                                  expression_options_with_out.point);
         }
         if (declaration.function_statements) {
             auto body = line_text{result + member_initializers + " {\n"};

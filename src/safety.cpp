@@ -3597,38 +3597,6 @@ auto check_own_initializers(const ir_program& program, const scope_model& scopes
     });
 }
 
-// Whether a declared type is visibly a Cpp1 reference: `cpp1_ref<T>`,
-// `cpp1_rvalue_ref<T>`, `const` of one, or an alias of this translation unit
-// for one.
-auto is_reference_type(const type_id& type, const scope_model& scopes, scope_point point,
-                       int depth = 0) -> bool {
-    if (depth > 8) return false;
-    if (type.kind == type_kind::reference) return true;
-    if (type.kind == type_kind::constant) {
-        return !type.children.empty() &&
-            is_reference_type(type.children.front(), scopes, point, depth);
-    }
-    if (type.kind != type_kind::name || type.components.empty()) return false;
-    auto name = std::string{type.is_global ? "::" : ""};
-    for (auto index = std::size_t{0}; index < type.components.size(); ++index) {
-        if (index + 1 < type.components.size() && type.components[index].has_arguments) {
-            return false;
-        }
-        if (index != 0) name += "::";
-        name += type.components[index].identifier;
-    }
-    const auto* entry = scopes.lookup(name, point);
-    if (entry != nullptr) entry = scopes.resolve(*entry);
-    if (entry == nullptr) {
-        if (name.starts_with("::")) name.erase(0, 2);
-        if (name.starts_with("cpp2::")) name.erase(0, 6);
-        return name == "cpp1_ref" || name == "cpp1_rvalue_ref";
-    }
-    return entry->kind == scope_model::entry_kind::type && !entry->alias.empty() &&
-        is_reference_type(parse_type(entry->alias), scopes, {entry->scope, entry->ordinal},
-                          depth + 1);
-}
-
 // Rejects a local without an initializer whose type is visibly a reference,
 // which must be bound where it is declared.
 auto check_deferred_references(const ir_program& program, const scope_model& scopes,

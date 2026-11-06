@@ -797,4 +797,33 @@ auto scope_model::outside(symbol_id declaration) const -> scope_point {
     return {};
 }
 
+auto is_reference_type(const type_id& type, const scope_model& scopes, scope_point point,
+                       int depth) -> bool {
+    if (depth > 8) return false;
+    if (type.kind == type_kind::reference) return true;
+    if (type.kind == type_kind::constant) {
+        return !type.children.empty() &&
+            is_reference_type(type.children.front(), scopes, point, depth);
+    }
+    if (type.kind != type_kind::name || type.components.empty()) return false;
+    auto name = std::string{type.is_global ? "::" : ""};
+    for (auto index = std::size_t{0}; index < type.components.size(); ++index) {
+        if (index + 1 < type.components.size() && type.components[index].has_arguments) {
+            return false;
+        }
+        if (index != 0) name += "::";
+        name += type.components[index].identifier;
+    }
+    const auto* entry = scopes.lookup(name, point);
+    if (entry != nullptr) entry = scopes.resolve(*entry);
+    if (entry == nullptr) {
+        if (name.starts_with("::")) name.erase(0, 2);
+        if (name.starts_with("cpp2::")) name.erase(0, 6);
+        return name == "cpp1_ref" || name == "cpp1_rvalue_ref";
+    }
+    return entry->kind == scope_model::entry_kind::type && !entry->alias.empty() &&
+        is_reference_type(parse_type(entry->alias), scopes, {entry->scope, entry->ordinal},
+                          depth + 1);
+}
+
 }
