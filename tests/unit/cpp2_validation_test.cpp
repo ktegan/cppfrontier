@@ -1298,3 +1298,11 @@ TEST_CASE("a declared type ends before the end of the file", "[validation][recov
           "'int const' is a Cpp1 declarator; write the Cpp2 type 'const int'");
     CHECK(rejects_once("x: int\n", "uninitialized-namespace-object", 1, 1));
 }
+
+TEST_CASE("a Cpp1 '{' left open at the end of the file is reported at it",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("#include <iostream>\nint g() {\n    return 2;\nmain: () = {\n"
+                       "    std::cout << g();\n}\n", "unterminated-block", 2, 9));
+    CHECK_FALSE(translates("#if 1\nnamespace N {\n#else\nnamespace M {\n#endif\nint g();\n}\n"
+                           "main: () = { }\n").has_errors());
+}

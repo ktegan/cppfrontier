@@ -1055,6 +1055,8 @@ auto validate_preprocessor(const source_text& source) -> std::vector<diagnostic>
 auto validate_cpp1_braces(const source_text& source) -> std::vector<diagnostic> {
     auto diagnostics = std::vector<diagnostic>{};
     auto depth = 0;
+    // The `{` that opens depth 1, which a line of Cpp2 code cannot follow.
+    auto outermost = source_position{};
     auto scanner = detail::line_scanner{};
     const auto& lines = source.lines();
     for (auto index = std::size_t{0}; index < lines.size(); ++index) {
@@ -1063,7 +1065,10 @@ auto validate_cpp1_braces(const source_text& source) -> std::vector<diagnostic> 
             !lines[index].in_later_branch;
         scanner.scan(text, [&](std::size_t column, std::size_t, detail::lexeme_kind kind) {
             if (!cpp1 || kind != detail::lexeme_kind::none) return;
-            if (text[column] == '{') ++depth;
+            if (text[column] == '{' && ++depth == 1) {
+                outermost = {static_cast<std::uint32_t>(index + 1),
+                             static_cast<std::uint32_t>(column + 1)};
+            }
             else if (text[column] == '}' && --depth < 0) {
                 const auto line = static_cast<std::uint32_t>(index + 1);
                 const auto at = static_cast<std::uint32_t>(column + 1);
@@ -1073,6 +1078,11 @@ auto validate_cpp1_braces(const source_text& source) -> std::vector<diagnostic> 
                 depth = 0;
             }
         });
+    }
+    if (depth > 0) {
+        diagnostics.push_back({"unterminated-block", diagnostic_severity::error,
+                               {outermost, {outermost.line, outermost.column + 1}},
+                               "expected '}'"});
     }
     return diagnostics;
 }
