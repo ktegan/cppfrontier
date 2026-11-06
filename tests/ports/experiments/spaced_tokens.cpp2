@@ -1,0 +1,32 @@
+// Source: common.md: whitespace between tokens has no meaning, so `: =` is
+// `:=` and `std ::optional` is `std::optional` in the experiments' forms too.
+// flags: -experiment=destructuring -experiment=let-else -experiment=defer -experiment=try-operator
+#include <iostream>
+#include <optional>
+#include <tuple>
+#include <variant>
+
+half: (n: int) -> std ::optional<int> = {
+    if n % 2 != 0 { return std::nullopt; }
+    return n / 2;
+}
+
+quarter: (n: int) -> std :: optional<int> = {
+    h : = half(n)?;
+    return half(h);
+}
+
+as_int: (v: std::variant<int, double>) -> int = {
+    n :
+        = v as int else {
+        defer std ::cout << "(not int) ";
+        return -1;
+    }
+    return n;
+}
+
+main: () = {
+    (a, b) : = std::tuple(1, 2);
+    std::cout << a << b << " " << quarter(8).value_or(0) << " " << quarter(6).has_value() << "\n";
+    std::cout << as_int(3) << " " << as_int(1.5) << "\n";
+}

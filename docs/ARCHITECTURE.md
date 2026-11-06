@@ -153,7 +153,8 @@ The project, its namespace, include paths and targets are named
   `textDocument/didOpen`/`didChange`/`didClose` (each publishing
   diagnostics), `textDocument/documentSymbol` (flat `SymbolInformation`), and
   `textDocument/definition`, converting between byte columns and UTF-16 code
-  units. It exits 0 after `shutdown` then `exit`, else 1. Editor features use
+  units, in which a leading byte order mark, which the translator skips, is a
+  character of the first line. It exits 0 after `shutdown` then `exit`, else 1. Editor features use
   the compiler's own tokens, symbols, diagnostics and source maps; there is
   no second grammar.
 - `include/cppfrontier/json.hpp`, `src/json.cpp`: the JSON reader and writer
@@ -211,7 +212,7 @@ The project, its namespace, include paths and targets are named
 Positions are source lines and byte columns; the LSP adapter converts columns
 to UTF-16. The lexer emits only non-empty lexemes, the last token of a
 section ends at the section's end, and the parser appends an end-of-file token
-positioned after the last source line.
+positioned at the end of the source.
 
 Lowering produces pieces of text that each begin on a recorded source line,
 and both the `#line` directives and the source map are derived from those
@@ -268,8 +269,8 @@ remove exception or RTTI syntax from user source.
   member definitions,
   the other using-declarations of Cpp2 functions, and the objects' definitions in source
   order, and last the metafunctions' `trailing_cpp1`. A definition that names
-  a later function with a deduced return type, or uses the token of a later
-  deduced operator, waits until after that function's definition and is
+  a later function with a deduced return type or a later constexpr function,
+  or uses the token of a later deduced operator, waits until after that function's definition and is
   emitted in its namespaces; objects keep their order. Of definitions that
   wait for each other, the earliest is emitted first, then those that waited
   only for it. A

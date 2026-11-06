@@ -157,10 +157,12 @@ auto type_end(const token_list& tokens, std::size_t begin, std::size_t end, bool
         const auto is_contract = (value.text == "pre" || value.text == "post") &&
             value.kind == token_kind::identifier && tokens[at - 1].text != "::" &&
             at + 1 < end && (tokens[at + 1].text == "(" || tokens[at + 1].text == "<");
+        // A misplaced `throws` after a return type is reported as out of order.
+        const auto is_throws = value.text == "throws" && tokens[at - 1].text != "::";
         const auto operand = type_operators &&
             (tokens[at - 1].text == "|" || tokens[at - 1].text == "&");
         return value.text == "," || value.text == "=" || value.text == "==" ||
-            value.text == ";" || value.text == "{" || value.text == "requires" || is_contract ||
+            value.text == ";" || value.text == "{" || value.text == "requires" || is_contract || is_throws ||
             (value.text == "(" && tokens[at - 1].text != "decltype" && !operand);
     });
 }
@@ -381,12 +383,16 @@ auto token_cursor::check_type_tokens(std::size_t begin, std::size_t end) -> void
     // A type operator without its experiment is reported by `check_type_operators`.
     const auto used = type_grammar_end(*tokens_, begin, end, true);
     if (used >= end) return;
+    if (diagnose_unparenthesized_contract(used)) return;
     if (diagnose_cpp1_declarator(begin, end)) return;
     const auto& stray = token_at(used);
     add_diagnostic("unexpected-type-token", diagnostic_severity::error, stray.span,
                    stray.text == "["
                        ? std::string{"C-style array types are not allowed, use std::array instead"}
                        : used == begin ? "expected a type, not '" + stray.text + "'"
+                       : stray.text == ":="
+                       ? std::string{"':=' is not part of the type - write 'name: type = value', "
+                                     "or 'name := value' to deduce the type"}
                        : "'" + stray.text + "' is not part of the type - is a ',', '=' or ';' "
                          "missing?");
 }
@@ -779,6 +785,36 @@ auto token_cursor::diagnose_top_level_comma(std::size_t begin, std::size_t end, 
     return true;
 }
 
+auto token_cursor::diagnose_unparenthesized_contract(std::size_t index) -> bool {
+    if (index + 1 >= token_count()) return false;
+    const auto& keyword = token_at(index);
+    const auto& next = token_at(index + 1);
+    if (keyword.kind != token_kind::identifier ||
+        (keyword.text != "pre" && keyword.text != "post" && keyword.text != "assert") ||
+        (next.kind != token_kind::identifier && next.kind != token_kind::integer_literal &&
+         next.kind != token_kind::string_literal && next.kind != token_kind::character_literal &&
+         next.text != "!" && next.text != "this" && next.text != "true" &&
+         next.text != "false")) {
+        return false;
+    }
+    add_diagnostic("unparenthesized-contract", diagnostic_severity::error, next.span,
+                   "expected '(' before the contract condition - write '" + keyword.text +
+                       "(condition)'");
+    return true;
+}
+
+auto token_cursor::diagnose_function_only(std::size_t index) -> bool {
+    const auto& found = token_at(index);
+    const auto contract = found.kind == token_kind::identifier &&
+        (found.text == "pre" || found.text == "post") && index + 1 < token_count() &&
+        (token_at(index + 1).text == "(" || token_at(index + 1).text == "<");
+    if (found.text != "throws" && !contract) return false;
+    add_diagnostic("signature-on-object", diagnostic_severity::error, found.span,
+                   contract ? "only a function can have a contract"
+                            : "only a function can be declared 'throws'");
+    return true;
+}
+
 auto token_cursor::diagnose_misplaced_access(std::size_t index) -> bool {
     const auto& value = token_at(index);
     if (value.kind != token_kind::keyword ||
@@ -806,6 +842,70 @@ struct expression_problem final {
     // or `...` for an assignment in a fold.
     std::string after;
 };
+
+auto find_expression_problem(const expression_text& tree, bool statement, bool list,
+                             bool try_operator, bool comprehension)
+    -> std::optional<expression_problem>;
+
+// Why the inspect expression at `tree.tokens[start]` does not parse: the first
+// problem in its subject, an alternative's value pattern or value, an empty
+// pattern or value, or `validated` when its alternatives are malformed, which
+// validation reports. Otherwise nothing is found.
+struct inspect_fault final {
+    std::optional<expression_problem> problem;
+    bool validated = false;
+};
+
+auto find_inspect_fault(const expression_text& tree, std::size_t start, bool try_operator,
+                        bool comprehension) -> inspect_fault {
+    const auto& tokens = tree.tokens;
+    const auto text = [&](std::size_t at) -> std::string_view {
+        return at < tokens.size() ? std::string_view{tokens[at].text} : "";
+    };
+    // The first of `stops` at or after `at` outside brackets, or the end.
+    const auto find = [&](std::size_t at, std::initializer_list<std::string_view> stops) {
+        for (auto depth = 0; at < tokens.size(); ++at) {
+            const auto value = text(at);
+            if (depth == 0 && std::find(stops.begin(), stops.end(), value) != stops.end()) break;
+            if (value == "(" || value == "[" || value == "{") ++depth;
+            else if (value == ")" || value == "]" || value == "}") --depth;
+            if (depth < 0) return tokens.size();
+        }
+        return at;
+    };
+    // The problem of the expression in [begin, end), or of its absence at `end`.
+    const auto piece = [&](std::size_t begin, std::size_t end) -> std::optional<expression_problem> {
+        if (begin == end) return expression_problem{"incomplete-expression", end, tokens[end].text};
+        auto source = std::string{};
+        for (auto at = begin; at < end; ++at) source += (source.empty() ? "" : " ") + tokens[at].text;
+        const auto parsed = parse_expression_text(source, try_operator, comprehension);
+        if (parsed.tokens.size() != end - begin) return std::nullopt;
+        auto found = find_expression_problem(parsed, false, true, try_operator, comprehension);
+        if (found) found->token += begin;
+        return found;
+    };
+    const auto subject = start + 1 + (text(start + 1) == "constexpr" ? 1 : 0);
+    const auto arrow = find(subject, {"->", "{", ";"});
+    if (text(arrow) != "->" || arrow == subject) return {};
+    if (auto found = piece(subject, arrow)) return {found};
+    auto at = find(arrow + 1, {"{", ";"});
+    if (text(at) != "{") return {};
+    for (++at; at < tokens.size() && text(at) != "}";) {
+        if (text(at) != "is") return {.validated = true};
+        const auto equals = find(at + 1, {"=", ";", "{", "}"});
+        if (text(equals) != "=" || text(equals + 1) == "{") return {.validated = true};
+        if (equals == at + 1) return {expression_problem{"incomplete-expression", equals, "="}};
+        // A value pattern is parenthesized.
+        if (text(at + 1) == "(" && find(at + 2, {")"}) == equals - 1) {
+            if (auto found = piece(at + 2, equals - 1)) return {found};
+        }
+        const auto end = find(equals + 1, {";", "}"});
+        if (text(end) != ";") return {.validated = true};
+        if (auto found = piece(equals + 1, end)) return {found};
+        at = end + 1;
+    }
+    return {};
+}
 
 // The first problem in `tree`, then in the interpolations of its string
 // literals, whose `token` is the literal's.
@@ -897,6 +997,12 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
             }
             if (next == unparsed.end() || *next > *close) break;
             ++first;
+        }
+        // An inspect expression that does not parse holds the problem.
+        if (tree.tokens[*first].text == "inspect") {
+            auto fault = find_inspect_fault(tree, *first, try_operator, comprehension);
+            if (fault.validated) return std::nullopt;
+            if (fault.problem) return fault.problem;
         }
         return problem(tree.tokens[*first].text == "{" ? "braced-list" : "incomplete-expression",
                        *first);
@@ -1145,6 +1251,7 @@ auto token_cursor::check_typed_values(const parsed_expression& value, std::size_
 auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::size_t begin,
                                           std::size_t end, bool statement, bool list,
                                           std::vector<statement::binding>* bindings) -> bool {
+    if (diagnose_incomplete_function_expression(begin, end)) return true;
     check_pattern_tests(value, begin, end, bindings);
     check_typed_values(value, begin, end);
     const auto& tree = value.tree();
@@ -1669,8 +1776,8 @@ auto token_cursor::diagnose_invalid_using(std::size_t index) -> void {
     }
 }
 
-auto token_cursor::unsupported_expression(std::size_t begin, std::size_t end) const
-    -> std::optional<source_span> {
+auto token_cursor::diagnose_incomplete_function_expression(std::size_t begin, std::size_t end)
+    -> bool {
     end = std::min(end, tokens_->size());
     for (auto position = begin; position < end; ++position) {
         const auto& current = (*tokens_)[position];
@@ -1685,9 +1792,28 @@ auto token_cursor::unsupported_expression(std::size_t begin, std::size_t end) co
                 continue;
             }
         }
-        if (next.text == "(" || next.text == "<" || next.text == ":") return current.span;
+        if (next.text != "(" && next.text != "<" && next.text != ":") continue;
+        auto parameters = position + 1;
+        if (next.text == "<") {
+            const auto close = angle_close(*tokens_, parameters, end);
+            if (!close) {
+                add_diagnostic("unmatched-template-parameter-list", diagnostic_severity::error,
+                               next.span, "expected '>' to close template parameter list");
+                return true;
+            }
+            parameters = *close + 1;
+        }
+        if (parameters < end && token_at(parameters).text == "(" &&
+            !bracket_close(*tokens_, parameters, end)) {
+            add_diagnostic("unmatched-open-parenthesis", diagnostic_severity::error,
+                           token_at(parameters).span, "expected ')'");
+            return true;
+        }
+        add_diagnostic("function-expression-body", diagnostic_severity::error, current.span,
+                       "a function expression needs a body - write ':(parameters) = body'");
+        return true;
     }
-    return std::nullopt;
+    return false;
 }
 
 auto token_cursor::add_diagnostic(std::string_view code,

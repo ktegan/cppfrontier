@@ -108,7 +108,7 @@ coverage check makes unreachable. So does `where`'s, since its last tuple
 pattern is left out for a subject it cannot take apart:
 
 ```cpp
-    if (cpp2::impl::is(__cpp2_expr, (Light::amber))) { if constexpr( requires{Light::red;} ) if constexpr( std::is_convertible_v<CPP2_TYPEOF((Light::red)),Light> ) return Light::red; else return Light{}; else return Light{}; } std::terminate();
+    if (cpp2::impl::is(__cpp2_expr, (Light::amber))) { if constexpr( requires (void (&__cpp2_result)(Light)) { __cpp2_result(Light::red); } ) return Light::red; } std::terminate();
 ```
 
 Output:
@@ -204,8 +204,8 @@ read as the binding only after a pattern.
   `as c`, matches anything; `is _ if c` and `is (a, b) if c` do not. The
   base check still requires such an alternative in every inspect.
   `check_inspect_patterns` (`src/inspect_patterns.cpp`) removes that error
-  when the subject is a name declared with an `@adt` or `@enum` type, or a
-  `@sealed` base type with that experiment, or `this` in a member function of one, and the unguarded alternatives
+  when the subject is a name declared with an `@adt` or `@enum` type (or
+  an alias of one), or a `@sealed` base type with that experiment, or `this` in a member function of one, and the unguarded alternatives
   name every case: a type case as a type, `is Event::Key`, and an
   enumerator as a value, `is (Light::red)`. `is Light::red` reads the
   enumerator as a type-id, so it does not cover it, and the

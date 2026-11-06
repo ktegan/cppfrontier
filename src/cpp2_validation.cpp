@@ -994,12 +994,14 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
 }
 
 // A name before `:` or `:=` is declared, so is not qualified; a conversion
-// function `operator std::string:` names its type.
+// function `operator std::string:` names its type, and a name after `:` is a
+// type, as in `x: int := 1`, which the type's check reports.
 auto validate_declaration_names(const token_list& tokens,
                                 std::vector<diagnostic>& diagnostics) -> void {
     for (auto position = std::size_t{0}; position + 1 < tokens.size(); ++position) {
         const auto& name = tokens[position];
         const auto& next = tokens[position + 1].text;
+        if (position != 0 && tokens[position - 1].text == ":") continue;
         // A Cpp1 keyword that is not a Cpp2 keyword and has no `cpp2_`
         // spelling cannot be declared.
         if ((next == ":" || next == ":=") && name.kind == token_kind::identifier &&
@@ -1111,6 +1113,8 @@ auto validate_preprocessor(const source_text& source) -> std::vector<diagnostic>
 auto validate_cpp1_braces(const source_text& source) -> std::vector<diagnostic> {
     auto diagnostics = std::vector<diagnostic>{};
     auto depth = 0;
+    // The `{` that opens depth 1, which a line of Cpp2 code cannot follow.
+    auto outermost = source_position{};
     auto scanner = detail::line_scanner{};
     const auto& lines = source.lines();
     for (auto index = std::size_t{0}; index < lines.size(); ++index) {
@@ -1119,7 +1123,10 @@ auto validate_cpp1_braces(const source_text& source) -> std::vector<diagnostic> 
             !lines[index].in_later_branch;
         scanner.scan(text, [&](std::size_t column, std::size_t, detail::lexeme_kind kind) {
             if (!cpp1 || kind != detail::lexeme_kind::none) return;
-            if (text[column] == '{') ++depth;
+            if (text[column] == '{' && ++depth == 1) {
+                outermost = {static_cast<std::uint32_t>(index + 1),
+                             static_cast<std::uint32_t>(column + 1)};
+            }
             else if (text[column] == '}' && --depth < 0) {
                 const auto line = static_cast<std::uint32_t>(index + 1);
                 const auto at = static_cast<std::uint32_t>(column + 1);
@@ -1129,6 +1136,11 @@ auto validate_cpp1_braces(const source_text& source) -> std::vector<diagnostic> 
                 depth = 0;
             }
         });
+    }
+    if (depth > 0) {
+        diagnostics.push_back({"unterminated-block", diagnostic_severity::error,
+                               {outermost, {outermost.line, outermost.column + 1}},
+                               "expected '}'"});
     }
     return diagnostics;
 }

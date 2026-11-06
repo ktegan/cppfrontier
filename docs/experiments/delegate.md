@@ -133,7 +133,9 @@ delegate-metafunction:
     '@delegate' '<' identifier ( ',' identifier )+ '>'
 ```
 
-The first identifier names a data member of the type, not a base (`this`).
+The first identifier names a data member of the type, not a base (`this`),
+whose type is a Cpp2 type of this translation unit, looked up in the type,
+then in each enclosing namespace outward.
 Any others name functions of the member's type.
 
 - Forwarded: each public function of the member's type whose `this` is `in`

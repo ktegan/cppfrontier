@@ -140,8 +140,17 @@ private:
         }
         const auto& type_text = sealed_ ? subject->type.core().text : subject->type.text;
         const auto* type = scopes_.lookup(type_text, point);
+        // An alias of a type that is not a specialization names that type.
+        for (auto depth = 0; type != nullptr && depth < 8; ++depth) {
+            type = scopes_.resolve(*type);
+            if (type->kind != scope_model::entry_kind::type || type->alias.empty() ||
+                type->alias.find('<') != std::string::npos) {
+                break;
+            }
+            type = scopes_.lookup(type->alias, {type->scope, type->ordinal});
+        }
         if (type == nullptr) return nullptr;
-        const auto found = sum_types_.find(scopes_.resolve(*type)->symbol);
+        const auto found = sum_types_.find(type->symbol);
         return found == sum_types_.end() ? nullptr : &found->second;
     }
 };

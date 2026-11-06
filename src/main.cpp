@@ -543,13 +543,15 @@ int main(int argc, char** argv) {
         results = parallel_translator{values.jobs}.translate_files(requests);
     }
 
-    // Status lines go to stdout, unless the output does.
-    auto& out = values.output == "stdout" ? std::cerr : std::cout;
+    // Status lines and `@print` output go to stdout, unless an output does.
+    const auto to_stdout = std::any_of(inputs.begin(), inputs.end(),
+        [](const input_file& input) { return input.output == "stdout"; });
+    auto& out = to_stdout ? std::cerr : std::cout;
     auto status = 0;
     auto next_result = results.begin();
     for (std::size_t index = 0; index < inputs.size(); ++index) {
         auto& input = inputs[index];
-        if (!values.quiet && input.name != "stdin" && values.output != "stdout") {
+        if (!values.quiet && input.name != "stdin" && input.output != "stdout") {
             out << input.name << "...";
         }
         const auto* result = next_result != results.end() && next_result->index == index
@@ -561,7 +563,7 @@ int main(int argc, char** argv) {
         if (!input.failure.empty()) issues.push_back(input.name + ": error: " + input.failure);
         if (result != nullptr && result->completed) {
             const auto& translation = result->translation;
-            std::cout << translation.printed;
+            out << translation.printed;
             for (const auto& issue : translation.diagnostics) {
                 auto text = input.name;
                 if (issue.span.begin.line > 0) {
@@ -602,7 +604,7 @@ int main(int argc, char** argv) {
             status = 1;
             continue;
         }
-        if (values.quiet || values.output == "stdout") {
+        if (values.quiet || input.output == "stdout") {
             for (const auto& issue : warnings) std::cerr << issue << '\n';
             continue;
         }

@@ -337,3 +337,39 @@ TEST_CASE("language server resolves a UFCS call to the function it calls", "[lan
     CHECK(member.span.begin.line == 1);
     CHECK(member.span.begin.column == 18);
 }
+
+TEST_CASE("language server resolves each qualifier of a qualified name", "[language-server][qualified][hunt]") {
+    const auto source = std::string{
+        "outer: namespace = { inner: namespace = { f: () -> int = 1; } }\n"
+        "color: @enum type = { red; }\n"
+        "main: () -> int = { c := color::red; return outer::inner::f(); }\n"};
+    cppfrontier::language_server server;
+    server.open_document({"file:///qualifiers.cpp2", 1, source});
+
+    const auto line_of = [&](std::uint32_t column) {
+        const auto definition = server.goto_definition("file:///qualifiers.cpp2", 1, {3, column});
+        return definition.found ? std::pair{definition.span.begin.line, definition.span.begin.column}
+                                : std::pair{0u, 0u};
+    };
+    CHECK(line_of(26) == std::pair{2u, 1u});   // color
+    CHECK(line_of(31) == std::pair{2u, 1u});   // the `::` after color
+    CHECK(line_of(33) == std::pair{2u, 23u});  // red
+    CHECK(line_of(45) == std::pair{1u, 1u});   // outer
+    CHECK(line_of(52) == std::pair{1u, 22u});  // inner
+    CHECK(line_of(59) == std::pair{1u, 43u});  // f
+}
+
+TEST_CASE("language server resolves a member of that", "[language-server][types][hunt]") {
+    const auto source = std::string{
+        "counter: type = {\n"
+        "    total: int = 0;\n"
+        "    operator=: (out this, that) = { total = that.total; }\n"
+        "}\n"};
+    cppfrontier::language_server server;
+    server.open_document({"file:///that.cpp2", 1, source});
+
+    const auto definition = server.goto_definition("file:///that.cpp2", 1, {3, 51});
+    REQUIRE(definition.found);
+    CHECK(definition.span.begin.line == 2);
+    CHECK(definition.span.begin.column == 5);
+}

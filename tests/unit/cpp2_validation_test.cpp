@@ -851,6 +851,28 @@ TEST_CASE("an inspect alternative without its ';' is reported once",
     CHECK(translates(source("        is 1 = x as int;\n        is _ = 20;\n")).diagnostics.empty());
 }
 
+TEST_CASE("an inspect that does not parse is reported inside it", "[validation][recovery][hunt]") {
+    const auto source = [](std::string_view subject, std::string_view alternatives) {
+        return "f: (x: int) -> int = {\n    return inspect " + std::string{subject} +
+            " -> int {\n        " + std::string{alternatives} + "\n    };\n}\n";
+    };
+    CHECK(rejects_once(source("x", "is 1 = 2 +; is _ = 0;"), "incomplete-expression", 3, 18));
+    CHECK(rejects_once(source("x", "is 1 = ; is _ = 0;"), "incomplete-expression", 3, 16));
+    CHECK(rejects_once(source("x", "is = 1; is _ = 0;"), "incomplete-expression", 3, 12));
+    CHECK(rejects_once(source("x +", "is _ = 0;"), "incomplete-expression", 2, 22));
+    CHECK(rejects_once(source("x", "is 1 = inspect x -> int { is = 1; is _ = 2; }; is _ = 3;"),
+                       "incomplete-expression", 3, 38));
+    CHECK(rejects_once(source("x", "is 1 = 1; _ = 0;"), "invalid-inspect", 3, 19));
+    CHECK(rejects_once(source("x", "is (1 = 1; is _ = 0;"), "invalid-inspect", 3, 9));
+    CHECK(rejects_once(source("x", "is 1 = (1; is _ = 0;"), "invalid-inspect", 3, 28));
+}
+
+TEST_CASE("an == value without its ';' is reported once", "[validation][recovery][hunt]") {
+    CHECK(rejects_once("T: type = {\n    s: int == 3\n}\n", "missing-semicolon", 2, 15));
+    CHECK(rejects_once("T: type = {\n    s: int == inspect 3 -> int { is _ = 1; }\n}\n",
+                       "missing-semicolon", 2, 44));
+}
+
 TEST_CASE("a contract left open is reported at its '('", "[validation][recovery][hunt]") {
     CHECK(rejects_once("f: (x: int) -> int\n    pre(x > 0\n= x;\nmain: () = { }\n",
                        "unmatched-open-parenthesis", 2, 8));
@@ -890,6 +912,8 @@ TEST_CASE("a Cpp1 local declaration is named as one", "[validation][recovery][hu
     CHECK(message("auto y = 3;") ==
           "to define a variable y with deduced type, write 'y := /* initializer */'");
     CHECK(message("retrun y;") == "invalid statement expression");
+    CHECK(message("std::string s;") ==
+          "to define a variable s of type std::string, write 's: std::string = /* initializer */'");
 }
 
 TEST_CASE("a template parameter is a name before its ':' or '='", "[validation][recovery][hunt]") {
@@ -1207,4 +1231,183 @@ TEST_CASE("a type subject of is is not tested against a value", "[validation][ty
         INFO(body);
         CHECK_FALSE(source(body).has_errors());
     }
+}
+
+TEST_CASE("a ':=' after a declared type is reported at it", "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    x: int := 1;\n}\n", "unexpected-type-token", 2, 12));
+    CHECK(rejects_once("main: () = {\n    x: std::string := \"a\";\n}\n",
+                       "unexpected-type-token", 2, 20));
+    CHECK(rejects_once("x: int := 1;\n", "unexpected-type-token", 1, 8));
+    CHECK(rejects_once("t: type = {\n    x: int := 1;\n}\n", "unexpected-type-token", 2, 12));
+    CHECK(rejects_once("f: (x: int := 1) = { }\n", "unexpected-type-token", 1, 12));
+}
+
+TEST_CASE("an incomplete function expression is reported at it, in every expression",
+          "[validation][recovery][hunt]") {
+    const auto body = [](std::string_view statement) {
+        return "main: () = {\n    " + std::string{statement} + "\n}\n";
+    };
+    CHECK(rejects_once(body("f := :(x);"), "function-expression-body", 2, 10));
+    CHECK(rejects_once(body("f := :(x) -> int;"), "function-expression-body", 2, 10));
+    CHECK(rejects_once(body("x := (:(a) -> int);"), "function-expression-body", 2, 11));
+    CHECK(rejects_once(body("return :(a);"), "function-expression-body", 2, 12));
+    CHECK(rejects_once(body("g := :(a) = :(b);"), "function-expression-body", 2, 17));
+    CHECK(rejects_once(body("(x := :(a)) { }"), "function-expression-body", 2, 11));
+    CHECK(rejects_once(body("f := :<T (x: T) = x;"), "unmatched-template-parameter-list", 2, 11));
+    CHECK(rejects_once("f: () -> int = :(a);\n", "function-expression-body", 1, 16));
+}
+
+TEST_CASE("a statement keyword after an operand begins the next statement of one missing its ';'",
+          "[validation][recovery][hunt]") {
+    const auto body = [](std::string_view statements) {
+        return "main: () = {\n    x := 1\n    " + std::string{statements} + "\n}\n";
+    };
+    CHECK(rejects_once(body("if x > 0 { }"), "missing-semicolon", 2, 10));
+    CHECK(rejects_once(body("return;"), "missing-semicolon", 2, 10));
+    CHECK(rejects_once(body("while x < 3 { x++; }"), "missing-semicolon", 2, 10));
+    CHECK(rejects_once(body("for (1, 2) do (i) { _ = i; }"), "missing-semicolon", 2, 10));
+    CHECK(rejects_once("main: () = {\n    for (1, 2) do (i) {\n        _ = i\n        break;\n"
+                       "    }\n}\n", "missing-semicolon", 3, 13));
+    CHECK(rejects_once("main: () = {\n    f := :() = { }\n    if true { }\n}\n",
+                       "missing-semicolon", 2, 10));
+    CHECK(rejects_once("f: () -> int = return 1;\n", "expression-body-return", 1, 16));
+    CHECK(rejects_once("main: () = {\n    f := :() -> int = return 1;\n}\n",
+                       "expression-body-return", 2, 23));
+}
+
+TEST_CASE("a value type's generated default constructor names itself when it cannot initialize "
+          "a member", "[validation][recovery][hunt]") {
+    const auto result = translates("t: @value type = {\n    operator=: (out this, v: int) = { x = v; }\n"
+                                   "    x: int;\n}\n");
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics.front().message ==
+          "a value type's generated default constructor cannot initialize 'x' - give it a "
+          "default initializer, or write a default constructor 'operator=: (out this)'");
+    CHECK(result.diagnostics.front().span.begin.line == 1);
+    CHECK_FALSE(translates("t: @value type = {\n    operator=: (out this, v: int) = { x = v; }\n"
+                           "    x: int = 0;\n}\n").has_errors());
+}
+
+TEST_CASE("after a brace without its match only the unmatched braces are reported",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    x := 1;\n    }\n    y := 2;\n}\n",
+                       "unmatched-close-brace", 5, 1));
+    CHECK(rejects_once("t: type = {\n    f: (this) = { }\n    }\n    g: (this) = { }\n}\n",
+                       "unmatched-close-brace", 5, 1));
+    CHECK(rejects_once("t: type = {\n    f: (this) = {\n        x := 1;\n    g: (this) = { }\n}\n"
+                       "main: () = { }\n", "unterminated-block", 1, 11));
+}
+
+TEST_CASE("an alias or an object without an initializer reports its missing ';' at the end of "
+          "its scope", "[validation][recovery][hunt]") {
+    CHECK(rejects_once("t: type = {\n    u: type == int\n}\n", "missing-semicolon", 2, 16));
+    CHECK(rejects_once("u: type == int\nmain: () = { x: u = 1; }\n", "missing-semicolon", 1, 12));
+    CHECK(rejects_once("u: type == int\n", "missing-semicolon", 1, 12));
+    CHECK(rejects_once("t: type = {\n    a: int = 1;\n    b: int\n}\n", "missing-semicolon", 3, 8));
+    CHECK(rejects_once("t: @union type = {\n    a: int;\n    b: std::string\n}\n",
+                       "missing-semicolon", 3, 8));
+    CHECK(rejects_once("t: type = {\n    u: type == int;;\n}\n", "empty-declaration", 2, 20));
+    CHECK_FALSE(translates("t: type = {\n    u: type == int;\n    v: int == 2;\n"
+                           "    w: type == std::vector<u>;\n}\nn: namespace == std;\n"
+                           "w: type == std::array<int, (3 > 2)>;\n").has_errors());
+}
+
+TEST_CASE("a declared type ends before the end of the file", "[validation][recovery][hunt]") {
+    const auto message = [](const std::string& source) {
+        const auto result = translates(source);
+        return result.diagnostics.size() == 1 ? result.diagnostics.front().message : "";
+    };
+    CHECK(message("x: int*\n") == "'int*' is a Cpp1 declarator; write the Cpp2 type '*int'");
+    CHECK(message("x: int const\n") ==
+          "'int const' is a Cpp1 declarator; write the Cpp2 type 'const int'");
+    CHECK(rejects_once("x: int\n", "uninitialized-namespace-object", 1, 1));
+}
+
+TEST_CASE("a Cpp1 '{' left open at the end of the file is reported at it",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("#include <iostream>\nint g() {\n    return 2;\nmain: () = {\n"
+                       "    std::cout << g();\n}\n", "unterminated-block", 2, 9));
+    CHECK_FALSE(translates("#if 1\nnamespace N {\n#else\nnamespace M {\n#endif\nint g();\n}\n"
+                           "main: () = { }\n").has_errors());
+}
+
+TEST_CASE("a contract condition without parentheses is reported at it",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("f: (x: int) pre x > 0 = { }\n", "unparenthesized-contract", 1, 17));
+    CHECK(rejects_once("f: (x: int) -> int post r > 0 = x;\n", "unparenthesized-contract", 1, 25));
+    CHECK(rejects_once("main: () = {\n    x := 1;\n    assert x > 0;\n    y := 2;\n}\n",
+                       "unparenthesized-contract", 3, 12));
+    CHECK(rejects_once("main: () = {\n    x := true;\n    assert !x;\n}\n",
+                       "unparenthesized-contract", 3, 12));
+    CHECK_FALSE(translates("main: () = {\n    assert := 3;\n    pre := 1;\n    post := pre + 1;\n"
+                           "    std::cout << assert + post;\n}\n").has_errors());
+}
+
+TEST_CASE("a signature part after a requires clause is reported as out of order",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("f: <T> (x: T) requires std::integral<T> -> T = x;\n",
+                       "contract-after-requires", 1, 41));
+    CHECK(rejects_once("f: <T> (x: T) requires std::integral<T> throws = { }\n",
+                       "contract-after-requires", 1, 41));
+    CHECK_FALSE(translates("g: <T> (x: T) -> T requires requires(t: T) { { t + 1 } -> "
+                           "std::same_as<T>; } = x;\nmain: () = { _ = g(1); }\n").has_errors());
+}
+
+TEST_CASE("an inspect alternative that does not parse is reported in it",
+          "[validation][recovery][hunt]") {
+    const auto inspect = [](std::string_view alternative) {
+        return "main: () = {\n    x := 1;\n    r := inspect x -> int {\n        " +
+            std::string{alternative} + "\n        is _ = 20;\n    };\n}\n";
+    };
+    CHECK(rejects_once(inspect("is 1 => 10;"), "incomplete-expression", 4, 15));
+    CHECK(rejects_once(inspect("1 = 10;"), "invalid-inspect", 4, 9));
+    CHECK(rejects_once(inspect("is 1: 10;"), "invalid-inspect", 4, 9));
+    CHECK(rejects_once("main: () = {\n    x := 1;\n    std::cout << (inspect x -> int "
+                       "{ is 1 = 10 +; is _ = 20; });\n}\n", "incomplete-expression", 3, 48));
+}
+
+TEST_CASE("a misplaced 'throws' or contract is reported at it", "[validation][recovery][hunt]") {
+    CHECK(rejects_once("f: (x: int) -> int throws = x;\n", "signature-order", 1, 20));
+    CHECK(rejects_once("f: (x: int) -> std::vector<int> throws;\n", "signature-order", 1, 33));
+    CHECK(rejects_once("x: int throws = 1;\n", "signature-on-object", 1, 8));
+    CHECK(rejects_once("x: int pre(true) = 1;\n", "signature-on-object", 1, 8));
+    CHECK(rejects_once("t: type = { x: int pre(true) = 1; }\n", "signature-on-object", 1, 20));
+    CHECK(rejects_once("main: () = {\n    x: int throws = 1;\n}\n", "signature-on-object", 2, 12));
+    CHECK_FALSE(translates("throws: type = { }\nh: (t: throws) -> throws = t;\n").has_errors());
+}
+
+TEST_CASE("an enumerator without its ';' is reported as missing it",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("t: @flag_enum<int> type = {\n    a;\n    b\n}\n", "missing-semicolon", 3, 5));
+    CHECK(rejects_once("t: @enum type = {\n    a\n    b;\n}\n", "missing-semicolon", 2, 5));
+    CHECK(rejects_once("t: type = {\n    a\n    b;\n}\n", "missing-declaration-separator", 2, 5));
+}
+
+TEST_CASE("an expression body that runs into Cpp1 code is reported once",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("f: () -> int = 1\nint g() { return 2; }\nh: int = 1;\n",
+                       "juxtaposed-operands", 2, 1));
+    CHECK(rejects_once("f: () -> int = 1\ng: () -> int = { return 2; }\n",
+                       "missing-semicolon", 1, 16));
+}
+
+TEST_CASE("a '}' without its '{' between Cpp2 declarations is reported as unmatched",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("f: () -> int = { return 1; } }\nmain: () = { }\n",
+                       "unmatched-close-brace", 1, 30));
+}
+
+TEST_CASE("a named jump to no loop is reported, not the loop's unused name",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    outer: for (1, 2) do (x) {\n        break inner;\n"
+                       "    }\n}\n", "unknown-loop-label", 3, 9));
+    CHECK(rejects_once("main: () = {\n    a: while true { b: while true { break a; } }\n}\n",
+                       "unused-loop-label", 2, 21));
+}
+
+TEST_CASE("a statement that does not parse is not also reported as missing its ';'",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    x := 1;\n    elif x == 2 { }\n}\n",
+                       "invalid-statement-expression", 3, 5));
+    CHECK(rejects_once("main: () = {\n    x := 1;\n    x = 2\n}\n", "missing-semicolon", 3, 9));
 }

@@ -3,6 +3,7 @@
 #include <cppfrontier/pipeline.hpp>
 
 #include "cpp1_expression_renderer.hpp"
+#include "cpp1_type_renderer.hpp"
 #include "ir_walk.hpp"
 
 #include <algorithm>
@@ -65,7 +66,10 @@ auto has_question(const contract_clause& contract) -> bool {
 }
 
 // `std::expected<...>` or `std::optional<...>`, which `try_failure` can build.
-auto is_propagable_type(std::string_view text) -> bool {
+auto is_propagable_type(const type_id& type) -> bool {
+    const auto spelled = render_cpp1_type(type);
+    auto text = std::string_view{spelled};
+    if (text.starts_with("::")) text.remove_prefix(2);
     if (text.starts_with("std::")) text.remove_prefix(5);
     return text.starts_with("expected<") || text.starts_with("optional<");
 }
@@ -302,7 +306,7 @@ private:
             return;
         }
         if (function.type.is_wildcard() || !function.named_returns.empty() ||
-            !is_propagable_type(function.type.text)) {
+            !is_propagable_type(function.type)) {
             error("try-operator-return-type", span,
                   "`?` returns early from a function whose declared return type is "
                   "std::expected or std::optional" +

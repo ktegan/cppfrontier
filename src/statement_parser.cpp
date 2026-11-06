@@ -20,6 +20,35 @@ auto is_operand_token(const token& value) -> bool {
         value.kind == token_kind::character_literal;
 }
 
+auto is_statement_keyword(const token& word, bool comprehension) -> bool {
+    return word.kind == token_kind::keyword &&
+        (word.text == "return" || word.text == "break" || word.text == "continue" ||
+         word.text == "while" || word.text == "do" ||
+         (!comprehension && (word.text == "if" || word.text == "for")));
+}
+
+// A statement keyword after a complete operand begins the statement after
+// one missing its `;`, as in `x := 1 return x;`, unless a statement keyword
+// already stands in the statement, as in `x := for r do (i) for ...`. With
+// the `comprehension` experiment an `if` guard and a nested `for` follow an
+// operand.
+auto begins_statement_after_operand(const token_list& tokens, std::size_t position,
+                                    bool comprehension) -> bool {
+    const auto& word = tokens[position];
+    if (position == 0 || word.text == "do" || !is_statement_keyword(word, comprehension)) {
+        return false;
+    }
+    const auto& previous = tokens[position - 1];
+    return previous.kind == token_kind::identifier ||
+        previous.kind == token_kind::integer_literal ||
+        previous.kind == token_kind::string_literal ||
+        previous.kind == token_kind::character_literal ||
+        previous.kind == token_kind::pointer_dereference || previous.text == ")" ||
+        previous.text == "]" || previous.text == "++" || previous.text == "--" ||
+        previous.text == "this" || previous.text == "true" || previous.text == "false" ||
+        previous.text == "nullptr";
+}
+
 auto is_single_operand_expression(const token_list& tokens, std::size_t begin, std::size_t end)
     -> bool {
     if (end > begin && tokens[end - 1].text == ";") --end;
@@ -259,10 +288,11 @@ auto check_statement_parameter(token_cursor& context, const parameter& value,
 // of the function with its label, and marks the jumps from nested loops. A
 // jump names the innermost enclosing loop with its label; `loops` holds the
 // enclosing loops, innermost last, and `counts` the loops of the function so
-// far by label.
+// far by label. A labeled loop whose name no jump uses is reported, unless a
+// jump in it names no loop. `unknown` counts the jumps that name no loop.
 auto check_jumps(token_cursor& context, statement_list& statements,
                  std::vector<statement::loop_form*>& loops,
-                 std::map<std::string, std::size_t>& counts) -> void {
+                 std::map<std::string, std::size_t>& counts, std::size_t& unknown) -> void {
     for (const auto& current : statements) {
         if (auto* jump = std::get_if<statement::jump_form>(&current->form);
             jump != nullptr && !jump->label.empty()) {
@@ -280,6 +310,7 @@ auto check_jumps(token_cursor& context, statement_list& statements,
                                        current->span,
                                        "a named " + keyword + " must use the name of an "
                                        "enclosing local loop label");
+                ++unknown;
             }
         }
         auto* loop = std::get_if<statement::loop_form>(&current->form);
@@ -287,10 +318,19 @@ auto check_jumps(token_cursor& context, statement_list& statements,
             if (!loop->label.empty()) loop->label_instance = counts[loop->label]++;
             loops.push_back(loop);
         }
+        const auto unknown_before = unknown;
+        auto used = false;
         for_each_nested_list(*current, [&](statement_list& nested) {
-            check_jumps(context, nested, loops, counts);
+            check_jumps(context, nested, loops, counts, unknown);
+            used = used || (loop != nullptr && uses_label(nested, loop->label));
         });
         if (loop != nullptr) loops.pop_back();
+        if (loop != nullptr && !loop->label.empty() && !used && unknown == unknown_before) {
+            context.add_diagnostic(
+                "unused-loop-label", diagnostic_severity::error, current->span,
+                loop->label + ": a named loop must have its name used (did you forget 'break " +
+                    loop->label + ";' or 'continue " + loop->label + ";'?)");
+        }
     }
 }
 
@@ -454,9 +494,20 @@ auto block_parser::parse_statement(const token& current) -> step {
         return parse_unsafe(current);
     }
     if (current.text == "assert" && current.kind == token_kind::identifier &&
-        statement_begin == index && !saw_expression_start &&
-        (context.token_at(index + 1).text == "(" || context.token_at(index + 1).text == "<")) {
-        return parse_contract(current);
+        statement_begin == index && !saw_expression_start) {
+        if (context.token_at(index + 1).text == "(" || context.token_at(index + 1).text == "<") {
+            return parse_contract(current);
+        }
+        if (context.diagnose_unparenthesized_contract(index)) {
+            index = find_top_level(tokens, index, tokens.size() - 1, angle_rule::expression,
+                [&](std::size_t position) {
+                    return is_terminator(tokens[position]) || tokens[position].text == ";";
+                });
+            if (context.token_at(index).text == ";") ++index;
+            statement_begin = index;
+            saw_expression_start = false;
+            return step::next;
+        }
     }
     if (statement_begin == index && !saw_expression_start &&
         context.experiment_enabled("let-else")) {
@@ -488,10 +539,7 @@ auto is_function_signature(const token_list& tokens, std::size_t begin, std::siz
 
 auto block_parser::flush() -> void {
     if (statement_begin == index && !saw_expression_start) return;
-    if (const auto unsupported = context.unsupported_expression(statement_begin, index)) {
-        context.add_diagnostic(
-            "unsupported-function-expression", diagnostic_severity::error, *unsupported,
-            "unnamed function expressions are not supported");
+    if (context.diagnose_incomplete_function_expression(statement_begin, index)) {
         statement_begin = index;
         saw_expression_start = false;
         return;
@@ -505,7 +553,8 @@ auto block_parser::flush() -> void {
         const auto type = context.syntax_text(statement_begin, *operand);
         const auto cpp1_declaration = is_declaration_name(name) &&
             (next == "=" || next == "{" || next == "(" ||
-             (next == ";" && is_builtin_type_name(type)));
+             (next == ";" && (is_builtin_type_name(type) ||
+                              type.find("::") != std::string::npos)));
         context.add_diagnostic(
             "invalid-statement-expression", diagnostic_severity::error,
             tokens[statement_begin].span, !cpp1_declaration
@@ -709,10 +758,12 @@ auto block_parser::flush() -> void {
                 tokens[declaration_type_end].text == "==";
             if (declaration_type_end < statement_end && !is_alias &&
                 tokens[declaration_type_end].text != "=") {
-                context.add_diagnostic(
-                    "invalid-declaration-initializer", diagnostic_severity::error,
-                    tokens[declaration_type_end].span,
-                    "typed local declaration must use '=' before its initializer");
+                if (!context.diagnose_function_only(declaration_type_end)) {
+                    context.add_diagnostic(
+                        "invalid-declaration-initializer", diagnostic_severity::error,
+                        tokens[declaration_type_end].span,
+                        "typed local declaration must use '=' before its initializer");
+                }
                 statement_begin = index;
                 saw_expression_start = false;
                 return;
@@ -852,12 +903,6 @@ auto block_parser::parse_loop_or_branch(const token& current, bool is_labeled_lo
     auto bindings = std::vector<statement::binding>{};
     // Moves the parsed parts into the statement's form and appends it.
     const auto push = [&] {
-        if (!label.empty() && !uses_label(body, label)) {
-            context.add_diagnostic(
-                "unused-loop-label", diagnostic_severity::error, current.span,
-                label + ": a named loop must have its name used (did you forget 'break " +
-                    label + ";' or 'continue " + label + ";'?)");
-        }
         if (current_statement->kind == statement_kind::if_statement) {
             auto& form = current_statement->as<statement::if_form>();
             form.condition = std::move(condition);
@@ -1274,7 +1319,10 @@ auto block_parser::parse_return(const token& current) -> step {
     const auto typed_temporary = context.token_at(index).text == ":" &&
         (context.token_at(index + 1).kind == token_kind::identifier ||
          context.token_at(index + 1).text == "::");
-    if ((context.token_at(index).text == ":" && !typed_temporary) ||
+    // A function expression that extraction left in place is incomplete.
+    const auto function_expression = context.token_at(index).text == ":" &&
+        (context.token_at(index + 1).text == "(" || context.token_at(index + 1).text == "<");
+    if ((context.token_at(index).text == ":" && !typed_temporary && !function_expression) ||
         context.token_at(index).text == ":=" || context.token_at(index).text == "=") {
         context.add_diagnostic(
             "invalid-return-expression", diagnostic_severity::error,
@@ -1672,10 +1720,7 @@ auto block_parser::parse_destructuring(const token& current) -> step {
                                "std::tuple(...) for a list");
         return finish();
     }
-    if (const auto unsupported = context.unsupported_expression(initializer_begin, semicolon)) {
-        context.add_diagnostic(
-            "unsupported-function-expression", diagnostic_severity::error, *unsupported,
-            "unnamed function expressions are not supported");
+    if (context.diagnose_incomplete_function_expression(initializer_begin, semicolon)) {
         return finish();
     }
     form.initializer =
@@ -1883,12 +1928,17 @@ auto block_parser::parse_expression_statement(const token& current) -> step {
     }
     // The first `(`, `[` or `{` left open.
     auto unclosed = std::optional<std::size_t>{};
+    const auto comprehension = context.experiment_enabled("comprehension");
+    auto keyword_seen = false;
     index = find_top_level(tokens, statement_begin, tokens.size() - 1, angle_rule::expression,
         [&](std::size_t position) {
             return position != statement_begin &&
                 (is_terminator(tokens[position]) || tokens[position].text == ";" ||
                  (declares_body && tokens[position].text == "{" &&
-                  tokens[position - 1].text == "="));
+                  tokens[position - 1].text == "=") ||
+                 (!std::exchange(keyword_seen, keyword_seen ||
+                                     is_statement_keyword(tokens[position], comprehension)) &&
+                  begins_statement_after_operand(tokens, position, comprehension)));
         },
         [&](std::size_t open) {
             if (!unclosed || open < *unclosed) unclosed = open;
@@ -1918,16 +1968,14 @@ auto block_parser::parse_expression_statement(const token& current) -> step {
             return step::next;
         }
     }
+    // A missing `;` is reported unless the statement has another error.
+    auto missing_semicolon = false;
     if (const auto& next = context.token_at(index); index < tokens.size() - 1) {
         if (is_terminator(next)) {
             // A local function, which `flush` reports, may end at its body's `}`.
             const auto local_function = tokens[statement_begin + 1].text == ":" &&
                 is_function_signature(tokens, statement_begin + 2, index);
-            if (next.text == "}" && !local_function) {
-                context.add_diagnostic(
-                    "missing-semicolon", diagnostic_severity::error,
-                    context.token_at(index - 1).span, "expected ';' at end of statement");
-            }
+            missing_semicolon = next.text == "}" && !local_function;
         }
         else if (next.text == ")") {
             context.add_diagnostic(
@@ -1942,13 +1990,22 @@ auto block_parser::parse_expression_statement(const token& current) -> step {
         else if (next.text == ";") {
             ++index;
         }
+        else if (next.kind == token_kind::keyword) {
+            missing_semicolon = true;
+        }
     }
     if (context.trace_enabled()) {
         context.trace_event("expression end begin=" + std::to_string(statement_begin) +
             " index=" + std::to_string(index));
     }
+    const auto reported = context.diagnostic_count();
+    const auto last = context.token_at(index - 1).span;
     if (index < tokens.size()) {
         flush();
+    }
+    if (missing_semicolon && context.diagnostic_count() == reported) {
+        context.add_diagnostic("missing-semicolon", diagnostic_severity::error, last,
+                               "expected ';' at end of statement");
     }
     return step::next;
 }
@@ -1993,7 +2050,8 @@ auto statement_parser::parse_block(std::vector<std::unique_ptr<statement>>& stat
     if (depth == 0) {
         auto loops = std::vector<statement::loop_form*>{};
         auto counts = std::map<std::string, std::size_t>{};
-        check_jumps(context, statements, loops, counts);
+        auto unknown = std::size_t{0};
+        check_jumps(context, statements, loops, counts, unknown);
     }
 }
 

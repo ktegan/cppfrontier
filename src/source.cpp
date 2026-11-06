@@ -153,11 +153,39 @@ struct scanned_line final {
     }
 };
 
-auto scan_line(std::string_view line, detail::line_scanner& state) -> scanned_line {
+// The brackets of a Cpp2 declaration: whether its outermost `{` begins an
+// initializer such as a body, not a requires-expression of a `requires`
+// clause, which is a `{` that does not follow `=`.
+struct declaration_braces final {
+    int depth = 0;
+    char previous = '\0';
+    bool requires_clause = false;
+    bool initializer = false;
+};
+
+auto scan_line(std::string_view line, detail::line_scanner& state,
+               declaration_braces* braces = nullptr) -> scanned_line {
     auto result = scanned_line{};
     state.scan(line, [&](std::size_t begin, std::size_t end, detail::lexeme_kind kind) {
         if (!result.has_code()) result.first_code = begin;
         const auto character = line[begin];
+        if (braces != nullptr) {
+            if (kind == detail::lexeme_kind::none) {
+                if (character == '{' && braces->depth == 0) {
+                    braces->initializer = !braces->requires_clause || braces->previous == '=';
+                }
+                const auto word = std::string_view{"requires"};
+                if (braces->depth == 0 && line.substr(begin).starts_with(word) &&
+                    (begin == 0 || !detail::is_identifier_continue(line[begin - 1])) &&
+                    (begin + word.size() == line.size() ||
+                     !detail::is_identifier_continue(line[begin + word.size()]))) {
+                    braces->requires_clause = true;
+                }
+                if (character == '{' || character == '(' || character == '[') ++braces->depth;
+                else if (character == '}' || character == ')' || character == ']') --braces->depth;
+            }
+            braces->previous = kind == detail::lexeme_kind::none ? character : '"';
+        }
         if (kind == detail::lexeme_kind::number) result.last_code = line[end - 1];
         else if (kind == detail::lexeme_kind::character) result.last_code = '\'';
         else if (kind != detail::lexeme_kind::none) result.last_code = '"';
@@ -195,6 +223,7 @@ auto categorize_lines(std::string_view text, const experiment_set& experiments)
     auto cpp2_comment = false;
     // The last Cpp1 code line ends with an operator, so the next continues it.
     auto cpp1_continues = false;
+    auto braces = declaration_braces{};
     // One entry per open `#if`: whether its `#elif` or `#else` has been seen.
     auto later_branches = std::vector<bool>{};
 
@@ -203,7 +232,9 @@ auto categorize_lines(std::string_view text, const experiment_set& experiments)
         const auto view = trimmed(line);
         const auto raw_string_at_line_start = !state.raw_terminator.empty();
         const auto comment_at_line_start = state.in_block_comment;
-        const auto scanned = scan_line(line, state);
+        // A line outside a Cpp2 declaration may begin one.
+        auto line_braces = in_cpp2 ? braces : declaration_braces{};
+        const auto scanned = scan_line(line, state, &line_braces);
         auto category = source_category::cpp1;
 
         const auto spliced_from_previous = spliced && !raw_string_at_line_start;
@@ -271,10 +302,12 @@ auto categorize_lines(std::string_view text, const experiment_set& experiments)
             ends_with_splice(line);
 
         if (in_cpp2) {
+            braces = line_braces;
             cpp2_depth += scanned.depth_delta;
             cpp2_braces += scanned.brace_delta;
+            // A `}` that closes a requires-expression does not end it.
             if (cpp2_depth <= 0 && cpp2_braces <= 0 &&
-                (scanned.last_code == ';' || scanned.last_code == '}')) {
+                (scanned.last_code == ';' || (scanned.last_code == '}' && braces.initializer))) {
                 in_cpp2 = false;
                 cpp2_depth = 0;
                 cpp2_braces = 0;

@@ -1451,7 +1451,7 @@ TEST_CASE("named return values return a struct",
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
-    CHECK(result.cpp1.find("struct f_ret { int i; std::string s; };\n"
+    CHECK(result.cpp1.find("struct f_ret { int i; std::string s; }; "
                            "[[nodiscard]] auto f(cpp2::impl::in<bool> c) -> f_ret;") != std::string::npos);
     CHECK(result.cpp1.find("return { std::move(i.value()), std::move(s.value()) };") !=
           std::string::npos);
@@ -1486,13 +1486,13 @@ TEST_CASE("a single named return value returns its type",
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
-    CHECK(result.cpp1.find("using f_ret = int;\n[[nodiscard]] auto f() -> f_ret;") != std::string::npos);
+    CHECK(result.cpp1.find("using f_ret = int; [[nodiscard]] auto f() -> f_ret;") != std::string::npos);
     CHECK(result.cpp1.find("    int ri {0};\n#line 1\n    ri = 42;\n    return ri;\n}") !=
           std::string::npos);
     CHECK(result.cpp1.find("using g_ret = int;") != std::string::npos);
     CHECK(result.cpp1.find("return std::move(ri.value());\n    }") != std::string::npos);
     CHECK(result.cpp1.find("using h_ret = std::string;") != std::string::npos);
-    CHECK(result.cpp1.find("using get_ret = int;\n[[nodiscard]] auto get() const& -> get_ret") !=
+    CHECK(result.cpp1.find("using get_ret = int; [[nodiscard]] auto get() const& -> get_ret") !=
           std::string::npos);
 
     const auto compiler = std::string{CPPFRONTIER_GXX};
@@ -1847,14 +1847,13 @@ TEST_CASE("inspect expressions lower to immediately invoked lambdas", "[pipeline
     INFO(result.cpp1);
     CHECK(result.cpp1.find("return [&] () -> std::string { [[maybe_unused]] auto&& __cpp2_expr = x;") != std::string::npos);
     CHECK(result.cpp1.find(
-              "if (cpp2::impl::is<int>(__cpp2_expr)) { if constexpr( requires{std::to_string("
-              "cpp2::impl::as<int>(x));} ) if constexpr( std::is_convertible_v<CPP2_TYPEOF(("
-              "std::to_string(cpp2::impl::as<int>(x)))),std::string> ) return std::to_string("
-              "cpp2::impl::as<int>(x)); else return std::string{}; else return std::string{}; }") !=
-          std::string::npos);
-    CHECK(result.cpp1.find("else if (cpp2::impl::is(__cpp2_expr, (in(1, 2))))") != std::string::npos);
-    CHECK(result.cpp1.find("else return [&] () -> std::string { [[maybe_unused]] constexpr auto&& __cpp2_expr = 1; "
+              "if (cpp2::impl::is<int>(__cpp2_expr)) { if constexpr( requires (void (&__cpp2_result)"
+              "(std::string)) { __cpp2_result(std::to_string(cpp2::impl::as<int>(x))); } ) return "
+              "std::to_string(cpp2::impl::as<int>(x)); }") != std::string::npos);
+    CHECK(result.cpp1.find("\n        if (cpp2::impl::is(__cpp2_expr, (in(1, 2))))") != std::string::npos);
+    CHECK(result.cpp1.find("\n        return [&] () -> std::string { [[maybe_unused]] constexpr auto&& __cpp2_expr = 1; "
                            "if constexpr (cpp2::impl::is(__cpp2_expr, (1)))") != std::string::npos);
+    CHECK(result.cpp1.find("else") == std::string::npos);
     CHECK(result.cpp1.find("}();") != std::string::npos);
     CHECK(result.cpp1.find("if constexpr (std::is_integral_v<T>)") != std::string::npos);
 }
@@ -3684,13 +3683,13 @@ TEST_CASE("inspect value-initializes a compound result type", "[upstream-724]") 
         "        is 3 = \"three\";\n"
         "        is _ = \"\";\n"
         "    };\n"
+        "    t: * const char = inspect v -> * const char { is 4 = \"four\"; is _ = (); };\n"
         "    i := inspect v -> int { is 4 = 1; is _ = 7; };\n"
-        "    std::cout << s << i;\n"
+        "    std::cout << s << (t == nullptr) << i;\n"
         "}\n");
     INFO(cpp1);
-    CHECK(cpp1.find("else return std::type_identity_t<char const*>{};") != std::string::npos);
-    CHECK(cpp1.find("else return int{};") != std::string::npos);
-    CHECK(run_mixed_program(cpp1, "inspect-pointer-result") == "three7");
+    CHECK(cpp1.find("return std::type_identity_t<char const*>{};") != std::string::npos);
+    CHECK(run_mixed_program(cpp1, "inspect-pointer-result") == "three17");
 }
 
 TEST_CASE("a call named after the local being initialized is a member call",

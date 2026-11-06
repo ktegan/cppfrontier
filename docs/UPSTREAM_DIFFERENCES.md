@@ -127,8 +127,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   declared before or after it (`constexpr_function_order` port). Upstream
   declares it in source order and defines it after the types, so the use does
   not compile.
-- A function with a deduced return type may be called before its
-  definition; upstream defines the caller first, which does not compile.
+- A function with a deduced return type may be called, and a `==` function
+  evaluated in a function body, before its definition
+  (`constexpr_later_in_body` port); upstream defines the caller first, which
+  does not compile.
 - A using-directive may precede the namespace it names, which is declared
   first; upstream emits the directive before any declaration of it.
 - A `==` (constexpr) function that names no Cpp2 type and no later function is
@@ -209,6 +211,11 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - An `inspect` alternative whose value is a list, `is 1 = (a, b);` or
   `is _ = ();`, initializes the result type, `T{a, b}` or `T{}`; upstream emits
   the comma operator.
+- An `inspect` alternative whose value is invalid or does not initialize the
+  result type as a `return` would is skipped, and the next alternative is
+  tested; upstream returns `T{}`, which needs a default constructor, and tests
+  `std::is_convertible_v`, which rejects a prvalue of a type that cannot be
+  moved.
 - An `inspect` alternative whose value holds a function expression or another
   `inspect` keeps only its convertibility check, since a requires-expression
   cannot hold a lambda that captures; upstream puts the value in
@@ -976,6 +983,9 @@ these differences.
 - Status lines, `file(line,col): error: message` and `-format-colon-errors`
   follow upstream, but the file is printed as given on the command line, where
   upstream strips its directory.
+- When an output goes to stdout (`-output stdout`, or the input `stdin`),
+  status lines and `@print` listings go to stderr, so stdout holds only the
+  Cpp1; upstream writes them to stdout with it.
 - Messages do not end with upstream's `(at 'token')`.
 - Every error is reported, where upstream reports some only once and stops at
   the first lex or parse error: the first syntax error of each statement, and
