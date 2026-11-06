@@ -714,8 +714,10 @@ leaves open.
   `x = y; y = 2;`, or in a default initializer, as in `x: int = y;` before
   `y`, is `use-before-initialization`; a mention in a compile-time context
   is not a read.
-- **`assert<unevaluated>`** conditions are checked for uninitialized reads,
-  since they are compiled.
+- **`unevaluated` contracts** are never evaluated and emit nothing, so only
+  their grammar is checked: nothing they mention is a read or a use, as in
+  `pre<unevaluated>(x > 0)` on an `out` parameter `x`, or
+  `assert<unevaluated>(s.empty())` after the last use `g(s)`.
 
 ## Safety checks
 

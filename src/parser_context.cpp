@@ -1706,6 +1706,14 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
         if (!message) return false;
         output.message = *std::move(message);
     }
+    // An `unevaluated` contract is never evaluated, so once parsed it keeps
+    // nothing for the analyses to read, use or move.
+    if (output.group == "unevaluated") {
+        output.flags.clear();
+        output.condition = {};
+        output.message = {};
+        if (captures != nullptr) captures->clear();
+    }
     index = *close + 1;
     return true;
 }

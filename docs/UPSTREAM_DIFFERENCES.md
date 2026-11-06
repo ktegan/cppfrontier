@@ -667,6 +667,10 @@ these differences.
   moves it in the body, so the postcondition sees a moved-from value, as it
   does for an expression body `= s;`, and a constructor's capture `s$` or
   `that.m$` copies the value its member initializers moved from.
+- An `unevaluated` contract is only parsed: what it mentions is not a read
+  or a use, so it may name an `out` parameter or an uninitialized local and
+  does not keep an earlier mention from being a last use; upstream reports
+  its uninitialized reads.
 - A mention in an `assert` statement is a use but is never moved, so whether an
   earlier statement moves does not depend on contract checking; upstream moves
   inside the assertion.
