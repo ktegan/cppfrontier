@@ -1217,7 +1217,8 @@ private:
             options_.scopes, options_.point, {}, type_options()), options_);
     }
 
-    // An immediately invoked lambda testing each alternative in order, as
+    // An immediately invoked lambda, capturing by reference in a function,
+    // testing each alternative in order, as
     // independent `if`s: an alternative whose value is invalid or not
     // convertible to the result type, or (with the `patterns` experiment) whose
     // guard fails, falls through to the next. The lambda ends in
@@ -1231,7 +1232,8 @@ private:
         const auto type = render_cpp1_expression_type(result_type);
         const auto type_subject = subject_type(node.children[0]);
         const auto subject = type_subject.value_or("__cpp2_expr");
-        auto result = "[&] () -> " + type + " {" + (type_subject ? std::string{} :
+        auto result = (options_.nonlocal ? "[] () -> " : "[&] () -> ") + type + " {" +
+            (type_subject ? std::string{} :
             " [[maybe_unused]] " + qualifier + "auto&& __cpp2_expr = " +
             render(node.children[0]) + ";");
         auto wildcard = false;
