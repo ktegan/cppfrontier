@@ -2022,7 +2022,8 @@ private:
                                       (move_only_to_known_callees_ && unmoved(value, point)),
                                   value.alternatives});
                 if (output.back().target != nullptr) {
-                    add_referents(*output.back().target, key, output, 0);
+                    auto seen = std::vector<const scope_entry*>{};
+                    add_referents(*output.back().target, key, output, seen);
                 }
             }
             if (value.compile_time) {
@@ -2042,19 +2043,20 @@ private:
 
     // A binding refers to its pattern test's subject, and an `in`, `inout` or
     // `forward` statement parameter to its initializer, so a mention of it is
-    // also an unmoved use of the names the subject mentions.
+    // also an unmoved use of the names the subject mentions. `seen` holds the
+    // bindings whose subjects were added.
     auto add_referents(const scope_entry& binding, const text_key& key,
-                       std::vector<use_site>& output, int depth) -> void {
+                       std::vector<use_site>& output,
+                       std::vector<const scope_entry*>& seen) -> void {
+        if (std::ranges::find(seen, &binding) != seen.end()) return;
+        seen.push_back(&binding);
         const auto* declaring = binding.declaring_statement;
         const auto* condition = declaring != nullptr ? condition_of(*declaring) : nullptr;
         const auto* initializer = declaring != nullptr ? let_else_initializer(*declaring)
                                                        : nullptr;
         const auto* parameter = declaring != nullptr
             ? referring_parameter(*declaring, binding) : nullptr;
-        if ((condition == nullptr && initializer == nullptr && parameter == nullptr) ||
-            depth > 8) {
-            return;
-        }
+        if (condition == nullptr && initializer == nullptr && parameter == nullptr) return;
         const auto& tree = (condition != nullptr ? condition
                             : initializer != nullptr ? initializer
                                                      : &parameter->initializer)->tree();
@@ -2069,7 +2071,7 @@ private:
             if (value.token < subject->first || value.token >= subject->last) return;
             const auto* target = scopes_.lookup(value.name(), point);
             output.push_back({key, value.path, value.name(), target, false, false, false, true});
-            if (target != nullptr) add_referents(*target, key, output, depth + 1);
+            if (target != nullptr) add_referents(*target, key, output, seen);
         });
     }
 

@@ -2642,6 +2642,27 @@ TEST_CASE("a parenthesized operand of postfix & or ++ is not moved", "[last-use]
     CHECK(cpp1.find("cpp2::move") == std::string::npos);
 }
 
+TEST_CASE("statement parameters that refer to each other are followed once each",
+          "[last-use][hunt]") {
+    // Each mention of a parameter is a use of the names its initializer
+    // mentions; following them once per parameter keeps the work linear.
+    auto source = std::string{"f: (a: int, b: int, c: int) -> int = a;\n"
+                              "main: () = {\n    p0 := 1;\n"};
+    for (auto level = 1; level <= 24; ++level) {
+        const auto previous = "p" + std::to_string(level - 1);
+        source += "    (p" + std::to_string(level) + " := f(" + previous + ", " + previous +
+            ", " + previous + ")) {\n";
+    }
+    source += "    _ = p24 + p24;\n" + std::string(24, '}') + "\n}\n";
+    const auto result = cppfrontier::translator{}.translate_source(source);
+    CHECK_FALSE(result.has_errors());
+    // A parameter in its own initializer is an error, and is followed once.
+    const auto own = cppfrontier::translator{}.translate_source(
+        "f: (a: int, b: int, c: int, d: int, e: int, g: int) -> int = a;\n"
+        "main: () = { (x := f(x, x, x, x, x, x)) { _ = x + x + x + x + x + x + x + x; } }\n");
+    CHECK(own.has_errors());
+}
+
 TEST_CASE("captures and move-this members move from their last use", "[last-use]") {
     const auto cpp1 = last_use_output(
         "g: (x: _) = { }\n"
