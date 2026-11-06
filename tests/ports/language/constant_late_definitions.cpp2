@@ -6,6 +6,8 @@
 // or after it in the source, also across namespaces and templates. A function
 // or object that names such a constant follows it. `early` names the
 // namespace function `f`, not the member `u::f`, so a signature evaluates it.
+// A constructor or operator defined after the types is named by its type
+// and its token.
 use: () -> int = N::b + c;
 N: namespace = {
     a :== M::u::f() + 1;
@@ -31,8 +33,21 @@ T: <X: type> type = {
     h: () -> int == other().v + sizeof(X);
 }
 e: int == T<char>::h();
+total :== (V(1) + V(2)).n;
+same_first :== V(5) == V(5);
+V: type = {
+    public n: int = 0;
+    operator=: (out this, x: int) == { n = x + Helper().extra; }
+    operator+: (this, o: V) -> V == V(n + o.n);
+    operator==: (this, o: V) -> bool == n == o.n;
+}
+Helper: type = { public extra: int = 100; }
+one: V == 1;
+same :== V(3) == V(3);
+differ :== V(3) != V(4);
 main: () = {
     arr: std::array<int, 3> = ();
     std::cout << N::a << " " << N::b << " " << c << " " << d << " " << e << " " << use() << " "
               << x << " " << g(arr) << "\n";
+    std::cout << total << " " << one.n << " " << same << differ << same_first << "\n";
 }

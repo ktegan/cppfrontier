@@ -3909,8 +3909,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     // The operator functions that the source of `declaration` may call: one
     // for each operator token, `operator[]` for a `[`, `operator()` for a `(`
     // after an operand, `operator==` also for `!=`, and `operator<=>` also for
-    // each relation.
-    const auto called_operators = [&](const ir_declaration& declaration) {
+    // each relation. With `declared`, the `==` or `:=` that declares a
+    // constant or constexpr function, its first outside brackets, is not one.
+    const auto called_operators = [&](const ir_declaration& declaration, bool declared = false) {
         const auto ends_operand = [](const token& value) {
             return value.kind == token_kind::identifier || value.text == ")" ||
                 value.text == "]" || value.text == ">" ||
@@ -3923,10 +3924,18 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         const auto first = std::lower_bound(source_tokens.begin(), source_tokens.end(),
             at(span.begin),
             [&](const auto* value, const auto& position) { return at(value->span.begin) < position; });
+        auto depth = 0;
         for (auto current = first;
              current != source_tokens.end() && at((*current)->span.begin) <= source_end(declaration);
              ++current) {
             const auto& value = **current;
+            if (value.text == "(" || value.text == "[" || value.text == "{") ++depth;
+            else if (value.text == ")" || value.text == "]" || value.text == "}") --depth;
+            // `k :== v` declares with `:=` and `=`.
+            if (declared && depth == 0 && (value.text == "==" || value.text == ":=")) {
+                declared = false;
+                continue;
+            }
             if (value.text == "(") {
                 if (current != first && ends_operand(**(current - 1))) result.insert("operator()");
             }
@@ -4073,7 +4082,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     // defined with the definitions, after what it names, and a constexpr
     // member that names one is defined late, as are its outermost type's
     // constants. A name that lookup found names what it found, and another
-    // each declaration of that name.
+    // each declaration of that name; a constructor is named by its type's
+    // name, and an operator function by its token.
     auto constants_defined_late = std::set<const ir_declaration*>{};
     {
         // The outermost type of each type-scope constant defined out of line,
@@ -4081,11 +4091,16 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         auto alias_types = std::map<const ir_declaration*, const ir_declaration*>{};
         auto type_aliases = std::multimap<const ir_declaration*, const ir_declaration*>{};
         auto outermost_types = std::map<const ir_declaration*, const ir_declaration*>{};
+        auto constructed_types = std::map<const ir_declaration*, const ir_declaration*>{};
         const auto collect = [&](const auto& self, const ir_declaration& declaration,
                                  const ir_declaration* outermost) -> void {
             if (is_type(declaration) && outermost == nullptr) outermost = &declaration;
             for (const auto& member : declaration.members) {
                 if (outermost != nullptr) outermost_types.emplace(&member, outermost);
+                if (is_type(declaration) && member.kind == declaration_kind::function &&
+                    member.name == "operator=") {
+                    constructed_types.emplace(&member, &declaration);
+                }
                 if (is_type(declaration) && !member.is_lazy &&
                     is_alias_defined_out_of_line(declaration, member)) {
                     alias_types.emplace(&member, outermost);
@@ -4139,6 +4154,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     begin = end + 2;
                 }
             }
+            for (auto& name : called_operators(declaration, true)) {
+                if (name != declaration.name) by_name.emplace(std::move(name), &declaration);
+            }
         };
         ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
             if ((value.kind == declaration_kind::function && value.is_constexpr) ||
@@ -4159,6 +4177,11 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         while (!pending.empty()) {
             const auto* declaration = pending.back();
             pending.pop_back();
+            // A constructor is named by its type.
+            if (const auto found = constructed_types.find(declaration);
+                found != constructed_types.end()) {
+                declaration = found->second;
+            }
             for (auto [entry, last] = by_name.equal_range(declaration->name); entry != last; ++entry) {
                 make_late(*entry->second);
             }
