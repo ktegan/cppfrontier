@@ -155,7 +155,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `postfix-star-in-template-argument`. In a template argument `|` and `&` are
   Cpp1 operators, as in `std::bitset<A | B>`. C arrays such as
   `std::unique_ptr<int[]>` pass through, since Cpp2 has no other way to write
-  them.
+  them. In an expression, a template argument that begins with `*`, `const`
+  or `type`, or is a function type such as `(x: int) -> int`, is a type-id.
 - **`sizeof`, `alignof` and `typeid`** take a Cpp2 type-id when their
   argument begins with `*` or `const`, and check it as a template argument:
   `sizeof(*int)` is `sizeof(int*)`, `alignof(const T)` is
