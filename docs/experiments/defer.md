@@ -199,9 +199,9 @@ is always an identifier.
   order of registration. An assignment in the body constructs a deferred
   local when it is uninitialized on every path that runs the body, and
   assigns to it when it is initialized on every one; a local initialized on
-  some of them only is `use-before-initialization`. Only these normal exits are checked: a path that
-  leaves by an exception, from a `throw` or from any statement that throws,
-  is not analyzed. So a defer body may read a deferred local that a later
+  some of them only is `use-before-initialization`. Only these normal exits
+  are checked: a path that leaves by an exception, from a `throw` or from
+  any statement that throws, is not analyzed. So a defer body may read a deferred local that a later
   statement initializes, and if an earlier statement throws, the read
   finds it uninitialized and fails `deferred_init`'s contract check at run
   time:
@@ -214,6 +214,13 @@ is always an identifier.
       x = 1;
   }
   ```
+- A `catch` handler starts from the states in which its `try` block may
+  throw after the defers registered inside the block have run, as they do
+  while the exception unwinds; so `try { defer { x = 1; } g(); } catch (_)
+  { x = 2; }` assigns `x` in the handler. These runs are not checked
+  either, except that an assignment in them must construct where it does on
+  the normal exits, so `try { defer { x = 1; } x = may(); } catch (_) {
+  x = 3; }` is `use-before-initialization`.
 - `return s;` of a name that a defer registered earlier in an enclosing
   block, or a postcondition, mentions lowers to `return std::as_const(s);`,
   and named return values are copied rather than moved. The defer and the

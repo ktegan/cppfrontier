@@ -285,3 +285,29 @@ TEST_CASE("a defer body constructs a deferred local on every path that runs it o
     CHECK(has_diagnostic(result, "use-before-initialization", 10));
     CHECK(result.diagnostics.size() == 2);
 }
+
+TEST_CASE("a handler starts from the state after the defers that a throw runs",
+          "[experiments][defer][hunt]") {
+    CHECK(run_program(
+              "#include <iostream>\n"
+              "g: (n: int) = { if n > 0 { throw(n); } }\n"
+              "f: (n: int) -> int = {\n"
+              "    x: int;\n"
+              "    try { defer { x = 1; } g(n); } catch (_) { x = 2; }\n"
+              "    y: int;\n"
+              "    try { { defer { y = 3; } g(0); } g(n); } catch (_) { y = 4; }\n"
+              "    return x * 10 + y;\n"
+              "}\n"
+              "main: () = { std::cout << f(0) << \" \" << f(1) << \"\\n\"; }\n",
+              "handler_after_defers") == "13 24\n");
+    const auto result = translate(
+        "may: () -> int = 1;\n"                                                    // 1
+        "f: () -> int = {\n"                                                       // 2
+        "    x: int;\n"                                                            // 3
+        "    try { defer { x = 1; } x = may(); } catch (_) { x = 3; }\n"           // 4
+        "    return x;\n"                                                          // 5
+        "}\n");
+    for (const auto& issue : result.diagnostics) INFO(issue.message);
+    CHECK(has_diagnostic(result, "use-before-initialization", 4));
+    CHECK(result.diagnostics.size() == 1);
+}

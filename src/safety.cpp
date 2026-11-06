@@ -557,8 +557,10 @@ struct analysis_context final {
     // `that$` would copy by calling the constructor again; and its span.
     const scope_entry* copied_that = nullptr;
     source_span copy_span;
-    // Inside a `try` block with handlers: the states in which it may throw.
+    // Inside a `try` block with handlers: the states in which it may throw,
+    // and the number of defer statements registered outside it.
     std::vector<analysis_state>* throws = nullptr;
+    std::size_t throw_defers = 0;
 
     // Whether moves are followed: for every tracked name under experiment
     // `use-after-move`, and for values of `@linear` types under `linear`.
@@ -1075,15 +1077,18 @@ auto check_reads(const statement& statement, const std::vector<const parsed_expr
 
 // Runs the defer bodies registered after the first `registered`, in reverse
 // order, on a path that leaves their blocks. While one runs, it and the later
-// ones are not registered.
+// ones are not registered. A throw from one terminates the program, so it
+// reaches no handler.
 auto run_defers(analysis_state& state, std::size_t registered, const analysis_context& context)
     -> void {
     const auto pending = std::vector(context.defers->begin() + static_cast<std::ptrdiff_t>(registered),
                                      context.defers->end());
+    auto body_context = context;
+    body_context.throws = nullptr;
     for (auto index = pending.size(); index-- > 0;) {
         context.defers->resize(registered + index);
         const auto& [defer, loop_depth] = pending[index];
-        state = analyze_branch(defer->as<statement::block_form>().body, state, context,
+        state = analyze_branch(defer->as<statement::block_form>().body, state, body_context,
                                loop_depth);
     }
     context.defers->insert(context.defers->end(), pending.begin(), pending.end());
@@ -1175,7 +1180,9 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
     // throw: the state now, with the initializations made since `from`, by
     // default the state before the statement, undone, since a throw undoes
     // them (an `out` argument's object is destroyed, and an assignment
-    // constructs last).
+    // constructs last), and then the defers registered inside the try block
+    // run. A path that leaves by an exception is not checked, so their
+    // diagnostics are dropped.
     auto before = std::optional<analysis_state>{};
     const auto record_throw = [&](const analysis_state* from = nullptr) {
         if (context.throws == nullptr) return;
@@ -1186,6 +1193,16 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
             if (found == (from ? *from : *before).locals.end()) continue;
             local.initialization = found->second.initialization;
             local.conditional_out = found->second.conditional_out;
+        }
+        if (context.defers->size() > context.throw_defers) {
+            auto dropped = std::vector<diagnostic>{};
+            const auto unwinding = analysis_context{dropped, context.plan, context.scopes,
+                context.expressions, context.callees, context.use_after_move,
+                context.try_operator, context.loops, context.defers, context.linear_types,
+                context.reported, context.assignments,
+                context.loop_diagnostics != nullptr ? context.loop_diagnostics : &dropped};
+            run_defers(thrown, context.throw_defers, unwinding);
+            thrown.leaves = false;
         }
         context.throws->push_back(std::move(thrown));
     };
@@ -1245,9 +1262,12 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
             if (!block->parameters.empty()) record_throw();
             // A handler starts from each state in which the try block may
             // throw, which may also reach an enclosing try block.
-            auto throws = std::vector<analysis_state>{state};
+            auto throws = std::vector<analysis_state>{};
             auto body_context = context;
-            if (!block->handlers.empty()) body_context.throws = &throws;
+            if (!block->handlers.empty()) {
+                body_context.throws = &throws;
+                body_context.throw_defers = context.defers->size();
+            }
             auto paths = std::vector<analysis_state>{};
             paths.push_back(analyze_branch(block->body, state, body_context, loop_depth));
             if (context.throws != nullptr && !block->handlers.empty()) {
@@ -1255,6 +1275,7 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
             }
             auto thrown = std::vector<const analysis_state*>{};
             for (const auto& path : throws) thrown.push_back(&path);
+            if (thrown.empty()) thrown.push_back(&state);
             const auto throwing = join(state, thrown);
             for (const auto& handler : block->handlers) {
                 auto caught = throwing;
@@ -1303,6 +1324,7 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
                     context.try_operator, context.loops, context.defers, context.linear_types,
                     context.reported, context.assignments, &context.diagnostics};
                 again.throws = context.throws;
+                again.throw_defers = context.throw_defers;
                 paths = analyze_iteration(statement, *loop, join(state, {&state, &paths.next}),
                                           again, loop_depth);
             }
