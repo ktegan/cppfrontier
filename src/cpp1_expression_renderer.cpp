@@ -603,8 +603,7 @@ private:
         }
         if (!member && names_lazy_object(index)) return cpp1_identifier(value.text) + ".value()";
         if (!member && previous != "::" && wrapped(value.text) && previous != "out" &&
-            next != "=" &&
-            !(next == "." && (token(index + 2) == "construct" || token(index + 2) == "value"))) {
+            next != "=") {
             return cpp1_identifier(value.text) + ".value()";
         }
         if (!member && previous != "::" && next != "::" && is_support_name(value.text)) {
@@ -1428,10 +1427,14 @@ private:
         return text;
     }
 
-    // The operand of a postfix `&`, `++` or `--`: as upstream, a name is not
-    // moved from, while a call's callee may be.
+    // The operand of a postfix `&`, `++` or `--`: as upstream, a name, also
+    // parenthesized, is not moved from, while a call's callee may be.
     auto render_operand(const expression& node) -> std::string {
-        return node.kind == expression_kind::name || node.kind == expression_kind::member
+        const auto* operand = &node;
+        while (operand->kind == expression_kind::group && operand->children.size() == 1) {
+            operand = &operand->children.front();
+        }
+        return operand->kind == expression_kind::name || operand->kind == expression_kind::member
             ? render_lvalue(node) : render(node);
     }
 
@@ -1868,7 +1871,7 @@ private:
                             token.kind == expression_token_kind::string;
                     });
                 if (!parameter->type.empty() && (value.kind == expression_kind::group ||
-                        (has_literal && (is_arithmetic_type(parameter->type) || reassigned)))) {
+                        (has_literal && is_arithmetic_type(parameter->type) && !reassigned))) {
                     text = "std::type_identity_t<" +
                         parameter->type + ">{" +
                         (value.kind == expression_kind::group ? text.substr(1, text.size() - 2)

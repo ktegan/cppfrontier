@@ -1,0 +1,40 @@
+// Source: functions.md "Captures"; [expr.prim.lambda.capture] (init-captures
+// are initialized in order).
+// Exercises: a function expression's captures are evaluated in the order
+// they are written, also when one is repeated, is in a string interpolation,
+// or moves a local at its last use.
+#include <iostream>
+#include <string>
+
+trace: std::string = ();
+
+tick: (s: std::string) -> std::string = {
+    trace += s;
+    return s;
+}
+
+item: type = {
+    public name: std::string;
+    operator=: (out this, n: std::string) = { name = n; }
+    operator=: (out this, that) = { name = that.name; std::cout << "copy (name)$ "; }
+    operator=: (out this, move that) = { name = that.name; std::cout << "move (name)$ "; }
+}
+
+main: () = {
+    f := :() = std::cout << tick("a")$ << tick("b")$ << tick("c")$;
+    std::cout << trace << ": ";
+    f();
+    std::cout << "\n";
+
+    trace = "";
+    g := :() = std::cout << "(tick(\"a\")$)$" << tick("b")$;
+    std::cout << trace << ": ";
+    g();
+    std::cout << "\n";
+
+    x: item = "x";
+    y: item = "y";
+    h := :() = std::cout << x$.name << y$.name << x$.name;
+    h();
+    std::cout << "\n";
+}

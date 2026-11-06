@@ -1,0 +1,29 @@
+// Source: objects.md "Guaranteed initialization". A deferred local is read
+// through the runtime's `value()` everywhere, also where its own type has
+// members named `value` or `construct`, and a later assignment assigns as an
+// initialized local's does: `n = 2.5;` converts, as it would after `n: int = 1;`.
+#include <iostream>
+#include <optional>
+#include <string>
+
+Builder: type = {
+    public parts: std::string = "";
+    construct: (inout this, s: std::string) -> std::string = { parts += s; return parts; }
+    value: (this) -> std::string = parts;
+}
+
+main: () = {
+    o: std::optional<int>;
+    o = 4;
+    std::cout << o.value() << o.has_value() << "\n";
+    b: Builder;
+    b = ();
+    std::cout << b.construct("ab") << b.construct("c") << b.value() << "\n";
+    n: int;
+    n = 1;
+    n = 2.5;
+    m: short;
+    m = 3;
+    m = n + 4;
+    std::cout << n << m << "\n";
+}

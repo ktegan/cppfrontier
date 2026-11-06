@@ -304,6 +304,43 @@ auto evaluated_before(const expression_text& text, std::size_t first, std::size_
     }
 }
 
+// Whether the mention at token `token` of `text`, a condition, is evaluated
+// whenever the condition is `outcome`: every operand of a chain of `&&` is
+// evaluated when it is true, and of `||` when it is false, through `!` and
+// parentheses.
+auto evaluated_on_outcome(const expression_text& text, std::size_t token, bool outcome)
+    -> bool {
+    auto known = std::optional<bool>{outcome};
+    for (const auto* node = &text.root;;) {
+        const auto index = child_holding(*node, token);
+        if (!index) return true;
+        const auto& child = node->children[*index];
+        if (is_short_circuit(text, *node)) {
+            const auto conjunction = text.tokens[node->children.front().last].text == "&&";
+            if (!known || *known != conjunction) {
+                if (*index > 0) return false;
+                known.reset();
+            }
+        }
+        else if (node->kind == expression_kind::inspect &&
+                 child.kind == expression_kind::alternative) {
+            return false;
+        }
+        else if (known && node->kind == expression_kind::prefix) {
+            for (auto op = node->first; op < child.first; ++op) {
+                if (text.tokens[op].text == "!") known = !*known;
+                else known.reset();
+                if (!known) break;
+            }
+        }
+        else if ((node->kind != expression_kind::group &&
+                  node->kind != expression_kind::sequence) || node->children.size() != 1) {
+            known.reset();
+        }
+        node = &child;
+    }
+}
+
 // Whether one of `outs`, `out` arguments, is evaluated on every path through
 // the operands from the choices at `depth`.
 auto evaluated_on_every_path(const std::vector<const local_use*>& outs, std::size_t depth = 0)
@@ -546,6 +583,9 @@ struct analysis_context final {
     // The `@linear` types declared in the program.
     const std::set<symbol_id>* linear_types;
     std::set<flow_report>* reported;
+    // The assignments, by statement and target token, analyzed where their
+    // deferred local was initialized.
+    std::set<std::pair<statement_id, std::size_t>>* assignments;
     // While a loop is analyzed again from the state of its next iteration,
     // where `move-in-loop` is reported; other diagnostics go to `diagnostics`
     // and are dropped, since the first pass found them.
@@ -554,6 +594,10 @@ struct analysis_context final {
     // `that$` would copy by calling the constructor again; and its span.
     const scope_entry* copied_that = nullptr;
     source_span copy_span;
+    // Inside a `try` block with handlers: the states in which it may throw,
+    // and the number of defer statements registered outside it.
+    std::vector<analysis_state>* throws = nullptr;
+    std::size_t throw_defers = 0;
 
     // Whether moves are followed: for every tracked name under experiment
     // `use-after-move`, and for values of `@linear` types under `linear`.
@@ -795,7 +839,6 @@ auto analyze_moves(const statement& statement, const local_uses& uses, analysis_
 
 auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statements,
                         analysis_state& state, const analysis_context& context, int loop_depth,
-                        std::vector<analysis_state>* states = nullptr,
                         const source_span* body_end = nullptr) -> void;
 
 auto report_uninitialized(const local_state& local, std::vector<diagnostic>& diagnostics)
@@ -824,14 +867,12 @@ auto close_scope(const analysis_state& outer, analysis_state& inner,
     });
 }
 
-// Analyzes a nested body from `before`. With `states`, it receives the
-// state before each statement and at the end.
+// Analyzes a nested body from `before`.
 auto analyze_branch(const std::vector<std::unique_ptr<statement>>& statements,
                     const analysis_state& before, const analysis_context& context,
-                    int loop_depth, std::vector<analysis_state>* states = nullptr)
-    -> analysis_state {
+                    int loop_depth) -> analysis_state {
     auto result = before;
-    analyze_statements(statements, result, context, loop_depth, states);
+    analyze_statements(statements, result, context, loop_depth);
     close_scope(before, result, context);
     return result;
 }
@@ -913,8 +954,38 @@ auto analyze_expression(const statement& statement, const parsed_expression& tex
     for (const auto& [entry, local_uses] : uses) {
         auto& local = state.locals.at(entry);
         report_repeated_out(*entry, local, local_uses, text, statement.span, context);
-        if (!is_pending(local)) continue;
+        const auto at = [&](std::size_t token) { return token_span(text, token, statement.span); };
+        // An assignment that constructs `local` on some paths only.
+        const auto report_mixed = [&](std::size_t token) {
+            report_once(local, context.diagnostics, "use-before-initialization", at(token),
+                "local variable " + local.name + " cannot be initialized here, where it is "
+                    "initialized on some paths only");
+        };
+        // A defer body is analyzed on each path that leaves its block, and an
+        // assignment in it constructs on all of them or none.
+        if (!is_pending(local)) {
+            if (local.deferred && constructs) {
+                const auto access = initialization_access_of(local_uses, text.tree());
+                if (access.assignment &&
+                    context.assignments->insert({statement.id, access.assigned}).second) {
+                    const auto& constructions = context.plan.constructions[statement.id];
+                    if (std::any_of(constructions.begin(), constructions.end(),
+                                    [&](const construction& value) {
+                                        return value.position == access.assigned;
+                                    })) {
+                        report_mixed(access.assigned);
+                    }
+                }
+            }
+            continue;
+        }
         auto access = initialization_access_of(local_uses, text.tree());
+        // An assignment's right operand is evaluated first, so an `out`
+        // argument there initializes the local that the assignment assigns.
+        if (access.assignment && (access.out_argument || access.conditional_out)) {
+            access.assignment = false;
+            if (!access.out_argument) report_mixed(access.assigned);
+        }
         // Initializing a local that is initialized on some paths only reads it.
         const auto reinitialized = local.initialization == initialization_state::partial &&
             !local.conditional_out && (access.assignment || access.out_argument) &&
@@ -928,7 +999,6 @@ auto analyze_expression(const statement& statement, const parsed_expression& tex
             access.out_argument = false;
             access.read_at(access.position);
         }
-        const auto at = [&](std::size_t token) { return token_span(text, token, statement.span); };
         const auto read_at = access.read_span.value_or(at(access.read_position));
         if (access.assignment || access.out_argument) {
             if (loop_depth > local.loop_depth) {
@@ -940,6 +1010,10 @@ auto analyze_expression(const statement& statement, const parsed_expression& tex
                 positions.push_back(access.position);
                 // A statement analyzed again, in a loop or a defer body, constructs once.
                 auto& constructions = context.plan.constructions[statement.id];
+                if (access.assignment &&
+                    context.assignments->contains({statement.id, access.assigned})) {
+                    report_mixed(access.assigned);
+                }
                 if (access.assignment &&
                     std::none_of(constructions.begin(), constructions.end(),
                                  [&](const construction& value) {
@@ -960,10 +1034,16 @@ auto analyze_expression(const statement& statement, const parsed_expression& tex
                     (condition ? "in a condition " : "") + "before it was initialized" +
                     out_hint(local));
         }
-        else if (access.conditional_out && !access.assignment && !access.out_argument &&
-                 local.initialization == initialization_state::uninitialized) {
-            local.initialization = initialization_state::partial;
-            local.conditional_out = true;
+        else if (access.conditional_out && !access.assignment && !access.out_argument) {
+            if (loop_depth > local.loop_depth) {
+                report_once(local, context.diagnostics, "initialization-in-loop",
+                    at(access.position),
+                    "local variable " + local.name + " cannot be initialized inside a loop");
+            }
+            else if (local.initialization == initialization_state::uninitialized) {
+                local.initialization = initialization_state::partial;
+                local.conditional_out = true;
+            }
         }
     }
     // Deferred locals other than named return values are initialized in declaration order.
@@ -1007,6 +1087,34 @@ auto analyze_expression(const statement& statement, const parsed_expression& tex
     for (auto* local : initialized) local->initialization = initialization_state::initialized;
 }
 
+// Initializes, in `when_true` and `when_false`, the deferred locals that
+// `condition`, evaluated by `statement` from `entered`, passes as `out`
+// arguments evaluated whenever it is true or false, as in
+// `if ok && parse(out n) { use(n); }`.
+auto initialize_on_outcome(const statement& statement, const parsed_expression& condition,
+                           const analysis_state& entered, analysis_state& when_true,
+                           analysis_state& when_false, const analysis_context& context) -> void {
+    const auto point = context.scopes.at(statement);
+    for (const auto& [entry, uses] : uses_of_locals(condition, entered, context, point, false)) {
+        const auto& local = when_true.locals.at(entry);
+        if (entered.locals.at(entry).initialization != initialization_state::uninitialized ||
+            local.initialization != initialization_state::partial || !local.conditional_out ||
+            local.reported) {
+            continue;
+        }
+        for (auto [state, outcome] : {std::pair{&when_true, true}, {&when_false, false}}) {
+            if (std::any_of(uses.begin(), uses.end(), [&](const local_use& use) {
+                    return use.role == mention_role::out &&
+                        evaluated_on_outcome(condition.tree(), use.token, outcome);
+                })) {
+                auto& initialized = state->locals.at(entry);
+                initialized.initialization = initialization_state::initialized;
+                initialized.conditional_out = false;
+            }
+        }
+    }
+}
+
 // Reports a read in `texts`, the texts of a contract, of a deferred local
 // that is not yet initialized. A contract may not be evaluated, so its `out`
 // arguments do not initialize, and its mentions never consume a linear value.
@@ -1040,15 +1148,18 @@ auto check_reads(const statement& statement, const std::vector<const parsed_expr
 
 // Runs the defer bodies registered after the first `registered`, in reverse
 // order, on a path that leaves their blocks. While one runs, it and the later
-// ones are not registered.
+// ones are not registered. A throw from one terminates the program, so it
+// reaches no handler.
 auto run_defers(analysis_state& state, std::size_t registered, const analysis_context& context)
     -> void {
     const auto pending = std::vector(context.defers->begin() + static_cast<std::ptrdiff_t>(registered),
                                      context.defers->end());
+    auto body_context = context;
+    body_context.throws = nullptr;
     for (auto index = pending.size(); index-- > 0;) {
         context.defers->resize(registered + index);
         const auto& [defer, loop_depth] = pending[index];
-        state = analyze_branch(defer->as<statement::block_form>().body, state, context,
+        state = analyze_branch(defer->as<statement::block_form>().body, state, body_context,
                                loop_depth);
     }
     context.defers->insert(context.defers->end(), pending.begin(), pending.end());
@@ -1129,17 +1240,47 @@ auto analyze_iteration(const statement& statement, const statement::loop_form& l
     return result;
 }
 
-// Analyzes `statements` from `state`. With `states`, it receives the state
-// before each statement and at the end. With `body_end`, they are a function
+// Analyzes `statements` from `state`. With `body_end`, they are a function
 // body, whose end returns.
 auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statements,
                         analysis_state& state, const analysis_context& context, int loop_depth,
-                        std::vector<analysis_state>* states, const source_span* body_end)
+                        const source_span* body_end)
     -> void {
     const auto registered = context.defers->size();
+    // Records, inside a try block, a state in which the current statement may
+    // throw: the state now, with the initializations made since `from`, by
+    // default the state before the statement, undone, since a throw undoes
+    // them (an `out` argument's object is destroyed, and an assignment
+    // constructs last), and the moves made since then possibly made, and then
+    // the defers registered inside the try block run. A path that leaves by an exception is not checked, so their
+    // diagnostics are dropped.
+    auto before = std::optional<analysis_state>{};
+    const auto record_throw = [&](const analysis_state* from = nullptr) {
+        if (context.throws == nullptr) return;
+        auto thrown = state;
+        thrown.leaves = false;
+        for (auto& [entry, local] : thrown.locals) {
+            const auto found = (from ? *from : *before).locals.find(entry);
+            if (found == (from ? *from : *before).locals.end()) continue;
+            local.initialization = found->second.initialization;
+            local.conditional_out = found->second.conditional_out;
+            merge_moves(local, found->second);
+        }
+        if (context.defers->size() > context.throw_defers) {
+            auto dropped = std::vector<diagnostic>{};
+            const auto unwinding = analysis_context{dropped, context.plan, context.scopes,
+                context.expressions, context.callees, context.use_after_move,
+                context.try_operator, context.loops, context.defers, context.linear_types,
+                context.reported, context.assignments,
+                context.loop_diagnostics != nullptr ? context.loop_diagnostics : &dropped};
+            run_defers(thrown, context.throw_defers, unwinding);
+            thrown.leaves = false;
+        }
+        context.throws->push_back(std::move(thrown));
+    };
     for (const auto& statement_ptr : statements) {
         const auto& statement = *statement_ptr;
-        if (states != nullptr) states->push_back(state);
+        if (context.throws != nullptr) before = state;
         const auto point = context.scopes.at(statement);
         // A defer body runs when a path leaves the block.
         if (statement.kind == statement_kind::defer_statement) {
@@ -1153,6 +1294,7 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
             if (!declaration.initializer.empty()) {
                 analyze_expression(statement, declaration.initializer, state,
                                    context, loop_depth, text_kind::initializer, point);
+                record_throw();
             }
             // A let-else `else` block leaves the scope.
             if (declaration_form->is_let_else) {
@@ -1167,6 +1309,7 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
                      std::get_if<statement::destructuring_form>(&statement.form)) {
             analyze_expression(statement, destructuring->initializer, state,
                                context, loop_depth, text_kind::other, point);
+            record_throw();
             if (destructuring->is_let_else) {
                 static_cast<void>(analyze_branch(destructuring->else_body, state, context,
                                                  loop_depth));
@@ -1188,29 +1331,23 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
                     declare(state, *entry, loop_depth, context);
                 }
             }
-            // A handler starts from the join of the states before and after
-            // each statement of the try block.
-            auto steps = std::vector<analysis_state>{};
-            auto paths = std::vector<analysis_state>{};
-            paths.push_back(analyze_branch(block->body, state, context, loop_depth,
-                                           block->handlers.empty() ? nullptr : &steps));
-            // A throw from an expression statement undoes its initializations:
-            // an assignment constructs last, and an `out` argument is destroyed
-            // when its expression throws. So after a last such statement, only
-            // its moves reach a handler.
-            if (!block->handlers.empty() && !block->body.empty() &&
-                (block->body.back()->kind == statement_kind::expression ||
-                 block->body.back()->kind == statement_kind::discard_statement)) {
-                const auto& before_last = steps[steps.size() - 2];
-                for (auto& [entry, local] : steps.back().locals) {
-                    const auto before = before_last.locals.find(entry);
-                    if (before == before_last.locals.end()) continue;
-                    local.initialization = before->second.initialization;
-                    local.conditional_out = before->second.conditional_out;
-                }
+            if (!block->parameters.empty()) record_throw();
+            // A handler starts from each state in which the try block may
+            // throw, which may also reach an enclosing try block.
+            auto throws = std::vector<analysis_state>{};
+            auto body_context = context;
+            if (!block->handlers.empty()) {
+                body_context.throws = &throws;
+                body_context.throw_defers = context.defers->size();
             }
-            auto thrown = std::vector<const analysis_state*>{&state};
-            for (const auto& step : steps) thrown.push_back(&step);
+            auto paths = std::vector<analysis_state>{};
+            paths.push_back(analyze_branch(block->body, state, body_context, loop_depth));
+            if (context.throws != nullptr && !block->handlers.empty()) {
+                context.throws->insert(context.throws->end(), throws.begin(), throws.end());
+            }
+            auto thrown = std::vector<const analysis_state*>{};
+            for (const auto& path : throws) thrown.push_back(&path);
+            if (thrown.empty()) thrown.push_back(&state);
             const auto throwing = join(state, thrown);
             for (const auto& handler : block->handlers) {
                 auto caught = throwing;
@@ -1230,7 +1367,9 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
             if (statement.kind == statement_kind::for_statement) {
                 analyze_expression(statement, loop->condition, state, context, loop_depth,
                                    text_kind::other, point);
+                record_throw();
             }
+            const auto entered = state;
             auto paths = analyze_iteration(statement, *loop, state, context, loop_depth);
             // A second pass, from the paths that reach the loop and its next
             // iteration, finds the uses of a move made in the previous one. A
@@ -1252,10 +1391,12 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
             }
             if (carries) {
                 auto dropped = std::vector<diagnostic>{};
-                const auto again = analysis_context{dropped, context.plan, context.scopes,
+                auto again = analysis_context{dropped, context.plan, context.scopes,
                     context.expressions, context.callees, context.use_after_move,
                     context.try_operator, context.loops, context.defers, context.linear_types,
-                    context.reported, &context.diagnostics};
+                    context.reported, context.assignments, &context.diagnostics};
+                again.throws = context.throws;
+                again.throw_defers = context.throw_defers;
                 paths = analyze_iteration(statement, *loop, join(state, {&state, &paths.next}),
                                           again, loop_depth);
             }
@@ -1264,15 +1405,22 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
             auto after = join(state, exits);
             for (auto& [entry, local] : after.locals) local.carried = state.locals.at(entry).carried;
             state = std::move(after);
+            record_throw(&entered);
         }
         else if (const auto* branch = std::get_if<statement::if_form>(&statement.form)) {
+            const auto entered = state;
             analyze_expression(statement, branch->condition, state, context, loop_depth,
                                text_kind::condition, point);
+            record_throw();
             auto bound = state;
+            auto otherwise = state;
+            initialize_on_outcome(statement, branch->condition, entered, bound, otherwise,
+                                  context);
             declare_bindings(bound, branch->bindings, loop_depth, context);
             auto then_state = analyze_branch(branch->body, bound, context, loop_depth);
             close_scope(state, then_state, context);
-            const auto else_state = analyze_branch(branch->else_body, state, context, loop_depth);
+            const auto else_state = analyze_branch(branch->else_body, otherwise, context,
+                                                   loop_depth);
             check_branch_initialization(state, then_state.leaves ? else_state : then_state,
                                         else_state.leaves ? then_state : else_state,
                                         statement.span, context.diagnostics);
@@ -1283,6 +1431,7 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
             const auto& text = statement.as<statement::expression_form>().text;
             analyze_expression(statement, text, state, context, loop_depth, text_kind::statement,
                                point);
+            record_throw();
             const auto& tokens = text.tree().tokens;
             // A path that throws needs no local initialized.
             if (!tokens.empty() && tokens.front().text == "throw") {
@@ -1315,11 +1464,13 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
                                                                &contract->message};
             for (const auto& flag : contract->flags) texts.push_back(&flag);
             check_reads(statement, texts, state, context);
+            record_throw();
         }
         else if (statement.kind == statement_kind::return_statement) {
             const auto& text = statement.as<statement::expression_form>().text;
             analyze_expression(statement, text, state, context, loop_depth,
                                text_kind::initializer, point);
+            record_throw();
             const auto* value = whole_expression(text.tree());
             leave_function(state, statement.span, context, false,
                            value != nullptr && is_single_name(*value)
@@ -1327,7 +1478,6 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
                                : nullptr);
         }
     }
-    if (states != nullptr) states->push_back(state);
     if (!state.leaves) {
         if (body_end != nullptr) leave_function(state, *body_end, context, true);
         else run_defers(state, registered, context);
@@ -1363,6 +1513,7 @@ auto analyze_expression_body(const ir_declaration& declaration, analysis_state& 
             local.initialization = initialization_state::initialized;
         }
         else if (access.conditional_out) {
+            local.initialization = initialization_state::partial;
             local.conditional_out = true;
         }
     }
@@ -1949,6 +2100,25 @@ auto let_else_initializer(const statement& value) -> const parsed_expression* {
     return nullptr;
 }
 
+// The text lowering renders for a single-expression body: `_ = value` discards `value`.
+auto expression_body_text(const parsed_expression& body) -> parsed_expression {
+    const auto& tokens = body.tree().tokens;
+    if (tokens.size() > 2 && tokens[0].text == "_" && tokens[1].text == "=") {
+        return parsed_expression{body.source().substr(body.source().find('=') + 1)};
+    }
+    return body;
+}
+
+// Whether `entry` is a member of `owner` whose mention uses an object of it:
+// not a nested type, an `==` member or a template parameter.
+auto object_member(const scope_model& scopes, const scope_entry& entry, const scope_entry& owner)
+    -> bool {
+    using enum scope_model::entry_kind;
+    return entry.kind != template_parameter && entry.kind != type &&
+        entry.kind != concept_declaration && !(entry.kind == object && entry.is_static_or_alias) &&
+        scopes.declared_in(entry, owner);
+}
+
 struct last_use_candidate final {
     const scope_entry* target = nullptr;
     last_use_kind kind = last_use_kind::move;
@@ -2000,6 +2170,15 @@ public:
         static_cast<void>(scan_text(key, text, point, false));
     }
 
+    // Whether the body of `function` mentions the candidate.
+    auto mentioned_in(const last_use_candidate& candidate, const ir_declaration& function)
+        -> bool {
+        candidate_ = &candidate;
+        if (const auto* body = function.function_statements.get()) return probe(body->statements);
+        return probe(text_key{function.symbol, text_key::part::body},
+                     expression_body_text(function.body), scopes_.inside(function.symbol));
+    }
+
 private:
     const ir_program& program_;
     const scope_model& scopes_;
@@ -2041,7 +2220,8 @@ private:
                                       (move_only_to_known_callees_ && unmoved(value, point)),
                                   value.alternatives});
                 if (output.back().target != nullptr) {
-                    add_referents(*output.back().target, key, output, 0);
+                    auto seen = std::vector<const scope_entry*>{};
+                    add_referents(*output.back().target, key, output, seen);
                 }
             }
             if (value.compile_time) {
@@ -2059,28 +2239,57 @@ private:
         return value.call != nullptr && !callees_.passes_by_value(value, point);
     }
 
-    // A binding refers to its pattern test's subject, so a mention of it is
-    // also an unmoved use of the names the subject mentions.
+    // A binding refers to its pattern test's subject, and an `in`, `inout` or
+    // `forward` statement parameter to its initializer, so a mention of it is
+    // also an unmoved use of the names the subject mentions. `seen` holds the
+    // bindings whose subjects were added.
     auto add_referents(const scope_entry& binding, const text_key& key,
-                       std::vector<use_site>& output, int depth) -> void {
+                       std::vector<use_site>& output,
+                       std::vector<const scope_entry*>& seen) -> void {
+        if (std::ranges::find(seen, &binding) != seen.end()) return;
+        seen.push_back(&binding);
         const auto* declaring = binding.declaring_statement;
         const auto* condition = declaring != nullptr ? condition_of(*declaring) : nullptr;
         const auto* initializer = declaring != nullptr ? let_else_initializer(*declaring)
                                                        : nullptr;
-        if ((condition == nullptr && initializer == nullptr) || depth > 8) return;
-        const auto& tree = (condition != nullptr ? condition : initializer)->tree();
+        const auto* parameter = declaring != nullptr
+            ? referring_parameter(*declaring, binding) : nullptr;
+        if (condition == nullptr && initializer == nullptr && parameter == nullptr) return;
+        const auto& tree = (condition != nullptr ? condition
+                            : initializer != nullptr ? initializer
+                                                     : &parameter->initializer)->tree();
         // A let-else name refers into the value its initializer casts.
         const auto* subject = condition != nullptr
             ? bound_subject(tree, tree.root, binding.name).first
-            : &tree.root.children.front().children[0];
+            : initializer != nullptr ? &tree.root.children.front().children[0]
+                                     : &tree.root;
         if (subject == nullptr) return;
-        const auto point = scopes_.at(*declaring);
+        const auto point = parameter != nullptr ? scopes_.at(*parameter) : scopes_.at(*declaring);
         for_each_mention(tree, [&](const mention& value) {
             if (value.token < subject->first || value.token >= subject->last) return;
             const auto* target = scopes_.lookup(value.name(), point);
             output.push_back({key, value.path, value.name(), target, false, false, false, true});
-            if (target != nullptr) add_referents(*target, key, output, depth + 1);
+            if (target != nullptr) add_referents(*target, key, output, seen);
         });
+    }
+
+    // The `in`, `inout` or `forward` statement parameter of `block` that
+    // `entry` declares, which refers to the object its initializer names.
+    [[nodiscard]] static auto referring_parameter(const statement& block,
+                                                  const scope_entry& entry)
+        -> const initialized_parameter* {
+        const auto* form = std::get_if<statement::block_form>(&block.form);
+        if (form == nullptr || entry.kind != scope_model::entry_kind::statement_parameter) {
+            return nullptr;
+        }
+        for (const auto& parameter : form->parameters) {
+            if (&parameter.value != entry.declared_parameter) continue;
+            const auto passing = parameter.value.passing;
+            return passing == passing_style::copy || passing == passing_style::move ||
+                    passing == passing_style::out
+                ? nullptr : &parameter;
+        }
+        return nullptr;
     }
 
     // A function expression's captures are mentions where it appears.
@@ -2114,8 +2323,7 @@ private:
         if (site.target == nullptr) return false;
         if (site.target == candidate_->target) return true;
         return candidate_->type != nullptr && !site.function_name &&
-            site.target->kind != scope_model::entry_kind::template_parameter &&
-            scopes_.declared_in(*site.target, *candidate_->type);
+            object_member(scopes_, *site.target, *candidate_->type);
     }
 
     // Records the last mention in `sites` unless `live`, `returned` or it is not
@@ -2517,22 +2725,14 @@ auto find_local_last_uses(last_use_finder& finder, const scope_model& scopes,
     }
 }
 
-// The text lowering renders for a single-expression body: `_ = value` discards `value`.
-auto expression_body_text(const parsed_expression& body) -> parsed_expression {
-    const auto& tokens = body.tree().tokens;
-    if (tokens.size() > 2 && tokens[0].text == "_" && tokens[1].text == "=") {
-        return parsed_expression{body.source().substr(body.source().find('=') + 1)};
-    }
-    return body;
-}
-
-// Whether a checked postcondition of `declaration` mentions `name`, in a
-// constructor also by a capture, which follows the member initializers.
-auto in_postcondition(const ir_declaration& declaration, std::string_view name) -> bool {
+// Whether a checked postcondition of `declaration` has a mention that
+// `named` accepts, in a constructor also by a capture, which follows the
+// member initializers.
+auto in_postcondition(const ir_declaration& declaration, const auto& named) -> bool {
     const auto mentions = [&](const parsed_expression& text) {
         auto found = false;
         for_each_mention(text.tree(), [&](const mention& value) {
-            found = found || value.name() == name;
+            found = found || named(value);
         });
         return found;
     };
@@ -2626,15 +2826,34 @@ auto find_last_uses(const ir_program& program, const scope_model& scopes,
             const auto* entry = scopes.declared_as(parameter);
             if (entry != nullptr && kind && movable_name(parameter.name)) {
                 candidates.push_back({entry, *kind, parameter.passing != passing_style::forward,
-                                      nullptr, in_postcondition(declaration, parameter.name)});
+                                      nullptr, in_postcondition(declaration,
+                                          [&](const mention& value) {
+                                              return value.name() == parameter.name;
+                                          })});
             }
         }
         const auto inside = scopes.inside(declaration.symbol);
         if (const auto* type = scopes.enclosing_type(inside);
             type != nullptr && declaration.is_type_member &&
             has_receiver(declaration, passing_style::move)) {
-            if (const auto* self = scopes.declared_as(declaration.parameters.front())) {
-                candidates.push_back({self, last_use_kind::this_member, false, type});
+            // A function expression in the function captures `this` by
+            // reference, so after one that names a member, the object may be
+            // read wherever it is called: no member is moved.
+            const auto* self = scopes.declared_as(declaration.parameters.front());
+            // A postcondition that mentions a member uses the object after every exit.
+            const auto candidate = last_use_candidate{self, last_use_kind::this_member, false, type,
+                in_postcondition(declaration, [&](const mention& value) {
+                    const auto* target = scopes.lookup(value.name(), inside);
+                    return target != nullptr &&
+                        (target == self || object_member(scopes, *target, *type));
+                })};
+            if (self != nullptr && std::ranges::none_of(program.declarations,
+                    [&](const ir_declaration& lambda) {
+                        return is_function_expression_name(lambda.name) &&
+                            ir_detail::inside_any({declaration.span}, lambda.span) &&
+                            finder.mentioned_in(candidate, lambda);
+                    })) {
+                candidates.push_back(candidate);
             }
         }
         if (body != nullptr) {
@@ -3500,13 +3719,14 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
         auto loops = std::vector<loop_frame>{};
         auto defers = std::vector<std::pair<const statement*, int>>{};
         auto reported = std::set<flow_report>{};
+        auto assignments = std::set<std::pair<statement_id, std::size_t>>{};
         const auto* that = that_parameter(declaration);
         const auto copies_that = has_receiver(declaration, passing_style::out) &&
             that != nullptr && that->passing == passing_style::in;
         const auto context = analysis_context{diagnostics, output.plan, scopes,
             program.function_expressions, callees, use_after_move,
             experiments.enabled("try-operator"), &loops, &defers, &linear_types, &reported,
-            nullptr, copies_that ? scopes.declared_as(*that) : nullptr, declaration.span};
+            &assignments, nullptr, copies_that ? scopes.declared_as(*that) : nullptr, declaration.span};
         auto state = analysis_state{};
         for (const auto& parameter : declaration.parameters) {
             // The body initializes an `out` parameter, which `_` cannot name.
@@ -3530,8 +3750,7 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
         auto brace = declaration.span.end;
         if (brace.column > 1) --brace.column;
         const auto end = source_span{brace, brace};
-        analyze_statements(declaration.function_statements->statements, state, context, 0,
-                           nullptr, &end);
+        analyze_statements(declaration.function_statements->statements, state, context, 0, &end);
         report_uninitialized(state, diagnostics);
     });
     cppfrontier::check_comparisons(program, scopes, check_comparisons, experiments, diagnostics);

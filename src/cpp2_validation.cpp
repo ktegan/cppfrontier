@@ -534,8 +534,12 @@ auto roles_of(const token_list& tokens, bool try_operator = false) -> token_role
             roles.is_as[index] = true;
         }
         // `...` after an operand expands a pack; elsewhere it is a fold's operand.
+        // A keyword that can be a name, such as `move`, is one unless an
+        // operand follows it.
         else if (is_operand(value) || text == ")" || text == "]" || text == "}" ||
-                 text == "..." || roles.closed_lists[index] != 0) {
+                 text == "..." || roles.closed_lists[index] != 0 ||
+                 (value.kind == token_kind::keyword && is_declaration_name(value) &&
+                  !(index + 1 < size && is_operand(tokens[index + 1])))) {
             roles.ends_operand[index] = true;
         }
         else if (after_operand &&
@@ -938,6 +942,16 @@ auto validate_declaration_names(const token_list& tokens,
     for (auto position = std::size_t{0}; position + 1 < tokens.size(); ++position) {
         const auto& name = tokens[position];
         const auto& next = tokens[position + 1].text;
+        // A Cpp1 keyword that is not a Cpp2 keyword and has no `cpp2_`
+        // spelling cannot be declared.
+        if ((next == ":" || next == ":=") && name.kind == token_kind::identifier &&
+            is_cpp1_reserved_name(name.text) && !is_escapable_cpp1_name(name.text) &&
+            (position == 0 || tokens[position - 1].text != "operator")) {
+            diagnostics.push_back({
+                "cpp1-keyword-name", diagnostic_severity::error, name.span,
+                "'" + name.text + "' is a Cpp1 keyword, so it cannot be declared as a name"});
+            continue;
+        }
         if (name.kind != token_kind::identifier || name.text.find("::") == std::string::npos ||
             name.text.ends_with("::") || (next != ":" && next != ":=") ||
             (position != 0 && tokens[position - 1].text == "operator")) {

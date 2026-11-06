@@ -155,6 +155,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 
 ### Statements and expressions
 
+- The name before `::` finds only a namespace or a type, as in Cpp1, so a
+  local `N` does not hide the namespace in `N::f()` or `x is N::C`. Upstream
+  rejects `N::` when `N` names an object ("use 'N.' to refer to an object
+  member").
 - A comparison, compound assignment or `operator~` may be a non-member
   function, as any other operator may. Upstream requires `this` as their
   first parameter.
@@ -238,6 +242,11 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   captures `f()`; upstream ends one at the first `)$` and rejects it.
 - In a raw interpolated string `$R"(...)"`, `(expr:spec)$` adds `"{:spec}"`
   as in ordinary strings; upstream emits Cpp1 that does not parse.
+- A function expression's capture is named `_N` with a number that gives a
+  name the function expression does not mention, nested function expressions
+  and interpolations included, as a postcondition's is. Upstream names the
+  first capture `_0`, so `_0` in the body reads the capture, not the
+  namespace-scope `_0`, and a parameter `_0` does not compile.
 - A capture of an unexpanded parameter pack, `xs$...` or `(xs + 1)$...`, in a
   function expression or a postcondition is a pack init-capture
   `..._0 = xs`; upstream emits `_0 = xs`, which does not compile.
@@ -299,6 +308,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 These programs are rejected during translation. In most cases upstream emits
 Cpp1 that the Cpp1 compiler rejects, and the item says so.
 
+- A namespace, type or type template parameter named `cpp2` or `std`, other
+  than a namespace at file scope, is `reserved-namespace-name`; upstream
+  emits it, and the `cpp2::` and `std::` names of the code it hides do not
+  compile.
 - A namespace declared in a function body is `local-namespace`, as a local
   function and a local type are for both translators. Upstream emits the
   namespace inside the function, which does not compile.
@@ -494,8 +507,11 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - An object whose initializer names itself, `g: int = g + 1;`, is
   `own-initializer` in every scope; upstream rejects it only for a local.
 - A declaration name that is reserved in Cpp1 and outside the `cpp2_<name>`
-  escape set, such as `namespace`, is rejected; upstream emits it as is. Names
+  escape set, such as `namespace`, is `cpp1-keyword-name`; upstream emits it
+  as is or reports a parse error. Names
   beginning with `__cpp2_` are reserved for the translator (`reserved-name`).
+  A name in the escape set is spelled `cpp2_<name>` in using-declarations,
+  using-directives and namespace aliases too; upstream emits `using and::or;`.
 - `_` in a template argument, `h: std::vector<_> = ();`, is `nested-wildcard`;
   upstream emits `std::vector<_>`.
 - `static` on an alias is diagnosed; upstream drops it silently (#1093).
@@ -602,7 +618,8 @@ these differences.
   contract group, which a constant evaluation cannot, so such a function
   with contracts is never a constant expression.
 - A parameter mentioned in a postcondition is never moved by its last
-  mention in the body, since the postcondition uses it later, and `return s;`
+  mention in the body, since the postcondition uses it later, nor a member of
+  a `move this` receiver when a postcondition mentions a member, and `return s;`
   checks the postconditions before Cpp1 moves `s` into the result; upstream
   moves it in the body, so the postcondition sees a moved-from value, as it
   does for an expression body `= s;`, and a constructor's capture `s$` or
@@ -627,6 +644,10 @@ these differences.
   when `take` takes a `move` parameter.
 - An `inout` statement parameter's initializer is never moved; upstream emits
   the ill-formed `auto& t{cpp2::move(x)}`.
+- A mention of an `in`, `inout` or `forward` statement parameter is a use of
+  the names its initializer mentions, so `(x := s) { sink(s); look(x); }`
+  does not move `s`; upstream moves it, and `look(x)` reads a moved-from
+  value.
 - The last mention before a `return`, `throw`, `break` or `continue` that
   leaves the name's scope is a definite last use, and so is a `catch`
   handler's last mention; upstream moves neither. A mention in a `catch`
@@ -649,6 +670,13 @@ these differences.
 - Constructor member initializers lowered from leading `m = value;`
   statements, and generated `@struct`-style constructors, are not rewritten
   for last use; upstream forwards `a_` there.
+- In a `move this` member function, a nested type, a type alias or an `==`
+  member is not part of the object, so a mention of one is not a use of
+  `this` and is not moved; upstream emits `cpp2::move(*this).inner()`, which
+  does not compile. When a function expression there names a member, which
+  it reads through the `this` it captures by reference, no member is moved;
+  upstream moves the member at its last mention outside the function
+  expression, which then reads a moved-from value.
 - In a function with a `move that` parameter, `that` is an ordinary `move`
   parameter: only its definite last use moves (`cpp2::move(that).m`).
   Upstream moves at every mention of `that`, so `that.id = 0;` assigns to an
@@ -675,21 +703,28 @@ these differences.
 - A path that ends in `throw` needs nothing initialized, so
   `f: (out x: int) = { throw(1); }` is accepted; upstream rejects it.
 - An `out` argument initializes only where it is evaluated on every path. One
-  after `&&` or `||` or in one inspect alternative does not, and a later use is reported as a use before initialization with a note;
-  upstream counts it as initializing.
+  after `&&` or `||` or in one inspect alternative does not, and a later use
+  is reported as a use before initialization with a note, except in the
+  branch of an `if` where the condition's outcome means it was evaluated, as
+  in `if !ok || !parse(out n) { return; } use(n);`; upstream counts it as
+  initializing everywhere.
 - Within one expression, an `out` argument initializes only the reads that
   C++17 sequences after it: the later operands of `<<`, `>>`, `&&` and `||`,
   the later elements of a list, an assignment's left operand, and the
   alternatives of an `inspect` after its subject, so
   `v[i] = init(out i);` is accepted, and `_ = init(out a) + a;` and
   `g(init(out a), a)`, whose operands are unsequenced, are rejected.
+  An assignment `x = init(out x);` assigns the object that its `out`
+  argument initialized.
   Upstream follows the text, accepting a read after the `out` argument and
-  rejecting one before it. The declaration order of locals initialized by
+  rejecting one before it, and emits `x.construct(init(cpp2::impl::out(&x.value())))`,
+  which reads `x` uninitialized. The declaration order of locals initialized by
   one expression is checked in the evaluation order too, so `a = f(out b);`
   with `a` declared first is rejected and with `b` declared first is
   accepted; upstream does the reverse.
-- A local that the last statement of a `try` block initializes may be
-  initialized in a `catch` handler, `try { n = f(); } catch (_) { n = -1; }`;
+- A local that the last statement on each path through a `try` block
+  initializes may be initialized in a `catch` handler,
+  `try { n = f(); } catch (_) { n = -1; }`;
   upstream emits a handler assignment that does not compile.
 - A local named like an uninitialized local of the same function is accepted
   and does not initialize the outer one, since lookup tells the two apart;

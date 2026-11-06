@@ -255,12 +255,30 @@ translation_result translator::translate_source(const std::string& source_data,
                 ") and cannot be declared"});
         }
     };
-    for (const auto& declared : program.symbols) reserve(declared.name, declared.span);
+    // The Cpp1 code names `cpp2::` and `std::`, which a namespace, type or type
+    // template parameter of that name would hide; a namespace at file scope
+    // reopens it.
+    const auto reserve_namespace = [&](const std::string& name, source_span span) {
+        if (name == "cpp2" || name == "std") {
+            result.diagnostics.push_back({"reserved-namespace-name", diagnostic_severity::error,
+                span, "'" + name + "' names a namespace the translated code uses (" + name +
+                "::), so it can be declared only as a namespace at file scope"});
+        }
+    };
+    for (const auto& declared : program.symbols) {
+        reserve(declared.name, declared.span);
+        if (declared.kind == declaration_kind::type ||
+            (declared.kind == declaration_kind::namespace_node &&
+             declared.parent != invalid_symbol)) {
+            reserve_namespace(declared.name, declared.span);
+        }
+    }
     // Template parameters have no symbol.
     const auto reserve_template_parameters = [&](const auto& self,
                                                  const ir_declaration& declaration) -> void {
         for (const auto& parameter : declaration.template_parameters) {
             reserve(parameter.name, declaration.span);
+            if (parameter.type.empty()) reserve_namespace(parameter.name, declaration.span);
         }
         for (const auto& member : declaration.members) self(self, member);
         if (!declaration.function_statements) return;

@@ -1,0 +1,50 @@
+// Source: objects.md "Guaranteed initialization" and C++17 short-circuit
+// evaluation: an `out` argument after `&&` is evaluated whenever the `&&` is
+// true, and one after `||` whenever it is false, so it initializes its local
+// in the `if` branch that the outcome selects, as in the common
+// `if !ok || !parse(out n) { return; }`. The local must still be initialized
+// on every path that reaches the end of its scope.
+#include <iostream>
+#include <string>
+#include <vector>
+
+parse: (s: std::string, out n: int) -> bool = {
+    n = s.ssize();
+    return s.front() != 'x';
+}
+
+length_or: (s: std::string, fallback: int) -> int = {
+    n: int;
+    if s.empty() || !parse(s, out n) { return fallback; }
+    return n;
+}
+
+describe: (s: std::string) -> std::string = {
+    n: int;
+    if s.empty() { return "empty"; }
+    else if parse(s, out n) && n > 1 { return "long " + std::to_string(n); }
+    return "short";
+}
+
+first_long: (words: std::vector<std::string>) -> std::string = {
+    for words do (w) {
+        n: int;
+        if w.empty() || !parse(w, out n) { continue; }
+        if n > 2 { return w; }
+    }
+    return "none";
+}
+
+negated: (s: std::string) -> int = {
+    n: int;
+    if !(!s.empty() && parse(s, out n)) { return -1; }
+    return n * 10;
+}
+
+main: () = {
+    std::cout << length_or("abc", 0) << " " << length_or("", 0) << " "
+              << length_or("xy", 0) << "\n";
+    std::cout << describe("abc") << ", " << describe("a") << ", " << describe("") << "\n";
+    std::cout << negated("ab") << " " << negated("") << "\n";
+    std::cout << first_long(:std::vector<std::string> = ("", "xyz1", "ab", "abcd")) << "\n";
+}

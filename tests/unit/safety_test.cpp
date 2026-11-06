@@ -932,7 +932,12 @@ TEST_CASE("an expression body must initialize its out parameters before reading 
     CHECK(first("f: (out x: int, y: int) = y + 1;\n") == "local variable x is never initialized");
     CHECK(first("g: (out v: int) -> bool = { v = 2; return true; }\n"
                 "f: (out x: int, c: bool) = c && g(out x);\n")
-              .starts_with("local variable x is never initialized (an 'out' argument"));
+              .starts_with("local variable x must be initialized on every path (an 'out' "
+                           "argument"));
+    CHECK(first("g: (out v: int) -> bool = { v = 2; return true; }\n"
+                "f: (out x: int, c: bool) = { _ = c && g(out x); }\n")
+              .starts_with("local variable x must be initialized on every path (an 'out' "
+                           "argument"));
     CHECK(first("f: (out x: int) = x = 1;\n").empty());
     CHECK(first("g: (out v: int) = v = 2;\nf: (out x: int) = g(out x);\n").empty());
 }
@@ -975,8 +980,8 @@ TEST_CASE("an uninitialized local is reported once, whichever path reports it",
     CHECK(messages("x: int; try { x = 1; std::cout << x; } catch (_) { x = 2; } return x;") ==
           "local variable x cannot be initialized here, where it is initialized on some "
           "paths only; ");
-    CHECK(messages("x: int; try { if n > 0 { x = 1; } else { x = 3; } } catch (_) { x = 2; } "
-                   "return x;") ==
+    CHECK(messages("x: int; try { if n > 0 { x = 1; std::cout << x; } else { x = 3; } } "
+                   "catch (_) { x = 2; } return x;") ==
           "local variable x cannot be initialized here, where it is initialized on some "
           "paths only; ");
     // A last statement that throws undoes its initializations.
@@ -1195,4 +1200,86 @@ TEST_CASE("an assignment in a next clause is an initialization inside a loop",
         CHECK(result.diagnostics.front().message ==
               "local variable x cannot be initialized inside a loop");
     }
+}
+
+TEST_CASE("an out argument in an assignment's value initializes the local it assigns",
+          "[safety][initializers][hunt]") {
+    const auto messages = [](const std::string& body) {
+        auto result = cppfrontier::translator{}.translate_source(
+            "make: (out a: int) -> int = { a = 1; return 2; }\n" + body);
+        auto text = std::string{};
+        for (const auto& issue : result.diagnostics) text += issue.message + "; ";
+        return std::pair{text, result.cpp1};
+    };
+    const auto [assigned, cpp1] = messages("f: () -> int = { x: int; x = make(out x); return x; }\n");
+    CHECK(assigned.empty());
+    CHECK(cpp1.find("x.value() = make(cpp2::impl::out(&x));") != std::string::npos);
+    CHECK(messages("f: (c: bool) -> int = { x: int; x = c && make(out x) == 2; return x; }\n")
+              .first == "local variable x cannot be initialized here, where it is initialized "
+                        "on some paths only; ");
+    CHECK(messages("f: () -> int = { x: int; x = make(out x) + x; return x; }\n").first ==
+          "local variable x is used before it was initialized; ");
+}
+
+TEST_CASE("a handler starts from the states in which a nested statement of its try block throws",
+          "[safety][initializers][hunt]") {
+    const auto messages = [](const std::string& body) {
+        auto result = std::string{};
+        for (const auto& issue : cppfrontier::translator{}.translate_source(
+                 "may: () -> int = 1;\ng: () = { }\nf: (c: bool) -> int = { x: int; " + body +
+                 " return x; }\n").diagnostics) {
+            result += issue.message + "; ";
+        }
+        return result;
+    };
+    const auto some_paths = std::string{
+        "local variable x cannot be initialized here, where it is initialized on some paths "
+        "only; "};
+    CHECK(messages("try { if c { x = may(); } else { { x = 1; } } } catch (_) { x = 2; }")
+              .empty());
+    CHECK(messages("try { while c { g(); break; } x = may(); } catch (_) { x = 2; }").empty());
+    CHECK(messages("try { (copy y := may()) { x = y; } } catch (_) { x = 2; }").empty());
+    CHECK(messages("try { try { x = may(); } catch (e: std::runtime_error) { x = 3; } } "
+                   "catch (_) { x = 2; }").empty());
+    CHECK(messages("try { if c { x = may(); g(); } else { x = 1; } } catch (_) { x = 2; }") ==
+          some_paths);
+    CHECK(messages("try { { x = may(); } g(); } catch (_) { x = 2; }") == some_paths);
+    CHECK(messages("try { x = may(); while c { g(); break; } } catch (_) { x = 2; }") ==
+          some_paths);
+    CHECK(messages("try { try { x = may(); } catch (_) { x = 3; g(); } } catch (_) { x = 2; }") ==
+          some_paths);
+    CHECK(messages("try { try { x = may(); g(); } catch (e: std::runtime_error) { return 0; } } "
+                   "catch (_) { x = 2; }") == some_paths);
+}
+
+TEST_CASE("an out argument in a condition initializes in the branch where it is evaluated",
+          "[safety][initializers][hunt]") {
+    const auto messages = [](const std::string& body) {
+        auto result = std::string{};
+        for (const auto& issue : cppfrontier::translator{}.translate_source(
+                 "parse: (s: std::string, out v: int) -> bool = { v = 1; return true; }\n"
+                 "f: (s: std::string) -> int = { y: int; " + body + " }\n").diagnostics) {
+            result += issue.message + "; ";
+        }
+        return result;
+    };
+    const auto not_evaluated = std::string{
+        "local variable y is used before it was initialized (an 'out' argument after '&&' or "
+        "'||' or in one inspect alternative may not be evaluated, and does not initialize it); "};
+    CHECK(messages("if s.empty() || !parse(s, out y) { return -1; } return y;").empty());
+    CHECK(messages("if !(!s.empty() && parse(s, out y)) { return -1; } return y;").empty());
+    CHECK(messages("if s.empty() || (parse(s, out y) && y > 3) { return -1; } return y;")
+              .empty());
+    CHECK(messages("if !s.empty() && parse(s, out y) { std::cout << y; return y; } else "
+                   "{ return 0; }") == "local variable y must be initialized on every path "
+                                       "(an 'out' argument after '&&' or '||' or in one "
+                                       "inspect alternative may not be evaluated, and does "
+                                       "not initialize it); ");
+    CHECK(messages("if s.empty() && parse(s, out y) { return -1; } return y;") == not_evaluated);
+    CHECK(messages("if s.empty() || (parse(s, out y) || y > 3) { return -1; } return y;")
+              .empty());
+    CHECK(messages("if !s.empty() || parse(s, out y) { return y; } return -1;") ==
+          not_evaluated);
+    CHECK(messages("for (1, 2) do (e) { if s.empty() || !parse(s, out y) { continue; } } "
+                   "return 0;") == "local variable y cannot be initialized inside a loop; ");
 }

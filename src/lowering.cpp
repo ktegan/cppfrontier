@@ -73,16 +73,41 @@ auto ends_with_namespace_wildcard(std::string_view name) -> bool {
     return name.ends_with("::_");
 }
 
+auto render_name(std::string_view name) -> std::string {
+    return cpp1_identifier(name);
+}
+
+// A qualified name `a::b` as written, with each identifier spelled as in Cpp1.
+auto render_qualified_name(std::string_view name) -> std::string {
+    constexpr auto escape = std::string_view{"__identifier__"};
+    const auto word = [](char value) {
+        return value == '_' || std::isalnum(static_cast<unsigned char>(value)) != 0;
+    };
+    auto result = std::string{};
+    for (auto position = std::size_t{0}; position < name.size();) {
+        if (!word(name[position])) {
+            result += name[position++];
+            continue;
+        }
+        auto end = position;
+        while (end < name.size() && word(name[end])) ++end;
+        auto identifier = name.substr(position, end - position);
+        if (identifier.starts_with(escape) && identifier.size() > escape.size()) {
+            identifier.remove_prefix(escape.size());
+        }
+        result += std::isdigit(static_cast<unsigned char>(identifier.front())) != 0
+            ? std::string{identifier} : render_name(identifier);
+        position = end;
+    }
+    return result;
+}
+
 auto render_using(std::string_view name) -> std::string {
     const auto namespace_wildcard = ends_with_namespace_wildcard(name);
     auto target = std::string{name};
     if (namespace_wildcard) target.resize(target.size() - 3);
     return "using " + (namespace_wildcard ? std::string{"namespace "} : std::string{}) +
-        target + ";";
-}
-
-auto render_name(std::string_view name) -> std::string {
-    return cpp1_identifier(name);
+        render_qualified_name(target) + ";";
 }
 
 // The head of a namespace definition; `_` is the unnamed namespace.
@@ -1144,7 +1169,8 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         if (form.declaration) {
             const auto& data = *form.declaration;
             if (data.kind == declaration_kind::namespace_node && data.is_alias) {
-                output += indent + "namespace " + render_name(data.name) + " = " + data.alias +
+                output += indent + "namespace " + render_name(data.name) + " = " +
+                    render_qualified_name(data.alias) +
                     ";\n";
                 break;
             }
@@ -2533,7 +2559,8 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
     }
     if (!declaration.alias.empty()) {
         if (declaration.kind == declaration_kind::namespace_node) {
-            return "namespace " + render_name(declaration.name) + " = " + declaration.alias + ";";
+            return "namespace " + render_name(declaration.name) + " = " +
+                render_qualified_name(declaration.alias) + ";";
         }
         if (declaration.kind == declaration_kind::type) {
             // An alias has no scope of its own, so its template parameters are passed.

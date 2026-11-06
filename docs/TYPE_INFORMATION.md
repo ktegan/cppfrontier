@@ -118,9 +118,13 @@ states the rules in full.
   reject one of the two spellings before choosing, so both cannot be
   emitted.
 - **Lookup** finds the first declaration in the innermost scope that has
-  one. `x.m` resolves only through `this` or an object whose declared type
-  names a Cpp2 type. Overloads, ADL, base-class members and Cpp1
-  declarations are not modeled.
+  one, as Cpp1 does: a type's scope includes its bases declared here
+  without template arguments, a namespace that a Cpp2 using-directive names
+  is searched where Cpp1 searches it, and the name before `::` finds only a
+  namespace or a type. `x.m` resolves only through `this` or an object
+  whose declared type names a Cpp2 type. Overloads, ADL, members of other
+  bases and Cpp1 declarations, a Cpp1 `using namespace` line included, are
+  not modeled.
 - **Named arguments and by-name parameters** are not provided outside
   experiments. They need the callee's signature and would stop working for
   overloaded or Cpp1 functions.

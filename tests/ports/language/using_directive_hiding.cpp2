@@ -1,0 +1,41 @@
+// Source: Cpp1 [namespace.udir] "using namespace directive": the names a
+// using-directive makes visible are as if declared in the nearest enclosing
+// namespace that contains both the directive and the namespace it names, so a
+// local or parameter of an enclosing scope hides them. After `using N::_;` in a
+// block, `s` is still the local, so the local's last use is in the block, not
+// before it, and it is not read after being moved from.
+N: namespace = { s: std::string = "global"; }
+take: (forward s) -> std::string = s;
+local: () = {
+    s: std::string = "local";
+    std::cout << take(s) << " ";
+    {
+        using N::_;
+        std::cout << take(s) << " ";
+    }
+    std::cout << N::s << "\n";
+}
+parameter: (s: std::string) = {
+    std::cout << take(s) << " ";
+    using N::_;
+    std::cout << take(s) << "\n";
+}
+X: namespace = {
+    s: std::string = "X";
+    I: namespace = { s: std::string = "X::I"; }
+    nested: () = {
+        s: std::string = "local";
+        std::cout << take(s) << " ";
+        {
+            using I::_;
+            std::cout << take(s) << " ";
+        }
+        using I::_;
+        std::cout << take(s) << "\n";
+    }
+}
+main: () = {
+    local();
+    parameter("parameter");
+    X::nested();
+}
