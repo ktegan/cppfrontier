@@ -131,6 +131,11 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   evaluated in a function body, before its definition
   (`constexpr_later_in_body` port); upstream defines the caller first, which
   does not compile.
+- A namespace-scope constant that evaluates a `==` member function defined
+  after the types, as one that names a later type is, or a type-scope
+  constant defined after them, is defined after it, before or after it in
+  the source (`constant_late_definitions` port); upstream emits the constant
+  with the types, where it does not compile.
 - A using-directive may precede the namespace it names, which is declared
   first; upstream emits the directive before any declaration of it.
 - A `==` (constexpr) function that names no Cpp2 type and no later function is

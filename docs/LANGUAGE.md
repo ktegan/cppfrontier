@@ -61,7 +61,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   member function is defined in its type, where the types enclosing it are
   complete, unless it names another type, a later function or one whose
   return type is deduced and that is not constexpr. Either stays in place
-  when something it names, or a Cpp1 line, comes between the two. A concept,
+  when something it names, or a Cpp1 line, comes between the two. A constant
+  that evaluates what is defined after the types (a constexpr member function
+  defined after them, a type-scope constant defined after all type
+  definitions, or a constexpr function or constant that names one) is
+  defined with the function definitions, after what it names, and a
+  constexpr member function that names one is defined after the types. A concept,
   or a type's template head or `requires` clause, may name a type alias or
   `==` constant, which is then defined before every type, with the aliases
   and constants it names, unless it names another object, a function, a

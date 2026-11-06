@@ -3201,7 +3201,7 @@ auto render_out_of_line_members(const ir_declaration& type,
                 heads + render_template_prefix(member) + render_constraint(member, scopes) +
                 "inline constexpr " + declarator + " " +
                 render_object_initializer(member.alias, nonlocal_options(expression_options)) +
-                ";", member.span.end.line});
+                ";", member.span.end.line, &member});
         }
     }
 }
@@ -4060,6 +4060,115 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     for (const auto& declaration : program.declarations) {
         find_early_aliases(find_early_aliases, declaration);
     }
+    // What each identifier of the source declares, or names where lookup
+    // found it.
+    auto referenced = std::map<std::pair<std::uint32_t, std::uint32_t>, symbol_id>{};
+    for (const auto& value : input.symbols) referenced.emplace(at(value.span.begin), value.id);
+    for (const auto& reference : input.references) {
+        referenced.emplace(at(reference.span.begin), reference.symbol);
+    }
+    // A namespace-scope constant that names what is defined after the types (a
+    // constexpr member defined late, a type-scope constant defined after all
+    // types, a constexpr function that names one, or such a constant) is
+    // defined with the definitions, after what it names, and a constexpr
+    // member that names one is defined late, as are its outermost type's
+    // constants. A name that lookup found names what it found, and another
+    // each declaration of that name.
+    auto constants_defined_late = std::set<const ir_declaration*>{};
+    {
+        // The outermost type of each type-scope constant defined out of line,
+        // and those constants of each outermost type.
+        auto alias_types = std::map<const ir_declaration*, const ir_declaration*>{};
+        auto type_aliases = std::multimap<const ir_declaration*, const ir_declaration*>{};
+        auto outermost_types = std::map<const ir_declaration*, const ir_declaration*>{};
+        const auto collect = [&](const auto& self, const ir_declaration& declaration,
+                                 const ir_declaration* outermost) -> void {
+            if (is_type(declaration) && outermost == nullptr) outermost = &declaration;
+            for (const auto& member : declaration.members) {
+                if (outermost != nullptr) outermost_types.emplace(&member, outermost);
+                if (is_type(declaration) && !member.is_lazy &&
+                    is_alias_defined_out_of_line(declaration, member)) {
+                    alias_types.emplace(&member, outermost);
+                    type_aliases.emplace(outermost, &member);
+                }
+                self(self, member, outermost);
+            }
+        };
+        for (const auto& declaration : program.declarations) collect(collect, declaration, nullptr);
+        // The declarations that may become late, by the names and symbols they mention.
+        auto by_name = std::multimap<std::string, const ir_declaration*, std::less<>>{};
+        auto by_symbol = std::multimap<symbol_id, const ir_declaration*>{};
+        auto late = std::set<const ir_declaration*>{};
+        auto pending = std::vector<const ir_declaration*>{};
+        const auto make_late = [&](const ir_declaration& declaration) {
+            if (!late.insert(&declaration).second) return;
+            pending.push_back(&declaration);
+            if (declaration.kind == declaration_kind::function) {
+                if (declaration.scope != declaration_scope::type_scope) return;
+                members_defined_late.insert(&declaration);
+                const auto found = outermost_types.find(&declaration);
+                if (found == outermost_types.end()) return;
+                for (auto [entry, last] = type_aliases.equal_range(found->second); entry != last;
+                     ++entry) {
+                    aliases_defined_early.erase(entry->second);
+                    if (!late.contains(entry->second)) {
+                        late.insert(entry->second);
+                        pending.push_back(entry->second);
+                    }
+                }
+            }
+            else if (alias_types.contains(&declaration)) aliases_defined_early.erase(&declaration);
+            else constants_defined_late.insert(&declaration);
+        };
+        const auto index = [&](const ir_declaration& declaration) {
+            auto first = std::lower_bound(identifiers.begin(), identifiers.end(),
+                at(declaration.span.begin),
+                [&](const auto* value, const auto& position) { return at(value->span.begin) < position; });
+            for (; first != identifiers.end() && at((*first)->span.begin) <= source_end(declaration);
+                 ++first) {
+                if (const auto found = referenced.find(at((*first)->span.begin));
+                    found != referenced.end()) {
+                    if (found->second != declaration.symbol) by_symbol.emplace(found->second, &declaration);
+                    continue;
+                }
+                const auto& text = (*first)->text;
+                for (std::size_t begin = 0; begin < text.size();) {
+                    const auto end = std::min(text.find("::", begin), text.size());
+                    const auto part = text.substr(begin, end - begin);
+                    if (part != declaration.name) by_name.emplace(part, &declaration);
+                    begin = end + 2;
+                }
+            }
+        };
+        ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
+            if ((value.kind == declaration_kind::function && value.is_constexpr) ||
+                alias_types.contains(&value) ||
+                (value.kind == declaration_kind::object && !value.alias.empty() &&
+                 (value.scope == declaration_scope::file ||
+                  value.scope == declaration_scope::namespace_scope))) {
+                index(value);
+            }
+        });
+        ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
+            if (members_defined_late.contains(&value) ||
+                (alias_types.contains(&value) && !aliases_defined_early.contains(&value))) {
+                late.insert(&value);
+                pending.push_back(&value);
+            }
+        });
+        while (!pending.empty()) {
+            const auto* declaration = pending.back();
+            pending.pop_back();
+            for (auto [entry, last] = by_name.equal_range(declaration->name); entry != last; ++entry) {
+                make_late(*entry->second);
+            }
+            if (declaration->symbol == invalid_symbol) continue;
+            for (auto [entry, last] = by_symbol.equal_range(declaration->symbol); entry != last;
+                 ++entry) {
+                make_late(*entry->second);
+            }
+        }
+    }
     expression_options.aliases_defined_early = &aliases_defined_early;
     // The namespace members that `move_named_objects` declares or defines
     // before an earlier member that names them.
@@ -4097,7 +4206,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         return (declaration.kind == declaration_kind::function &&
                 !is_defined_in_place(declaration) &&
                 !(moves_defined(declaration) && moved_objects.contains(&declaration))) ||
-            late_usings.contains(&declaration) || is_deferred_object(declaration);
+            late_usings.contains(&declaration) || is_deferred_object(declaration) ||
+            constants_defined_late.contains(&declaration);
     };
     // The type forward declarations and hoisted function declarations come
     // first, then (`defaults`) those types again with the template parameter
@@ -4314,7 +4424,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     self(self, member.members);
                     path.pop_back();
                 }
-                else if ((member.kind == declaration_kind::object && member.cpp1_text.empty()) ||
+                else if ((member.kind == declaration_kind::object && member.cpp1_text.empty() &&
+                          !constants_defined_late.contains(&member)) ||
                          (member.kind == declaration_kind::function &&
                           (is_defined_in_place(member) || !is_hoisted_function(member) ||
                            moves_defined(member))) ||
@@ -4534,7 +4645,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             return late_concepts.contains(declaration.name)
                 ? render_declaration(declaration, expression_options) : line_text{};
         }
-        if (declaration.is_defined_last) return {};
+        if (declaration.is_defined_last || constants_defined_late.contains(&declaration)) return {};
         if (is_deferred_object(declaration)) {
             const auto name = render_name(declaration.name);
             return "extern " + (declaration.is_lazy
@@ -5083,19 +5194,15 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         }
         auto emitted = std::vector<bool>(definitions.size(), false);
         // Objects keep their order, which is their order of initialization.
+        // Constants are constant-initialized, so they are found by name.
         auto objects = std::vector<std::size_t>{};
+        auto constants = std::multimap<std::string, std::size_t>{};
         for (std::size_t index = 0; index < definitions.size(); ++index) {
-            if (defines_entity(index) &&
-                definitions[index].declaration->kind == declaration_kind::object) {
-                objects.push_back(index);
-            }
-        }
-        // What each identifier of the source declares, or names where lookup
-        // found it.
-        auto referenced = std::map<std::pair<std::uint32_t, std::uint32_t>, symbol_id>{};
-        for (const auto& value : input.symbols) referenced.emplace(at(value.span.begin), value.id);
-        for (const auto& reference : input.references) {
-            referenced.emplace(at(reference.span.begin), reference.symbol);
+            if (!defines_entity(index)) continue;
+            const auto& defined = *definitions[index].declaration;
+            if (defined.kind != declaration_kind::object) continue;
+            if (defined.alias.empty()) objects.push_back(index);
+            else constants.emplace(defined.name, index);
         }
         const auto names_non_function = [&](const token& value) {
             const auto found = referenced.find(at(value.span.begin));
@@ -5108,10 +5215,13 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         // source finds declared as something other than a function, such as
         // a local, and its own name unless its source uses it.
         auto names_of = std::vector<std::set<std::string>>(definitions.size());
+        // The names in each definition's text, which name the constants it uses.
+        auto text_names_of = std::vector<std::set<std::string>>(definitions.size());
         for (std::size_t index = 0; index < definitions.size(); ++index) {
             if (!defines_entity(index)) continue;
             auto& names = names_of[index];
             names = names_in(definitions[index].text);
+            text_names_of[index] = names;
             auto other_uses = std::set<std::string>{};
             auto function_uses = std::set<std::string>{};
             const auto& span = definitions[index].declaration->span;
@@ -5141,13 +5251,16 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             }
         }
         // Whether definition `index` waits for `other`, not yet emitted: an
-        // object for the earlier objects, and any definition for a deduced
-        // function it may call, its own other overloads included.
+        // object for the earlier objects, and any definition for a constant
+        // it names and for a deduced function it may call, its own other
+        // overloads included.
         const auto waits_for = [&](std::size_t index, std::size_t other) {
             if (other == index || emitted[other]) return false;
             const auto& defined = *definitions[other].declaration;
             if (defined.kind == declaration_kind::object) {
-                return definitions[index].declaration->kind == declaration_kind::object &&
+                if (!defined.alias.empty()) return text_names_of[index].contains(defined.name);
+                const auto& waiting = *definitions[index].declaration;
+                return waiting.kind == declaration_kind::object && waiting.alias.empty() &&
                     other < index;
             }
             return names_of[index].contains(defined.name) ||
@@ -5156,6 +5269,11 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         const auto ready = [&](std::size_t index) {
             const auto waits = [&](std::size_t other) { return waits_for(index, other); };
             if (std::any_of(objects.begin(), objects.end(), waits)) return false;
+            for (const auto& name : text_names_of[index]) {
+                for (auto [entry, last] = constants.equal_range(name); entry != last; ++entry) {
+                    if (waits(entry->second)) return false;
+                }
+            }
             for (const auto& name : names_of[index]) {
                 for (auto [entry, last] = deduced.equal_range(name); entry != last; ++entry) {
                     if (waits(entry->second)) return false;

@@ -1,0 +1,38 @@
+// Source: hello-world.md "Order-independent by default" and declarations.md
+// `==`: a namespace-scope constant that evaluates a constexpr member function
+// defined after the types (here one that names a later type), a type-scope
+// constant defined after them, or a constexpr member or constant that names
+// one, is defined with the function definitions, after what it names, before
+// or after it in the source, also across namespaces and templates. A function
+// or object that names such a constant follows it. `early` names the
+// namespace function `f`, not the member `u::f`, so a signature evaluates it.
+use: () -> int = N::b + c;
+N: namespace = {
+    a :== M::u::f() + 1;
+    b: int == a * 2;
+}
+x: int = c * 2;
+c :== N::a + M::u::k;
+f: () -> int == 3;
+early :== f();
+g: (arr: std::array<int, early>) -> int = arr.ssize();
+M: namespace = {
+    u: type = {
+        f: () -> int == other().v;
+        k: int == f() * 10;
+        g: () -> int == k + 1;
+    }
+}
+other: type = {
+    public v: int = 7;
+}
+d :== M::u::g();
+T: <X: type> type = {
+    h: () -> int == other().v + sizeof(X);
+}
+e: int == T<char>::h();
+main: () = {
+    arr: std::array<int, 3> = ();
+    std::cout << N::a << " " << N::b << " " << c << " " << d << " " << e << " " << use() << " "
+              << x << " " << g(arr) << "\n";
+}

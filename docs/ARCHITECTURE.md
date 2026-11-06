@@ -269,8 +269,12 @@ remove exception or RTTI syntax from user source.
   the other using-declarations of Cpp2 functions, and the objects' definitions in source
   order, and last the metafunctions' `trailing_cpp1`. A definition that names
   a later function with a deduced return type or a later constexpr function,
-  or uses the token of a later deduced operator, waits until after that function's definition and is
-  emitted in its namespaces; objects keep their order. Of definitions that
+  or uses the token of a later deduced operator, or names a constant defined
+  there, waits until after that function's or constant's definition and is
+  emitted in its namespaces; objects keep their order. A namespace-scope
+  constant that names what is defined there (a constexpr member defined
+  late, a type-scope constant defined after all types, or a constexpr
+  function or constant that names one) is defined there too. Of definitions that
   wait for each other, the earliest is emitted first, then those that waited
   only for it. A
   namespace-scope object, `==` constant, function, type or namespace alias
