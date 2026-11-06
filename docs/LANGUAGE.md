@@ -148,7 +148,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   operator's operand and a function type's parameter (`nested-wildcard`). An
   operator constraint `_ is C` applies only to a whole `_`.
 - **Every type position is checked alike**: a declared type, an alias's
-  value and a typed value `:T = v`.
+  value, a typed value `:T = v` and an inspect's result type `-> T {`.
 - **No Cpp1 references.** A written `T&` or `T&&` in a type, a type
   alias's value and `decltype(e)&` included, is `cpp1-reference-type`:
   passing styles pass by reference, and `cpp1_ref<T>` names a Cpp1
@@ -181,7 +181,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   has template arguments that mention one, is dependent and lowers with `typename` (and `template` before a later
   templated component). Template arguments are not marked, since Cpp2 does
   not say whether `T::x` there is a type or a value; the `type` marker
-  decides.
+  decides. A marked name that is not qualified, `type T` or `type int`,
+  lowers without `typename`, which Cpp1 allows only before a qualified name.
 - **Members of a base.** As types.md says, a member's name means
   `this.member`, an inherited one included. In a template, an unqualified
   name that no lookup finds and that is a data member or function of a base
@@ -752,7 +753,10 @@ leaves open.
   does not state follows the rules it does state. `search(str, start)`,
   `match(str, start)` and `find_all(f, str, start)` search `str` from `start`
   as Perl does from pos(), and `find_all` starts each search where the
-  previous match ended, as `//g`. UPSTREAM_DIFFERENCES.md lists the cases.
+  previous match ended, as `//g`, where a match may not be empty at the
+  position where the previous one was empty. `start` and `start + length`
+  are clamped to the string, and a negative `length` is an empty range.
+  UPSTREAM_DIFFERENCES.md lists the cases.
 
 ## Mixed files
 

@@ -90,13 +90,13 @@ TEST_CASE("patterns lower bindings, guards and alternatives into the inspect cha
     // The bindings are made where the subject converts, which a template may not.
     CHECK(has("if (cpp2::impl::is<Shape::Circle>(__cpp2_expr)) { if constexpr( requires{"
               "cpp2::impl::as<Shape::Circle>(__cpp2_expr);} ) if constexpr( !std::is_same_v<"
-              "CPP2_TYPEOF(cpp2::impl::as<Shape::Circle>(__cpp2_expr)), cpp2::nonesuch_> ) { "
+              "CPP2_TYPEOF((cpp2::impl::as<Shape::Circle>(__cpp2_expr))), cpp2::nonesuch_> ) { "
               "[[maybe_unused]] auto&& [r] = "
               "cpp2::impl::as<Shape::Circle>(__cpp2_expr); if (cpp2::impl::cmp_greater(r,1.0)) { "
               "if constexpr("));
     CHECK(has("\n    if (cpp2::impl::is<Shape::Circle>(__cpp2_expr)) { if constexpr( requires{"
               "cpp2::impl::as<Shape::Circle>(__cpp2_expr);} ) if constexpr( !std::is_same_v<"
-              "CPP2_TYPEOF(cpp2::impl::as<Shape::Circle>(__cpp2_expr)), cpp2::nonesuch_> ) { "
+              "CPP2_TYPEOF((cpp2::impl::as<Shape::Circle>(__cpp2_expr))), cpp2::nonesuch_> ) { "
               "[[maybe_unused]] auto&& [r] = "
               "cpp2::impl::as<Shape::Circle>(__cpp2_expr); if constexpr("));
     // A wildcard field and a binding of the matched case.

@@ -1,0 +1,34 @@
+// Experiments linear and defer (docs/EXPERIMENTS.md): a defer body consumes a
+// @linear value declared outside it with `move`, on every path out of the
+// block, and passes one it declares itself on at its last use.
+// linear_defer_error.cpp2 is the rejected case.
+// flags: -experiment=linear -experiment=defer
+#include <iostream>
+
+Handle: @linear type = {
+    public id: int;
+    operator=: (out this, id_: int) = { id = id_; }
+    release: (move this) = { std::cout << "release " << id << "\n"; }
+}
+
+close: (move h: Handle) = { h.release(); }
+
+run: (k: int) -> int = {
+    h := Handle(k);
+    defer close(move h);
+    defer { g := Handle(k * 10); close(g); }
+    if k > 1 { return 1; }
+    std::cout << "body " << k << "\n";
+    return 0;
+}
+
+handoff: (move p: Handle) = {
+    defer (move p).release();
+    std::cout << "handoff " << p.id << "\n";
+}
+
+main: () = {
+    std::cout << run(1) << "\n";
+    std::cout << run(2) << "\n";
+    handoff(Handle(3));
+}

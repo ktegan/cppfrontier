@@ -259,6 +259,30 @@ TEST_CASE("CLI writes a source map", "[cli][source-map]") {
           std::count(cpp1.begin(), cpp1.end(), '\n') + 2);
 }
 
+TEST_CASE("CLI writes only the Cpp1 to stdout when an output goes there", "[cli][hunt]") {
+    const auto scratch = cli_scratch{};
+    const auto input = scratch.directory / "input.cpp2";
+    const auto other = scratch.directory / "other.cpp2";
+    test_support::write_file(input, "p: @print type = { x: int = 1; }\nmain: () = { }\n");
+    test_support::write_file(other, "f: () = { }\n");
+    const auto stdout_of = [&](const std::string& command) {
+        return test_support::run_process({"sh", "-c", "cd \"$3\" && " + command + " 2>/dev/null",
+            CPPFRONTIER_CLI, input.string(), other.string(), scratch.directory.string()},
+            scratch.directory, std::chrono::seconds{10});
+    };
+    for (const auto& command : {std::string{"exec \"$0\" stdin < \"$1\""},
+                                std::string{"exec \"$0\" -o stdout \"$1\""},
+                                std::string{"exec \"$0\" \"$2\" stdin < \"$1\""}}) {
+        CAPTURE(command);
+        const auto result = stdout_of(command);
+        CHECK(result.exit_status == 0);
+        CHECK(result.output.starts_with("#include \"cpp2util.h\""));
+        CHECK(result.output.ends_with("auto main() -> int  {\n}\n"));
+        CHECK(result.output.find("@print") == std::string::npos);
+        CHECK(result.output.find(" ok ") == std::string::npos);
+    }
+}
+
 TEST_CASE("CLI rejects a source map path that is the input or the output", "[cli][source-map][hunt]") {
     const auto scratch = cli_scratch{};
     const auto input = scratch.directory / "input.cpp2";

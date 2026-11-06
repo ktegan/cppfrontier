@@ -86,9 +86,8 @@ TEST_CASE("@regex reports invalid patterns and initializers", "[regex]") {
     CHECK(message("t: @regex type = { regex := R\"(a{2,1})\"; }\n") ==
           "Error during parsing of regex 'a{2,1}' at position '5': Min and max values in range "
           "are wrong it should hold 0 <= min <= max. Have 0 <= 2 <= 1");
-    CHECK(message("t: @regex type = { regex_x := R\"(\\1(a))\"; }\n") ==
-          "Error during parsing of regex '\\1(a)' at position '1': Group reference is used before "
-          "the group is declared.");
+    CHECK(message("t: @regex type = { regex_x := R\"((a)\\2)\"; }\n") ==
+          "Error during parsing of regex '(a)\\2' at position '4': Reference to nonexistent group.");
     CHECK(message("t: @regex type = { regex := R\"([[:nope:]])\"; }\n").starts_with(
           "Error during parsing of regex '[[:nope:]]' at position '7': Unsupported character class."));
     CHECK(message("t: @regex type = { regex: std::string; }\n") ==
@@ -391,4 +390,96 @@ TEST_CASE("@regex matches an empty alternative as the empty string", "[regex][ru
     INFO(run.output);
     REQUIRE_FALSE(run.timed_out);
     CHECK(run.exit_status == 0);
+}
+
+TEST_CASE("@regex reads octal escapes and references to later groups as Perl does",
+          "[regex][diagnostics][hunt]") {
+    const auto message = [](const std::string& pattern) {
+        const auto result = cppfrontier::translator{}.translate_source(
+            "t: @regex type = { regex := R\"(" + pattern + ")\"; }\n");
+        return result.diagnostics.empty() ? std::string{} : result.diagnostics.front().message;
+    };
+    CHECK(message("\\1(a)").empty());
+    CHECK(message("\\k<n>(?<n>a)").empty());
+    CHECK(message("\\12\\01\\0\\18").empty());
+    CHECK(message("\\81") ==
+          "Error during parsing of regex '\\81' at position '2': Reference to nonexistent group.");
+    CHECK(message("\\k<m>(?<n>a)") == "Error during parsing of regex '\\k<m>(?<n>a)' at position "
+                                      "'4': Group names does not exist. (Name is: m)");
+    CHECK(message("(a)\\g0") ==
+          "Error during parsing of regex '(a)\\g0' at position '5': Reference to invalid group 0.");
+}
+
+TEST_CASE("@regex skips whitespace and comments at the start of an x pattern",
+          "[regex][runtime][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "m: @regex type = {\n"
+        "    regex_space := R\"(/ a/x)\";\n"
+        "    regex_comment := R\"(/# start\n"
+        "a/x)\";\n"
+        "    regex_alternative := R\"(/ |b/x)\";\n"
+        "    regex_quoted := \"'  a'x\";\n"
+        "}\n"
+        "main: () -> int = {\n"
+        "    v: m = ();\n"
+        "    if v.regex_space.search(\"xa\").group_start(0) != 1 { return 1; }\n"
+        "    if v.regex_comment.search(\"xa\").group_start(0) != 1 { return 2; }\n"
+        "    if v.regex_alternative.search(\"b\").group_end(0) != 0 { return 3; }\n"
+        "    if !v.regex_quoted.match(\"a\").matched { return 4; }\n"
+        "    return 0;\n"
+        "}\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    REQUIRE_FALSE(result.has_errors());
+    const auto run = run_program(result.cpp1, "regex-x-start");
+    INFO(run.output);
+    REQUIRE_FALSE(run.timed_out);
+    CHECK(run.exit_status == 0);
+}
+
+TEST_CASE("@regex rejects an unmatched bracket and a group name Perl rejects, and reads character "
+          "set modifiers", "[regex][diagnostics][hunt]") {
+    const auto message = [](const std::string& pattern) {
+        const auto result = cppfrontier::translator{}.translate_source(
+            "t: @regex type = { regex := R\"(" + pattern + ")\"; }\n");
+        return result.diagnostics.empty() ? std::string{} : result.diagnostics.front().message;
+    };
+    CHECK(message("a)b") ==
+          "Error during parsing of regex 'a)b' at position '1': Unmatched closing bracket.");
+    CHECK(message("a\\)[)]").empty());
+    CHECK(message("(?<1a>x)") == "Error during parsing of regex '(?<1a>x)' at position '5': Group "
+                                 "name must start with a non-digit word character.");
+    CHECK(message("(?<_a1>x)\\k<_a1>").empty());
+    CHECK(message("(?a)(?aa:x)(?^d:y)(?dp)z").empty());
+    CHECK(message("/x/a").empty());
+    CHECK(message("(?-a)x") == "Error during parsing of regex '(?-a)x' at position '4': Regexp "
+                               "modifier \"a\" may not appear after the \"-\".");
+    CHECK(message("(?ad)x") == "Error during parsing of regex '(?ad)x' at position '4': Regexp "
+                               "modifiers \"a\" and \"d\" are mutually exclusive.");
+    CHECK(message("(?l)x") == "Error during parsing of regex '(?l)x' at position '3': Locale rules "
+                              "(modifier \"l\") are not supported.");
+    CHECK(message("(?u)x") == "Error during parsing of regex '(?u)x' at position '3': Unicode rules "
+                              "(modifier \"u\") are not supported.");
+}
+
+TEST_CASE("@regex rejects two regular expressions with one name", "[regex][diagnostics][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "t: @regex type = {\n    regex_x := \"a\";\n    y: int = 0;\n    regex_x := \"b\";\n}\n");
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics.front().message ==
+          "Type can only contain one regular expression named 'regex_x'.");
+    CHECK(result.diagnostics.front().span.begin.line == 4);
+}
+
+TEST_CASE("@regex rejects groups nested deeper than the source nesting limit",
+          "[regex][diagnostics][hunt]") {
+    const auto translate = [](int depth) {
+        return cppfrontier::translator{}.translate_source(
+            "t: @regex type = { regex := R\"(" + std::string(depth, '(') + "a" +
+            std::string(depth, ')') + ")\"; }\n");
+    };
+    CHECK(translate(256).diagnostics.empty());
+    const auto deep = translate(20000);
+    REQUIRE(deep.diagnostics.size() == 1);
+    CHECK(deep.diagnostics.front().message.ends_with(
+        "at position '257': Groups are nested more than 256 levels deep."));
 }

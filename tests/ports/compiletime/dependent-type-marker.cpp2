@@ -1,6 +1,8 @@
 // `type T::x` marks a dependent type wherever a type-id may appear, and a
 // local or member alias of a dependent type, including a `decltype` of a
-// generic parameter, is itself a dependent scope.
+// generic parameter, is itself a dependent scope. A marked name that is not
+// qualified, `type T` or `type int`, lowers without `typename`.
+#include <array>
 #include <iostream>
 #include <vector>
 
@@ -30,6 +32,13 @@ aliased: <T> (t: T) -> int = {
     return g + h + i + k.ssize() + m;
 }
 
+unqualified: <T> (t: T) -> int = {
+    v: std::vector<type T> = (t);
+    w: std::vector<type int> = (1, 2);
+    y: std::array<type const int, 2> = (5, 6);
+    return v.ssize() + w.ssize() + y.size();
+}
+
 generic: (c) -> int = {
     D: type == std::remove_cvref_t<decltype(c)>;
     v: D::value_type = c[0];
@@ -45,5 +54,5 @@ member: <T> type = {
 
 main: () = {
     std::cout << marked(box()) << " " << aliased(box()) << " " << member<box>().get() << " "
-              << generic(std::vector<int>(1, 1)) << "\n";
+              << generic(std::vector<int>(1, 1)) << " " << unqualified(box()) << "\n";
 }

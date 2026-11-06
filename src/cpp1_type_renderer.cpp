@@ -102,14 +102,19 @@ auto render_argument(const type_id& argument, bool aliases) -> std::string {
         options.nonlocal = true;
         options.member_calls = argument.kind == type_kind::decltype_of;
         options.constant = true;
+        if (argument.type_operators) options.experiments.enable("type-operators");
         return render_cpp1_expression(argument.text, options);
     }
     return render(argument, aliases);
 }
 
-// `typename` for a name written `type T::x`, or a dependent qualified name.
+// `typename` for a qualified name written `type T::x`, or a dependent
+// qualified name; Cpp1 has no `typename int` or `typename T`.
 auto needs_typename(const type_id& type) -> bool {
-    return type.has_type_marker ||
+    const auto qualified = type.kind == type_kind::name
+        ? type.is_global || type.components.size() > 1
+        : type.text.find("::") != std::string::npos;
+    return (type.has_type_marker && qualified) ||
         ((type.kind == type_kind::name || type.kind == type_kind::cpp1) && type.is_dependent);
 }
 

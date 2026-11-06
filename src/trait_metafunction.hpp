@@ -38,7 +38,7 @@ struct trait_table final {
 // concept `Trait`, preceded by the type `Trait_calls` and followed by the
 // types `Trait_archetype` and `dyn_Trait`, all generated as Cpp2.
 [[nodiscard]] auto apply_trait(ir_program& program, ir_declaration& type,
-                               const ir_declaration* parent,
+                               const ir_declaration* parent, const experiment_set& experiments,
                                std::vector<diagnostic>& diagnostics) -> surrounding_declarations;
 
 // `@impl<Trait>` on a type, or `@impl<Trait, Type>` on an empty marker type: a

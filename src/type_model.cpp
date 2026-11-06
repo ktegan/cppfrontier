@@ -88,21 +88,22 @@ public:
         auto result = type_id{};
         if (first >= last) return result;
         if (options_.type_operators) {
-            // `type A | B` is `A | B`, as in a template argument marked a type.
+            // `type A | B` is `A | B`, and `type (A)` is `(A)`, as in a template
+            // argument marked a type.
             const auto begin = word(first, "type") && first + 1 < last ? first + 1 : first;
             if (!uncombined) {
                 if (auto combined = combination(begin, last)) return std::move(*combined);
             }
+            if (begin != first && text(begin) == "(") return parse(begin, last);
             // A parenthesized operand groups.
-            if (text(first) == "(" && matching(first, last) == last - 1 &&
-                (operator_at(first + 1, last - 1, "|") != last - 1 ||
-                 operator_at(first + 1, last - 1, "&") != last - 1)) {
+            if (text(first) == "(" && first + 2 < last && matching(first, last) == last - 1) {
                 return parse(first + 1, last - 1);
             }
         }
-        if (word(first, "type") && first + 1 < last &&
+        const auto marked = word(first, "type") && first + 1 < last &&
             (tokens_[first + 1].kind == expression_token_kind::identifier ||
-             text(first + 1) == "::")) {
+             text(first + 1) == "::");
+        if (marked) {
             result = parse(first + 1, last);
             result.core().has_type_marker = true;
         }
@@ -117,10 +118,9 @@ public:
             result = core(first, last);
         }
         locate(result, first, last);
-        // `type decltype(x)::m` is rendered from its text, which omits the marker.
-        if (result.kind == type_kind::cpp1 && result.has_type_marker) {
-            result.text = spelling(first + 1, last);
-        }
+        // A marked type's text omits the marker: `type decltype(x)::m` is
+        // rendered from it.
+        if (marked) result.text = spelling(first + 1, last);
         return result;
     }
 
@@ -268,6 +268,7 @@ private:
             const auto close = matching(first + 1, last);
             if (!close) return passthrough();
             result.kind = type_kind::decltype_of;
+            result.type_operators = options_.type_operators;
             position = *close + 1;
         }
         else if (is_cpp1_fundamental_word(text(first)) && identifier(first)) {
@@ -376,6 +377,7 @@ private:
         }
         auto result = type_id{};
         result.kind = type_kind::expression;
+        result.type_operators = options_.type_operators;
         locate(result, first, last);
         return result;
     }

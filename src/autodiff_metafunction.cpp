@@ -1938,8 +1938,9 @@ auto find_declaration(std::vector<ir_declaration>& declarations, symbol_id symbo
 
 // Parses a generated member of `target` into IR, allocating its symbols in `program`.
 auto parse_generated(const addition& value, const ir_declaration& target, ir_program& program,
-                     std::vector<diagnostic>& diagnostics) -> std::vector<ir_declaration> {
-    auto parsed = parse_generated_members(value.text, target, program, value.span);
+                     const experiment_set& experiments, std::vector<diagnostic>& diagnostics)
+    -> std::vector<ir_declaration> {
+    auto parsed = parse_generated_members(value.text, target, program, value.span, experiments);
     if (!parsed.error.empty()) {
         diagnostics.push_back({"autodiff", diagnostic_severity::error, value.span,
                                "AD: Generated code is not valid Cpp2 (" + parsed.error + "):\n" +
@@ -1950,7 +1951,8 @@ auto parse_generated(const addition& value, const ir_declaration& target, ir_pro
 
 // Adds the generated declarations; one whose target is `invalid_symbol` is at file scope.
 auto apply_additions(ir_program& program, const std::vector<addition>& additions,
-                     std::vector<diagnostic>& diagnostics) -> void {
+                     const experiment_set& experiments, std::vector<diagnostic>& diagnostics)
+    -> void {
     auto file_scope = ir_declaration{};
     file_scope.kind = declaration_kind::namespace_node;
     for (const auto& value : additions) {
@@ -1958,7 +1960,7 @@ auto apply_additions(ir_program& program, const std::vector<addition>& additions
             ? &file_scope : find_declaration(program.declarations, value.target);
         if (target == nullptr) continue;
         auto& declarations = target == &file_scope ? program.declarations : target->members;
-        auto members = parse_generated(value, *target, program, diagnostics);
+        auto members = parse_generated(value, *target, program, experiments, diagnostics);
         if (target == &file_scope) {
             for (auto& member : members) member.scope = declaration_scope::file;
         }
@@ -1980,6 +1982,7 @@ auto apply_additions(ir_program& program, const std::vector<addition>& additions
 // Runs one `@autodiff` on `type`.
 auto autodiff(ir_program& program, symbol_id type_symbol,
               const std::vector<std::string>& arguments, differentiated_set& differentiated,
+              const experiment_set& experiments,
               std::vector<diagnostic>& diagnostics) -> void {
     auto* type = find_declaration(program.declarations, type_symbol);
     const auto settings = parse_autodiff_options(arguments);
@@ -2015,12 +2018,13 @@ auto autodiff(ir_program& program, symbol_id type_symbol,
     const auto has_error = std::any_of(
         diagnostics.begin() + static_cast<std::ptrdiff_t>(previous_diagnostics), diagnostics.end(),
         [](const diagnostic& value) { return value.severity == diagnostic_severity::error; });
-    if (!has_error) apply_additions(program, ctx.additions, diagnostics);
+    if (!has_error) apply_additions(program, ctx.additions, experiments, diagnostics);
 }
 
 }
 
-auto apply_autodiff(ir_program& program, std::vector<diagnostic>& diagnostics) -> void {
+auto apply_autodiff(ir_program& program, const experiment_set& experiments,
+                    std::vector<diagnostic>& diagnostics) -> void {
     auto uses = std::vector<std::pair<symbol_id, std::vector<std::string>>>{};
     const auto collect = [&](const auto& self, const std::vector<ir_declaration>& declarations)
         -> void {
@@ -2034,7 +2038,7 @@ auto apply_autodiff(ir_program& program, std::vector<diagnostic>& diagnostics) -
     collect(collect, program.declarations);
     auto differentiated = differentiated_set{};
     for (const auto& [symbol, arguments] : uses) {
-        autodiff(program, symbol, arguments, differentiated, diagnostics);
+        autodiff(program, symbol, arguments, differentiated, experiments, diagnostics);
     }
 }
 

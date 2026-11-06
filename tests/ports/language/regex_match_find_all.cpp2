@@ -1,0 +1,64 @@
+// Source: metafunctions.md @regex ("regex.match requires matches to match the
+// entire string, from start to end") and Perl's //g: `match` backtracks into
+// the pattern until a match ends at the end of the string, as Perl's
+// /\A(?:...)\z/, and `find_all` continues after an empty match, where the
+// next match may not be empty at the same position. A start position may be
+// a signed integer. Each line was checked against perl 5.40. Upstream
+// cppfront takes the first match and then checks that it ends at the end of
+// the string, so `a|ab` does not match "ab", stops `find_all` at the first
+// empty match, and does not compile `find_all(f, str, start)` or a signed start.
+#include <iostream>
+
+show: (name: std::string, r) = {
+    std::cout << name << ":";
+    if !r.matched {
+        std::cout << " no\n";
+        return;
+    }
+    i := 0;
+    while i < cpp2::unchecked_narrow<int>(r.group_number()) next i++ {
+        std::cout << " " << r.group_start(i) << "-" << r.group_end(i);
+    }
+    std::cout << "\n";
+}
+
+m: @regex type = {
+    regex_alternative := R"(a|ab)";
+    regex_lazy := R"((a+?)(b*?))";
+    regex_atomic := R"((?>a|ab)b?)";
+    regex_lookahead := R"((?=(a+))a*)";
+    regex_digits := R"(\d*)";
+    regex_keep := R"(a\K)";
+    regex_empty_or_char := R"((?=a)|a)";
+    regex_word := R"(\b)";
+}
+
+main: () = {
+    v: m = ();
+    show("alternative", v.regex_alternative.match("ab"));
+    show("lazy", v.regex_lazy.match("aabb"));
+    show("atomic", v.regex_atomic.match("ab"));
+    show("atomic no", v.regex_atomic.match("abb"));
+    show("lookahead", v.regex_lookahead.match("aa"));
+    show("alternative from 1", v.regex_alternative.match("xab", 1));
+    show("alternative with length", v.regex_alternative.match("abab", 2, 2));
+    show("search from 1", v.regex_digits.search("a12", 1));
+    all := :(name: std::string, re, text: std::string) = {
+        std::cout << name << ":";
+        _ = re.find_all(:(r) -> bool = {
+            std::cout << " " << r.group_start(0) << "-" << r.group_end(0);
+            return true;
+        }, text);
+        std::cout << "\n";
+    };
+    all("digits", v.regex_digits, "a12b");
+    all("keep", v.regex_keep, "aaa");
+    all("empty or char", v.regex_empty_or_char, "aab");
+    all("word", v.regex_word, "ab cd");
+    std::cout << "digits from 2:";
+    _ = v.regex_digits.find_all(:(r) -> bool = {
+        std::cout << " " << r.group_start(0) << "-" << r.group_end(0);
+        return true;
+    }, "a12b", 2);
+    std::cout << "\n";
+}

@@ -206,6 +206,20 @@ TEST_CASE("a for-comprehension without yield is rejected", "[experiments][compre
           "missing");
 }
 
+TEST_CASE("a for-comprehension with a typed name asks for an untyped name",
+          "[experiments][comprehension][hunt]") {
+    const auto result = translate(
+        "f: (xs: std::vector<int>) = {\n"
+        "    c := for xs do (x: int) yield x;\n"
+        "}\n");
+    const auto found = std::find_if(result.diagnostics.begin(), result.diagnostics.end(),
+        [](const auto& issue) { return issue.code == "comprehension-yield"; });
+    REQUIRE(found != result.diagnostics.end());
+    CHECK(found->message ==
+          "a for-comprehension is 'for range do (name) [if guard] yield value', with an "
+          "untyped name");
+}
+
 TEST_CASE("a for-comprehension is a syntax error unless the experiment is enabled",
           "[experiments][comprehension]") {
     const auto source = std::string{

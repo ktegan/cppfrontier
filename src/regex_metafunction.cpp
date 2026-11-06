@@ -1,5 +1,7 @@
 #include "regex_metafunction.hpp"
 
+#include <cppfrontier/pipeline.hpp>
+
 #include <algorithm>
 #include <cctype>
 #include <map>
@@ -139,6 +141,9 @@ struct regex_token {
     virtual auto add_groups(std::set<int>&) const -> void {}
     // The most characters the token matches, up to `longer_than_lookbehind`.
     [[nodiscard]] virtual auto max_length() const -> int { return 0; }
+    // The number of characters the token always matches, without backtracking or setting a
+    // group, or -1.
+    [[nodiscard]] virtual auto fixed_width() const -> int { return -1; }
     [[nodiscard]] auto to_string() const -> const std::string& { return string_rep; }
 };
 
@@ -257,6 +262,7 @@ struct check_token final : regex_token {
         ctx.add_check(check + "(" + std::string{ctx.match_parameters} + ")");
     }
     auto max_length() const -> int override { return width; }
+    auto fixed_width() const -> int override { return width; }
     auto reverse() const -> token_ptr override { return std::make_shared<check_token>(*this); }
 };
 
@@ -278,6 +284,7 @@ struct code_token final : regex_token {
 struct empty_token final : regex_token {
     using regex_token::regex_token;
     auto generate_code(generation_context&) const -> void override {}
+    auto fixed_width() const -> int override { return 0; }
     auto reverse() const -> token_ptr override { return std::make_shared<empty_token>(*this); }
 };
 
@@ -302,6 +309,15 @@ struct list_token final : regex_token {
         auto length = 0LL;
         for (const auto& token : tokens) length += token->max_length();
         return capped_length(length);
+    }
+    auto fixed_width() const -> int override {
+        auto width = 0;
+        for (const auto& token : tokens) {
+            const auto token_width = token->fixed_width();
+            if (token_width == -1) return -1;
+            width += token_width;
+        }
+        return width;
     }
     auto reverse() const -> token_ptr override {
         auto reversed = token_vec{};
@@ -344,6 +360,14 @@ struct alternative_token final : regex_token {
         auto length = 0;
         for (const auto& alternative : alternatives) length = std::max(length, alternative->max_length());
         return length;
+    }
+    // Alternatives of one fixed width match the same characters whichever matches.
+    auto fixed_width() const -> int override {
+        const auto width = alternatives.front()->fixed_width();
+        for (const auto& alternative : alternatives) {
+            if (alternative->fixed_width() != width) return -1;
+        }
+        return width;
     }
     auto reverse() const -> token_ptr override {
         // Only the alternatives are reversed, not the order in which they are tried.
@@ -411,6 +435,7 @@ struct char_token final : regex_token {
         ctx.add("else { break; }");
     }
     auto max_length() const -> int override { return capped_length(static_cast<long long>(token.size())); }
+    auto fixed_width() const -> int override { return static_cast<int>(token.size()); }
     auto reverse() const -> token_ptr override {
         return std::make_shared<char_token>(std::string(token.rbegin(), token.rend()), ignore_case);
     }
@@ -435,6 +460,7 @@ struct class_token final : regex_token {
             std::string{ctx.match_parameters} + ")");
     }
     auto max_length() const -> int override { return 1; }
+    auto fixed_width() const -> int override { return 1; }
     auto reverse() const -> token_ptr override { return std::make_shared<class_token>(*this); }
 };
 
@@ -476,6 +502,7 @@ struct group_token final : regex_token {
         if (number != -1) groups.insert(number);
     }
     auto max_length() const -> int override { return inner->max_length(); }
+    auto fixed_width() const -> int override { return number == -1 ? inner->fixed_width() : -1; }
     auto reverse() const -> token_ptr override {
         auto result = std::make_shared<group_token>();
         result->number = number;
@@ -513,14 +540,18 @@ struct range_token final : regex_token {
     int kind = range_greedy;
     token_ptr inner;
 
+    // An inner token of a fixed width of at least one character repeats in a loop rather than
+    // recursing once per repetition.
     auto generate_code(generation_context& ctx) const -> void override {
         const auto inner_name = ctx.generate_func(inner);
         const auto next_name = ctx.next_func_name();
+        const auto width = inner->fixed_width();
         ctx.save_groups_of(inner);
         ctx.add_statefull(next_name, "cpp2::regex::range_token_matcher<char, " +
             std::to_string(min_count) + ", " + std::to_string(max_count) + ", " +
-            std::to_string(kind) + ">::match(" + std::string{ctx.match_parameters} + ", " +
-            inner_name + ", other, " + next_name + ")");
+            std::to_string(kind) + ">::" +
+            (width > 0 ? "match_fixed(" + std::to_string(width) + ", " : std::string{"match("}) +
+            std::string{ctx.match_parameters} + ", " + inner_name + ", other, " + next_name + ")");
     }
     auto add_groups(std::set<int>& groups) const -> void override { inner->add_groups(groups); }
     auto max_length() const -> int override {
@@ -623,6 +654,14 @@ public:
     std::string error_message;
     // The number of lookarounds around the current position.
     int lookaround_depth = 0;
+    // A reference to a group after it, resolved at the end: the token, the group's name (empty
+    // for a number), and the reference's position.
+    struct forward_reference {
+        std::shared_ptr<group_ref_token> token;
+        std::string name;
+        std::size_t pos;
+    };
+    std::vector<forward_reference> forward_references;
 
     auto start_group() -> group_state {
         auto old_state = std::exchange(cur_group_state_, {});
@@ -737,9 +776,21 @@ public:
         auto flags = 0u;
         if (!parser_group_modifiers(modifiers, flags)) return false;
         set_modifiers(flags);
-        const auto result = parse_until('\0');
-        if (result) root_ = cur_group_state_.get_as_token();
-        return result;
+        pos_ = token_position(0, false, false);
+        if (!parse_until('\0')) return false;
+        for (const auto& reference : forward_references) {
+            if (!reference.name.empty()) reference.token->id = get_named_group(reference.name);
+            if (reference.token->id == -1) {
+                error_at(reference.pos, "Group names does not exist. (Name is: " + reference.name + ")");
+                return false;
+            }
+            if (reference.token->id >= get_cur_group()) {
+                error_at(reference.pos, "Reference to nonexistent group.");
+                return false;
+            }
+        }
+        root_ = cur_group_state_.get_as_token();
+        return true;
     }
 
     [[nodiscard]] auto get_pos() const -> std::size_t { return pos_; }
@@ -752,10 +803,11 @@ public:
         error(message);
         return false;
     }
-    auto error(const std::string& message) -> token_ptr {
+    auto error(const std::string& message) -> token_ptr { return error_at(pos_, message); }
+    auto error_at(std::size_t pos, const std::string& message) -> token_ptr {
         if (error_message.empty()) {
             error_message = "Error during parsing of regex '" + std::string{regex_} +
-                "' at position '" + std::to_string(pos_) + "': " + message;
+                "' at position '" + std::to_string(pos) + "': " + message;
         }
         return nullptr;
     }
@@ -763,13 +815,16 @@ public:
 private:
     // The position of the next token, skipping whitespace and comments for `x`/`xx`.
     [[nodiscard]] auto get_next_position(bool in_class, bool no_skip) const -> std::size_t {
+        return token_position(pos_ + 1, in_class, no_skip);
+    }
+    // The position of the token at or after `cur`.
+    [[nodiscard]] auto token_position(std::size_t cur, bool in_class, bool no_skip) const -> std::size_t {
         auto perl_syntax = false;
         if (!no_skip) {
             perl_syntax = in_class
                 ? has_modifier(flag_perl_code_syntax) && has_modifier(flag_perl_code_syntax_in_classes)
                 : has_modifier(flag_perl_code_syntax);
         }
-        auto cur = pos_ + 1;
         if (perl_syntax) {
             for (; cur < regex_.size(); ++cur) {
                 const auto c = regex_[cur];
@@ -802,6 +857,7 @@ private:
 
     std::string_view regex_;
     std::size_t pos_ = 0;
+    int group_depth_ = 0;
     token_ptr root_;
     group_state cur_group_state_;
     branch_reset_state cur_branch_reset_state_;
@@ -810,6 +866,7 @@ private:
 auto parse_context::parser_group_modifiers(std::string_view change, unsigned& modifiers) -> bool {
     auto is_negative = false;
     auto is_reset = false;
+    auto charset = '\0';
     const auto apply = [&](unsigned flag) {
         if (is_negative) modifiers &= ~flag;
         else modifiers |= flag;
@@ -831,6 +888,27 @@ auto parse_context::parser_group_modifiers(std::string_view change, unsigned& mo
         else if (c == 'm') apply(flag_multiple_lines);
         else if (c == 's') apply(flag_single_line);
         else if (c == 'n') apply(flag_no_group_captures);
+        else if (c == 'a' || c == 'd' || c == 'l' || c == 'p' || c == 'u') {
+            // Perl's character set modifiers; ASCII and default rules are the ones matched here,
+            // and `p` changes nothing.
+            if (is_negative) {
+                error(std::string{"Regexp modifier \""} + c + "\" may not appear after the \"-\".");
+                return false;
+            }
+            if (c == 'u' || c == 'l') {
+                error(std::string{c == 'u' ? "Unicode" : "Locale"} + " rules (modifier \"" + c +
+                      "\") are not supported.");
+                return false;
+            }
+            if (c != 'p') {
+                if (charset != '\0' && charset != c) {
+                    error(std::string{"Regexp modifiers \""} + charset + "\" and \"" + c +
+                          "\" are mutually exclusive.");
+                    return false;
+                }
+                charset = c;
+            }
+        }
         else if (c == 'x') {
             if (it + 1 == change.end() || *(it + 1) != 'x') {
                 // `x` alone also clears `xx`.
@@ -1101,16 +1179,27 @@ auto group_ref_parse(parse_context& ctx) -> token_ptr {
     const auto next_char = ctx.peek();
     if ('0' <= next_char && next_char <= '9') {
         ctx.next();
-        group = ctx.grab_number();
-        if (group.size() >= 3) {
-            // `\000` is an octal character, not a group reference.
-            auto number = 0;
-            if (!string_to_int(group, number, 8)) return ctx.error("Could not convert octal to int.");
+        const auto rest = ctx.rest();
+        const auto digits = std::string{rest.substr(0, rest.find_first_not_of("0123456789"))};
+        auto number = 0;
+        const auto is_reference = digits[0] != '0' &&
+            (digits.size() == 1 || (string_to_int(digits, number) && number < ctx.get_cur_group()));
+        if (!is_reference && digits[0] <= '7') {
+            // As in Perl, `\0` and a number of two or more digits that is not a group before it
+            // are an octal character of up to three digits: `\012`, `\101`, and `\18` is `\1`, `8`.
+            auto count = 0;
+            number = 0;
+            while (count < 3 && count < static_cast<int>(digits.size()) && digits[count] <= '7') {
+                if (count > 0) ctx.next_no_skip();
+                number = number * 8 + (digits[count] - '0');
+                ++count;
+            }
             if (!byte_number(ctx, number)) return nullptr;
             return with_string(std::make_shared<char_token>(static_cast<char>(number),
                                                             ctx.has_modifier(flag_case_insensitive)),
                                "\\" + int_to_string(number, true));
         }
+        group = ctx.grab_number();
         str += group;
     }
     else if (next_char == 'g') {
@@ -1146,6 +1235,7 @@ auto group_ref_parse(parse_context& ctx) -> token_ptr {
     group = trim_copy(group);
     auto group_id = 0;
     if (string_to_int(group, group_id)) {
+        if (group_id == 0) return ctx.error("Reference to invalid group 0.");
         if (group_id < 0) {
             group_id = ctx.get_cur_group() + group_id;
             if (group_id < 1) {
@@ -1153,16 +1243,17 @@ auto group_ref_parse(parse_context& ctx) -> token_ptr {
                                  "(Would be " + std::to_string(group_id) + ".)");
             }
         }
-        if (group_id >= ctx.get_cur_group()) {
-            return ctx.error("Group reference is used before the group is declared.");
-        }
     }
     else {
         group_id = ctx.get_named_group(group);
-        if (group_id == -1) return ctx.error("Group names does not exist. (Name is: " + group + ")");
     }
-    return std::make_shared<group_ref_token>(group_id, ctx.has_modifier(flag_case_insensitive),
-                                             str);
+    // As in Perl, a group may be referenced before it.
+    auto token = std::make_shared<group_ref_token>(group_id, ctx.has_modifier(flag_case_insensitive),
+                                                   str);
+    if (group_id == -1 || group_id >= ctx.get_cur_group()) {
+        ctx.forward_references.push_back({token, group_id == -1 ? group : std::string{}, ctx.get_pos()});
+    }
+    return token;
 }
 
 auto parse_lookaround(parse_context& ctx, const std::string& syntax, bool lookahead,
@@ -1229,6 +1320,10 @@ auto group_parse(parse_context& ctx) -> token_ptr {
             if (!ctx.next()) return ctx.error("Missing ending bracket for named group.");
             if (!ctx.grab_until(end_char, group_name)) {
                 return ctx.error("Missing ending bracket for named group.");
+            }
+            if (group_name.empty() || std::isdigit(static_cast<unsigned char>(group_name[0])) != 0 ||
+                !std::ranges::all_of(group_name, is_word_char)) {
+                return ctx.error("Group name must start with a non-digit word character.");
             }
             if (!ctx.next()) return ctx.error("Group without closing bracket.");
         }
@@ -1495,6 +1590,8 @@ auto word_boundary_parse(parse_context& ctx) -> token_ptr {
 }
 
 auto char_parse(parse_context& ctx) -> token_ptr {
+    // A group's `)` ends its parse, so this one is unmatched.
+    if (ctx.current() == ')') return ctx.error("Unmatched closing bracket.");
     return std::make_shared<char_token>(ctx.current(), ctx.has_modifier(flag_case_insensitive));
 }
 
@@ -1504,6 +1601,18 @@ auto parse_context::parse_until(char term) -> bool {
         hexadecimal_parse, line_end_parse, line_start_parse, named_class_parse, octal_parse,
         range_parse, special_range_parse, start_match_parse, word_boundary_parse,
         unknown_escape_parse, char_parse};
+    // Parsing and generation recurse once per group.
+    if (term != '\0' && group_depth_ == max_nesting_depth) {
+        return fail("Groups are nested more than " + std::to_string(max_nesting_depth) +
+                    " levels deep.");
+    }
+    struct depth_guard {
+        int& depth;
+        bool group;
+        ~depth_guard() { if (group) --depth; }
+    };
+    const auto guard = depth_guard{group_depth_, term != '\0'};
+    if (guard.group) ++group_depth_;
     for (; valid(); next()) {
         if (current() == term) return true;
         auto token = token_ptr{};
@@ -1558,10 +1667,10 @@ auto generate_regex_matcher(std::string_view name, std::string_view pattern) -> 
         "  context: <Iter> type == cpp2::regex::match_context<CharT, Iter, " +
         std::to_string(ctx.get_cur_group()) + ">;\n";
     source += generation.run(ctx.get_as_token());
-    source += "  entry: <Iter> (cur: Iter, inout ctx: context<Iter>) "
+    source += "  entry: <Iter> (cur: Iter, inout ctx: context<Iter>, end_func) "
               "-> cpp2::regex::match_return<Iter> = {\n"
               "    ctx..set_group_start(0, cur);\n"
-              "    r := " + generation.entry_func + "(cur, ctx, cpp2::regex::true_end_func());\n"
+              "    r := " + generation.entry_func + "(cur, ctx, end_func);\n"
               "    if r.matched { ctx..set_group_end(0, r.pos); }\n"
               "    return r;\n"
               "  }\n";
@@ -1592,7 +1701,11 @@ auto apply_regex(ir_declaration& type, std::vector<diagnostic>& diagnostics) -> 
             return false;
         }
         const auto& text = member.body.source();
-        if (text.empty()) {
+        if (expressions.contains(member.name)) {
+            error(member.span, "Type can only contain one regular expression named '" +
+                  member.name + "'.");
+        }
+        else if (text.empty()) {
             error(member.span, "Regular expression must have an initializer.");
         }
         else if (member.body.tree().tokens.size() != 1) {

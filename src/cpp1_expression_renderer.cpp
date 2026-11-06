@@ -362,7 +362,7 @@ public:
             auto [test, bindings] = pattern_branch(parts, subject);
             while (!bindings.empty() && bindings.back() == ' ') bindings.pop_back();
             result.push_back({render(operand->children[0]), test.empty() ? "true" : test,
-                              std::move(bindings)});
+                              std::move(bindings), binding_guards(parts, subject)});
             const auto names = bound_names(parts);
             bound_names_.insert(bound_names_.end(), names.begin(), names.end());
         }
@@ -944,10 +944,13 @@ private:
                 }
                 return false;
             };
+            // With type operators, `type (A) | B` is marked too.
             const auto is_type = [&](const auto& argument) {
                 return argument.first < argument.second &&
                     (token(argument.first) == "*" || token(argument.first) == "const" ||
-                     is_marked_type(argument.first) || is_function_type(argument));
+                     is_marked_type(argument.first) || is_function_type(argument) ||
+                     (type_options().type_operators && token(argument.first) == "type" &&
+                      argument.first + 1 < argument.second && token(argument.first + 1) == "("));
             };
             if (std::none_of(arguments.begin(), arguments.end(), is_type)) continue;
             auto text = std::string{};
@@ -1301,25 +1304,18 @@ private:
             const auto [condition, bindings] =
                 pattern_branch(parts, subject, type_subject.has_value());
             result += condition.empty() ? "{ " : "if " + qualifier + "(" + condition + ") { ";
-            // In a template the subject may not convert to the tested type (`as`
-            // is invalid or yields `nonesuch`); the alternative, whose test then
-            // fails, is left out.
-            const auto matched = matched_value(parts, subject);
-            const auto converts = !bindings.empty() && matched != subject;
+            // An alternative whose bindings are invalid for the subject's type,
+            // and whose test then fails, is left out.
+            const auto valid_bindings = binding_guards(parts, subject);
             // A tuple pattern is left out where the subject is not a type that
             // a structured binding takes apart, so it is not the wildcard.
-            const auto takes_apart = parts.destructuring != nullptr && !converts;
-            if (converts) {
-                result += "if constexpr( requires{" + matched + ";} ) if constexpr( "
-                    "!std::is_same_v<CPP2_TYPEOF(" + matched + "), cpp2::nonesuch_> ) { ";
-            }
-            else if (takes_apart) {
-                result += "if constexpr( cpp2::impl::destructurable<CPP2_TYPEOF(" + matched +
-                    ")> ) { ";
-            }
+            const auto takes_apart = parts.destructuring != nullptr &&
+                matched_value(parts, subject) == subject;
+            for (const auto& valid : valid_bindings) result += "if constexpr( " + valid + " ) ";
+            if (!valid_bindings.empty()) result += "{ ";
             result += bindings;
             result += guard.empty() ? returns : "if (" + guard + ") { " + returns + " }";
-            result += converts || takes_apart ? " } }" : " }";
+            result += valid_bindings.empty() ? " }" : " } }";
             if (parts.matches_anything() && !takes_apart) {
                 wildcard = true;
                 break;
@@ -1365,6 +1361,23 @@ private:
             ? "cpp2::impl::as<" + render_cpp1_expression_type(type_of(*patterns.front())) +
                   ">(" + subject + ")"
             : subject;
+    }
+
+    // The compile-time conditions, nested in turn, under which an
+    // alternative's bindings are valid: in a template the subject may not
+    // convert to the tested type (`as` is invalid or yields `nonesuch`), or may
+    // not be a type that a structured binding takes apart.
+    auto binding_guards(const inspect_alternative& parts, const std::string& subject)
+        -> std::vector<std::string> {
+        const auto matched = matched_value(parts, subject);
+        if (matched != subject && (parts.destructuring != nullptr || parts.binding != nullptr)) {
+            return {"requires{" + matched + ";}",
+                    "!std::is_same_v<CPP2_TYPEOF((" + matched + ")), cpp2::nonesuch_>"};
+        }
+        if (parts.destructuring != nullptr) {
+            return {"cpp2::impl::destructurable<CPP2_TYPEOF(" + matched + ")>"};
+        }
+        return {};
     }
 
     // The condition and the bindings of an `is` alternative under the

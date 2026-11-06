@@ -1,0 +1,6 @@
+// A name in an interpolation's code may not begin with the translator's
+// prefix `__cpp2_`, as a name outside one may not.
+// expect-error: names beginning with `__cpp2_` are reserved for the translator
+main: () = {
+    std::cout << "value (__cpp2_x)$\n";
+}
