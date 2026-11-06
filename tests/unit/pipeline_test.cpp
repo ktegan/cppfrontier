@@ -2626,6 +2626,22 @@ TEST_CASE("last uses as lvalues or shared operands are not moved", "[last-use]")
     CHECK(cpp1.find("g(cpp2::move(s).n);") != std::string::npos);
 }
 
+TEST_CASE("a parenthesized operand of postfix & or ++ is not moved", "[last-use][hunt]") {
+    const auto cpp1 = last_use_output(
+        "g: (x: _) = { }\n"
+        "S: type = { public n: int = 0; }\n"
+        "f: (copy a: S, copy b: S, copy c: int) = {\n"
+        "    g((a)&);\n"
+        "    g(((b).n)&);\n"
+        "    (c)++;\n"
+        "}\n");
+    INFO(cpp1);
+    CHECK(cpp1.find("g(&((a)));") != std::string::npos);
+    CHECK(cpp1.find("g(&(((b).n)));") != std::string::npos);
+    CHECK(cpp1.find("++(c);") != std::string::npos);
+    CHECK(cpp1.find("cpp2::move") == std::string::npos);
+}
+
 TEST_CASE("captures and move-this members move from their last use", "[last-use]") {
     const auto cpp1 = last_use_output(
         "g: (x: _) = { }\n"

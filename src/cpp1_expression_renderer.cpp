@@ -1375,10 +1375,14 @@ private:
         return text;
     }
 
-    // The operand of a postfix `&`, `++` or `--`: as upstream, a name is not
-    // moved from, while a call's callee may be.
+    // The operand of a postfix `&`, `++` or `--`: as upstream, a name, also
+    // parenthesized, is not moved from, while a call's callee may be.
     auto render_operand(const expression& node) -> std::string {
-        return node.kind == expression_kind::name || node.kind == expression_kind::member
+        const auto* operand = &node;
+        while (operand->kind == expression_kind::group && operand->children.size() == 1) {
+            operand = &operand->children.front();
+        }
+        return operand->kind == expression_kind::name || operand->kind == expression_kind::member
             ? render_lvalue(node) : render(node);
     }
 
