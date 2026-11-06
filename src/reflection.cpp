@@ -738,7 +738,7 @@ auto add_memberwise_constructor(ir_program& program, ir_declaration& declaration
             std::make_unique<statement>(statement_kind::expression));
         assignment->span = declaration.span;
         assignment->as<statement::expression_form>().text =
-            parsed_expression{member.name + " = " + member.name + "_"};
+            parsed_expression{"this." + member.name + " = " + member.name + "_"};
     }
     if (constructor.parameters.size() == 1) return;
     constructor.function_statements = std::move(body);
