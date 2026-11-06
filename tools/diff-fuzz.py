@@ -453,7 +453,7 @@ class Gen:
             else:
                 e = self.int_expr(env, max(depth - 1, 0), True)[0]
                 if self.chance(0.2):
-                    e += ':' + self.pick(['>4', '<3', '^5', '04', '+'])
+                    e += ':' + self.pick(['>4', '<3', '^5', '04', '+', '#x', '*^7', '_>5', '=<4', '<'])
             parts.append(f'{self.pick(["", "v", "-", " "])}({e})$')
         return '"' + ' '.join(parts) + '"'
 
@@ -1154,6 +1154,17 @@ class Gen:
             tw = self.fresh('tw')
             lines.append(f'    {tw}: (this, k: i64) -> i64 = ({get}() * 2 + k) % 1000;')
             t.int_getters.append((f'{{o}}.{tw}({self.rng.randint(0, 9)})', 999))
+        if self.chance(0.3):
+            tm = self.fresh('tm')
+            lines.append(f'    {tm}: <U> (this, u: U) -> i64 = ({get}() + u) % 1000;')
+            t.int_getters.append((f'{{o}}.{tm}{self.pick(["", "<i64>"])}({self.rng.randint(0, 9)})', 999))
+        if self.chance(0.2):
+            # a nested type (upstream rejects one used before its declaration)
+            inner, im, ig = self.fresh('In'), self.fresh('im'), self.fresh('ig')
+            lines += [f'    {inner}: @struct type = {{', f'        v: i64 = {r.randint(0, 9)};',
+                      '        get: (this) -> i64 = v;', '    }',
+                      f'    {im}: {inner} = ();', f'    {ig}: (this) -> i64 = {im}.get() + {name}::{inner}().v;']
+            t.int_getters.append((f'{{o}}.{ig}()', 18))
         if sm:
             sg = self.fresh('sg')
             lines.append(f'    {sg}: (this) -> std::string = {sm};')
@@ -1373,20 +1384,20 @@ class Gen:
         if self.chance(0.4):
             self.apply = self.fresh('apply')
             self.decls.append([f'{self.apply}: (copy f, x: i64) -> i64 = f(x);'])
+        functions = len(self.decls)
         for _ in range(r.randint(1, 6)):
             if self.chance(0.15):
                 self.g_namespace()
             else:
                 self.g_function()
         ctx = Ctx(Env(self.globals), 1)
-        main = self.block(ctx, r.randint(8, 25))
-        lines = []
-        for d in self.decls:
-            lines += d
-        lines.append('main: () = {')
-        lines += self.body(main)
-        lines.append('}')
-        return '\n'.join(lines) + '\n'
+        self.decls.append(['main: () = {'] + self.body(self.block(ctx, r.randint(8, 25))) + ['}'])
+        if self.chance(0.3):
+            # functions may be declared in any order
+            tail = self.decls[functions:]
+            r.shuffle(tail)
+            self.decls[functions:] = tail
+        return '\n'.join(l for d in self.decls for l in d) + '\n'
 
 
 def generate(seed):
@@ -1499,6 +1510,26 @@ def upstream_moves_more(text, res, work):
     return any(n > 1 and n > mine[name] for name, n in moves(up).items())
 
 
+def upstream_deduced_order(text, res, work):
+    """Upstream calls a function with a deduced return type before its definition:
+    directly, or through UFCS, whose static assertion then fails."""
+    up = res['upstream']
+    if res['ours'][0] != 'run' or up[0] != 'compile':
+        return False
+    if 'before deduction of' in up[1]:
+        return True
+    where = re.match(r'fuzz\.cpp2:(\d+):', up[1])
+    if not where or 'both failed' not in up[1]:
+        return False
+    lines = text.splitlines()
+    at = int(where.group(1)) - 1
+    for name in re.findall(r'\.(\w+)\(', lines[at] if at < len(lines) else ''):
+        for k, line in enumerate(lines):
+            if re.match(rf'\s*{name}: \(', line) and k > at and '-> i64' not in line.split(')', 1)[-1]:
+                return True
+    return False
+
+
 # Upstream failures on valid programs that cppfrontier runs: (name, predicate).
 # Each predicate takes the program, both results and the work directory.
 KNOWN = [
@@ -1512,6 +1543,8 @@ KNOWN = [
     # after a statement-parameter loop, a use in a nested block is not seen, so an
     # earlier use moves: `t := s; (copy i := 0) while i < 2 next i++ { } { f(s); }`
     ('upstream-moves-twice', upstream_moves_more),
+    # a function with a deduced return type is called before its definition
+    ('upstream-deduced-order', upstream_deduced_order),
 ]
 
 
