@@ -656,7 +656,9 @@ these differences.
 ### Other rules
 
 - A using-declaration in a type, `using Base::f;`, is public; upstream makes
-  it private.
+  it private. A using-directive in a type, `using std::_;`, is
+  `using-directive-in-type`; upstream emits `using namespace std;` in the
+  class, which does not compile.
 - A converting constructor is `explicit` unless `this` is declared
   `implicit`, as types.md says `implicit` reverses the Cpp1 default
   (`explicit_constructors` port). Upstream marks `explicit` only a

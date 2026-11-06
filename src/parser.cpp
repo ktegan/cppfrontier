@@ -674,6 +674,12 @@ private:
                 ? declaration_scope::namespace_scope : declaration_scope::type_scope;
             const auto using_result = consume_using(*member, index_);
             if (using_result == parser_detail::using_parse_result::valid) {
+                if (output.kind == declaration_kind::type && member->using_name.ends_with("::_")) {
+                    add_diagnostic("using-directive-in-type", token_at(before).span,
+                                   "a type cannot contain a using-directive - write "
+                                   "'using " + member->using_name.substr(0, member->using_name.size() - 3) +
+                                   "::name;' for each name, or qualify the names");
+                }
                 member->span.end = index_ > before ? token_at(index_ - 1).span.end : member->span.begin;
                 output.members.push_back(std::move(member));
                 continue;

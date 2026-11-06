@@ -107,7 +107,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Access specifiers** begin only a type-scope declaration; on a namespace
   member or a local they are `misplaced-access`. A using-declaration in a
   type, `using Base::f;` or `using B<T>::f;`, is public, as the functions and
-  nested types it names are by default.
+  nested types it names are by default. A using-directive `using N::_;` in a
+  type is `using-directive-in-type`, since Cpp1 allows one only in a
+  namespace or a function.
 - **Conversion functions** `operator T: ...` are `conversion-function`, which
   suggests a named function or `operator=: (implicit out this, ...)`.
 - **Left to the Cpp1 compiler:** a parameter or local declared twice in one
