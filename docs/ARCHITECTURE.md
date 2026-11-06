@@ -248,10 +248,11 @@ remove exception or RTTI syntax from user source.
   constrains),
   then type definitions, Cpp1 lines and
   remaining function declarations (and `extern` declarations of typed
-  namespace-scope objects) in source order, then the declarations marked
+  namespace-scope objects, and using-declarations of Cpp2 functions whose
+  declarations all precede them) in source order, then the declarations marked
   `is_defined_last` (a trait's `Trait_calls`), then function and out-of-line
   member definitions,
-  using-declarations of Cpp2 functions, and the objects' definitions in source
+  the other using-declarations of Cpp2 functions, and the objects' definitions in source
   order, and last the metafunctions' `trailing_cpp1`. A definition that names
   a later function with a deduced return type, or uses the token of a later
   deduced operator, waits until after that function's definition and is

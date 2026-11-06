@@ -1,0 +1,26 @@
+// Source: hello-world.md "Order-independent by default" and
+// declarations.md `using`: a using-declaration of a Cpp2 function is
+// declared where it appears, so an earlier function's body and a later
+// signature or default argument can use the name; one naming a function
+// declared later that names a later type follows every declaration.
+// Upstream emits each using-declaration before the function it names.
+first: () -> int = g() + 1;
+using M::g;
+sized: (x: decltype(g()) = g()) -> int = x;
+using P::p;
+from_p: () -> int = p(T());
+M: namespace = {
+    g: () -> int = 41;
+    h: () -> _ = N::uses();
+}
+P: namespace = {
+    p: (t: T) -> int = t.v;
+}
+T: @struct type = { v: int = 5; }
+N: namespace = {
+    using P::p;
+    uses: () -> int = p(T()) * 2;
+}
+main: () = {
+    std::cout << first() << " " << sized() << " " << from_p() << " " << M::h() << "\n";
+}

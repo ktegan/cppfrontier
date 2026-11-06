@@ -49,7 +49,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   is deduced and that is not defined before that use. Either stays in place
   when something it names, or a Cpp1 line, comes between the two.
 - **Using-directives.** `using M::_;` may precede the definition of `M`: a
-  namespace that a using-directive names is declared first.
+  namespace that a using-directive names is declared first. A
+  using-declaration `using M::f;` of a Cpp2 function is declared where it
+  appears, or after every declaration when an `f` declared after it is
+  declared in source order, as one whose signature names a type is.
 - **Deduced return types.** A function whose return type is deduced, such
   as `f: () = 10;`, may be called before its definition: a function or
   object definition that names a later one, or uses a later operator's

@@ -3438,11 +3438,30 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     auto is_hoisted_function = [&](const ir_declaration& declaration) {
         return hoisted.contains(&declaration);
     };
-    // A using-declaration of a Cpp2 function must follow the function's declaration.
+    // A using-declaration of a Cpp2 function must follow the function's
+    // declarations: it is declared in place when each function of that name is
+    // hoisted or declared before it, else after every declaration.
     auto is_function_using = [&](const ir_declaration& declaration) {
         return declaration.kind == declaration_kind::using_declaration &&
             function_names.contains(using_declared_name(declaration));
     };
+    auto last_unhoisted = std::map<std::string, std::pair<std::uint32_t, std::uint32_t>>{};
+    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
+        if (declaration.kind == declaration_kind::function &&
+            declaration.scope != declaration_scope::type_scope && !hoisted.contains(&declaration)) {
+            auto& last = last_unhoisted[declaration.name];
+            last = std::max(last, std::pair{declaration.span.begin.line, declaration.span.begin.column});
+        }
+    });
+    auto late_usings = std::set<const ir_declaration*>{};
+    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
+        if (!is_function_using(declaration)) return;
+        const auto found = last_unhoisted.find(using_declared_name(declaration));
+        if (found != last_unhoisted.end() &&
+            found->second > std::pair{declaration.span.begin.line, declaration.span.begin.column}) {
+            late_usings.insert(&declaration);
+        }
+    });
     auto contains = [&](const auto& self, const ir_declaration& declaration,
                         const auto& predicate) -> bool {
         if (predicate(declaration)) return true;
@@ -3528,7 +3547,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         return (declaration.kind == declaration_kind::function &&
                 !is_defined_in_place(declaration) &&
                 !(moves_defined(declaration) && moved_objects.contains(&declaration))) ||
-            is_function_using(declaration) || is_deferred_object(declaration);
+            late_usings.contains(&declaration) || is_deferred_object(declaration);
     };
     // The type forward declarations and hoisted function declarations come
     // first, then (`defaults`) those types again with the template parameter
@@ -3807,7 +3826,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         if (declaration.kind == declaration_kind::function) {
             return is_hoisted_function(declaration) ? std::string{} : function_declaration(declaration);
         }
-        if (is_function_using(declaration) || is_concept(declaration) ||
+        if (late_usings.contains(&declaration) || is_concept(declaration) ||
             declaration.is_defined_last) {
             return {};
         }
