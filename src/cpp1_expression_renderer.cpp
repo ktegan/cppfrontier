@@ -293,6 +293,25 @@ auto unescape_interpolation(std::string_view literal, std::size_t begin, std::si
     return chunk;
 }
 
+// `expression` with each comment replaced by a space: a line comment in an
+// interpolation would otherwise end the Cpp1 line after it.
+auto without_comments(std::string_view expression) -> std::string {
+    auto result = std::string{};
+    for (auto position = std::size_t{0}; position < expression.size();) {
+        const auto found = detail::lexeme_at(expression, position);
+        const auto end = std::max(found.end, position + 1);
+        if (found.kind == detail::lexeme_kind::line_comment ||
+            found.kind == detail::lexeme_kind::block_comment) {
+            result += ' ';
+        }
+        else {
+            result.append(expression, position, end - position);
+        }
+        position = end;
+    }
+    return result;
+}
+
 // Splits `expression:format` at the first top-level single colon outside literals.
 auto split_interpolation(std::string_view expression)
     -> std::pair<std::string_view, std::optional<std::string_view>> {
@@ -609,7 +628,7 @@ private:
             const auto [expression, format] =
                 split_interpolation(text.substr(start + 1, end - start - 1));
             path_.push_back(ordinal++);
-            auto piece = "cpp2::to_string(" + render_text(expression);
+            auto piece = "cpp2::to_string(" + render_text(without_comments(expression));
             path_.pop_back();
             if (format) piece += format_argument(*format);
             pieces.push_back(piece + ")");
@@ -644,7 +663,7 @@ private:
             const auto chunk = unescape_interpolation(text, open + 1, close);
             const auto [expression, format] = split_interpolation(chunk);
             path_.push_back(ordinal++);
-            auto piece = "cpp2::to_string(" + render_text(expression);
+            auto piece = "cpp2::to_string(" + render_text(without_comments(expression));
             path_.pop_back();
             if (format) piece += format_argument(*format);
             pieces.push_back(piece + ")");

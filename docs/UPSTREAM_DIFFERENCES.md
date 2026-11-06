@@ -203,6 +203,12 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   first top-level single `:`, where upstream takes the last single `:`
   anywhere, so `((:() = 42)():>4)$` and `((:(x) = x + 1)(2))$` work; upstream
   rejects the latter.
+- An interpolated string literal is parenthesized where it is an operand of
+  an operator that binds tighter than `+`, of a `+` or `-` on its left, or of
+  a fold expression, so `"a(x)$" * 2` and `(std::cout << ... << "(xs)$")`
+  work; upstream emits the `+` concatenation bare. A comment in an
+  interpolation is not emitted, so `(x // note)$` works; upstream emits it,
+  and the rest of the Cpp1 line is commented out.
 - An interpolation ends at the `)` that matches its `(`, so `(f()$)$`
   captures `f()`; upstream ends one at the first `)$` and rejects it.
 - In a raw interpolated string `$R"(...)"`, `(expr:spec)$` adds `"{:spec}"`

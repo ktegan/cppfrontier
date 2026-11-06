@@ -443,7 +443,10 @@ translation test alone does not establish compatibility.
 - Ordinary string interpolation for `(expr)$` and `(expr:spec)$` inside string
   literals. A capture emits `cpp2::to_string(expr)`, a format specification
   emits `cpp2::to_string(expr,"{:spec}")`, with `"` and `\` in `spec`
-  escaped, and an empty specification emits `cpp2::to_string(expr,"{:}")`. Captures may use qualified names and nested
+  escaped, and an empty specification emits `cpp2::to_string(expr,"{:}")`.
+  The concatenation is parenthesized where it is the operand of an operator
+  that binds tighter than `+`, of a `+` or `-` on its left, or of a fold, and
+  comments in an interpolation are dropped. Captures may use qualified names and nested
   parentheses; as upstream, a backslash inside an interpolation escapes the
   next character (`(std::string(\"a\"))$`), except inside a character
   literal; `detail::read_interpolation` reads it for rendering, checks and
