@@ -3415,9 +3415,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     };
     // Function declarations whose signatures name no Cpp2 type or concept,
     // namespace-scope object, namespace alias, using-declaration, function that
-    // is not hoisted, or anything Cpp1 lines declare (after a Cpp1 line,
-    // anything not declared in Cpp2), and that follow no using-directive, are
-    // hoisted ahead of all type definitions; the rest
+    // is not hoisted, or anything Cpp1 lines declare or may declare, and that
+    // follow no using-directive, are hoisted ahead of all type definitions; the rest
     // wait in source order for the names they may need.
     auto unhoisted_names = cpp1_declared_names(source);
     // The first line of a using-directive, `using namespace n;` or `using n::_;`,
@@ -3470,6 +3469,59 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     auto is_namespace = [](const ir_declaration& declaration) {
         return declaration.kind == declaration_kind::namespace_node && declaration.alias.empty();
     };
+    // A declaration may name what a Cpp1 line or directive after the leading
+    // lines declares or includes: one naming, by its first part, a word of
+    // such a line before it other than `std`, which only a header may
+    // declare, or after an `#include` or import there any name but its own
+    // parameters' and those of Cpp2 and the runtime, stays in source order.
+    auto cpp1_words = std::map<std::string, std::uint32_t, std::less<>>{};
+    auto first_include = std::numeric_limits<std::uint32_t>::max();
+    for (auto index = prologue ? prologue->end : code_begin_index(source);
+         index < source.lines().size(); ++index) {
+        const auto& line = source.lines()[index];
+        const auto number = static_cast<std::uint32_t>(index + 1);
+        if (line.category != source_category::cpp1 &&
+            line.category != source_category::preprocessor &&
+            line.category != source_category::import) {
+            continue;
+        }
+        if (line.category == source_category::import || !include_header(line.text).empty()) {
+            first_include = std::min(first_include, number);
+        }
+        const auto text = std::string_view{line.text};
+        for (auto position = std::size_t{0}; position < text.size();) {
+            auto end = position;
+            while (end < text.size() && detail::is_identifier_continue(text[end])) ++end;
+            if (end == position) ++end;
+            else if (!std::isdigit(static_cast<unsigned char>(text[position]))) {
+                cpp1_words.emplace(text.substr(position, end - position), number);
+            }
+            position = end;
+        }
+    }
+    auto cpp2_names = std::set<std::string>{"cpp2"};
+    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
+        cpp2_names.insert(declaration.kind == declaration_kind::using_declaration
+            ? using_declared_name(declaration) : declaration.name);
+    });
+    // Whether `names`, the first parts of the names a declaration at `line`
+    // uses other than its own parameters `own`, may be what a Cpp1 line declares.
+    const auto names_cpp1 = [&](std::uint32_t line, const std::set<std::string>& names,
+                                const std::set<std::string>& own) {
+        return std::any_of(names.begin(), names.end(), [&](const auto& name) {
+            if (cpp2_names.contains(name) || own.contains(name)) return false;
+            const auto word = cpp1_words.find(name);
+            return line > first_include ||
+                (name != "std" && word != cpp1_words.end() && word->second < line);
+        });
+    };
+    const auto signature_names_cpp1 = [&](const ir_declaration& declaration) {
+        auto own = std::set<std::string>{};
+        for (const auto& parameter : declaration.template_parameters) own.insert(parameter.name);
+        for (const auto& parameter : declaration.parameters) own.insert(parameter.name);
+        for (const auto& named : declaration.named_returns) own.insert(named.value.name);
+        return names_cpp1(declaration.span.begin.line, signature_names(declaration, true), own);
+    };
     // Each name of a function that is not hoisted becomes unhoisted in turn,
     // with the functions whose signatures name it.
     auto hoisted = std::set<const ir_declaration*>{};
@@ -3504,40 +3556,11 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     (found != last_function_at.end() && found->second > begin);
             });
         };
-        // A signature after a Cpp1 line or directive may name what that line
-        // declares or includes: one naming a name that is not declared in
-        // Cpp2 or the runtime, by its first part, is declared in source order.
-        auto first_cpp1_line = std::numeric_limits<std::uint32_t>::max();
-        for (auto index = prologue ? prologue->end : code_begin_index(source);
-             index < source.lines().size(); ++index) {
-            const auto category = source.lines()[index].category;
-            if (category != source_category::cpp2 && category != source_category::empty &&
-                category != source_category::comment) {
-                first_cpp1_line = static_cast<std::uint32_t>(index + 1);
-                break;
-            }
-        }
-        auto cpp2_names = std::set<std::string>{"cpp2"};
-        ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
-            cpp2_names.insert(declaration.kind == declaration_kind::using_declaration
-                ? using_declared_name(declaration) : declaration.name);
-        });
-        const auto names_cpp1 = [&](const ir_declaration& declaration) {
-            if (declaration.span.begin.line < first_cpp1_line) return false;
-            auto own = std::set<std::string>{};
-            for (const auto& parameter : declaration.template_parameters) own.insert(parameter.name);
-            for (const auto& parameter : declaration.parameters) own.insert(parameter.name);
-            for (const auto& named : declaration.named_returns) own.insert(named.value.name);
-            const auto roots = signature_names(declaration, true);
-            return std::any_of(roots.begin(), roots.end(), [&](const auto& name) {
-                return !cpp2_names.contains(name) && !own.contains(name);
-            });
-        };
         const auto collect = [&](const auto& self, const ir_declaration& declaration) -> void {
             if (declaration.kind == declaration_kind::function) {
                 const auto used = signature_names(declaration);
                 if (declaration.span.begin.line > directive_line || names_late(used) ||
-                    names_later_function(declaration, used) || names_cpp1(declaration)) {
+                    names_later_function(declaration, used) || signature_names_cpp1(declaration)) {
                     unhoisted.push_back(declaration.name);
                     return;
                 }

@@ -247,8 +247,8 @@ remove exception or RTTI syntax from user source.
   it, so none splits a macro invocation or a block comment.
   Output follows upstream's phases: type forward declarations (plus function
   declarations that name no Cpp2 type, concept or function declared later,
-  and no constexpr function, and, after a Cpp1 line or directive, nothing
-  declared outside Cpp2,
+  and no constexpr function, nor a word of a Cpp1 line or directive before
+  them, nor, after an `#include` or import, anything declared outside Cpp2,
   then the type aliases and `==` constants that concepts and type template
   heads and `requires` clauses name, when they need nothing defined later
   and follow no Cpp1 line,

@@ -491,18 +491,23 @@ TEST_CASE("consecutive Cpp1 lines are copied without #line between them", "[emit
           std::string::npos);
 }
 
-TEST_CASE("a function after a Cpp1 line naming a name not declared in Cpp2 is not hoisted",
+TEST_CASE("a function naming what a Cpp1 line before it may declare is not hoisted",
           "[emitter][hunt]") {
     const auto cpp1 = translated(
+        "#include <string>\n"
         "first: () = { }\n"
         "#define MAKE(n) struct n { }\n"
         "MAKE(Made);\n"
         "f: (m: Made) = { }\n"
-        "g: (x: int, s: std::string) = { }\n"
-        "h: (x: int) = { }\n");
+        "g: (s: std::string, o: Other) = { }\n"
+        "#include <regex>\n"
+        "h: (x: int, r: std::regex) = { }\n"
+        "k: (x: int) = { }\n");
     const auto made = cpp1.find("MAKE(Made);");
     CHECK(cpp1.find("auto f(cpp2::impl::in<Made> m) -> void;") > made);
-    CHECK(cpp1.find("auto g(cpp2::impl::in<int> x, cpp2::impl::in<std::string> s) -> void;") >
+    CHECK(cpp1.find("auto g(cpp2::impl::in<std::string> s, cpp2::impl::in<Other> o) -> void;") <
           made);
-    CHECK(cpp1.find("auto h(cpp2::impl::in<int> x) -> void;") < made);
+    CHECK(cpp1.find("auto h(cpp2::impl::in<int> x, cpp2::impl::in<std::regex> r) -> void;") >
+          cpp1.find("#include <regex>"));
+    CHECK(cpp1.find("auto k(cpp2::impl::in<int> x) -> void;") < made);
 }
