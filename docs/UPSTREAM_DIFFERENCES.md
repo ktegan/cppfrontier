@@ -453,7 +453,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   type; upstream's is `T&` from `x.value()`, so `y: decltype(x) = 5;` does
   not compile.
 - A data member may hold a nested type defined after it (`a: inner = ();`
-  before `inner: type`); upstream emits nested types in source order.
+  before `inner: type`), and a nested type may derive from or hold its
+  enclosing type, being defined after it (`struct expr::lit : public expr`);
+  upstream emits nested types in source order and in place.
 - An object whose initializer names itself, `g: int = g + 1;`, is
   `own-initializer` in every scope; upstream rejects it only for a local.
 - A declaration name that is reserved in Cpp1 and outside the `cpp2_<name>`

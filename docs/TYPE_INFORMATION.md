@@ -212,8 +212,9 @@ states the rules in full.
   concept. `std` counts only after an `#include` or import. A name that a
   macro declares without spelling it, or a Cpp1 declaration in a Cpp2
   namespace, is not seen.
-- **Type definitions** are ordered by data members held whole, not through
-  a pointer or a template argument.
+- **Type definitions** are ordered by bases and data members held whole, not
+  through a pointer or a template argument; a nested type that holds its
+  enclosing type so is defined after it.
 - **Deduced return types.** A definition waits for a later function with a
   deduced return type that it may call, found by the function's name in its
   text, unless lookup finds each use of the name in its source to be a

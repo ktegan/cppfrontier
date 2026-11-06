@@ -289,6 +289,43 @@ auto complete_type_names(const ir_declaration& member) -> std::set<std::string> 
     return names;
 }
 
+// The nested types of `type` that need it complete, as a base or a member held
+// whole, directly or through another such nested type: each is declared in
+// `type` and defined after it, following the others it holds.
+auto nested_types_defined_after(const ir_declaration& type)
+    -> std::vector<const ir_declaration*> {
+    auto held = std::map<const ir_declaration*, std::set<std::string>>{};
+    for (const auto& member : type.members) {
+        if (member.kind == declaration_kind::type && member.alias.empty()) {
+            held.emplace(&member, complete_type_names(member));
+        }
+    }
+    auto after = std::set<std::string>{};
+    for (auto changed = true; changed;) {
+        changed = false;
+        for (const auto& [member, names] : held) {
+            if (!after.contains(member->name) && (names.contains(type.name) ||
+                    std::ranges::any_of(after, [&](const auto& name) { return names.contains(name); }))) {
+                changed = after.insert(member->name).second;
+            }
+        }
+    }
+    auto order = std::vector<const ir_declaration*>{};
+    auto placed = std::set<const ir_declaration*>{};
+    const auto place = [&](const auto& self, const ir_declaration& member) -> void {
+        if (!held.contains(&member) || !after.contains(member.name) ||
+            !placed.insert(&member).second) {
+            return;
+        }
+        for (const auto& other : type.members) {
+            if (held.at(&member).contains(other.name)) self(self, other);
+        }
+        order.push_back(&member);
+    };
+    for (const auto& member : type.members) place(place, member);
+    return order;
+}
+
 // The names in the template parameter types, constraints and `requires`
 // clause of `declaration`, other than its own; with `roots`, only the first
 // part of each qualified name.
@@ -2335,6 +2372,28 @@ auto render_declaration(const ir_declaration& declaration,
                         std::string_view qualifier = {}, std::string_view heads = {})
     -> line_text;
 
+// Appends the definitions of the nested types of `type`, at any depth, that
+// are defined after their enclosing type, each qualified and after the
+// template heads of its enclosing types.
+auto render_nested_types_defined_after(const ir_declaration& type, lowering_options options,
+                                       member_mode mode, line_text& result,
+                                       std::string heads = {}, std::string qualifier = {})
+    -> void {
+    heads += render_template_prefix(type, false) + render_constraint(type);
+    qualifier += render_name(type.name) + render_template_arguments(type) + "::";
+    for (const auto* member : nested_types_defined_after(type)) {
+        result += "\n";
+        result.begin_line(member->span.begin.line);
+        result += heads;
+        result.append(render_declaration(*member, options, mode, qualifier));
+    }
+    for (const auto& member : type.members) {
+        if (member.kind == declaration_kind::type && member.alias.empty()) {
+            render_nested_types_defined_after(member, options, mode, result, heads, qualifier);
+        }
+    }
+}
+
 // In `definition` mode, `qualifier` names the member's type, as in `X::`.
 auto render_declaration_without_postfix(const ir_declaration& declaration,
                                         lowering_options expression_options,
@@ -2823,8 +2882,12 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             }
             earlier_names.merge(member_declaration_names(*member));
         }
+        const auto defined_after = nested_types_defined_after(declaration);
         for (const auto* placed_member : order) {
             const auto& member = *placed_member;
+            const auto is_defined_after = std::ranges::find(defined_after, &member) !=
+                defined_after.end();
+            if (is_defined_after && declared_first.contains(&member)) continue;
             if (member.kind == declaration_kind::object && member.name == "this") {
                 bases += (bases.empty() ? " : public " : ", public ") +
                     render_cpp1_type(member.type);
@@ -2868,7 +2931,11 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 member.kind == declaration_kind::namespace_node ||
                 member.kind == declaration_kind::using_declaration) {
                 fields += separator();
-                if (declared_first.contains(&member)) {
+                if (is_defined_after) {
+                    fields += render_template_prefix(member) + render_constraint(member) +
+                        "struct " + render_name(member.name) + ";";
+                }
+                else if (declared_first.contains(&member)) {
                     auto definition = member;
                     definition.is_type_member = false;
                     fields.append(render_declaration(definition, expression_options, members_mode));
@@ -2907,10 +2974,12 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 fields += ";";
             }
         }
+        // A nested type defined after its enclosing type names it qualified,
+        // without its template parameter defaults.
         auto result = line_text{helpers +
-            render_template_prefix(declaration, declaration.is_type_member) +
-            render_constraint(declaration) + "struct " + render_name(declaration.name) +
-            (declaration.is_final ? " final" : "") + bases + " {"};
+            render_template_prefix(declaration, declaration.is_type_member && qualifier.empty()) +
+            render_constraint(declaration) + "struct " + std::string{qualifier} +
+            render_name(declaration.name) + (declaration.is_final ? " final" : "") + bases + " {"};
         result.append(std::move(fields));
         result += "\n};";
         return result;
@@ -4311,6 +4380,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         result.append(render_declaration(declaration, expression_options,
                                          member_mode::declaration));
         if (is_type(declaration)) {
+            render_nested_types_defined_after(declaration, expression_options,
+                                              member_mode::declaration, result);
             auto aliases = std::vector<line_chunk>{};
             render_out_of_line_members(declaration, expression_options, aliases, true);
             for (auto& alias : aliases) {
