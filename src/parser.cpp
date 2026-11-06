@@ -956,11 +956,12 @@ private:
 
     // `name:` or `name :=` begins a declaration, so ends a preceding
     // initializer that is missing its `;`.
+    auto begins_declaration(std::size_t position) const -> bool {
+        return is_declaration_name(token_at(position)) &&
+            (token_at(position + 1).text == ":" || token_at(position + 1).text == ":=");
+    }
     auto diagnose_declaration_start(std::size_t position) -> bool {
-        if (!is_declaration_name(token_at(position)) ||
-            (token_at(position + 1).text != ":" && token_at(position + 1).text != ":=")) {
-            return false;
-        }
+        if (!begins_declaration(position)) return false;
         add_diagnostic("missing-semicolon", token_at(position - 1).span,
                        "expected ';' at the end of the declaration");
         return true;
@@ -994,7 +995,7 @@ private:
         index_ = parser_detail::find_top_level(tokens_, begin, context_.token_count() - 1,
             parser_detail::angle_rule::expression, [&](std::size_t position) {
                 return token_at(position).text == ";" ||
-                    (position != begin && diagnose_declaration_start(position));
+                    (position != begin && begins_declaration(position));
             });
         if (const auto& stray = token_at(index_); stray.text == ")" || stray.text == "]") {
             add_diagnostic(stray.text == ")" ? "unmatched-close-parenthesis"
@@ -1016,13 +1017,16 @@ private:
             if (!at_eof() && token_at(index_).text == ";") ++index_;
             return true;
         }
-        expect_semicolon();
         output.body = std::make_unique<expression_statement>();
         output.body->span.begin = token_at(begin).span.begin;
         output.body->span.end = token_at(index_ - 1).span.end;
         output.body->text = context_.expression(syntax_text(begin, index_), output.body->span.begin);
-        context_.diagnose_juxtaposition(output.body->text, begin, index_,
-                                        output.kind == declaration_kind::function, true);
+        // A body that does not parse is reported in place of a missing ';'.
+        if (!context_.diagnose_juxtaposition(output.body->text, begin, index_,
+                                             output.kind == declaration_kind::function, true) &&
+            !diagnose_declaration_start(index_)) {
+            expect_semicolon();
+        }
         output.body_span = output.body->span;
         if (!at_eof() && token_at(index_).text == ";") ++index_;
         return true;

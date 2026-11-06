@@ -1358,3 +1358,11 @@ TEST_CASE("an enumerator without its ';' is reported as missing it",
     CHECK(rejects_once("t: @enum type = {\n    a\n    b;\n}\n", "missing-semicolon", 2, 5));
     CHECK(rejects_once("t: type = {\n    a\n    b;\n}\n", "missing-declaration-separator", 2, 5));
 }
+
+TEST_CASE("an expression body that runs into Cpp1 code is reported once",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("f: () -> int = 1\nint g() { return 2; }\nh: int = 1;\n",
+                       "juxtaposed-operands", 2, 1));
+    CHECK(rejects_once("f: () -> int = 1\ng: () -> int = { return 2; }\n",
+                       "missing-semicolon", 1, 16));
+}
