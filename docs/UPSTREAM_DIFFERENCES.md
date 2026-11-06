@@ -674,7 +674,8 @@ these differences.
   An assignment `x = init(out x);` assigns the object that its `out`
   argument initialized.
   Upstream follows the text, accepting a read after the `out` argument and
-  rejecting one before it, and constructs `x` again in the assignment. The declaration order of locals initialized by
+  rejecting one before it, and emits `x.construct(init(cpp2::impl::out(&x.value())))`,
+  which reads `x` uninitialized. The declaration order of locals initialized by
   one expression is checked in the evaluation order too, so `a = f(out b);`
   with `a` declared first is rejected and with `b` declared first is
   accepted; upstream does the reverse.
