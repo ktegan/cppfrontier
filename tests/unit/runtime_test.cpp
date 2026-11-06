@@ -57,6 +57,9 @@ TEMPLATE_TEST_CASE("curated upstream programs translate and run", "[runtime][ups
             "20 inner 21 outer \n"
             "for_break_outer:\n  00 inner 01 "},
         {"mixed-hello.cpp2", test_directory / "mixed-hello.cpp2", "Hello [world]\n"},
+        {"mixed-intro-for-with-counter-include-last.cpp2",
+            test_directory / "mixed-intro-for-with-counter-include-last.cpp2",
+            "1 42\n2 84\n3 168\n4 336\n5 672\n"},
     };
 
     auto index = 0;
