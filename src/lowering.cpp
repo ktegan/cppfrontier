@@ -358,6 +358,11 @@ auto is_braced_initializer(const parsed_expression& text) -> bool {
     return is_empty_initializer(text.source()) || is_expression_list(text);
 }
 
+// Whether `text` is a list, `()` or `(a, b)`; `(x)` is grouping.
+auto is_list_initializer(const parsed_expression& text) -> bool {
+    return is_empty_initializer(text.source()) || is_list_expression(text);
+}
+
 // `T` as it begins `T{items}`, or `std::type_identity_t<T>` when `T` is not a
 // simple type specifier, such as `int const*`.
 auto value_initialized_type(const type_id& type) -> std::string {
@@ -365,14 +370,28 @@ auto value_initialized_type(const type_id& type) -> std::string {
     return is_simple_type_specifier(type) ? spelling : "std::type_identity_t<" + spelling + ">";
 }
 
-// `= 5` stays an expression; `= (1, 2)` and `= ()` initialize a declared
-// type, as `T{1, 2}`, so that they may call an explicit constructor.
+// Whether `type` is `cpp1_ref<T>` or `cpp1_rvalue_ref<T>`, which a braced
+// value binds and `T{x}` does not.
+auto names_cpp1_reference(const type_id& type) -> bool {
+    if (type.kind != type_kind::name || type.components.empty()) return false;
+    const auto& name = type.components.back().identifier;
+    return name == "cpp1_ref" || name == "cpp1_rvalue_ref";
+}
+
+// The type that a braced value initializing `type` names, or empty for a
+// deduced type or a reference.
+auto braced_value_type(const type_id& type) -> std::string {
+    return type.core().is_wildcard() || names_cpp1_reference(type)
+        ? std::string{} : value_initialized_type(type);
+}
+
+// `= 5` stays an expression; `= (1, 2)`, `= (x)` and `= ()` initialize a
+// declared type, as `T{1, 2}`, so that they may call an explicit constructor.
 auto render_default_argument(const parsed_expression& text, const type_id& type) -> std::string {
     auto options = cpp1_expression_options{};
     options.nonlocal = true;
     if (is_braced_initializer(text)) {
-        return (type.core().is_wildcard() ? std::string{} : value_initialized_type(type)) +
-            render_object_initializer(text, options);
+        return braced_value_type(type) + render_object_initializer(text, options);
     }
     return render_cpp1_expression(text, options);
 }
@@ -2401,7 +2420,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             // `m{a, b}` does, as `M{a, b}`, which may call an explicit constructor;
             // one value `(x)` is braced, so `B = (that)` binds `that` without
             // constructing a `B`.
-            const auto is_list = is_empty_initializer(text.source()) || is_list_expression(text);
+            const auto is_list = is_list_initializer(text);
             if (is_list && !assignment.is_base && !assignment.type.empty()) {
                 auto member_options = expression_options_with_out;
                 if (source != nullptr) member_options.last_uses = &uses;
@@ -2432,10 +2451,9 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         }
         expression_options_with_out.braced_return_list = has_typed_return(declaration);
         if (has_typed_return(declaration) &&
-            return_form_of(declaration) == return_form::declared &&
-            !has_deduced_type(declaration.type)) {
+            return_form_of(declaration) == return_form::declared) {
             expression_options_with_out.braced_return_type =
-                value_initialized_type(declaration.type);
+                braced_value_type(declaration.type);
         }
         if (declaration.function_statements) {
             auto body = line_text{result + member_initializers + " {\n"};

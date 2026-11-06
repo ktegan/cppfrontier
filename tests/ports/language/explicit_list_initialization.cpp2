@@ -4,7 +4,8 @@
 // `= (a, b)`, `= (x)` or `= ()`, a list returned from `-> const T`, and a
 // list that an assignment sets a member or base from, by its declared
 // initializer or a leading statement, including the assignment generated
-// from a converting constructor. Upstream rejects a list default argument.
+// from a converting constructor; a returned `(x)` still binds a returned
+// reference. Upstream rejects a list default argument.
 #include <chrono>
 #include <iostream>
 #include <utility>
@@ -26,6 +27,9 @@ template_default: <T: type> (s: Span = (T(7), T(7))) = show(s);
 constant: () -> const Span = { return (5, 6); }
 // `std::chrono::seconds` converts from its count only explicitly.
 seconds: (d: std::chrono::seconds = (8)) -> i64 = d.count();
+// A braced value binds a reference.
+global: int = 8;
+reference: () -> cpp1_ref<int> = { return (global); }
 
 // The converting assignment generated from this constructor sets `m` as the
 // constructor does.
@@ -72,6 +76,8 @@ main: () = {
     template_default<int>();
     show(constant());
     std::cout << seconds() << " ";
+    reference() = 9;
+    std::cout << global << " ";
     std::cout << "\n";
 
     h: Holder = 1;

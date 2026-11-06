@@ -152,7 +152,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   from `-> T` is `return T{a, b};`, a default argument `x: T = (a, b)` or
   `= ()` is `T{a, b}` or `T{}`, and in an `operator=` a member or base set from
   a list, by its declared initializer or a leading `m = (a, b);`, is assigned
-  `M{a, b}`.
+  `M{a, b}`. A returned or default `(x)` is `T{x}` too, but `{x}` for
+  `cpp1_ref<T>`, which it binds.
 - **Generated assignments** follow types.md's graphic. A copy constructor
   `(out this, that)` gives the move constructor, and also both assignments
   when no more specific copy or move function is written; a copy assignment
