@@ -492,6 +492,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   not compile.
 - Arithmetic on an address, `x& + 1`, `x&[i]` or `(x&) - 1`, is
   `pointer-arithmetic`; upstream checks only pointer objects.
+- A pointer in grouping parentheses, `(p) + 1` or `(p) = nullptr`, a
+  dereference that is still a pointer, `pp* + 1` for a `**int`, and a call
+  that returns one, `f() + 1`, are checked as the pointer name is; upstream
+  checks none of them (and of a call only `f()[i]`, `f()++` and `f()--`).
 - A fundamental type name as an operand, as `double` in `v is int | double`,
   is `type-after-is` or `type-as-operand`; upstream emits Cpp1 that does not
   compile.

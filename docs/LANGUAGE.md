@@ -359,7 +359,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `(r *= ... *= xs)`.
 - **Arithmetic on an address.** `x&` is a pointer, so `x& + 1`, `1 + x&`,
   `x&[i]`, `x&++` and the parenthesized `(x&) - 1` are `pointer-arithmetic`,
-  as on a pointer object.
+  as on a pointer object. So are `(p) + 1` and `pp* - 1` for a `**int pp`,
+  and `f() + 1` for a function returning a pointer.
 - **A fundamental type is not an operand.** `i32`, `int`, `double` and the
   other fundamental type names are types, so as an operand of a binary or
   prefix operator they are `type-as-operand`: `v is int | double` tests
