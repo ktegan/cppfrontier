@@ -331,6 +331,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   is `duplicate-named-return`, as one with the name of an earlier named return
   value is. Upstream emits a local that shadows the parameter, which does not
   compile.
+- Overloads with named return values in one namespace or type have distinct
+  result types, `f_ret` and then `f_ret_2`, `f_ret_3`, ...
+  (`named_return_overloads` port). Upstream declares `f_ret` for each, which
+  does not compile.
 - A capture in a function expression's parameters, `:(a: int = k$)`, is
   `capture-in-parameters`, since a default argument cannot read the lambda's
   captures. Upstream emits a default argument that names the capture, which
