@@ -1,9 +1,11 @@
 // Source: hello-world.md "Order-independent by default": a default argument,
 // a `requires` clause, a template argument, a base named through an alias, a
-// namespace-scope object's type and an `@enum` or `@union` may each name a
-// type or constant declared later. Upstream emits several of them before
-// what they name, which does not compile.
+// namespace-scope object's type, an `@enum` or `@union` and an alias of a
+// type in a namespace declared between may each name a type or constant
+// declared later. Upstream emits several of them before what they name,
+// which does not compile.
 sum: (p: Pt = Pt(1, 2)) -> int = p.x + p.y;
+made: () -> Made = ();
 first: <T> (t: T) -> int requires std::is_same_v<T, Pt> = t.x;
 cells: () -> std::array<int, Size> = ();
 Derived: type = {
@@ -19,7 +21,9 @@ N: namespace = {
     Base: @struct <T> type = { v: T = 9; }
     Config: @struct type = { level: int = default_level(); }
     default_level: () -> int = 4;
+    Box: type = { public n: int = 7; }
 }
+Made: type == N::Box;
 Pt: @value type = {
     public x: int = 0;
     public y: int = 0;
@@ -30,5 +34,5 @@ Variant: @union type = { i: int; s: std::string; }
 main: () = {
     d: Derived = ();
     std::cout << sum() << first(Pt(5, 6)) << cells().size() << d.get() << cfg.level;
-    std::cout << pick(Color::green) << held().i() << "\n";
+    std::cout << pick(Color::green) << held().i() << made().n << "\n";
 }

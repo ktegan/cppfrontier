@@ -61,7 +61,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   member function is defined in its type, where the types enclosing it are
   complete, unless it names another type, a later function or one whose
   return type is deduced and that is not constexpr. Either stays in place
-  when something it names comes between the two, or a Cpp1 line or
+  when something it names comes between the two (for `N::x`, the member `x`,
+  not the namespace `N`), or a Cpp1 line or
   directive that may declare it: one holding a word it names other than
   `std` and Cpp1 keywords, or an `#include` or import when it names anything
   not declared in Cpp2, as for a function declaration (see "Mixed Cpp1/Cpp2
