@@ -553,8 +553,7 @@ private:
         }
         if (!member && names_lazy_object(index)) return cpp1_identifier(value.text) + ".value()";
         if (!member && previous != "::" && wrapped(value.text) && previous != "out" &&
-            next != "=" &&
-            !(next == "." && (token(index + 2) == "construct" || token(index + 2) == "value"))) {
+            next != "=") {
             return cpp1_identifier(value.text) + ".value()";
         }
         if (!member && previous != "::" && next != "::" && is_support_name(value.text)) {
@@ -1815,7 +1814,7 @@ private:
                             token.kind == expression_token_kind::string;
                     });
                 if (!parameter->type.empty() && (value.kind == expression_kind::group ||
-                        (has_literal && (is_arithmetic_type(parameter->type) || reassigned)))) {
+                        (has_literal && is_arithmetic_type(parameter->type) && !reassigned))) {
                     text = "std::type_identity_t<" +
                         parameter->type + ">{" +
                         (value.kind == expression_kind::group ? text.substr(1, text.size() - 2)
