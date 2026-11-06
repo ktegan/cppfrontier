@@ -1,3 +1,4 @@
+#include <cppfrontier/include_policy.hpp>
 #include <cppfrontier/pipeline.hpp>
 #include <cppfrontier/translator.hpp>
 
@@ -124,10 +125,9 @@ auto pure_cpp2_diagnostics(const source_text& source) -> std::vector<diagnostic>
     for (std::size_t index = 0; index < source.lines().size(); ++index) {
         const auto& line = source.lines()[index];
         const auto position = source_position{static_cast<std::uint32_t>(index + 1), 1};
-        const auto h2_include = line.text.find("#include") != std::string::npos &&
-            line.text.ends_with(".h2\"");
-        if (line.category == source_category::preprocessor && leading &&
-            line.text.find("#include") != std::string::npos && !h2_include) {
+        const auto include = !include_header(line.text).empty();
+        const auto h2_include = include && line.text.ends_with(".h2\"");
+        if (line.category == source_category::preprocessor && leading && include && !h2_include) {
             return {{"pure-cpp2", diagnostic_severity::error, {position, position},
                      "pure-cpp2 switch disables Cpp1 syntax"}};
         }

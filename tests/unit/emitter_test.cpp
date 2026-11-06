@@ -511,3 +511,15 @@ TEST_CASE("a function naming what a Cpp1 line before it may declare is not hoist
           cpp1.find("#include <regex>"));
     CHECK(cpp1.find("auto k(cpp2::impl::in<int> x) -> void;") < made);
 }
+
+TEST_CASE("an #include with spaces after # is an include", "[emitter][hunt]") {
+    const auto cpp1 = translated(
+        "first: () = { }\n"
+        "#ifndef NONE\n"
+        "#  include \"mine.h\"\n"
+        "#  include \"other.h2\"\n"
+        "#endif\n"
+        "f: (m: Mine) = { }\n");
+    CHECK(cpp1.find("auto f(cpp2::impl::in<Mine> m) -> void;") > cpp1.find("#  include \"mine.h\""));
+    CHECK(cpp1.find("#  include \"other.h\"") != std::string::npos);
+}

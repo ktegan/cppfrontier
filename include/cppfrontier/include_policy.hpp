@@ -16,6 +16,7 @@ struct translation_options;
                                                const translation_options& options)
     -> std::vector<std::string>;
 
+// The `<header>` or `"header"` that an `#include` line names, else empty.
 [[nodiscard]] auto include_header(std::string_view line) -> std::string;
 
 // Adds `#include "header"` after the `cpp2util.h` include of the generated
