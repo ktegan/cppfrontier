@@ -136,6 +136,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   constant defined after them, is defined after it, before or after it in
   the source (`constant_late_definitions` port); upstream emits the constant
   with the types, where it does not compile.
+- A namespace function whose signature, or object whose type, names such a
+  constant or member, as an array bound or template argument, is declared at
+  its definition, after it (`constant_late_signatures` port); upstream
+  declares it with the types, where it does not compile.
 - A using-directive may precede the namespace it names, which is declared
   first; upstream emits the directive before any declaration of it.
 - A `==` (constexpr) function that names no Cpp2 type and no later function is
