@@ -204,14 +204,16 @@ private:
                     const parameter* leading, bool generated) -> std::size_t;
 
     [[nodiscard]] auto ordered(std::size_t scope) const -> bool;
-    [[nodiscard]] auto find_in(std::size_t scope, std::size_t ordinal, std::string_view name) const
-        -> const entry*;
+    // A `qualifier` lookup, of a name before `::`, finds only namespaces and types.
+    [[nodiscard]] auto find_in(std::size_t scope, std::size_t ordinal, std::string_view name,
+                               bool qualifier = false, int depth = 0) const -> const entry*;
     // A member of `scope`, or of a namespace a using-directive in it names.
-    [[nodiscard]] auto find_member(std::size_t scope, std::string_view name) const
-        -> const entry*;
+    [[nodiscard]] auto find_member(std::size_t scope, std::string_view name,
+                                   bool qualifier = false, int depth = 0) const -> const entry*;
     [[nodiscard]] auto qualified(std::string_view name, scope_point point, int depth) const
         -> const entry*;
-    [[nodiscard]] auto unqualified(std::string_view name, scope_point point) const
+    [[nodiscard]] auto unqualified(std::string_view name, scope_point point,
+                                   bool qualifier = false, int depth = 0) const
         -> const entry*;
     [[nodiscard]] auto resolve(const entry& value, int depth) const -> const entry*;
 };

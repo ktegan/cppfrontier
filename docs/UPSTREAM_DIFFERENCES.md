@@ -149,6 +149,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 
 ### Statements and expressions
 
+- The name before `::` finds only a namespace or a type, as in Cpp1, so a
+  local `N` does not hide the namespace in `N::f()` or `x is N::C`. Upstream
+  rejects `N::` when `N` names an object ("use 'N.' to refer to an object
+  member").
 - A comparison, compound assignment or `operator~` may be a non-member
   function, as any other operator may. Upstream requires `this` as their
   first parameter.
