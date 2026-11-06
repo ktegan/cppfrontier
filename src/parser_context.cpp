@@ -796,7 +796,8 @@ struct expression_problem final {
     // In an interpolation of the string literal `token`, the offset of the
     // fault in the literal's text.
     std::optional<std::size_t> offset;
-    // The token after a misleadingly spaced postfix operator.
+    // The token after a misleadingly spaced postfix operator, or the binary
+    // `*` or `&` before a list.
     std::string after;
 };
 
@@ -884,7 +885,14 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
     if (const auto assignment = find_value_assignment(tree, statement)) {
         return problem("chained-assignment", *assignment);
     }
-    if (const auto group = find_comma_list(tree, list)) return problem("comma-operator", *group);
+    if (const auto group = find_comma_list(tree, list)) {
+        auto found = problem("comma-operator", *group);
+        if (*group > 0 && (tree.tokens[*group - 1].text == "*" ||
+                           tree.tokens[*group - 1].text == "&")) {
+            found.after = tree.tokens[*group - 1].text;
+        }
+        return found;
+    }
     for (auto index = std::size_t{0}; index < tree.tokens.size(); ++index) {
         if (tree.tokens[index].kind != expression_token_kind::string) continue;
         const auto& literal = tree.tokens[index].text;
@@ -1206,9 +1214,13 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                        ? std::string{"a braced list '{...}' is not Cpp2; write '(...)' or a "
                                      "typed value ':T = (...)'"}
                    : code == "comma-operator"
-                       ? std::string{"Cpp2 has no comma operator, and a list '(a, b)' is "
-                                     "not one value here - write a typed value ':T = (a, b)', "
-                                     "or each expression as its own statement"}
+                       ? problem->after.empty()
+                           ? std::string{"Cpp2 has no comma operator, and a list '(a, b)' is "
+                                         "not one value here - write a typed value ':T = (a, b)', "
+                                         "or each expression as its own statement"}
+                           : "Cpp2 has no comma operator, and a list '(a, b)' is not one value "
+                             "here - '" + problem->after + "' before '(' is binary; to call 'p" +
+                             problem->after + "', write '(p" + problem->after + ")(a, b)'"
                        : "unexpected text '" + word + "' after an expression - is an operator "
                          "or ';' missing?");
     return true;

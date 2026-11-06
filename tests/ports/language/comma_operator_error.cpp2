@@ -1,7 +1,9 @@
 // Cpp2 has no comma operator: a list `(a, b)` is a value only where it is a
 // list (common.md "Lists and commas"), not as an operand, argument,
-// condition or index.
+// condition or index. A `*` before `(` is binary (LANGUAGE.md "Postfix `*`,
+// `&` and `~`"), so `p*(a, b)` multiplies by a list; `(p*)(a, b)` calls `p*`.
 // expect-error: Cpp2 has no comma operator, and a list '(a, b)' is not one value here
+// expect-error: '*' before '(' is binary; to call 'p*', write '(p*)(a, b)'
 h: (x: int) -> int = x;
 
 main: () = {
@@ -12,4 +14,7 @@ main: () = {
     c := (a, b) + 1;
     if (a, false) { std::cout << c << "\n"; }
     std::cout << v[(0, 1)] << "\n";
+    f: std::function<(x: int, y: int) -> int> = :(x: int, y: int) -> int = x + y;
+    p := f&;
+    std::cout << p*(a, b) << (p*)(a, b) << "\n";
 }

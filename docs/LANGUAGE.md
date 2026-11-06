@@ -386,7 +386,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   when the next token begins an operand (a name, literal, `(`, `::`, `!`, or
   the `:` of a typed value or function expression)
   and postfix otherwise, whatever the spacing, so `p* - 1` dereferences and
-  `a * (-1)` multiplies. `p*()` calls `p*`. `~` after an operand is always
+  `a * (-1)` multiplies. `p*()` calls `p*`, but `p*(x)` multiplies; `(p*)(x)`
+  calls it. `~` after an operand is always
   postfix. Spacing never changes the meaning, but spacing that suggests the
   other one is `misleading-postfix-spacing`: a postfix `*` or `&` with
   whitespace before it, followed by a token Cpp1 reads as a prefix operator
