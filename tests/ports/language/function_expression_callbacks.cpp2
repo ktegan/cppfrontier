@@ -1,0 +1,48 @@
+// Source: expressions.md "Function expressions" and "Capture": callbacks
+// stored in a type, function expressions returned and composed, captures of
+// smart pointers and of pointers dereferenced in the body, an interpolation
+// in a callback, and function expressions passed to algorithms. Matches upstream.
+event_bus: type = {
+    handlers: std::map<std::string, std::vector<std::function<void(int)>>> = ();
+    operator=: (out this) = { }
+    on: (inout this, name: std::string, h: std::function<void(int)>) = {
+        handlers[name].push_back(h);
+    }
+    emit: (inout this, name: std::string, v: int) = {
+        if handlers.contains(name) {
+            for handlers[name] do (h) h(v);
+        }
+    }
+}
+compose: <F, G> (f: F, g: G) -> _ = :(x) = f$(g$(x));
+curry: (f) -> _ = :(a) -> _ = { ff := f$; return :(b) = ff$(a$, b); };
+main: () = {
+    bus: event_bus = ();
+    total := std::make_shared<int>(0);
+    log: std::vector<std::string> = ();
+    logp := log&;
+    bus.on("add", :(v: int) = { total$* += v; });
+    bus.on("add", :(v: int) = { logp$*.push_back("add (v)$"); });
+    bus.on("mul", :(v: int) = { total$* *= v; });
+    bus.emit("add", 3);
+    bus.emit("add", 4);
+    bus.emit("mul", 2);
+    bus.emit("none", 9);
+    _ = bus;
+    std::cout << total* << "\n";
+    for log do (l) std::cout << l << ";";
+    std::cout << "\n";
+    inc := :(x: int) -> int = x + 1;
+    dbl := :(x: int) -> int = x * 2;
+    std::cout << compose(inc, dbl)(5) << " " << compose(dbl, inc)(5) << "\n";
+    add := curry(:(a: int, b: int) -> int = a + b;);
+    std::cout << add(2)(3) << "\n";
+    words: std::vector<std::string> = ("pear", "fig", "banana");
+    std::ranges::sort(words, :(a, b) = a.size() < b.size(););
+    for words do (w) std::cout << w << " ";
+    std::cout << "\n";
+    counts: std::map<char, int> = ();
+    for words do (w) for w do (c) counts[c]++;
+    std::ranges::for_each(counts, :(kv) = std::cout << kv.first << kv.second;);
+    std::cout << "\n";
+}
