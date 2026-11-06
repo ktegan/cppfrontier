@@ -2495,12 +2495,13 @@ TEST_CASE("a typed value after an operator in an interpolation is not its format
         "    v: std::vector<int> = (1, 2);\n"
         "    std::cout << \"[(v == :std::vector<int> = (1, 2))$] [(x != :int = 5)$] \"\n"
         "        \"[(1 + :int = 2:3)$] [(p*:>3)$] [(x~:3)$] [(-x:3)$]\\n\";\n"
+        "    std::cout << \"[(p*:<3)$] [(p*:<x)$] [(p* * :<T> (v: T) = v;(2):<3)$]\\n\";\n"
         "}\n");
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
     CHECK(run_mixed_program(result.cpp1, "interpolated-typed-values") ==
-          "[true] [false] [  3] [  5] [ -6] [ -5]\n");
+          "[true] [false] [  3] [  5] [ -6] [ -5]\n[5  ] [5] [10 ]\n");
 }
 
 TEST_CASE("a labeled break or continue may skip a local's initialization",
