@@ -291,6 +291,18 @@ TEST_CASE("@autodiff reverse mode diagnoses calls without a return value", "[aut
     CHECK_FALSE(has_message(result, "Generated code is not valid"));
 }
 
+TEST_CASE("@autodiff reverse mode diagnoses calls that may change their arguments",
+          "[autodiff][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "ad: @autodiff<\"reverse\"> type = {\n"
+        "    step: (x: double, inout y: double) -> (r: double) = { y = y * x; r = y + x; }\n"
+        "    f: (x: double) -> (r: double) = { y := 2.0; r = step(x, y) * y; }\n"
+        "}\n");
+    CHECK(has_message(result, "AD: Alpha limitation: reverse mode for a call that may change "
+                              "its arguments: step(x, y)"));
+    CHECK_FALSE(has_message(result, "Generated code is not valid"));
+}
+
 TEST_CASE("@autodiff diagnoses reverse mode with a higher order", "[autodiff][hunt]") {
     const auto result = cppfrontier::translator{}.translate_source(
         "ad: @autodiff<\"reverse\", \"order=2\"> type = {\n"

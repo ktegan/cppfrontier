@@ -908,6 +908,19 @@ public:
         call_rws += ");\n";
         diff.add_forward(call_fwd);
         primal_expr = call_primal;
+        // A call that may change its arguments runs once: the derivative returns its value.
+        const auto& parameters = functions.front()->parameters;
+        if (std::any_of(parameters.begin(), parameters.end(), [](const auto& value) {
+                return value.passing != passing_style::in && value.passing != passing_style::in_ref &&
+                    value.passing != passing_style::copy;
+            })) {
+            if (ctx.is_reverse()) {
+                ctx.error("AD: Alpha limitation: reverse mode for a call that may change its "
+                          "arguments: " + text);
+                return;
+            }
+            primal_expr = ret_temp + "." + ret_name;
+        }
         fwd_expr = ret_temp + "." + ret_name + ctx.fwd_suffix;
         rws_expr = "_ = " + call_rws;
     }
