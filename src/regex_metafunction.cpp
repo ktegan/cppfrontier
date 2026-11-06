@@ -139,6 +139,9 @@ struct regex_token {
     virtual auto add_groups(std::set<int>&) const -> void {}
     // The most characters the token matches, up to `longer_than_lookbehind`.
     [[nodiscard]] virtual auto max_length() const -> int { return 0; }
+    // The number of characters the token always matches, without backtracking or setting a
+    // group, or -1.
+    [[nodiscard]] virtual auto fixed_width() const -> int { return -1; }
     [[nodiscard]] auto to_string() const -> const std::string& { return string_rep; }
 };
 
@@ -257,6 +260,7 @@ struct check_token final : regex_token {
         ctx.add_check(check + "(" + std::string{ctx.match_parameters} + ")");
     }
     auto max_length() const -> int override { return width; }
+    auto fixed_width() const -> int override { return width; }
     auto reverse() const -> token_ptr override { return std::make_shared<check_token>(*this); }
 };
 
@@ -278,6 +282,7 @@ struct code_token final : regex_token {
 struct empty_token final : regex_token {
     using regex_token::regex_token;
     auto generate_code(generation_context&) const -> void override {}
+    auto fixed_width() const -> int override { return 0; }
     auto reverse() const -> token_ptr override { return std::make_shared<empty_token>(*this); }
 };
 
@@ -302,6 +307,15 @@ struct list_token final : regex_token {
         auto length = 0LL;
         for (const auto& token : tokens) length += token->max_length();
         return capped_length(length);
+    }
+    auto fixed_width() const -> int override {
+        auto width = 0;
+        for (const auto& token : tokens) {
+            const auto token_width = token->fixed_width();
+            if (token_width == -1) return -1;
+            width += token_width;
+        }
+        return width;
     }
     auto reverse() const -> token_ptr override {
         auto reversed = token_vec{};
@@ -344,6 +358,14 @@ struct alternative_token final : regex_token {
         auto length = 0;
         for (const auto& alternative : alternatives) length = std::max(length, alternative->max_length());
         return length;
+    }
+    // Alternatives of one fixed width match the same characters whichever matches.
+    auto fixed_width() const -> int override {
+        const auto width = alternatives.front()->fixed_width();
+        for (const auto& alternative : alternatives) {
+            if (alternative->fixed_width() != width) return -1;
+        }
+        return width;
     }
     auto reverse() const -> token_ptr override {
         // Only the alternatives are reversed, not the order in which they are tried.
@@ -411,6 +433,7 @@ struct char_token final : regex_token {
         ctx.add("else { break; }");
     }
     auto max_length() const -> int override { return capped_length(static_cast<long long>(token.size())); }
+    auto fixed_width() const -> int override { return static_cast<int>(token.size()); }
     auto reverse() const -> token_ptr override {
         return std::make_shared<char_token>(std::string(token.rbegin(), token.rend()), ignore_case);
     }
@@ -435,6 +458,7 @@ struct class_token final : regex_token {
             std::string{ctx.match_parameters} + ")");
     }
     auto max_length() const -> int override { return 1; }
+    auto fixed_width() const -> int override { return 1; }
     auto reverse() const -> token_ptr override { return std::make_shared<class_token>(*this); }
 };
 
@@ -476,6 +500,7 @@ struct group_token final : regex_token {
         if (number != -1) groups.insert(number);
     }
     auto max_length() const -> int override { return inner->max_length(); }
+    auto fixed_width() const -> int override { return number == -1 ? inner->fixed_width() : -1; }
     auto reverse() const -> token_ptr override {
         auto result = std::make_shared<group_token>();
         result->number = number;
@@ -513,14 +538,18 @@ struct range_token final : regex_token {
     int kind = range_greedy;
     token_ptr inner;
 
+    // An inner token of a fixed width of at least one character repeats in a loop rather than
+    // recursing once per repetition.
     auto generate_code(generation_context& ctx) const -> void override {
         const auto inner_name = ctx.generate_func(inner);
         const auto next_name = ctx.next_func_name();
+        const auto width = inner->fixed_width();
         ctx.save_groups_of(inner);
         ctx.add_statefull(next_name, "cpp2::regex::range_token_matcher<char, " +
             std::to_string(min_count) + ", " + std::to_string(max_count) + ", " +
-            std::to_string(kind) + ">::match(" + std::string{ctx.match_parameters} + ", " +
-            inner_name + ", other, " + next_name + ")");
+            std::to_string(kind) + ">::" +
+            (width > 0 ? "match_fixed(" + std::to_string(width) + ", " : std::string{"match("}) +
+            std::string{ctx.match_parameters} + ", " + inner_name + ", other, " + next_name + ")");
     }
     auto add_groups(std::set<int>& groups) const -> void override { inner->add_groups(groups); }
     auto max_length() const -> int override {

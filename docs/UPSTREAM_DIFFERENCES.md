@@ -894,6 +894,12 @@ these differences.
   lookbehind see the text before it, and group positions count from the start
   of `str`; `find_all` starts each search, and `\G`, where the previous match
   ended. Upstream treats `start` as the start of the string.
+- A `@regex` quantifier on an element of a fixed width that cannot backtrack
+  or set a group (a character, a class, `.`, a sequence of them, or
+  alternatives of one width) repeats in a loop, so `a*b` matches a string of
+  a million characters; upstream recurses once per repetition and exhausts the
+  stack. A repeated capturing group or element of variable width still
+  recurses once per repetition.
 - A `@regex` object's `match` backtracks until a match ends at the end of the
   string, as metafunctions.md says ("match the entire string"), so `a|ab`
   matches `ab` and `a+?` matches `aaa`; upstream takes the first match and

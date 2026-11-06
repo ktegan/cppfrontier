@@ -618,6 +618,10 @@ template<typename CharT, int min_count, int max_count, int kind> class range_tok
 
     public: template<typename Iter> [[nodiscard]] static auto match(Iter const& cur, auto& ctx, auto const& inner, auto const& end_func, auto const& tail) -> auto;
 
+    //  `inner` matches `width` characters without backtracking or setting a group: the
+    //  repetitions are counted in a loop, so only the tail recurses.
+    public: template<typename Iter> [[nodiscard]] static auto match_fixed(cpp2::impl::in<int> width, Iter const& cur, auto& ctx, auto const& inner, auto const& end_func, auto const& tail) -> match_return<Iter>;
+
 #line 629 "cpp2regex.h2"
     private: [[nodiscard]] static auto is_below_upper_bound(cpp2::impl::in<int> count) -> bool;
 
@@ -1231,6 +1235,38 @@ template<typename CharT, bool positive> [[nodiscard]] auto lookbehind_token_matc
         else { // range_flags::not_greedy == kind
             return match_not_greedy(0, cur, ctx, inner, end_func, tail); 
         }}
+    }
+
+    template <typename CharT, int min_count, int max_count, int kind> template<typename Iter> [[nodiscard]] auto range_token_matcher<CharT,min_count,max_count,kind>::match_fixed(cpp2::impl::in<int> width, Iter const& cur, auto& ctx, auto const& inner, auto const& end_func, auto const& tail) -> match_return<Iter>
+    {
+        auto pass {[](auto const& tail_cur, auto& tail_ctx) { return tail_ctx.pass(tail_cur); }};
+        auto count {0};
+        auto pos {cur};
+        auto repeat {[&]() -> bool {
+            auto r {inner(pos, ctx, pass)};
+            if (!(r.matched)) {return false; }
+            pos = r.pos;
+            ++count;
+            return true;
+        }};
+        if (range_flags::not_greedy == kind) {
+            while( true ) {
+                if (!(is_below_lower_bound(count))) {
+                    auto r {tail(pos, ctx, end_func)};
+                    if (r.matched) {return r; }
+                }
+                if (!(is_below_upper_bound(count)) || !(repeat())) {return ctx.fail(); }
+            }
+        }
+        while( is_below_upper_bound(count) && repeat() ) {}
+        if (is_below_lower_bound(count)) {return ctx.fail(); }
+        if (range_flags::possessive == kind) {return tail(pos, ctx, end_func); }
+        while( true ) {
+            auto r {tail(pos, ctx, end_func)};
+            if (r.matched || count == 0 || !(is_in_range(count - 1))) {return r; }
+            pos -= width;
+            --count;
+        }
     }
 
 #line 629 "cpp2regex.h2"

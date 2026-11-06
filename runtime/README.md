@@ -80,6 +80,10 @@ matching rules and go with the matchers that
   see the text before `start`, group positions count from the start of the
   string, and `\G` (`search_start_token_matcher`) matches at `start`, or for
   `find_all` where the previous match ended, as Perl's `//g`.
+- `range_token_matcher::match_fixed` repeats an element of a fixed width that
+  cannot backtrack or set a group in a loop, so only the tail recurses; the
+  generated matcher calls it for such an element, so `a*b` does not exhaust
+  the stack on a long input, as upstream's recursion once per repetition does.
 - `match` passes the matcher an end function that succeeds only at the end of
   the string, so it backtracks until a match ends there; upstream checks the
   end of the first match only, so there `a|ab` does not match `ab`.
