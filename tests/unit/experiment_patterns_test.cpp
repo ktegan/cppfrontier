@@ -325,3 +325,20 @@ TEST_CASE("patterns prove an inspect of this exhaustive in a type with construct
     const auto result = cppfrontier::translator{}.translate_source(source, patterns_options());
     CHECK(result.diagnostics.empty());
 }
+
+TEST_CASE("an inspect of a subject declared with an alias of a sum type can be exhaustive",
+          "[experiment][patterns][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        std::string{types_source} +
+        "N: namespace = { C: type == Color; }\n"
+        "S: type == Shape;\n"
+        "f: (c: N::C) -> int = inspect c -> int { is (Color::red) = 1; is (Color::green) = 2; };\n"
+        "g: (s: S) -> int = inspect s -> int { is Shape::Empty = 0; };\n",
+        patterns_options());
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics[0].code == "inspect-not-exhaustive");
+    CHECK(result.diagnostics[0].span.begin.line == 10);
+    CHECK(result.diagnostics[0].message ==
+          "inspect of 'Shape' does not cover Shape::Circle, Shape::Rect - add alternatives or 'is _'");
+}

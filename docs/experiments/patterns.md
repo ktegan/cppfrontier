@@ -204,8 +204,8 @@ read as the binding only after a pattern.
   `as c`, matches anything; `is _ if c` and `is (a, b) if c` do not. The
   base check still requires such an alternative in every inspect.
   `check_inspect_patterns` (`src/inspect_patterns.cpp`) removes that error
-  when the subject is a name declared with an `@adt` or `@enum` type, or a
-  `@sealed` base type with that experiment, or `this` in a member function of one, and the unguarded alternatives
+  when the subject is a name declared with an `@adt` or `@enum` type (or
+  an alias of one), or a `@sealed` base type with that experiment, or `this` in a member function of one, and the unguarded alternatives
   name every case: a type case as a type, `is Event::Key`, and an
   enumerator as a value, `is (Light::red)`. `is Light::red` reads the
   enumerator as a type-id, so it does not cover it, and the
