@@ -398,6 +398,8 @@ private:
             static_cast<std::size_t>(first - tokens_.begin()) + text.tokens.size() + 8);
         for (auto position = static_cast<std::size_t>(first - tokens_.begin()); position < limit;
              ++position) {
+            // Generated text has no tokens in the file.
+            if (key(tokens_[position].span.begin) > key(span.end)) break;
             if (matches(tokens_[position].text) && ordinal-- == 0) return tokens_[position].span;
         }
         return span;
