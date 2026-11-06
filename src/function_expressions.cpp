@@ -62,10 +62,11 @@ auto is_passing_word(std::string_view text) -> bool {
 }
 
 // A `:` begins an unnamed function where an expression can begin: after an
-// operator other than a member access `.` or `..`, a bracket other than `)` or `]`, a keyword that an expression
-// follows (`return`, `for`, `if`, `while`, `throw`, `is`, `inspect`, a loop's `next` or a
-// comprehension's `yield`), or the `)` of a `for` statement's `do (e)`. After
-// a name it declares that name.
+// operator other than a member access `.` or `..`, a bracket other than `)` or
+// `]`, a keyword that an expression follows (`return`, `for`, `if`, `while`,
+// `throw`, `is`, `inspect`, `requires`, a loop's `next` or a comprehension's
+// `yield`), or the `)` of a `for` statement's `do (e)`. After a name it
+// declares that name.
 auto begins_function_expression(const token_list& tokens, std::size_t position) -> bool {
     if (position == 0 || position + 1 >= tokens.size() || tokens[position].text != ":") {
         return false;
@@ -75,7 +76,7 @@ auto begins_function_expression(const token_list& tokens, std::size_t position) 
     const auto& previous = tokens[position - 1];
     if (previous.text == "return" || previous.text == "for" || previous.text == "if" ||
         previous.text == "while" || previous.text == "throw" || previous.text == "is" ||
-        previous.text == "inspect") {
+        previous.text == "inspect" || previous.text == "requires") {
         return true;
     }
     // A loop's `next` clause and a comprehension's `yield` value are
