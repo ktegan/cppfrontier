@@ -851,6 +851,22 @@ TEST_CASE("an inspect alternative without its ';' is reported once",
     CHECK(translates(source("        is 1 = x as int;\n        is _ = 20;\n")).diagnostics.empty());
 }
 
+TEST_CASE("an inspect that does not parse is reported inside it", "[validation][recovery][hunt]") {
+    const auto source = [](std::string_view subject, std::string_view alternatives) {
+        return "f: (x: int) -> int = {\n    return inspect " + std::string{subject} +
+            " -> int {\n        " + std::string{alternatives} + "\n    };\n}\n";
+    };
+    CHECK(rejects_once(source("x", "is 1 = 2 +; is _ = 0;"), "incomplete-expression", 3, 18));
+    CHECK(rejects_once(source("x", "is 1 = ; is _ = 0;"), "incomplete-expression", 3, 16));
+    CHECK(rejects_once(source("x", "is = 1; is _ = 0;"), "incomplete-expression", 3, 12));
+    CHECK(rejects_once(source("x +", "is _ = 0;"), "incomplete-expression", 2, 22));
+    CHECK(rejects_once(source("x", "is 1 = inspect x -> int { is = 1; is _ = 2; }; is _ = 3;"),
+                       "incomplete-expression", 3, 38));
+    CHECK(rejects_once(source("x", "is 1 = 1; _ = 0;"), "invalid-inspect", 3, 19));
+    CHECK(rejects_once(source("x", "is (1 = 1; is _ = 0;"), "invalid-inspect", 3, 9));
+    CHECK(rejects_once(source("x", "is 1 = (1; is _ = 0;"), "invalid-inspect", 3, 28));
+}
+
 TEST_CASE("a contract left open is reported at its '('", "[validation][recovery][hunt]") {
     CHECK(rejects_once("f: (x: int) -> int\n    pre(x > 0\n= x;\nmain: () = { }\n",
                        "unmatched-open-parenthesis", 2, 8));

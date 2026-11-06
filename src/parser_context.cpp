@@ -805,6 +805,66 @@ struct expression_problem final {
     std::string after;
 };
 
+auto find_expression_problem(const expression_text& tree, bool statement, bool list,
+                             bool try_operator, bool comprehension)
+    -> std::optional<expression_problem>;
+
+// Why the inspect expression at `tree.tokens[start]` does not parse: the first
+// problem in its subject or an alternative's value, an empty pattern or value,
+// or `validated` when its alternatives are malformed, which validation
+// reports. Otherwise nothing is found.
+struct inspect_fault final {
+    std::optional<expression_problem> problem;
+    bool validated = false;
+};
+
+auto find_inspect_fault(const expression_text& tree, std::size_t start, bool try_operator,
+                        bool comprehension) -> inspect_fault {
+    const auto& tokens = tree.tokens;
+    const auto text = [&](std::size_t at) -> std::string_view {
+        return at < tokens.size() ? std::string_view{tokens[at].text} : "";
+    };
+    // The first of `stops` at or after `at` outside brackets, or the end.
+    const auto find = [&](std::size_t at, std::initializer_list<std::string_view> stops) {
+        for (auto depth = 0; at < tokens.size(); ++at) {
+            const auto value = text(at);
+            if (depth == 0 && std::find(stops.begin(), stops.end(), value) != stops.end()) break;
+            if (value == "(" || value == "[" || value == "{") ++depth;
+            else if (value == ")" || value == "]" || value == "}") --depth;
+            if (depth < 0) return tokens.size();
+        }
+        return at;
+    };
+    // The problem of the expression in [begin, end), or of its absence at `end`.
+    const auto piece = [&](std::size_t begin, std::size_t end) -> std::optional<expression_problem> {
+        if (begin == end) return expression_problem{"incomplete-expression", end, tokens[end].text};
+        auto source = std::string{};
+        for (auto at = begin; at < end; ++at) source += (source.empty() ? "" : " ") + tokens[at].text;
+        const auto parsed = parse_expression_text(source, try_operator, comprehension);
+        if (parsed.tokens.size() != end - begin) return std::nullopt;
+        auto found = find_expression_problem(parsed, false, true, try_operator, comprehension);
+        if (found) found->token += begin;
+        return found;
+    };
+    const auto subject = start + 1 + (text(start + 1) == "constexpr" ? 1 : 0);
+    const auto arrow = find(subject, {"->", "{", ";"});
+    if (text(arrow) != "->" || arrow == subject) return {};
+    if (auto found = piece(subject, arrow)) return {found};
+    auto at = find(arrow + 1, {"{", ";"});
+    if (text(at) != "{") return {};
+    for (++at; at < tokens.size() && text(at) != "}";) {
+        if (text(at) != "is") return {.validated = true};
+        const auto equals = find(at + 1, {"=", ";", "{", "}"});
+        if (text(equals) != "=" || text(equals + 1) == "{") return {.validated = true};
+        if (equals == at + 1) return {expression_problem{"incomplete-expression", equals, "="}};
+        const auto end = find(equals + 1, {";", "}"});
+        if (text(end) != ";") return {.validated = true};
+        if (auto found = piece(equals + 1, end)) return {found};
+        at = end + 1;
+    }
+    return {};
+}
+
 // The first problem in `tree`, then in the interpolations of its string
 // literals, whose `token` is the literal's.
 auto find_expression_problem(const expression_text& tree, bool statement, bool list,
@@ -853,6 +913,12 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
     // assignment whose right operand does not parse, or an operator whose
     // parenthesized operand does not, leaves its operator unparsed; the
     // operand's first token is the error.
+    // An inspect expression that does not parse holds the problem.
+    if (!unparsed.empty() && tree.tokens[unparsed.front()].text == "inspect") {
+        auto fault = find_inspect_fault(tree, unparsed.front(), try_operator, comprehension);
+        if (fault.validated) return std::nullopt;
+        if (fault.problem) return fault.problem;
+    }
     if (!unparsed.empty()) {
         constexpr auto assignments = std::array<std::string_view, 9>{
             "=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^="};
