@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <list>
 #include <optional>
+#include <set>
 #include <string_view>
 #include <unordered_map>
 
@@ -246,12 +247,17 @@ struct addition final {
 
 class declaration_handler;
 
+// The declarations each `@autodiff` options key has differentiated, across all uses.
+using differentiated_set = std::set<std::pair<symbol_id, std::string>>;
+
 class context final {
 public:
     context(const autodiff_options& value, const std::unordered_map<const ir_declaration*,
-            ir_declaration*>& parents, std::vector<diagnostic>& diagnostics)
+            ir_declaration*>& parents, differentiated_set& differentiated,
+            std::vector<diagnostic>& diagnostics)
         : fwd_suffix{value.fwd_suffix}, rws_suffix{value.rws_suffix}, order_{value.order},
-          reverse_{value.reverse}, parents_{&parents}, diagnostics_{&diagnostics} {
+          reverse_{value.reverse}, parents_{&parents}, differentiated_{&differentiated},
+          diagnostics_{&diagnostics} {
         if (order_ != 1) {
             if (reverse_) {
                 fwd_ad_type = "cpp2::taylor<double, " + std::to_string(order_ - 1) + ">";
@@ -480,12 +486,17 @@ public:
 
     auto add_as_differentiated(ir_declaration& value) -> void {
         stack.back().diff_done.push_back(&value);
+        differentiated_->emplace(value.symbol, options_key());
     }
 
     auto add_for_differentiation(ir_declaration& value) -> void {
         const auto* parent = parent_of(value);
-        // An @autodiff declaration with these options, or a member of one, has its derivative.
-        if (has_same_autodiff(value) || (parent != nullptr && has_same_autodiff(*parent))) return;
+        // An @autodiff declaration with these options, or a member of one, has its derivative,
+        // as has one that another use with these options differentiated.
+        if (has_same_autodiff(value) || (parent != nullptr && has_same_autodiff(*parent)) ||
+            differentiated_->contains({value.symbol, options_key()})) {
+            return;
+        }
         for (auto item = stack.rbegin(); item != stack.rend(); ++item) {
             if (parent != nullptr && item->decl == parent) {
                 if (std::find(item->diff_request.begin(), item->diff_request.end(), &value) ==
@@ -564,7 +575,13 @@ private:
     std::vector<std::string> restored_;
     std::vector<std::string> assigned_;
     const std::unordered_map<const ir_declaration*, ir_declaration*>* parents_;
+    differentiated_set* differentiated_;
     std::vector<diagnostic>* diagnostics_;
+
+    [[nodiscard]] auto options_key() const -> std::string {
+        return fwd_suffix + " " + rws_suffix + " " + std::to_string(order_) +
+            (reverse_ ? " reverse" : "");
+    }
     std::list<parsed_expression> parsed_;
 
     auto ad_type(const std::string& type, const std::string& suffix, const std::string& ad)
@@ -1677,6 +1694,16 @@ private:
     ir_declaration* decl_;
     diff_code diff;
 
+    // In a namespace, where order matters, a derivative follows the declaration it
+    // comes from, which is where it is reported; in a type it is added at the end.
+    auto after(const ir_declaration& origin) const -> const ir_declaration* {
+        if (decl_->kind == declaration_kind::type) return nullptr;
+        const auto found = std::find_if(decl_->members.begin(), decl_->members.end(),
+            [&](const ir_declaration& member) { return &member == &origin; });
+        return found == decl_->members.end() || found + 1 == decl_->members.end()
+            ? nullptr : &*(found + 1);
+    }
+
     auto function(ir_declaration& f) -> void {
         const auto saved_span = std::exchange(ctx.span, f.span);
         if (f.deduction != return_deduction::none &&
@@ -1814,8 +1841,8 @@ private:
         diff.add_reverse_primal("}");
         ctx.leave_function();
 
-        if (ctx.is_forward()) ctx.add_member(*decl_, diff.fwd);
-        if (ctx.is_reverse()) ctx.add_member(*decl_, diff.rws_primal);
+        if (ctx.is_forward()) ctx.add_member(*decl_, diff.fwd, after(f));
+        if (ctx.is_reverse()) ctx.add_member(*decl_, diff.rws_primal, after(f));
         diff = diff_code{&ctx};
         ctx.add_as_differentiated(f);
         ctx.span = saved_span;
@@ -1838,7 +1865,7 @@ private:
         }
         const auto text = o.name + ctx.fwd_suffix + " : " + ctx.get_fwd_ad_type(type) + init + ";";
         if (is_type_context) diff_ad_type += "public " + text + "\n";
-        else ctx.add_member(*decl_, text);
+        else ctx.add_member(*decl_, text, after(o));
         ctx.add_variable_declaration(o.name, type, true, true);
         ctx.span = saved_span;
     }
@@ -1925,7 +1952,7 @@ auto apply_additions(ir_program& program, const std::vector<addition>& additions
 
 // Runs one `@autodiff` on `type`.
 auto autodiff(ir_program& program, symbol_id type_symbol,
-              const std::vector<std::string>& arguments,
+              const std::vector<std::string>& arguments, differentiated_set& differentiated,
               std::vector<diagnostic>& diagnostics) -> void {
     auto parents = std::unordered_map<const ir_declaration*, ir_declaration*>{};
     parents_of(program.declarations, nullptr, parents);
@@ -1941,7 +1968,7 @@ auto autodiff(ir_program& program, symbol_id type_symbol,
         return;
     }
     const auto previous_diagnostics = diagnostics.size();
-    auto ctx = context{settings, parents, diagnostics};
+    auto ctx = context{settings, parents, differentiated, diagnostics};
     ctx.span = type->span;
     if (auto* parent = parents[type]) {
         auto chain = std::vector<ir_declaration*>{};
@@ -1981,8 +2008,9 @@ auto apply_autodiff(ir_program& program, std::vector<diagnostic>& diagnostics) -
         }
     };
     collect(collect, program.declarations);
+    auto differentiated = differentiated_set{};
     for (const auto& [symbol, arguments] : uses) {
-        autodiff(program, symbol, arguments, diagnostics);
+        autodiff(program, symbol, arguments, differentiated, diagnostics);
     }
 }
 
