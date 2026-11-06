@@ -145,3 +145,11 @@ TEST_CASE("a type of many initialized members is translated in linear time",
         return "S: type = {\n" + members + functions + "}\nmain: () = { }\n";
     }, 250) < 8);
 }
+
+TEST_CASE("a template of many parameters is translated in linear time", "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{"f: <T0"};
+        for (auto index = 1; index < count; ++index) text += ", T" + std::to_string(index);
+        return text + "> () = { }\nmain: () = { }\n";
+    }, 1000) < 8);
+}
