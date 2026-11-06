@@ -196,7 +196,10 @@ is always an identifier.
 - The safety analyses (definite initialization, and `use-after-move` and
   `linear` when enabled) analyze the body where a path leaves the block:
   at its end and at each `return`, `break` and `continue`, in reverse
-  order of registration. Only these normal exits are checked: a path that
+  order of registration. An assignment in the body constructs a deferred
+  local when it is uninitialized on every path that runs the body, and
+  assigns to it when it is initialized on every one; a local initialized on
+  some of them only is `use-before-initialization`. Only these normal exits are checked: a path that
   leaves by an exception, from a `throw` or from any statement that throws,
   is not analyzed. So a defer body may read a deferred local that a later
   statement initializes, and if an earlier statement throws, the read

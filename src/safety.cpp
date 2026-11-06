@@ -546,6 +546,9 @@ struct analysis_context final {
     // The `@linear` types declared in the program.
     const std::set<symbol_id>* linear_types;
     std::set<flow_report>* reported;
+    // The assignments, by statement and target token, analyzed where their
+    // deferred local was initialized.
+    std::set<std::pair<statement_id, std::size_t>>* assignments;
     // While a loop is analyzed again from the state of its next iteration,
     // where `move-in-loop` is reported; other diagnostics go to `diagnostics`
     // and are dropped, since the first pass found them.
@@ -913,7 +916,30 @@ auto analyze_expression(const statement& statement, const parsed_expression& tex
     for (const auto& [entry, local_uses] : uses) {
         auto& local = state.locals.at(entry);
         report_repeated_out(*entry, local, local_uses, text, statement.span, context);
-        if (!is_pending(local)) continue;
+        const auto at = [&](std::size_t token) { return token_span(text, token, statement.span); };
+        // A defer body is analyzed on each path that leaves its block, and an
+        // assignment in it constructs on all of them or none.
+        const auto report_mixed = [&](std::size_t token) {
+            report_once(local, context.diagnostics, "use-before-initialization", at(token),
+                "local variable " + local.name + " cannot be initialized here, where it is "
+                    "initialized on some paths only");
+        };
+        if (!is_pending(local)) {
+            if (local.deferred && constructs) {
+                const auto access = initialization_access_of(local_uses, text.tree());
+                if (access.assignment &&
+                    context.assignments->insert({statement.id, access.assigned}).second) {
+                    const auto& constructions = context.plan.constructions[statement.id];
+                    if (std::any_of(constructions.begin(), constructions.end(),
+                                    [&](const construction& value) {
+                                        return value.position == access.assigned;
+                                    })) {
+                        report_mixed(access.assigned);
+                    }
+                }
+            }
+            continue;
+        }
         auto access = initialization_access_of(local_uses, text.tree());
         // Initializing a local that is initialized on some paths only reads it.
         const auto reinitialized = local.initialization == initialization_state::partial &&
@@ -928,7 +954,6 @@ auto analyze_expression(const statement& statement, const parsed_expression& tex
             access.out_argument = false;
             access.read_at(access.position);
         }
-        const auto at = [&](std::size_t token) { return token_span(text, token, statement.span); };
         const auto read_at = access.read_span.value_or(at(access.read_position));
         if (access.assignment || access.out_argument) {
             if (loop_depth > local.loop_depth) {
@@ -940,6 +965,10 @@ auto analyze_expression(const statement& statement, const parsed_expression& tex
                 positions.push_back(access.position);
                 // A statement analyzed again, in a loop or a defer body, constructs once.
                 auto& constructions = context.plan.constructions[statement.id];
+                if (access.assignment &&
+                    context.assignments->contains({statement.id, access.assigned})) {
+                    report_mixed(access.assigned);
+                }
                 if (access.assignment &&
                     std::none_of(constructions.begin(), constructions.end(),
                                  [&](const construction& value) {
@@ -1255,7 +1284,7 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
                 const auto again = analysis_context{dropped, context.plan, context.scopes,
                     context.expressions, context.callees, context.use_after_move,
                     context.try_operator, context.loops, context.defers, context.linear_types,
-                    context.reported, &context.diagnostics};
+                    context.reported, context.assignments, &context.diagnostics};
                 paths = analyze_iteration(statement, *loop, join(state, {&state, &paths.next}),
                                           again, loop_depth);
             }
@@ -3461,13 +3490,14 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
         auto loops = std::vector<loop_frame>{};
         auto defers = std::vector<std::pair<const statement*, int>>{};
         auto reported = std::set<flow_report>{};
+        auto assignments = std::set<std::pair<statement_id, std::size_t>>{};
         const auto* that = that_parameter(declaration);
         const auto copies_that = has_receiver(declaration, passing_style::out) &&
             that != nullptr && that->passing == passing_style::in;
         const auto context = analysis_context{diagnostics, output.plan, scopes,
             program.function_expressions, callees, use_after_move,
             experiments.enabled("try-operator"), &loops, &defers, &linear_types, &reported,
-            nullptr, copies_that ? scopes.declared_as(*that) : nullptr, declaration.span};
+            &assignments, nullptr, copies_that ? scopes.declared_as(*that) : nullptr, declaration.span};
         auto state = analysis_state{};
         for (const auto& parameter : declaration.parameters) {
             const auto* entry = scopes.declared_as(parameter);
