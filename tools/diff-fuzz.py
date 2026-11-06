@@ -512,6 +512,7 @@ class Gen:
         if self.grefs and not ctx.pure: opts.append(('grefset', 1))
         if self.out_ints(ctx) and [f for f in self.funcs if f.kind == 'ref']: opts.append(('refset', 1.5))
         if [t for t in self.types.values() if t.tracer] and not ctx.pure: opts.append(('trace', 2))
+        if [t for t in self.types.values() if t.kind == 'value' and t.ordered and t.copyable] and not ctx.pure: opts.append(('sortvals', 0.5))
         opts += [('assert', 0.5), ('discard', 0.5), ('stmtparam', 0.5)]
         if not ctx.pure and ctx.depth < 3: opts.append(('try', 0.5))
         if ctx.func and ctx.func.get('ret') == 'int' and ctx.depth > 1: opts.append(('return', 1))
@@ -834,6 +835,17 @@ class Gen:
     def s_grefset(self, ctx):
         f, g = self.pick(self.grefs)
         return [f'{f}() = {self.wrap(self.int_expr(ctx.env, 2))[0]};']
+
+    def s_sortvals(self, ctx):
+        """A vector of values of a generated ordered type, sorted."""
+        t = self.pick([t for t in self.types.values() if t.kind == 'value' and t.ordered and t.copyable])
+        vs, e = self.fresh('vs'), self.fresh('e')
+        lines = [f'{vs}: std::vector<{t.name}> = ();']
+        for _ in range(self.rng.randint(1, 4)):
+            lines.append(f'{vs}.push_back({t.name}({self.wrap(self.int_expr(ctx.env, 1))[0]}));')
+        self.prints += 1
+        return lines + [f'std::ranges::sort({vs});', f'std::cout << "p{self.prints}:";',
+                        f'for {vs} do ({e}) {{ std::cout << " " << {e}.get(); }}', 'std::cout << "\\n";']
 
     def s_trace(self, ctx):
         """Copies and moves of a type whose copy and move operations print."""
