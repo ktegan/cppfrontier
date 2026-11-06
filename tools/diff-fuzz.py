@@ -1118,6 +1118,14 @@ class Gen:
         if self.chance(0.4):
             sm = self.fresh('m')
             lines.append(f'    {sm}: std::string = "{self.pick(WORDS)}";')
+        structs = [u for u in self.types.values() if u.kind == 'struct']
+        if structs and self.chance(0.4):
+            # a member whose type is another type of the program
+            u = self.pick(structs)
+            om = self.fresh('om')
+            lines.append(f'    {om}: {u.name} = ();')
+            t.int_getters.append((f'{{o}}.{om}g()', 999))
+            t.info['om'] = (om, u)
         default = self.chance(0.6)
         if default:
             lines.append('    operator=: (out this) = { }')
@@ -1171,6 +1179,9 @@ class Gen:
             t.ctors.append(lambda gen, env: f'{mk}({gen.wrap(gen.int_expr(env, 1))[0]})')
         get = self.fresh('get')
         lines.append(f'    {get}: (this) -> i64 = {self.pick([m, "this." + m])};')
+        if 'om' in t.info:
+            om, u = t.info['om']
+            lines.append(f'    {om}g: (this) -> i64 = {u.int_getters[-1][0].format(o=om)};')
         t.int_getters.append((f'{{o}}.{get}()', 999))
         add = self.fresh('add')
         lines.append(f'    {add}: (inout this, d: i64) = {{ {m} = ({m} + d) % 1000; }}')
@@ -1442,10 +1453,11 @@ class Gen:
         # upstream runs the declarations in order, with the Cpp1 ones first
         self.ordered = '\n'.join(l for d in cpp1 + self.decls for l in d) + '\n'
         if self.chance(0.5):
-            # functions may be declared in any order
-            tail = self.decls[functions:]
+            # declarations may be in any order: functions, or all of them
+            first = functions if self.chance(0.5) else 0
+            tail = self.decls[first:]
             r.shuffle(tail)
-            self.decls[functions:] = tail
+            self.decls[first:] = tail
         for d in cpp1:
             self.decls.insert(r.randrange(len(self.decls) + 1), d)
         return '\n'.join(l for d in self.decls for l in d) + '\n'
