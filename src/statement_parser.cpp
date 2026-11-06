@@ -746,10 +746,12 @@ auto block_parser::flush() -> void {
                 tokens[declaration_type_end].text == "==";
             if (declaration_type_end < statement_end && !is_alias &&
                 tokens[declaration_type_end].text != "=") {
-                context.add_diagnostic(
-                    "invalid-declaration-initializer", diagnostic_severity::error,
-                    tokens[declaration_type_end].span,
-                    "typed local declaration must use '=' before its initializer");
+                if (!context.diagnose_function_only(declaration_type_end)) {
+                    context.add_diagnostic(
+                        "invalid-declaration-initializer", diagnostic_severity::error,
+                        tokens[declaration_type_end].span,
+                        "typed local declaration must use '=' before its initializer");
+                }
                 statement_begin = index;
                 saw_expression_start = false;
                 return;

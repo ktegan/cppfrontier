@@ -241,8 +241,12 @@ private:
     // After its parameters, a function declares `throws`, then `->` and its
     // return type, then its contracts, each part but a contract at most once.
     // `part` is the part at the current token, numbered in that order.
-    auto in_signature_order(int& last, int part) -> bool {
+    auto in_signature_order(const declaration& output, int& last, int part) -> bool {
         constexpr auto contract_part = 3;
+        if (part != 2 && output.kind != declaration_kind::function) {
+            context_.diagnose_function_only(index_);
+            return false;
+        }
         if (part > last || (part == last && part == contract_part)) {
             last = part;
             return true;
@@ -799,7 +803,7 @@ private:
                                  token_at(index_).text == "throws" || is_contract_start(index_) ||
                                  member->kind == declaration_kind::function)) {
                 if (const auto part = signature_part();
-                    part != 0 && !in_signature_order(stage, part)) {
+                    part != 0 && !in_signature_order(*member, stage, part)) {
                     complete = false;
                 }
                 else if (token_at(index_).text == "throws") ++index_;
@@ -1258,7 +1262,7 @@ private:
                              token_at(index_).text == "throws" || is_contract_start(index_) ||
                              output->kind == declaration_kind::function)) {
             if (const auto part = signature_part();
-                part != 0 && !in_signature_order(stage, part)) {
+                part != 0 && !in_signature_order(*output, stage, part)) {
                 complete = false;
             }
             else if (token_at(index_).text == "throws") ++index_;

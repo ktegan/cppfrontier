@@ -157,10 +157,12 @@ auto type_end(const token_list& tokens, std::size_t begin, std::size_t end, bool
         const auto is_contract = (value.text == "pre" || value.text == "post") &&
             value.kind == token_kind::identifier && tokens[at - 1].text != "::" &&
             at + 1 < end && (tokens[at + 1].text == "(" || tokens[at + 1].text == "<");
+        // A misplaced `throws` after a return type is reported as out of order.
+        const auto is_throws = value.text == "throws" && tokens[at - 1].text != "::";
         const auto operand = type_operators &&
             (tokens[at - 1].text == "|" || tokens[at - 1].text == "&");
         return value.text == "," || value.text == "=" || value.text == "==" ||
-            value.text == ";" || value.text == "{" || value.text == "requires" || is_contract ||
+            value.text == ";" || value.text == "{" || value.text == "requires" || is_contract || is_throws ||
             (value.text == "(" && tokens[at - 1].text != "decltype" && !operand);
     });
 }
@@ -793,6 +795,18 @@ auto token_cursor::diagnose_unparenthesized_contract(std::size_t index) -> bool 
     add_diagnostic("unparenthesized-contract", diagnostic_severity::error, next.span,
                    "expected '(' before the contract condition - write '" + keyword.text +
                        "(condition)'");
+    return true;
+}
+
+auto token_cursor::diagnose_function_only(std::size_t index) -> bool {
+    const auto& found = token_at(index);
+    const auto contract = found.kind == token_kind::identifier &&
+        (found.text == "pre" || found.text == "post") && index + 1 < token_count() &&
+        (token_at(index + 1).text == "(" || token_at(index + 1).text == "<");
+    if (found.text != "throws" && !contract) return false;
+    add_diagnostic("signature-on-object", diagnostic_severity::error, found.span,
+                   contract ? "only a function can have a contract"
+                            : "only a function can be declared 'throws'");
     return true;
 }
 

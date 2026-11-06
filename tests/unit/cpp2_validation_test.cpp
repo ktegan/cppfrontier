@@ -1341,3 +1341,13 @@ TEST_CASE("an inspect alternative that does not parse is reported in it",
     CHECK(rejects_once("main: () = {\n    x := 1;\n    std::cout << (inspect x -> int "
                        "{ is 1 = 10 +; is _ = 20; });\n}\n", "incomplete-expression", 3, 48));
 }
+
+TEST_CASE("a misplaced 'throws' or contract is reported at it", "[validation][recovery][hunt]") {
+    CHECK(rejects_once("f: (x: int) -> int throws = x;\n", "signature-order", 1, 20));
+    CHECK(rejects_once("f: (x: int) -> std::vector<int> throws;\n", "signature-order", 1, 33));
+    CHECK(rejects_once("x: int throws = 1;\n", "signature-on-object", 1, 8));
+    CHECK(rejects_once("x: int pre(true) = 1;\n", "signature-on-object", 1, 8));
+    CHECK(rejects_once("t: type = { x: int pre(true) = 1; }\n", "signature-on-object", 1, 20));
+    CHECK(rejects_once("main: () = {\n    x: int throws = 1;\n}\n", "signature-on-object", 2, 12));
+    CHECK_FALSE(translates("throws: type = { }\nh: (t: throws) -> throws = t;\n").has_errors());
+}
