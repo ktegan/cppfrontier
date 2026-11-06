@@ -254,6 +254,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   evaluation of a `==` function, which cannot read the group, the checks
   test the flags and the condition, and a violation makes the evaluation not a
   constant expression.
+- **`operator++` and `operator--`** take a single `inout` parameter
+  (`increment-parameters`), since they update their operand in place; the
+  postfix form that Cpp1 callers use is generated, member or not, unless the
+  operand is a type declared here that cannot be copied.
 - **Comparison operators**, member or not, have their return type checked:
   `==` to `>=` declare `-> bool`, and `<=>` is deduced or a `std::` ordering
   category (`comparison-return-type`).
