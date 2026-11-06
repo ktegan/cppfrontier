@@ -2066,8 +2066,13 @@ private:
     [[nodiscard]] auto matches(const use_site& site) const -> bool {
         if (site.target == nullptr) return false;
         if (site.target == candidate_->target) return true;
+        // A member of a `move this` receiver's type is a use of it, except a
+        // nested type or an `==` member, which is not part of the object.
+        using enum scope_model::entry_kind;
+        const auto kind = site.target->kind;
         return candidate_->type != nullptr && !site.function_name &&
-            site.target->kind != scope_model::entry_kind::template_parameter &&
+            kind != template_parameter && kind != type && kind != concept_declaration &&
+            !(kind == object && site.target->is_static_or_alias) &&
             scopes_.declared_in(*site.target, *candidate_->type);
     }
 

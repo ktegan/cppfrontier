@@ -627,6 +627,10 @@ these differences.
 - Constructor member initializers lowered from leading `m = value;`
   statements, and generated `@struct`-style constructors, are not rewritten
   for last use; upstream forwards `a_` there.
+- In a `move this` member function, a nested type, a type alias or an `==`
+  member is not part of the object, so a mention of one is not a use of
+  `this` and is not moved; upstream emits `cpp2::move(*this).inner()`, which
+  does not compile.
 - In a function with a `move that` parameter, `that` is an ordinary `move`
   parameter: only its definite last use moves (`cpp2::move(that).m`).
   Upstream moves at every mention of `that`, so `that.id = 0;` assigns to an
