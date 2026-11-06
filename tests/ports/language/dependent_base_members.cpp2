@@ -29,6 +29,7 @@ d: <T> type = {
         h := :() -> T = bv$ * 2;
         return h();
     }
+    stat2: () -> int = stat() + 1;
     operator=: (out this) = {}
 }
 dd: <T> type = {
@@ -46,5 +47,5 @@ outer: <T> type = {
 main: () = {
     x: d<int> = ();
     std::cout << x.sum() << " " << x.name() << " " << x.captured() << "\n";
-    std::cout << dd<int>().deep() << " " << outer<long>::inner().twice() << "\n";
+    std::cout << dd<int>().deep() << " " << outer<long>::inner().twice() << " " << d<int>::stat2() << "\n";
 }
