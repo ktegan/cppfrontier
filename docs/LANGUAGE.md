@@ -459,7 +459,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   result type, as `:T = value` does (expressions.md), so `-> _`,
   `-> *const _` and `-> void` are `invalid-inspect`, and a list value
   initializes it: `is 1 = (a, b);` is `T{a, b}` and `is _ = ();` is `T{}`.
-  `(x)` is grouping, as everywhere.
+  `(x)` is grouping, as everywhere. An alternative whose value does not
+  initialize the result type as a `return` would, which a generic `inspect`
+  may have, is skipped: the next alternative is tested, so the result type
+  needs no default constructor.
 - **Unreachable alternatives.** Alternatives are tested in order, so one
   after an unguarded `is _` can never be chosen and is
   `unreachable-alternative`.

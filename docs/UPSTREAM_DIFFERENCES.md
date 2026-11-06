@@ -209,6 +209,11 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - An `inspect` alternative whose value is a list, `is 1 = (a, b);` or
   `is _ = ();`, initializes the result type, `T{a, b}` or `T{}`; upstream emits
   the comma operator.
+- An `inspect` alternative whose value is invalid or does not initialize the
+  result type as a `return` would is skipped, and the next alternative is
+  tested; upstream returns `T{}`, which needs a default constructor, and tests
+  `std::is_convertible_v`, which rejects a prvalue of a type that cannot be
+  moved.
 - An `inspect` alternative whose value holds a function expression or another
   `inspect` keeps only its convertibility check, since a requires-expression
   cannot hold a lambda that captures; upstream puts the value in

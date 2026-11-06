@@ -1217,11 +1217,10 @@ private:
             options_.scopes, options_.point, {}, type_options()), options_);
     }
 
-    // An immediately invoked lambda testing each alternative in order; an
-    // alternative whose value is invalid or not convertible to the result
-    // type yields a value-initialized result. With the `patterns` experiment
-    // the alternatives are independent `if`s, since a failed guard falls
-    // through, each with its bindings, and the lambda ends in
+    // An immediately invoked lambda testing each alternative in order, as
+    // independent `if`s: an alternative whose value is invalid or not
+    // convertible to the result type, or (with the `patterns` experiment) whose
+    // guard fails, falls through to the next. The lambda ends in
     // `std::terminate()` unless an alternative matches anything. The subject is
     // unused when every alternative is a wildcard. A subject that is visibly a
     // type is tested as the type, as `T is X` is.
@@ -1251,23 +1250,21 @@ private:
             --inspect_values_;
             const auto guard = parts.guard != nullptr ? render(*parts.guard) : std::string{};
             bound_names_.resize(bound_names_.size() - names.size());
-            result += leading(alternative.first) + (index == 2 || patterns ? "" : "else ");
+            result += leading(alternative.first);
             if (pattern.kind == expression_kind::sequence && raw(pattern) == "_" &&
                 (!patterns || (parts.matches_anything() && names.empty()))) {
                 result += "return " + value + ";";
                 wildcard = true;
                 break;
             }
-            const auto fallback = "; else return " + value_initialized(result_type);
-            // A requires-expression cannot hold a lambda that captures, so a
-            // value holding a function or inspect expression is not checked
-            // for validity.
-            const auto valid = holds_lambda(*parts.value)
-                ? std::string{}
-                : "if constexpr( requires{" + checked + ";} ) ";
-            const auto returns = valid + "if constexpr( std::is_convertible_v<CPP2_TYPEOF((" +
-                checked + "))," + type + "> ) return " + value + fallback +
-                (valid.empty() ? "" : fallback) + ";";
+            // The value is used when it initializes the result as `return` does,
+            // as a parameter of the result type. A requires-expression cannot
+            // hold a lambda that captures, so a value holding a function or
+            // inspect expression is only checked for convertibility.
+            const auto returns = "if constexpr( " + (holds_lambda(*parts.value)
+                ? "std::is_convertible_v<CPP2_TYPEOF((" + checked + "))," + type + ">"
+                : "requires (void (&__cpp2_result)(" + type + ")) { __cpp2_result(" + checked +
+                      "); }") + " ) return " + value + ";";
             if (!patterns) {
                 result += "if " + qualifier + "(" +
                     render_is(subject, pattern, type_subject.has_value()) + ") { " +
@@ -1301,7 +1298,7 @@ private:
                 break;
             }
         }
-        if (patterns && !wildcard) result += " std::terminate();";
+        if (!wildcard) result += " std::terminate();";
         return result + leading(node.last - 1) + "}()";
     }
 

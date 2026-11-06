@@ -1,0 +1,53 @@
+// Source: expressions.md "inspect" and upstream #433: an alternative is used
+// where its value initializes the result type as a `return` does; one whose
+// value does not, as a generic inspect may have, falls through to the next
+// alternative. So the result type needs no default constructor, and a prvalue
+// of a type that cannot be copied or moved is a value. Upstream returns `T{}`
+// for a skipped alternative and tests `std::is_convertible_v`.
+#include <memory>
+#include <string>
+#include <variant>
+Fixed: type = {
+    public v: int;
+    operator=: (out this, x: int) = { v = x; }
+}
+fixed: (n: int) -> Fixed = inspect n -> Fixed {
+    is 1 = Fixed(10);
+    is _ = Fixed(20);
+};
+Pinned: type = {
+    public v: int = 0;
+    operator=: (out this) = { }
+    operator=: (out this, x: int) = { v = x; }
+}
+pinned: (n: int) -> Pinned = inspect n -> Pinned {
+    is 1 = Pinned(10);
+    is _ = Pinned(20);
+};
+// `x + 1` is invalid for a string, so that alternative is skipped for one.
+bump: (x) -> Fixed = inspect x -> Fixed {
+    is int = Fixed(x + 1);
+    is std::string = Fixed(unchecked_narrow<int>(x.ssize()));
+    is _ = Fixed(-1);
+};
+// The value of a matched alternative that is invalid for a variant is skipped.
+next: (v) -> int = inspect v -> int {
+    is int = v + 1;
+    is int = (v as int) + 2;
+    is _ = -1;
+};
+V: type == std::variant<int, std::string>;
+owned: <T> (x: T) -> std::unique_ptr<int> = {
+    p := std::make_unique<int>(5);
+    return inspect x -> std::unique_ptr<int> {
+        is int = p;
+        is _ = std::make_unique<int>(0);
+    };
+}
+main: () = {
+    std::cout << fixed(1).v << " " << fixed(2).v << "\n";
+    std::cout << pinned(1).v << " " << pinned(2).v << "\n";
+    std::cout << bump(1).v << " " << bump(std::string("abc")).v << " " << bump(1.5).v << "\n";
+    std::cout << next(V(3)) << " " << next(V(std::string("ab"))) << "\n";
+    std::cout << owned(1)* << " " << owned(1.5)* << "\n";
+}

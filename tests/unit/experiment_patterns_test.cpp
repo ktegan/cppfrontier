@@ -104,15 +104,14 @@ TEST_CASE("patterns lower bindings, guards and alternatives into the inspect cha
               "(__cpp2_expr); [[maybe_unused]] auto&& rect = cpp2::impl::as<Shape::Rect>"
               "(__cpp2_expr); "));
     // Exhaustive over the cases: no `is _`, so the chain ends in `std::terminate()`.
-    CHECK(has("return \"empty\"; else return std::string{}; else return std::string{}; } "
-              "std::terminate();"));
+    CHECK(has("return \"empty\"; } std::terminate();"));
     // Alternatives bind the subject itself.
     CHECK(has("if (cpp2::impl::is<Shape::Circle>(__cpp2_expr) || "
               "cpp2::impl::is<Shape::Rect>(__cpp2_expr)) { [[maybe_unused]] auto&& x = "
               "__cpp2_expr; "));
     // A tuple pattern destructures the subject and matches unconditionally.
     CHECK(has("{ [[maybe_unused]] auto&& [a, b] = __cpp2_expr; if (cpp2::impl::cmp_greater(a,b))"));
-    CHECK(has("{ [[maybe_unused]] auto&& [a, b] = __cpp2_expr; if constexpr( requires{a + b;} )"));
+    CHECK(has("{ [[maybe_unused]] auto&& [a, b] = __cpp2_expr; if constexpr( requires (void (&__cpp2_result)(int)) { __cpp2_result(a + b); } )"));
     CHECK_FALSE(has("else if (cpp2::impl::is"));
 }
 
@@ -206,10 +205,9 @@ TEST_CASE("patterns are rejected and inspect is unchanged without the experiment
     const auto on = cppfrontier::translator{}.translate_source(plain, patterns_options());
     REQUIRE_FALSE(off.has_errors());
     REQUIRE_FALSE(on.has_errors());
-    CHECK(off.cpp1.find("else return 0;") != std::string::npos);
+    CHECK(off.cpp1.find("\n    return 0;") != std::string::npos);
     CHECK(off.cpp1.find("std::terminate") == std::string::npos);
-    CHECK(on.cpp1.find("else return 0;") == std::string::npos);
-    CHECK(on.cpp1.find("\n    return 0;") != std::string::npos);
+    CHECK(on.cpp1 == off.cpp1);
 
     for (const auto* alternative : {"is Shape::Circle(r) = r;", "is Shape::Circle | Shape::Empty = 1.0;",
                                     "is Shape::Circle as c = c.r;", "is Shape::Circle if true = 1.0;",
