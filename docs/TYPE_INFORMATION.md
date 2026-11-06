@@ -205,10 +205,16 @@ states the rules in full.
 ## Declaration order
 
 - **Hoisting and definition order** follow the names that signatures,
-  defaults and `requires` clauses mention, and words in Cpp1 lines. Other
-  Cpp1 names, such as a `constexpr` variable in a parameter type, are not
-  tracked. A function naming something Cpp1 lines declare is kept in source
-  order.
+  defaults and `requires` clauses mention, and words in Cpp1 lines. A
+  function whose signature names, by the first part of a name, a word of
+  a Cpp1 line or directive before it (after the leading lines), or that
+  follows an `#include` or import there and names anything not declared in
+  Cpp2, is kept in source order, since that line may declare it; so is a
+  type whose template head, `requires` clause or template parameter
+  defaults name such a word, and a concept that names one or such a
+  concept. `std` counts only after an `#include` or import. A name that a
+  macro declares without spelling it, or a Cpp1 declaration in a Cpp2
+  namespace, is not seen.
 - **Type definitions** are ordered by data members held whole, not through
   a pointer or a template argument.
 - **Deduced return types.** A definition waits for a later function with a

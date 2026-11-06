@@ -740,6 +740,13 @@ private:
                 continue;
             }
             split_colon_equals();
+            // Only an enumerator, `name;`, omits the ':'.
+            if (!at_eof() && token_at(index_).text != ":" && token_at(index_).text != ";") {
+                add_diagnostic("missing-declaration-separator", token_at(name).span,
+                               "expected ':' after declaration name");
+                skip_member(before);
+                continue;
+            }
             if (!at_eof() && token_at(index_).text == ":") {
                 ++index_;
                 if (!at_eof() && token_at(index_).text == "<" &&

@@ -1,0 +1,34 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2: a Cpp2 function after Cpp1
+// lines may name what they declare or include in any form, here a type
+// declared by a macro, types with attributes and `alignas`, a constexpr
+// variable, a macro that names a type, a template alias and a standard type
+// from a later #include; each such function is declared in source order. A
+// function naming only Cpp2 names and fundamental types is declared ahead, so
+// the Cpp1 function before it may call it, which upstream rejects.
+#include <iostream>
+first: () -> int = 1;
+int call_later() { return later(2); }
+#define DECLARE_TYPE(name) struct name { int value; }
+DECLARE_TYPE(Made);
+from_macro: (m: Made) -> int = m.value;
+struct [[nodiscard]] Marked { int value; };
+marked: (m: Marked) -> int = m.value;
+class alignas(16) [[maybe_unused]] Aligned final { public: int value = 4; };
+aligned: (a: Aligned) -> int = a.value;
+constexpr int width = 3;
+sized: (a: std::array<int, width>) -> i64 = a.ssize();
+#define NUMBER long
+widened: (n: NUMBER) -> NUMBER = n * 2;
+template<class T> using Pair = std::pair<T, T>;
+pair_sum: (p: Pair<int>) -> int = p.first + p.second;
+#include <complex>
+real_part: (c: std::complex<double>) -> double = c.real();
+later: (x: int) -> int = x * 10;
+main: () = {
+    made: Made = (5);
+    std::cout << first() << " " << call_later() << " " << from_macro(made) << " "
+              << marked(:Marked = (6)) << " " << aligned(Aligned()) << " "
+              << sized(:std::array<int, width> = ()) << " " << widened(7) << " "
+              << pair_sum(:Pair<int> = (4, 5)) << " "
+              << real_part(:std::complex<double> = (8.0, 1.0)) << "\n";
+}

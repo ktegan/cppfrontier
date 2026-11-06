@@ -1114,8 +1114,9 @@ auto analyze_iteration(const statement& statement, const statement::loop_form& l
     auto next = std::vector<const analysis_state*>{&body};
     for (const auto& path : frame.continues) next.push_back(&path);
     auto result = loop_paths{join(body, next), std::move(frame.breaks)};
+    // A next clause may be an assignment, as an expression statement may.
     analyze_expression(statement, loop.next, result.next, context, loop_depth + 1,
-                       text_kind::other, point);
+                       text_kind::statement, point);
     if (statement.kind == statement_kind::do_statement) {
         analyze_expression(statement, loop.condition, result.next, context, loop_depth + 1,
                            text_kind::other, point);

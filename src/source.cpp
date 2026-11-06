@@ -226,10 +226,11 @@ auto categorize_lines(std::string_view text, const experiment_set& experiments)
         else if (starts_with_two(view, '/', '/')) {
             category = source_category::comment;
         }
-        else if (starts_with(view, "#import") || starts_with(view, "import ")) {
+        // Inside a Cpp2 declaration, a directive or an import is Cpp2 text.
+        else if (!in_cpp2 && (starts_with(view, "#import") || starts_with(view, "import "))) {
             category = source_category::import;
         }
-        else if (view.front() == '#') {
+        else if (!in_cpp2 && view.front() == '#') {
             category = source_category::preprocessor;
             const auto directive = directive_name(view);
             if (directive == "if" || directive == "ifdef" || directive == "ifndef") {

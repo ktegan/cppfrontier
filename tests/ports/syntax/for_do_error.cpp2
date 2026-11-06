@@ -1,13 +1,29 @@
 // Source: a Cpp1 range `for (auto x : v)` ported without `do`, and a range
-// `for` whose `next` clause is not followed by `do`. functions.md "Loops": a
-// range loop is `for range do (e) statement`.
-// expect-error: for_do_error.cpp2(9,15): error: a range 'for' must be followed by 'do (parameter)'
-// expect-error: for_do_error.cpp2(12,20): error: a range 'for' must be followed by 'do (parameter)'
+// `for` whose `next` clause is not followed by `do`, with a braced or an
+// unbraced body. functions.md "Loops": a range loop is
+// `for range do (e) statement`, and a `while` body is braced.
+// expect-error: for_do_error.cpp2(14,15): error: a range 'for' must be followed by 'do (parameter)'
+// expect-error: for_do_error.cpp2(17,11): error: a range 'for' must be followed by 'do (parameter)'
+// expect-error: for_do_error.cpp2(20,20): error: a range 'for' must be followed by 'do (parameter)'
+// expect-error: for_do_error.cpp2(23,20): error: a range 'for' must be followed by 'do (parameter)'
+// expect-error: for_do_error.cpp2(27,26): error: a 'while' loop body must be enclosed with { }
+// expect-error: for_do_error.cpp2(28,25): error: a 'while' loop body must be enclosed with { }
 main: () = {
     v: std::vector<int> = (1, 2);
     n := 0;
     for v (x) { n += x; }
 }
-f: (v: std::vector<int>, inout n: int) = {
+a: (v: std::vector<int>, inout n: int) = {
+    for v n += 1;
+}
+b: (v: std::vector<int>, inout n: int) = {
     for v next n++ { }
+}
+c: (v: std::vector<int>, inout n: int) = {
+    for v next n++ n += 1;
+}
+d: (inout n: int) = {
+    i := 0;
+    while i < n next i++ n += 1;
+    while i < n next i++;
 }

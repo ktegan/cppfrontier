@@ -243,9 +243,12 @@ remove exception or RTTI syntax from user source.
   copyable without duplicating statement trees.
 - Emission is position-aware, not byte-for-byte position-preserving. It adds
   `#line` directives and may synthesize forward declarations and includes.
+  A run of consecutive Cpp1 lines follows one `#line`, as upstream copies
+  it, so none splits a macro invocation or a block comment.
   Output follows upstream's phases: type forward declarations (plus function
   declarations that name no Cpp2 type, concept or function declared later,
-  and no constexpr function,
+  and no constexpr function, nor a word of a Cpp1 line or directive before
+  them, nor, after an `#include` or import, anything declared outside Cpp2,
   then the type aliases and `==` constants that concepts and type template
   heads and `requires` clauses name, when they need nothing defined later
   and follow no Cpp1 line,
@@ -253,8 +256,10 @@ remove exception or RTTI syntax from user source.
   type or object, and the types whose template parameter types, constraints
   or `requires` clause name an object or a function, then concepts, then the
   forward declarations of types a concept constrains; a type whose template
-  parameter types, constraints or `requires` clause name a Cpp2 type is
-  first declared with its definition),
+  parameter types, constraints or `requires` clause name a Cpp2 type, or
+  whose template head names what a Cpp1 line may declare, as a function's
+  signature may, is first declared with its definition, and such a concept,
+  or one naming such a concept, is defined in source order),
   then type definitions, Cpp1 lines and
   remaining function declarations (and `extern` declarations of typed
   namespace-scope objects, and using-declarations of Cpp2 functions, each
@@ -346,7 +351,9 @@ translation test alone does not establish compatibility.
   parameters. Function-local type aliases lower to `using`; a function-local
   template alias is left to the Cpp1 compiler, which rejects it. Type-scope
   object aliases are `static constexpr` members; one whose type names its enclosing type is
-  declared `static const` and defined after all type definitions.
+  declared `static const` and defined right after its outermost type, or after all type
+  definitions when that type defines a constexpr function late or the alias names a
+  function or something declared later.
 - `using` declarations at file, namespace, type, and block scope. Qualified
   names use `using namespace::name;`; the `using namespace::_;` wildcard lowers
   to `using namespace namespace;`. The Cpp1 `using namespace` spelling is
@@ -554,7 +561,8 @@ absence of Cpp1 type information.
   `@weakly_ordered`, `@partially_ordered` and their `_value` forms, `@hashable`,
   `@print` (pretty-prints the declaration as upstream), the supported `@singleton`
   shape, `@copy_constructible`, `@struct` (a Cpp1 aggregate, or a memberwise
-  constructor when a base has an initializer), `@interface`,
+  constructor when it has a base or a later metafunction generates its copy
+  and move members), `@interface`,
   `@polymorphic_base`, `@enum` and `@flag_enum` (a class with `inline
   constexpr` enumerators), `@sample_traverser` (upstream's test helper,
   without its trace), and `@union` (tagged storage with generated

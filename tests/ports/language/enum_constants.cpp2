@@ -1,0 +1,40 @@
+// Source: metafunctions.md "enum" and "flag_enum", and objects.md `==`
+// constants: enumerators and other constants of a type's own type are defined
+// right after the type, with the constexpr functions they need defined in it,
+// so constants, array bounds and `static_assert`s can evaluate them in any
+// scope, before or after the type in the source. Upstream defines both after
+// every type, where no constant can evaluate them.
+first: shade == shade::dark;
+ns: namespace = {
+    perm: @flag_enum type = { r; w; x; }
+    rw: perm == perm::r | perm::w;
+    rwbits: u8 == rw.get_raw_value();
+}
+shade: @enum type = { light; dark; }
+outer: type = {
+    kind: @enum type = { a; b; c; }
+}
+picked: outer::kind == outer::kind::c;
+tmpl: <T: type> type = {
+    e: @enum type = { p; q; }
+}
+tq: tmpl<int>::e == tmpl<int>::e::q;
+point: type = {
+    public x: int = 0;
+    operator=: (implicit out this, v: int) == { x = v; }
+    operator=: (out this, that) == { x = that.x; }
+    origin: point == 7;
+}
+seven: int == point::origin.x;
+weight: (s: shade) -> int == s.get_raw_value() * 10 + 2;
+arr: std::array<int, weight(shade::dark)> = ();
+holder: type = {
+    size: int == weight(shade::light);
+}
+main: () = {
+    static_assert(ns::rw.has(ns::perm::w));
+    static_assert(shade::light < shade::dark);
+    std::cout << first.to_string() << " " << ns::rw.to_string() << " " << (ns::rwbits as int)
+              << " " << picked.to_string() << " " << tq.to_string() << " " << seven << " "
+              << arr.size() << " " << holder::size << "\n";
+}
