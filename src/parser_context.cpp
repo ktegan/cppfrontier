@@ -387,6 +387,9 @@ auto token_cursor::check_type_tokens(std::size_t begin, std::size_t end) -> void
                    stray.text == "["
                        ? std::string{"C-style array types are not allowed, use std::array instead"}
                        : used == begin ? "expected a type, not '" + stray.text + "'"
+                       : stray.text == ":="
+                       ? std::string{"':=' is not part of the type - write 'name: type = value', "
+                                     "or 'name := value' to deduce the type"}
                        : "'" + stray.text + "' is not part of the type - is a ',', '=' or ';' "
                          "missing?");
 }

@@ -936,12 +936,14 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
 }
 
 // A name before `:` or `:=` is declared, so is not qualified; a conversion
-// function `operator std::string:` names its type.
+// function `operator std::string:` names its type, and a name after `:` is a
+// type, as in `x: int := 1`, which the type's check reports.
 auto validate_declaration_names(const token_list& tokens,
                                 std::vector<diagnostic>& diagnostics) -> void {
     for (auto position = std::size_t{0}; position + 1 < tokens.size(); ++position) {
         const auto& name = tokens[position];
         const auto& next = tokens[position + 1].text;
+        if (position != 0 && tokens[position - 1].text == ":") continue;
         // A Cpp1 keyword that is not a Cpp2 keyword and has no `cpp2_`
         // spelling cannot be declared.
         if ((next == ":" || next == ":=") && name.kind == token_kind::identifier &&

@@ -1208,3 +1208,12 @@ TEST_CASE("a type subject of is is not tested against a value", "[validation][ty
         CHECK_FALSE(source(body).has_errors());
     }
 }
+
+TEST_CASE("a ':=' after a declared type is reported at it", "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    x: int := 1;\n}\n", "unexpected-type-token", 2, 12));
+    CHECK(rejects_once("main: () = {\n    x: std::string := \"a\";\n}\n",
+                       "unexpected-type-token", 2, 20));
+    CHECK(rejects_once("x: int := 1;\n", "unexpected-type-token", 1, 8));
+    CHECK(rejects_once("t: type = {\n    x: int := 1;\n}\n", "unexpected-type-token", 2, 12));
+    CHECK(rejects_once("f: (x: int := 1) = { }\n", "unexpected-type-token", 1, 12));
+}
