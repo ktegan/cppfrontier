@@ -65,6 +65,9 @@ struct lowering_options final : cpp1_expression_options {
     // In a `==` (constexpr) function, whose contracts may be checked in a
     // constant evaluation.
     bool constant_evaluable = false;
+    // A function definition that is the function's first declaration, which
+    // carries its default arguments.
+    bool first_declaration = false;
 };
 
 namespace {
@@ -2545,7 +2548,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         const auto is_member = declaration.scope == declaration_scope::type_scope;
         // Members and lambdas have no separate first declaration to carry defaults.
         const auto with_defaults = (is_member && mode != member_mode::definition) ||
-            is_function_expression_name(declaration.name);
+            is_function_expression_name(declaration.name) || expression_options.first_declaration;
         const auto definition_qualifier =
             mode == member_mode::definition ? qualifier : std::string_view{};
         // A member function without a `this` parameter is static.
@@ -4278,8 +4281,11 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             };
             auto cached = rendered_objects.find({object, &entries});
             if (cached == rendered_objects.end()) {
+                // An unhoisted function is first declared where it is defined.
+                auto first = expression_options;
+                first.first_declaration = !is_hoisted_function(*object);
                 auto value = rendered_object{moves_defined(*object)
-                    ? render_declaration(*object, expression_options) : render(*object), {}, {}};
+                    ? render_declaration(*object, first) : render(*object), {}, {}};
                 // Its own name does not name its overloads.
                 auto names = names_in(value.text);
                 if (!is_type(*object) && !is_namespace(*object)) {
