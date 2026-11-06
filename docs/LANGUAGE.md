@@ -149,7 +149,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Function types.** A function pointer parameter takes its passing style
   as any type does (`in` and `copy` pass it by value), a function type may
   return a function pointer, and named returns in a function type are
-  rejected (`function-type-named-returns`). A parameter declared with a
+  rejected (`function-type-named-returns`). A function type may declare
+  `throws`, `*(x: int) throws -> int`, which, as for a function, does not
+  change its Cpp1 type. A parameter declared with a
   function type, `f: (x: int) -> int`, declares a function, so it is
   `function-parameter`; it takes a pointer, `f: *(x: int) -> int`. In a
   function template, a function type's `in` parameter whose type names one

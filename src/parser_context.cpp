@@ -120,7 +120,8 @@ auto type_end(const token_list& tokens, std::size_t begin, std::size_t end, bool
     if (tokens[position].text == "(") {
         const auto close = bracket_close(tokens, position, end);
         if (!close) return end;
-        const auto arrow = *close + 1;
+        // A function type may declare `throws`, which, as for a function, changes nothing.
+        const auto arrow = *close + 1 + (*close + 1 < end && tokens[*close + 1].text == "throws");
         if (arrow < end && tokens[arrow].text == "->") {
             return type_end(tokens, arrow + 1, end, type_operators);
         }
@@ -186,6 +187,7 @@ auto type_grammar_end(const token_list& tokens, std::size_t begin, std::size_t e
         const auto close = bracket_close(tokens, at, end);
         if (!close) return at;
         at = *close + 1;
+        if (text(at) == "throws" && text(at + 1) == "->") ++at;
         if (text(at) == "->") {
             ++at;
             if (text(at) == "forward" || text(at) == "forward_ref") ++at;
