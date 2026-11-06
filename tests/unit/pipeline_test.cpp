@@ -1527,6 +1527,26 @@ TEST_CASE("named return values reject value returns and expression bodies",
     CHECK(has("f: () -> (move x: int) = { x = 1; }\n", "invalid-named-return"));
 }
 
+TEST_CASE("a named return value's name and passing style are checked",
+          "[pipeline][named-returns][diagnostics][hunt]") {
+    const auto first = [](const std::string& source) {
+        const auto result = cppfrontier::translator{}.translate_source(source);
+        REQUIRE_FALSE(result.diagnostics.empty());
+        return result.diagnostics.front();
+    };
+    const auto style = first("f: () -> (inout r: int) = { r = 1; }\n");
+    CHECK(style.code == "invalid-named-return");
+    CHECK(style.message == "a named return value cannot be 'inout' - it is 'out'");
+    const auto twice = first("f: () -> (r: int, r: int) = { r = 1; }\n");
+    CHECK(twice.code == "duplicate-named-return");
+    CHECK(twice.span.begin.column == 19);
+    const auto parameter = first("f: (r: int) -> (r: int) = { r = 1; }\n");
+    CHECK(parameter.code == "duplicate-named-return");
+    CHECK(parameter.span.begin.column == 17);
+    CHECK(first("main: () = { f := :(x: int) -> (x: int) = { x = 1; }; _ = f(1); }\n").code ==
+          "duplicate-named-return");
+}
+
 TEST_CASE("assert statements check their contract group",
           "[pipeline][contracts][upstream-686]") {
     const auto result = cppfrontier::translator{}.translate_source(

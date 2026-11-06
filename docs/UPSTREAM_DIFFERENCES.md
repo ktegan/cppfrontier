@@ -327,6 +327,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   kind: the named value is a local the body initializes, so it cannot be a
   reference. Upstream emits Cpp1 that does not compile
   (`forward_named_return_error` port).
+- A named return value with the name of a parameter, `f: (r: int) -> (r: int)`,
+  is `duplicate-named-return`, as one with the name of an earlier named return
+  value is. Upstream emits a local that shadows the parameter, which does not
+  compile.
 - A capture in a function expression's parameters, `:(a: int = k$)`, is
   `capture-in-parameters`, since a default argument cannot read the lambda's
   captures. Upstream emits a default argument that names the capture, which
