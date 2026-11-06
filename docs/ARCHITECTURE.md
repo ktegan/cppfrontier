@@ -256,8 +256,10 @@ remove exception or RTTI syntax from user source.
   type or object, and the types whose template parameter types, constraints
   or `requires` clause name an object or a function, then concepts, then the
   forward declarations of types a concept constrains; a type whose template
-  parameter types, constraints or `requires` clause name a Cpp2 type is
-  first declared with its definition),
+  parameter types, constraints or `requires` clause name a Cpp2 type, or
+  whose template head names what a Cpp1 line may declare, as a function's
+  signature may, is first declared with its definition, and such a concept,
+  or one naming such a concept, is defined in source order),
   then type definitions, Cpp1 lines and
   remaining function declarations (and `extern` declarations of typed
   namespace-scope objects, and using-declarations of Cpp2 functions, each

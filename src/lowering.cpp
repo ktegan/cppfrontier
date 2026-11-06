@@ -288,14 +288,16 @@ auto complete_type_names(const ir_declaration& member) -> std::set<std::string> 
 }
 
 // The names in the template parameter types, constraints and `requires`
-// clause of `declaration`, other than its own.
-auto template_head_names(const ir_declaration& declaration) -> std::set<std::string> {
+// clause of `declaration`, other than its own; with `roots`, only the first
+// part of each qualified name.
+auto template_head_names(const ir_declaration& declaration, bool roots = false)
+    -> std::set<std::string> {
     auto names = std::set<std::string>{};
     for (const auto& parameter : declaration.template_parameters) {
-        add_type_names(parameter.type, names);
-        add_type_names(parameter.constraint, names);
+        add_type_names(parameter.type, names, roots);
+        add_type_names(parameter.constraint, names, roots);
     }
-    add_identifiers(declaration.requires_clause.tree().tokens, names);
+    add_identifiers(declaration.requires_clause.tree().tokens, names, roots);
     names.erase(declaration.name);
     return names;
 }
@@ -3738,11 +3740,52 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             return function_names.contains(name) || unhoisted_names.contains(name);
         });
     };
+    // A concept that names what a Cpp1 line may declare, or such a concept,
+    // is defined in source order.
+    auto late_concepts = std::set<std::string>{};
+    {
+        auto others = std::vector<std::pair<std::string, std::set<std::string>>>{};
+        ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
+            if (!is_concept(declaration)) return;
+            auto names = signature_names(declaration, true);
+            add_identifiers(declaration.body.tree().tokens, names, true);
+            auto own = std::set<std::string>{};
+            for (const auto& parameter : declaration.template_parameters) own.insert(parameter.name);
+            if (names_cpp1(declaration.span.begin.line, names, own)) {
+                late_concepts.insert(declaration.name);
+            }
+            else {
+                others.emplace_back(declaration.name, std::move(names));
+            }
+        });
+        for (auto changed = true; changed;) {
+            changed = false;
+            for (const auto& [name, names] : others) {
+                if (std::ranges::any_of(names, [&](const auto& used) {
+                        return late_concepts.contains(used); })) {
+                    changed = late_concepts.insert(name).second || changed;
+                }
+            }
+        }
+    }
     // A type whose template head or `requires` clause names a Cpp2 type, which
-    // it may need complete, is first declared with its definition.
+    // it may need complete, or what a Cpp1 line may declare, or whose template
+    // parameter defaults name that, is first declared with its definition.
     const auto is_declared_at_definition = [&](const ir_declaration& declaration) {
+        if (!is_type(declaration)) return false;
+        auto roots = template_head_names(declaration, true);
+        for (const auto& parameter : declaration.template_parameters) {
+            add_type_names(parameter.default_type, roots, true);
+            add_identifiers(parameter.default_value.tree().tokens, roots, true);
+        }
+        auto own = std::set<std::string>{};
+        for (const auto& parameter : declaration.template_parameters) own.insert(parameter.name);
+        if (names_cpp1(declaration.span.begin.line, roots, own) ||
+            std::ranges::any_of(roots, [&](const auto& name) { return late_concepts.contains(name); })) {
+            return true;
+        }
         const auto names = template_head_names(declaration);
-        return is_type(declaration) && !is_constrained_type(declaration) &&
+        return !is_constrained_type(declaration) &&
             std::any_of(names.begin(), names.end(),
                         [&](const auto& name) { return type_names.contains(name); });
     };
@@ -3764,8 +3807,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 return stage == type_stage::early && directive_namespaces.contains(value.name);
             }
             if (!is_type(value)) return stage == type_stage::early && is_hoisted_function(value);
-            if (is_constrained_type(value)) return stage == type_stage::late;
             if (is_declared_at_definition(value)) return false;
+            if (is_constrained_type(value)) return stage == type_stage::late;
             if (has_late_head(value)) return stage == type_stage::defaults;
             return stage == type_stage::early ||
                 (stage == type_stage::defaults && has_late_defaults(value));
@@ -4050,10 +4093,11 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         if (declaration.kind == declaration_kind::function) {
             return is_hoisted_function(declaration) ? std::string{} : function_declaration(declaration);
         }
-        if (is_concept(declaration) ||
-            declaration.is_defined_last) {
-            return {};
+        if (is_concept(declaration)) {
+            return late_concepts.contains(declaration.name)
+                ? render_declaration(declaration, expression_options) : line_text{};
         }
+        if (declaration.is_defined_last) return {};
         if (is_deferred_object(declaration)) {
             const auto name = render_name(declaration.name);
             return "extern " + (declaration.is_lazy
@@ -4294,7 +4338,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     {
         auto path = std::vector<const ir_declaration*>{};
         const auto collect = [&](const auto& self, const ir_declaration& declaration) -> void {
-            if (is_concept(declaration)) concepts.emplace_back(&declaration, path);
+            if (is_concept(declaration) && !late_concepts.contains(declaration.name)) {
+                concepts.emplace_back(&declaration, path);
+            }
             if (!is_namespace(declaration)) return;
             path.push_back(&declaration);
             for (const auto& member : declaration.members) self(self, member);
