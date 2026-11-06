@@ -1,0 +1,46 @@
+// Source: cppreference "Template arguments" (expressions as non-type template
+// arguments). In a type, `<` after a name opens a template argument list, so
+// a shift, `|`, a comparison in parentheses and a nested call are arguments,
+// in a local, a member, a parameter, a return type, an alias, a constant, a
+// statement parameter and a for parameter alike. In an expression, a shift in
+// a template argument list is parenthesized.
+#include <array>
+#include <bitset>
+#include <iostream>
+#include <vector>
+
+A: int == 4;
+B: int == 2;
+k: <V: int> () -> int == V;
+kb: <V: bool> () -> bool == V;
+
+T: type = {
+    public a: std::array<int, 1 << 3> = ();
+    g: (this, b: std::array<int, 1 << 2>) -> std::array<int, 2 << 1> = b;
+}
+al: type == std::array<int, 1 << 1>;
+c: std::array<int, 1 << 1> == ();
+f: (a: std::array<int, 1 << 3>) -> std::array<int, 1 << 3> = a;
+named: () -> (r: std::array<int, 1 << 2>) = { r = (); }
+
+main: () = {
+    a: std::array<int, 1 << 3> = ();
+    b: std::array<int, (3 > 2)> = ();
+    d: std::bitset<A | B> = ();
+    std::cout << a.size() << " " << b.size() << " " << d.size() << "\n";
+    std::cout << k<-1>() << " " << k<A * B>() << " " << k<(A >> 1)>() << " "
+              << k<(1 << 4)>() << " " << kb<!true>() << "\n";
+    std::cout << k<A + B>() << " " << kb<(A < B)>() << " " << kb<A == B>() << " "
+              << k<A % 3>() << " " << k<k<5>()>() << "\n";
+    t: T = ();
+    (copy y: std::array<int, 1 << 2> = ()) {
+        std::cout << y.size() << "\n";
+    }
+    std::cout << t.a.size() << " " << t.g(:std::array<int, 1 << 2> = ()).size() << " "
+              << f(a).size() << " " << named().size() << " " << c.size() << "\n";
+    v: std::vector<std::array<int, 1 << 1>> = (2);
+    for v do (e: std::array<int, 1 << 1>) { std::cout << e.size(); }
+    std::cout << "\n";
+    z: al = ();
+    std::cout << z.size() << "\n";
+}

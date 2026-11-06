@@ -81,7 +81,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - A type parameter's default is read as a type, so `*int` there is a pointer
   type; upstream reads it as a prefix dereference.
 - Inside a template argument list, an `=` after `: type` belongs to the typed
-  value, so `std::integral_constant<int, :int = 0>` parses (#790).
+  value, so `std::integral_constant<int, :int = 0>` parses (#790), and so does
+  a `,` in the typed value's type, `f<:std::array<int, 3> = (1, 2, 3)>()`.
+- In a type, a template argument may hold a shift, as in
+  `x: std::array<int, 1 << 3> = ();`; upstream rejects it.
 - A parameter with a deduced default, `y := 2`, gets a defaulted template
   parameter (`template<typename __cpp2_default_y = std::remove_cvref_t<decltype(2)>>`)
   so the argument can be omitted, and so does a typed `forward` parameter,
