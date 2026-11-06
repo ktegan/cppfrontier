@@ -1,0 +1,18 @@
+// Source: declarations.md "requires": a constraint ends at the first `=` or
+// `==`, which begins the body, so in `requires T::value == 3 = 6` the body
+// would be the assignment `3 = 6`; a comparison in a constraint is
+// parenthesized, `requires (T::value == 3)`. A `==` body after a constraint,
+// a typed value `:int = 5` and a type alias are not comparisons. Upstream
+// emits the assignment, which the Cpp1 compiler rejects.
+// expect-error: (10,40): error: this '==' ends the 'requires' constraint and begins the body
+// expect-error: (11,32): error: this '==' ends the 'requires' constraint and begins the body
+// expect-error: (13,45): error: this '==' ends the 'requires' constraint and begins the body
+f: <T> (x: T) -> int requires T::value == 3 = 6;
+d: <T> type requires sizeof(T) == 4u = { }
+s: type = {
+    g: <U> (this) -> int requires sizeof(U) == 4u = 7;
+}
+ok1: <T> () -> int requires std::integral<T> == :int = 5;
+ok2: <T> type requires std::integral<T> == std::vector<T>;
+ok3: <T> () -> int requires (sizeof(T) == 4u) == 7;
+main: () = { }

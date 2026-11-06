@@ -1028,7 +1028,8 @@ private:
         }
     }
 
-    // A requires-expression parameter as a Cpp1 declaration: `inout a: T` is `T& a`.
+    // A requires-expression parameter as a Cpp1 declaration: `inout a: T` is `T& a`,
+    // and the pack `as...: Ts` is `Ts const& ...as`.
     auto requires_parameter(const expression& node) -> std::string {
         const auto passing = node.op == node.first ? std::string_view{} : token(node.first);
         const auto* qualifier = passing == "copy" ? "" : passing == "inout" || passing == "out"
@@ -1039,7 +1040,8 @@ private:
                                                options_.scopes, options_.point, {},
                                                type_options());
         return render_cpp1_type_declaration(type,
-            (type.core().is_function() ? "" : qualifier) + std::string{token(node.op)});
+            std::string{type.core().is_function() ? "" : qualifier} +
+                (token(node.op + 1) == "..." ? "..." : "") + std::string{token(node.op)});
     }
 
     // `subject is pattern`, where `pattern` is a type-id or a value. A concept
@@ -1101,7 +1103,8 @@ private:
     }
 
     // Whether the qualifier of `node`, which ends at `separator`, names a base
-    // of the type whose members are visible, as `Base` in `Base::f`.
+    // of the type whose members are visible, as `Base` in `Base::f`, or an
+    // element of a pack of bases.
     [[nodiscard]] auto names_base_member(const expression& node, std::size_t separator) const
         -> bool {
         if (options_.scopes == nullptr || !options_.point.valid()) return false;
@@ -1112,7 +1115,8 @@ private:
                                  options_.point, {}, type_options()),
             options_));
         return std::ranges::any_of(type->bases, [&](const type_id& base) {
-            return render_cpp1_expression_type(base) == qualifier;
+            return render_cpp1_expression_type(
+                       base.kind == type_kind::pack ? base.children.front() : base) == qualifier;
         });
     }
 

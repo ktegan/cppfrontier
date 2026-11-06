@@ -57,6 +57,9 @@ TEMPLATE_TEST_CASE("curated upstream programs translate and run", "[runtime][ups
             "20 inner 21 outer \n"
             "for_break_outer:\n  00 inner 01 "},
         {"mixed-hello.cpp2", test_directory / "mixed-hello.cpp2", "Hello [world]\n"},
+        {"mixed-intro-for-with-counter-include-last.cpp2",
+            test_directory / "mixed-intro-for-with-counter-include-last.cpp2",
+            "1 42\n2 84\n3 168\n4 336\n5 672\n"},
     };
 
     auto index = 0;
@@ -692,7 +695,8 @@ TEST_CASE("range for next runs after continue and skips after break", "[runtime]
     const auto translation = cppfrontier::translator{}.translate_source(source);
     INFO(translation.cpp1);
     REQUIRE_FALSE(translation.has_errors());
-    CHECK(translation.cpp1.find("for (auto const& value : CPP2_FORWARD(values))") != std::string::npos);
+    CHECK(translation.cpp1.find("for (auto&& __cpp2_element_6_5 : CPP2_FORWARD(values))") != std::string::npos);
+    CHECK(translation.cpp1.find("auto const& value = CPP2_FORWARD(__cpp2_element_6_5);") != std::string::npos);
     CHECK(translation.cpp1.find("if (__cpp2_for_break_") != std::string::npos);
 
     const auto compiler = std::string{CPPFRONTIER_GXX};

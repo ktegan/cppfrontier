@@ -60,10 +60,16 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `C auto* const& p`, where upstream emits `auto const& p`.
 - A converting constructor taking a pack of the enclosing class template,
   `operator=: (out this, args...: Ts)` in `record: <Ts...> type`, lowers to
-  `record(auto const& ...args)` constrained by
-  `(std::is_convertible_v<CPP2_TYPEOF(args), std::add_const_t<Ts>&> && ...)`. Upstream emits
-  `record(Ts const& ...args)` and `operator=(Ts const& ...)`, which Cpp1
-  rejects for a pack whose length is not one.
+  `record(Ts const& ...args)`, as upstream, so class template argument
+  deduction sees it, and its generated assignment to
+  `operator=(auto const& ...args)` constrained by
+  `(std::is_convertible_v<CPP2_TYPEOF(args), std::add_const_t<Ts>&> && ...)`.
+  Upstream emits `operator=(Ts const& ...)`, which Cpp1 rejects for a pack
+  whose length is not one.
+- A typed pack whose type names a template parameter that is not a pack,
+  `f: <T> (x: T, xs...: T)`, is `auto const& ...xs` constrained by
+  conversion to `T`, as for `xs...: int`. Upstream emits `T const& ...xs`,
+  which Cpp1 rejects.
 - A pack of bases, `this: Ts...`, is a Cpp1 base pack expansion. Its
   initializer `= ()` is `Ts{}...`, `Ts... = ts...;` in a constructor is
   `Ts{ts}...`, and an assignment, written or generated, is the fold
@@ -81,7 +87,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - A type parameter's default is read as a type, so `*int` there is a pointer
   type; upstream reads it as a prefix dereference.
 - Inside a template argument list, an `=` after `: type` belongs to the typed
-  value, so `std::integral_constant<int, :int = 0>` parses (#790).
+  value, so `std::integral_constant<int, :int = 0>` parses (#790), and so does
+  a `,` in the typed value's type, `f<:std::array<int, 3> = (1, 2, 3)>()`.
+- In a type, a template argument may hold a shift, as in
+  `x: std::array<int, 1 << 3> = ();`; upstream rejects it.
 - A parameter with a deduced default, `y := 2`, gets a defaulted template
   parameter (`template<typename __cpp2_default_y = std::remove_cvref_t<decltype(2)>>`)
   so the argument can be omitted, and so does a typed `forward` parameter,
@@ -129,7 +138,11 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   bound (#1221). An alias whose type names its enclosing type also works in
   nested and templated types, where upstream reports an alpha limitation, and
   a deduced alias `w :== 7` is `static constexpr auto`, where upstream emits a
-  `static const auto` declaration that does not compile.
+  `static const auto` declaration that does not compile. Such an alias, an
+  `@enum`'s enumerators among them, is defined right after its outermost type
+  when it can be, so a constant after the type, `k: color == color::blue;`,
+  can evaluate it; upstream defines it, and the type's constexpr functions,
+  after every type, where no constant can.
 - A file that begins with `module;` or a module declaration produces output
   that begins with `module;`, then the generated includes, the global module
   fragment, the module declaration and its imports (#1190, #1358).
@@ -155,8 +168,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `T const&`; upstream adds the receiver's `const` again, `int const const&`,
   which does not compile.
 - `throw;` rethrows, as in Cpp1; upstream rejects it.
-- A catch parameter may be `copy` or `inout`, `catch (inout e: E)`; upstream
-  requires `in`.
+- A catch parameter may be `copy` or `inout`, `catch (inout e: E)`, but not
+  `move` or `forward`; upstream requires `in`.
 - Loops of one function may share a name, and a nested loop's name hides an
   enclosing loop's (`loop_label_reuse` port); upstream emits the same Cpp1
   labels twice, which does not compile.
@@ -225,7 +238,7 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - A qualified UFCS call is a direct call: `x.N::f(args)` is `N::f(x, args)`,
   or the member call `x.N::f(args)` when `N::f` is a function with a
   `this` parameter of a type declared here or `N` is a base of the enclosing
-  type, and
+  type or an element of its pack of bases, and
   `123.u8()` is `cpp2::u8(123)`. Upstream emits `CPP2_UFCS(N::f)(x, args)`,
   whose member test GCC 15 rejects, so `vec.std::ranges::sort()` does not
   compile with GCC 15.
@@ -283,6 +296,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A namespace declared in a function body is `local-namespace`, as a local
   function and a local type are for both translators. Upstream emits the
   namespace inside the function, which does not compile.
+- A `requires` constraint ends at its first `==`, so one whose `==` a
+  top-level `=` follows, `requires T::value == 3 = 6`, would leave the body
+  `3 = 6`, and is `requires-comparison`. Upstream emits the assignment, which
+  does not compile.
 - One object passed as `out` twice in one expression, `f(out x, out x)`, is
   `out-argument-twice` (alternatives of one `inspect` may each pass it).
   Upstream accepts it; for a deferred local the second initialization fails
@@ -693,8 +710,22 @@ these differences.
 - In a range `for` with a `next` clause, `break` does not run `next` (#1436),
   and a labeled `continue`, in the loop's body or a nested loop, runs `next`,
   which upstream skips.
+- A deduced `move` statement or loop parameter takes only an rvalue
+  (`move_statement_parameters` port), as a typed one and a `move` function
+  parameter do. Upstream rejects `move` statement parameters, and binds a
+  deduced `move` loop parameter to an lvalue element, whose last use moves
+  from the range.
+- A typed `forward` statement or loop parameter binds an lvalue or an rvalue
+  convertible to its type (`forward_statement_parameters` port), as a
+  `forward` function parameter does. Upstream rejects `forward` statement
+  parameters and drops a `forward` loop parameter's type.
+- A range `for`'s `next` clause is outside the loop parameter's scope, so in
+  `for v next i++ do (copy i)` it increments the enclosing `i`
+  (`loop_next_scope` port); upstream emits it in the parameter's scope, where
+  it names the parameter.
 - `(x)` in expression position is grouping everywhere, including a `for`
-  range, so `for (v) do` iterates over `v`; a list needs two or more elements.
+  range, so `for (v) do` iterates over `v`; a list needs two or more elements,
+  or is a pack expansion, so `for (xs...) do` iterates the pack.
   Upstream lowers any parenthesized range to a braced list, so `for (v) do`
   runs once over `{ v }`.
 - Cpp2 has no comma operator, so a parenthesized list inside a list is a
@@ -735,6 +766,11 @@ these differences.
   `i64` without one, `u64` for `@flag_enum`), so `@enum<u64>` holds the whole
   `u64` range. Upstream truncates a value outside the underlying type and
   leaves a negative value to the Cpp1 compiler.
+- `@hashable` reads each data member as `this.m`, so a member named `ret`, as
+  the generated hash's local is, is hashed; upstream hashes the local.
+- A `@union` that is also `@hashable`, in either order, is `hashable-union`,
+  since its alternatives share storage; upstream emits Cpp1 that does not
+  compile, or fails to parse its own generated hash.
 - `@union` move construction and assignment move the active alternative;
   upstream copies it.
 - Two `@union` alternatives with the same name are
@@ -744,6 +780,8 @@ these differences.
   destructor, which it generates, is `union-special-member`. Upstream
   generates its own as well, and the Cpp1 compiler reports the redefinition
   in generated code.
+- An `@enum` or `@flag_enum` named `type` is `enum-named-type`; upstream
+  fails to parse its own generated enumerators.
 - Two `@enum` or `@flag_enum` enumerators with the same name are
   `enum-duplicate-enumerator`, at the second. Upstream generates both, and
   the Cpp1 compiler reports the redeclaration in generated code.

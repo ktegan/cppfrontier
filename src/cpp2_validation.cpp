@@ -433,8 +433,10 @@ auto validate_requires_parameters(const token_list& tokens,
                  tokens, open + 1, *close, parser_detail::angle_rule::type)) {
             const auto name = std::find(passing.begin(), passing.end(), tokens[begin].text) !=
                     passing.end() ? begin + 1 : begin;
-            if (name + 2 < end && tokens[name].kind == token_kind::identifier &&
-                tokens[name + 1].text == ":") {
+            const auto colon = name + 1 < end && tokens[name + 1].text == "..." ? name + 2
+                                                                               : name + 1;
+            if (colon + 1 < end && tokens[name].kind == token_kind::identifier &&
+                tokens[colon].text == ":") {
                 continue;
             }
             diagnostics.push_back({"cpp1-requires-parameter", diagnostic_severity::error,

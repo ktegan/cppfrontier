@@ -351,14 +351,17 @@ translation test alone does not establish compatibility.
   parameters. Function-local type aliases lower to `using`; a function-local
   template alias is left to the Cpp1 compiler, which rejects it. Type-scope
   object aliases are `static constexpr` members; one whose type names its enclosing type is
-  declared `static const` and defined after all type definitions.
+  declared `static const` and defined right after its outermost type, or after all type
+  definitions when that type defines a constexpr function late or the alias names a
+  function or something declared later.
 - `using` declarations at file, namespace, type, and block scope. Qualified
   names use `using namespace::name;`; the `using namespace::_;` wildcard lowers
   to `using namespace namespace;`. The Cpp1 `using namespace` spelling is
   rejected with a diagnostic.
 - Function parameters: `in`, `in_ref`, `copy`, `inout`, `out`, `move`, and
   `forward`. A non-dependent typed `in T` lowers to `cpp2::impl::in<T>`, a
-  dependent `in T` lowers to `T const&`, and deduced `in` lowers to
+  dependent `in T`, or a constructor's `in T` naming a template parameter of
+  its class, lowers to `T const&`, and deduced `in` lowers to
   `auto const&`; this matches upstream's use of its support type without
   copying its semantic analysis. `in_ref` always lowers to `T const&`.
   A non-dependent typed `out T` lowers to `cpp2::impl::out<T>`; an omitted or
@@ -558,7 +561,8 @@ absence of Cpp1 type information.
   `@weakly_ordered`, `@partially_ordered` and their `_value` forms, `@hashable`,
   `@print` (pretty-prints the declaration as upstream), the supported `@singleton`
   shape, `@copy_constructible`, `@struct` (a Cpp1 aggregate, or a memberwise
-  constructor when a base has an initializer), `@interface`,
+  constructor when it has a base or a later metafunction generates its copy
+  and move members), `@interface`,
   `@polymorphic_base`, `@enum` and `@flag_enum` (a class with `inline
   constexpr` enumerators), `@sample_traverser` (upstream's test helper,
   without its trace), and `@union` (tagged storage with generated

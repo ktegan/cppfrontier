@@ -128,15 +128,18 @@ states the rules in full.
 ## Parameters, returns and templates
 
 - **Typed `in`.** A non-dependent type is `cpp2::impl::in<T>`, which chooses
-  by-value or `const&` in Cpp1. A dependent type is `T const&` and a deduced
-  one `auto const&`. No copy-cost analysis is made; `in_ref` asks for a
+  by-value or `const&` in Cpp1. A dependent type is `T const&`, as is a
+  constructor's type that names a template parameter of its class, so class
+  template argument deduction sees it, and a deduced one is `auto const&`. No copy-cost analysis is made; `in_ref` asks for a
   reference.
 - **`typename`** is added to a qualified name whose first component is an
   enclosing template type parameter, or whose scope has template arguments
   naming one. A member of a dependent base, or a name dependent only through
   a Cpp1 alias, needs `type T::member`.
 - **Typed `forward` parameters and typed packs** emit a
-  `std::is_convertible_v` constraint. A deduced `move` parameter gets
+  `std::is_convertible_v` constraint. A pack whose type expands a template
+  parameter pack, of the function or, outside `forward`, of a constructor's
+  class, is a Cpp1 pack expansion instead, `Ts const& ...xs`. A deduced `move` parameter gets
   `requires (!std::is_lvalue_reference_v<decltype(x)>)`. A deduced default
   is a defaulted template argument `std::remove_cvref_t<decltype(value)>`.
 - **Constrained parameters** are `C auto` for `in`, `copy` and `inout`, so

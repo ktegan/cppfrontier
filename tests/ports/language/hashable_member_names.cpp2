@@ -1,0 +1,19 @@
+// Source: metafunctions.md "hashable": hash() combines each data member's
+// hash, whatever the member is named. A member named like the generated
+// local `ret` is hashed, not the local; upstream hashes the local, so two
+// values that differ only in `ret` hash alike.
+h: @hashable @value type = {
+    public ret: int = 5;
+    public seed: std::string = "s";
+}
+main: () = {
+    a: h = ();
+    b := a;
+    std::cout << (a.hash() == b.hash()) << " ";
+    b.ret = 6;
+    std::cout << (a.hash() != b.hash()) << " ";
+    expected: size_t = 0;
+    cpp2::hash_combine(expected, std::hash<int>()(5));
+    cpp2::hash_combine(expected, std::hash<std::string>()("s"));
+    std::cout << (a.hash() == expected) << "\n";
+}
