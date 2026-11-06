@@ -664,6 +664,11 @@ these differences.
 - In a range `for` with a `next` clause, `break` does not run `next` (#1436),
   and a labeled `continue`, in the loop's body or a nested loop, runs `next`,
   which upstream skips.
+- A deduced `move` statement or loop parameter takes only an rvalue
+  (`move_statement_parameters` port), as a typed one and a `move` function
+  parameter do. Upstream rejects `move` statement parameters, and binds a
+  deduced `move` loop parameter to an lvalue element, whose last use moves
+  from the range.
 - A range `for`'s `next` clause is outside the loop parameter's scope, so in
   `for v next i++ do (copy i)` it increments the enclosing `i`
   (`loop_next_scope` port); upstream emits it in the parameter's scope, where

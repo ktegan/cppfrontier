@@ -4367,3 +4367,40 @@ TEST_CASE("a function expression in a member function captures only this by refe
     CHECK(result.cpp1.find("[this, _0 = cpp2::move(x)]() mutable -> int {") != std::string::npos);
     CHECK(result.cpp1.find("[this]() -> int { return x; }") != std::string::npos);
 }
+
+TEST_CASE("a deduced move statement or loop parameter takes only an rvalue", "[pipeline][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "main: () = {\n"
+        "    s: std::string = \"abc\";\n"
+        "    v: std::vector<std::string> = (\"a\");\n"
+        "    (move u := s) { _ = u; }\n"
+        "    for v do (move x) { _ = x; }\n"
+        "    for v next s += \".\" do (move y) { _ = y; }\n"
+        "    _ = s;\n"
+        "}\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    CHECK(result.cpp1.find("auto&& u{s}; static_assert(!std::is_lvalue_reference_v<decltype(u)>, "
+                           "\"a 'move' parameter takes an rvalue\");") != std::string::npos);
+
+    const auto compiler = std::string{CPPFRONTIER_GXX};
+    if (compiler.empty()) SKIP("g++ is unavailable");
+    const auto scratch = test_support::scratch_directory("cppfrontier-move-statement-parameter");
+    std::filesystem::create_directories(scratch);
+    const auto cpp1_path = scratch / "move-statement-parameter.cpp";
+    test_support::write_file(cpp1_path,
+        "#define CPP2_INCLUDE_STD Yes\n#include \"cpp2util.h\"\n" + result.cpp1);
+    const auto compiler_result = test_support::run_process(
+        {compiler, "-std=c++23", "-I", CPPFRONTIER_RUNTIME_INCLUDE, "-fsyntax-only",
+         cpp1_path.string()}, scratch, std::chrono::seconds{60});
+    INFO(compiler_result.output);
+    CHECK(compiler_result.exit_status != 0);
+    // Each failure is on its parameter's line.
+    for (const auto* line : {"input.cpp2:4:", "input.cpp2:5:", "input.cpp2:6:"}) {
+        const auto at = compiler_result.output.find(line);
+        REQUIRE(at != std::string::npos);
+        CHECK(compiler_result.output.find("error: static assertion failed: a 'move' parameter",
+                                          at) == compiler_result.output.find("error:", at));
+    }
+}

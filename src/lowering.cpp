@@ -504,6 +504,20 @@ auto deduced_constraint_assertion(const type_id& type, const std::string& name) 
         ");";
 }
 
+// The assertions on a statement or loop parameter `value`: its operator
+// constraint, and for a deduced `move` one, which is a forwarding reference,
+// that it binds an rvalue, as a `move` function parameter does.
+auto statement_parameter_assertions(const parameter& value) -> std::string {
+    const auto name = render_parameter_name(value, 1);
+    auto result = deduced_constraint_assertion(value.type, name);
+    if (value.passing == passing_style::move && value.type.is_wildcard()) {
+        result += std::string{result.empty() ? "" : " "} +
+            "static_assert(!std::is_lvalue_reference_v<decltype(" + name +
+            ")>, \"a 'move' parameter takes an rvalue\");";
+    }
+    return result;
+}
+
 auto render_range_parameter(const parameter& value) -> std::string {
     auto type = value.type.is_wildcard() ? render_deduced_type(value.type) :
         render_cpp1_type(value.type);
@@ -1167,16 +1181,17 @@ auto render_statement_text(const statement& statement, line_text& output, int de
                 ? std::string{parameter_unused_prefix(value)} + render_cpp1_type(value.type) +
                     " const " + render_parameter_name(value, 1)
                 : render_range_parameter(value);
+            place_on_line(expression_options, output, statement, value.name_span.begin.line);
             output += indent + "    " + declarator + render_object_initializer(
                 parameter.initializer,
                 text_options(options_at(block_options, point),
                              statement_key(statement, text_key::part::parameter, index))) +
-                ";\n";
-            if (const auto assertion = deduced_constraint_assertion(value.type,
-                    render_parameter_name(value, 1));
+                ";";
+            if (const auto assertion = statement_parameter_assertions(value);
                 !assertion.empty()) {
-                output += indent + "    " + assertion + "\n";
+                output += " " + assertion;
             }
+            output += "\n";
         }
         for (const auto& nested : form.body) {
             render_statement(*nested, output, depth + 1, block_options, loop);
@@ -1330,12 +1345,10 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         const auto parameter = range_parameter ? render_range_parameter(*range_parameter)
                                                : std::string{"auto"};
         const auto assertion = form.range_parameter
-            ? deduced_constraint_assertion(form.range_parameter->type,
-                                           render_parameter_name(*form.range_parameter, 1))
-            : std::string{};
+            ? statement_parameter_assertions(*form.range_parameter) : std::string{};
         const auto nested_indent = std::string((depth + 1) * 4, ' ');
-        const auto open = indent + "for (" + parameter + " : " + condition + ") {\n" +
-            (assertion.empty() ? "" : nested_indent + assertion + "\n");
+        const auto parameter_line = form.range_parameter
+            ? form.range_parameter->name_span.begin.line : std::uint32_t{0};
         const auto next_items = render_next_items(form.next,
                                                   text_options_for(text_key::part::next));
         auto loop_options = expression_options;
@@ -1355,8 +1368,9 @@ auto render_statement_text(const statement& statement, line_text& output, int de
             }
             output += nested_indent + "do {\n";
             const auto body_indent = std::string((depth + 2) * 4, ' ');
-            output += body_indent + parameter + " = CPP2_FORWARD(" + element + ");\n";
-            if (!assertion.empty()) output += body_indent + assertion + "\n";
+            place_on_line(expression_options, output, statement, parameter_line);
+            output += body_indent + parameter + " = CPP2_FORWARD(" + element + ");" +
+                (assertion.empty() ? "" : " " + assertion) + "\n";
             render_statements(form.body, output, depth + 2, loop_options,
                               loop.wraps_next ? &loop : nullptr);
             output += nested_indent + "} while (false);\n";
@@ -1381,7 +1395,11 @@ auto render_statement_text(const statement& statement, line_text& output, int de
             output += indent + "}\n";
             break;
         }
-        output += open;
+        output += indent + "for (" + parameter + " : " + condition + ") {\n";
+        if (!assertion.empty()) {
+            place_on_line(expression_options, output, statement, parameter_line);
+            output += nested_indent + assertion + "\n";
+        }
         render_labeled_iteration(cpp1_label(form), form.body, output, depth + 1, loop_options);
         output += indent + "}\n";
         break;
