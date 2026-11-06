@@ -3,7 +3,9 @@
 // use of `this`, so the last one moves (`cpp2::move(*this).m`), while a nested
 // type, a type alias and an `==` member are not part of the object: they are
 // not moved, and they do not keep an earlier member mention from being the
-// last use.
+// last use. A function expression that names a member reads it through the
+// `this` it captures by reference, so no member is moved, while one that
+// names none, or captures a member's value, leaves the moves alone.
 #include <iostream>
 #include <string>
 #include <vector>
@@ -43,6 +45,21 @@ box: type = {
         sink(a);
         std::cout << "  a (a.name)$\n";
     }
+    lambda_member: (move this) = {
+        show := :() = std::cout << "  show (a.name)$\n";
+        sink(a);
+        show();
+    }
+    lambda_capture: (move this) = {
+        show := :() = std::cout << "  show (a$.name)$\n";
+        sink(a);
+        show();
+    }
+    lambda_other: (move this) = {
+        twice := :(n: int) -> int = 2 * n;
+        std::cout << "  twice (twice(2))$\n";
+        sink(a);
+    }
 }
 
 main: () = {
@@ -54,4 +71,10 @@ main: () = {
     box().constant();
     std::cout << "member\n";
     box().member();
+    std::cout << "lambda member\n";
+    box().lambda_member();
+    std::cout << "lambda capture\n";
+    box().lambda_capture();
+    std::cout << "lambda other\n";
+    box().lambda_other();
 }

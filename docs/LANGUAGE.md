@@ -548,7 +548,10 @@ leaves open.
 - **`move this`.** In a `move this` member function, a mention of a member
   is a use of `this`, and the last one moves the object, `cpp2::move(*this).m`.
   A nested type, a type alias and an `==` member are not part of the object:
-  a mention of one is not a use, so `x := inner();` is not moved.
+  a mention of one is not a use, so `x := inner();` is not moved. A
+  function expression there captures `this` by reference, so when one names
+  a member, the object may be read wherever it is called, and no member is
+  moved.
 - **`move that`.** In a `move that` function, `that` is an ordinary `move`
   parameter: every mention, including `that.m`, is a use, and only the
   definite last use moves (`cpp2::move(that).m`). The generated memberwise

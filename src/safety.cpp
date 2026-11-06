@@ -1902,6 +1902,15 @@ auto let_else_initializer(const statement& value) -> const parsed_expression* {
     return nullptr;
 }
 
+// The text lowering renders for a single-expression body: `_ = value` discards `value`.
+auto expression_body_text(const parsed_expression& body) -> parsed_expression {
+    const auto& tokens = body.tree().tokens;
+    if (tokens.size() > 2 && tokens[0].text == "_" && tokens[1].text == "=") {
+        return parsed_expression{body.source().substr(body.source().find('=') + 1)};
+    }
+    return body;
+}
+
 struct last_use_candidate final {
     const scope_entry* target = nullptr;
     last_use_kind kind = last_use_kind::move;
@@ -1951,6 +1960,15 @@ public:
               const parsed_expression& text, scope_point point) -> void {
         candidate_ = &candidate;
         static_cast<void>(scan_text(key, text, point, false));
+    }
+
+    // Whether the body of `function` mentions the candidate.
+    auto mentioned_in(const last_use_candidate& candidate, const ir_declaration& function)
+        -> bool {
+        candidate_ = &candidate;
+        if (const auto* body = function.function_statements.get()) return probe(body->statements);
+        return probe(text_key{function.symbol, text_key::part::body},
+                     expression_body_text(function.body), scopes_.inside(function.symbol));
     }
 
 private:
@@ -2475,15 +2493,6 @@ auto find_local_last_uses(last_use_finder& finder, const scope_model& scopes,
     }
 }
 
-// The text lowering renders for a single-expression body: `_ = value` discards `value`.
-auto expression_body_text(const parsed_expression& body) -> parsed_expression {
-    const auto& tokens = body.tree().tokens;
-    if (tokens.size() > 2 && tokens[0].text == "_" && tokens[1].text == "=") {
-        return parsed_expression{body.source().substr(body.source().find('=') + 1)};
-    }
-    return body;
-}
-
 // Whether a checked postcondition of `declaration` mentions `name`, in a
 // constructor also by a capture, which follows the member initializers.
 auto in_postcondition(const ir_declaration& declaration, std::string_view name) -> bool {
@@ -2591,8 +2600,18 @@ auto find_last_uses(const ir_program& program, const scope_model& scopes,
         if (const auto* type = scopes.enclosing_type(inside);
             type != nullptr && declaration.is_type_member &&
             has_receiver(declaration, passing_style::move)) {
-            if (const auto* self = scopes.declared_as(declaration.parameters.front())) {
-                candidates.push_back({self, last_use_kind::this_member, false, type});
+            // A function expression in the function captures `this` by
+            // reference, so after one that names a member, the object may be
+            // read wherever it is called: no member is moved.
+            const auto* self = scopes.declared_as(declaration.parameters.front());
+            const auto candidate = last_use_candidate{self, last_use_kind::this_member, false, type};
+            if (self != nullptr && std::ranges::none_of(program.declarations,
+                    [&](const ir_declaration& lambda) {
+                        return is_function_expression_name(lambda.name) &&
+                            ir_detail::inside_any({declaration.span}, lambda.span) &&
+                            finder.mentioned_in(candidate, lambda);
+                    })) {
+                candidates.push_back(candidate);
             }
         }
         if (body != nullptr) {

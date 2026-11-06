@@ -630,7 +630,10 @@ these differences.
 - In a `move this` member function, a nested type, a type alias or an `==`
   member is not part of the object, so a mention of one is not a use of
   `this` and is not moved; upstream emits `cpp2::move(*this).inner()`, which
-  does not compile.
+  does not compile. When a function expression there names a member, which
+  it reads through the `this` it captures by reference, no member is moved;
+  upstream moves the member at its last mention outside the function
+  expression, which then reads a moved-from value.
 - In a function with a `move that` parameter, `that` is an ordinary `move`
   parameter: only its definite last use moves (`cpp2::move(that).m`).
   Upstream moves at every mention of `that`, so `that.id = 0;` assigns to an
