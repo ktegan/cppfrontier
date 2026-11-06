@@ -605,8 +605,9 @@ absence of Cpp1 type information.
 - `pre`/`post` contracts, with optional groups and flags and `$` captures in
   postconditions, lower to `if (group.is_active() && !(condition))` checks
   that call `report_violation`. Postconditions are added to a
-  `cpp2::finally_presuccess` guard, whose destructor checks them after a
-  return's value is computed; in a function without a `defer`, `return;` and
+  `cpp2::finally_presuccess` guard, whose destructor, `noexcept(false)` so
+  that a violation handler may throw, checks them after a return's value is
+  computed; in a function without a `defer`, `return;` and
   `return name;` run them first, before Cpp1 moves the name into the result.
   In a `==` function each check has a `std::is_constant_evaluated()` branch
   that tests the flags and the condition and calls

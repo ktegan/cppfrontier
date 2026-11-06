@@ -2429,7 +2429,9 @@ public:
         invoke = false;
     }
 
-    constexpr ~finally_presuccess() noexcept {
+    //  A return with a value leaves the checks to the destructor, which runs
+    //  after the value is computed; a violation handler may throw from it
+    constexpr ~finally_presuccess() noexcept(false) {
         run();
         for (auto const* f : fs) { delete f; }
     }
