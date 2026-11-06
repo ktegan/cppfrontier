@@ -222,9 +222,11 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   without the string's escapes, so `('\\')$` works, and a string literal in
   it may hold an escaped quote, so `(std::string(\"say \\\"hi\\\"\"))$` is
   `std::string("say \"hi\"")`; upstream rejects both. The format specification follows the
-  first top-level single `:`, where upstream takes the last single `:`
-  anywhere, so `((:() = 42)():>4)$` and `((:(x) = x + 1)(2))$` work; upstream
-  rejects the latter.
+  first top-level single `:` that does not begin an operand, as the `:` of a
+  typed value or function expression after an operator does, where upstream
+  takes the last single `:` anywhere, so `(:() = 42;():>4)$`,
+  `(:(x) = x + 1;(2))$` and `(x == :int = 5)$` work; upstream rejects the
+  latter two.
 - An interpolated string literal is parenthesized where it is an operand of
   an operator that binds tighter than `+`, of a `+` or `-` on its left, or of
   a fold expression, so `"a(x)$" * 2` and `(std::cout << ... << "(xs)$")`
