@@ -1,0 +1,24 @@
+// Experiments linear and defer (docs/EXPERIMENTS.md): a defer body does not
+// move a name declared outside it, so passing a @linear value on there does
+// not consume it; `move h` does. linear_defer.cpp2 is the accepted case.
+// flags: -experiment=linear -experiment=defer
+// expect-error: a defer body does not move h, which is declared outside it, so passing it on does not consume it - write 'move h'
+// expect-error: a defer body does not move p, which is declared outside it, so passing it on does not consume it - write 'move p'
+
+Handle: @linear type = {
+    public id: int;
+    operator=: (out this, id_: int) = { id = id_; }
+}
+
+close: (move h: Handle) = { _ = h.id; }
+
+local: () = {
+    h := Handle(1);
+    defer close(h);
+}
+
+parameter: (move p: Handle) = {
+    defer { close(p); }
+}
+
+main: () = { }
