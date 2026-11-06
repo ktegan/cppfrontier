@@ -1580,9 +1580,11 @@ auto function_return_type(const ir_declaration& declaration) -> std::string {
     }
     default: break;
     }
-    // The named-return struct of a function template is a template too.
+    // The named-return struct of a function template is a template too; a
+    // function expression returns its single named value's type.
     const auto arguments =
-        declaration.named_returns.empty() ? std::string{} : render_template_arguments(declaration);
+        declaration.named_returns.empty() || is_function_expression_name(declaration.name)
+        ? std::string{} : render_template_arguments(declaration);
     return render_cpp1_type(declaration.type) + arguments;
 }
 
