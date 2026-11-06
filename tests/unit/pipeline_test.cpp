@@ -2229,6 +2229,47 @@ TEST_CASE("forward returns cannot return references into locals or by-value para
                       "h: (p: *int) -> forward int = p*;\n").empty());
 }
 
+TEST_CASE("a forward return follows statement, range and catch parameters to their referents",
+          "[pipeline][returns][hunt]") {
+    const auto message = std::string{cppfrontier::forward_return_message};
+    // A copy parameter and a caught exception are objects of their own; any
+    // other statement or range parameter refers into its initializer or range.
+    const auto owned = error_lines(
+        "a: (inout v: std::vector<int>) -> forward int = {\n"
+        "    for v do (copy e) { return e; }\n    return v[0];\n}\n"
+        "b: () -> forward_ref _ = {\n"
+        "    loc: std::vector<int> = (1, 2);\n    for loc do (e) { return e; }\n"
+        "    return 0;\n}\n"
+        "c: () -> forward const int = {\n    x := 3;\n    (y := x) { (z := y) { return z; } }\n}\n"
+        "d: (copy p: std::pair<int, int>) -> forward int = {\n"
+        "    (inout q := p) { return q.first; }\n}\n"
+        "e: () -> forward_ref _ = {\n    try { throw(1); }\n"
+        "    catch (inout x: int) { return x; }\n    return 0;\n}\n"
+        "f: () -> forward const int = {\n    (a := a) { return a; }\n}\n");
+    for (const auto* at : {"2:25: ", "7:22: ", "12:27: ", "15:22: ", "19:28: "}) {
+        CAPTURE(at);
+        CHECK(has_error(owned, at + message));
+    }
+    // `(a := a)` is only an error of its own initializer.
+    CHECK(has_error(owned, "23:5: 'a' cannot be used in its own initializer"));
+    CHECK(owned.size() == 6);
+    CHECK(error_lines(
+        "a: (inout v: std::vector<int>) -> forward int = {\n"
+        "    for v do (inout e) { (inout b := e) { return b; } }\n    return v[0];\n}\n"
+        "b: (inout m: std::map<int, std::string>) -> forward std::string = {\n"
+        "    for m do (inout kv) { (inout s := kv.second) { return s; } }\n"
+        "    return m[0];\n}\n").empty());
+
+    // In a deduced forward return, a copy range parameter returns a value, which
+    // Cpp1's implicit move moves.
+    const auto result = cppfrontier::translator{}.translate_source(
+        "f: () -> forward _ = {\n    v: std::vector<std::string> = (\"a\");\n"
+        "    for v do (copy e) { return e; }\n    return std::string();\n}\n");
+    REQUIRE(result.diagnostics.empty());
+    CHECK(result.cpp1.find("decltype(e)>, ") != std::string::npos);
+    CHECK(result.cpp1.find("cpp2::move(e)") == std::string::npos);
+}
+
 TEST_CASE("a deduced forward return of a moved owned object is checked to be a value",
           "[pipeline][returns][hunt]") {
     const auto result = cppfrontier::translator{}.translate_source(

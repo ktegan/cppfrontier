@@ -481,7 +481,11 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `return i;` of `pure2-forward-return-diagnostics-error.cpp2` included, but
   not of a function expression, so it accepts `:(x) = x` and rejects
   `f: (x) = x`. It checks the leading name of any postfix chain, so it
-  accepts `return (s).x;` and rejects `return it*.second;`.
+  accepts `return (s).x;` and rejects `return it*.second;`. A statement or
+  range parameter other than `copy` refers into what its initializer or
+  range does, and a `copy` one or a catch parameter is a local, so
+  `for v do (inout e) { return e; }` is accepted for an `inout v`; upstream
+  rejects every local name, a statement or range parameter included.
 - An object named `_` with a deduced type (`_ := f();`, `_: _ = f();`,
   `_: const _ = f();`) is `anonymous-object` in every scope, with upstream's
   message and at the name. Upstream gives that message for a local; it
@@ -665,8 +669,8 @@ these differences.
   handler's last mention; upstream moves neither. A mention in a `catch`
   handler blocks moves in its `try` block, where upstream moves anyway.
 - A returned name, `return x;` or an expression body that is just `x`, of an
-  initialized local or a `copy` or `move` parameter is left to Cpp1's implicit
-  move: `return x;` where upstream writes `return cpp2::move(x);`. Where the
+  initialized local, a `copy` or `move` parameter, or a statement or range
+  parameter that is not `forward`, is left to Cpp1's implicit move: `return x;` where upstream writes `return cpp2::move(x);`. Where the
   return type is `decltype(auto)`, `cpp2::move(x)` would return a reference
   to `x`.
 - A mention inside a fold, or inside the operand of a pack expansion `x...`,

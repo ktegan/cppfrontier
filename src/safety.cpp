@@ -1614,21 +1614,65 @@ auto returned_name(const parsed_expression& text) -> std::string_view {
     return tree.tokens[value->first].text;
 }
 
-// Whether a value returned from `function` that leads with `name` refers into
-// an object the function owns: a local or a `copy` or `move` parameter, and,
-// with `reference`, an `in` parameter, which may be passed by value. `at` is
-// the return statement, or null for an expression body, which has no locals.
+// What a statement, range or catch parameter refers to: the initializer or
+// range it names, looked up at `at`, or nothing for one that is an object of
+// its own, a `copy` parameter or a caught exception.
+struct parameter_referent final {
+    const parsed_expression* text = nullptr;
+    scope_point at;
+};
+using parameter_referents = std::map<const parameter*, parameter_referent>;
+
+auto add_parameter_referents(const statement_list& statements, const scope_model& scopes,
+                             parameter_referents& referents) -> void {
+    for (const auto& statement_ptr : statements) {
+        const auto& statement = *statement_ptr;
+        if (const auto* block = std::get_if<statement::block_form>(&statement.form)) {
+            for (const auto& parameter : block->parameters) {
+                referents[&parameter.value] = parameter.value.passing == passing_style::copy
+                    ? parameter_referent{}
+                    : parameter_referent{&parameter.initializer, scopes.at(parameter)};
+            }
+            for (const auto& handler : block->handlers) referents[&handler.caught] = {};
+        }
+        else if (const auto* loop = std::get_if<statement::loop_form>(&statement.form);
+                 loop != nullptr && loop->range_parameter) {
+            referents[&*loop->range_parameter] =
+                loop->range_parameter->passing == passing_style::copy
+                ? parameter_referent{} : parameter_referent{&loop->condition, scopes.at(statement)};
+        }
+        for_each_nested_list(statement, [&](const statement_list& nested) {
+            add_parameter_referents(nested, scopes, referents);
+        });
+    }
+}
+
+// Whether a value returned from `function` that leads with `name`, looked up
+// at `at`, refers into an object the function owns: a local or a `copy` or
+// `move` parameter, and, with `reference`, an `in` parameter, which may be
+// passed by value. A statement, range or catch parameter refers into what its
+// referent does. An invalid `at` is an expression body, which has no locals.
 auto refers_into_function(std::string_view name, const ir_declaration& function,
-                          const scope_model& scopes, const statement* at, bool reference)
-    -> bool {
+                          const scope_model& scopes, scope_point at, bool reference,
+                          const parameter_referents& referents = {},
+                          std::set<const parameter*> followed = {}) -> bool {
     if (name.empty()) return false;
     const auto* parameter = scopes.parameter_of(function.symbol, name);
-    const auto* found = at == nullptr ? parameter : scopes.lookup(name, scopes.at(*at));
+    const auto* found = !at.valid() ? parameter : scopes.lookup(name, at);
     if (found == nullptr) return false;
     if (found == parameter) {
         const auto passing = found->declared_parameter->passing;
         return (reference && passing == passing_style::in) || passing == passing_style::copy ||
             passing == passing_style::move;
+    }
+    if (const auto referent = referents.find(found->declared_parameter);
+        referent != referents.end()) {
+        const auto& [text, point] = referent->second;
+        // Each referent is followed once, so `(a := a)` ends.
+        return text == nullptr ||
+            (followed.insert(referent->first).second &&
+             refers_into_function(returned_name(*text), function, scopes, point, reference,
+                                  referents, std::move(followed)));
     }
     return found->kind == scope_model::entry_kind::object &&
         found->declaring_statement != nullptr && !found->is_static_or_alias;
@@ -1639,14 +1683,14 @@ auto refers_into_function(std::string_view name, const ir_declaration& function,
 // otherwise, for `-> forward _`, a text whose type must not be a reference
 // (a by-value `in` parameter then returns a value).
 auto check_forward_returns(const statement_list& statements, const ir_declaration& function,
-                           const scope_model& scopes, bool reference,
-                           initialization_plan& plan, std::vector<diagnostic>& diagnostics)
-    -> void {
+                           const scope_model& scopes, const parameter_referents& referents,
+                           bool reference, initialization_plan& plan,
+                           std::vector<diagnostic>& diagnostics) -> void {
     for (const auto& statement_ptr : statements) {
         const auto& statement = *statement_ptr;
         if (statement.kind == statement_kind::return_statement &&
             refers_into_function(returned_name(statement.as<statement::expression_form>().text),
-                                 function, scopes, &statement, reference)) {
+                                 function, scopes, scopes.at(statement), reference, referents)) {
             if (reference) {
                 diagnostics.push_back({"forward-return-reference", diagnostic_severity::error,
                     statement.span, std::string{forward_return_message}});
@@ -1656,7 +1700,8 @@ auto check_forward_returns(const statement_list& statements, const ir_declaratio
             }
         }
         for_each_nested_list(statement, [&](const statement_list& nested) {
-            check_forward_returns(nested, function, scopes, reference, plan, diagnostics);
+            check_forward_returns(nested, function, scopes, referents, reference, plan,
+                                  diagnostics);
         });
     }
 }
@@ -2735,7 +2780,9 @@ auto find_local_last_uses(last_use_finder& finder, const scope_model& scopes,
                 ? movable_kind(*form->range_parameter, scopes) : std::nullopt;
             const auto* entry = kind ? scopes.declared_as(*form->range_parameter) : nullptr;
             if (entry != nullptr && movable_name(form->range_parameter->name)) {
-                finder.find({entry, *kind, false, nullptr}, form->body, 0);
+                finder.find({entry, *kind,
+                             form->range_parameter->passing != passing_style::forward, nullptr},
+                            form->body, 0);
             }
         }
         for_each_nested_list(statement, [&](const statement_list& nested) {
@@ -3715,8 +3762,8 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
         const auto discards = expression_body &&
             expression_body_text(declaration.body).source() != declaration.body.source();
         if (forwards && expression_body && !discards &&
-            refers_into_function(returned_name(declaration.body), declaration, scopes,
-                                 nullptr, reference)) {
+            refers_into_function(returned_name(declaration.body), declaration, scopes, {},
+                                 reference)) {
             if (reference) {
                 diagnostics.push_back({"forward-return-reference", diagnostic_severity::error,
                     token_span(declaration.body, 0, declaration.span),
@@ -3731,8 +3778,11 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
             return;
         }
         if (forwards && !expression_body) {
+            auto referents = parameter_referents{};
+            add_parameter_referents(declaration.function_statements->statements, scopes,
+                                    referents);
             check_forward_returns(declaration.function_statements->statements, declaration,
-                                  scopes, reference, output.plan, diagnostics);
+                                  scopes, referents, reference, output.plan, diagnostics);
         }
 
         auto loops = std::vector<loop_frame>{};
