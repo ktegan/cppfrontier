@@ -499,16 +499,6 @@ auto render_requires_clause(
     return render_cpp1_expression(text, options);
 }
 
-// A loop's rendered `next` clause, where `_ = x` discards `x`.
-auto discard_next_clause(std::string next) -> std::string {
-    if (!next.starts_with("_ =") || next.starts_with("_ ==")) return next;
-    const auto semicolon = next.ends_with(';');
-    if (semicolon) next.pop_back();
-    const auto begin = next.find_first_not_of(' ', 3);
-    return "static_cast<void>(" + next.substr(begin == std::string::npos ? next.size() : begin) +
-        ")" + (semicolon ? ";" : "");
-}
-
 // A loop's rendered `next` clause, one expression without a `;`, or with
 // experiment `next-list` each item of a list `(a, b)`.
 auto render_next_items(const parsed_expression& next, const cpp1_expression_options& options)
@@ -517,7 +507,6 @@ auto render_next_items(const parsed_expression& next, const cpp1_expression_opti
         ? render_cpp1_expression_items(next, options)
         : std::vector{render_cpp1_expression(next, options)};
     for (auto& item : items) {
-        item = discard_next_clause(std::move(item));
         while (!item.empty() && (item.back() == ';' ||
                std::isspace(static_cast<unsigned char>(item.back())))) {
             item.pop_back();
