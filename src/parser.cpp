@@ -42,6 +42,10 @@ public:
             if (context_.diagnose_misplaced_access(index_)) ++index_;
             if (!consume_declaration(tree)) {
                 if (token_at(index_).text == ";") diagnose_empty_declaration();
+                else if (token_at(index_).text == "}") {
+                    add_diagnostic("unmatched-close-brace", token_at(index_).span,
+                                   "closing } does not match a prior {");
+                }
                 else {
                     add_diagnostic("unexpected-token", token_at(index_).span,
                                    "token does not begin a declaration");

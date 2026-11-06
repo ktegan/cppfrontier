@@ -1366,3 +1366,9 @@ TEST_CASE("an expression body that runs into Cpp1 code is reported once",
     CHECK(rejects_once("f: () -> int = 1\ng: () -> int = { return 2; }\n",
                        "missing-semicolon", 1, 16));
 }
+
+TEST_CASE("a '}' without its '{' between Cpp2 declarations is reported as unmatched",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("f: () -> int = { return 1; } }\nmain: () = { }\n",
+                       "unmatched-close-brace", 1, 30));
+}
