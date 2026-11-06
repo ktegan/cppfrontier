@@ -115,6 +115,20 @@ TEST_CASE("the capture diagnostic names every place a capture may appear",
     }));
 }
 
+TEST_CASE("a capture inside an interpolation outside a function expression says so",
+          "[validation][captures][hunt]") {
+    for (const auto* body : {"\"(value$)$\"", "\"((value)$)$\""}) {
+        const auto result = translates(std::string{"f: (value: int) -> std::string = "} + body + ";\n");
+        INFO(body);
+        CHECK(std::any_of(result.diagnostics.begin(), result.diagnostics.end(), [](const auto& value) {
+            return value.code == "unsupported-capture" &&
+                value.message == "a $ capture inside a string interpolation is supported only in "
+                                 "unnamed function expressions and postconditions - '(expr)$' "
+                                 "already reads expr";
+        }));
+    }
+}
+
 TEST_CASE("a postfix expression captures at most once", "[validation][captures]") {
     const auto result = translates(
         "S: type = { show: (this) -> int = 1; }\n"
