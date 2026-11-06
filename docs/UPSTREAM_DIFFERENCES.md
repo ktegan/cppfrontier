@@ -824,6 +824,8 @@ these differences.
   than as Cpp2 source, escapes quotes and control characters in string and
   character literals, and invalidates a capture group on a later failed match
   with a flag rather than upstream's `cpp2::regex::make_on_return` guard.
+- A `@regex` member's raw string may have a delimiter, `R"d(...)d"`, so a
+  pattern can hold `)"`; upstream reports an unknown string format.
 - `@regex` diagnoses patterns that upstream accepts and miscompiles: a group
   without its closing bracket, an initializer that is not a single string
   literal, a backslash before an unknown word character (`\Q`, `\R`, `\cK`), a
