@@ -28,7 +28,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`reserved-support-name`): the translator qualifies them unconditionally,
   so a user declaration would give one spelling two meanings.
 - **Fundamental aliases.** Exactly the aliases of common.md "Fundamental data
-  types" are keywords, `uint` included; `f32` and `f64` are ordinary names.
+  types" are keywords, `uint` included, so none can be declared as a name;
+  `f32` and `f64` are ordinary names.
 - **Anonymous objects.** An object can have an anonymous name or an
   anonymous type, not both: `_ := f();` and `_: _ = f();` are
   `anonymous-object` in every scope. `_ := f()` is one character from

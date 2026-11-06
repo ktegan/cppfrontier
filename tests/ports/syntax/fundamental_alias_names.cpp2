@@ -1,0 +1,10 @@
+// Source: common.md "Fundamental data types": `u8`, `i32` and the other
+// fundamental aliases are keywords, so they cannot be declared as names, as a
+// template parameter `<u8>` that `x: u8` would not mean.
+// expect-error: expected a template parameter name
+// expect-error: expected a parameter name with an optional type
+// expect-error: member declaration must begin with a name
+f: <u8> (x: u8) -> int = x;
+g: (i32: int) -> int = 1;
+S: type = { uint: int = 1; }
+main: () = { }
