@@ -2188,8 +2188,9 @@ auto postfix_operand(const ir_declaration& postfix) -> std::string {
         ? std::string{"*this"} : render_parameter_name(postfix.parameters.front(), 1);
 }
 
-// `struct f_ret { int a; int b; };` for `f: () -> (a: int, b: int)`, and
-// `using f_ret = int;` for `f: () -> (a: int)`.
+// `struct f_ret { int a; int b; }; ` for `f: () -> (a: int, b: int)`, and
+// `using f_ret = int; ` for `f: () -> (a: int)`, on the line of the
+// declaration it precedes, so that both map to the function's source line.
 auto render_named_return_struct(const ir_declaration& declaration) -> std::string {
     if (declaration.named_returns.empty()) return {};
     // A function template's struct takes its template parameters.
@@ -2202,14 +2203,14 @@ auto render_named_return_struct(const ir_declaration& declaration) -> std::strin
         declaration.scope == declaration_scope::type_scope ? "_" + declaration.name : "");
     if (declaration.named_returns.size() == 1) {
         return head + "using " + declaration.type.text + " = " +
-            render_cpp1_type(declaration.named_returns.front().value.type) + ";\n";
+            render_cpp1_type(declaration.named_returns.front().value.type) + "; ";
     }
     auto result = head + "struct " + declaration.type.text + " {";
     for (const auto& named : declaration.named_returns) {
         result += " " + render_cpp1_type_declaration(named.value.type,
                                                      render_name(named.value.name)) + ";";
     }
-    return result + " };\n";
+    return result + " }; ";
 }
 
 // `{ std::move(a.value()), std::move(b) }`; deferred values are unwrapped. A

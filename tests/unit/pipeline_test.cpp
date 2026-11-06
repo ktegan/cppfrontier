@@ -1451,7 +1451,7 @@ TEST_CASE("named return values return a struct",
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
-    CHECK(result.cpp1.find("struct f_ret { int i; std::string s; };\n"
+    CHECK(result.cpp1.find("struct f_ret { int i; std::string s; }; "
                            "[[nodiscard]] auto f(cpp2::impl::in<bool> c) -> f_ret;") != std::string::npos);
     CHECK(result.cpp1.find("return { std::move(i.value()), std::move(s.value()) };") !=
           std::string::npos);
@@ -1486,13 +1486,13 @@ TEST_CASE("a single named return value returns its type",
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
-    CHECK(result.cpp1.find("using f_ret = int;\n[[nodiscard]] auto f() -> f_ret;") != std::string::npos);
+    CHECK(result.cpp1.find("using f_ret = int; [[nodiscard]] auto f() -> f_ret;") != std::string::npos);
     CHECK(result.cpp1.find("    int ri {0};\n#line 1\n    ri = 42;\n    return ri;\n}") !=
           std::string::npos);
     CHECK(result.cpp1.find("using g_ret = int;") != std::string::npos);
     CHECK(result.cpp1.find("return std::move(ri.value());\n    }") != std::string::npos);
     CHECK(result.cpp1.find("using h_ret = std::string;") != std::string::npos);
-    CHECK(result.cpp1.find("using get_ret = int;\n[[nodiscard]] auto get() const& -> get_ret") !=
+    CHECK(result.cpp1.find("using get_ret = int; [[nodiscard]] auto get() const& -> get_ret") !=
           std::string::npos);
 
     const auto compiler = std::string{CPPFRONTIER_GXX};

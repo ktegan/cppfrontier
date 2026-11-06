@@ -317,3 +317,32 @@ TEST_CASE("#line directives escape the source path", "[source-map][hunt]") {
     REQUIRE_FALSE(result.has_errors());
     CHECK(result.cpp1.find("#line 1 \"C:\\\\dir\\\\a\\\"b.cpp2\"\n") != std::string::npos);
 }
+
+TEST_CASE("a function with named returns is declared on its source line", "[source-map][hunt]") {
+    const auto source = std::string{
+        "\n"                                                     // 1
+        "f: (x: int) -> (a: int, b: int) = { a = x; b = x; }\n"  // 2
+        "\n"                                                     // 3
+        "A: type = {\n"                                          // 4
+        "\n"                                                     // 5
+        "    g: (this) -> (r: int) = { r = 1; }\n"               // 6
+        "}\n"                                                    // 7
+        "main: () = { }\n"};                                     // 8
+    const auto result = translate(source, true);
+    REQUIRE_FALSE(result.has_errors());
+    const auto lines = split_lines(result.cpp1);
+    // The source lines of the generated lines that contain `text`.
+    const auto lines_of = [&](std::string_view text) {
+        auto found = std::vector<std::uint32_t>{};
+        for (const auto& [generated, original] : result.source_map) {
+            if (lines[generated.line - 1].find(text) != std::string_view::npos) {
+                found.push_back(original.line);
+            }
+        }
+        return found;
+    };
+    CHECK(lines_of("auto f(") == std::vector<std::uint32_t>{2, 2});
+    CHECK(lines_of("auto g(") == std::vector<std::uint32_t>{6});
+    CHECK(lines_of("auto A::g(") == std::vector<std::uint32_t>{6});
+    check_source_map("named returns", 8, result, translate(source, false));
+}
