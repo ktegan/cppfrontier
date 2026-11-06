@@ -424,8 +424,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   reports only that the type is deduced. `_: T = f();` declares an unnamed
   object.
 - A pointer initialized or assigned from `nullptr`, an integer or `()` in
-  grouping parentheses, `p = (nullptr);`, is rejected as without them;
-  upstream accepts it.
+  grouping parentheses, `p = (nullptr);`, is rejected as without them, and so
+  is a constant pointer, `p: *int == nullptr;`; upstream accepts both.
 - A data member named `_` is copied, moved and hashed by generated members
   under its unique name; upstream's generated members name it `_`, which
   does not compile.

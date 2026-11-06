@@ -2159,6 +2159,25 @@ TEST_CASE("pointer declarations cannot be initialized to null", "[diagnostics-pa
     CHECK(has_error(lines, "2:15: " + message));
 }
 
+TEST_CASE("constant and template parameter pointers cannot be initialized to null",
+          "[diagnostics-parity][hunt]") {
+    const auto lines = error_lines(
+        "g: *int == nullptr;\nS: type = { q: *const int == 0; }\n"
+        "h: <p: *int = nullptr, n: int = 0> () = {}\n"
+        "T: <q: **int = (0)> type = { m: <r: *int = nullptr> () = {} }\n"
+        "main: () = { f := :<s: *int = nullptr> () = {}; }\n"
+        "x: int = 1;\nk: <t: *const int = x&> () = {}\n");
+    const auto message = std::string{"pointer cannot be initialized to null or int - leave it "
+        "uninitialized and then set it to a non-null value when you have one"};
+    CHECK(has_error(lines, "1:12: " + message));
+    CHECK(has_error(lines, "2:30: " + message));
+    CHECK(has_error(lines, "3:15: " + message));
+    CHECK(has_error(lines, "4:16: " + message));
+    CHECK(has_error(lines, "4:44: " + message));
+    CHECK(has_error(lines, "5:31: " + message));
+    CHECK(lines.size() == 6);
+}
+
 TEST_CASE("upstream parse diagnostics for invalid declarations", "[diagnostics-parity]") {
     CHECK(has_error(error_lines("main: () = {\n  using\n}\n"),
                     "3:1: expected valid id-expression after 'using'"));

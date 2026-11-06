@@ -1525,6 +1525,9 @@ public:
                 check_null_initializer(value);
             }
         }
+        ir_detail::visit_declarations(program_.declarations, [&](const ir_declaration& value) {
+            check_null_defaults(value.template_parameters);
+        });
         for (auto index = std::size_t{0}; index < tokens_.size(); ++index) {
             check_use(index);
         }
@@ -1665,14 +1668,29 @@ private:
     auto check_null_initializer(const symbol& value) -> void {
         const auto name = name_token(value);
         if (!name || text(*name + 1) != ":" || pointer_depth(value.type) == 0) return;
-        auto index = *name + 2;
+        check_null_initializer(*name + 2);
+    }
+
+    // Each pointer value template parameter's default.
+    auto check_null_defaults(const std::vector<template_parameter>& parameters) -> void {
+        for (const auto& parameter : parameters) {
+            if (parameter.default_value.empty() || pointer_depth(parameter.type) == 0) continue;
+            if (const auto found = token_index_.find(key(parameter.type.span.begin));
+                found != token_index_.end()) {
+                check_null_initializer(found->second);
+            }
+        }
+    }
+
+    // The initializer after the type beginning at token `index`.
+    auto check_null_initializer(std::size_t index) -> void {
         for (auto depth = 0; index < tokens_.size(); ++index) {
             if (text(index) == "(" || text(index) == "[" || text(index) == "{") ++depth;
             else if (text(index) == ")" || text(index) == "]" || text(index) == "}") {
                 if (--depth < 0) return;
             }
             else if (depth == 0 && (text(index) == ";" || text(index) == ",")) return;
-            else if (depth == 0 && text(index) == "=") break;
+            else if (depth == 0 && (text(index) == "=" || text(index) == "==")) break;
         }
         ++index;
         if (index >= tokens_.size()) return;
