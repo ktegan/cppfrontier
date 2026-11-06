@@ -81,12 +81,14 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   namespace scope and `static constexpr` members at type scope. A typed one
   is list-initialized, `k: P == 4;` as `P k {4}`, as a typed object is.
   One whose type names its enclosing type, as an `@enum`'s enumerators do,
-  is defined right after its outermost type when that type defines its
-  constexpr functions in it (they name no type outside it) and the alias
+  or one of that type's nested types, whose constructors and enumerators
+  cannot be evaluated in it, is defined right after its outermost type when
+  that type defines its constexpr functions in it (they name no type outside it) and the alias
   names no function and nothing declared later, so a constant after the type
   can evaluate it; otherwise it is defined after all type definitions. A
   constexpr member function is defined in its type unless it names a type
-  outside its outermost type or something declared later.
+  outside its outermost type, a nested type that derives from or holds its
+  enclosing type (which is defined after it), or something declared later.
 - **Templates.** Metafunctions come before template parameters, and a
   trailing comma in `<...>` is dropped, as in every list. A template
   parameter declared twice, and a pack that is not the last parameter of a
@@ -106,14 +108,20 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `requires-function-expression`. A template
   parameter that shadows an enclosing one, a fold or `sizeof...` over a
   non-pack, and an unexpanded pack are left to the Cpp1 compiler.
+- **Type and namespace bodies.** A type or namespace is defined by its
+  `= { ... }` body, and every type is forward-declared for the Cpp1 output,
+  so one declared without a body, `n: type;`, is `missing-body`.
 - **Local declarations.** A function body declares objects and aliases: a
   function there is `local-function`, which suggests a local initialized
   with a function expression, `f := :(x) = x + 1;`, a type is `local-type`
   and a namespace is `local-namespace`.
 - **Access specifiers** begin only a type-scope declaration; on a namespace
-  member or a local they are `misplaced-access`. A using-declaration in a
+  member or a local they are `misplaced-access`, and a Cpp1-style label
+  `private:` is `invalid-member-start`. A using-declaration in a
   type, `using Base::f;` or `using B<T>::f;`, is public, as the functions and
-  nested types it names are by default.
+  nested types it names are by default. A using-directive `using N::_;` in a
+  type is `using-directive-in-type`, since Cpp1 allows one only in a
+  namespace or a function.
 - **Conversion functions** `operator T: ...` are `conversion-function`, which
   suggests a named function or `operator=: (implicit out this, ...)`.
 - **Left to the Cpp1 compiler:** a parameter or local declared twice in one
@@ -135,6 +143,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   alias's value and `decltype(e)&` included, is `cpp1-reference-type`:
   passing styles pass by reference, and `cpp1_ref<T>` names a Cpp1
   reference.
+- **No Cpp1 declarators.** A declared type, parameter type, return type or
+  alias value that ends in a Cpp1 declarator's `*`, `const` or `volatile`
+  (`int*`, `int const`, `const char*`, `int const* const`) is
+  `cpp1-declarator`, with the Cpp2 spelling (`*int`, `const int`,
+  `*const char`, `const *const int`); one that also has a `&` or `&&`
+  (`std::string const&`) is `cpp1-reference-type`.
 - **Template arguments** use Cpp2 type syntax: a Cpp1 declarator such as
   `T const` or `int*` is `cpp1-declarator-in-template-argument`. Since `Foo*`
   is a dereference in Cpp2 and `*Foo` the pointer type, a trailing `*` is
@@ -152,18 +166,32 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Dependent names.** `type T::x` marks a type wherever a type-id may
   appear, and an alias of a dependent type carries the dependence. In a type
   position, a qualified name whose first component is an enclosing template
-  type parameter, or whose scope has template arguments that mention one, is
-  dependent and lowers with `typename` (and `template` before a later
+  type parameter or a nested type of an enclosing template, or whose scope
+  has template arguments that mention one, is dependent and lowers with `typename` (and `template` before a later
   templated component). Template arguments are not marked, since Cpp2 does
   not say whether `T::x` there is a type or a value; the `type` marker
   decides.
+- **Members of a base.** As types.md says, a member's name means
+  `this.member`, an inherited one included. In a template, an unqualified
+  name that no lookup finds and that is a data member or function of a base
+  declared in this translation unit is `this->name` (`Base::name` in a
+  function without `this`), since Cpp1 does not look into a dependent base.
+  A dependent base's nested type or type alias is named qualified,
+  `b<T>::vt`.
 - **Pack bases.** `this: Ts...` declares one base per pack element, and
   `Ts... = ts...;` initializes or assigns each from the matching element of
   `ts`; any other value, `Ts... = (k);`, sets every base from it.
 - **Function types.** A function pointer parameter takes its passing style
   as any type does (`in` and `copy` pass it by value), a function type may
   return a function pointer, and named returns in a function type are
-  rejected (`function-type-named-returns`).
+  rejected (`function-type-named-returns`). A function type may declare
+  `throws`, `*(x: int) throws -> int`, which, as for a function, does not
+  change its Cpp1 type. A parameter declared with a
+  function type, `f: (x: int) -> int`, declares a function, so it is
+  `function-parameter`; it takes a pointer, `f: *(x: int) -> int`. In a
+  function template, a function type's `in` parameter whose type names one
+  of the template's parameters is `T const&`, as the template's own
+  parameters are, so `id<T>&` converts to `*(x: T) -> T`.
 - **Constraints.** For `_ is C<...>`, when `C` is declared in this
   translation unit, the translator checks what needs no C++ semantics: `C` is
   a concept, its first parameter takes a type, and it accepts the written
@@ -373,7 +401,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `(r *= ... *= xs)`.
 - **Arithmetic on an address.** `x&` is a pointer, so `x& + 1`, `1 + x&`,
   `x&[i]`, `x&++` and the parenthesized `(x&) - 1` are `pointer-arithmetic`,
-  as on a pointer object.
+  as on a pointer object. So are `(p) + 1` and `pp* - 1` for a `**int pp`,
+  and `f() + 1` for a function returning a pointer.
 - **A fundamental type is not an operand.** `i32`, `int`, `double` and the
   other fundamental type names are types, so as an operand of a binary or
   prefix operator they are `type-as-operand`: `v is int | double` tests

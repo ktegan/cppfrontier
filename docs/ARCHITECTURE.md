@@ -350,8 +350,8 @@ translation test alone does not establish compatibility.
   `inline constexpr`; namespace-scope type aliases preserve template
   parameters. Function-local type aliases lower to `using`; a function-local
   template alias is left to the Cpp1 compiler, which rejects it. Type-scope
-  object aliases are `static constexpr` members; one whose type names its enclosing type is
-  declared `static const` and defined right after its outermost type, or after all type
+  object aliases are `static constexpr` members; one whose type names its enclosing type or one of its
+  nested types is declared `static const` and defined right after its outermost type, or after all type
   definitions when that type defines a constexpr function late or the alias names a
   function or something declared later.
 - `using` declarations at file, namespace, type, and block scope. Qualified

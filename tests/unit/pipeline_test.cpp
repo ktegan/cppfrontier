@@ -4222,9 +4222,43 @@ TEST_CASE("a function needs a body unless it is virtual or defaultable", "[parse
 }
 
 TEST_CASE("a type uses all its tokens", "[parser][review]") {
-    CHECK(error_codes("main: () = { x: int const = 1; }\n") ==
-          codes{"1:21 unexpected-type-token"});
+    CHECK(error_codes("main: () = { x: int y = 1; }\n") == codes{"1:21 unexpected-type-token"});
     CHECK(error_codes("f: (x: int y) = { }\n") == codes{"1:12 unexpected-type-token"});
+}
+
+TEST_CASE("a Cpp1 declarator is diagnosed with its Cpp2 type wherever a type is declared",
+          "[parser][pointers][hunt]") {
+    const auto messages = [](const std::string& source) {
+        auto output = std::string{};
+        for (const auto& diagnostic :
+             cppfrontier::translator{}.translate_source(source).diagnostics) {
+            if (diagnostic.severity != cppfrontier::diagnostic_severity::error) continue;
+            output += std::to_string(diagnostic.span.begin.column) + " " + diagnostic.message + "\n";
+        }
+        return output;
+    };
+    const auto pointer = std::string{"' is a Cpp1 declarator; write the Cpp2 type '*int'\n"};
+    CHECK(messages("g: int = 1; p: int* = g&;\n") == "16 'int*" + pointer);
+    CHECK(messages("g: int = 1; X: type = { p: int* = g&; }\n") == "28 'int*" + pointer);
+    CHECK(messages("main: () = { x := 1; p: int * = x&; }\n") == "25 'int*" + pointer);
+    CHECK(messages("f: (p: int*, q: int) = {}\n") == "8 'int*" + pointer);
+    CHECK(messages("f: () -> int* = nullptr;\n") == "10 'int*" + pointer);
+    CHECK(messages("f: () -> (r: int*) = {}\n") == "14 'int*" + pointer);
+    CHECK(messages("t: type == int*;\n") == "12 'int*" + pointer);
+    CHECK(messages("main: () = { (copy p: int* = nullptr) {} }\n") == "23 'int*" + pointer);
+    CHECK(messages("main: () = { x := 1; p: int** = x&; }\n") ==
+          "25 'int**' is a Cpp1 declarator; write the Cpp2 type '**int'\n");
+    CHECK(messages("main: () = { x := 1; p: const int* = x&; }\n") ==
+          "25 'const int*' is a Cpp1 declarator; write the Cpp2 type '*const int'\n");
+    CHECK(messages("main: () = { x := 1; p: int const* const = x&; }\n") ==
+          "25 'int const* const' is a Cpp1 declarator; write the Cpp2 type 'const *const int'\n");
+    CHECK(messages("main: () = { x := 1; p: std::vector<int>* = x&; }\n") ==
+          "25 'std::vector<int>*' is a Cpp1 declarator; write the Cpp2 type '*std::vector<int>'\n");
+    CHECK(messages("f: (s: std::string const&) = {}\n") ==
+          "8 'std::string const&' is a Cpp1 reference type; Cpp2 types have no references - use "
+          "a passing style such as 'inout' instead\n");
+    CHECK(messages("main: () = { x: int const = 1; }\n") ==
+          "17 'int const' is a Cpp1 declarator; write the Cpp2 type 'const int'\n");
 }
 
 TEST_CASE("every non-block statement ends in ';'", "[parser][statements][review]") {

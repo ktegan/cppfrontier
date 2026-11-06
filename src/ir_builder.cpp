@@ -152,12 +152,16 @@ auto is_dependent_alias(const std::string& alias, const std::vector<std::string>
 // Marks the dependent names in the types of local declarations and statement,
 // range, and catch parameters; see `mark_dependent_names`. A local alias of a
 // dependent type is itself a dependent scope.
-auto mark_statement_types(statement_list& statements, std::vector<std::string> names) -> void {
+// `function_names` are the template parameters of the function, which its
+// locals' function types mark; see `mark_dependent_function_parameters`.
+auto mark_statement_types(statement_list& statements, std::vector<std::string> names,
+                          const std::vector<std::string>& function_names) -> void {
     for (auto& value : statements) {
         if (auto* form = std::get_if<statement::declaration_form>(&value->form);
             form != nullptr && form->declaration) {
             const auto& data = *form->declaration;
             mark_dependent_names(form->declaration->type, names);
+            mark_dependent_function_parameters(form->declaration->type, function_names);
             if (data.kind == declaration_kind::type && is_dependent_alias(data.alias, names)) {
                 names.push_back(data.name);
             }
@@ -173,7 +177,7 @@ auto mark_statement_types(statement_list& statements, std::vector<std::string> n
             mark_dependent_names(loop->range_parameter->type, names);
         }
         for_each_nested_list(*value, [&](statement_list& nested) {
-            mark_statement_types(nested, names);
+            mark_statement_types(nested, names, function_names);
         });
     }
 }
@@ -265,6 +269,15 @@ auto build_ir(const ast& tree, ir_program program) -> build_result {
         }
         for (auto& named : output.named_returns) {
             mark_dependent_names(named.value.type, template_names);
+        }
+        const auto function_names = output.kind == declaration_kind::function
+            ? template_parameter_names(output) : std::vector<std::string>{};
+        mark_dependent_function_parameters(output.type, function_names);
+        for (auto& parameter : output.parameters) {
+            mark_dependent_function_parameters(parameter.type, function_names);
+        }
+        for (auto& named : output.named_returns) {
+            mark_dependent_function_parameters(named.value.type, function_names);
         }
         // `decltype(x)` of an `out` parameter in the signature is its declared type.
         for (std::size_t index = 0; index < output.parameters.size(); ++index) {
@@ -381,14 +394,17 @@ auto build_ir(const ast& tree, ir_program program) -> build_result {
         if (input.block_body) {
             auto body = std::make_unique<function_body>();
             body->statements = build_statements(input.block_body->statements, result.program, output.symbol);
-            mark_statement_types(body->statements, template_names);
+            mark_statement_types(body->statements, template_names, function_names);
             output.function_statements = std::move(body);
         }
         if (output.is_entry_point) check_main(output, result.diagnostics);
-        // A member alias of a dependent type is a dependent scope.
+        // A member alias of a dependent type is a dependent scope, as is a
+        // nested type of a template.
+        const auto in_template = output.kind == declaration_kind::type && !template_names.empty();
         for (const auto& member : input.members) {
             if (member->kind == declaration_kind::type &&
-                is_dependent_alias(member->alias, template_names)) {
+                ((in_template && member->alias.empty()) ||
+                 is_dependent_alias(member->alias, template_names))) {
                 template_names.push_back(member->name);
             }
         }

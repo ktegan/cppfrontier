@@ -92,7 +92,8 @@ states the rules in full.
   are checked for names declared `*T` (or deduced from an initializer that is
   only `x&`, `x*` or a pointer-valued name or call) found by scope lookup,
   and for `*T` data members reached through `this` or an object of a type
-  declared here. A call through a function pointer gives the function's
+  declared here, each also in grouping parentheses or dereferenced to a
+  pointer (`pp*` for `pp: **int`), and for calls that return a pointer. A call through a function pointer gives the function's
   result type. A `+` or `-` whose other operand is a name declared with a
   named type that is not a `<cstdint>` integer, such as `std::string`, is an
   operator call, so `p + i` for an `i` of an integer alias declared elsewhere
@@ -133,9 +134,13 @@ states the rules in full.
   template argument deduction sees it, and a deduced one is `auto const&`. No copy-cost analysis is made; `in_ref` asks for a
   reference.
 - **`typename`** is added to a qualified name whose first component is an
-  enclosing template type parameter, or whose scope has template arguments
+  enclosing template type parameter or a nested type of an enclosing
+  template, or whose scope has template arguments
   naming one. A member of a dependent base, or a name dependent only through
   a Cpp1 alias, needs `type T::member`.
+- **Members of a dependent base** are found by their name in a base declared
+  in this translation unit; one of a Cpp1 base or of a template parameter
+  base, such as `size()` with `this: std::vector<T>`, needs `this.size()`.
 - **Typed `forward` parameters and typed packs** emit a
   `std::is_convertible_v` constraint. A pack whose type expands a template
   parameter pack, of the function or, outside `forward`, of a constructor's
@@ -215,8 +220,9 @@ states the rules in full.
   concept. `std` counts only after an `#include` or import. A name that a
   macro declares without spelling it, or a Cpp1 declaration in a Cpp2
   namespace, is not seen.
-- **Type definitions** are ordered by data members held whole, not through
-  a pointer or a template argument.
+- **Type definitions** are ordered by bases and data members held whole, not
+  through a pointer or a template argument; a nested type that holds its
+  enclosing type so is defined after it.
 - **Deduced return types.** A definition waits for a later function with a
   deduced return type that it may call, found by the function's name in its
   text, unless lookup finds each use of the name in its source to be a

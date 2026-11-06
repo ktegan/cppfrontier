@@ -181,11 +181,14 @@ auto merge_symbol_tokens(token_list& tokens) {
         auto merged = tokens[index];
         // `is` and `as` are operators, as Cpp2 keywords, so `is ::N::C` is not one name.
         const auto is_operator_word = merged.text == "is" || merged.text == "as";
+        // `N::p*` is a qualified name's dereference, as `p*` is a name's.
         while (index + 2 < tokens.size() && merged.kind == token_kind::identifier &&
                !is_operator_word &&
                tokens[index + 1].text == "::" &&
-               tokens[index + 2].kind == token_kind::identifier) {
+               (tokens[index + 2].kind == token_kind::identifier ||
+                tokens[index + 2].kind == token_kind::pointer_dereference)) {
             merged.text += "::" + tokens[index + 2].text;
+            merged.kind = tokens[index + 2].kind;
             merged.span.end = tokens[index + 2].span.end;
             index += 2;
         }

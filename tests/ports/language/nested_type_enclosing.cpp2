@@ -1,0 +1,76 @@
+// Source: hello-world.md "Order-independent by default": a nested type may
+// derive from or hold its enclosing type, directly, through a nested type of
+// its own, or through a sibling that does. Such a nested type is declared in
+// its enclosing type and defined after it, with the template heads of its
+// enclosing types. Upstream defines nested types in place, so the Cpp1
+// compiler reports the incomplete enclosing type.
+ns: namespace = {
+expr: @polymorphic_base type = {
+    eval: (virtual this) -> int;
+    add: final type = {
+        this: expr = ();
+        l: lit = ();
+        r: lit = ();
+        operator=: (out this, a: int, b: int) = { l = a; r = b; }
+        eval: (override this) -> int = l.eval() + r.eval();
+    }
+    lit: type = {
+        this: expr = ();
+        v: int = 0;
+        operator=: (out this) = {}
+        operator=: (out this, x: int) = { v = x; }
+        eval: (override this) -> int = v;
+    }
+    operator=: (out this) = {}
+}
+}
+tree: <T> type = {
+    public value: T = ();
+    node: <U = int> type = {
+        public up: tree = ();
+        public u: U = 3;
+        leaf: type = { this: node = (); public w: int = 9; }
+    }
+    private hidden: type = { public t: tree<T> = (); }
+    get: (this) -> int = hidden().t.value + node<>().u;
+    operator=: (out this) = {}
+}
+plain: type = {
+    public n: int = 1;
+    a: type = {
+        b: type = { public p: plain = (); public q: int = 2; }
+    }
+}
+// A constexpr member function that names such a nested type is defined after it.
+cexpr: type = {
+    public n: int = 1;
+    f: () -> int == lit().v + lit().n;
+    lit: type = { this: cexpr = (); public v: int = 3; operator=: (out this) == {} }
+    operator=: (out this) == {}
+}
+// A type that holds such a nested type of a later type moves that type ahead.
+user: type = {
+    public p: pt::p3 = ();
+}
+pt: @struct type = {
+    x: int = 1;
+    p3: @struct type = { this: pt = (); z: int = 3; }
+}
+val: @value type = {
+    public x: int = 1;
+    ext: @value type = { public base: val = (); public y: int = 2; }
+}
+main: () = {
+    a: ns::expr::add = (2, 3);
+    e: *ns::expr = a&;
+    std::cout << e*.eval() << "\n";
+    t: tree<int> = ();
+    l: tree<int>::node<>::leaf = ();
+    std::cout << t.get() << l.w << l.up.value << l.u << "\n";
+    std::cout << plain::a::b().p.n << plain::a::b().q << "\n";
+    v1: val::ext = ();
+    v2 := v1;
+    std::cout << (v1 == v2) << v2.base.x << "\n";
+    std::cout << user().p.x << user().p.z << "\n";
+    std::cout << cexpr::f() << "\n";
+}
