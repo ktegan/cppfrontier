@@ -20,6 +20,35 @@ auto is_operand_token(const token& value) -> bool {
         value.kind == token_kind::character_literal;
 }
 
+auto is_statement_keyword(const token& word, bool comprehension) -> bool {
+    return word.kind == token_kind::keyword &&
+        (word.text == "return" || word.text == "break" || word.text == "continue" ||
+         word.text == "while" || word.text == "do" ||
+         (!comprehension && (word.text == "if" || word.text == "for")));
+}
+
+// A statement keyword after a complete operand begins the statement after
+// one missing its `;`, as in `x := 1 return x;`, unless a statement keyword
+// already stands in the statement, as in `x := for r do (i) for ...`. With
+// the `comprehension` experiment an `if` guard and a nested `for` follow an
+// operand.
+auto begins_statement_after_operand(const token_list& tokens, std::size_t position,
+                                    bool comprehension) -> bool {
+    const auto& word = tokens[position];
+    if (position == 0 || word.text == "do" || !is_statement_keyword(word, comprehension)) {
+        return false;
+    }
+    const auto& previous = tokens[position - 1];
+    return previous.kind == token_kind::identifier ||
+        previous.kind == token_kind::integer_literal ||
+        previous.kind == token_kind::string_literal ||
+        previous.kind == token_kind::character_literal ||
+        previous.kind == token_kind::pointer_dereference || previous.text == ")" ||
+        previous.text == "]" || previous.text == "++" || previous.text == "--" ||
+        previous.text == "this" || previous.text == "true" || previous.text == "false" ||
+        previous.text == "nullptr";
+}
+
 auto is_single_operand_expression(const token_list& tokens, std::size_t begin, std::size_t end)
     -> bool {
     if (end > begin && tokens[end - 1].text == ";") --end;
@@ -1880,12 +1909,17 @@ auto block_parser::parse_expression_statement(const token& current) -> step {
     }
     // The first `(`, `[` or `{` left open.
     auto unclosed = std::optional<std::size_t>{};
+    const auto comprehension = context.experiment_enabled("comprehension");
+    auto keyword_seen = false;
     index = find_top_level(tokens, statement_begin, tokens.size() - 1, angle_rule::expression,
         [&](std::size_t position) {
             return position != statement_begin &&
                 (is_terminator(tokens[position]) || tokens[position].text == ";" ||
                  (declares_body && tokens[position].text == "{" &&
-                  tokens[position - 1].text == "="));
+                  tokens[position - 1].text == "=") ||
+                 (!std::exchange(keyword_seen, keyword_seen ||
+                                     is_statement_keyword(tokens[position], comprehension)) &&
+                  begins_statement_after_operand(tokens, position, comprehension)));
         },
         [&](std::size_t open) {
             if (!unclosed || open < *unclosed) unclosed = open;
@@ -1938,6 +1972,11 @@ auto block_parser::parse_expression_statement(const token& current) -> step {
         }
         else if (next.text == ";") {
             ++index;
+        }
+        else if (next.kind == token_kind::keyword) {
+            context.add_diagnostic(
+                "missing-semicolon", diagnostic_severity::error,
+                context.token_at(index - 1).span, "expected ';' at end of statement");
         }
     }
     if (context.trace_enabled()) {

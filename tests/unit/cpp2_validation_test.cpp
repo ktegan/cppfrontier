@@ -1232,3 +1232,21 @@ TEST_CASE("an incomplete function expression is reported at it, in every express
     CHECK(rejects_once(body("f := :<T (x: T) = x;"), "unmatched-template-parameter-list", 2, 11));
     CHECK(rejects_once("f: () -> int = :(a);\n", "function-expression-body", 1, 16));
 }
+
+TEST_CASE("a statement keyword after an operand begins the next statement of one missing its ';'",
+          "[validation][recovery][hunt]") {
+    const auto body = [](std::string_view statements) {
+        return "main: () = {\n    x := 1\n    " + std::string{statements} + "\n}\n";
+    };
+    CHECK(rejects_once(body("if x > 0 { }"), "missing-semicolon", 2, 10));
+    CHECK(rejects_once(body("return;"), "missing-semicolon", 2, 10));
+    CHECK(rejects_once(body("while x < 3 { x++; }"), "missing-semicolon", 2, 10));
+    CHECK(rejects_once(body("for (1, 2) do (i) { _ = i; }"), "missing-semicolon", 2, 10));
+    CHECK(rejects_once("main: () = {\n    for (1, 2) do (i) {\n        _ = i\n        break;\n"
+                       "    }\n}\n", "missing-semicolon", 3, 13));
+    CHECK(rejects_once("main: () = {\n    f := :() = { }\n    if true { }\n}\n",
+                       "missing-semicolon", 2, 10));
+    CHECK(rejects_once("f: () -> int = return 1;\n", "expression-body-return", 1, 16));
+    CHECK(rejects_once("main: () = {\n    f := :() -> int = return 1;\n}\n",
+                       "expression-body-return", 2, 23));
+}

@@ -1001,6 +1001,14 @@ private:
             if (!at_eof() && token_at(index_).text == ";") ++index_;
             return true;
         }
+        if (output.kind == declaration_kind::function && token_at(begin).text == "return") {
+            add_diagnostic("expression-body-return", token_at(begin).span,
+                           "a function with a single-expression body doesn't need to say "
+                           "'return' - either omit 'return' or write a full { }-enclosed "
+                           "function body");
+            if (!at_eof() && token_at(index_).text == ";") ++index_;
+            return true;
+        }
         expect_semicolon();
         output.body = std::make_unique<expression_statement>();
         output.body->span.begin = token_at(begin).span.begin;
