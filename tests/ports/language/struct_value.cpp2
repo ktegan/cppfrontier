@@ -1,0 +1,48 @@
+// Source: metafunctions.md "struct", "copyable", "basic_value" and "value":
+// a `@struct` whose copy and move members a later metafunction generates is
+// no aggregate, so, as upstream, it gets a memberwise constructor, and its
+// generated copies and moves copy and move every member and base. The
+// memberwise constructor sets each member, also one named like another's
+// parameter (`a_`); upstream's sets the parameter instead when the struct
+// has a base.
+base: @value type = {
+    public id: int = 1;
+    operator=: (out this, i: int) = { id = i; }
+}
+s1: @struct @value type = { a: int = 0; s: std::string = "x"; }
+s2: @struct @copyable type = { a: int = 0; v: std::vector<int> = (); }
+s3: @struct @basic_value <T: type> type = { t: T = (); n: int = 2; }
+s4: @struct @value type = { this: base = (7); a: int = 3; }
+s5: @struct @copyable type = { a: int; b: int; }
+s6: @struct @hashable @value type = { a: int = 1; }
+s7: @struct type = { this: base = (); a: int = 0; a_: int = 0; }
+main: () = {
+    x: s1 = (5, "abc");
+    y := x;
+    z: s1 = ();
+    std::cout << z.a << z.s << " ";
+    z = y;
+    std::cout << y.a << y.s << (y == x) << z.a << (z < s1(6, "")) << "\n";
+    vv: std::vector<int> = (1, 2, 3);
+    c: s2 = (4, vv);
+    d := c;
+    e := (move c);
+    std::cout << d.a << d.v.size() << e.v.size() << c.v.size() << "\n";
+    t: s3<std::string> = ("q", 9);
+    t2 := t;
+    t2.n = 1;
+    std::cout << t2.t << t2.n << t.n << "\n";
+    b: s4 = ();
+    b2: s4 = (8);
+    b3 := b2;
+    std::cout << b.id << b.a << b3.id << b3.a << (b < b2) << "\n";
+    f: s5 = (1, 2);
+    g := f;
+    std::cout << g.a << g.b << "\n";
+    h: s6 = ();
+    std::cout << (h.hash() == s6(1).hash()) << "\n";
+    values: std::vector<s1> = (s1(1, "a"), s1(2, "b"));
+    std::cout << values[1].s << "\n";
+    w: s7 = (1, 2);
+    std::cout << w.id << w.a << w.a_ << "\n";
+}

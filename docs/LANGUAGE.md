@@ -43,10 +43,14 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   rejected. Declaration order does not matter: a `==` constant or object
   named by a signature or member initializer earlier in its namespace is
   declared before that use, with the later constants and constexpr functions
-  it names. A constexpr function named there is defined before that use, with
-  the later constants and constexpr functions it names, whether it is
-  declared before or after it, unless it calls a function whose return type
-  is deduced and that is not defined before that use. Either stays in place
+  it names. A constexpr function named there, or an operator function whose
+  operator token is used there (`*` for `operator*`, also `!=` for
+  `operator==` and each relation for `operator<=>`), is defined before that
+  use, with the later constants and constexpr functions it names, whether it
+  is declared before or after it, unless it calls a function whose return
+  type is deduced and that is not defined before that use. A constexpr
+  member function is defined in its type, where the types enclosing it are
+  complete, unless it names another type or a later function. Either stays in place
   when something it names, or a Cpp1 line, comes between the two. A concept,
   or a type's template head or `requires` clause, may name a type alias or
   `==` constant, which is then defined before every type, with the aliases
@@ -76,6 +80,13 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Object aliases** are `constexpr` in a function, `inline constexpr` at
   namespace scope and `static constexpr` members at type scope. A typed one
   is list-initialized, `k: P == 4;` as `P k {4}`, as a typed object is.
+  One whose type names its enclosing type, as an `@enum`'s enumerators do,
+  is defined right after its outermost type when that type defines its
+  constexpr functions in it (they name no type outside it) and the alias
+  names no function and nothing declared later, so a constant after the type
+  can evaluate it; otherwise it is defined after all type definitions. A
+  constexpr member function is defined in its type unless it names a type
+  outside its outermost type or something declared later.
 - **Templates.** Metafunctions come before template parameters, and a
   trailing comma in `<...>` is dropped, as in every list. A template
   parameter declared twice, and a pack that is not the last parameter of a
@@ -85,7 +96,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   clause on an object or type without template parameters
   (`requires-without-template`), and a template declared in a function body
   (`local-template`), which Cpp1 does not allow. A `requires` clause follows
-  a function's declarator and precedes a type, object or alias. In it,
+  a function's declarator and precedes a type, object or alias. It ends at
+  the first top-level `=` or `==`, so a comparison in it is parenthesized:
+  `requires T::value == 3 = 6` would leave the body `3 = 6`, and is
+  `requires-comparison`. In it,
   `x.f()` is the member call `x.f()`, as in `decltype`, since the template is
   declared and defined separately and a UFCS call is a lambda, which would
   differ between them; for the same reason a function expression there is
@@ -216,7 +230,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Default order.** A parameter with a default followed by one without is
   left to the Cpp1 compiler, for function and template parameters alike.
 - **Requires-expression parameters** use Cpp2 parameter syntax,
-  `requires (inout a: T) { a += a; }`.
+  `requires (inout a: T) { a += a; }`, and may be a pack,
+  `requires (as...: Ts) { (as + ...); }`.
 - **Signature order.** After its parameters, a function declares `throws`,
   then `->` and its return type, then its contracts, then its `requires`
   clause; any other order is `signature-order` or `contract-after-requires`.
@@ -263,6 +278,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   evaluation of a `==` function, which cannot read the group, the checks
   test the flags and the condition, and a violation makes the evaluation not a
   constant expression.
+- **`operator++` and `operator--`** take a single `inout` parameter
+  (`increment-parameters`), since they update their operand in place; the
+  postfix form that Cpp1 callers use is generated, member or not, unless the
+  operand is a type declared here that cannot be copied.
 - **Comparison operators**, member or not, have their return type checked:
   `==` to `>=` declare `-> bool`, and `<=>` is deduced or a `std::` ordering
   category (`comparison-return-type`).
@@ -330,7 +349,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 ## Expressions
 
 - **`(x)` is grouping** everywhere, including a `for` range; a list needs two
-  or more elements.
+  or more elements, or is a pack expansion `(xs...)`.
 - **No comma operator.** A list `(a, b)` is never the Cpp1 comma operator
   (common.md "Lists and commas"): as an operand, argument, condition or index
   it is `comma-operator`, and inside a list it is a nested initializer. A
@@ -470,11 +489,18 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`const-in-parameter`), and `copy` catches by value and `inout` by
   reference. Each is initialized where it is declared, by the initializer,
   an element or the exception, so none can be `out`
-  (`statement-parameter-out`).
+  (`statement-parameter-out`), and a catch parameter, bound to the exception
+  object, cannot be `move` or `forward` (`catch-parameter-passing`). A deduced `move` one takes only an rvalue, so
+  `for v do (move x)` over an lvalue `v` does not compile
+  (`std::views::as_rvalue` gives rvalue elements), and a typed `forward` one
+  takes an lvalue or an rvalue convertible to its type, as function
+  parameters do.
 - **`for (x) do`** iterates `x`, since `(x)` is grouping, so `for (1) do` is
   not a range. A one-element range is `std::views::single(x)`.
 - **A `next` clause is one expression**: `next (a += 1, b++)` is
-  `next-clause-list`.
+  `next-clause-list`. A range `for`'s `next` clause precedes `do (e)`, so it
+  is outside the parameter's scope: in `for v next i++ do (i)` it names the
+  enclosing `i`.
 - **Jumps.** A labeled `break` or `continue` names the innermost enclosing
   loop with that name (`unknown-loop-label`), so a nested loop's name hides
   an enclosing loop's, and loops anywhere in a function may share a name. A
@@ -609,6 +635,13 @@ leaves open.
   translator reports a mixed-sign comparison itself
   (`mixed-sign-comparison`). An unsuffixed literal is signed, like any other
   operand, so `s > 0` for an unsigned `s` needs `0u`; the message says so.
+  The literal `0` is passed as `cpp2::impl::zero`, which a comparison
+  category, such as the result of `<=>`, compares with as the literal, so
+  `(a <=> b) < 0` works; any other operand is compared with `0`.
+  A chain `a < b <= c` evaluates each operand once; in a `requires` clause
+  or a type, which is a constant or unevaluated, it repeats `b` instead, as
+  `cmp_less(a,b) && cmp_less_eq(b,c)`, so that each declaration of a
+  template has the same signature.
 - **Null pointers.** A pointer initialized or assigned from `nullptr`, an
   integer or `()`, also in grouping parentheses, is rejected, whether it is
   an object, a constant (`p: *int == nullptr;`), a parameter or a template
@@ -641,7 +674,11 @@ leaves open.
   a documentation error. An enumerator `_;` is `enum-anonymous-enumerator`,
   since a value is spelled with its name, and two `@enum` or `@flag_enum`
   enumerators with the same name are `enum-duplicate-enumerator`, at the
-  second.
+  second. An enumerator is `name;` or `name := value;`; as for every member,
+  a name followed by anything but `:` or `;` is
+  `missing-declaration-separator`, so `b = 5;` and `c == 6;` are rejected.
+  An enum named `type` is `enum-named-type`, since its enumerators,
+  `a: type == 0`, would be type aliases.
 - **`@regex`** follows Perl's documented rules and diagnoses what Perl
   rejects. Where Perl's result depends on its optimizer, a group in a loop
   keeps its last successful match, as PCRE and Python do; a result perlre

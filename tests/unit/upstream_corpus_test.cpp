@@ -479,7 +479,7 @@ TEST_CASE("do-loop next clauses dereference pointer suffix variables", "[corpus]
     const auto result = cppfrontier::translator{}.translate_source(source);
     INFO(result.cpp1);
     CHECK(result.cpp1.find("--*cpp2::impl::assert_not_null(i)") != std::string::npos);
-    CHECK(result.cpp1.find("cpp2::impl::cmp_greater(*cpp2::impl::assert_not_null(i),0)") != std::string::npos);
+    CHECK(result.cpp1.find("cpp2::impl::cmp_greater(*cpp2::impl::assert_not_null(i),cpp2::impl::zero)") != std::string::npos);
 }
 
 TEST_CASE("local declarations with parentheses retain their initializer", "[parser][statements]") {
@@ -624,7 +624,8 @@ TEST_CASE("for with next honors break as the enclosing-loop break", "[regression
         INFO(diagnostic.message);
     }
     INFO(result.cpp1);
-    CHECK(result.cpp1.find("for (auto const& member : CPP2_FORWARD(values))") != std::string::npos);
+    CHECK(result.cpp1.find("for (auto&& __cpp2_element_4_5 : CPP2_FORWARD(values))") != std::string::npos);
+    CHECK(result.cpp1.find("auto const& member = CPP2_FORWARD(__cpp2_element_4_5);") != std::string::npos);
     CHECK(result.cpp1.find("cpp2_for_break_") != std::string::npos);
     CHECK(result.cpp1.find("} while (false);") != std::string::npos);
     CHECK(result.cpp1.find("if (__cpp2_for_break_") != std::string::npos);

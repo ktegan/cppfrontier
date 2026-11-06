@@ -177,6 +177,7 @@ auto classify_special_member(const ir_declaration& type, ir_declaration& member,
             }
         }
     }
+    if (is_constructor(member)) member.owner_template_parameters = type.template_parameters;
     if (const auto* self = receiver(member); self != nullptr && is_constructor(member) &&
         self->this_specifier != virtual_specifier::none) {
         diagnostics.push_back({
@@ -651,19 +652,37 @@ auto apply_implicit_special_members(ir_program& program, ir_declaration& declara
     }
 }
 
-// As upstream, the postfix form of `++` and `--` returns a copy, so a type
-// that cannot be copied does not get one.
-auto mark_postfix_counterparts(ir_declaration& type) -> void {
-    const auto noncopyable = std::any_of(type.members.begin(), type.members.end(),
+auto is_noncopyable(const ir_declaration& type) -> bool {
+    return std::any_of(type.members.begin(), type.members.end(),
         [](const ir_declaration& member) {
             return member.special_member ==
                 ir_declaration::special_member_kind::deleted_copy_constructor;
         });
+}
+
+// As upstream, the postfix form of `++` and `--` returns a copy, so a type
+// that cannot be copied does not get one.
+auto mark_postfix_counterparts(ir_declaration& type) -> void {
+    const auto noncopyable = is_noncopyable(type);
     for (auto& member : type.members) {
         member.omits_postfix = noncopyable &&
             (member.name == "operator++" || member.name == "operator--");
     }
 }
+
+auto has_default_constructor(const ir_declaration& declaration) -> bool {
+    return std::any_of(declaration.members.begin(), declaration.members.end(),
+        [](const auto& member) {
+            return member.special_member ==
+                    ir_declaration::special_member_kind::user_default_constructor ||
+                member.special_member ==
+                    ir_declaration::special_member_kind::default_constructor ||
+                member.special_member ==
+                    ir_declaration::special_member_kind::defaulted_default_constructor;
+        });
+}
+
+auto add_memberwise_constructor(ir_program& program, ir_declaration& declaration) -> void;
 
 // `@struct`: only public members, no virtual functions and no user-written
 // `operator=`. Nothing is generated, so the Cpp1 struct is an aggregate with
@@ -692,10 +711,17 @@ auto apply_struct(ir_program& program, ir_declaration& declaration,
     // A struct with a base gets a memberwise constructor, which initializes the
     // base from its initializer or by default, as an aggregate would
     // copy-list-initialize the base and so reject an explicit constructor.
-    // Otherwise the struct is an aggregate.
-    if (std::none_of(declaration.members.begin(), declaration.members.end(), is_base_member)) {
-        return;
+    // Otherwise the struct is an aggregate, unless a later metafunction
+    // generates its copy and move members (`add_memberwise_constructor`).
+    if (std::any_of(declaration.members.begin(), declaration.members.end(), is_base_member)) {
+        add_memberwise_constructor(program, declaration);
     }
+}
+
+// The `@struct` constructor `(out this, forward m_: T, ...)` that sets each
+// data member, and a defaulted default constructor when every member has an
+// initializer and the type has none.
+auto add_memberwise_constructor(ir_program& program, ir_declaration& declaration) -> void {
     auto constructor = ir_declaration{};
     constructor.kind = declaration_kind::function;
     constructor.name = declaration.name;
@@ -717,12 +743,12 @@ auto apply_struct(ir_program& program, ir_declaration& declaration,
             std::make_unique<statement>(statement_kind::expression));
         assignment->span = declaration.span;
         assignment->as<statement::expression_form>().text =
-            parsed_expression{member.name + " = " + member.name + "_"};
+            parsed_expression{"this." + member.name + " = " + member.name + "_"};
     }
     if (constructor.parameters.size() == 1) return;
     constructor.function_statements = std::move(body);
     add_member(program, declaration, std::move(constructor));
-    if (has_all_initializers) {
+    if (has_all_initializers && !has_default_constructor(declaration)) {
         add_member(program, declaration, make_defaulted_default_constructor(declaration));
     }
 }
@@ -771,16 +797,7 @@ auto apply_basic_value(ir_program& program, ir_declaration& declaration,
         }
     }
     if (!apply_copyable(program, declaration, diagnostics)) return;
-    const auto has_default_constructor = std::any_of(
-        declaration.members.begin(), declaration.members.end(), [](const auto& member) {
-            return member.special_member ==
-                    ir_declaration::special_member_kind::user_default_constructor ||
-                member.special_member ==
-                    ir_declaration::special_member_kind::default_constructor ||
-                member.special_member ==
-                    ir_declaration::special_member_kind::defaulted_default_constructor;
-        });
-    if (!has_default_constructor) {
+    if (!has_default_constructor(declaration)) {
         // Not `explicit`, so an array of values can be list-initialized. Its
         // empty body must initialize every member, as a user-written one must.
         auto constructor = make_defaulted_default_constructor(declaration);
@@ -1034,6 +1051,14 @@ auto apply_enum(ir_program& program, ir_declaration& declaration,
     };
     const auto flags = has_metaclass(declaration, "flag_enum");
     const auto metaclass = std::string{flags ? "flag_enum" : "enum"};
+    // Each enumerator is a constant of the enum's type, and `x: type == v`
+    // declares a type alias.
+    if (declaration.name == "type") {
+        error("enum-named-type", declaration.span,
+              "an @" + metaclass + " cannot be named 'type': its enumerators, declared "
+              "'name: type == value', would be type aliases");
+        return;
+    }
     const auto position = static_cast<std::size_t>(
         std::find(declaration.metaclasses.begin(), declaration.metaclasses.end(), metaclass) -
         declaration.metaclasses.begin());
@@ -1824,6 +1849,13 @@ auto apply_ordered(ir_program& program, ir_declaration& declaration, std::string
 // `@hashable`: `hash()` combines the hash of each base and data member.
 auto apply_hashable(ir_program& program, ir_declaration& declaration,
                     std::vector<diagnostic>& diagnostics) -> void {
+    // Its alternatives share storage, which a memberwise hash cannot read.
+    if (has_metaclass(declaration, "union")) {
+        diagnostics.push_back({
+            "hashable-union", diagnostic_severity::error, declaration.span,
+            "a @union cannot be @hashable: its alternatives share storage"});
+        return;
+    }
     auto body = std::make_shared<function_body>();
     const auto add_statement = [&](statement_kind kind, std::string text) {
         auto& added = body->statements.emplace_back(std::make_unique<statement>(kind));
@@ -1847,7 +1879,7 @@ auto apply_hashable(ir_program& program, ir_declaration& declaration,
         }
         add_statement(statement_kind::expression, "cpp2::hash_combine(ret, " +
             (is_base_member(member) ? member.type.text + "::hash()"
-                                    : "std::hash<" + member.type.text + ">()(" + member.name + ")") +
+                                    : "std::hash<" + member.type.text + ">()(this." + member.name + ")") +
             ")");
     }
     if (body->statements.size() == 1) {
@@ -2427,6 +2459,30 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
     return found != nullptr && found->kind == declaration_kind::type ? found : nullptr;
 }
 
+// Likewise a non-member `++` or `--` whose operand is a type declared here
+// that cannot be copied.
+auto mark_free_postfix_counterparts(ir_program& program) -> void {
+    static const auto file_scope = ir_declaration{};
+    const auto visit = [&](const auto& self, std::vector<ir_declaration>& declarations,
+                           const ir_declaration& scope) -> void {
+        for (auto& declaration : declarations) {
+            if (declaration.kind == declaration_kind::namespace_node) {
+                self(self, declaration.members, declaration);
+                continue;
+            }
+            if (declaration.kind != declaration_kind::function ||
+                (declaration.name != "operator++" && declaration.name != "operator--") ||
+                declaration.parameters.size() != 1) {
+                continue;
+            }
+            const auto* type = find_type_declaration(program, scope, nullptr,
+                                                     declaration.parameters.front().type);
+            declaration.omits_postfix = type != nullptr && is_noncopyable(*type);
+        }
+    };
+    visit(visit, program.declarations, file_scope);
+}
+
 // `@sealed`: a `@polymorphic_base` or `@interface` whose derived types are all
 // in this translation unit. The lowering is `seal_hierarchies`, once every type
 // is reflected and the derived types are known.
@@ -2965,7 +3021,17 @@ auto reflect_type(ir_program& program, ir_declaration& declaration, ir_declarati
         mark_postfix_counterparts(declaration);
         break;
     case member_generation::bases:
-        apply_base_initializers(declaration);
+        // A `@struct` whose copy and move members a later metafunction
+        // generates is no aggregate, so it gets the memberwise constructor and
+        // every generated member.
+        if (has_constructor_with_that(declaration)) {
+            if (std::none_of(declaration.members.begin(), declaration.members.end(),
+                             is_base_member)) {
+                add_memberwise_constructor(program, declaration);
+            }
+            finish_type(program, declaration, diagnostics);
+        }
+        else apply_base_initializers(declaration);
         break;
     case member_generation::none:
         break;
@@ -3107,6 +3173,17 @@ auto apply_reflection(ir_program input, const experiment_set& experiments) -> re
                 "a function without a body cannot have contracts, which are checked in its "
                 "body"});
         }
+        // `++` and `--` update their operand in place (common.md), and the
+        // postfix form is generated.
+        if (value.kind == declaration_kind::function &&
+            (value.name == "operator++" || value.name == "operator--") &&
+            (value.parameters.size() != 1 ||
+             value.parameters.front().passing != passing_style::inout)) {
+            result.diagnostics.push_back({
+                "increment-parameters", diagnostic_severity::error, value.span,
+                "an " + value.name + " must have a single 'inout' parameter; its postfix form "
+                "is generated"});
+        }
         if (auto message = comparison_return_error(value); !message.empty()) {
             result.diagnostics.push_back({
                 "comparison-return-type", diagnostic_severity::error, value.span,
@@ -3134,6 +3211,7 @@ auto apply_reflection(ir_program input, const experiment_set& experiments) -> re
                 "'f: (virtual this) -> std::pair<int, int>'"});
         }
     });
+    mark_free_postfix_counterparts(program);
     if (experiments.enabled("sealed")) seal_hierarchies(program, result.diagnostics);
     if (experiments.enabled("trait")) check_trait_uses(program, traits, result.diagnostics);
     return result;

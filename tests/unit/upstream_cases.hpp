@@ -15,7 +15,8 @@ inline constexpr std::array upstream_cases{
     upstream_case{"mixed-float-literals.cpp2", true},
     upstream_case{"mixed-hello.cpp2", true},
     upstream_case{"mixed-intro-example-three-loops.cpp2", true},
-    upstream_case{"mixed-intro-for-with-counter-include-last.cpp2", true},
+    // A range for with a next clause binds its parameter inside the loop body.
+    upstream_case{"mixed-intro-for-with-counter-include-last.cpp2", false},
     upstream_case{"mixed-ufcs-multiple-template-arguments.cpp2", true},
     upstream_case{"pure2-assert-expected-not-null.cpp2", true},
     upstream_case{"pure2-assert-optional-not-null.cpp2", true},

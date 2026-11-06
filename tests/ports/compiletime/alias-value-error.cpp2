@@ -1,11 +1,12 @@
 // Source: declarations.md "Aliases": a type alias's value is a type-id, in
-// every scope. A value with more after the type, or none, is diagnosed, as
-// `t` shows for a `requires` condition with a top-level `==`, which ends the
-// condition: write `requires (N == 3)`. Upstream emits `using a = int = 3;`.
+// every scope. A value with more after the type, or none, is diagnosed. A
+// `requires` condition with a top-level `==`, as in `t`, ends at the `==`,
+// which would begin an alias: write `requires (N == 3)`. Upstream emits
+// `using a = int = 3;`.
 // expect-error: '=' is not part of the type
 // expect-error: 'x' is not part of the type
 // expect-error: expected a type, not '5'
-// expect-error: expected a type, not '3'
+// expect-error: this '==' ends the 'requires' constraint
 a: type == int = 3;
 b: type == std::vector<int> x;
 c: <T> type == 5;

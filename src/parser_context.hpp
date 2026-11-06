@@ -192,7 +192,8 @@ public:
         -> std::optional<std::size_t>;
     // Reports a `,` in [begin, end) outside brackets and template argument
     // lists; returns whether there was one.
-    auto diagnose_top_level_comma(std::size_t begin, std::size_t end) -> bool;
+    auto diagnose_top_level_comma(std::size_t begin, std::size_t end,
+                                  angle_rule rule = angle_rule::expression) -> bool;
     // Reports an access specifier at `index` before a declaration outside a
     // type; returns whether there was one.
     auto diagnose_misplaced_access(std::size_t index) -> bool;

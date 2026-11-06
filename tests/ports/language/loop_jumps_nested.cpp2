@@ -1,0 +1,68 @@
+// Source: functions.md "Loops" and "Loop names, break, and continue", and
+// "Definite last use". Exercises jumps in nested loops: a function
+// expression whose loop shares a name with the enclosing function's loop,
+// each `continue name` running its own loop's `next` clause; two range
+// `for` loops with `next` clauses nested on one line, each left by its own
+// `break`; jumps to an enclosing range `for` from a `while`; and the last
+// mentions of locals before `break` and `continue`, moved only where the
+// jump leaves the local's scope.
+#include <iostream>
+#include <string>
+#include <vector>
+
+see: (s: std::string) = std::cout << "<" << s << ">";
+see: (move s: std::string) = std::cout << "{" << s << "}";
+
+main: () = {
+    v: std::vector<int> = (1, 2, 3);
+    n := 0;
+    a: for v next n++ do (x) {
+        f := :() -> int = {
+            s := 0;
+            a: for v$ next s += 10 do (y) {
+                for v$ next s += 100 do (z) {
+                    if z == 2 { continue a; }
+                    if y == 3 { break a; }
+                    s++;
+                }
+            }
+            return s;
+        };
+        std::cout << f() << " ";
+        if x == 2 { continue a; }
+        if x == 3 { break a; }
+    }
+    std::cout << n << "\n";
+
+    p := 0;
+    q := 0;
+    for v next p++ do (x) { for v next q++ do (y) { if y == 2 { break; } } if x == 3 { break; } }
+    std::cout << p << " " << q << "\n";
+
+    c := 0;
+    o: for v next c++ do (x) {
+        (copy i := 0)
+        while i < 5 next i++ {
+            if i == x { continue o; }
+            if i == 3 { break o; }
+        }
+    }
+    std::cout << c << "\n";
+
+    outer: for v do (x) {
+        s: std::string = "s";
+        while true { see(s); break; }
+        see(s);
+        t: std::string = "t";
+        for v do (y) { if y == 1 { see(t); continue outer; } }
+        see(t);
+    }
+    std::cout << "\n";
+    for v do (x) {
+        w: std::string = "w";
+        if x == 1 { see(w); continue; }
+        if x == 2 { see(w); break; }
+        see(w);
+    }
+    std::cout << "\n";
+}

@@ -285,6 +285,24 @@ private:
                            "name a concept or a constexpr function instead");
             break;
         }
+        // `requires a == b = body` ends the constraint at `==`, leaving the
+        // body `b = body`; a typed value or function expression begins at `:`.
+        if (token_at(index_).text == "==") {
+            const auto end = context_.token_count() - 1;
+            const auto after = parser_detail::find_top_level(tokens_, index_ + 1, end,
+                parser_detail::angle_rule::expression, [&](std::size_t position) {
+                    const auto& text = token_at(position).text;
+                    return text == "=" || text == ":" || text == ";" || text == "{" ||
+                        text == "}";
+                });
+            if (after < end && token_at(after).text == "=") {
+                add_diagnostic("requires-comparison", token_at(index_).span,
+                               "this '==' ends the 'requires' constraint and begins the "
+                               "body - parenthesize a comparison in a constraint, as "
+                               "'requires (a == b)'");
+                return false;
+            }
+        }
         // The constraint ends the declaration's kind.
         if (is_contract_start(index_)) {
             add_diagnostic("contract-after-requires", token_at(index_).span,
@@ -722,6 +740,13 @@ private:
                 continue;
             }
             split_colon_equals();
+            // Only an enumerator, `name;`, omits the ':'.
+            if (!at_eof() && token_at(index_).text != ":" && token_at(index_).text != ";") {
+                add_diagnostic("missing-declaration-separator", token_at(name).span,
+                               "expected ':' after declaration name");
+                skip_member(before);
+                continue;
+            }
             if (!at_eof() && token_at(index_).text == ":") {
                 ++index_;
                 if (!at_eof() && token_at(index_).text == "<" &&

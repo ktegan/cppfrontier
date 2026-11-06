@@ -532,7 +532,7 @@ TEST_CASE("deferred locals cannot be read in conditions, parameters, captures or
              "x: int; if x > 0 { } x = 1;",
              "x: int; while x > 0 { } x = 1;",
              "x: int; do { } while x > 0; x = 1;",
-             "x: int; i := 0; while i < 1 next x = 2 { i++; } x = 1;",
+             "x: int; i := 0; while i < 1 next i += x { i++; } x = 1;",
              "x: int; for (x) do (e) { } x = 1;",
              "x: int; (copy y := x) { } x = 1;",
              "x: int; l := :() = x$; x = 1;",
@@ -1179,4 +1179,20 @@ TEST_CASE("an uninitialized contract group or flag is reported at its name",
              "}\n") == "3:27 use-before-initialization; ");
     CHECK(at("f: (out g: cpp2::contract_group) pre<g>(true) = { g = (); }\n") ==
           "1:38 use-before-initialization; ");
+}
+
+TEST_CASE("an assignment in a next clause is an initialization inside a loop",
+          "[safety][initializers][loops][hunt]") {
+    for (const auto* body : {
+             "x: int; i := 0; while i < 1 next x = 2 { i++; } x = 1;",
+             "x: int; i := 0; do { i++; } next x = i while i < 2; x = 1;",
+             "x: int; v: std::vector<int> = (); for v next x = 1 do (e) { } x = 1;",
+         }) {
+        const auto result = cppfrontier::translator{}.translate_source(
+            std::string{"main: () = { "} + body + " }\n");
+        INFO(body);
+        REQUIRE(result.diagnostics.size() == 1);
+        CHECK(result.diagnostics.front().message ==
+              "local variable x cannot be initialized inside a loop");
+    }
 }

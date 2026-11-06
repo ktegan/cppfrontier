@@ -762,9 +762,10 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
     return true;
 }
 
-auto token_cursor::diagnose_top_level_comma(std::size_t begin, std::size_t end) -> bool {
+auto token_cursor::diagnose_top_level_comma(std::size_t begin, std::size_t end, angle_rule rule)
+    -> bool {
     end = std::min(end, token_count());
-    const auto items = top_level_items(*tokens_, begin, end);
+    const auto items = top_level_items(*tokens_, begin, end, rule);
     if (items.size() < 2) return false;
     const auto comma = items.front().first == begin ? items.front().second : begin;
     add_diagnostic("top-level-comma", diagnostic_severity::error, token_at(comma).span,

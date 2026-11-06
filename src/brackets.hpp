@@ -136,6 +136,8 @@ auto template_argument_close(Text text, Operand operand, std::size_t open, std::
     auto angles = std::size_t{0};
     auto groups = std::size_t{0};
     auto typed_value = false;
+    // The `angles` at the typed value's `:`; a `,` in a deeper list is its type's.
+    auto typed_angles = std::size_t{0};
     for (auto index = open; index < end; ++index) {
         const std::string_view value = text(index);
         if (value == ";" || value == "{" || value == "}") return std::nullopt;
@@ -144,8 +146,11 @@ auto template_argument_close(Text text, Operand operand, std::size_t open, std::
             if (groups-- == 0) return std::nullopt;
         }
         else if (groups != 0) continue;
-        else if (value == ":") typed_value = true;
-        else if (value == ",") typed_value = false;
+        else if (value == ":") {
+            typed_value = true;
+            typed_angles = angles;
+        }
+        else if (value == "," && angles <= typed_angles) typed_value = false;
         else if (value == "<") ++angles;
         else if (const auto count = angle_closes(value); count != 0) {
             if (count < angles) angles -= count;
@@ -200,7 +205,13 @@ auto template_argument_closes(Text text, Operand operand, std::size_t end)
             else current.scans.clear();
         }
         else if (value == ":") current.colon = index;
-        else if (value == ",") current.comma = index;
+        // A `,` in a template list begun after the `:` is in the typed value's type.
+        else if (value == ",") {
+            if (!current.colon || current.scans.empty() ||
+                current.scans.back().open < *current.colon) {
+                current.comma = index;
+            }
+        }
         else if (value == "<") {
             current.scans.push_back({index, current.angles});
             ++current.angles;

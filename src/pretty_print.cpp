@@ -16,9 +16,9 @@ constexpr std::array<std::string_view, 8> passing_words{{
     "in", "copy", "inout", "out", "move", "forward", "in_ref", "forward_ref",
 }};
 
-constexpr std::array<std::array<std::string_view, 5>, 11> binary_levels{{
-    {"..<", "..="}, {"||"}, {"&&"}, {"|"}, {"^"}, {"&"}, {"==", "!="}, {"<", ">", "<=", ">=", "<=>"},
-    {"<<", ">>"}, {"+", "-"}, {"*", "/", "%"},
+constexpr std::array<std::array<std::string_view, 5>, 12> binary_levels{{
+    {"..<", "..="}, {"||"}, {"&&"}, {"|"}, {"^"}, {"&"}, {"==", "!="}, {"<", ">", "<=", ">="},
+    {"<=>"}, {"<<", ">>"}, {"+", "-"}, {"*", "/", "%"},
 }};
 
 constexpr std::array<std::string_view, 11> assignment_operators{{

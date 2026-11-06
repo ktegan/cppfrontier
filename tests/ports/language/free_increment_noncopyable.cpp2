@@ -1,0 +1,31 @@
+// Source: common.md "Operators": for a copyable type, the postfix form of a
+// written `operator++` or `operator--` is generated for Cpp1 callers, and
+// returns a copy of the old value.
+// Exercises: non-member `++` and `--` on a type that cannot be copied, which
+// get no postfix form, as a member one does not; and on a copyable type,
+// whose generated postfix form a Cpp1 caller uses. Upstream generates the
+// non-member postfix form for every type, which does not compile for the first.
+#include <iostream>
+
+ticket: type = {
+    public n: int = 0;
+}
+operator++: (inout t: ticket) -> forward ticket = { t.n += 2; return t; }
+operator--: (inout t: ticket) -> forward ticket = { t.n -= 1; return t; }
+
+score: @value type = {
+    public n: int = 0;
+}
+operator++: (inout s: score) -> forward score = { s.n += 10; return s; }
+
+main: () = {
+    t: ticket = ();
+    t++;
+    t++;
+    t--;
+    std::cout << t.n << "\n";
+    s: score = ();
+    s++;
+    old := operator++(s, 0);
+    std::cout << old.n << " " << s.n << "\n";
+}

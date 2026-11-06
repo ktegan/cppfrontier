@@ -2044,7 +2044,7 @@ TEST_CASE("preconditions are checked on function entry", "[pipeline][misc-fixes]
                            "{ cpp2::bounds_safety.report_violation(\"\"); }") !=
           std::string::npos);
     CHECK(result.cpp1.find("auto f(cpp2::impl::in<int> x) -> int  {\n#line 4\n    if (cpp2::cpp2_default"
-                           ".is_active() && !(cpp2::impl::cmp_greater(x,0)) ) { cpp2::cpp2_default.report_violation("
+                           ".is_active() && !(cpp2::impl::cmp_greater(x,cpp2::impl::zero)) ) { cpp2::cpp2_default.report_violation("
                            "CPP2_CONTRACT_MSG(\"positive\")); }\n#line 4\n    return x;") != std::string::npos);
 }
 
@@ -2359,8 +2359,9 @@ TEST_CASE("mixed programs keep source lines, chained comparisons, and contracts"
     INFO(result.cpp1);
     CHECK(result.cpp1.find("cpp2_finally_presuccess.add([&, _0 = CPP2_UFCS(ssize)(vec)]{") !=
           std::string::npos);
-    CHECK(result.cpp1.find("[_0 = 0, _1 = where, _2 = CPP2_UFCS(ssize)(vec)]{ return "
-                           "cpp2::impl::cmp_less_eq(_0,_1) && cpp2::impl::cmp_less_eq(_1,_2); }()") !=
+    CHECK(result.cpp1.find("[_1 = where, _2 = CPP2_UFCS(ssize)(vec)]{ return "
+                           "cpp2::impl::cmp_less_eq(cpp2::impl::zero,_1) && "
+                           "cpp2::impl::cmp_less_eq(_1,_2); }()") !=
           std::string::npos);
     CHECK(result.cpp1.find("cpp2::impl::cmp_greater_eq(_0,_1) && cpp2::impl::cmp_greater(_1,_2)") !=
           std::string::npos);
@@ -2591,7 +2592,7 @@ TEST_CASE("last uses follow branches and stop at loops", "[last-use]") {
         "}\n"
         "inner: () = { while true { z := 1; g(z); } }\n");
     INFO(cpp1);
-    CHECK(cpp1.find("g(y);\n    if (cpp2::impl::cmp_greater(x,0)) {\n#line 4\n"
+    CHECK(cpp1.find("g(y);\n    if (cpp2::impl::cmp_greater(x,cpp2::impl::zero)) {\n#line 4\n"
                     "        g(cpp2::move(x));") != std::string::npos);
     CHECK(cpp1.find("g(x);\n#line 4\n        g(cpp2::move(x));\n#line 4\n"
                     "        g(cpp2::move(y));") !=
@@ -2710,7 +2711,7 @@ TEST_CASE("UFCS outside function bodies uses the nonlocal macros", "[ufcs]") {
     CHECK(cpp1.find("int n {CPP2_UFCS_NONLOCAL(size)(v)};") != std::string::npos);
     CHECK(cpp1.find("int auto_3_1 {CPP2_UFCS_NONLOCAL(size)(v)};") != std::string::npos);
     CHECK(cpp1.find("a = (CPP2_UFCS_NONLOCAL(size)(v))") != std::string::npos);
-    CHECK(cpp1.find("requires ((cpp2::impl::cmp_greater(x.size(),0)))") != std::string::npos);
+    CHECK(cpp1.find("requires ((cpp2::impl::cmp_greater(x.size(),cpp2::impl::zero)))") != std::string::npos);
     CHECK(cpp1.find("int m {CPP2_UFCS(size)(v)};") != std::string::npos);
     CHECK(cpp1.find("a {CPP2_UFCS_NONLOCAL(size)(v)}") != std::string::npos);
 }
@@ -2789,8 +2790,9 @@ TEST_CASE("for ranges may be function expressions and next clauses may discard",
         "    for v next _ = 0 do (j) std::cout << j;\n"
         "}\n");
     INFO(cpp1);
-    CHECK(cpp1.find("for (auto const& i : [_0 = v]() mutable -> decltype(auto) { return _0; }())") !=
+    CHECK(cpp1.find("for (auto&& __cpp2_element_5_5 : [_0 = v]() mutable -> decltype(auto) { return _0; }())") !=
           std::string::npos);
+    CHECK(cpp1.find("auto const& i = CPP2_FORWARD(__cpp2_element_5_5);") != std::string::npos);
     CHECK(cpp1.find("static_cast<void>([](auto&& x) -> decltype(auto) { return CPP2_FORWARD(x); }(v));") !=
           std::string::npos);
     CHECK(cpp1.find("static_cast<void>(0);") != std::string::npos);
@@ -2858,7 +2860,7 @@ TEST_CASE("pure2-last-use lowering details", "[misc-remaining][last-use]") {
     CHECK(cpp1.find("S([[maybe_unused]] S&& that) noexcept") != std::string::npos);
     CHECK(cpp1.find("operator=") == std::string::npos);
     CHECK(cpp1.find("cpp2::impl::is<decltype(f)>(cpp2::move(f))") != std::string::npos);
-    CHECK(cpp1.find("} while (cpp2::impl::cmp_greater(i,0));\n") != std::string::npos);
+    CHECK(cpp1.find("} while (cpp2::impl::cmp_greater(i,cpp2::impl::zero));\n") != std::string::npos);
     CHECK(cpp1.find("while (while") == std::string::npos);
     CHECK(cpp1.find(": { cpp2::move(i) + 1, 2 })") != std::string::npos);
     CHECK(cpp1.find("[_0 = std::array<int,[](auto const& x) -> decltype(auto) { return x; }(1)>()]") !=
@@ -3569,11 +3571,11 @@ TEST_CASE("last uses in contracts, inspect and statement parameters", "[last-use
         "    (inout t := x) g(t);\n"
         "}\n");
     INFO(cpp1);
-    CHECK(cpp1.find("!(cpp2::impl::cmp_greater(x,0)) ) { cpp2::cpp2_default.report_violation(\"\"); }\n"
+    CHECK(cpp1.find("!(cpp2::impl::cmp_greater(x,cpp2::impl::zero)) ) { cpp2::cpp2_default.report_violation(\"\"); }\n"
                     "#line 2\n    g(cpp2::move(x));") !=
           std::string::npos);
     // A postcondition is checked after the body, so it is the last use.
-    CHECK(cpp1.find("!(cpp2::impl::cmp_greater(x,0)) ) { cpp2::cpp2_default.report_violation(\"\"); }} );\n"
+    CHECK(cpp1.find("!(cpp2::impl::cmp_greater(x,cpp2::impl::zero)) ) { cpp2::cpp2_default.report_violation(\"\"); }} );\n"
                     "#line 3\n    g(x);\n}") !=
           std::string::npos);
     // A returned name is checked before it is moved into the result.
@@ -3582,7 +3584,7 @@ TEST_CASE("last uses in contracts, inspect and statement parameters", "[last-use
     CHECK(cpp1.find("g(cpp2::move(y));\n}") != std::string::npos);
     // A mention in an assertion is a use that is never moved.
     CHECK(cpp1.find("g(x);\n#line 6\n"
-                    "    if (cpp2::cpp2_default.is_active() && !(cpp2::impl::cmp_greater(x,0)) )") !=
+                    "    if (cpp2::cpp2_default.is_active() && !(cpp2::impl::cmp_greater(x,cpp2::impl::zero)) )") !=
           std::string::npos);
     CHECK(cpp1.find("auto&& __cpp2_expr = CPP2_FORWARD(x);") != std::string::npos);
     // The subject and an alternative's value are in one statement.
@@ -4384,7 +4386,7 @@ TEST_CASE("each contract check keeps the line of its clause", "[pipeline][contra
         "}\n");
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
-    const auto pre = result.cpp1.find("#line 2\n    if (cpp2::cpp2_default.is_active() && !(cpp2::impl::cmp_greater(x,0))");
+    const auto pre = result.cpp1.find("#line 2\n    if (cpp2::cpp2_default.is_active() && !(cpp2::impl::cmp_greater(x,cpp2::impl::zero))");
     REQUIRE(pre != std::string::npos);
     // The postcondition follows on line 3, and the statement on line 5.
     CHECK(result.cpp1.find("\n    cpp2_finally_presuccess.add(", pre) != std::string::npos);
@@ -4418,4 +4420,50 @@ TEST_CASE("a function expression in a member function captures only this by refe
     // An uncaptured local `x` is rejected by the Cpp1 compiler, not captured by reference.
     CHECK(result.cpp1.find("[this, _0 = cpp2::move(x)]() mutable -> int {") != std::string::npos);
     CHECK(result.cpp1.find("[this]() -> int { return x; }") != std::string::npos);
+}
+
+TEST_CASE("a deduced move statement or loop parameter takes only an rvalue, and a typed "
+          "forward one a value convertible to its type", "[pipeline][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "main: () = {\n"
+        "    s: std::string = \"abc\";\n"
+        "    v: std::vector<std::string> = (\"a\");\n"
+        "    (move u := s) { _ = u; }\n"
+        "    for v do (move x) { _ = x; }\n"
+        "    for v next s += \".\" do (move y) { _ = y; }\n"
+        "    for v do (forward f: int) { _ = f; }\n"
+        "    (forward g: int = s) { _ = g; }\n"
+        "    _ = s;\n"
+        "}\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    CHECK(result.cpp1.find("auto&& u{s}; static_assert(!std::is_lvalue_reference_v<decltype(u)>, "
+                           "\"a 'move' parameter takes an rvalue\");") != std::string::npos);
+
+    const auto compiler = std::string{CPPFRONTIER_GXX};
+    if (compiler.empty()) SKIP("g++ is unavailable");
+    const auto scratch = test_support::scratch_directory("cppfrontier-move-statement-parameter");
+    std::filesystem::create_directories(scratch);
+    const auto cpp1_path = scratch / "move-statement-parameter.cpp";
+    test_support::write_file(cpp1_path,
+        "#define CPP2_INCLUDE_STD Yes\n#include \"cpp2util.h\"\n" + result.cpp1);
+    const auto compiler_result = test_support::run_process(
+        {compiler, "-std=c++23", "-I", CPPFRONTIER_RUNTIME_INCLUDE, "-fsyntax-only",
+         cpp1_path.string()}, scratch, std::chrono::seconds{60});
+    INFO(compiler_result.output);
+    CHECK(compiler_result.exit_status != 0);
+    // Each failure is on its parameter's line.
+    for (const auto* line : {"input.cpp2:4:", "input.cpp2:5:", "input.cpp2:6:"}) {
+        const auto at = compiler_result.output.find(line);
+        REQUIRE(at != std::string::npos);
+        CHECK(compiler_result.output.find("error: static assertion failed: a 'move' parameter",
+                                          at) == compiler_result.output.find("error:", at));
+    }
+    for (const auto* line : {"input.cpp2:7:", "input.cpp2:8:"}) {
+        const auto at = compiler_result.output.find(line);
+        REQUIRE(at != std::string::npos);
+        CHECK(compiler_result.output.find("error: static assertion failed: a 'forward' parameter",
+                                          at) == compiler_result.output.find("error:", at));
+    }
 }

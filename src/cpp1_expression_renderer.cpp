@@ -669,18 +669,33 @@ private:
                 const std::vector<std::string>& texts,
                 const std::vector<std::size_t>& templated = {}) -> std::string {
         auto result = std::string{};
+        // A space keeps two pieces from joining into another token, as `-` and
+        // `--b` into `---b`, which Cpp1 reads as `-- -b`, or `%` and `::k` into
+        // the digraph `%:`.
+        const auto append = [&](std::string_view piece) {
+            if (!result.empty() && !piece.empty()) {
+                const auto left = result.back();
+                const auto right = piece.front();
+                if ((left == right && (left == '+' || left == '-' || left == '&')) ||
+                    (left == '/' && (right == '*' || right == '/')) ||
+                    (left == '%' && right == ':')) {
+                    result += ' ';
+                }
+            }
+            result += piece;
+        };
         auto child = std::size_t{0};
         for (auto index = first; index < last;) {
             while (child < children.size() && children[child].last <= index) ++child;
             if (index != first) result += leading(index);
             if (child < children.size() && children[child].first == index) {
-                result += texts[child];
+                append(texts[child]);
                 index = children[child].last;
                 ++child;
             }
             else {
                 if (std::ranges::find(templated, index) != templated.end()) result += "template ";
-                result += token_text(index++);
+                append(token_text(index++));
             }
         }
         return result;
@@ -1013,7 +1028,8 @@ private:
         }
     }
 
-    // A requires-expression parameter as a Cpp1 declaration: `inout a: T` is `T& a`.
+    // A requires-expression parameter as a Cpp1 declaration: `inout a: T` is `T& a`,
+    // and the pack `as...: Ts` is `Ts const& ...as`.
     auto requires_parameter(const expression& node) -> std::string {
         const auto passing = node.op == node.first ? std::string_view{} : token(node.first);
         const auto* qualifier = passing == "copy" ? "" : passing == "inout" || passing == "out"
@@ -1024,7 +1040,8 @@ private:
                                                options_.scopes, options_.point, {},
                                                type_options());
         return render_cpp1_type_declaration(type,
-            (type.core().is_function() ? "" : qualifier) + std::string{token(node.op)});
+            std::string{type.core().is_function() ? "" : qualifier} +
+                (token(node.op + 1) == "..." ? "..." : "") + std::string{token(node.op)});
     }
 
     // `subject is pattern`, where `pattern` is a type-id or a value. A concept
@@ -1086,7 +1103,8 @@ private:
     }
 
     // Whether the qualifier of `node`, which ends at `separator`, names a base
-    // of the type whose members are visible, as `Base` in `Base::f`.
+    // of the type whose members are visible, as `Base` in `Base::f`, or an
+    // element of a pack of bases.
     [[nodiscard]] auto names_base_member(const expression& node, std::size_t separator) const
         -> bool {
         if (options_.scopes == nullptr || !options_.point.valid()) return false;
@@ -1097,7 +1115,8 @@ private:
                                  options_.point, {}, type_options()),
             options_));
         return std::ranges::any_of(type->bases, [&](const type_id& base) {
-            return render_cpp1_expression_type(base) == qualifier;
+            return render_cpp1_expression_type(
+                       base.kind == type_kind::pack ? base.children.front() : base) == qualifier;
         });
     }
 
@@ -1629,7 +1648,8 @@ private:
     // A comparison with an `either_sign_literal` is `cmp_less_literal(a,b)`, which
     // rejects only `bool` operands.
     // `a < b <= c` evaluates each operand once, as upstream:
-    // `[_0 = a, _1 = b, _2 = c]{ return cmp_less(_0,_1) && cmp_less_eq(_1,_2); }()`.
+    // `[_0 = a, _1 = b, _2 = c]{ return cmp_less(_0,_1) && cmp_less_eq(_1,_2); }()`,
+    // or with `constant`, `(cmp_less(a,b) && cmp_less_eq(b,c))`.
     // Chains mixing `<` with `>`, or containing `!=`, are rendered unchanged.
     auto render_comparison_chain(const expression& node, const std::vector<std::string>& texts)
         -> std::optional<std::string> {
@@ -1645,23 +1665,43 @@ private:
             }
             kinds += kind;
         }
+        // The literal 0 is `cpp2::impl::zero`, which a comparison category
+        // compares with as the literal.
+        const auto zero = [&](const expression& operand, const std::string& text) {
+            return text == "0" && operand.kind == expression_kind::literal &&
+                operand.last == operand.first + 1;
+        };
         const auto checked = [&](std::size_t index, const std::string& lhs,
                                  const std::string& rhs) {
             const auto op = operator_text(index);
             if (op == "==" || !options_.check_comparisons) return lhs + op + rhs;
             const auto literal = either_sign_literal(node.children[index - 1]) ||
                 either_sign_literal(node.children[index]);
+            auto left = lhs;
+            auto right = rhs;
+            if (zero(node.children[index], rhs)) right = "cpp2::impl::zero";
+            else if (zero(node.children[index - 1], lhs)) left = "cpp2::impl::zero";
             return std::string{op == "<" ? "cpp2::impl::cmp_less" : op == "<=" ? "cpp2::impl::cmp_less_eq"
                 : op == ">" ? "cpp2::impl::cmp_greater" : "cpp2::impl::cmp_greater_eq"} +
-                (literal ? "_literal(" : "(") + lhs + "," + rhs + ")";
+                (literal ? "_literal(" : "(") + left + "," + right + ")";
         };
         if (node.children.size() == 2) {
             if (kinds == "e" || !options_.check_comparisons) return std::nullopt;
             return checked(1, texts[0], texts[1]);
         }
-        // A literal operand is compared as itself, a constant the compiler knows is non-negative.
+        if (options_.constant) {
+            auto body = std::string{};
+            for (auto index = std::size_t{1}; index < node.children.size(); ++index) {
+                if (!body.empty()) body += " && ";
+                body += checked(index, texts[index - 1], texts[index]);
+            }
+            return "(" + body + ")";
+        }
+        // A literal operand is compared as itself: `0`, or a constant the compiler
+        // knows is non-negative.
         const auto literal = [&](std::size_t index) {
-            return either_sign_literal(node.children[index]);
+            return zero(node.children[index], texts[index]) ||
+                either_sign_literal(node.children[index]);
         };
         auto captures = std::string{};
         for (auto index = std::size_t{0}; index < node.children.size(); ++index) {
