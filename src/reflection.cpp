@@ -2459,10 +2459,23 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
         }
         return nullptr;
     };
+    // The declarations enclosing `parent`, outermost first, and `parent`.
+    auto enclosing = std::vector<const ir_declaration*>{};
+    const auto find_path = [&](const auto& self, const std::vector<ir_declaration>& declarations)
+        -> bool {
+        for (const auto& candidate : declarations) {
+            enclosing.push_back(&candidate);
+            if (&candidate == parent || self(self, candidate.members)) return true;
+            enclosing.pop_back();
+        }
+        return false;
+    };
+    if (parent != nullptr && !find_path(find_path, program.declarations)) enclosing = {parent};
     const auto& first = type.components.front().identifier;
     const auto* found = type.is_global ? nullptr : find_in(type_scope.members, first);
-    if (found == nullptr && parent != nullptr && !type.is_global) {
-        found = find_in(parent->members, first);
+    for (auto scope = enclosing.rbegin(); found == nullptr && !type.is_global &&
+         scope != enclosing.rend(); ++scope) {
+        found = find_in((*scope)->members, first);
     }
     if (found == nullptr) found = find_in(program.declarations, first);
     for (auto position = std::size_t{1}; found != nullptr && position < type.components.size();
