@@ -1120,6 +1120,23 @@ TEST_CASE("@print shows metafunction arguments apart from template parameters",
     CHECK(result.printed.find("b:/* @print @value */ <T: type, > type = \n") != std::string::npos);
 }
 
+TEST_CASE("@print splits an interpolation's format where lowering does",
+          "[reflection][print][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "call: (f) -> int = f();\n"
+        "t: @print type = {\n"
+        "    s: (this, x: int) -> std::string =\n"
+        "        \"(call(:() = 5;))$ (:() = x$;())$ (x:>5)$ (1 + :() = 2;():<3)$\";\n"
+        "}\n");
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.printed);
+    CHECK(result.printed.find("\"\" + cpp2::to_string(call(:() = 5;)) + \" \" + "
+                              "cpp2::to_string(:() = x$;()) + \" \" + "
+                              "cpp2::to_string(x, \"{:>5}\") + \" \" + "
+                              "cpp2::to_string(1 + :() = 2;(), \"{:<3}\") + \"\"") !=
+          std::string::npos);
+}
+
 TEST_CASE("@print expands interpolations as lowering reads them", "[reflection][print][hunt]") {
     const auto result = cppfrontier::translator{}.translate_source(
         "t: @print type = {\n"

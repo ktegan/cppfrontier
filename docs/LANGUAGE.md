@@ -211,8 +211,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   for the members and member functions they name; a local or parameter of
   the member function needs `$`, as in any other function.
 - **Function expressions.** A function expression begins where an
-  expression can begin, also after `is`, a loop's `next`, a comprehension's
-  `yield` and the `do (e)` of a braceless `for` body. After an expression
+  expression can begin, also after `is`, `inspect`, a loop's `next`, a
+  comprehension's `yield` and the `do (e)` of a braceless `for` body, but not
+  after a member access `.` or `..`. After an expression
   body, `:(x) = f(x);(a)` invokes the function when the parenthesized text is an
   expression list. Before `)`, `]`, `,`, `.`, `is`, `as`, a template argument
   list's `>` or a braced initializer's `}`, the `;` ends only the function
@@ -260,7 +261,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Pack captures.** A capture whose expression mentions an unexpanded
   parameter pack, `xs$...` or `(xs + 1)$...`, captures each element: it is
   the init-capture pack `..._0 = xs`, in a function expression or a
-  postcondition. `sizeof...(xs)$` is one value.
+  postcondition. `sizeof...(xs)$` is one value. A function expression
+  captures each element only when it expands the capture, in an item of a
+  list, block or fold that holds a `...`, as in `f(xs$...)`, `(... + xs$)` or
+  `sizeof...(xs$)`; otherwise it is the pattern of an expansion around it,
+  `(:() = xs$ * 2;() + ...)`, and captures one element, `_0 = xs`.
 - **Postcondition captures in a function expression.** A capture in a
   function expression's postcondition, in its condition, message, group or
   flags and also in an interpolation, whose expression names one of its

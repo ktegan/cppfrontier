@@ -62,10 +62,11 @@ auto is_passing_word(std::string_view text) -> bool {
 }
 
 // A `:` begins an unnamed function where an expression can begin: after an
-// operator, a bracket other than `)` or `]`, a keyword that an expression
-// follows (`return`, `for`, `if`, `while`, `throw`, `is`, a loop's `next` or a
-// comprehension's `yield`), or the `)` of a `for` statement's `do (e)`. After
-// a name it declares that name.
+// operator other than a member access `.` or `..`, a bracket other than `)` or
+// `]`, a keyword that an expression follows (`return`, `for`, `if`, `while`,
+// `throw`, `is`, `inspect`, `requires`, a loop's `next` or a comprehension's
+// `yield`), or the `)` of a `for` statement's `do (e)`. After a name it
+// declares that name.
 auto begins_function_expression(const token_list& tokens, std::size_t position) -> bool {
     if (position == 0 || position + 1 >= tokens.size() || tokens[position].text != ":") {
         return false;
@@ -74,7 +75,8 @@ auto begins_function_expression(const token_list& tokens, std::size_t position) 
     if (next != "(" && next != "<") return false;
     const auto& previous = tokens[position - 1];
     if (previous.text == "return" || previous.text == "for" || previous.text == "if" ||
-        previous.text == "while" || previous.text == "throw" || previous.text == "is") {
+        previous.text == "while" || previous.text == "throw" || previous.text == "is" ||
+        previous.text == "inspect" || previous.text == "requires") {
         return true;
     }
     // A loop's `next` clause and a comprehension's `yield` value are
@@ -103,8 +105,8 @@ auto begins_function_expression(const token_list& tokens, std::size_t position) 
             left.kind == token_kind::pointer_dereference || left.text == ")" || left.text == "]";
     }
     return previous.kind == token_kind::punctuation && previous.text != ")" &&
-        previous.text != "]" &&
-        previous.text != ">" && previous.text != ">>" && !previous.text.starts_with("operator");
+        previous.text != "]" && previous.text != "." && previous.text != ".." &&
+        !previous.text.starts_with("operator");
 }
 
 struct extent final {
@@ -245,14 +247,21 @@ auto capture_begin(const token_list& tokens, std::size_t begin, std::size_t posi
         if (value.kind == token_kind::identifier || value.kind == token_kind::pointer_dereference ||
             value.text == "this" || value.text == "that") {
             --current;
-            if (current > begin + 1 &&
-                (tokens[current - 1].text == "." || tokens[current - 1].text == "::")) {
+            if (current > begin && tokens[current - 1].text == "::") {
+                --current;
+                // A leading `::` names the global namespace, as in `::g$`.
+                if (current == begin) return current;
+                const auto& scope = tokens[current - 1];
+                if (scope.kind != token_kind::identifier && scope.text != ">" &&
+                    scope.text != ")") {
+                    return current;
+                }
+                continue;
+            }
+            if (current > begin + 1 && tokens[current - 1].text == ".") {
                 --current;
                 // The lexer reads the member call `x..f()` as two `.`.
-                if (tokens[current].text == "." && current > begin + 1 &&
-                    tokens[current - 1].text == ".") {
-                    --current;
-                }
+                if (current > begin + 1 && tokens[current - 1].text == ".") --current;
                 continue;
             }
             return current;
@@ -325,6 +334,36 @@ auto entry_captures(const token_list& body) -> entry_capture_set {
         at = *close;
     }
     return result;
+}
+
+// Whether the tokens [begin, end) of `body` are in a pack expansion there: in
+// an item of an enclosing bracket or block, delimited by `,` or `;`, that holds
+// a `...` outside nested brackets, as in `f(x...)`, `(... + x)` and
+// `sizeof...(x)`.
+auto in_expansion(const token_list& body, std::size_t begin, std::size_t end) -> bool {
+    for (;;) {
+        auto found = false;
+        auto left = begin;
+        for (auto depth = 0; left > 0; --left) {
+            const auto& text = body[left - 1].text;
+            if (is_close_bracket(text)) ++depth;
+            else if (detail::is_open_bracket(text) && depth-- == 0) break;
+            else if (depth == 0 && (text == "," || text == ";")) break;
+            else if (depth == 0 && text == "...") found = true;
+        }
+        auto right = end;
+        for (auto depth = 0; right < body.size(); ++right) {
+            const auto& text = body[right].text;
+            if (detail::is_open_bracket(text)) ++depth;
+            else if (is_close_bracket(text) && depth-- == 0) break;
+            else if (depth == 0 && (text == "," || text == ";")) break;
+            else if (depth == 0 && text == "...") found = true;
+        }
+        if (found) return true;
+        if (left == 0 || right == body.size()) return false;
+        begin = left - 1;
+        end = right + 1;
+    }
 }
 
 // Whether the postfix expression ending just before the `$` at `position`
@@ -508,7 +547,7 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
                                tokens.begin() + static_cast<std::ptrdiff_t>(found->end)};
         // Captures are read from the back, so a repeated capture is placed at
         // its first occurrence; one in a string interpolation has no place.
-        const auto capture_name = [&](const std::string& text,
+        const auto capture_name = [&](const std::string& text, bool expanded,
                                       std::optional<source_position> begin = std::nullopt) {
             const auto existing = std::find_if(expression.captures.begin(),
                 expression.captures.end(), [&](const auto& capture) {
@@ -516,10 +555,12 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
                 });
             if (existing != expression.captures.end()) {
                 if (begin) existing->expression = parsed_expression{text, false, false, false, begin};
+                existing->expanded = existing->expanded || expanded;
                 return existing->name;
             }
             auto name = "_" + std::to_string(expression.captures.size());
-            expression.captures.push_back({name, parsed_expression{text, false, false, false, begin}});
+            expression.captures.push_back(
+                {name, parsed_expression{text, false, false, false, begin}, expanded});
             return name;
         };
         const auto on_entry = entry_captures(body);
@@ -544,7 +585,7 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
                                 return captured + "$";
                             }
                         }
-                        return capture_name(captured);
+                        return capture_name(captured, in_expansion(body, dollar, dollar + 1));
                     });
                 if (text != body[dollar].text) {
                     check_outside_parameters(dollar);
@@ -597,6 +638,7 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
             }
             check_outside_parameters(*captured);
             const auto name = capture_name(joined_text(body, *captured, dollar),
+                                           in_expansion(body, *captured, dollar + 1),
                                            body[*captured].span.begin);
             auto replacement = body[*captured];
             replacement.kind = token_kind::identifier;

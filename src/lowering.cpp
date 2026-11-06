@@ -3043,7 +3043,10 @@ auto render_function_expression(const ir_declaration& declaration,
     for (auto index = std::size_t{0}; index < expression.captures.size(); ++index) {
         const auto& capture = expression.captures[index];
         if (head.size() > 1) head += ", ";
-        head += capture_name(capture, captures_options) + " = " +
+        // A capture of a pack that the body does not expand is one element of
+        // an expansion around the function expression.
+        head += (capture.expanded ? capture_name(capture, captures_options) : capture.name) +
+            " = " +
             render_cpp1_expression(capture.expression,
             text_options(with_wrapped_names(captures_options, capture.expression),
                          {declaration.symbol, text_key::part::capture,
