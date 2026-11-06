@@ -492,11 +492,42 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
                 "std::string, not a literal"});
             return;
         }
-        const auto unmatched = detail::scan_interpolations(literal).unmatched;
-        if (unmatched != std::string_view::npos) {
-            const auto at = position_after(line_starts, offset + position + unmatched);
+        const auto interpolations = detail::scan_interpolations(literal);
+        if (interpolations.unmatched != std::string_view::npos) {
+            const auto at = position_after(line_starts, offset + position + interpolations.unmatched);
             diagnostics->push_back({"lexer", diagnostic_severity::error, {at, at},
                 "no matching ( for string interpolation ending in )$"});
+        }
+        // The character literals in each interpolation, as its expression spells them.
+        for (const auto& [open, close] : interpolations.parts) {
+            auto expression = std::string{};
+            auto origin = std::vector<std::size_t>{};
+            detail::read_interpolation(literal, open + 1, close, literal.starts_with("$R"),
+                [&](char value, std::size_t at, bool) {
+                    expression += value;
+                    origin.push_back(at);
+                    return false;
+                });
+            origin.push_back(close);
+            for (auto at = std::size_t{0}; at < expression.size();) {
+                const auto found = detail::lexeme_at(expression, at);
+                auto next = std::max(found.end, at + 1);
+                if (found.kind == detail::lexeme_kind::none) {
+                    while (next < expression.size() && detail::is_identifier_continue(expression[next])) {
+                        ++next;
+                    }
+                }
+                else if (found.kind == detail::lexeme_kind::character && found.terminated) {
+                    if (auto problem = character_literal_problem(expression.substr(at, next - at));
+                        !problem.empty()) {
+                        diagnostics->push_back({"lexer", diagnostic_severity::error,
+                            {position_after(line_starts, offset + position + origin[at]),
+                             position_after(line_starts, offset + position + origin[next])},
+                            std::move(problem)});
+                    }
+                }
+                at = next;
+            }
         }
     };
     // The end of the token `rule` matches at `position`, or `position`.

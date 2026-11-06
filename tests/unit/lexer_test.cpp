@@ -411,6 +411,19 @@ TEST_CASE("lexer ends a literal at its line, also after a backslash",
     CHECK(lexer_messages("s := \"a\\\\\";\n").empty());
 }
 
+TEST_CASE("lexer checks the character literals in an interpolation",
+          "[lexer][lexy][diagnostics][interpolation][hunt]") {
+    using strings = std::vector<std::string>;
+    const auto message = [](const std::string& literal) {
+        return "character literal " + literal + " must hold exactly one character or escape "
+            "sequence - use a string literal for text";
+    };
+    CHECK(lexer_messages("s := \"a (int('ab'))$ b ('\\\\n')$\";\n") ==
+          strings{message("'ab'"), message("'\\\\n'")});
+    CHECK(lexer_messages("s := $R\"((u8'')$)\";\n") == strings{message("u8''")});
+    CHECK(lexer_messages("s := \"('\\n')$ ('\\\\')$ (1'000)$ (\\\"it's\\\")$ (x'y)$\";\n").empty());
+}
+
 TEST_CASE("operator names lex as one token before a colon", "[lexer][lexy][names]") {
     for (const auto* name : {"operator*=", "operator*", "operator=", "operator->*"}) {
         const auto source = cppfrontier::source_text::from_bytes(
