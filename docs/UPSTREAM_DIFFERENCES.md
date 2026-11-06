@@ -901,7 +901,7 @@ these differences.
   its pattern fails (Perl keeps the group from the failed attempt; PCRE and
   Python leave it unset).
 - `@autodiff` reverse mode handles `if` (the primal pass records the branch
-  taken and the backprop pass replays it) and diagnoses `for` loops, member
+  taken and the backprop pass replays it) and member functions, and diagnoses `for` loops, member
   access such as `t.a`, `break`, `continue`, prefix operators and a `return`
   before the end of the function, and rejects `order=` greater than 1, whose
   derivatives upstream generates with mismatched Taylor orders. Upstream's
@@ -910,7 +910,9 @@ these differences.
   a literal has no backprop statement, a copy `r = x` propagates `x_b += r_b`,
   an assignment that overwrites a value saves the old value for the backprop
   pass, and in forward mode a `return` before the end of the function returns.
-  A passive expression has a zero derivative and a passive parenthesized
+  An `@autodiff` type at file scope is differentiated as one in a namespace,
+  with its data members and the file-scope functions it calls. A passive
+  expression has a zero derivative and a passive parenthesized
   operand keeps its parentheses, where upstream generates `r_d = ;` or
   computes `x * (n + 1)` as `x * n + 1`.
   A function with an unnamed return cannot declare `r`, the name of its

@@ -280,17 +280,6 @@ TEST_CASE("@autodiff does not parse a derivative it could not generate", "[autod
     CHECK_FALSE(has_message(result, "Generated code is not valid"));
 }
 
-TEST_CASE("@autodiff reverse mode diagnoses member functions", "[autodiff][hunt]") {
-    const auto result = cppfrontier::translator{}.translate_source(
-        "ns: namespace = {\n"
-        "pt: @autodiff<\"reverse\"> type = {\n"
-        "    sq: (this, x: double) -> (r: double) = { r = x * x; }\n"
-        "}\n"
-        "}\n");
-    CHECK(has_message(result, "AD: Alpha limitation: reverse mode for member functions: sq"));
-    CHECK_FALSE(has_message(result, "Generated code is not valid"));
-}
-
 TEST_CASE("@autodiff reverse mode diagnoses calls without a return value", "[autodiff][hunt]") {
     const auto result = cppfrontier::translator{}.translate_source(
         "ad: @autodiff<\"reverse\"> type = {\n"

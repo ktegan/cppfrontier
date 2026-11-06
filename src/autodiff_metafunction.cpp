@@ -370,6 +370,14 @@ public:
         return result;
     }
 
+    // A function called without an object is a member function, called on `this`.
+    auto is_member_function(const std::string& name) -> bool {
+        const auto functions = lookup_function_declaration(name);
+        return std::any_of(functions.begin(), functions.end(), [](const ir_declaration* f) {
+            return !f->parameters.empty() && f->parameters.front().name == "this";
+        });
+    }
+
     auto lookup_type_declaration(const std::string& name) -> std::vector<ir_declaration*> {
         auto result = lookup_declaration(name);
         std::erase_if(result, [](const ir_declaration* value) {
@@ -439,6 +447,10 @@ public:
             auto result = false;
             if (!is_func || form.terms.size() != 1) {
                 result |= is_variable_active(form.primary.to_string());
+            }
+            // A member function called on `this` depends on its derivative.
+            else if (is_member_function(form.primary.to_string())) {
+                result = true;
             }
             if (is_func) {
                 const auto call = form.terms.back().value;
@@ -818,7 +830,7 @@ public:
             call_fwd += object_d + ", ";
             call_rws += object_b + ", ";
         }
-        else if (calls_member_function(function_name)) {
+        else if (ctx.is_member_function(function_name)) {
             // A call of a member function on `this` passes this function's `this` derivative.
             call_fwd += "this" + ctx.fwd_suffix + ", ";
             call_rws += "this" + ctx.rws_suffix + ", ";
@@ -898,13 +910,6 @@ public:
         primal_expr = call_primal;
         fwd_expr = ret_temp + "." + ret_name + ctx.fwd_suffix;
         rws_expr = "_ = " + call_rws;
-    }
-
-    auto calls_member_function(const std::string& function_name) -> bool {
-        const auto functions = ctx.lookup_function_declaration(function_name);
-        return std::any_of(functions.begin(), functions.end(), [](const ir_declaration* f) {
-            return !f->parameters.empty() && f->parameters.front().name == "this";
-        });
     }
 
     auto handle_special_function(const std::string& object, const std::string& object_d,
@@ -1438,8 +1443,11 @@ private:
                     diff.append(handler.diff);
                     prim_init = " = " + handler.primal_expr;
                     fwd_init = " = " + handler.fwd_expr;
-                    // The reset keeps a call's `inout` adjoint argument from being a last use.
-                    diff.add_reverse_backprop(lhs + ctx.rws_suffix + " = 0.0;\n");
+                    // The reset keeps a call's `inout` adjoint argument from being a last
+                    // use; an adjoint of a type, which may not be assignable, is discarded.
+                    diff.add_reverse_backprop(rws_ad_type == ctx.rws_ad_type
+                        ? lhs + ctx.rws_suffix + " = 0.0;\n"
+                        : "_ = " + lhs + ctx.rws_suffix + ";\n");
                     diff.add_reverse_backprop(handler.prepare_backprop(handler.rws_expr, lhs));
                     if (type == "_" && handler.fwd_expr == "()") {
                         // A deduced type initialized from a literal.
@@ -1730,10 +1738,6 @@ private:
             const auto fwd_style = passing_name(parameter.passing);
             const auto rws_style = std::string{"inout"};
             if (name == "this") {
-                // Only forward mode generates the type of member derivatives.
-                if (ctx.is_reverse()) {
-                    ctx.error("AD: Alpha limitation: reverse mode for member functions: " + f.name);
-                }
                 const auto fwd_ad_type = ctx.get_fwd_ad_type(decl_->name);
                 const auto rws_ad_type = ctx.get_rws_ad_type(decl_->name);
                 diff.add_forward(fwd_style + " " + name + ", ");
@@ -1860,10 +1864,13 @@ private:
                     ctx.error("AD: The initializer of a differentiated member must be a simple "
                               "expression: " + o.body.source());
                 }
-                init = " = " + handler.fwd_expr;
+                // An adjoint starts at zero.
+                init = " = " + (ctx.is_forward() ? handler.fwd_expr : std::string{"()"});
             }
         }
-        const auto text = o.name + ctx.fwd_suffix + " : " + ctx.get_fwd_ad_type(type) + init + ";";
+        const auto text = ctx.is_forward()
+            ? o.name + ctx.fwd_suffix + " : " + ctx.get_fwd_ad_type(type) + init + ";"
+            : o.name + ctx.rws_suffix + " : " + ctx.get_rws_ad_type(type) + init + ";";
         if (is_type_context) diff_ad_type += "public " + text + "\n";
         else ctx.add_member(*decl_, text, after(o));
         ctx.add_variable_declaration(o.name, type, true, true);
@@ -1878,10 +1885,9 @@ private:
         for (auto& member : t.members) handler.traverse(member);
         ctx.pop_stack();
         ctx.add_as_differentiated(t);
-        if (!handler.diff_ad_type.empty()) {
-            ctx.add_member(*decl_, t.name + ctx.fwd_suffix + " : type = {\n" +
-                           handler.diff_ad_type + "}", &t);
-        }
+        // Generated even when empty, as the type of member functions' `this` derivative.
+        ctx.add_member(*decl_, t.name + (ctx.is_forward() ? ctx.fwd_suffix : ctx.rws_suffix) +
+                       " : type = {\n" + handler.diff_ad_type + "}", &t);
         ctx.span = saved_span;
     }
 };
@@ -1929,24 +1935,32 @@ auto parse_generated(const addition& value, const ir_declaration& target, ir_pro
     return std::move(parsed.members);
 }
 
+// Adds the generated declarations; one whose target is `invalid_symbol` is at file scope.
 auto apply_additions(ir_program& program, const std::vector<addition>& additions,
                      std::vector<diagnostic>& diagnostics) -> void {
+    auto file_scope = ir_declaration{};
+    file_scope.kind = declaration_kind::namespace_node;
     for (const auto& value : additions) {
-        auto* target = find_declaration(program.declarations, value.target);
+        auto* target = value.target == invalid_symbol
+            ? &file_scope : find_declaration(program.declarations, value.target);
         if (target == nullptr) continue;
+        auto& declarations = target == &file_scope ? program.declarations : target->members;
         auto members = parse_generated(value, *target, program, diagnostics);
-        auto position = target->members.end();
+        if (target == &file_scope) {
+            for (auto& member : members) member.scope = declaration_scope::file;
+        }
+        auto position = declarations.end();
         if (value.before != invalid_symbol) {
-            position = std::find_if(target->members.begin(), target->members.end(),
+            position = std::find_if(declarations.begin(), declarations.end(),
                 [&](const ir_declaration& member) { return member.symbol == value.before; });
         }
         auto generated = ir_declaration::generated_member{value.text, std::nullopt};
-        if (position != target->members.end() && !position->is_generated) {
+        if (position != declarations.end() && !position->is_generated) {
             generated.before = position->span.begin;
         }
         target->generated_members.push_back(std::move(generated));
-        target->members.insert(position, std::make_move_iterator(members.begin()),
-                               std::make_move_iterator(members.end()));
+        declarations.insert(position, std::make_move_iterator(members.begin()),
+                            std::make_move_iterator(members.end()));
     }
 }
 
@@ -1954,8 +1968,6 @@ auto apply_additions(ir_program& program, const std::vector<addition>& additions
 auto autodiff(ir_program& program, symbol_id type_symbol,
               const std::vector<std::string>& arguments, differentiated_set& differentiated,
               std::vector<diagnostic>& diagnostics) -> void {
-    auto parents = std::unordered_map<const ir_declaration*, ir_declaration*>{};
-    parents_of(program.declarations, nullptr, parents);
     auto* type = find_declaration(program.declarations, type_symbol);
     const auto settings = parse_autodiff_options(arguments);
     if (!settings.error.empty()) {
@@ -1968,25 +1980,24 @@ auto autodiff(ir_program& program, symbol_id type_symbol,
         return;
     }
     const auto previous_diagnostics = diagnostics.size();
+    // The file scope is a namespace that holds the declarations while they are differentiated;
+    // moving them keeps their addresses.
+    auto file_scope = ir_declaration{};
+    file_scope.kind = declaration_kind::namespace_node;
+    file_scope.members = std::move(program.declarations);
+    auto parents = std::unordered_map<const ir_declaration*, ir_declaration*>{};
+    parents_of(file_scope.members, &file_scope, parents);
     auto ctx = context{settings, parents, differentiated, diagnostics};
     ctx.span = type->span;
-    if (auto* parent = parents[type]) {
-        auto chain = std::vector<ir_declaration*>{};
-        for (auto* scope = parent; scope != nullptr; scope = parents[scope]) chain.push_back(scope);
-        for (auto scope = chain.rbegin(); scope != chain.rend(); ++scope) ctx.push_stack(**scope);
-        auto handler = declaration_handler{ctx, *parent};
-        handler.traverse(*type);
+    auto chain = std::vector<ir_declaration*>{};
+    for (auto* scope = parents[type]; scope != nullptr; scope = parents[scope]) {
+        chain.push_back(scope);
     }
-    else {
-        // At file scope only the type's own functions are differentiated.
-        ctx.push_stack(*type);
-        auto handler = declaration_handler{ctx, *type};
-        for (auto& member : type->members) {
-            if (member.kind == declaration_kind::function) handler.traverse(member);
-        }
-        ctx.pop_stack();
-    }
+    for (auto scope = chain.rbegin(); scope != chain.rend(); ++scope) ctx.push_stack(**scope);
+    auto handler = declaration_handler{ctx, *parents[type]};
+    handler.traverse(*type);
     ctx.finish();
+    program.declarations = std::move(file_scope.members);
     // Code generated after an error is incomplete; parsing it would only report that again.
     const auto has_error = std::any_of(
         diagnostics.begin() + static_cast<std::ptrdiff_t>(previous_diagnostics), diagnostics.end(),
