@@ -1120,6 +1120,24 @@ TEST_CASE("@print shows metafunction arguments apart from template parameters",
     CHECK(result.printed.find("b:/* @print @value */ <T: type, > type = \n") != std::string::npos);
 }
 
+TEST_CASE("@print expands interpolations as lowering reads them", "[reflection][print][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "t: @print type = {\n"
+        "    x: int = 1;\n"
+        "    f: (this) -> std::string = \"a (x:>3)$ ('\\\\')$ (std::string(\\\"s\\\"))$(x)$\";\n"
+        "    g: (this) -> std::string = $R\"d(r (x)$ \"(x:x)$\")d\";\n"
+        "}\n");
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.printed);
+    CHECK(result.printed.find(
+              "= \"a \" + cpp2::to_string(x, \"{:>3}\") + \" \" + cpp2::to_string('\\\\') + "
+              "\" \" + cpp2::to_string(std::string(\"s\")) + cpp2::to_string(x) + \"\";\n") !=
+          std::string::npos);
+    CHECK(result.printed.find(
+              "= R\"d(r )d\" + cpp2::to_string(x) + R\"d( \")d\" + cpp2::to_string(x, \"{:x}\") + "
+              "R\"d(\")d\";\n") != std::string::npos);
+}
+
 TEST_CASE("@copyable generates the copy and move functions", "[reflection][copyable]") {
     const auto result = cppfrontier::translator{}.translate_source(
         "C: @copyable type = {\n"

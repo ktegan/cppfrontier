@@ -2016,14 +2016,22 @@ auto with_declared_types(type_id type, const cpp1_expression_options& options) -
                           options.point, 0);
 }
 
-auto interpolated_expressions(std::string_view literal) -> std::vector<std::string> {
-    auto result = std::vector<std::string>{};
+auto read_interpolations(std::string_view literal) -> std::vector<interpolation> {
+    auto result = std::vector<interpolation>{};
     const auto raw = literal.starts_with("$R\"");
     for (const auto& [open, close] : detail::scan_interpolations(literal).parts) {
-        result.emplace_back(split_interpolation(
-            raw ? std::string{literal.substr(open + 1, close - open - 1)}
-                : unescape_interpolation(literal, open + 1, close)).first);
+        const auto text = raw ? std::string{literal.substr(open + 1, close - open - 1)}
+                              : unescape_interpolation(literal, open + 1, close);
+        const auto [expression, format] = split_interpolation(text);
+        result.push_back({std::string{expression},
+                          format ? std::optional<std::string>{*format} : std::nullopt});
     }
+    return result;
+}
+
+auto interpolated_expressions(std::string_view literal) -> std::vector<std::string> {
+    auto result = std::vector<std::string>{};
+    for (auto& part : read_interpolations(literal)) result.push_back(std::move(part.expression));
     return result;
 }
 
