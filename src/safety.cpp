@@ -1180,8 +1180,8 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
     // throw: the state now, with the initializations made since `from`, by
     // default the state before the statement, undone, since a throw undoes
     // them (an `out` argument's object is destroyed, and an assignment
-    // constructs last), and then the defers registered inside the try block
-    // run. A path that leaves by an exception is not checked, so their
+    // constructs last), and the moves made since then possibly made, and then
+    // the defers registered inside the try block run. A path that leaves by an exception is not checked, so their
     // diagnostics are dropped.
     auto before = std::optional<analysis_state>{};
     const auto record_throw = [&](const analysis_state* from = nullptr) {
@@ -1193,6 +1193,7 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
             if (found == (from ? *from : *before).locals.end()) continue;
             local.initialization = found->second.initialization;
             local.conditional_out = found->second.conditional_out;
+            merge_moves(local, found->second);
         }
         if (context.defers->size() > context.throw_defers) {
             auto dropped = std::vector<diagnostic>{};
