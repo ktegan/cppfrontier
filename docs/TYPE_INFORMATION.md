@@ -132,7 +132,8 @@ states the rules in full.
   one `auto const&`. No copy-cost analysis is made; `in_ref` asks for a
   reference.
 - **`typename`** is added to a qualified name whose first component is an
-  enclosing template type parameter, or whose scope has template arguments
+  enclosing template type parameter or a nested type of an enclosing
+  template, or whose scope has template arguments
   naming one. A member of a dependent base, or a name dependent only through
   a Cpp1 alias, needs `type T::member`.
 - **Typed `forward` parameters and typed packs** emit a

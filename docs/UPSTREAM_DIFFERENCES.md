@@ -32,7 +32,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - In type positions, `typename` (and `template` before a later templated
   component) is added to a qualified name that begins with an enclosing
   template type parameter, with an alias of a dependent type (`A: type == T;`
-  then `A::x`), or with a scope whose template arguments name one
+  then `A::x`), with a nested type of an enclosing template (`nest::deep` in
+  `outer<T>`), or with a scope whose template arguments name one
   (`std::vector<T>::size_type`), and to a member of a `decltype(e)` scope.
   Upstream omits them. Template arguments still need the `type` marker.
 - The value of a type alias marks dependent names as other type positions do:
