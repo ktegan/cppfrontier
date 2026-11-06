@@ -1967,16 +1967,14 @@ auto block_parser::parse_expression_statement(const token& current) -> step {
             return step::next;
         }
     }
+    // A missing `;` is reported unless the statement has another error.
+    auto missing_semicolon = false;
     if (const auto& next = context.token_at(index); index < tokens.size() - 1) {
         if (is_terminator(next)) {
             // A local function, which `flush` reports, may end at its body's `}`.
             const auto local_function = tokens[statement_begin + 1].text == ":" &&
                 is_function_signature(tokens, statement_begin + 2, index);
-            if (next.text == "}" && !local_function) {
-                context.add_diagnostic(
-                    "missing-semicolon", diagnostic_severity::error,
-                    context.token_at(index - 1).span, "expected ';' at end of statement");
-            }
+            missing_semicolon = next.text == "}" && !local_function;
         }
         else if (next.text == ")") {
             context.add_diagnostic(
@@ -1992,17 +1990,21 @@ auto block_parser::parse_expression_statement(const token& current) -> step {
             ++index;
         }
         else if (next.kind == token_kind::keyword) {
-            context.add_diagnostic(
-                "missing-semicolon", diagnostic_severity::error,
-                context.token_at(index - 1).span, "expected ';' at end of statement");
+            missing_semicolon = true;
         }
     }
     if (context.trace_enabled()) {
         context.trace_event("expression end begin=" + std::to_string(statement_begin) +
             " index=" + std::to_string(index));
     }
+    const auto reported = context.diagnostic_count();
+    const auto last = context.token_at(index - 1).span;
     if (index < tokens.size()) {
         flush();
+    }
+    if (missing_semicolon && context.diagnostic_count() == reported) {
+        context.add_diagnostic("missing-semicolon", diagnostic_severity::error, last,
+                               "expected ';' at end of statement");
     }
     return step::next;
 }

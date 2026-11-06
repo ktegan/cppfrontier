@@ -1380,3 +1380,10 @@ TEST_CASE("a named jump to no loop is reported, not the loop's unused name",
     CHECK(rejects_once("main: () = {\n    a: while true { b: while true { break a; } }\n}\n",
                        "unused-loop-label", 2, 21));
 }
+
+TEST_CASE("a statement that does not parse is not also reported as missing its ';'",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    x := 1;\n    elif x == 2 { }\n}\n",
+                       "invalid-statement-expression", 3, 5));
+    CHECK(rejects_once("main: () = {\n    x := 1;\n    x = 2\n}\n", "missing-semicolon", 3, 9));
+}
