@@ -1,0 +1,27 @@
+// Source: cppreference "Dependent names": a nested type of a class template is
+// a dependent type, so a name qualified by it, `nest::deep` in `outer<T>`, is
+// dependent and lowers with `typename` in a type position: a data member, a
+// parameter (which `cpp2::impl::in<...>` wraps), a return type, a local, a
+// member alias, and in a non-template type nested in the template. In a
+// template argument `type nest::deep` marks it, as for `T::x`. Upstream emits
+// no `typename`, so the Cpp1 compiler rejects the parameter.
+outer: <T> type = {
+    nest: type = {
+        deep: @value type = { public d: int = 4; }
+    }
+    public x: nest::deep = ();
+    public v: std::vector<type nest::deep> = ();
+    deep_t: type == nest::deep;
+    take: (this, d: nest::deep) -> int = d.d + x.d;
+    take2: (this, d: deep_t) -> int = d.d * 10;
+    mk: (this) -> nest::deep = { r: nest::deep = (); r.d = 5; return r; }
+    holder: type = {
+        h: nest::deep = ();
+        get: (this) -> int = h.d + 1;
+    }
+}
+main: () = {
+    o: outer<double> = ();
+    o.v.push_back(o.mk());
+    std::cout << o.take(o.mk()) << " " << o.take2(o.x) << " " << o.v.size() << " " << outer<int>::holder().get() << "\n";
+}

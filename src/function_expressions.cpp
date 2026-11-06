@@ -1,12 +1,16 @@
 #include <cppfrontier/pipeline.hpp>
 
+#include "cpp1_expression_renderer.hpp"
 #include "cpp1_text.hpp"
 #include "parser_context.hpp"
 
 #include <algorithm>
 #include <cctype>
+#include <functional>
+#include <numeric>
 #include <optional>
 #include <set>
+#include <vector>
 
 namespace cppfrontier {
 
@@ -545,8 +549,31 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
             std::to_string(first_index + result.expressions.size());
         auto body = token_list{tokens.begin() + static_cast<std::ptrdiff_t>(position),
                                tokens.begin() + static_cast<std::ptrdiff_t>(found->end)};
+        // A capture's name is none that the body mentions, in an interpolation
+        // or a nested function expression included, so it hides no name the
+        // body uses.
+        auto& mentioned = result.mentioned[expression.name];
+        const auto mention = [&](const std::string& name) {
+            mentioned.insert(name);
+            if (const auto nested = result.mentioned.find(name);
+                nested != result.mentioned.end() && &nested->second != &mentioned) {
+                mentioned.insert(nested->second.begin(), nested->second.end());
+            }
+        };
+        for (const auto& value : body) {
+            mention(value.text);
+            if (value.kind != token_kind::string_literal) continue;
+            for (const auto& nested : interpolated_expressions(value.text)) {
+                for (const auto& token : parse_expression_text(nested).tokens) mention(token.text);
+            }
+        }
+        auto taken = mentioned;
         // Captures are read from the back, so a repeated capture is placed at
         // its first occurrence; one in a string interpolation has no place.
+        // `sightings` orders the captures by their last sighting, which is
+        // their first occurrence.
+        auto sightings = std::vector<std::size_t>{};
+        auto sighting = std::size_t{0};
         const auto capture_name = [&](const std::string& text, bool expanded,
                                       std::optional<source_position> begin = std::nullopt) {
             const auto existing = std::find_if(expression.captures.begin(),
@@ -556,11 +583,18 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
             if (existing != expression.captures.end()) {
                 if (begin) existing->expression = parsed_expression{text, false, false, false, begin};
                 existing->expanded = existing->expanded || expanded;
+                sightings[static_cast<std::size_t>(existing - expression.captures.begin())] =
+                    sighting++;
                 return existing->name;
             }
             auto name = "_" + std::to_string(expression.captures.size());
+            for (auto number = expression.captures.size(); taken.contains(name);) {
+                name = "_" + std::to_string(++number);
+            }
+            taken.insert(name);
             expression.captures.push_back(
                 {name, parsed_expression{text, false, false, false, begin}, expanded});
+            sightings.push_back(sighting++);
             return name;
         };
         const auto on_entry = entry_captures(body);
@@ -650,6 +684,14 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
             body.insert(body.begin() + static_cast<std::ptrdiff_t>(*captured), replacement);
             dollar = *captured;
         }
+        // A lambda's init-captures are evaluated in order.
+        auto order = std::vector<std::size_t>(expression.captures.size());
+        std::iota(order.begin(), order.end(), std::size_t{0});
+        std::ranges::sort(order, std::greater<>{},
+                          [&](std::size_t index) { return sightings[index]; });
+        auto ordered = std::vector<function_expression::capture>{};
+        for (const auto index : order) ordered.push_back(std::move(expression.captures[index]));
+        expression.captures = std::move(ordered);
         auto placeholder = tokens[position];
         placeholder.kind = token_kind::identifier;
         placeholder.text = expression.name;

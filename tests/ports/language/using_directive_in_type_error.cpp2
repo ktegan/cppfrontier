@@ -1,0 +1,18 @@
+// Source: types.md: a type's members are declarations, and Cpp1 allows a
+// using-directive only in a namespace or a function, so `using std::_;` in a
+// type, nested or templated, is diagnosed at the directive. Upstream emits
+// `using namespace std;` in the class, which the Cpp1 compiler reports as a
+// missing nested-name-specifier.
+// expect-error: (9,5): error: a type cannot contain a using-directive - write 'using std::name;' for each name, or qualify the names
+// expect-error: (12,9): error: a type cannot contain a using-directive - write 'using std::chrono::name;' for each name, or qualify the names
+t: type = {
+    using std::_;
+    f: (this) -> string = "x";
+    inner: <T> type = {
+        using std::chrono::_;
+    }
+}
+main: () = {
+    using std::_;
+    std::cout << t().f() << "\n";
+}

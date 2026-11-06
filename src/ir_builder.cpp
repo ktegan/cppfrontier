@@ -398,10 +398,13 @@ auto build_ir(const ast& tree, ir_program program) -> build_result {
             output.function_statements = std::move(body);
         }
         if (output.is_entry_point) check_main(output, result.diagnostics);
-        // A member alias of a dependent type is a dependent scope.
+        // A member alias of a dependent type is a dependent scope, as is a
+        // nested type of a template.
+        const auto in_template = output.kind == declaration_kind::type && !template_names.empty();
         for (const auto& member : input.members) {
             if (member->kind == declaration_kind::type &&
-                is_dependent_alias(member->alias, template_names)) {
+                ((in_template && member->alias.empty()) ||
+                 is_dependent_alias(member->alias, template_names))) {
                 template_names.push_back(member->name);
             }
         }
