@@ -15,7 +15,7 @@ Constructs listed in docs/UPSTREAM_DIFFERENCES.md, and features upstream
 lacks, are not generated; KNOWN lists the remaining tolerated differences.
 
 usage: tools/diff-fuzz.py [--seeds A:B | --seed N] [--jobs N] [--out DIR]
-                          [--bin PATH] [--upstream-bin PATH] [--upstream DIR]
+                          [--bin PATH] [--flags FLAGS] [--upstream-bin PATH] [--upstream DIR]
                           [--print] [--no-reduce] [--keep] [--file PROGRAM]
 """
 import argparse, collections, concurrent.futures, hashlib, os, random, re, shutil, subprocess, sys
@@ -44,6 +44,21 @@ def bare(e):
             return e        # upstream rejects an `inspect` that is a whole initializer
         e = e[1:-1]
     return e
+
+
+def postfix(e):
+    """`e` is a name or a postfix expression on one, `a.b(c)[d]`, with no operator outside brackets."""
+    if not re.match(r'[A-Za-z_(]', e):
+        return False
+    depth = 0
+    for c in e:
+        if c in '([':
+            depth += 1
+        elif c in ')]':
+            depth -= 1
+        elif depth == 0 and not (c.isalnum() or c in '_.:'):
+            return False
+    return True
 
 
 class Var:
@@ -100,8 +115,11 @@ class Gen:
         self.types = {}
         self.globals = Env()
         self.prints = 0
-        self.noufcs = 0          # inside an inspect: no member or UFCS calls
         self.noufcs = 0          # inside an inspect: no member access or UFCS calls (both translators fail to compile some)
+        self.statics = []        # (text, bound) of type-scope `==` constants
+        self.grefs = []          # (function, global) for `-> forward` functions returning a global
+        self.apply = None        # a function that calls its function argument
+        self.later = []          # declarations that follow the current type
     # ---- helpers
     def fresh(self, prefix):
         self.n += 1
@@ -143,6 +161,12 @@ class Gen:
         if self.vars_of(env, lambda v: v.ty == 'fn'): opts.append(('lambda', 2))
         if self.vars_of(env, lambda v: v.ty == 'nr') and not self.noufcs: opts.append(('field', 2))
         if self.vars_of(env, lambda v: v.ty in ('opt', 'variant')) and not simple: opts.append(('as', 1))
+        if self.statics: opts.append(('static', 1))
+        if self.grefs: opts.append(('gref', 1))
+        ptrs = self.vars_of(env, lambda v: v.ty in ('ptr', 'uptr'))
+        if ptrs: opts.append(('deref', 2))
+        if depth > 0: opts.append(('narrow', 0.5))
+        if depth > 0 and self.apply and not simple and not self.noufcs: opts.append(('apply', 1))
         kind = self.weighted(opts)
         if kind == 'lit':
             return self.lit()
@@ -223,6 +247,27 @@ class Gen:
             self.noufcs -= 1
             # parenthesized: upstream takes only an inspect expression that is not a whole initializer
             return f'(inspect {s[0]} -> i64 {{ {" ".join(alts)} is _ = {last[0]}; }})', max(bound, last[1])
+        if kind == 'static':
+            return self.pick(self.statics)
+        if kind == 'gref':
+            return f'{self.pick(self.grefs)[0]}()', 999
+        if kind == 'deref':
+            return f'{self.pick(ptrs).name}*', 999
+        if kind == 'narrow':
+            a = self.int_expr(env, depth - 1, simple)
+            return f'unchecked_narrow<i32>({a[0]})', a[1]
+        if kind == 'apply':
+            x = self.wrap(self.int_expr(env, depth - 1, simple))[0]
+            fns = self.vars_of(env, lambda v: v.ty == 'fn')
+            if fns and self.chance(0.4):
+                return f'{self.apply}({self.pick(fns).name}, {x})', 999
+            inner = Env()
+            inner.vars.append(Var('q', 'int', mut=False))
+            e = self.int_expr(inner, 1, simple=True)
+            caps = self.vars_of(env, lambda v: v.ty == 'int')
+            if caps and self.chance(0.6):
+                e = (f'({e[0]} + {self.pick(caps).name}$)', e[1] + 999)
+            return f'{self.apply}(:(q: i64) -> i64 = {self.wrap(e)[0]};, {x})', 999
         if kind == 'range':
             a = r.randint(-5, 10)
             b = a + r.randint(0, 12)
@@ -283,6 +328,8 @@ class Gen:
             if a is None:
                 return self.lit()
             args.append(a)
+        if f.info.get('default') and self.chance(0.5):
+            args.pop()
         targs = ''
         if f.kind == 'nttp':
             targs = f'<{self.rng.randint(0, 9)}>'
@@ -290,7 +337,7 @@ class Gen:
             targs = '<i64>'
         name = f.name
         if (args and f.info.get('ufcs') and not targs and self.chance(0.4) and not self.noufcs
-                and re.fullmatch(r'[A-Za-z_]\w*|\(.*\)', args[0])):
+                and postfix(args[0])):
             return f'{args[0]}.{name}({", ".join(args[1:])})', f.info['bound']
         return f'{name}{targs}({", ".join(args)})', f.info['bound']
 
@@ -397,8 +444,11 @@ class Gen:
 
     def interp(self, env, depth):
         parts = []
+        strs = self.vars_of(env, lambda v: v.ty == 'str')
         for _ in range(self.rng.randint(1, 3)):
-            if self.chance(0.3):
+            if strs and self.chance(0.15):
+                e = self.pick(strs).name
+            elif self.chance(0.3):
                 e = self.bool_expr(env, max(depth - 1, 0), True)
             else:
                 e = self.int_expr(env, max(depth - 1, 0), True)[0]
@@ -450,6 +500,8 @@ class Gen:
         if objs: opts.append(('mutate', 3))
         if self.vars_of(env, lambda v: v.ty == 'vec' and v.mut): opts.append(('vecset', 1))
         if self.vars_of(env, lambda v: v.ty == 'str' and v.mut): opts.append(('strset', 1))
+        if self.vars_of(env, lambda v: v.ty in ('ptr', 'uptr')): opts.append(('ptrset', 1.5))
+        if self.grefs and not ctx.pure: opts.append(('grefset', 1))
         if [t for t in self.types.values() if t.tracer] and not ctx.pure: opts.append(('trace', 2))
         opts += [('assert', 0.5), ('discard', 0.5), ('stmtparam', 0.5)]
         if not ctx.pure and ctx.depth < 3: opts.append(('try', 0.5))
@@ -467,7 +519,7 @@ class Gen:
     def s_decl(self, ctx):
         env, r = ctx.env, self.rng
         c = self.weighted([('int', 6), ('deferred', 2), ('str', 2), ('vec', 1), ('bool', 1), ('obj', 3),
-                           ('lambda', 2), ('nr', 1), ('opt', 0.5), ('variant', 0.5)])
+                           ('lambda', 2), ('nr', 1), ('opt', 0.5), ('variant', 0.5), ('ptr', 1), ('uptr', 0.5)])
         if c == 'int':
             name = self.fresh('x')
             e = self.wrap(self.int_expr(env, 2))
@@ -535,12 +587,31 @@ class Gen:
                 e = (f'({e[0]} + {cap})', e[1] + 999)
             e = self.wrap(e)
             env.vars.append(Var(name, 'fn'))
-            form = r.randrange(3)
+            form = r.randrange(5)
+            if form == 3:
+                # a function expression that captures from another
+                w = self.fresh('w')
+                cap = self.pick([f'{w}$', 'a$', f'({w}$ + a$)'])
+                return [f'{name} := :(a: i64) -> i64 = {{', f'    {w} := {e[0]};',
+                        f'    m := :(b: i64) -> i64 = ((b + {cap}) % 1000);', f'    return m({self.lit()[0]});', '};']
+            if form == 4:
+                # an immediately invoked function expression in the body of another
+                return [f'{name} := :(a: i64) -> i64 = :(b: i64) -> i64 = ((b * a$) % 1000);({e[0]});']
             if form == 0:
                 return [f'{name} := :(a: i64) -> i64 = {e[0]};']
             if form == 1:
                 return [f'{name} := :(a) -> i64 = {{ return {e[0]}; }};']
             return [f'{name} := :(a: i64) -> i64 = {{', f'    return {e[0]};', '};']
+        if c in ('ptr', 'uptr'):
+            name = self.fresh('pt')
+            targets = self.out_ints(ctx)
+            if c == 'ptr' and targets:
+                t = self.pick(targets)
+                env.vars.append(Var(name, 'ptr', mut=False, target=t.name))
+                return [f'{name}: *i64 = {t.name}&;']
+            init = self.wrap(self.int_expr(env, 1))[0]
+            env.vars.append(Var(name, 'uptr', mut=False))
+            return [f'{name} := {self.pick(["unique", "shared"])}.new<i64>({init});']
         if c == 'nr':
             fs = [f for f in self.funcs if f.ret == 'nr']
             if not fs:
@@ -733,6 +804,18 @@ class Gen:
             return [f'{v.name} += "{self.pick(WORDS)}";', f'{v.name} = {v.name}.substr(0, 20);']
         return [f'{v.name} = {strify(self.str_expr(ctx.env, 2))}.substr(0, 20);']
 
+    def s_ptrset(self, ctx):
+        v = self.pick(self.vars_of(ctx.env, lambda v: v.ty in ('ptr', 'uptr')))
+        if v.ty == 'ptr':
+            self.modified(ctx.env, v.info['target'])
+        if self.chance(0.5):
+            return [f'{v.name}* {self.pick(["+=", "-="])} {self.rng.randint(0, 9)};', f'{v.name}* %= 1000;']
+        return [f'{v.name}* = {self.wrap(self.int_expr(ctx.env, 2))[0]};']
+
+    def s_grefset(self, ctx):
+        f, g = self.pick(self.grefs)
+        return [f'{f}() = {self.wrap(self.int_expr(ctx.env, 2))[0]};']
+
     def s_trace(self, ctx):
         """Copies and moves of a type whose copy and move operations print."""
         env, r = ctx.env, self.rng
@@ -811,6 +894,10 @@ class Gen:
             else:
                 self.decls.append([f'{name}: i64 = {v[0]};'])
                 self.globals.vars.append(Var(name, 'int', mut=True, **{'global': True}))
+                if self.chance(0.3):
+                    f = self.fresh('gr')
+                    self.decls.append([f'{f}: () -> forward i64 = {name};'])
+                    self.grefs.append((f, name))
         if self.chance(0.3):
             name = self.fresh('gs')
             self.decls.append([f'{name}: std::string = "{self.pick(WORDS)}";'])
@@ -832,6 +919,9 @@ class Gen:
             styles.append(style)
             env.vars.append(Var(p, 'int', mut=(style == 'copy ')))
         params = ', '.join(f'{s}{p}: i64' for s, p in zip(styles, pnames))
+        default = kind in ('expr', 'block') and self.chance(0.3)
+        if default:
+            params += f' = {self.lit()[0]}'
         ufcs = ns is None
         if kind == 'expr':
             e = self.wrap(self.int_expr(env, 3))
@@ -840,7 +930,7 @@ class Gen:
                 # without '->' the function returns 'forward _', which cannot return a parameter
                 e = (f'({e[0]} + 0)', e[1])
             self.decls.append([f'{name}: ({params}) {ret}= {e[0]};'])
-            self.funcs.append(Func(qual, 'plain', ['int'] * nparams, 'int', bound=e[1], ufcs=ufcs))
+            self.funcs.append(Func(qual, 'plain', ['int'] * nparams, 'int', bound=e[1], ufcs=ufcs, default=default))
         elif kind == 'block' or kind == 'contract':
             ctx = Ctx(env, 1, func={'ret': 'int'}, pure=True)
             body = self.block(ctx, r.randint(1, 5))
@@ -849,7 +939,7 @@ class Gen:
             if kind == 'contract':
                 head += f' pre({pnames[0]} >= -999) pre<cpp2::bounds_safety>({pnames[-1]} <= 999, "in range")'
             self.decls.append([f'{head} = {{'] + self.body(body + [f'return {e[0]};']) + ['}'])
-            self.funcs.append(Func(qual, 'plain', ['int'] * nparams, 'int', bound=999, ufcs=ufcs))
+            self.funcs.append(Func(qual, 'plain', ['int'] * nparams, 'int', bound=999, ufcs=ufcs, default=default))
         elif kind == 'nr':
             fields = ['r', 's'][:r.randint(1, 2)]
             ctx = Ctx(env, 1, pure=True)
@@ -876,7 +966,12 @@ class Gen:
                 tmp = Env(self.globals)
                 tmp.vars = env.vars[1:]
                 body = [f'a = {self.wrap(self.int_expr(tmp, 2))[0]};']
-                if self.chance(0.4):
+                outs = [f for f in self.funcs if f.kind == 'out']
+                if outs and self.chance(0.3):
+                    # passed on to another function's `out` parameter
+                    f = self.pick(outs)
+                    body = [f'{f.name}(out a{"".join(", " + self.wrap(self.int_expr(tmp, 1))[0] for _ in f.params[1:])});']
+                elif self.chance(0.4):
                     body = [f'if {self.bool_expr(tmp, 1)} {{', f'    a = {self.wrap(self.int_expr(tmp, 1))[0]};',
                             '}', 'else {', '    ' + body[0], '}']
                 env.vars[0] = Var('a', 'int', mut=True)
@@ -1027,6 +1122,28 @@ class Gen:
         elif self.chance(0.4):
             lines += ['    operator=: (out this, that) = {', f'        {m} = that.{m};'] + \
                      ([f'        {sm} = that.{sm} + "c";'] if sm else []) + ['    }']
+        if self.chance(0.3):
+            k = self.fresh('K')
+            kv = r.randint(0, 9)
+            sf = self.fresh('sf')
+            lines += [f'    {k}: i64 == {kv};', f'    {sf}: (a: i64) -> i64 = (a * 2 + {k}) % 1000;']
+            self.statics.append((f'{name}::{k}', kv))
+            self.funcs.append(Func(f'{name}::{sf}', 'plain', ['int'], 'int', bound=999))
+        if self.chance(0.3):
+            rf = self.fresh('rf')
+            lines.append(f'    {rf}: (inout this) -> forward i64 = {m};')
+            t.mutators.append(lambda gen, env, o: f'{o}.{rf}() = {gen.wrap(gen.int_expr(env, 1))[0]};')
+        if not tracer and self.chance(0.4):
+            lines += ['    operator=: (out this, v: i64, w: i64) = {', f'        {m} = (v + w) % 1000;', '    }']
+            t.ctors.append(self.int_ctor(2))
+            # a returned list constructs the declared return type
+            mk = self.fresh('mk')
+            if self.chance(0.5):
+                self.later.append([f'{mk}: (v: i64) -> {name} = (v, {r.randint(0, 9)});'])
+            else:
+                self.later.append([f'{mk}: (v: i64) -> {name} = {{', f'    if v > {r.randint(-5, 50)} {{ return (v, 1); }}',
+                                   '    return (v);' if imp else f'    return (v, {r.randint(0, 9)});', '}'])
+            t.ctors.append(lambda gen, env: f'{mk}({gen.wrap(gen.int_expr(env, 1))[0]})')
         get = self.fresh('get')
         lines.append(f'    {get}: (this) -> i64 = {self.pick([m, "this." + m])};')
         t.int_getters.append((f'{{o}}.{get}()', 999))
@@ -1049,6 +1166,8 @@ class Gen:
                 t.ordered = True
         lines.append('}')
         self.decls.append(lines)
+        self.decls += self.later
+        self.later = []
         self.types[name] = t
         if tracer:
             t.info['funcs'] = fs = []
@@ -1069,7 +1188,9 @@ class Gen:
             else:
                 self.decls.append([f'{fn}: (copy x: {name}) -> {name} = x;'])
                 mk = self.fresh('mk')
-                self.decls.append([f'{mk}: (v: i64) -> {name} = {fn}((v));'])
+                # a constructor converts an argument only when it is `implicit`
+                arg = '(v)' if imp else f'{name}(v)'
+                self.decls.append([f'{mk}: (v: i64) -> {name} = {fn}({arg});'])
                 fn = mk
             fs.append(Func(fn, 'tmake', ['int'], name))
         return t
@@ -1249,6 +1370,9 @@ class Gen:
         self.g_globals()
         for _ in range(r.randint(0, 3)):
             self.g_type()
+        if self.chance(0.4):
+            self.apply = self.fresh('apply')
+            self.decls.append([f'{self.apply}: (copy f, x: i64) -> i64 = f(x);'])
         for _ in range(r.randint(1, 6)):
             if self.chance(0.15):
                 self.g_namespace()
@@ -1295,7 +1419,8 @@ class Runner:
         binary, include = self.sides()[side]
         cpp, exe = os.path.join(work, side + '.cpp'), os.path.join(work, side)
         try:
-            t = subprocess.run(['timeout', '60', binary, source, '-o', cpp], capture_output=True, cwd=work)
+            flags = self.args.flags.split() if side == 'ours' else []
+            t = subprocess.run(['timeout', '60', binary, source, '-o', cpp] + flags, capture_output=True, cwd=work)
         except OSError as e:
             return ('translate', str(e))
         if t.returncode != 0 or not os.path.exists(cpp):
@@ -1518,6 +1643,7 @@ def main():
                    help='upstream cppfront executable; built from --upstream if missing')
     p.add_argument('--runtime', default=os.path.join(repo, 'runtime'))
     p.add_argument('--cxx', default='g++')
+    p.add_argument('--flags', default='', help='more cppfrontier flags, such as -experiment=all')
     p.add_argument('--out', default=os.path.join(repo, 'build', 'corpus', 'diff-fuzz'))
     p.add_argument('--seeds', default='1:2001', help='half-open seed range A:B')
     p.add_argument('--seed', type=int, help='run one seed (with --print, only print its program)')
