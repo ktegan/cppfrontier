@@ -3,7 +3,7 @@
 // declared where it appears, so an earlier function's body and a later
 // signature or default argument can use the name; one naming a function
 // declared later that names a later type follows it once it moves ahead of an
-// earlier use, else every declaration.
+// earlier use, in its namespace, else every declaration.
 // Upstream emits each using-declaration before the function it names.
 first: () -> int = g() + 1;
 using M::g;
@@ -29,6 +29,14 @@ N: namespace = {
     using P::p;
     uses: () -> int = p(T()) * 2;
 }
+U: namespace = {
+    using V::mk;
+    use: (x: V::S = mk()) -> int = x.v;
+}
+V: namespace = {
+    mk: () -> S = ();
+    S: @struct type = { v: int = 8; }
+}
 main: () = {
-    std::cout << first() << " " << sized() << " " << from_p() << " " << M::h() << " " << made() << "\n";
+    std::cout << first() << " " << sized() << " " << from_p() << " " << M::h() << " " << made() << " " << U::use() << "\n";
 }

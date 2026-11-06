@@ -3485,6 +3485,28 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         }
     });
     auto late_usings = std::set<const ir_declaration*>{};
+    // The namespaces enclosing each using-declaration of a function.
+    auto using_paths = std::map<const ir_declaration*, std::vector<const ir_declaration*>>{};
+    {
+        auto path = std::vector<const ir_declaration*>{};
+        const auto collect = [&](const auto& self, const ir_declaration& declaration) -> void {
+            if (is_function_using(declaration)) using_paths[&declaration] = path;
+            if (declaration.kind != declaration_kind::namespace_node || !declaration.alias.empty()) {
+                return;
+            }
+            path.push_back(&declaration);
+            for (const auto& member : declaration.members) self(self, member);
+            path.pop_back();
+        };
+        for (const auto& declaration : program.declarations) collect(collect, declaration);
+    }
+    // Those that wait, in their namespaces, with their text.
+    struct waiting_using final {
+        const ir_declaration* declaration = nullptr;
+        std::vector<const ir_declaration*> path;
+        line_text text;
+    };
+    auto waiting_usings = std::list<waiting_using>{};
     auto contains = [&](const auto& self, const ir_declaration& declaration,
                         const auto& predicate) -> bool {
         if (predicate(declaration)) return true;
@@ -3927,7 +3949,6 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         if (is_namespace(declaration)) {
             auto result = line_text{namespace_head(declaration.name) + " {"};
             auto empty = true;
-            auto waiting_usings = std::list<std::pair<const ir_declaration&, line_text>>{};
             // Each member begins on its source line, unless that is not after the
             // last line named so far (a generated member shares its source's line).
             auto last_line = declaration.span.begin.line;
@@ -3945,19 +3966,20 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     });
                 // A using-declaration waits for the functions it names.
                 for (auto pending = waiting_usings.begin(); pending != waiting_usings.end();) {
-                    if (is_late_using(pending->first)) {
+                    if (pending->path.empty() || pending->path.back() != &declaration ||
+                        is_late_using(*pending->declaration)) {
                         ++pending;
                         continue;
                     }
                     result += "\n";
-                    result.begin_line(pending->first.span.begin.line);
-                    result.append(std::move(pending->second));
-                    late_usings.erase(&pending->first);
+                    result.begin_line(pending->declaration->span.begin.line);
+                    result.append(std::move(pending->text));
+                    late_usings.erase(pending->declaration);
                     pending = waiting_usings.erase(pending);
                 }
                 if (is_late_using(member)) {
                     late_usings.insert(&member);
-                    waiting_usings.emplace_back(member, std::move(rendered));
+                    waiting_usings.push_back({&member, using_paths[&member], std::move(rendered)});
                     continue;
                 }
                 result += "\n";
@@ -4301,7 +4323,6 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     // emitted where it begins, and the lines it spans are not copied.
     auto next_declaration = program.declarations.begin();
     auto covered_through = std::uint32_t{0};
-    auto waiting_usings = std::list<std::pair<const ir_declaration&, line_text>>{};
     for (auto index = prologue ? prologue->end : code_begin_index(source);
          index < source.lines().size(); ++index) {
         const auto& line = source.lines()[index];
@@ -4321,19 +4342,24 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     [&](const ir_declaration& object, line_text text) {
                         emit_line(object.span.begin.line, std::move(text), object.span.end.line);
                     }));
-                // A using-declaration waits for the functions it names.
+                // A using-declaration waits for the functions it names, here
+                // in its namespaces.
                 for (auto pending = waiting_usings.begin(); pending != waiting_usings.end();) {
-                    if (is_late_using(pending->first)) {
+                    if (is_late_using(*pending->declaration)) {
                         ++pending;
                         continue;
                     }
-                    emit_line(pending->first.span.begin.line, std::move(pending->second));
-                    late_usings.erase(&pending->first);
+                    auto text = line_text{};
+                    for (const auto* space : pending->path) text += namespace_head(space->name) + " { ";
+                    text.append(std::move(pending->text));
+                    for (std::size_t level = 0; level < pending->path.size(); ++level) text += " }";
+                    emit_line(pending->declaration->span.begin.line, std::move(text));
+                    late_usings.erase(pending->declaration);
                     pending = waiting_usings.erase(pending);
                 }
                 if (is_late_using(*next_declaration)) {
                     late_usings.insert(&*next_declaration);
-                    waiting_usings.emplace_back(*next_declaration, std::move(rendered));
+                    waiting_usings.push_back({&*next_declaration, {}, std::move(rendered)});
                 }
                 else {
                     emit_line(next_declaration->span.begin.line, std::move(rendered),
