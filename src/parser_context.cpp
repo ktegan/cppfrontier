@@ -797,7 +797,8 @@ struct expression_problem final {
     // fault in the literal's text.
     std::optional<std::size_t> offset;
     // The token after a misleadingly spaced postfix operator, the binary `*`
-    // or `&` before a list, or the name a misplaced statement parameter declares.
+    // or `&` before a list, the name a misplaced statement parameter declares,
+    // or `...` for an assignment in a fold.
     std::string after;
 };
 
@@ -890,7 +891,9 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
                        *first);
     }
     if (const auto assignment = find_value_assignment(tree, statement)) {
-        return problem("chained-assignment", *assignment);
+        auto found = problem("chained-assignment", *assignment);
+        if (in_fold(tree, *assignment)) found.after = "...";
+        return found;
     }
     if (const auto group = find_comma_list(tree, list)) {
         auto found = problem("comma-operator", *group);
@@ -1220,8 +1223,11 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                                     ", write the right operand with postfix operators, as 'a " +
                                     word + " p*'")
                    : code == "chained-assignment"
-                       ? std::string{"an assignment is not a value - write it as its own "
-                                     "statement, before the expression that uses it"}
+                       ? problem->after.empty()
+                           ? std::string{"an assignment is not a value - write it as its own "
+                                         "statement, before the expression that uses it"}
+                           : std::string{"an assignment is not a value, also in a fold - fold "
+                                         "a call instead, as '(v.push_back(xs), ...)'"}
                    : code == "braced-list"
                        ? std::string{"a braced list '{...}' is not Cpp2; write '(...)' or a "
                                      "typed value ':T = (...)'"}
