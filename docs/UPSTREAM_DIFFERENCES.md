@@ -460,6 +460,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A `:=` initializer that assigns to a built-in type name, `my_int := i32 = 300`,
   is diagnosed with the `name: type = value` spelling; upstream emits invalid
   Cpp1 (#436).
+- A call through a function pointer, `fp(3)`, is what the function returns,
+  so `fp(3)++` and `make()[0]` are not pointer arithmetic, and a local
+  deduced from a comparison of pointers, `same := p == q;`, is a `bool`.
+  Upstream treats both as pointers and rejects arithmetic on them.
 - `[]`, `+`, `-`, `++` and `--` on a `*T` data member, named in a member
   function with or without `this.`, are pointer arithmetic, as on a `*T` local
   or parameter. Upstream checks only locals and parameters.

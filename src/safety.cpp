@@ -1628,21 +1628,46 @@ private:
             index += 2;
         }
         if (index >= tokens_.size()) return result;
+        // The initializer is a name, a call, or either dereferenced or with its address taken.
         const auto& first = tokens_[index];
-        if (first.kind == token_kind::pointer_dereference) {
-            result.source = referenced(index);
-            result.dereferences = 1;
-            for (auto next = index + 1; is_star_run(text(next)); ++next) {
-                result.dereferences += static_cast<int>(text(next).size());
-            }
+        if (first.kind != token_kind::pointer_dereference &&
+            first.kind != token_kind::identifier) {
+            return result;
         }
-        else if (first.kind == token_kind::identifier) {
-            result.source = referenced(index);
-            if (text(index + 1) == "&" && (text(index + 2) == ";" || index + 2 >= tokens_.size())) {
-                result.addresses = 1;
-            }
+        const auto* source = referenced(index);
+        auto next = index + 1;
+        if (text(next) == "$") ++next;
+        if (first.kind == token_kind::pointer_dereference) result.dereferences = 1;
+        const auto called = first.kind == token_kind::identifier && text(next) == "(";
+        if (called) next = detail::bracket_end(tokens_, next, tokens_.size()) + 1;
+        for (; is_star_run(text(next)); ++next) {
+            result.dereferences += static_cast<int>(text(next).size());
         }
+        if (text(next) == "&") {
+            result.addresses = 1;
+            ++next;
+        }
+        if (next < tokens_.size() && text(next) != ";" && text(next) != ")" &&
+            text(next) != ",") {
+            return shape{};
+        }
+        if (called && source != nullptr && source->kind != declaration_kind::function) {
+            result.stars = call_pointer_depth(*source);
+            return result;
+        }
+        result.source = source;
         return result;
+    }
+
+    // The pointer depth of what calling `value`, a pointer to a function, returns.
+    static auto call_pointer_depth(const symbol& value) -> int {
+        const auto* type = &value.type;
+        while ((type->kind == type_kind::pointer || type->kind == type_kind::constant) &&
+               !type->children.empty()) {
+            type = &type->children.front();
+        }
+        return type->is_function() && !type->children.empty()
+            ? pointer_depth(type->children.back()) : 0;
     }
 
     auto is_pointer(const symbol* value, int dereferences, int addresses, int depth = 0)
@@ -1739,6 +1764,10 @@ private:
         const auto called = text(op) == "(";
         if (called) op = detail::bracket_end(tokens_, op, tokens_.size()) + 1;
         const auto operation = text(op);
+        if (called && found->kind != declaration_kind::function &&
+            call_pointer_depth(*found) == 0) {
+            return;
+        }
         if (operation == "++" || operation == "--" || operation == "[") {
             add(op, "pointer-arithmetic", std::string{operation} +
                 " - pointer arithmetic is illegal - use std::span or gsl::span instead");

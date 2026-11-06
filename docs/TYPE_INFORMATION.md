@@ -89,10 +89,12 @@ states the rules in full.
   everything before the operator, so `x / i / 0` with a `double x` is not
   checked.
 - **Pointers.** Null initialization and assignment, and pointer arithmetic,
-  are checked for names declared `*T` (or deduced from `x&`, `x*` or a
-  pointer-valued name or call) found by scope lookup, and for `*T` data
-  members reached through `this` or an object of a type declared here. A
-  pointer from a Cpp1 call or a member of a Cpp1 type is not checked.
+  are checked for names declared `*T` (or deduced from an initializer that is
+  only `x&`, `x*` or a pointer-valued name or call) found by scope lookup,
+  and for `*T` data members reached through `this` or an object of a type
+  declared here. A call through a function pointer gives the function's
+  result type. A pointer from a Cpp1 call or a member of a Cpp1 type is not
+  checked.
 - **Null dereference.** `p*` stays a run-time `assert_not_null`, since writes
   from Cpp1 code, containers and smart pointers cannot be followed.
 - **`type-as-operand`** recognizes only fundamental type names.
