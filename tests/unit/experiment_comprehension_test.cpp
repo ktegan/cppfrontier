@@ -73,8 +73,8 @@ TEST_CASE("a for-comprehension lowers to cpp2::comprehend over lambdas",
     // A lambda copies only the enclosing bound names its body uses.
     CHECK(result.cpp1.find(
         "auto guarded {cpp2::comprehend_bind(xs, [&](auto const& x) { return "
-        "cpp2::impl::cmp_greater(x,0); }, [&](auto const& x) { return cpp2::comprehend(a, "
-        "[&](auto const& y) { return cpp2::impl::cmp_greater(y,0); }, "
+        "cpp2::impl::cmp_greater(x,cpp2::impl::zero); }, [&](auto const& x) { return cpp2::comprehend(a, "
+        "[&](auto const& y) { return cpp2::impl::cmp_greater(y,cpp2::impl::zero); }, "
         "[&, x](auto const& y) { return x * y; }); })};") != std::string::npos);
 }
 

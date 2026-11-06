@@ -80,7 +80,7 @@ TEST_CASE("an if condition's pattern tests lower to nested ifs",
         "    if (k) {\n"
         "        if (auto&& __cpp2_subject_2_5_1 = v; cpp2::impl::is<int>(__cpp2_subject_2_5_1)) {\n"
         "            [[maybe_unused]] auto&& n = cpp2::impl::as<int>(__cpp2_subject_2_5_1);\n"
-        "            if (cpp2::impl::cmp_greater(n,0)) {\n"
+        "            if (cpp2::impl::cmp_greater(n,cpp2::impl::zero)) {\n"
         "#line 2\n"
         "                return CPP2_FORWARD(n);\n"));
     // A body that returns needs no flag: the else, or an else-if chain, follows it.

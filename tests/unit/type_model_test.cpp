@@ -171,7 +171,7 @@ TEST_CASE("a template argument that is not a type-id is an expression", "[type-m
     const auto cpp1 = translate(
         "a: std::array<int, (1 > 0) as int> = ();\n"
         "b: std::vector<*int> = ();\n");
-    CHECK(cpp1.find("std::array<int, cpp2::impl::as_<int>((cpp2::impl::cmp_greater(1,0)))> a {};") != std::string::npos);
+    CHECK(cpp1.find("std::array<int, cpp2::impl::as_<int>((cpp2::impl::cmp_greater(1,cpp2::impl::zero)))> a {};") != std::string::npos);
     CHECK(cpp1.find("std::vector<int*> b {};") != std::string::npos);
 }
 

@@ -479,7 +479,7 @@ TEST_CASE("do-loop next clauses dereference pointer suffix variables", "[corpus]
     const auto result = cppfrontier::translator{}.translate_source(source);
     INFO(result.cpp1);
     CHECK(result.cpp1.find("--*cpp2::impl::assert_not_null(i)") != std::string::npos);
-    CHECK(result.cpp1.find("cpp2::impl::cmp_greater(*cpp2::impl::assert_not_null(i),0)") != std::string::npos);
+    CHECK(result.cpp1.find("cpp2::impl::cmp_greater(*cpp2::impl::assert_not_null(i),cpp2::impl::zero)") != std::string::npos);
 }
 
 TEST_CASE("local declarations with parentheses retain their initializer", "[parser][statements]") {

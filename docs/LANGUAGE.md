@@ -595,6 +595,9 @@ leaves open.
   translator reports a mixed-sign comparison itself
   (`mixed-sign-comparison`). An unsuffixed literal is signed, like any other
   operand, so `s > 0` for an unsigned `s` needs `0u`; the message says so.
+  The literal `0` is passed as `cpp2::impl::zero`, which a comparison
+  category, such as the result of `<=>`, compares with as the literal, so
+  `(a <=> b) < 0` works; any other operand is compared with `0`.
 - **Null pointers.** A pointer initialized or assigned from `nullptr`, an
   integer or `()`, also in grouping parentheses, is rejected, whether it is
   an object, a constant (`p: *int == nullptr;`), a parameter or a template

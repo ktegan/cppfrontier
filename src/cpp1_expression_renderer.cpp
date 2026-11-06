@@ -1664,9 +1664,19 @@ private:
             if (op == "==" || !options_.check_comparisons) return lhs + op + rhs;
             const auto literal = either_sign_literal(node.children[index - 1]) ||
                 either_sign_literal(node.children[index]);
+            // The literal 0 is `cpp2::impl::zero`, which a comparison category
+            // compares with as the literal.
+            const auto zero = [&](const expression& operand, const std::string& text) {
+                return text == "0" && operand.kind == expression_kind::literal &&
+                    operand.last == operand.first + 1;
+            };
+            auto left = lhs;
+            auto right = rhs;
+            if (zero(node.children[index], rhs)) right = "cpp2::impl::zero";
+            else if (zero(node.children[index - 1], lhs)) left = "cpp2::impl::zero";
             return std::string{op == "<" ? "cpp2::impl::cmp_less" : op == "<=" ? "cpp2::impl::cmp_less_eq"
                 : op == ">" ? "cpp2::impl::cmp_greater" : "cpp2::impl::cmp_greater_eq"} +
-                (literal ? "_literal(" : "(") + lhs + "," + rhs + ")";
+                (literal ? "_literal(" : "(") + left + "," + right + ")";
         };
         if (node.children.size() == 2) {
             if (kinds == "e" || !options_.check_comparisons) return std::nullopt;

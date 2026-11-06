@@ -264,6 +264,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   reads the keywords as type-ids and rejects `!` in an inspect alternative.
 - The postfix `--` generated from a prefix `operator--` applies `--`; upstream's
   generated free postfix `--` applies `++`.
+- A checked comparison passes the literal `0` as `cpp2::impl::zero`, so a
+  comparison category compares with it: `(a <=> b) < 0` and `a <=> b < 0`
+  work. Upstream passes an `int`, which `std::strong_ordering` does not
+  compare with, so neither compiles there.
 
 ## Rejected where upstream accepts
 

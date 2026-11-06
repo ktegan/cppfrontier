@@ -1324,7 +1324,7 @@ TEST_CASE("a constructor checks its preconditions before its member initializers
                            "!(!CPP2_UFCS(empty)(n)) ) { cpp2::cpp2_default.report_violation(\"\"); "
                            "} }(), CPP2_FORWARD(n))}, v{1, 2}") != std::string::npos);
     CHECK(result.cpp1.find("name{}, v{([&]{ if (cpp2::cpp2_default.is_active() && "
-                           "!(cpp2::impl::cmp_greater(a,0)) ) { cpp2::cpp2_default."
+                           "!(cpp2::impl::cmp_greater(a,cpp2::impl::zero)) ) { cpp2::cpp2_default."
                            "report_violation(\"\"); } }(), r.construct(a), a), 2}") !=
           std::string::npos);
     // With no member initializer, the body checks them first.

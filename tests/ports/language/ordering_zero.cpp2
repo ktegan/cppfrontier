@@ -1,0 +1,48 @@
+// Source: cppreference "Default comparisons": the result of `<=>` is compared
+// with the literal `0`, and `<=>` binds tighter than the relational operators.
+// Exercises: `(a <=> b) < 0`, `a <=> b < 0` and `0 < a <=> b`, with each
+// ordering category, through a variable, and in a user `operator<`; the
+// literal 0 compared with an integer and with a type that converts from one
+// keeps the comparison checks. Upstream's checked comparison passes the 0 as an
+// int, which an ordering does not compare with, so none of these compile there.
+#include <compare>
+#include <iostream>
+#include <limits>
+#include <optional>
+
+version: type = {
+    public major: int = 0;
+    public minor: int = 0;
+    operator=: (out this, a: int, b: int) = { major = a; minor = b; }
+    operator<=>: (this, o: version) -> std::strong_ordering = {
+        if major != o.major { return major <=> o.major; }
+        return minor <=> o.minor;
+    }
+    operator==: (this, o: version) -> bool = major == o.major && minor == o.minor;
+    before: (this, o: version) -> bool = (this <=> o) < 0;
+}
+
+amount: @value type = {
+    public v: int = 0;
+    operator=: (implicit out this, x: int) = { v = x; }
+}
+
+main: () = {
+    a := 3;
+    b := 5;
+    c := a <=> b;
+    std::cout << (c < 0) << (0 > c) << (c >= 0) << (0 <= c) << "\n";
+    std::cout << ((a <=> b) < 0) << (a <=> b < 0) << (0 < a <=> b) << (b <=> a > 0) << "\n";
+    d := 1.5 <=> 1.5;
+    std::cout << (d <= 0) << (d >= 0) << (d < 0) << "\n";
+    nan := std::numeric_limits<double>::quiet_NaN();
+    u := nan <=> 1.0;
+    std::cout << (u < 0) << (u > 0) << (u <= 0) << (u >= 0) << "\n";
+    v1: version = (1, 2);
+    v2: version = (1, 3);
+    std::cout << v1.before(v2) << v2.before(v1) << (v1 < v2) << "\n";
+    n: amount = -2;
+    std::cout << (n < 0) << (0 <= n) << (a > 0) << (0 > a) << "\n";
+    o: std::optional<int> = 4;
+    std::cout << (o > 0) << (0 >= o) << "\n";
+}

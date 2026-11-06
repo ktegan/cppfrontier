@@ -2044,7 +2044,7 @@ TEST_CASE("preconditions are checked on function entry", "[pipeline][misc-fixes]
                            "{ cpp2::bounds_safety.report_violation(\"\"); }") !=
           std::string::npos);
     CHECK(result.cpp1.find("auto f(cpp2::impl::in<int> x) -> int  {\n#line 4\n    if (cpp2::cpp2_default"
-                           ".is_active() && !(cpp2::impl::cmp_greater(x,0)) ) { cpp2::cpp2_default.report_violation("
+                           ".is_active() && !(cpp2::impl::cmp_greater(x,cpp2::impl::zero)) ) { cpp2::cpp2_default.report_violation("
                            "CPP2_CONTRACT_MSG(\"positive\")); }\n#line 4\n    return x;") != std::string::npos);
 }
 
@@ -2591,7 +2591,7 @@ TEST_CASE("last uses follow branches and stop at loops", "[last-use]") {
         "}\n"
         "inner: () = { while true { z := 1; g(z); } }\n");
     INFO(cpp1);
-    CHECK(cpp1.find("g(y);\n    if (cpp2::impl::cmp_greater(x,0)) {\n#line 4\n"
+    CHECK(cpp1.find("g(y);\n    if (cpp2::impl::cmp_greater(x,cpp2::impl::zero)) {\n#line 4\n"
                     "        g(cpp2::move(x));") != std::string::npos);
     CHECK(cpp1.find("g(x);\n#line 4\n        g(cpp2::move(x));\n#line 4\n"
                     "        g(cpp2::move(y));") !=
@@ -2710,7 +2710,7 @@ TEST_CASE("UFCS outside function bodies uses the nonlocal macros", "[ufcs]") {
     CHECK(cpp1.find("int n {CPP2_UFCS_NONLOCAL(size)(v)};") != std::string::npos);
     CHECK(cpp1.find("int auto_3_1 {CPP2_UFCS_NONLOCAL(size)(v)};") != std::string::npos);
     CHECK(cpp1.find("a = (CPP2_UFCS_NONLOCAL(size)(v))") != std::string::npos);
-    CHECK(cpp1.find("requires ((cpp2::impl::cmp_greater(x.size(),0)))") != std::string::npos);
+    CHECK(cpp1.find("requires ((cpp2::impl::cmp_greater(x.size(),cpp2::impl::zero)))") != std::string::npos);
     CHECK(cpp1.find("int m {CPP2_UFCS(size)(v)};") != std::string::npos);
     CHECK(cpp1.find("a {CPP2_UFCS_NONLOCAL(size)(v)}") != std::string::npos);
 }
@@ -2858,7 +2858,7 @@ TEST_CASE("pure2-last-use lowering details", "[misc-remaining][last-use]") {
     CHECK(cpp1.find("S([[maybe_unused]] S&& that) noexcept") != std::string::npos);
     CHECK(cpp1.find("operator=") == std::string::npos);
     CHECK(cpp1.find("cpp2::impl::is<decltype(f)>(cpp2::move(f))") != std::string::npos);
-    CHECK(cpp1.find("} while (cpp2::impl::cmp_greater(i,0));\n") != std::string::npos);
+    CHECK(cpp1.find("} while (cpp2::impl::cmp_greater(i,cpp2::impl::zero));\n") != std::string::npos);
     CHECK(cpp1.find("while (while") == std::string::npos);
     CHECK(cpp1.find(": { cpp2::move(i) + 1, 2 })") != std::string::npos);
     CHECK(cpp1.find("[_0 = std::array<int,[](auto const& x) -> decltype(auto) { return x; }(1)>()]") !=
@@ -3569,11 +3569,11 @@ TEST_CASE("last uses in contracts, inspect and statement parameters", "[last-use
         "    (inout t := x) g(t);\n"
         "}\n");
     INFO(cpp1);
-    CHECK(cpp1.find("!(cpp2::impl::cmp_greater(x,0)) ) { cpp2::cpp2_default.report_violation(\"\"); }\n"
+    CHECK(cpp1.find("!(cpp2::impl::cmp_greater(x,cpp2::impl::zero)) ) { cpp2::cpp2_default.report_violation(\"\"); }\n"
                     "#line 2\n    g(cpp2::move(x));") !=
           std::string::npos);
     // A postcondition is checked after the body, so it is the last use.
-    CHECK(cpp1.find("!(cpp2::impl::cmp_greater(x,0)) ) { cpp2::cpp2_default.report_violation(\"\"); }} );\n"
+    CHECK(cpp1.find("!(cpp2::impl::cmp_greater(x,cpp2::impl::zero)) ) { cpp2::cpp2_default.report_violation(\"\"); }} );\n"
                     "#line 3\n    g(x);\n}") !=
           std::string::npos);
     // A returned name is checked before it is moved into the result.
@@ -3582,7 +3582,7 @@ TEST_CASE("last uses in contracts, inspect and statement parameters", "[last-use
     CHECK(cpp1.find("g(cpp2::move(y));\n}") != std::string::npos);
     // A mention in an assertion is a use that is never moved.
     CHECK(cpp1.find("g(x);\n#line 6\n"
-                    "    if (cpp2::cpp2_default.is_active() && !(cpp2::impl::cmp_greater(x,0)) )") !=
+                    "    if (cpp2::cpp2_default.is_active() && !(cpp2::impl::cmp_greater(x,cpp2::impl::zero)) )") !=
           std::string::npos);
     CHECK(cpp1.find("auto&& __cpp2_expr = CPP2_FORWARD(x);") != std::string::npos);
     // The subject and an alternative's value are in one statement.
@@ -4350,7 +4350,7 @@ TEST_CASE("each contract check keeps the line of its clause", "[pipeline][contra
         "}\n");
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
-    const auto pre = result.cpp1.find("#line 2\n    if (cpp2::cpp2_default.is_active() && !(cpp2::impl::cmp_greater(x,0))");
+    const auto pre = result.cpp1.find("#line 2\n    if (cpp2::cpp2_default.is_active() && !(cpp2::impl::cmp_greater(x,cpp2::impl::zero))");
     REQUIRE(pre != std::string::npos);
     // The postcondition follows on line 3, and the statement on line 5.
     CHECK(result.cpp1.find("\n    cpp2_finally_presuccess.add(", pre) != std::string::npos);
