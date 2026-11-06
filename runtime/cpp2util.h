@@ -2089,7 +2089,9 @@ constexpr auto is( X const& x, auto&& value ) -> bool
     }) != std::variant_npos;
 }
 
+//  `as` the variant type itself is the general `as`, as for std::any and std::optional
 template< typename C, specialization_of_template<std::variant> X >
+    requires (!std::is_same_v<C, std::remove_cvref_t<X>>)
 auto as(X&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS) -> decltype(auto)
 {
     constness_like_t<C, decltype(x)>* ptr = nullptr;
@@ -2175,6 +2177,7 @@ constexpr auto is( std::any const& x, auto&& value ) -> bool
 //  as
 //
 template<typename T, same_type_as<std::any> X>
+    requires (!std::is_same_v<T, std::any>)
 constexpr auto as( X && x ) -> decltype(auto) {
     constness_like_t<T, X>* ptr = std::any_cast<T>( &x );
     if (!ptr) { Throw( std::bad_any_cast(), "'as' cast failed for 'std::any'"); }
@@ -2218,6 +2221,7 @@ constexpr auto is( std::optional<T> const& x, auto&& value ) -> bool
 //  as
 //
 template<typename T, specialization_of_template<std::optional> X>
+    requires (!std::is_same_v<T, std::remove_cvref_t<X>>)
 constexpr auto as( X&& x ) -> decltype(auto) { 
     constness_like_t<T, X>* ptr = nullptr;
     if constexpr (requires { static_cast<constness_like_t<T, X>&>(*x); }) {

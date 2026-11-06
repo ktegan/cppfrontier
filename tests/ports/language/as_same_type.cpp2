@@ -1,0 +1,30 @@
+// Source: written for cppfrontier.
+// Exercises: `x as T` where `x` already has type `T` for the library types
+// that `as` looks into (std::variant, std::any, std::optional), directly and
+// through a template whose argument is that type, next to `as` an
+// alternative. Upstream's runtime finds the general `as` and the library
+// overload ambiguous, so none of these casts compiles there.
+#include <any>
+#include <iostream>
+#include <optional>
+#include <string>
+#include <variant>
+
+shape: type == std::variant<int, std::string>;
+
+unwrap: <T> (s: shape) -> T = s as T;
+
+main: () = {
+    v: shape = "circle";
+    w := v as shape;
+    std::cout << w.index() << " " << (w as std::string) << "\n";
+    std::cout << unwrap<shape>(v).index() << " " << unwrap<std::string>(v) << "\n";
+
+    a: std::any = 42;
+    b := a as std::any;
+    std::cout << (b as int) << "\n";
+
+    o: std::optional<int> = ();
+    p := o as std::optional<int>;
+    std::cout << p.has_value() << " " << ((:std::optional<int> = 7) as std::optional<int>).value() << "\n";
+}
