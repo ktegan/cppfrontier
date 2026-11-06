@@ -410,6 +410,8 @@ public:
         switch (value.kind()) {
         case expression_kind::name: return is_variable_active(value.to_string());
         case expression_kind::literal: return value.to_string().find('.') != std::string::npos;
+        // The type is not a value.
+        case expression_kind::is_as: return is_active(value.child(0));
         case expression_kind::typed_value:
         case expression_kind::sequence:
             error("AD: Unknown primary expression kind: " + value.to_string());
@@ -445,6 +447,11 @@ public:
             result |= is_active(value.child(index));
         }
         return result;
+    }
+
+    // The derivative of a passive scalar, where an expression needs one.
+    [[nodiscard]] auto zero_derivative() const -> std::string {
+        return is_taylor() ? fwd_ad_type + "()" : "0.0";
     }
 
     auto get_fwd_ad_type(const std::string& type) -> std::string {
@@ -709,7 +716,10 @@ public:
                           term.child(0).to_string());
                 return {"error", "", "", false};
             }
-            return handle_expression_term(term.child(0));
+            auto inner = handle_expression_term(term.child(0));
+            // A passive group keeps its parentheses.
+            if (!inner.active) inner.primal = term.to_string();
+            return inner;
         }
         if (ctx.is_active(term)) {
             auto handler = expression_handler{ctx};
@@ -904,12 +914,13 @@ public:
         for (std::size_t index = 0; index < args.size(); ++index) {
             const auto number = std::to_string(index + 1);
             const auto& arg = args[index];
+            const auto arg_fwd = arg.active ? arg.fwd : ctx.zero_derivative();
             code_primal = replace_all(code_primal, "_a" + number + "_", arg.primal);
-            code_primal = replace_all(code_primal, "_ad" + number + "_", arg.fwd);
+            code_primal = replace_all(code_primal, "_ad" + number + "_", arg_fwd);
             code_fwd = replace_all(code_fwd, "_a" + number + "_", arg.primal);
-            code_fwd = replace_all(code_fwd, "_ad" + number + "_", arg.fwd);
+            code_fwd = replace_all(code_fwd, "_ad" + number + "_", arg_fwd);
             code_rws = replace_all(code_rws, "_a" + number + "_", arg.primal);
-            code_rws = replace_all(code_rws, "_ad" + number + "_", arg.fwd);
+            code_rws = replace_all(code_rws, "_ad" + number + "_", arg_fwd);
             code_rws = replace_all(code_rws, "_ab" + number + "_", arg.rws);
         }
         primal_expr = std::move(code_primal);
@@ -919,6 +930,13 @@ public:
     }
 
     auto traverse(node value) -> void {
+        if (value.kind() != expression_kind::name && value.kind() != expression_kind::assignment &&
+            !ctx.is_active(value)) {
+            // A passive expression has a zero derivative.
+            primal_expr = value.to_string();
+            fwd_expr = "()";
+            return;
+        }
         switch (value.kind()) {
         case expression_kind::assignment:
             ctx.error("AD: Assign expressions are not yet handled.");
@@ -986,14 +1004,28 @@ private:
     }
 
     auto multiplicative(node value) -> void {
+        // A Taylor operand without a derivative takes part as a zero polynomial.
+        const auto taylor_fwd = [&](const names& var) {
+            return var.active ? var.fwd : ctx.zero_derivative();
+        };
         auto var_a = handle_expression_term(value.child(0));
         for (std::size_t index = 1; index < value.size(); ++index) {
-            const auto var_b = handle_expression_term(value.child(index));
+            auto var_b = handle_expression_term(value.child(index));
             const auto& op = value.op_before(index);
             auto fwd = std::string{};
             auto rws = std::string{};
             auto primal = std::string{};
-            if (op == "*") {
+            const auto active = var_a.active || var_b.active;
+            if (ctx.is_taylor() && active) {
+                var_a.fwd = taylor_fwd(var_a);
+                var_b.fwd = taylor_fwd(var_b);
+            }
+            if (!active) {
+                // A passive product has no derivative, so it needs no temporary.
+                primal = var_a.primal + " " + op + " " + var_b.primal;
+                fwd = "()";
+            }
+            else if (op == "*") {
                 if (ctx.is_taylor()) {
                     fwd = var_a.fwd + "..mul(" + var_b.fwd + ", " + var_a.primal + ", " +
                         var_b.primal + ")";
@@ -1058,6 +1090,9 @@ private:
                 fwd_expr = std::move(fwd);
                 rws_expr = std::move(rws);
             }
+            else if (!active) {
+                var_a.primal = std::move(primal);
+            }
             else {
                 var_a.primal = ctx.gen_temporary();
                 var_a.fwd = var_a.primal + ctx.fwd_suffix;
@@ -1082,7 +1117,7 @@ private:
         append(handler);
         const auto& op = value.token(value.value->first);
         primal_expr = op + handler.primal_expr;
-        fwd_expr = op + handler.fwd_expr;
+        fwd_expr = handler.fwd_expr == "()" ? "()" : op + handler.fwd_expr;
     }
 
     auto postfix(node value) -> void {
@@ -1133,6 +1168,11 @@ private:
         else if (value.kind() == expression_kind::group) {
             if (value.size() == 0) {
                 primal_expr = fwd_expr = "()";
+            }
+            else if (value.size() == 1 && value.child(0).kind() != expression_kind::assignment) {
+                traverse(value.child(0));
+                primal_expr = "(" + primal_expr + ")";
+                if (fwd_expr != "()") fwd_expr = "(" + fwd_expr + ")";
             }
             else {
                 ctx.error("AD: Do not know how to handle non empty expression list inside of "
@@ -1554,6 +1594,13 @@ private:
             compound(form.body);
             return;
         }
+        // An active range's derivative is the range's name with the suffix.
+        if (const auto parsed = ctx.parse(range); !ctx.is_reverse() && parsed &&
+            !parsed->is_identifier()) {
+            ctx.error("AD: Alpha limitation: a for loop over an active range that is not a "
+                      "variable: " + range);
+            return;
+        }
         auto rws = std::string{"("};
         auto rws_restore = std::string{};
         diff.add_forward("(");
@@ -1573,29 +1620,35 @@ private:
         }
         diff.add_forward("copy " + name + ctx.fwd_suffix + "_iter := " + range + ctx.fwd_suffix +
                          ".begin())\n");
-        diff.add_forward("for " + range + " next (");
+        // The iterator advances in `next`, or, since `next` is one expression, where it is
+        // read when the loop has its own `next`.
+        const auto iter = name + ctx.fwd_suffix + "_iter";
+        diff.add_forward("for " + range + " next " + (next.empty() ? "(" + iter + "++)" : next));
         rws += "copy " + name + ctx.rws_suffix + "_iter := " + range + ctx.rws_suffix +
             ".rbegin())\n";
         rws += "for std::ranges::reverse_view(" + range + ") next (";
         diff.add_reverse_primal("for " + range + " next (");
         if (!next.empty()) {
-            diff.add_forward(next + ", ");
             diff.add_reverse_primal(next + ", ");
-            rws += reverse_next(ctx, next) + ", ";
+            // Only reverse mode runs the `next` statement backwards.
+            if (ctx.is_reverse()) rws += reverse_next(ctx, next) + ", ";
         }
-        diff.add_forward(name + ctx.fwd_suffix + "_iter++");
-        diff.add_forward(") do (" + style + " " + name + ": " + type + ") {\n");
+        diff.add_forward(" do (" + style + " " + name + ": " + type + ") {\n");
         rws += name + ctx.rws_suffix + "_iter++";
         rws += ") do (" + style + " " + name + ": " + type + ") {\n";
         rws += "(inout " + name + ctx.rws_suffix + " := " + name + ctx.rws_suffix + "_iter*)\n";
         diff.add_reverse_primal(") do (" + style + " " + name + ": " + type + ")");
-        diff.add_forward("(" + style + " " + name + ctx.fwd_suffix + ": " + type + " = " + name +
-                         ctx.fwd_suffix + "_iter*)");
+        diff.add_forward("(" + style + " " + name + ctx.fwd_suffix + ": " +
+                         ctx.get_fwd_ad_type(type) + " = " +
+                         (next.empty() ? iter : "std::exchange(" + iter + ", std::next(" + iter +
+                                                    "))") + "*)");
         ctx.add_variable_declaration(name, type, true);
         diff.add_reverse_backprop("}\n");
         compound(form.body);
         diff.add_forward("}\n");
-        if (!next.empty()) diff.add_reverse_primal(reverse_next(ctx, next) + ";\n");
+        if (!next.empty() && ctx.is_reverse()) {
+            diff.add_reverse_primal(reverse_next(ctx, next) + ";\n");
+        }
         if (!plain) diff.add_reverse_primal(rws_restore);
         diff.add_reverse_primal("}\n");
         diff.add_reverse_backprop(rws);
@@ -1713,13 +1766,15 @@ private:
             for (const auto& named : f.named_returns) {
                 const auto& name = named.value.name;
                 const auto& type = named.value.type.text;
-                diff.add_forward("out " + name + " : " + type + " = 0.0, ");
+                // As upstream, a `double` starts at `0.0`; another type is value-initialized.
+                const auto zero = std::string{type == "double" ? " = 0.0, " : " = (), "};
+                diff.add_forward("out " + name + " : " + type + zero);
                 diff.add_forward("out " + name + ctx.fwd_suffix + " : " +
-                                 ctx.get_fwd_ad_type(type) + " = 0.0, ");
-                diff.add_reverse_primal("out " + name + " : " + type + " = 0.0, ");
+                                 ctx.get_fwd_ad_type(type) + zero);
+                diff.add_reverse_primal("out " + name + " : " + type + zero);
                 if (ctx.is_taylor()) {
                     diff.add_reverse_primal("out " + name + ctx.fwd_suffix + " : " +
-                                            ctx.get_fwd_ad_type(type) + " = 0.0, ");
+                                            ctx.get_fwd_ad_type(type) + zero);
                 }
                 ctx.add_variable_declaration(name, type, true);
             }

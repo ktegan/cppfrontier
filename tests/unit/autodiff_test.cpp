@@ -156,14 +156,27 @@ TEST_CASE("@autodiff reports diagnostics in derivatives at their origin", "[auto
     CHECK(generated == 1);
 }
 
-TEST_CASE("@autodiff rejects derivatives with incomplete expressions", "[autodiff][review]") {
-    for (const auto* function : {"f: (x: int) -> (r: int) = { r = x * 2; }"}) {
-        const auto result = cppfrontier::translator{}.translate_source(
-            std::string{"ad: @autodiff type = {\n    "} + function + "\n}\n");
-        INFO(function);
-        CHECK(result.has_errors());
-        CHECK(has_message(result, "AD: Generated code is not valid Cpp2"));
-    }
+TEST_CASE("@autodiff rejects derivatives that are not valid Cpp2", "[autodiff][review]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "ad: @autodiff<\"suffix=-d\"> type = {\n    f: (x: double) -> (r: double) = { r = x; }\n}\n");
+    CHECK(result.has_errors());
+    CHECK(has_message(result, "AD: Generated code is not valid Cpp2"));
+}
+
+TEST_CASE("@autodiff diagnoses a for loop over an active range that is not a variable",
+          "[autodiff][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "ad: @autodiff type = {\n"
+        "    f: (x: double) -> (r: double) = {\n"
+        "        v: std::vector<double> = ();\n"
+        "        v.push_back(x);\n"
+        "        r = 0.0;\n"
+        "        for (v) do (e) { r = r + e; }\n"
+        "    }\n"
+        "}\n");
+    CHECK(has_message(result, "AD: Alpha limitation: a for loop over an active range that is "
+                              "not a variable: (v)"));
+    CHECK_FALSE(has_message(result, "AD: Generated code is not valid Cpp2"));
 }
 
 TEST_CASE("@autodiff reverse mode differentiates literals, copies, locals, and branches",

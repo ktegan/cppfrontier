@@ -910,6 +910,9 @@ these differences.
   a literal has no backprop statement, a copy `r = x` propagates `x_b += r_b`,
   an assignment that overwrites a value saves the old value for the backprop
   pass, and in forward mode a `return` before the end of the function returns.
+  A passive expression has a zero derivative and a passive parenthesized
+  operand keeps its parentheses, where upstream generates `r_d = ;` or
+  computes `x * (n + 1)` as `x * n + 1`.
   A function with an unnamed return cannot declare `r`, the name of its
   differentiated return value.
 - `@autodiff`'s `rws_suffix=` sets the reverse-mode suffix; upstream sets the
