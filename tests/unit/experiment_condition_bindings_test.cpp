@@ -128,9 +128,10 @@ TEST_CASE("an else runs when the body's flag is unset, and needs none after a ju
     CHECK(contains(result,
         "        bool __cpp2_matched_9_5 = false;\n"));
     CHECK(contains(result,
-        "            __cpp2_matched_9_5 = true;\n"
+        "                __cpp2_matched_9_5 = true;\n"
         "#line 9\n"
-        "            r = CPP2_FORWARD(n);\n"
+        "                r = CPP2_FORWARD(n);\n"
+        "            }\n"
         "        }\n"
         "        if (!__cpp2_matched_9_5) {\n"));
     // Both branches of `f` return, which -Wreturn-type sees.
