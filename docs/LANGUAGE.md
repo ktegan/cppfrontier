@@ -222,6 +222,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 
 - **`in_ref`** is its own passing style and lowers to `T const&`.
   `forward_ref` is a return form only and is rejected for a parameter.
+- **`const` parameters.** Only a `copy` parameter's type may be `const`: an
+  `in` one is always const, an `inout` or `out` one changes its argument, a
+  `move` one moves from it and a `forward` one passes along its constness
+  (`const-parameter`).
 - **Typed `out` parameters** lower to `cpp2::impl::out<T>`, which constructs
   once: a direct assignment is `.construct(rhs)`, other uses read through
   `.value()`, and an `out x` argument is `cpp2::impl::out(&x)`. An omitted or
@@ -510,8 +514,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 
 - **`throw;`** rethrows.
 - **Statement, loop and catch parameters** are passed as function
-  parameters are, so an `in` one is not declared `const`
-  (`const-in-parameter`), and `copy` catches by value and `inout` by
+  parameters are, so only a `copy` one is declared `const`
+  (`const-parameter`), and `copy` catches by value and `inout` by
   reference. Each is initialized where it is declared, by the initializer,
   an element or the exception, so none can be `out`
   (`statement-parameter-out`), and a catch parameter, bound to the exception

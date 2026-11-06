@@ -241,7 +241,7 @@ auto escaping_jump(const statement_list& statements, std::vector<std::string> la
 // cannot be `move` or `forward`; `kind` names the parameter for the message.
 auto check_statement_parameter(token_cursor& context, const parameter& value,
                                const token& head, std::string_view kind) -> void {
-    context.check_in_parameter_type(value);
+    context.check_parameter_constness(value);
     if (value.passing == passing_style::out) {
         context.add_diagnostic("statement-parameter-out", diagnostic_severity::error, head.span,
                                "a " + std::string{kind} + " parameter cannot be 'out'");
