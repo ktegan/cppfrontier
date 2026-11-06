@@ -136,8 +136,8 @@ states the rules in full.
   Cpp1 orders overloads by subsumption, and keep `requires` for `move` and
   `forward`, since `C auto&&` would check `C<T&>`.
 - **Forwarding returns.** What a return refers into is found syntactically:
-  its leading name, followed through member accesses, subscripts, calls and
-  postfix operators, up to a postfix `*`. `-> forward T` and
+  its leading name, followed through member accesses, subscripts, calls,
+  postfix operators and `move` and `forward`, up to a postfix `*`. `-> forward T` and
   `-> forward_ref _` reject returns into locals and `copy`/`move`/`in`
   parameters. `return s[0];` for a local `std::span` is rejected though the
   element outlives the function, and a pointer to a local reached through

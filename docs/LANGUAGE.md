@@ -279,12 +279,22 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `return expr;` is an error there, even when `expr` is a `void` call.
 - **Named return values** are `out` (the default). A `forward` named return
   is `forward-named-return`: it would be a reference the body binds, and one
-  value is forwarded with `-> forward T`. A function expression may have a
+  value is forwarded with `-> forward T`. Any other passing style is
+  `invalid-named-return`, and a name that a parameter or an earlier named
+  return value has is `duplicate-named-return`, since all are locals of one
+  scope. The result type of `f`'s named return values is `f_ret`, and of
+  each later overload of `f` with named return values in the same namespace
+  or type, `f_ret_2`, `f_ret_3`, and so on. Of the operators, `operator()`,
+  `operator[]` and `operator*` may have named return values, returning
+  `operator_call_ret`, `operator_subscript_ret` and
+  `operator_dereference_ret` as upstream names them; any other operator's are
+  `unsupported-named-return`. A function expression may have a
   single named return value, `:(x: int) -> (r: int) = { r = x; }`, returned
   as the value itself as in a named function, but not several.
 - **What a return refers into** is the object named by its leading name,
-  followed through member accesses, subscripts, calls, postfix operators and
-  parentheses, up to a postfix `*` dereference. So `return s.x;` refers into
+  followed through member accesses, subscripts, calls, postfix operators,
+  parentheses and `move` and `forward` arguments, up to a postfix `*`
+  dereference. So `return s.x;` refers into
   `s`, and `return it*.second*;` does not refer into `it`.
 - **Forwarding returns.** A reference return may not refer into an object the
   function owns: a local or a `copy` or `move` parameter. A `-> forward T` or

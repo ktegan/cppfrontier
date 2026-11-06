@@ -515,14 +515,20 @@ private:
                 parser_detail::angle_rule::type,
                 [&](std::size_t position) { return token_at(position).text == "="; });
             auto value = initialized_parameter{};
-            // `out` (the default) and `forward` are the documented return passing styles.
             if (!consume_parameter_range(begin, equals, value.value) ||
-                value.value.type.is_wildcard() || token_at(begin).text == "in" ||
+                value.value.type.is_wildcard()) {
+                add_diagnostic("invalid-named-return", token_at(begin).span,
+                               "a named return value needs a name and a type");
+                return false;
+            }
+            // `out` (the default) and `forward` are the documented return passing styles.
+            if (token_at(begin).text == "in" ||
                 (value.value.passing != passing_style::in &&
                  value.value.passing != passing_style::out &&
                  value.value.passing != passing_style::forward)) {
                 add_diagnostic("invalid-named-return", token_at(begin).span,
-                               "a named return value needs a name and a type");
+                               "a named return value cannot be '" + token_at(begin).text +
+                               "' - it is 'out'");
                 return false;
             }
             // A forwarding named return would be a reference the body binds.
@@ -530,6 +536,15 @@ private:
                 add_diagnostic("forward-named-return", token_at(begin).span,
                                "a named return value cannot be 'forward' - return one "
                                "value with '-> forward T'");
+                return false;
+            }
+            const auto& name = value.value.name;
+            if (std::ranges::any_of(output.parameters,
+                                    [&](const auto& other) { return other.name == name; }) ||
+                std::ranges::any_of(output.named_returns,
+                                    [&](const auto& other) { return other.value.name == name; })) {
+                add_diagnostic("duplicate-named-return", value.value.name_span,
+                               "'" + name + "' already names a parameter or named return value");
                 return false;
             }
             if (equals < end) value.initializer = parsed_expression{syntax_text(equals + 1, end)};

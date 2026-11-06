@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <map>
 #include <optional>
 #include <utility>
 
@@ -474,6 +475,29 @@ auto build_ir(const ast& tree, ir_program program) -> build_result {
         result.program.declarations.push_back(std::move(declaration));
     }
     return result;
+}
+
+auto name_named_return_types(ir_program& program) -> void {
+    // The functions with named return values seen in each Cpp1 scope, by name.
+    // A namespace is one scope wherever it is reopened; each type is its own.
+    auto counts = std::map<std::pair<std::string, const ir_declaration*>, int>{};
+    const auto visit = [&](const auto& self, std::vector<ir_declaration>& members,
+                           const std::string& space, const ir_declaration* type) -> void {
+        for (auto& member : members) {
+            if (member.kind == declaration_kind::namespace_node && member.alias.empty()) {
+                self(self, member.members, space + "::" + member.name, nullptr);
+            }
+            else if (member.kind == declaration_kind::type && member.alias.empty()) {
+                self(self, member.members, {}, &member);
+            }
+            else if (member.kind == declaration_kind::function && !member.named_returns.empty() &&
+                     !is_function_expression_name(member.name)) {
+                const auto count = ++counts[{space + "::" + member.name, type}];
+                if (count > 1) member.type = parse_type(member.type.text + "_" + std::to_string(count));
+            }
+        }
+    };
+    visit(visit, program.declarations, {}, nullptr);
 }
 
 }

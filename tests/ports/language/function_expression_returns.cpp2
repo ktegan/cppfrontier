@@ -1,10 +1,10 @@
 // Source: functions.md "Function with multiple/named return values": a single
 // named return value is returned as the value itself, here from function
-// expressions, whose lowered text names `_ret` and nested lambdas; a generic
-// `==` function expression is a generic lambda. A user name
-// like a generated loop flag is not shadowed. Upstream rejects a named return
-// on a function expression ("currently cannot return multiple values") even
-// when there is only one.
+// expressions, whose lowered text names `_ret` and nested lambdas, and from a
+// template one, as its type `T`; a generic `==` function expression is a
+// generic lambda. A user name like a generated loop flag is not shadowed.
+// Upstream rejects a named return on a function expression ("currently cannot
+// return multiple values") even when there is only one.
 main: () = {
     g := :() -> (r: int) = { r = 5; };
     h := :(x: int) -> (r: int) = {
@@ -20,4 +20,6 @@ main: () = {
         if i == 3 { break; }
     }
     std::cout << cpp2_for_break_19 << "\n";
+    twice := :<T> (x: T) -> (r: T = x) = { r += x; };
+    std::cout << twice(2) << " " << twice(std::string("ab")) << "\n";
 }

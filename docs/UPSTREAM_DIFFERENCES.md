@@ -327,6 +327,14 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   kind: the named value is a local the body initializes, so it cannot be a
   reference. Upstream emits Cpp1 that does not compile
   (`forward_named_return_error` port).
+- A named return value with the name of a parameter, `f: (r: int) -> (r: int)`,
+  is `duplicate-named-return`, as one with the name of an earlier named return
+  value is. Upstream emits a local that shadows the parameter, which does not
+  compile.
+- Overloads with named return values in one namespace or type have distinct
+  result types, `f_ret` and then `f_ret_2`, `f_ret_3`, ...
+  (`named_return_overloads` port). Upstream declares `f_ret` for each, which
+  does not compile.
 - A capture in a function expression's parameters, `:(a: int = k$)`, is
   `capture-in-parameters`, since a default argument cannot read the lambda's
   captures. Upstream emits a default argument that names the capture, which
@@ -367,8 +375,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `cpp2::impl::cmp_*` when the Cpp1 is compiled.
 - A returned expression that refers into an object the function owns, a
   local or a `copy` or `move` parameter (its leading name, through member
-  accesses, subscripts, calls, postfix operators and parentheses, up to a
-  postfix `*`), is rejected in a `-> forward T` or `-> forward_ref _`
+  accesses, subscripts, calls, postfix operators, parentheses and `move`
+  and `forward`, up to a postfix `*`), is rejected in a `-> forward T` or `-> forward_ref _`
   function, which always returns a reference; so is an `in` parameter there,
   which may be passed by value. A `-> forward _` function or an expression
   body deduces by value or by reference from the returned expression's
@@ -795,12 +803,16 @@ these differences.
   produces, so a type with no copy or move constructor can be initialized from
   a list without narrowing.
 - Generated code includes the headers in `runtime/`, which are upstream's
-  `include/` headers with four patches to `cpp2util.h`: a bounds-checked
+  `include/` headers with five patches to `cpp2util.h`: a bounds-checked
   subscript builds its message only on failure, so it works in a constant
   expression; `unchecked_cast` falls back to `reinterpret_cast` when
   `static_cast` does not apply; `deferred_init` and `out` have
-  `construct_from`; and `finally_presuccess` is constexpr, so a `==`
-  function's postconditions are checked in a constant evaluation. See
+  `construct_from`; `finally_presuccess` is constexpr, so a `==`
+  function's postconditions are checked in a constant evaluation; and
+  `deferred_init` holds its object in a union, and `out` reads the count of
+  uncaught exceptions only at run time, so a `==` function with a named
+  return value, a local initialized later or an `out` argument is a constant
+  expression (`constexpr-deferred` port). See
   [runtime/README.md](../runtime/README.md).
 - The runtime also carries additions and headers used only by experiments,
   listed in [runtime/README.md](../runtime/README.md). They do not change
