@@ -288,10 +288,11 @@ auto check_statement_parameter(token_cursor& context, const parameter& value,
 // of the function with its label, and marks the jumps from nested loops. A
 // jump names the innermost enclosing loop with its label; `loops` holds the
 // enclosing loops, innermost last, and `counts` the loops of the function so
-// far by label.
+// far by label. A labeled loop whose name no jump uses is reported, unless a
+// jump in it names no loop. `unknown` counts the jumps that name no loop.
 auto check_jumps(token_cursor& context, statement_list& statements,
                  std::vector<statement::loop_form*>& loops,
-                 std::map<std::string, std::size_t>& counts) -> void {
+                 std::map<std::string, std::size_t>& counts, std::size_t& unknown) -> void {
     for (const auto& current : statements) {
         if (auto* jump = std::get_if<statement::jump_form>(&current->form);
             jump != nullptr && !jump->label.empty()) {
@@ -309,6 +310,7 @@ auto check_jumps(token_cursor& context, statement_list& statements,
                                        current->span,
                                        "a named " + keyword + " must use the name of an "
                                        "enclosing local loop label");
+                ++unknown;
             }
         }
         auto* loop = std::get_if<statement::loop_form>(&current->form);
@@ -316,10 +318,19 @@ auto check_jumps(token_cursor& context, statement_list& statements,
             if (!loop->label.empty()) loop->label_instance = counts[loop->label]++;
             loops.push_back(loop);
         }
+        const auto unknown_before = unknown;
+        auto used = false;
         for_each_nested_list(*current, [&](statement_list& nested) {
-            check_jumps(context, nested, loops, counts);
+            check_jumps(context, nested, loops, counts, unknown);
+            used = used || (loop != nullptr && uses_label(nested, loop->label));
         });
         if (loop != nullptr) loops.pop_back();
+        if (loop != nullptr && !loop->label.empty() && !used && unknown == unknown_before) {
+            context.add_diagnostic(
+                "unused-loop-label", diagnostic_severity::error, current->span,
+                loop->label + ": a named loop must have its name used (did you forget 'break " +
+                    loop->label + ";' or 'continue " + loop->label + ";'?)");
+        }
     }
 }
 
@@ -891,12 +902,6 @@ auto block_parser::parse_loop_or_branch(const token& current, bool is_labeled_lo
     auto bindings = std::vector<statement::binding>{};
     // Moves the parsed parts into the statement's form and appends it.
     const auto push = [&] {
-        if (!label.empty() && !uses_label(body, label)) {
-            context.add_diagnostic(
-                "unused-loop-label", diagnostic_severity::error, current.span,
-                label + ": a named loop must have its name used (did you forget 'break " +
-                    label + ";' or 'continue " + label + ";'?)");
-        }
         if (current_statement->kind == statement_kind::if_statement) {
             auto& form = current_statement->as<statement::if_form>();
             form.condition = std::move(condition);
@@ -2042,7 +2047,8 @@ auto statement_parser::parse_block(std::vector<std::unique_ptr<statement>>& stat
     if (depth == 0) {
         auto loops = std::vector<statement::loop_form*>{};
         auto counts = std::map<std::string, std::size_t>{};
-        check_jumps(context, statements, loops, counts);
+        auto unknown = std::size_t{0};
+        check_jumps(context, statements, loops, counts, unknown);
     }
 }
 

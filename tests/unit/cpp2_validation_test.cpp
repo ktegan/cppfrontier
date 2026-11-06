@@ -1372,3 +1372,11 @@ TEST_CASE("a '}' without its '{' between Cpp2 declarations is reported as unmatc
     CHECK(rejects_once("f: () -> int = { return 1; } }\nmain: () = { }\n",
                        "unmatched-close-brace", 1, 30));
 }
+
+TEST_CASE("a named jump to no loop is reported, not the loop's unused name",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    outer: for (1, 2) do (x) {\n        break inner;\n"
+                       "    }\n}\n", "unknown-loop-label", 3, 9));
+    CHECK(rejects_once("main: () = {\n    a: while true { b: while true { break a; } }\n}\n",
+                       "unused-loop-label", 2, 21));
+}
