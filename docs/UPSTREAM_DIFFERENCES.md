@@ -180,6 +180,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   parameter, `operator=: (out this, out y) = { y = 5; a = y; }`, which is
   `auto y` there; upstream reads it in a member initializer before its prolog
   declares it, which does not compile.
+- `if consteval` and `if !consteval` lower to the C++23 statements
+  (`if_consteval` port), and an `else if` after one is braced, since their
+  else must be a compound statement; upstream emits `if (consteval)`, which
+  does not compile.
 - `return;` is accepted in a function declared `-> void`, as functions.md
   allows; upstream rejects it.
 - A `-> forward const T` member of an `in this` receiver returns

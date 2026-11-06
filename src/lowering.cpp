@@ -1372,12 +1372,12 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         auto compact = condition;
         std::erase_if(compact, [](char value) { return value == ' '; });
         // An else-if continues the enclosing `} else ` line. `if consteval` and
-        // `if !consteval` take no parentheses.
+        // `if !consteval` take no parentheses, and their else is a compound
+        // statement.
+        const auto is_consteval = compact == "consteval" || compact == "!consteval";
         output += (form.is_else_if ? std::string{} : indent) + "if " +
             (form.is_constexpr ? "constexpr " : "") +
-            (compact == "consteval" || compact == "!consteval" ? compact
-                                                               : "(" + condition + ")") +
-            " {\n";
+            (is_consteval ? compact : "(" + condition + ")") + " {\n";
         auto then_options = expression_options;
         for (const auto& nested : form.body) {
             render_statement(*nested, output, depth + 1, then_options, loop);
@@ -1389,8 +1389,9 @@ auto render_statement_text(const statement& statement, line_text& output, int de
             auto else_options = expression_options;
             const auto& first = *form.else_body.front();
             if (first.is<statement::if_form>() && first.as<statement::if_form>().is_else_if) {
-                output += indent + "} else ";
-                render_statement(first, output, depth, else_options, loop);
+                output += indent + (is_consteval ? "} else {\n" + indent + "    " : "} else ");
+                render_statement(first, output, depth + is_consteval, else_options, loop);
+                if (is_consteval) output += indent + "}\n";
             }
             else {
                 output += indent + "} else {\n";
