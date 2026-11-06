@@ -465,6 +465,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   so `fp(3)++` and `make()[0]` are not pointer arithmetic, and a local
   deduced from a comparison of pointers, `same := p == q;`, is a `bool`.
   Upstream treats both as pointers and rejects arithmetic on them.
+- A `+` or `-` of a pointer and a name declared with a class type, such as
+  `p + s` for a `std::string s`, is an operator call, not pointer
+  arithmetic; upstream rejects `p + s`.
 - `[]`, `+`, `-`, `++` and `--` on a `*T` data member, named in a member
   function with or without `this.`, are pointer arithmetic, as on a `*T` local
   or parameter. Upstream checks only locals and parameters.

@@ -93,8 +93,11 @@ states the rules in full.
   only `x&`, `x*` or a pointer-valued name or call) found by scope lookup,
   and for `*T` data members reached through `this` or an object of a type
   declared here. A call through a function pointer gives the function's
-  result type. A pointer from a Cpp1 call or a member of a Cpp1 type is not
-  checked.
+  result type. A `+` or `-` whose other operand is a name declared with a
+  named type that is not a `<cstdint>` integer, such as `std::string`, is an
+  operator call, so `p + i` for an `i` of an integer alias declared elsewhere
+  is not checked. A pointer from a Cpp1 call or a member of a Cpp1 type is
+  not checked.
 - **Null dereference.** `p*` stays a run-time `assert_not_null`, since writes
   from Cpp1 code, containers and smart pointers cannot be followed.
 - **`type-as-operand`** recognizes only fundamental type names.

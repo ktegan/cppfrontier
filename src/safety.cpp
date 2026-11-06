@@ -1504,6 +1504,8 @@ auto is_null_or_integer(const token& value) -> bool {
     return value.text == "nullptr" || value.kind == token_kind::integer_literal;
 }
 
+auto integer_signedness(const type_id& type) -> std::optional<bool>;
+
 // cppfront's partial pointer-safety rules: a name is a pointer when it is
 // declared with a `*` type, returns one, or is deduced from `x&`, `x*` or a
 // pointer-valued name or call. Names are the program's resolved references.
@@ -1685,6 +1687,25 @@ private:
         return value_shape.stars + addresses - dereferences > 0;
     }
 
+    // Whether token `index` is a whole operand naming an object of class type,
+    // whose `+` or `-` with a pointer is an operator call, as for `std::string`.
+    auto is_class_object(std::size_t index) const -> bool {
+        if (index >= tokens_.size() || tokens_[index].kind != token_kind::identifier) return false;
+        if (index > 0 && (text(index - 1) == "." || text(index - 1) == ".." ||
+                          text(index - 1) == "::")) {
+            return false;
+        }
+        const auto next = text(index + 1);
+        if (next == "." || next == ".." || next == "(" || next == "[" || next == "::" ||
+            next == "$" || next == "&" || next == "<") {
+            return false;
+        }
+        const auto* value = referenced(index);
+        return value != nullptr && value->kind == declaration_kind::object &&
+            pointer_depth(value->type) == 0 && value->type.core().kind == type_kind::name &&
+            !integer_signedness(value->type);
+    }
+
     auto add(std::size_t index, std::string code, std::string message) -> void {
         diagnostics_.push_back({std::move(code), diagnostic_severity::error,
                                 tokens_[index].span, std::move(message)});
@@ -1755,7 +1776,7 @@ private:
              text(start - 2) == ")" || text(start - 2) == "]")) {
             const auto* left = tokens_[start - 2].kind == token_kind::identifier
                 ? referenced(start - 2) : nullptr;
-            if (left == nullptr || !is_pointer(left, 0, 0)) {
+            if ((left == nullptr || !is_pointer(left, 0, 0)) && !is_class_object(start - 2)) {
                 add(start - 1, "pointer-arithmetic",
                     "+ - pointer arithmetic is illegal - use std::span or gsl::span instead");
             }
@@ -1784,7 +1805,8 @@ private:
             add(op, "pointer-null-assignment", std::string{operation} +
                 " - pointer assignment from null or integer is illegal");
         }
-        else if (operation == "+" || operation == "+=" || operation == "-" || operation == "-=") {
+        else if ((operation == "+" || operation == "+=" || operation == "-" || operation == "-=") &&
+                 !is_class_object(op + 1)) {
             add(op, "pointer-arithmetic", std::string{operation} +
                 " - pointer arithmetic is illegal - use std::span or gsl::span instead");
         }

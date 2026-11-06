@@ -1,0 +1,19 @@
+// Source: safety.md "Pointer arithmetic": `+` and `-` of a pointer with an
+// object of class type call an operator, so a `std::string` concatenates with
+// a C string on either side. Upstream rejects `p + s`; both reject `p + n`.
+#include <iostream>
+#include <string>
+
+greet: (name: *const char) -> std::string = {
+    s: std::string = "hello ";
+    t: const std::string = "!";
+    return s + name + t;
+}
+
+main: () = {
+    p: *const char = "world";
+    s: std::string = " says hi";
+    std::cout << greet(p) << "|" << (p + s) << "\n";
+    s += p;
+    std::cout << s << "\n";
+}
