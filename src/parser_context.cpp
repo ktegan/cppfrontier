@@ -773,6 +773,22 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
     return true;
 }
 
+auto token_cursor::strip_grouping(std::size_t& begin, std::size_t& end) const -> void {
+    const auto keeps = [&] {
+        return token_at(begin + 1).text == ":" ||
+            (end > begin + 3 && parameter_passing_style(token_at(begin + 1).text).has_value());
+    };
+    while (end > begin + 2 && token_at(begin).text == "(" && !keeps() &&
+           bracket_close(*tokens_, begin, end) == end - 1 &&
+           find_top_level(*tokens_, begin + 1, end - 1, angle_rule::expression,
+               [&](std::size_t position) {
+                   return token_at(position).text == "," || token_at(position).text == "...";
+               }) == end - 1) {
+        ++begin;
+        --end;
+    }
+}
+
 auto token_cursor::diagnose_top_level_comma(std::size_t begin, std::size_t end, angle_rule rule)
     -> bool {
     end = std::min(end, token_count());

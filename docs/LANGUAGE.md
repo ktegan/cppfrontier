@@ -411,7 +411,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 ## Expressions
 
 - **`(x)` is grouping** everywhere, including a `for` range; a list needs two
-  or more elements, or is a pack expansion `(xs...)`.
+  or more elements, or is a pack expansion `(xs...)`. So in a function that
+  deduces its return type, `return (x);` and `= (x);` return what `return x;`
+  does: the parentheses never make a `-> forward _` return a reference. (A
+  declared return type is initialized from `(x)` as `T{x}`; see "Constructors
+  are `explicit`".)
 - **No comma operator.** A list `(a, b)` is never the Cpp1 comma operator
   (common.md "Lists and commas"): as an operand, argument, condition or index
   it is `comma-operator`, and inside a list it is a nested initializer. A

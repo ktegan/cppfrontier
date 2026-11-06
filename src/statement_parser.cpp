@@ -1333,16 +1333,19 @@ auto block_parser::parse_return(const token& current) -> step {
         [&](std::size_t position) {
             return is_terminator(tokens[position]) || tokens[position].text == ";";
         });
-    const auto return_end = index;
+    auto return_begin = statement_begin + 1;
+    auto return_end = index;
     expect_semicolon("'return' statement");
-    if (return_end > statement_begin + 1) {
-        return_text = context.source_at(tokens[statement_begin + 1].span.begin,
+    // A deduced `return (x);` returns `x`: the parentheses do not make it a reference.
+    if (context.deduced_return()) context.strip_grouping(return_begin, return_end);
+    if (return_end > return_begin) {
+        return_text = context.source_at(tokens[return_begin].span.begin,
                                         tokens[return_end - 1].span.end);
     }
     current_statement->as<statement::expression_form>().text = context.expression(
-        std::move(return_text), tokens[std::min(statement_begin + 1, tokens.size() - 1)].span.begin);
+        std::move(return_text), tokens[std::min(return_begin, tokens.size() - 1)].span.begin);
     context.diagnose_juxtaposition(current_statement->as<statement::expression_form>().text,
-                                   statement_begin + 1, return_end, false, true);
+                                   return_begin, return_end, false, true);
     statements.push_back(std::move(current_statement));
     statement_begin = index;
     saw_expression_start = false;
