@@ -655,10 +655,6 @@ private:
                 !contains(contextual_names, text(start))) {
                 return std::nullopt;
             }
-            if (kind(start + 1) == expression_token_kind::string && joined(start + 1)) {
-                position_ += 2;
-                return literal(start);
-            }
             return name();
         }
         if (*value == expression_token_kind::string) {

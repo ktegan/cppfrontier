@@ -1,11 +1,15 @@
 // Source: Cpp1 output statements with a missing '<<' or '+', and a Cpp1
 // attribute-like '@' inside an expression. Juxtaposed operands are not an
+// expression, also with no space between them, as after a name or a function
 // expression; adjacent string literals are one literal.
 // expect-error: unexpected text 'name' after an expression
 // expect-error: unexpected text '2' after an expression
 // expect-error: unexpected text 'std::endl' after an expression
 // expect-error: unexpected text 'y' after an expression
 // expect-error: unexpected text '@'
+// expect-error: unexpected text '"b"' after an expression
+// expect-error: unexpected text 'x' after an expression
+// expect-error: unexpected text '"c"' after an expression
 main: () = {
     name := "x";
     greeting := "hello, " "world";
@@ -16,4 +20,7 @@ main: () = {
     y := 2;
     if x y { }
     z := 1 @ 2;
+    t := name"b";
+    f := :(v: int) -> int = { return v; }x;
+    g := :(v: int) -> int = { return v; }"c";
 }

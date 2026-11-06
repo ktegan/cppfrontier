@@ -1,6 +1,7 @@
 #include "parser_context.hpp"
 
 #include "cpp1_expression_renderer.hpp"
+#include "cpp1_text.hpp"
 
 #include <algorithm>
 #include <array>
@@ -295,6 +296,15 @@ auto token_cursor::source_at(source_position begin, source_position end) const -
     const auto key = [](source_position value) { return std::pair{value.line, value.column}; };
     auto result = std::string{};
     auto position = begin;
+    // Appends `text`, apart from a word it would otherwise join, as in `}x`
+    // after a function expression's replacement by its name.
+    const auto append = [&](std::string_view text) {
+        if (!result.empty() && !text.empty() && detail::is_identifier_continue(result.back()) &&
+            detail::is_identifier_continue(text.front())) {
+            result += ' ';
+        }
+        result += text;
+    };
     // Replacements are ordered by start; each one taken covers those nested in it.
     for (const auto& replacement : *replacements_) {
         if (key(replacement.span.begin) < key(position)) continue;
@@ -302,10 +312,12 @@ auto token_cursor::source_at(source_position begin, source_position end) const -
             if (key(replacement.span.begin) >= key(end)) break;
             continue;
         }
-        result += source_->text_between(position, replacement.span.begin) + replacement.text;
+        append(source_->text_between(position, replacement.span.begin));
+        append(replacement.text);
         position = replacement.span.end;
     }
-    return result + source_->text_between(position, end);
+    append(source_->text_between(position, end));
+    return result;
 }
 
 auto token_cursor::quoted(const token& written) const -> std::string {
