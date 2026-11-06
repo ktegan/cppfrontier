@@ -243,8 +243,11 @@ remove exception or RTTI syntax from user source.
   Output follows upstream's phases: type forward declarations (plus function
   declarations that name no Cpp2 type, concept or function declared later,
   and no constexpr function,
+  then the type aliases and `==` constants that concepts and template
+  parameter defaults name, when they need nothing defined later and follow
+  no Cpp1 line,
   then the types again with the template parameter defaults that name a Cpp2
-  type, then concepts, then the forward declarations of types a concept
+  type, alias or constant, then concepts, then the forward declarations of types a concept
   constrains),
   then type definitions, Cpp1 lines and
   remaining function declarations (and `extern` declarations of typed

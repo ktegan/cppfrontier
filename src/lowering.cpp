@@ -3529,6 +3529,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     // The namespace members that `move_named_objects` declares or defines
     // before an earlier member that names them.
     auto moved_objects = std::set<const ir_declaration*>{};
+    // Those of them defined with the type declarations, before every member.
+    auto early_objects = std::set<const ir_declaration*>{};
     // A constexpr function that is not defined in place moves with its
     // definition, so that a constant or signature can evaluate it.
     auto moves_defined = [&](const ir_declaration& declaration) {
@@ -3570,8 +3572,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             add_type_names(parameter.default_type, names);
             add_identifiers(parameter.default_value.tree().tokens, names);
         }
-        return std::any_of(names.begin(), names.end(),
-            [&](const auto& name) { return type_names.contains(name); });
+        return std::any_of(names.begin(), names.end(), [&](const auto& name) {
+            return type_names.contains(name) || unhoisted_names.contains(name);
+        });
     };
     auto render_type_declarations = [&](const auto& self, const ir_declaration& declaration,
                                         type_stage stage) -> line_text {
@@ -3711,14 +3714,15 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             return position(value.span.begin) > position(user.span.end);
         };
         // An earlier constexpr function that moves with its definition is
-        // otherwise defined after every type.
+        // otherwise defined after every type, and what one defined early names
+        // may be defined later.
         const auto not_yet_defined = [&](const ir_declaration& value) {
-            return after_user(value) || moves_defined(value);
+            return after_user(value) || moves_defined(value) || early_objects.contains(&value);
         };
         const auto try_move = [&](const auto& self, const named_object& entry) -> bool {
             const auto* object = entry.object;
-            if (moved_objects.contains(object)) return true;
-            if (!visiting.insert(object).second) return false;
+            if (moved_objects.contains(object) && !early_objects.contains(object)) return true;
+            if (!visiting.insert(object).second) return early_objects.contains(object);
             const auto between = [&](const ir_declaration& value) {
                 const auto at = position(value.span.begin);
                 return position(user.span.begin) <= at && at < position(object->span.begin);
@@ -3747,6 +3751,13 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             }
             const auto& rendering = cached->second;
             if (rendering.text.empty()) return false;
+            // What one defined early names may still need to move.
+            if (early_objects.contains(object)) {
+                for (const auto* other : rendering.objects) {
+                    if (not_yet_defined(*other->object)) self(self, *other);
+                }
+                return true;
+            }
             // A type may name a type that holds it whole, or one of `user` and
             // the types moved for it when one of them does, unless it holds
             // that type whole too, since every type is declared ahead.
@@ -4077,10 +4088,113 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         result += "\n";
         output.add_raw(std::move(result));
     };
-    for (const auto stage : {type_stage::early, type_stage::defaults}) {
-        for (const auto& declaration : program.declarations) {
-            output.add_raw(render_type_declarations(render_type_declarations, declaration, stage));
+    // A namespace-scope type alias or `==` constant that a concept or a
+    // template parameter default of a type names is defined after the type
+    // declarations, before those, with the aliases and constants it names,
+    // when no Cpp1 line precedes it and it names no other object, function or
+    // Cpp1 declaration, nor a type with template parameter defaults, and, if
+    // a constant, no type.
+    struct early_entry final {
+        const ir_declaration* declaration = nullptr;
+        std::vector<const ir_declaration*> path;
+    };
+    auto early_candidates = std::multimap<std::string, early_entry>{};
+    auto types_with_defaults = std::set<std::string>{};
+    {
+        auto path = std::vector<const ir_declaration*>{};
+        const auto collect = [&](const auto& self, const ir_declaration& declaration) -> void {
+            if ((declaration.kind == declaration_kind::type ||
+                 declaration.kind == declaration_kind::object) && !declaration.alias.empty()) {
+                early_candidates.emplace(declaration.name, early_entry{&declaration, path});
+            }
+            if (is_type(declaration) && std::ranges::any_of(declaration.template_parameters,
+                    [](const auto& parameter) { return parameter.has_default(); })) {
+                types_with_defaults.insert(declaration.name);
+            }
+            if (!is_namespace(declaration)) return;
+            path.push_back(&declaration);
+            for (const auto& member : declaration.members) self(self, member);
+            path.pop_back();
+        };
+        for (const auto& declaration : program.declarations) collect(collect, declaration);
+    }
+    // Each with whether it is defined early; one being decided is not.
+    auto early = std::map<const ir_declaration*, bool>{};
+    const auto is_early = [&](const auto& self, const ir_declaration& declaration) -> bool {
+        if (const auto found = early.find(&declaration); found != early.end()) {
+            return found->second;
         }
+        early[&declaration] = false;
+        if (has_cpp1_line(static_cast<std::uint32_t>(code_begin_index(source) + 1),
+                          declaration.span.begin.line)) {
+            return false;
+        }
+        const auto is_alias_type = declaration.kind == declaration_kind::type;
+        for (const auto& name : names_in(render_type_definitions(render_type_definitions,
+                                                                  declaration))) {
+            if (name == declaration.name) continue;
+            const auto [first, last] = early_candidates.equal_range(name);
+            if (first != last) {
+                if (std::any_of(first, last,
+                        [&](const auto& entry) { return self(self, *entry.second.declaration); })) {
+                    continue;
+                }
+                return false;
+            }
+            if (concept_names.contains(name) || types_with_defaults.contains(name) ||
+                unhoisted_names.contains(name) || function_names.contains(name) ||
+                (type_names.contains(name) && !is_alias_type)) {
+                return false;
+            }
+        }
+        return early[&declaration] = true;
+    };
+    const auto emit_early = [&](const auto& self, const early_entry& entry) -> void {
+        const auto& declaration = *entry.declaration;
+        if (moved_objects.contains(&declaration) || !is_early(is_early, declaration)) return;
+        moved_objects.insert(&declaration);
+        early_objects.insert(&declaration);
+        auto text = render_type_definitions(render_type_definitions, declaration);
+        for (const auto& name : names_in(text)) {
+            if (name == declaration.name) continue;
+            for (auto [other, last] = early_candidates.equal_range(name); other != last; ++other) {
+                self(self, other->second);
+            }
+        }
+        auto result = line_text{};
+        result.begin_line(declaration.span.begin.line, declaration.span.end.line);
+        for (const auto* space : entry.path) result += namespace_head(space->name) + " { ";
+        result.append(std::move(text));
+        for (std::size_t level = 0; level < entry.path.size(); ++level) result += " }";
+        result += "\n";
+        output.add_raw(std::move(result));
+    };
+    const auto emit_early_named = [&](const std::set<std::string>& names) {
+        for (const auto& name : names) {
+            for (auto [entry, last] = early_candidates.equal_range(name); entry != last; ++entry) {
+                emit_early(emit_early, entry->second);
+            }
+        }
+    };
+    for (const auto& declaration : program.declarations) {
+        output.add_raw(render_type_declarations(render_type_declarations, declaration,
+                                                type_stage::early));
+    }
+    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
+        if (!is_type(declaration) && !is_concept(declaration)) return;
+        auto names = std::set<std::string>{};
+        for (const auto& parameter : declaration.template_parameters) {
+            add_type_names(parameter.default_type, names);
+            add_identifiers(parameter.default_value.tree().tokens, names);
+        }
+        if (is_concept(declaration)) {
+            names.merge(names_in(render_declaration(declaration, expression_options)));
+        }
+        emit_early_named(names);
+    });
+    for (const auto& declaration : program.declarations) {
+        output.add_raw(render_type_declarations(render_type_declarations, declaration,
+                                                type_stage::defaults));
     }
     for (const auto& [concept_declaration, path] : concepts) {
         emit_concept(emit_concept, *concept_declaration, path);
