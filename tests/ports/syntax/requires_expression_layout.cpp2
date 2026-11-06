@@ -1,0 +1,19 @@
+// Source: declarations.md: a declaration may span lines, so a function's
+// `= body` or `== body` may begin the line after a requires-expression that
+// ends its `requires` clause with `}`.
+#include <iostream>
+#include <string>
+
+negated: <T: type> (x: T) -> T
+    requires requires (a: T) { -a; }
+    = -x;
+
+doubled: <T: type> (x: T) -> T
+    requires requires (a: T) { a + a; } // a comment
+
+    == x + x;
+
+main: () = {
+    std::cout << negated(3) << " " << doubled(std::string("ab")) << "\n";
+    static_assert(doubled(2) == 4);
+}

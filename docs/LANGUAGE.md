@@ -724,6 +724,10 @@ leaves open.
 - **`#if` branches.** Only the first branch of an `#if` counts Cpp1 braces,
   as if it were taken. Cpp2 declarations inside `#if` branches are
   unconditional.
+- **Declaration ends.** A Cpp2 declaration ends at the end of a line that
+  closes its brackets with `;` or `}`, unless the next code line begins with
+  `=`, which continues it, as after a requires-expression in a `requires`
+  clause.
 - **Directives in Cpp2.** A line inside a Cpp2 declaration is Cpp2, so a
   preprocessor directive or an `import` there is diagnosed at that line.
 - **Nested Cpp2.** A Cpp2 declaration nested in a Cpp1 body is left to the

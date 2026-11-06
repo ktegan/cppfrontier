@@ -195,6 +195,9 @@ auto categorize_lines(std::string_view text, const experiment_set& experiments)
     auto cpp2_comment = false;
     // The last Cpp1 code line ends with an operator, so the next continues it.
     auto cpp1_continues = false;
+    // The last code line ended a Cpp2 declaration with `}`, which a line
+    // beginning with `=` continues, as after a requires-expression.
+    auto cpp2_closed = false;
     // One entry per open `#if`: whether its `#elif` or `#else` has been seen.
     auto later_branches = std::vector<bool>{};
 
@@ -247,7 +250,8 @@ auto categorize_lines(std::string_view text, const experiment_set& experiments)
             // Cpp2 is not nested inside Cpp1 braces, parentheses or brackets,
             // and does not begin inside a comment.
             if (!in_cpp2 && cpp1_depth == 0 && !comment_at_line_start && !cpp1_continues &&
-                begins_cpp2_declaration(line.substr(scanned.first_code), experiments)) {
+                ((cpp2_closed && line[scanned.first_code] == '=') ||
+                 begins_cpp2_declaration(line.substr(scanned.first_code), experiments))) {
                 in_cpp2 = true;
             }
             category = in_cpp2 ? source_category::cpp2 : source_category::cpp1;
@@ -270,11 +274,13 @@ auto categorize_lines(std::string_view text, const experiment_set& experiments)
                    (category == source_category::comment && !in_cpp2)) &&
             ends_with_splice(line);
 
+        if (scanned.has_code() && category != source_category::comment) cpp2_closed = false;
         if (in_cpp2) {
             cpp2_depth += scanned.depth_delta;
             cpp2_braces += scanned.brace_delta;
             if (cpp2_depth <= 0 && cpp2_braces <= 0 &&
                 (scanned.last_code == ';' || scanned.last_code == '}')) {
+                cpp2_closed = scanned.last_code == '}';
                 in_cpp2 = false;
                 cpp2_depth = 0;
                 cpp2_braces = 0;
