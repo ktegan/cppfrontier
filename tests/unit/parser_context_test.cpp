@@ -139,14 +139,21 @@ TEST_CASE("template argument closes found in one pass match the scan from each '
 
 TEST_CASE("many comparisons in one bracket group are parsed in linear time",
           "[parser][templates][scaling]") {
-    auto text = std::string{"f: (xs...: bool) = { }\nmain: () = { a := 1; b := 2; f(a<b"};
-    for (auto count = 1; count < 8000; ++count) text += ", a<b";
-    text += "); }\n";
-    const auto source = cppfrontier::source_text::from_bytes(text);
-    const auto tokens = cppfrontier::tokenize(source, 1, source.lines().size() + 1);
-    const auto start = std::chrono::steady_clock::now();
-    CHECK(cppfrontier::validate_cpp2(tokens).empty());
-    const auto parsed = cppfrontier::parse_cpp2(source, tokens);
-    CHECK(parsed.diagnostics.empty());
-    CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds{1});
+    // Four times the groups take about four times as long; a quadratic pass takes 16.
+    const auto seconds = [](int groups) {
+        auto text = std::string{"f: (xs...: bool) = { }\nmain: () = { a := 1; b := 2; f(a<b"};
+        for (auto count = 1; count < groups; ++count) text += ", a<b";
+        text += "); }\n";
+        const auto source = cppfrontier::source_text::from_bytes(text);
+        const auto tokens = cppfrontier::tokenize(source, 1, source.lines().size() + 1);
+        const auto start = std::chrono::steady_clock::now();
+        CHECK(cppfrontier::validate_cpp2(tokens).empty());
+        const auto parsed = cppfrontier::parse_cpp2(source, tokens);
+        CHECK(parsed.diagnostics.empty());
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    };
+    const auto small = seconds(2000);
+    const auto large = seconds(8000);
+    INFO(small << " s for 2000 groups, " << large << " s for 8000");
+    CHECK(large < 8 * small);
 }

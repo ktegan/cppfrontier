@@ -303,15 +303,22 @@ TEST_CASE("a linear value is consumed only by being passed on whole",
 
 TEST_CASE("a loop nest is checked for linear values in time linear in its depth",
           "[experiments][linear][review]") {
-    auto source = prelude + "f: (n: int) = {\n";
-    for (auto depth = 0; depth < 40; ++depth) source += "while n > 0 {\n";
-    source += "t := Token(1);\nconsume(move t);\n";
-    for (auto depth = 0; depth < 40; ++depth) source += "}\n";
-    source += "}\n";
-    const auto start = std::chrono::steady_clock::now();
-    const auto result = translate(source);
-    CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds{1});
-    CHECK_FALSE(result.has_errors());
+    // Four times the depth takes about four times as long; a quadratic pass takes 16.
+    const auto seconds = [](int depth) {
+        auto source = prelude + "f: (n: int) = {\n";
+        for (auto level = 0; level < depth; ++level) source += "while n > 0 {\n";
+        source += "t := Token(1);\nconsume(move t);\n";
+        for (auto level = 0; level < depth; ++level) source += "}\n";
+        source += "}\n";
+        const auto start = std::chrono::steady_clock::now();
+        const auto result = translate(source);
+        CHECK_FALSE(result.has_errors());
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    };
+    const auto small = seconds(10);
+    const auto large = seconds(40);
+    INFO(small << " s for depth 10, " << large << " s for depth 40");
+    CHECK(large < 8 * small);
 }
 
 TEST_CASE("a linear name is tracked by its known type", "[experiments][linear][review]") {

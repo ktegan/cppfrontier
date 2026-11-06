@@ -366,15 +366,22 @@ TEST_CASE("every binding form is followed", "[experiments][use-after-move]") {
 
 TEST_CASE("a loop nest is analyzed in time linear in its depth",
           "[experiments][use-after-move][review]") {
-    auto source = take + "f: (n: int) = {\n    s: std::string = \"a\";\n";
-    for (auto depth = 0; depth < 40; ++depth) source += "while n > 0 {\n";
-    source += "take(move s);\ns = \"b\";\n";
-    for (auto depth = 0; depth < 40; ++depth) source += "}\n";
-    source += "}\n";
-    const auto start = std::chrono::steady_clock::now();
-    const auto result = translate(source);
-    CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds{1});
-    CHECK_FALSE(result.has_errors());
+    // Four times the depth takes about four times as long; a quadratic pass takes 16.
+    const auto seconds = [](int depth) {
+        auto source = take + "f: (n: int) = {\n    s: std::string = \"a\";\n";
+        for (auto level = 0; level < depth; ++level) source += "while n > 0 {\n";
+        source += "take(move s);\ns = \"b\";\n";
+        for (auto level = 0; level < depth; ++level) source += "}\n";
+        source += "}\n";
+        const auto start = std::chrono::steady_clock::now();
+        const auto result = translate(source);
+        CHECK_FALSE(result.has_errors());
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    };
+    const auto small = seconds(10);
+    const auto large = seconds(40);
+    INFO(small << " s for depth 10, " << large << " s for depth 40");
+    CHECK(large < 8 * small);
 }
 
 TEST_CASE("only a name of a known type that is not a scalar is followed",
