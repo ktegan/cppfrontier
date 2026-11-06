@@ -1250,3 +1250,16 @@ TEST_CASE("a statement keyword after an operand begins the next statement of one
     CHECK(rejects_once("main: () = {\n    f := :() -> int = return 1;\n}\n",
                        "expression-body-return", 2, 23));
 }
+
+TEST_CASE("a value type's generated default constructor names itself when it cannot initialize "
+          "a member", "[validation][recovery][hunt]") {
+    const auto result = translates("t: @value type = {\n    operator=: (out this, v: int) = { x = v; }\n"
+                                   "    x: int;\n}\n");
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics.front().message ==
+          "a value type's generated default constructor cannot initialize 'x' - give it a "
+          "default initializer, or write a default constructor 'operator=: (out this)'");
+    CHECK(result.diagnostics.front().span.begin.line == 1);
+    CHECK_FALSE(translates("t: @value type = {\n    operator=: (out this, v: int) = { x = v; }\n"
+                           "    x: int = 0;\n}\n").has_errors());
+}

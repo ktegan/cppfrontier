@@ -1510,7 +1510,14 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
                 diagnostics.push_back({
                     "member-not-initialized", diagnostic_severity::error,
                     statement != nullptr ? statement->span : function.span,
-                    object->name == anonymous_object_name(object->span.begin)
+                    function.special_member ==
+                            ir_declaration::special_member_kind::defaulted_default_constructor
+                        ? "a value type's generated default constructor cannot initialize '" +
+                            (object->name == anonymous_object_name(object->span.begin)
+                                 ? "_' at " + position : base_or_name + "'") +
+                            " - give it a default initializer, or write a default "
+                            "constructor 'operator=: (out this)'"
+                    : object->name == anonymous_object_name(object->span.begin)
                         ? "in operator=, the type scope object '_' at " + position +
                             " needs a default initializer, since no statement can name it"
                         : "in operator=, expected '" + base_or_name + " = ...' initialization "
