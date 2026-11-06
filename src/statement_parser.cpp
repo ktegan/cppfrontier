@@ -382,6 +382,8 @@ struct block_parser final {
     auto parse_jump(const token& current) -> step;
     auto expect_semicolon(std::string_view what) -> void;
     auto missing_body_braces(std::string_view what, std::size_t condition_begin) -> step;
+    auto missing_body(std::string_view code, const std::string& message,
+                      std::size_t condition_begin) -> step;
     auto parse_return(const token& current) -> step;
     auto parse_try(const token& current) -> step;
     auto parse_compound(const token& current,
@@ -964,9 +966,12 @@ auto block_parser::parse_loop_or_branch(const token& current, bool is_labeled_lo
                 text == "do";
         });
         if (const auto& text = context.token_at(index).text; text == ";" || text == "}") {
-            return missing_body_braces(open.text == "if" ? "an 'if' branch"
-                                       : open.text == "while" ? "a 'while' loop"
-                                                              : "a 'for' loop",
+            if (open.text == "for") {
+                return missing_body("expected-for-do",
+                                    "a range 'for' must be followed by 'do (parameter)'",
+                                    condition_begin);
+            }
+            return missing_body_braces(open.text == "if" ? "an 'if' branch" : "a 'while' loop",
                                        condition_begin);
         }
         if (current_statement->kind != statement_kind::for_statement) {
@@ -1000,6 +1005,15 @@ auto block_parser::parse_loop_or_branch(const token& current, bool is_labeled_lo
                     (current_statement->kind == statement_kind::for_statement &&
                      text == "do");
             });
+            if (const auto& text = context.token_at(index).text;
+                next_begin != index && (text == ";" || text == "}")) {
+                if (current_statement->kind == statement_kind::for_statement) {
+                    return missing_body("expected-for-do",
+                                        "a range 'for' must be followed by 'do (parameter)'",
+                                        next_begin);
+                }
+                return missing_body_braces("a 'while' loop", next_begin);
+            }
             if (next_begin == index) diagnose_empty_next(next_begin - 1);
             else {
                 next_end = index - 1;
@@ -1201,11 +1215,19 @@ auto block_parser::parse_jump(const token& current) -> step {
 // or `}` at `index`, which the parse moves past.
 auto block_parser::missing_body_braces(std::string_view what, std::size_t condition_begin)
     -> step {
+    return missing_body("unbraced-body", std::string{what} + " body must be enclosed with { }",
+                        condition_begin);
+}
+
+// Reports `message` at the statement after the condition or clause that
+// begins at `condition_begin` and ends at the `;` or `}` at `index`, which the
+// parse moves past.
+auto block_parser::missing_body(std::string_view code, const std::string& message,
+                                std::size_t condition_begin) -> step {
     const auto body = condition_begin == index ? index
                                                : context.expression_end(condition_begin, index);
-    context.add_diagnostic("unbraced-body", diagnostic_severity::error,
-                           context.token_at(body).span,
-                           std::string{what} + " body must be enclosed with { }");
+    context.add_diagnostic(code, diagnostic_severity::error,
+                           context.token_at(body).span, message);
     if (context.token_at(index).text == ";") ++index;
     statement_begin = index;
     saw_expression_start = false;
