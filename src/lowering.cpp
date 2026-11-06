@@ -4079,13 +4079,15 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     }
     // A namespace-scope constant that names what is defined after the types (a
     // constexpr member defined late, a type-scope constant defined after all
-    // types, a constexpr function that names one, or such a constant) is
+    // types, a constexpr function that names one, such a constant, or an
+    // object first declared at its definition) is
     // defined with the definitions, after what it names, and a constexpr
     // member that names one is defined late, as are its outermost type's
     // constants. A name that lookup found names what it found, and another
     // each declaration of that name; a constructor is named by its type's
     // name, and an operator function by its token.
     auto constants_defined_late = std::set<const ir_declaration*>{};
+    auto declared_at_definition = std::set<const ir_declaration*>{};
     {
         // The outermost type of each type-scope constant defined out of line,
         // and those constants of each outermost type.
@@ -4175,49 +4177,53 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 pending.push_back(&value);
             }
         });
-        while (!pending.empty()) {
-            const auto* declaration = pending.back();
-            pending.pop_back();
-            // A constructor is named by its type.
-            if (const auto found = constructed_types.find(declaration);
-                found != constructed_types.end()) {
-                declaration = found->second;
+        // A namespace function or object whose declaration names a late
+        // constant or a late constexpr member is first declared where it is
+        // defined, which makes what names it late in turn.
+        for (;;) {
+            while (!pending.empty()) {
+                const auto* declaration = pending.back();
+                pending.pop_back();
+                // A constructor is named by its type.
+                if (const auto found = constructed_types.find(declaration);
+                    found != constructed_types.end()) {
+                    declaration = found->second;
+                }
+                for (auto [entry, last] = by_name.equal_range(declaration->name); entry != last;
+                     ++entry) {
+                    make_late(*entry->second);
+                }
+                if (declaration->symbol == invalid_symbol) continue;
+                for (auto [entry, last] = by_symbol.equal_range(declaration->symbol); entry != last;
+                     ++entry) {
+                    make_late(*entry->second);
+                }
             }
-            for (auto [entry, last] = by_name.equal_range(declaration->name); entry != last; ++entry) {
-                make_late(*entry->second);
-            }
-            if (declaration->symbol == invalid_symbol) continue;
-            for (auto [entry, last] = by_symbol.equal_range(declaration->symbol); entry != last;
-                 ++entry) {
-                make_late(*entry->second);
-            }
+            auto late_names = std::set<std::string, std::less<>>{};
+            for (const auto* constant : constants_defined_late) late_names.insert(constant->name);
+            for (const auto* member : members_defined_late) late_names.insert(member->name);
+            for (const auto* declared : declared_at_definition) late_names.insert(declared->name);
+            ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
+                if (declared_at_definition.contains(&value)) return;
+                auto names = std::set<std::string>{};
+                if (value.kind == declaration_kind::function &&
+                    value.scope != declaration_scope::type_scope) {
+                    names = signature_names(value);
+                }
+                else if (is_deferred_object(value)) add_type_names(value.type, names);
+                if (std::ranges::any_of(names, [&](std::string_view name) {
+                        const auto separator = name.rfind("::");
+                        return late_names.contains(separator == std::string_view::npos
+                                                       ? name : name.substr(separator + 2));
+                    })) {
+                    declared_at_definition.insert(&value);
+                    pending.push_back(&value);
+                }
+            });
+            if (pending.empty()) break;
         }
     }
     expression_options.aliases_defined_early = &aliases_defined_early;
-    // A namespace function or object whose declaration names such a constant
-    // or a constexpr member defined after the types is first declared where it
-    // is defined, and a definition that names it waits for it.
-    auto declared_at_definition = std::set<const ir_declaration*>{};
-    {
-        auto late = std::set<std::string, std::less<>>{};
-        for (const auto* constant : constants_defined_late) late.insert(constant->name);
-        for (const auto* member : members_defined_late) late.insert(member->name);
-        const auto names_late_value = [&](const std::set<std::string>& names) {
-            return std::ranges::any_of(names, [&](std::string_view name) {
-                const auto separator = name.rfind("::");
-                return late.contains(separator == std::string_view::npos ? name : name.substr(separator + 2));
-            });
-        };
-        ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
-            auto names = std::set<std::string>{};
-            if (value.kind == declaration_kind::function &&
-                value.scope != declaration_scope::type_scope) {
-                names = signature_names(value);
-            }
-            else if (is_deferred_object(value)) add_type_names(value.type, names);
-            if (names_late_value(names)) declared_at_definition.insert(&value);
-        });
-    }
     // The namespace members that `move_named_objects` declares or defines
     // before an earlier member that names them.
     auto moved_objects = std::set<const ir_declaration*>{};

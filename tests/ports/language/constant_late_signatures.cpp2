@@ -4,9 +4,10 @@
 // return's default or a constexpr function's default argument, or that
 // member itself, as a template argument. Such a function or object is first
 // declared at its definition, after the constant or member, and a definition
-// that uses it, such as `caller`, follows it.
+// that uses it, such as `caller` or the constant `boxed_size`, follows it.
 caller: () -> int = g(arr3) + h() + boxed.data.ssize();
 boxed: Box<u::f()> = ();
+boxed_size :== sizeof(boxed) / sizeof(int);
 make: () -> Box<u::f() + 1> = { return (); }
 k :== u::f();
 g: (a: std::array<int, k>) -> int = a.ssize();
@@ -24,5 +25,5 @@ other: type = { public v: int = 3; }
 Box: <M: int> type = { public data: std::array<int, M> = (); }
 main: () = {
     b: std::array<int, 6> = ();
-    std::cout << caller() << " " << N::w(b) << " " << r << scale(1, 5) << " " << make().data.ssize() << "\n";
+    std::cout << caller() << " " << N::w(b) << " " << r << scale(1, 5) << " " << make().data.ssize() << boxed_size << "\n";
 }
