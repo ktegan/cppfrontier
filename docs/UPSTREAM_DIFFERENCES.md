@@ -710,6 +710,9 @@ these differences.
   `i64` without one, `u64` for `@flag_enum`), so `@enum<u64>` holds the whole
   `u64` range. Upstream truncates a value outside the underlying type and
   leaves a negative value to the Cpp1 compiler.
+- A `@union` that is also `@hashable`, in either order, is `hashable-union`,
+  since its alternatives share storage; upstream emits Cpp1 that does not
+  compile, or fails to parse its own generated hash.
 - `@union` move construction and assignment move the active alternative;
   upstream copies it.
 - Two `@union` alternatives with the same name are

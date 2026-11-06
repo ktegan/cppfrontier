@@ -1836,6 +1836,13 @@ auto apply_ordered(ir_program& program, ir_declaration& declaration, std::string
 // `@hashable`: `hash()` combines the hash of each base and data member.
 auto apply_hashable(ir_program& program, ir_declaration& declaration,
                     std::vector<diagnostic>& diagnostics) -> void {
+    // Its alternatives share storage, which a memberwise hash cannot read.
+    if (has_metaclass(declaration, "union")) {
+        diagnostics.push_back({
+            "hashable-union", diagnostic_severity::error, declaration.span,
+            "a @union cannot be @hashable: its alternatives share storage"});
+        return;
+    }
     auto body = std::make_shared<function_body>();
     const auto add_statement = [&](statement_kind kind, std::string text) {
         auto& added = body->statements.emplace_back(std::make_unique<statement>(kind));
