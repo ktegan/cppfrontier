@@ -458,3 +458,12 @@ TEST_CASE("@regex rejects an unmatched bracket and a group name Perl rejects, an
     CHECK(message("(?u)x") == "Error during parsing of regex '(?u)x' at position '3': Unicode rules "
                               "(modifier \"u\") are not supported.");
 }
+
+TEST_CASE("@regex rejects two regular expressions with one name", "[regex][diagnostics][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "t: @regex type = {\n    regex_x := \"a\";\n    y: int = 0;\n    regex_x := \"b\";\n}\n");
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics.front().message ==
+          "Type can only contain one regular expression named 'regex_x'.");
+    CHECK(result.diagnostics.front().span.begin.line == 4);
+}

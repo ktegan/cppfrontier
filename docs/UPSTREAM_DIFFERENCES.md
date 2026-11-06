@@ -865,6 +865,8 @@ these differences.
   with a flag rather than upstream's `cpp2::regex::make_on_return` guard.
 - A `@regex` member's raw string may have a delimiter, `R"d(...)d"`, so a
   pattern can hold `)"`; upstream reports an unknown string format.
+- `@regex` diagnoses two members with one name; upstream diagnoses only two
+  named `regex` and keeps the last of any others.
 - `@regex` diagnoses patterns that upstream accepts and miscompiles: a group
   without its closing bracket, an initializer that is not a single string
   literal, a backslash before an unknown word character (`\Q`, `\R`, `\cK`), a

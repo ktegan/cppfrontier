@@ -1685,7 +1685,11 @@ auto apply_regex(ir_declaration& type, std::vector<diagnostic>& diagnostics) -> 
             return false;
         }
         const auto& text = member.body.source();
-        if (text.empty()) {
+        if (expressions.contains(member.name)) {
+            error(member.span, "Type can only contain one regular expression named '" +
+                  member.name + "'.");
+        }
+        else if (text.empty()) {
             error(member.span, "Regular expression must have an initializer.");
         }
         else if (member.body.tree().tokens.size() != 1) {
