@@ -753,7 +753,9 @@ leaves open.
   `match(str, start)` and `find_all(f, str, start)` search `str` from `start`
   as Perl does from pos(), and `find_all` starts each search where the
   previous match ended, as `//g`, where a match may not be empty at the
-  position where the previous one was empty. UPSTREAM_DIFFERENCES.md lists the cases.
+  position where the previous one was empty. `start` and `start + length`
+  are clamped to the string, and a negative `length` is an empty range.
+  UPSTREAM_DIFFERENCES.md lists the cases.
 
 ## Mixed files
 

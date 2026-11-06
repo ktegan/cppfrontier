@@ -730,7 +730,10 @@ template<typename CharT, typename matcher> class regular_expression
 
     //  Helper functions
     //
+    //  `pos`, and the end of `length` characters from `start`, clamped to the string;
+    //  a negative `length` is an empty range.
     private: [[nodiscard]] static auto get_iter(cpp2::impl::in<bview<CharT>> str, auto const& pos) -> auto;
+    private: [[nodiscard]] static auto get_iter(cpp2::impl::in<bview<CharT>> str, auto const& start, auto const& length) -> auto;
     public: regular_expression() = default;
     public: regular_expression(regular_expression const&) = delete; /* No 'that' constructor, suppress copy */
     public: auto operator=(regular_expression const&) -> void = delete;
@@ -1427,7 +1430,7 @@ template<typename CharT, bool negate> [[nodiscard]] auto word_boundary_token_mat
 #line 831 "cpp2regex.h2"
     template <typename CharT, typename matcher> [[nodiscard]] auto regular_expression<CharT,matcher>::find_all(auto&& func, cpp2::impl::in<bview<CharT>> str, cpp2::impl::in<int> start) const& -> decltype(auto) { return find_all_from(CPP2_FORWARD(func), str.begin(), get_iter(str, start), str.end()); }
 #line 832 "cpp2regex.h2"
-    template <typename CharT, typename matcher> [[nodiscard]] auto regular_expression<CharT,matcher>::find_all(auto&& func, cpp2::impl::in<bview<CharT>> str, cpp2::impl::in<int> start, cpp2::impl::in<int> length) const& -> decltype(auto) { return find_all_from(CPP2_FORWARD(func), str.begin(), get_iter(str, start), get_iter(str, start + length));  }
+    template <typename CharT, typename matcher> [[nodiscard]] auto regular_expression<CharT,matcher>::find_all(auto&& func, cpp2::impl::in<bview<CharT>> str, cpp2::impl::in<int> start, cpp2::impl::in<int> length) const& -> decltype(auto) { return find_all_from(CPP2_FORWARD(func), str.begin(), get_iter(str, start), get_iter(str, start, length));  }
 #line 833 "cpp2regex.h2"
     template <typename CharT, typename matcher> template<typename Iter> auto regular_expression<CharT,matcher>::find_all(auto const& func, Iter const& start, Iter const& end) const& -> void { find_all_from(func, start, start, end); }
 
@@ -1465,7 +1468,7 @@ template<typename CharT, bool negate> [[nodiscard]] auto word_boundary_token_mat
 #line 862 "cpp2regex.h2"
     template <typename CharT, typename matcher> [[nodiscard]] auto regular_expression<CharT,matcher>::match(cpp2::impl::in<bview<CharT>> str, auto const& start) const& -> decltype(auto) { return match_from(str.begin(), get_iter(str, start), str.end()); }
 #line 863 "cpp2regex.h2"
-    template <typename CharT, typename matcher> [[nodiscard]] auto regular_expression<CharT,matcher>::match(cpp2::impl::in<bview<CharT>> str, auto const& start, auto const& length) const& -> decltype(auto) { return match_from(str.begin(), get_iter(str, start), get_iter(str, start + length));  }
+    template <typename CharT, typename matcher> [[nodiscard]] auto regular_expression<CharT,matcher>::match(cpp2::impl::in<bview<CharT>> str, auto const& start, auto const& length) const& -> decltype(auto) { return match_from(str.begin(), get_iter(str, start), get_iter(str, start, length));  }
 #line 864 "cpp2regex.h2"
     template <typename CharT, typename matcher> template<typename Iter> [[nodiscard]] auto regular_expression<CharT,matcher>::match(Iter const& start, Iter const& end) const& -> search_return<Iter> { return match_from(start, start, end); }
 
@@ -1485,7 +1488,7 @@ template<typename CharT, bool negate> [[nodiscard]] auto word_boundary_token_mat
 #line 873 "cpp2regex.h2"
     template <typename CharT, typename matcher> [[nodiscard]] auto regular_expression<CharT,matcher>::search(cpp2::impl::in<bview<CharT>> str, auto const& start) const& -> decltype(auto) { return search_from(str.begin(), get_iter(str, start), str.end()); }
 #line 874 "cpp2regex.h2"
-    template <typename CharT, typename matcher> [[nodiscard]] auto regular_expression<CharT,matcher>::search(cpp2::impl::in<bview<CharT>> str, auto const& start, auto const& length) const& -> decltype(auto) { return search_from(str.begin(), get_iter(str, start), get_iter(str, start + length));  }
+    template <typename CharT, typename matcher> [[nodiscard]] auto regular_expression<CharT,matcher>::search(cpp2::impl::in<bview<CharT>> str, auto const& start, auto const& length) const& -> decltype(auto) { return search_from(str.begin(), get_iter(str, start), get_iter(str, start, length));  }
 #line 875 "cpp2regex.h2"
     template <typename CharT, typename matcher> template<typename Iter> [[nodiscard]] auto regular_expression<CharT,matcher>::search(Iter const& start, Iter const& end) const& -> search_return<Iter> { return search_from(start, start, end); }
 
@@ -1522,11 +1525,23 @@ template<typename CharT, bool negate> [[nodiscard]] auto word_boundary_token_mat
 
 #line 911 "cpp2regex.h2"
     template <typename CharT, typename matcher> [[nodiscard]] auto regular_expression<CharT,matcher>::get_iter(cpp2::impl::in<bview<CharT>> str, auto const& pos) -> auto{
-        if (std::cmp_less(pos, str.size())) {
+        if (std::cmp_less(pos, 0)) {
+            return str.begin(); 
+        }
+        else if (std::cmp_less(pos, str.size())) {
             return str.begin() + pos; 
         }
         else {
             return str.end(); 
+        }
+    }
+
+    template <typename CharT, typename matcher> [[nodiscard]] auto regular_expression<CharT,matcher>::get_iter(cpp2::impl::in<bview<CharT>> str, auto const& start, auto const& length) -> auto{
+        if (std::cmp_less(length, 0)) {
+            return get_iter(str, start); 
+        }
+        else {
+            return get_iter(str, start + length); 
         }
     }
 

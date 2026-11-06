@@ -917,6 +917,9 @@ these differences.
   fails when it ends earlier. `find_all` continues after an empty match, as
   Perl's //g, where upstream stops at the first one, and a `start` may be a
   signed integer, which upstream's `find_all(f, str, start)` rejects.
+  `start` and `start + length` are clamped to the string, and a negative
+  `length` is an empty range; upstream reads before the string for a negative
+  `start` and searches past the range for a negative `length`.
 - `@regex` matches as Perl's documented rules (perlre) say. Where Perl's
   result depends on its optimizer, it deliberately differs: a group in a loop
   keeps the match of the last repetition that set it, as in PCRE and Python,

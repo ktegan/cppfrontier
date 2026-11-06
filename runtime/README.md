@@ -91,7 +91,10 @@ matching rules and go with the matchers that
   not be empty at the same position. Upstream stops at the first empty match.
 - A `start` position is compared with `std::cmp_less`, so it may be signed;
   upstream's comparison rejects an `int`, so `find_all(f, str, start)` does
-  not compile.
+  not compile. `start` and `start + length` are clamped to the string, and a
+  negative `length` is an empty range; upstream reads before the string for a
+  negative `start`, and searches past the end of the range for a negative
+  `length`.
 - A group is opened (`open_group`) and closed (`close_group`); its match
   changes only when it closes, so a backreference inside the group sees its
   previous repetition. A generated function that fails restores the groups

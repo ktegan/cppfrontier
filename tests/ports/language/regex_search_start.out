@@ -18,3 +18,9 @@ G from 1: no
 G from 2: 2-3
 match from 1: 1-3
 end at length: 1-2
+negative start: 1-2 1-2
+negative length: no
+start past end: no
+length past end: 1-2
+match negative start: 0-2
+found from -2 at 0
