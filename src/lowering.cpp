@@ -4194,21 +4194,28 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         }
     }
     expression_options.aliases_defined_early = &aliases_defined_early;
-    // A namespace function whose signature names such a constant is first
-    // declared where it is defined, and a definition that names it waits for it.
+    // A namespace function or object whose declaration names such a constant
+    // or a constexpr member defined after the types is first declared where it
+    // is defined, and a definition that names it waits for it.
     auto declared_at_definition = std::set<const ir_declaration*>{};
     {
-        auto late_constants = std::set<std::string>{};
-        for (const auto* constant : constants_defined_late) late_constants.insert(constant->name);
+        auto late = std::set<std::string, std::less<>>{};
+        for (const auto* constant : constants_defined_late) late.insert(constant->name);
+        for (const auto* member : members_defined_late) late.insert(member->name);
+        const auto names_late_value = [&](const std::set<std::string>& names) {
+            return std::ranges::any_of(names, [&](std::string_view name) {
+                const auto separator = name.rfind("::");
+                return late.contains(separator == std::string_view::npos ? name : name.substr(separator + 2));
+            });
+        };
         ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
-            if (value.kind != declaration_kind::function ||
-                value.scope == declaration_scope::type_scope) {
-                return;
+            auto names = std::set<std::string>{};
+            if (value.kind == declaration_kind::function &&
+                value.scope != declaration_scope::type_scope) {
+                names = signature_names(value);
             }
-            const auto names = signature_names(value);
-            if (std::ranges::any_of(names, [&](const auto& name) { return late_constants.contains(name); })) {
-                declared_at_definition.insert(&value);
-            }
+            else if (is_deferred_object(value)) add_type_names(value.type, names);
+            if (names_late_value(names)) declared_at_definition.insert(&value);
         });
     }
     // The namespace members that `move_named_objects` declares or defines
@@ -4467,7 +4474,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     path.pop_back();
                 }
                 else if ((member.kind == declaration_kind::object && member.cpp1_text.empty() &&
-                          !constants_defined_late.contains(&member)) ||
+                          !constants_defined_late.contains(&member) &&
+                          !declared_at_definition.contains(&member)) ||
                          (member.kind == declaration_kind::function &&
                           !declared_at_definition.contains(&member) &&
                           (is_defined_in_place(member) || !is_hoisted_function(member) ||
@@ -4689,7 +4697,10 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             return late_concepts.contains(declaration.name)
                 ? render_declaration(declaration, expression_options) : line_text{};
         }
-        if (declaration.is_defined_last || constants_defined_late.contains(&declaration)) return {};
+        if (declaration.is_defined_last || constants_defined_late.contains(&declaration) ||
+            declared_at_definition.contains(&declaration)) {
+            return {};
+        }
         if (is_deferred_object(declaration)) {
             const auto name = render_name(declaration.name);
             return "extern " + (declaration.is_lazy
@@ -4802,7 +4813,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         else if (is_phase2(declaration)) {
             auto options = expression_options;
             auto text = line_text{};
-            if (declared_at_definition.contains(&declaration)) {
+            if (declaration.kind == declaration_kind::function &&
+                declared_at_definition.contains(&declaration)) {
                 options.first_declaration = true;
                 text += render_named_return_struct(declaration);
             }
@@ -5245,7 +5257,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         }
         auto emitted = std::vector<bool>(definitions.size(), false);
         // Objects keep their order, which is their order of initialization.
-        // Constants are constant-initialized, so they are found by name.
+        // Constants are constant-initialized, so they are found by name, as is
+        // an object first declared at its definition.
         auto objects = std::vector<std::size_t>{};
         auto constants = std::multimap<std::string, std::size_t>{};
         for (std::size_t index = 0; index < definitions.size(); ++index) {
@@ -5253,7 +5266,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             const auto& defined = *definitions[index].declaration;
             if (defined.kind != declaration_kind::object) continue;
             if (defined.alias.empty()) objects.push_back(index);
-            else constants.emplace(defined.name, index);
+            if (!defined.alias.empty() || declared_at_definition.contains(&defined)) {
+                constants.emplace(defined.name, index);
+            }
         }
         const auto names_non_function = [&](const token& value) {
             const auto found = referenced.find(at(value.span.begin));
@@ -5309,10 +5324,13 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             if (other == index || emitted[other]) return false;
             const auto& defined = *definitions[other].declaration;
             if (defined.kind == declaration_kind::object) {
-                if (!defined.alias.empty()) return text_names_of[index].contains(defined.name);
+                if ((!defined.alias.empty() || declared_at_definition.contains(&defined)) &&
+                    text_names_of[index].contains(defined.name)) {
+                    return true;
+                }
                 const auto& waiting = *definitions[index].declaration;
-                return waiting.kind == declaration_kind::object && waiting.alias.empty() &&
-                    other < index;
+                return defined.alias.empty() && waiting.kind == declaration_kind::object &&
+                    waiting.alias.empty() && other < index;
             }
             return names_of[index].contains(defined.name) ||
                 operators_of[index].contains(defined.name);

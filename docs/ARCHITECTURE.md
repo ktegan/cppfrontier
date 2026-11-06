@@ -275,8 +275,9 @@ remove exception or RTTI syntax from user source.
   constant that names what is defined there (a constexpr member defined
   late, a type-scope constant defined after all types, or a constexpr
   function or constant that names one) is defined there too, and a namespace
-  function whose signature names one is first declared there, at its
-  definition, which a definition that calls it waits for. Of definitions that
+  function whose signature, or object whose type, names one or a constexpr
+  member defined after the types is first declared there, at its definition,
+  which a definition that uses it waits for. Of definitions that
   wait for each other, the earliest is emitted first, then those that waited
   only for it. A
   namespace-scope object, `==` constant, function, type or namespace alias

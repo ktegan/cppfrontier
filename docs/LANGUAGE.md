@@ -67,8 +67,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   definitions, or a constexpr function or constant that names one) is
   defined with the function definitions, after what it names, and a
   constexpr member function that names one is defined after the types; a
-  namespace function whose signature names such a constant is first declared
-  at its definition, after it. A concept,
+  namespace function whose signature, or object whose type, names such a
+  constant or member is first declared at its definition, after it. A concept,
   or a type's template head or `requires` clause, may name a type alias or
   `==` constant, which is then defined before every type, with the aliases
   and constants it names, unless it names another object, a function, a
