@@ -3835,7 +3835,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     };
     // Likewise a constexpr member function that names nothing declared later is
     // defined in its type. Its body sees the types in its outermost enclosing
-    // type complete.
+    // type complete, but those defined after their enclosing type.
     auto members_defined_late = std::set<const ir_declaration*>{};
     const auto find_late_members = [&](const auto& self, const ir_declaration& declaration,
                                        const std::set<std::string>& complete) -> void {
@@ -3852,8 +3852,11 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             auto complete = std::set<std::string>{};
             const auto collect = [&](const auto& inner, const ir_declaration& type) -> void {
                 complete.insert(type.name);
+                const auto after = nested_types_defined_after(type);
                 for (const auto& member : type.members) {
-                    if (is_type(member)) inner(inner, member);
+                    if (is_type(member) && std::ranges::find(after, &member) == after.end()) {
+                        inner(inner, member);
+                    }
                 }
             };
             collect(collect, declaration);
