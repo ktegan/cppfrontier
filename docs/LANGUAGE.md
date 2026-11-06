@@ -372,6 +372,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `!b`. Otherwise `not` is an ordinary name: `not(b)` calls a function `not`
   and `not: int = 1` declares one. Upstream lexes it this way; its
   documentation does not mention it.
+- **UFCS member-only calls.** `x.f(args)` is the member call `x.f(args)`
+  when `f` finds an object it cannot call: the object `x.f()` initializes,
+  or, in a function expression, an automatic local or parameter of an
+  enclosing function, which the function expression cannot name.
 - **Qualified UFCS.** When `N::f` resolves to a function with a `this`
   parameter of a type this translation unit declares (`N` may be an alias
   of one), `x.N::f(args)` is the member call `x.N::f(args)`, a non-virtual

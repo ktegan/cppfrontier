@@ -597,7 +597,8 @@ absence of Cpp1 type information.
   type declared here, which makes it the member call
   `x.N::f(args)`. `x..f()`, data members, and a call named after the local
   being initialized, as in `f := y.f()` (upstream's #550 lookup rule, extended
-  to typed locals for #863 and #864), stay member accesses. A member call inside `decltype` in a
+  to typed locals for #863 and #864), and a call in a function expression
+  named after a local of an enclosing function, stay member accesses. A member call inside `decltype` in a
   type, and calls in metafunction-generated members, are emitted unchanged.
 - Whole-file cancellation is the only cancellation mode. Requests are checked
   between files; a translation already in progress is not interrupted.

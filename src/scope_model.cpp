@@ -553,6 +553,21 @@ auto scope_model::under_initialization(const entry& value, scope_point point) co
     return false;
 }
 
+auto scope_model::outside_function_expression(const entry& value, scope_point point) const
+    -> bool {
+    if ((value.kind != entry_kind::object && value.kind != entry_kind::parameter &&
+         value.kind != entry_kind::statement_parameter) ||
+        value.is_static_or_alias) {
+        return false;
+    }
+    auto crossed = false;
+    for (auto scope = point.scope; scope != none; scope = scopes_[scope].parent) {
+        if (scope == value.scope) return crossed;
+        crossed = crossed || scopes_[scope].kind == scope_kind::function_expression;
+    }
+    return false;
+}
+
 auto scope_model::declared_in(const entry& value, const entry& owner) const -> bool {
     const auto* resolved = resolve(owner);
     return resolved != nullptr && resolved->inner != none && value.scope == resolved->inner;

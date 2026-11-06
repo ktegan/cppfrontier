@@ -102,6 +102,10 @@ public:
     [[nodiscard]] auto enclosing_type(scope_point point) const -> const entry*;
     // Whether `point` is in the initializer of the object `value` declares.
     [[nodiscard]] auto under_initialization(const entry& value, scope_point point) const -> bool;
+    // Whether `value` is an automatic local of a function that a function
+    // expression enclosing `point` is nested in, which it cannot name.
+    [[nodiscard]] auto outside_function_expression(const entry& value, scope_point point) const
+        -> bool;
     // Whether `value` is declared directly in the scope `owner` opens.
     [[nodiscard]] auto declared_in(const entry& value, const entry& owner) const -> bool;
     // The local a declaration statement declares.

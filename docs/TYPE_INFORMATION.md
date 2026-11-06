@@ -100,7 +100,8 @@ states the rules in full.
 - **UFCS.** `x.f(args)` lowers to `CPP2_UFCS(f)(x, args)`, so the Cpp1
   compiler chooses the member or the free function. In a type's `decltype`,
   a template's `requires` clause, a call named after the object it
-  initializes, and calls in metafunction-generated members, the call is a
+  initializes or, in a function expression, after a local of an enclosing
+  function, and calls in metafunction-generated members, the call is a
   member call.
 - **Qualified UFCS.** `x.N::f(args)` is the free call `N::f(x, args)`,
   unless `N::f` is a function with a `this` parameter of a type declared

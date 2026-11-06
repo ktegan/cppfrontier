@@ -1383,8 +1383,9 @@ private:
 
     // `x.f(args)` calls a member `f` if there is one, else `f(x, args)`. Only
     // the member can be meant when `f` finds an object whose initializer this
-    // is (#550, #863, #864), or when `f<T>` names an object, which is not a
-    // template (#889).
+    // is (#550, #863, #864), or a local of a function outside the enclosing
+    // function expression, which cannot name it, or when `f<T>` names an
+    // object, which is not a template (#889).
     [[nodiscard]] auto call_kind_of(const expression& node) const -> call_kind {
         const auto& callee = node.children.front();
         if (callee.kind != expression_kind::member || token(callee.op) != "." ||
@@ -1401,7 +1402,10 @@ private:
         if (member.last != member.first + 1 && !templated) return call_kind::ufcs;
         const auto* found = options_.scopes->lookup(token(member.first), options_.point);
         if (found == nullptr) return call_kind::ufcs;
-        if (options_.scopes->under_initialization(*found, options_.point)) return call_kind::member;
+        if (options_.scopes->under_initialization(*found, options_.point) ||
+            options_.scopes->outside_function_expression(*found, options_.point)) {
+            return call_kind::member;
+        }
         found = options_.scopes->resolve(*found);
         using kind = scope_model::entry_kind;
         if (templated && !found->is_template &&
