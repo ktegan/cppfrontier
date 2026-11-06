@@ -3680,6 +3680,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         const auto& user = members[index];
         const auto& entries = index_of(members);
         auto visiting = std::set<const ir_declaration*>{};
+        // `user` and the types being moved before it for it.
+        auto holders = std::vector<const ir_declaration*>{&user};
         auto moved = false;
         const auto after_user = [&](const ir_declaration& value) {
             return position(value.span.begin) > position(user.span.end);
@@ -3721,8 +3723,23 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             }
             const auto& rendering = cached->second;
             if (rendering.text.empty()) return false;
+            // A type that `user`, or a type moved for it, holds whole may name
+            // those types that it does not hold whole, since every type is
+            // declared ahead.
+            const auto names = complete_type_names(*object);
+            const auto held = [&](const ir_declaration* holder) {
+                const auto holds = complete_type_names(*holder);
+                return holds.contains(object->name) || std::ranges::any_of(entry.path,
+                    [&](const auto* space) { return holds.contains(space->name); });
+            };
+            const auto is_held = is_type(*object) && std::ranges::any_of(holders, held);
+            const auto names_holder = [&](const ir_declaration* other) {
+                return is_held && is_type(*other) && !names.contains(other->name) &&
+                    std::ranges::find(holders, other) != holders.end();
+            };
             // A declaration between the two that it names and that is not moved ahead.
             const auto blocks = [&](const auto& other) {
+                if (names_holder(other.first)) return false;
                 return between(*other.first) && !moved_objects.contains(other.first) &&
                     std::find(entry.path.begin(), entry.path.end(), other.first) == entry.path.end();
             };
@@ -3735,9 +3752,11 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     [&](const auto& other) { return blocks(other) && !movable(other); })) {
                 return false;
             }
+            holders.push_back(object);
             for (const auto* other : rendering.objects) {
                 if (not_yet_defined(*other->object)) self(self, *other);
             }
+            holders.pop_back();
             // A constexpr function cannot call a function whose result type is
             // deduced before that function's definition: one moved already, or
             // defined where it appears, before `user`.
