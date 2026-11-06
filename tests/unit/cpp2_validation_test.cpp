@@ -1263,3 +1263,13 @@ TEST_CASE("a value type's generated default constructor names itself when it can
     CHECK_FALSE(translates("t: @value type = {\n    operator=: (out this, v: int) = { x = v; }\n"
                            "    x: int = 0;\n}\n").has_errors());
 }
+
+TEST_CASE("after a brace without its match only the unmatched braces are reported",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    x := 1;\n    }\n    y := 2;\n}\n",
+                       "unmatched-close-brace", 5, 1));
+    CHECK(rejects_once("t: type = {\n    f: (this) = { }\n    }\n    g: (this) = { }\n}\n",
+                       "unmatched-close-brace", 5, 1));
+    CHECK(rejects_once("t: type = {\n    f: (this) = {\n        x := 1;\n    g: (this) = { }\n}\n"
+                       "main: () = { }\n", "unterminated-block", 1, 11));
+}
