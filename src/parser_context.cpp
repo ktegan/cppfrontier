@@ -816,9 +816,15 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
         return expression_problem{code, token, tree.tokens[token].text};
     };
     // With the `comprehension` experiment, a `for` that does not begin one is
-    // missing its `yield`.
+    // missing its `yield`, or, when one follows, has a malformed head.
     if (comprehension) {
-        if (const auto stray = find_stray_for(tree)) return problem("comprehension-yield", *stray);
+        if (const auto stray = find_stray_for(tree)) {
+            auto found = problem("comprehension-yield", *stray);
+            const auto yield = std::find_if(tree.tokens.begin() + *stray, tree.tokens.end(),
+                                            [](const auto& value) { return value.text == "yield"; });
+            if (yield != tree.tokens.end()) found.after = "yield";
+            return found;
+        }
     }
     // A statement keyword outside every parsed expression is never an operand.
     const auto unparsed = find_unparsed_tokens(tree);
@@ -1187,7 +1193,9 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                        ? std::string{"'->' is not Cpp2 dereference syntax - write '*.' instead"}
                    : code == "comprehension-yield"
                        ? std::string{"a for-comprehension is 'for range do (name) [if guard] "
-                                     "yield value' - 'yield' is missing"}
+                                     "yield value'"} +
+                           (problem->after.empty() ? " - 'yield' is missing"
+                                                   : ", with an untyped name")
                    : code == "argument-passing"
                        ? problem->after.empty()
                            ? "'" + word + "' cannot mark an argument - an argument is marked only "
