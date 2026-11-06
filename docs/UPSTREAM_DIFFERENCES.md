@@ -209,6 +209,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   work; upstream emits the `+` concatenation bare. A comment in an
   interpolation is not emitted, so `(x // note)$` works; upstream emits it,
   and the rest of the Cpp1 line is commented out.
+- A line comment ending with a backslash that is kept in the Cpp1 code, as in
+  an expression split over lines, drops the backslash; upstream emits it, and
+  the Cpp1 compiler splices the next line into the comment.
 - An interpolation ends at the `)` that matches its `(`, so `(f()$)$`
   captures `f()`; upstream ends one at the first `)$` and rejects it.
 - In a raw interpolated string `$R"(...)"`, `(expr:spec)$` adds `"{:spec}"`

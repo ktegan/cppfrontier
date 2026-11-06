@@ -38,7 +38,13 @@ auto tokenize(std::string_view text, expression_text& result) -> void {
         const auto lexeme = detail::lexeme_at(text, position);
         if (lexeme.kind == detail::lexeme_kind::line_comment ||
             lexeme.kind == detail::lexeme_kind::block_comment) {
-            leading.append(text, position, lexeme.end - position);
+            auto comment = text.substr(position, lexeme.end - position);
+            // A line comment ends with its line, which a backslash would splice in Cpp1.
+            while (lexeme.kind == detail::lexeme_kind::line_comment &&
+                   (comment.ends_with('\\') || std::isspace(static_cast<unsigned char>(comment.back())))) {
+                comment.remove_suffix(1);
+            }
+            leading += comment;
             position = lexeme.end;
             continue;
         }
