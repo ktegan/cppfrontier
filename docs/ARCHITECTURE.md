@@ -555,7 +555,8 @@ absence of Cpp1 type information.
   `@weakly_ordered`, `@partially_ordered` and their `_value` forms, `@hashable`,
   `@print` (pretty-prints the declaration as upstream), the supported `@singleton`
   shape, `@copy_constructible`, `@struct` (a Cpp1 aggregate, or a memberwise
-  constructor when a base has an initializer), `@interface`,
+  constructor when it has a base or a later metafunction generates its copy
+  and move members), `@interface`,
   `@polymorphic_base`, `@enum` and `@flag_enum` (a class with `inline
   constexpr` enumerators), `@sample_traverser` (upstream's test helper,
   without its trace), and `@union` (tagged storage with generated
