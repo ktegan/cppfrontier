@@ -1,0 +1,39 @@
+#include <catch2/catch_all.hpp>
+#include <cppfrontier/translator.hpp>
+
+#include <ctime>
+#include <string>
+
+namespace {
+
+// The processor time translating `source(4 * size)` takes over the time
+// `source(size)` takes: about 4 for a linear pass, 16 for a quadratic one.
+template<class Source>
+auto growth(Source source, int size) -> double {
+    const auto seconds = [&](int count) {
+        const auto text = source(count);
+        const auto start = std::clock();
+        const auto result = cppfrontier::translator{}.translate_source(text);
+        const auto elapsed = static_cast<double>(std::clock() - start) / CLOCKS_PER_SEC;
+        CHECK_FALSE(result.has_errors());
+        return elapsed;
+    };
+    const auto small = seconds(size);
+    const auto large = seconds(4 * size);
+    UNSCOPED_INFO(small << " s for size " << size << ", " << large << " s for " << 4 * size);
+    return large / small;
+}
+
+auto repeat(std::string_view text, int count) -> std::string {
+    auto result = std::string{};
+    for (auto index = 0; index < count; ++index) result += text;
+    return result;
+}
+
+}
+
+TEST_CASE("a chain of postfix operators is parsed in linear time", "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        return "f: (p: _) -> int = p" + repeat("*", count) + ";\nmain: () = { }\n";
+    }, 1000) < 8);
+}

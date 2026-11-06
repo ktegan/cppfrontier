@@ -148,6 +148,7 @@ add_executable(cppfrontier-tests
   tests/unit/regex_test.cpp
   tests/unit/runtime_test.cpp
   tests/unit/safety_test.cpp
+  tests/unit/scaling_test.cpp
   tests/unit/scope_model_test.cpp
   tests/unit/source_map_test.cpp
   tests/unit/source_model_test.cpp
