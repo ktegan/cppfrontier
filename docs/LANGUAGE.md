@@ -318,7 +318,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Contracts** are checked by the body, so a function without one (a pure
   virtual or `@interface` function, a defaulted `operator==`) cannot have
   them (`contract-without-body`). A constructor's preconditions are checked
-  on entry, before its member initializers evaluate anything, so
+  on entry, before its member initializers evaluate any value, a member's
+  declared initializer `count: int = f();` included (only a base or member
+  initialized by `()` before it may be constructed first), so
   `pre(!n.empty())` reads the argument that `name = n;` then moves; an
   assignment checks them, and takes its postconditions' `$` captures, before
   it assigns the members. A constructor takes the captures after its member

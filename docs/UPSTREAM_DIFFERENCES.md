@@ -734,7 +734,8 @@ these differences.
 ### Initialization
 
 - A constructor checks its preconditions before its member initializers
-  evaluate anything, and an assignment before it assigns the members, so
+  evaluate any value, a member's declared initializer included, and an
+  assignment before it assigns the members, so
   `pre(!n.empty())` reads the argument that `name = n;` then moves. Upstream
   checks them in the body, after the member initializers.
 - An assignment takes its postconditions' `$` captures before it assigns the
