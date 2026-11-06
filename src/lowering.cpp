@@ -6,6 +6,7 @@
 #include <cctype>
 #include <functional>
 #include <limits>
+#include <list>
 #include <map>
 #include <optional>
 #include <set>
@@ -3469,29 +3470,21 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         return hoisted.contains(&declaration);
     };
     // A using-declaration of a Cpp2 function must follow the function's
-    // declarations: it is declared in place when each function of that name is
-    // hoisted or declared before it, else after every declaration.
+    // declarations: it is declared in place, after the functions of that name
+    // that its text moves ahead, when each is then declared, else
+    // (`late_usings`) after every declaration.
     auto is_function_using = [&](const ir_declaration& declaration) {
         return declaration.kind == declaration_kind::using_declaration &&
             function_names.contains(using_declared_name(declaration));
     };
-    auto last_unhoisted = std::map<std::string, std::pair<std::uint32_t, std::uint32_t>>{};
+    auto unhoisted_functions = std::multimap<std::string, const ir_declaration*>{};
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
         if (declaration.kind == declaration_kind::function &&
             declaration.scope != declaration_scope::type_scope && !hoisted.contains(&declaration)) {
-            auto& last = last_unhoisted[declaration.name];
-            last = std::max(last, std::pair{declaration.span.begin.line, declaration.span.begin.column});
+            unhoisted_functions.emplace(declaration.name, &declaration);
         }
     });
     auto late_usings = std::set<const ir_declaration*>{};
-    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
-        if (!is_function_using(declaration)) return;
-        const auto found = last_unhoisted.find(using_declared_name(declaration));
-        if (found != last_unhoisted.end() &&
-            found->second > std::pair{declaration.span.begin.line, declaration.span.begin.column}) {
-            late_usings.insert(&declaration);
-        }
-    });
     auto contains = [&](const auto& self, const ir_declaration& declaration,
                         const auto& predicate) -> bool {
         if (predicate(declaration)) return true;
@@ -3557,6 +3550,15 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     auto moved_objects = std::set<const ir_declaration*>{};
     // Those of them defined with the type declarations, before every member.
     auto early_objects = std::set<const ir_declaration*>{};
+    const auto is_late_using = [&](const ir_declaration& declaration) {
+        const auto at = std::pair{declaration.span.begin.line, declaration.span.begin.column};
+        const auto [first, last] = unhoisted_functions.equal_range(using_declared_name(declaration));
+        return is_function_using(declaration) && std::any_of(first, last, [&](const auto& entry) {
+            const auto& function = *entry.second;
+            return std::pair{function.span.begin.line, function.span.begin.column} > at &&
+                !moved_objects.contains(&function);
+        });
+    };
     // A constexpr function that is not defined in place moves with its
     // definition, so that a constant or signature can evaluate it.
     auto moves_defined = [&](const ir_declaration& declaration) {
@@ -3683,7 +3685,25 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         std::map<std::pair<const ir_declaration*, const member_index*>, rendered_object>{};
     auto member_indexes = std::map<const std::vector<ir_declaration>*, member_index>{};
     const auto position = [](source_position value) { return std::pair{value.line, value.column}; };
-    const auto names_in = [](const line_text& rendered) {
+    // The names in a function expression's source, which its placeholder in
+    // rendered text stands for until it is substituted.
+    auto lambda_names = std::map<std::string, std::set<std::string>, std::less<>>{};
+    for (const auto* lambda : lambda_declarations) {
+        auto& names = lambda_names[lambda->name];
+        auto first = std::lower_bound(identifiers.begin(), identifiers.end(),
+            at(lambda->span.begin),
+            [&](const auto* value, const auto& position) { return at(value->span.begin) < position; });
+        for (; first != identifiers.end() && at((*first)->span.begin) <= at(lambda->span.end);
+             ++first) {
+            const auto& text = (*first)->text;
+            for (std::size_t begin = 0; begin < text.size();) {
+                const auto end = std::min(text.find("::", begin), text.size());
+                names.emplace(text.substr(begin, end - begin));
+                begin = end + 2;
+            }
+        }
+    }
+    const auto names_in = [&](const line_text& rendered) {
         auto names = std::set<std::string>{};
         for (const auto& piece : rendered.pieces()) {
             const auto& text = piece.text;
@@ -3698,7 +3718,13 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                        (std::isalnum(static_cast<unsigned char>(text[end])) || text[end] == '_')) {
                     ++end;
                 }
-                if (!std::isdigit(first)) names.emplace(text.substr(at, end - at));
+                if (!std::isdigit(first)) {
+                    const auto name = std::string_view{text}.substr(at, end - at);
+                    if (const auto found = lambda_names.find(name); found != lambda_names.end()) {
+                        names.insert(found->second.begin(), found->second.end());
+                    }
+                    else names.emplace(name);
+                }
                 at = end;
             }
         }
@@ -3888,7 +3914,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         if (declaration.kind == declaration_kind::function) {
             return is_hoisted_function(declaration) ? std::string{} : function_declaration(declaration);
         }
-        if (late_usings.contains(&declaration) || is_concept(declaration) ||
+        if (is_concept(declaration) ||
             declaration.is_defined_last) {
             return {};
         }
@@ -3901,6 +3927,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         if (is_namespace(declaration)) {
             auto result = line_text{namespace_head(declaration.name) + " {"};
             auto empty = true;
+            auto waiting_usings = std::list<std::pair<const ir_declaration&, line_text>>{};
             // Each member begins on its source line, unless that is not after the
             // last line named so far (a generated member shares its source's line).
             auto last_line = declaration.span.begin.line;
@@ -3916,6 +3943,23 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                         result.begin_line(object.span.begin.line, object.span.end.line);
                         result.append(std::move(text));
                     });
+                // A using-declaration waits for the functions it names.
+                for (auto pending = waiting_usings.begin(); pending != waiting_usings.end();) {
+                    if (is_late_using(pending->first)) {
+                        ++pending;
+                        continue;
+                    }
+                    result += "\n";
+                    result.begin_line(pending->first.span.begin.line);
+                    result.append(std::move(pending->second));
+                    late_usings.erase(&pending->first);
+                    pending = waiting_usings.erase(pending);
+                }
+                if (is_late_using(member)) {
+                    late_usings.insert(&member);
+                    waiting_usings.emplace_back(member, std::move(rendered));
+                    continue;
+                }
                 result += "\n";
                 if (moved) result.begin_line(member.span.begin.line, member.span.end.line);
                 else if (member.span.begin.line > last_line) result.begin_line(member.span.begin.line);
@@ -4257,6 +4301,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     // emitted where it begins, and the lines it spans are not copied.
     auto next_declaration = program.declarations.begin();
     auto covered_through = std::uint32_t{0};
+    auto waiting_usings = std::list<std::pair<const ir_declaration&, line_text>>{};
     for (auto index = prologue ? prologue->end : code_begin_index(source);
          index < source.lines().size(); ++index) {
         const auto& line = source.lines()[index];
@@ -4276,8 +4321,24 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     [&](const ir_declaration& object, line_text text) {
                         emit_line(object.span.begin.line, std::move(text), object.span.end.line);
                     }));
-                emit_line(next_declaration->span.begin.line, std::move(rendered),
-                          next_declaration->span.end.line);
+                // A using-declaration waits for the functions it names.
+                for (auto pending = waiting_usings.begin(); pending != waiting_usings.end();) {
+                    if (is_late_using(pending->first)) {
+                        ++pending;
+                        continue;
+                    }
+                    emit_line(pending->first.span.begin.line, std::move(pending->second));
+                    late_usings.erase(&pending->first);
+                    pending = waiting_usings.erase(pending);
+                }
+                if (is_late_using(*next_declaration)) {
+                    late_usings.insert(&*next_declaration);
+                    waiting_usings.emplace_back(*next_declaration, std::move(rendered));
+                }
+                else {
+                    emit_line(next_declaration->span.begin.line, std::move(rendered),
+                              next_declaration->span.end.line);
+                }
             }
             covered_through = std::max(covered_through, next_declaration->span.end.line);
         }

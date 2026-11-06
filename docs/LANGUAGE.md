@@ -60,8 +60,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   first, and a namespace alias named earlier in its namespace is declared
   before that use, as a constant is. A
   using-declaration `using M::f;` of a Cpp2 function is declared where it
-  appears, or after every declaration when an `f` declared after it is
-  declared in source order, as one whose signature names a type is.
+  appears; when an `f` declared after it is declared in source order, as
+  one whose signature names a type is, it waits until each such `f` is
+  declared, moved ahead of an earlier use or at its place, else follows
+  every declaration.
 - **Deduced return types.** A function whose return type is deduced, such
   as `f: () = 10;`, may be called before its definition: a function or
   object definition that names a later one, or uses a later operator's

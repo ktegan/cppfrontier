@@ -2,7 +2,9 @@
 // "Capture in function expressions".
 // Exercises: a namespace-scope function whose default argument is a function
 // expression naming a namespace-scope object declared before it, by a capture
-// `g$` and by name, and a function whose signature names that function.
+// `g$` and by name, and a function whose signature names that function; and
+// one naming a constant and a type declared after it, which move ahead of it
+// as for a default argument without a function expression.
 #include <functional>
 #include <iostream>
 
@@ -11,8 +13,11 @@ scale: int = 10;
 
 calc: (x: int, f: std::function<int(int)> = :(y: int) -> int = y * scale + base$;) -> int = f(x);
 twice: (x: int, n: int = calc(1)) -> int = 2 * x + n;
+later: (f: std::function<int()> = :() -> int = N::k * 2 + Box().v;) -> int = f();
+N: namespace = { k: int == 5; }
+Box: @struct type = { v: int = 1; }
 
 main: () = {
     std::cout << calc(1) << " " << calc(1, :(y: int) -> int = -y;) << "\n";
-    std::cout << twice(1) << "\n";
+    std::cout << twice(1) << " " << later() << "\n";
 }

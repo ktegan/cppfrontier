@@ -254,8 +254,8 @@ remove exception or RTTI syntax from user source.
   first declared with its definition),
   then type definitions, Cpp1 lines and
   remaining function declarations (and `extern` declarations of typed
-  namespace-scope objects, and using-declarations of Cpp2 functions whose
-  declarations all precede them) in source order, then the declarations marked
+  namespace-scope objects, and using-declarations of Cpp2 functions, each
+  once the functions it names are declared) in source order, then the declarations marked
   `is_defined_last` (a trait's `Trait_calls`), then function and out-of-line
   member definitions,
   the other using-declarations of Cpp2 functions, and the objects' definitions in source
