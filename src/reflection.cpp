@@ -2391,9 +2391,20 @@ auto apply_adt(metafunction_context& context) -> void {
         text += "operator==: (this, that) -> bool;\n";
     }
     text += "cpp2_adt_value: (this) -> forward " + variant + " = _value;\n"
-        "cpp2_adt_value: (inout this) -> forward " + variant + " = _value;\n"
-        "cpp2_adt_value: (move this) -> forward_ref _ = _value;\n";
+        "cpp2_adt_value: (inout this) -> forward " + variant + " = _value;\n";
     add_generated_members(program, declaration, text, diagnostics);
+    // Cpp2 cannot declare an rvalue reference result, and a deduced one could
+    // not be called before its out-of-line definition.
+    auto moved = ir_declaration{};
+    moved.kind = declaration_kind::function;
+    moved.name = "cpp2_adt_value";
+    moved.scope = declaration_scope::type_scope;
+    moved.access = access_kind::public_access;
+    moved.span = declaration.span;
+    moved.is_generated = true;
+    moved.cpp1_text = "[[nodiscard]] auto cpp2_adt_value() && -> " +
+        render_cpp1_type(parse_type(variant)) + "&& { return std::move(_value); }";
+    add_member(program, declaration, std::move(moved));
     for (const auto& adt : cases) add_sum_case(declaration, adt.name, declaration_kind::type);
     reflect_generated_types(context);
     // Copy and move are Cpp1's, which a case with a move-only field leaves move-only.
