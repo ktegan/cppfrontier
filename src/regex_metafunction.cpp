@@ -889,14 +889,15 @@ auto parse_context::parser_group_modifiers(std::string_view change, unsigned& mo
         else if (c == 's') apply(flag_single_line);
         else if (c == 'n') apply(flag_no_group_captures);
         else if (c == 'a' || c == 'd' || c == 'l' || c == 'p' || c == 'u') {
-            // Perl's character set modifiers; ASCII, default and locale rules are the same for
-            // the characters matched here, and `p` changes nothing.
+            // Perl's character set modifiers; ASCII and default rules are the ones matched here,
+            // and `p` changes nothing.
             if (is_negative) {
                 error(std::string{"Regexp modifier \""} + c + "\" may not appear after the \"-\".");
                 return false;
             }
-            if (c == 'u') {
-                error("Unicode rules (modifier \"u\") are not supported.");
+            if (c == 'u' || c == 'l') {
+                error(std::string{c == 'u' ? "Unicode" : "Locale"} + " rules (modifier \"" + c +
+                      "\") are not supported.");
                 return false;
             }
             if (c != 'p') {

@@ -449,12 +449,14 @@ TEST_CASE("@regex rejects an unmatched bracket and a group name Perl rejects, an
     CHECK(message("(?<1a>x)") == "Error during parsing of regex '(?<1a>x)' at position '5': Group "
                                  "name must start with a non-digit word character.");
     CHECK(message("(?<_a1>x)\\k<_a1>").empty());
-    CHECK(message("(?a)(?aa:x)(?^l:y)(?dp)z").empty());
+    CHECK(message("(?a)(?aa:x)(?^d:y)(?dp)z").empty());
     CHECK(message("/x/a").empty());
     CHECK(message("(?-a)x") == "Error during parsing of regex '(?-a)x' at position '4': Regexp "
                                "modifier \"a\" may not appear after the \"-\".");
-    CHECK(message("(?al)x") == "Error during parsing of regex '(?al)x' at position '4': Regexp "
-                               "modifiers \"a\" and \"l\" are mutually exclusive.");
+    CHECK(message("(?ad)x") == "Error during parsing of regex '(?ad)x' at position '4': Regexp "
+                               "modifiers \"a\" and \"d\" are mutually exclusive.");
+    CHECK(message("(?l)x") == "Error during parsing of regex '(?l)x' at position '3': Locale rules "
+                              "(modifier \"l\") are not supported.");
     CHECK(message("(?u)x") == "Error during parsing of regex '(?u)x' at position '3': Unicode rules "
                               "(modifier \"u\") are not supported.");
 }
