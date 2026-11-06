@@ -78,3 +78,13 @@ TEST_CASE("a type of many bases is translated in linear time", "[scaling][hunt]"
         return text + derived + "}\nmain: () = { }\n";
     }, 150) < 8);
 }
+
+TEST_CASE("an inspect of many alternatives is translated in linear time", "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{"f: (x: int) -> int = inspect x -> int {\n"};
+        for (auto index = 0; index < count; ++index) {
+            text += "    is " + std::to_string(index) + " = " + std::to_string(index) + ";\n";
+        }
+        return text + "    is _ = -1;\n};\nmain: () = { }\n";
+    }, 250) < 8);
+}
