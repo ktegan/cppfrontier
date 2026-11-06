@@ -124,3 +124,10 @@ TEST_CASE("a chain of types each holding the next is ordered in linear time",
         return text + "T" + std::to_string(count) + ": type = { }\nmain: () = { }\n";
     }, 150) < 8);
 }
+
+TEST_CASE("a name of many qualifiers is resolved in linear time", "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        return "f: (x: A" + repeat("::A", count) + ") = { _ = A" + repeat("::A", count) +
+            "; }\nmain: () = { }\n";
+    }, 1000) < 8);
+}

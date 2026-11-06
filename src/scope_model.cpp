@@ -20,27 +20,26 @@ auto is_function_expression(const ir_declaration& declaration) -> bool {
     return is_function_expression_name(declaration.name);
 }
 
-// `N::f<T>` -> {"N", "f"}; a leading `::` gives an empty first part.
-auto qualified_parts(std::string_view name) -> std::vector<std::string_view> {
-    auto parts = std::vector<std::string_view>{};
+// The part of a qualified name that begins at `begin`, with `begin` moved
+// past its `::`, else npos: `N::f<T>` has the parts `N` and `f`, and a
+// leading `::` gives an empty first part.
+auto qualified_part(std::string_view name, std::size_t& begin) -> std::string_view {
     auto depth = 0;
-    auto begin = std::size_t{0};
-    for (auto index = std::size_t{0}; index < name.size(); ++index) {
-        if (name[index] == '<') ++depth;
-        else if (name[index] == '>') --depth;
-        else if (depth == 0 && name.compare(index, 2, "::") == 0) {
-            parts.push_back(name.substr(begin, index - begin));
-            begin = index + 2;
-            ++index;
+    auto part = name.substr(begin);
+    begin = std::string_view::npos;
+    for (auto index = std::size_t{0}; index < part.size(); ++index) {
+        if (part[index] == '<') ++depth;
+        else if (part[index] == '>') --depth;
+        else if (depth == 0 && part.compare(index, 2, "::") == 0) {
+            begin = name.size() - part.size() + index + 2;
+            part = part.substr(0, index);
+            break;
         }
     }
-    parts.push_back(name.substr(begin));
-    for (auto& part : parts) {
-        part = part.substr(0, part.find('<'));
-        while (!part.empty() && part.back() == ' ') part.remove_suffix(1);
-        while (!part.empty() && part.front() == ' ') part.remove_prefix(1);
-    }
-    return parts;
+    part = part.substr(0, part.find('<'));
+    while (!part.empty() && part.back() == ' ') part.remove_suffix(1);
+    while (!part.empty() && part.front() == ' ') part.remove_prefix(1);
+    return part;
 }
 
 auto entry_kind_of(declaration_kind kind) -> scope_model::entry_kind {
@@ -598,13 +597,16 @@ auto scope_model::find_member(std::size_t scope, std::string_view name, bool qua
 auto scope_model::qualified(std::string_view name, scope_point point, int depth) const
     -> const entry* {
     if (depth > 8) return nullptr;
-    const auto parts = qualified_parts(name);
-    if (parts.size() == 1) return unqualified(parts.front(), point);
+    // The parts are read as the lookup reaches them.
+    auto next = std::size_t{0};
+    auto part = qualified_part(name, next);
+    if (next == std::string_view::npos) return unqualified(part, point);
     auto scope = std::size_t{0};
-    for (auto index = std::size_t{0}; index + 1 < parts.size(); ++index) {
-        if (index == 0 && parts.front().empty()) continue;
-        const auto* found = index == 0 ? unqualified(parts[index], point, true, depth)
-                                       : find_member(scope, parts[index], true, depth);
+    for (auto first = true; next != std::string_view::npos;
+         first = false, part = qualified_part(name, next)) {
+        if (first && part.empty()) continue;
+        const auto* found = first ? unqualified(part, point, true, depth)
+                                  : find_member(scope, part, true, depth);
         if (found != nullptr) found = resolve(*found, depth + 1);
         // An alias of a type that is not a specialization, as `A` in `A::f`.
         if (found != nullptr && found->kind == entry_kind::type && !found->alias.empty() &&
@@ -617,7 +619,7 @@ auto scope_model::qualified(std::string_view name, scope_point point, int depth)
         }
         scope = found->inner;
     }
-    return find_member(scope, parts.back());
+    return find_member(scope, part);
 }
 
 auto scope_model::resolve(const entry& value, int depth) const -> const entry* {
