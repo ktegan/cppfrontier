@@ -280,6 +280,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `$u8R"((x)$)"`, is an error; upstream emits `u8"" + cpp2::to_string(x)`,
   which does not compile, and rejects the raw form as an ill-formed
   initializer.
+- An interpolation in a string literal with a suffix, `"a(x)$b"sv`, is an
+  error; upstream applies the suffix to the last piece,
+  `"a" + cpp2::to_string(x) + "b"sv`.
 - A destructor with template parameters, `operator=: <T> (move this)`, is
   `destructor-template`. Upstream emits a member template destructor, which
   does not compile.

@@ -378,6 +378,19 @@ TEST_CASE("lexer reports an interpolation in a prefixed string literal",
               .empty());
 }
 
+TEST_CASE("lexer reports a literal suffix on an interpolated string literal",
+          "[lexer][lexy][diagnostics][interpolation][hunt]") {
+    using strings = std::vector<std::string>;
+    const auto message = [](const std::string& suffix) {
+        return "a string literal with an interpolation '(...)$' cannot have the suffix '" +
+            suffix + "' - an interpolation is a std::string, not a literal";
+    };
+    CHECK(lexer_messages("s := \"a(x)$b\"sv;\n") == strings{message("sv")});
+    CHECK(lexer_messages("s := \"(x)$\"_x1;\n") == strings{message("_x1")});
+    CHECK(lexer_messages("s := $R\"((x)$)\"s;\n") == strings{message("s")});
+    CHECK(lexer_messages("s := \"(x)\"sv + R\"((x)$)\"s + $R\"((x)$)\" + \"(x)$\";\n").empty());
+}
+
 TEST_CASE("operator names lex as one token before a colon", "[lexer][lexy][names]") {
     for (const auto* name : {"operator*=", "operator*", "operator=", "operator->*"}) {
         const auto source = cppfrontier::source_text::from_bytes(

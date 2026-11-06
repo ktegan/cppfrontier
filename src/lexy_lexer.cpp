@@ -464,11 +464,22 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
         const auto literal = std::string_view{tokens.back().text};
         const auto dollar = literal.starts_with('$');
         const auto prefix = detail::encoding_prefix_size(literal.substr(dollar), 0);
-        if (prefix != 0 && (dollar || !detail::scan_interpolations(literal).parts.empty())) {
+        const auto interpolates = dollar || !detail::scan_interpolations(literal).parts.empty();
+        if (prefix != 0 && interpolates) {
             diagnostics->push_back({"lexer", diagnostic_severity::error, tokens.back().span,
                 "a string interpolation '(...)$' is not allowed in a '" +
                 std::string{literal.substr(dollar, prefix)} + "' string literal - an "
                 "interpolation is a std::string; use an unprefixed literal"});
+            return;
+        }
+        // A literal operator, as in `"(x)$"sv`, takes a literal, not a std::string.
+        if (interpolates && end < text.size() && detail::is_identifier_continue(text[end])) {
+            auto suffix = end;
+            while (suffix < text.size() && detail::is_identifier_continue(text[suffix])) ++suffix;
+            diagnostics->push_back({"lexer", diagnostic_severity::error, tokens.back().span,
+                "a string literal with an interpolation '(...)$' cannot have the suffix '" +
+                std::string{text.substr(end, suffix - end)} + "' - an interpolation is a "
+                "std::string, not a literal"});
             return;
         }
         const auto unmatched = detail::scan_interpolations(literal).unmatched;

@@ -410,6 +410,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   An empty interpolation, `()$` or `( )$`, is `empty-interpolation`.
   An interpolation is a `std::string`, so a prefixed literal (`u8`, `u`,
   `U`, `L`) cannot hold one: `u8"(x)$"` and `$u8R"((x)$)"` are errors.
+  Nor can a literal with a suffix, which calls a literal operator:
+  `"(x)$"sv` is an error.
 
 ## Statements
 
