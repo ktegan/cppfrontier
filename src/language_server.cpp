@@ -91,11 +91,20 @@ auto language_server::goto_definition(const std::string& uri, std::uint64_t vers
     const auto found = documents_.find(uri);
     if (found == documents_.end() || found->second.version != version) return {};
     const auto& program = found->second.program;
+    // The innermost reference at `position`, such as `a` in `a::b`.
+    const auto key = [](source_position at) { return std::pair{at.line, at.column}; };
+    const symbol_reference* innermost = nullptr;
     for (const auto& reference : program.references) {
-        if (position.line < reference.span.begin.line || position.line > reference.span.end.line) continue;
-        if (position.line == reference.span.begin.line && position.column < reference.span.begin.column) continue;
-        if (position.line == reference.span.end.line && position.column > reference.span.end.column) continue;
-        if (const auto* symbol = find_symbol(program, reference.symbol)) {
+        if (key(position) < key(reference.span.begin) || key(reference.span.end) < key(position)) {
+            continue;
+        }
+        if (innermost == nullptr || key(innermost->span.begin) < key(reference.span.begin) ||
+            key(reference.span.end) < key(innermost->span.end)) {
+            innermost = &reference;
+        }
+    }
+    if (innermost != nullptr) {
+        if (const auto* symbol = find_symbol(program, innermost->symbol)) {
             return {true, source_declaration(program, *symbol).span};
         }
     }

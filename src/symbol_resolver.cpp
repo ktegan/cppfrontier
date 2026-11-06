@@ -39,7 +39,7 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
     }
     const auto member_of = [&](std::size_t object, std::string_view name,
                                scope_point point) -> const scope_model::entry* {
-        if (tokens[object].text == "this") {
+        if (tokens[object].text == "this" || tokens[object].text == "that") {
             const auto* type = scopes.enclosing_type(point);
             return type == nullptr ? nullptr : scopes.member(*type, name);
         }
@@ -55,7 +55,7 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
     };
     // Whether the object before the `.` at `object + 1` visibly has no member
     // `name`: a literal, an object of fundamental type, or one of a type
-    // declared here without bases, or `this` in one, without such a member.
+    // declared here without bases, or `this` or `that` in one, without such a member.
     const auto lacks_member = [&](std::size_t object, std::string_view name,
                                   scope_point point) {
         if (object > 0 && (tokens[object - 1].text == "." || tokens[object - 1].text == ".." ||
@@ -67,7 +67,7 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
             value.kind == token_kind::character_literal) {
             return true;
         }
-        if (value.text == "this") {
+        if (value.text == "this" || value.text == "that") {
             const auto* type = scopes.enclosing_type(point);
             return type != nullptr && type->bases.empty() && scopes.member(*type, name) == nullptr;
         }
@@ -156,6 +156,24 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
         if (found != nullptr) found = scopes.resolve(*found);
         if (found != nullptr && found->symbol != invalid_symbol) {
             references.push_back({found->symbol, value.span});
+        }
+        // Each qualifier of a name written without spaces, `a` and `a::b` in
+        // `a::b::c`, names what it names alone; its reference follows the name's.
+        if (value.span.begin.line == value.span.end.line &&
+            value.span.end.column - value.span.begin.column == value.text.size()) {
+            const auto at = [&](std::size_t offset) {
+                return source_position{value.span.begin.line,
+                    value.span.begin.column + static_cast<std::uint32_t>(offset)};
+            };
+            for (auto component = std::size_t{0}, separator = name.find("::");
+                 separator != std::string_view::npos;
+                 component = separator + 2, separator = name.find("::", component)) {
+                const auto* qualifier = scopes.lookup(name.substr(0, separator), point);
+                if (qualifier != nullptr) qualifier = scopes.resolve(*qualifier);
+                if (qualifier != nullptr && qualifier->symbol != invalid_symbol) {
+                    references.push_back({qualifier->symbol, {at(component), at(separator)}});
+                }
+            }
         }
     }
     return references;
