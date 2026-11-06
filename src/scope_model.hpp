@@ -211,7 +211,7 @@ private:
         -> const entry*;
     [[nodiscard]] auto qualified(std::string_view name, scope_point point, int depth) const
         -> const entry*;
-    [[nodiscard]] auto unqualified(std::string_view name, scope_point point, int depth) const
+    [[nodiscard]] auto unqualified(std::string_view name, scope_point point) const
         -> const entry*;
     [[nodiscard]] auto resolve(const entry& value, int depth) const -> const entry*;
 };

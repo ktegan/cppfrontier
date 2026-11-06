@@ -484,17 +484,33 @@ auto scope_model::find_in(std::size_t scope, std::size_t ordinal, std::string_vi
     return result;
 }
 
-auto scope_model::unqualified(std::string_view name, scope_point point, int depth) const
+auto scope_model::unqualified(std::string_view name, scope_point point) const
     -> const entry* {
+    // The namespaces that using-directives passed so far name. As in Cpp1, the
+    // names of each are visible as if declared in the nearest enclosing
+    // namespace that contains both the directive and the namespace it names,
+    // so a local hides them.
+    auto nominated = std::vector<std::size_t>{};
+    const auto encloses = [&](std::size_t outer, std::size_t inner) {
+        for (; inner != none; inner = scopes_[inner].parent) {
+            if (inner == outer) return true;
+        }
+        return false;
+    };
     for (auto scope = point.scope, ordinal = point.ordinal; scope != none;
          ordinal = scopes_[scope].anchor, scope = scopes_[scope].parent) {
         if (const auto* found = find_in(scope, ordinal, name)) return found;
         for (const auto& directive : scopes_[scope].using_namespaces) {
-            if ((ordered(scope) && directive.ordinal > ordinal) || directive.named == none) {
-                continue;
+            if ((!ordered(scope) || directive.ordinal <= ordinal) && directive.named != none) {
+                nominated.push_back(directive.named);
             }
-            if (const auto* found = find_member(directive.named, name)) return found;
         }
+        if (scopes_[scope].kind != scope_kind::namespace_scope) continue;
+        for (const auto named : nominated) {
+            if (!encloses(scope, named)) continue;
+            if (const auto* found = find_member(named, name)) return found;
+        }
+        std::erase_if(nominated, [&](std::size_t named) { return encloses(scope, named); });
     }
     return nullptr;
 }
@@ -518,11 +534,11 @@ auto scope_model::qualified(std::string_view name, scope_point point, int depth)
     -> const entry* {
     if (depth > 8) return nullptr;
     const auto parts = qualified_parts(name);
-    if (parts.size() == 1) return unqualified(parts.front(), point, depth);
+    if (parts.size() == 1) return unqualified(parts.front(), point);
     auto scope = std::size_t{0};
     for (auto index = std::size_t{0}; index + 1 < parts.size(); ++index) {
         if (index == 0 && parts.front().empty()) continue;
-        const auto* found = index == 0 ? unqualified(parts[index], point, depth)
+        const auto* found = index == 0 ? unqualified(parts[index], point)
                                        : find_member(scope, parts[index]);
         if (found != nullptr) found = resolve(*found, depth + 1);
         // An alias of a type that is not a specialization, as `A` in `A::f`.
