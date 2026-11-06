@@ -1436,6 +1436,7 @@ auto analyze_expression_body(const ir_declaration& declaration, analysis_state& 
             local.initialization = initialization_state::initialized;
         }
         else if (access.conditional_out) {
+            local.initialization = initialization_state::partial;
             local.conditional_out = true;
         }
     }

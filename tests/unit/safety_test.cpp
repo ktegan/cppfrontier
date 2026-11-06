@@ -932,7 +932,12 @@ TEST_CASE("an expression body must initialize its out parameters before reading 
     CHECK(first("f: (out x: int, y: int) = y + 1;\n") == "local variable x is never initialized");
     CHECK(first("g: (out v: int) -> bool = { v = 2; return true; }\n"
                 "f: (out x: int, c: bool) = c && g(out x);\n")
-              .starts_with("local variable x is never initialized (an 'out' argument"));
+              .starts_with("local variable x must be initialized on every path (an 'out' "
+                           "argument"));
+    CHECK(first("g: (out v: int) -> bool = { v = 2; return true; }\n"
+                "f: (out x: int, c: bool) = { _ = c && g(out x); }\n")
+              .starts_with("local variable x must be initialized on every path (an 'out' "
+                           "argument"));
     CHECK(first("f: (out x: int) = x = 1;\n").empty());
     CHECK(first("g: (out v: int) = v = 2;\nf: (out x: int) = g(out x);\n").empty());
 }
