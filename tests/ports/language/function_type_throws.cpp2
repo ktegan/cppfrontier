@@ -1,0 +1,21 @@
+// Source: Cpp1 function pointers to functions that throw.
+// functions.md: a function type uses the function parameter/return syntax,
+// `throws` included, which, as in a function declaration, does not change
+// the Cpp1 type.
+thrower: (x: int) throws -> int = { if x < 0 { throw(std::runtime_error("neg")); } return x * 2; }
+fn_t: type == (x: int) throws -> int;
+ptr_t: type == *(x: int) throws -> int;
+call: (f: *(x: int) throws -> int, x: int) throws -> int = f(x);
+get: () -> *(x: int) throws -> int = thrower&;
+S: type = {
+    public f: *(x: int) throws -> int = thrower&;
+}
+main: () = {
+    sf: std::function<(x: int) throws -> int> = thrower&;
+    p: ptr_t = thrower&;
+    q: *fn_t = thrower&;
+    s: S = ();
+    std::cout << sf(1) << p(2) << q(3) << call(thrower&, 4) << get()(5) << s.f(6) << "\n";
+    std::cout << std::is_same_v<ptr_t, *(x: int) throws -> int> << "\n";
+    try { _ = call(thrower&, -1); } catch (e: std::runtime_error) { std::cout << e.what() << "\n"; }
+}

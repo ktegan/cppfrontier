@@ -1019,6 +1019,58 @@ TEST_CASE("pointer arithmetic is diagnosed with the pointer as the right operand
                 "    d := s + p;\n    e := p + s;\n    _ = (a, b, c, d, e);\n}\n").empty());
 }
 
+TEST_CASE("a grouped, dereferenced or returned pointer is checked like a pointer name",
+          "[safety][pointers][hunt]") {
+    const auto issues = [](const std::string& source) {
+        auto result = std::string{};
+        for (const auto& issue : cppfrontier::translator{}.translate_source(source).diagnostics) {
+            if (issue.code.starts_with("pointer-")) {
+                result += std::to_string(issue.span.begin.line) + ":" +
+                    std::to_string(issue.span.begin.column) + " ";
+            }
+        }
+        return result;
+    };
+    CHECK(issues("g: int = 1;\n"
+                 "f: () -> *int = g&;\n"
+                 "main: () = {\n"
+                 "    p: *int = g&;\n"
+                 "    pp: **int = p&;\n"
+                 "    a := (p) + 1;\n"
+                 "    b := 1 + ((p));\n"
+                 "    (p)++;\n"
+                 "    c := (p)[0];\n"
+                 "    (p) = nullptr;\n"
+                 "    d := pp* + 1;\n"
+                 "    pp*--;\n"
+                 "    pp* = nullptr;\n"
+                 "    e := f() + 1;\n"
+                 "    _ = (a, b, c, d, e);\n"
+                 "}\n") ==
+          "6:14 7:12 8:8 9:13 10:9 11:14 12:8 13:9 14:14 ");
+    // A dereference to a non-pointer, a binary `*` and a grouped call are not pointers.
+    CHECK(issues("g: int = 1;\n"
+                 "h: (x: int) -> int = x;\n"
+                 "main: () = {\n"
+                 "    p: *int = g&;\n"
+                 "    pp: **int = p&;\n"
+                 "    a := (p*) + 1;\n"
+                 "    b := pp** + 1;\n"
+                 "    c := (pp*)* - 1;\n"
+                 "    d := h((p*)) + 1;\n"
+                 "    e := g * (g) + 1;\n"
+                 "    _ = (a, b, c, d, e);\n"
+                 "}\n").empty());
+    // A qualified name's dereference `N::pp*` is one operand.
+    CHECK(issues("N: namespace = { g: int = 1; p: *int = g&; pp: **int = p&; }\n"
+                 "main: () = {\n"
+                 "    N::pp* = nullptr;\n"
+                 "    a := N::pp* + 1;\n"
+                 "    N::p*++;\n"
+                 "    _ = a;\n"
+                 "}\n") == "3:12 4:17 ");
+}
+
 TEST_CASE("a contract group is a use of the names it mentions", "[safety][contracts][hunt]") {
     auto result = cppfrontier::translator{}.translate_source(
         "main: () = {\n"

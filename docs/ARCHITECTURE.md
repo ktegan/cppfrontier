@@ -360,7 +360,8 @@ translation test alone does not establish compatibility.
   rejected with a diagnostic.
 - Function parameters: `in`, `in_ref`, `copy`, `inout`, `out`, `move`, and
   `forward`. A non-dependent typed `in T` lowers to `cpp2::impl::in<T>`, a
-  dependent `in T` lowers to `T const&`, and deduced `in` lowers to
+  dependent `in T`, or a constructor's `in T` naming a template parameter of
+  its class, lowers to `T const&`, and deduced `in` lowers to
   `auto const&`; this matches upstream's use of its support type without
   copying its semantic analysis. `in_ref` always lowers to `T const&`.
   A non-dependent typed `out T` lowers to `cpp2::impl::out<T>`; an omitted or

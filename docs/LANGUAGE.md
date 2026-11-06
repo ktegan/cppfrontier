@@ -43,10 +43,14 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   rejected. Declaration order does not matter: a `==` constant or object
   named by a signature or member initializer earlier in its namespace is
   declared before that use, with the later constants and constexpr functions
-  it names. A constexpr function named there is defined before that use, with
-  the later constants and constexpr functions it names, whether it is
-  declared before or after it, unless it calls a function whose return type
-  is deduced and that is not defined before that use. Either stays in place
+  it names. A constexpr function named there, or an operator function whose
+  operator token is used there (`*` for `operator*`, also `!=` for
+  `operator==` and each relation for `operator<=>`), is defined before that
+  use, with the later constants and constexpr functions it names, whether it
+  is declared before or after it, unless it calls a function whose return
+  type is deduced and that is not defined before that use. A constexpr
+  member function is defined in its type, where the types enclosing it are
+  complete, unless it names another type or a later function. Either stays in place
   when something it names, or a Cpp1 line, comes between the two. A concept,
   or a type's template head or `requires` clause, may name a type alias or
   `==` constant, which is then defined before every type, with the aliases
@@ -94,7 +98,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   clause on an object or type without template parameters
   (`requires-without-template`), and a template declared in a function body
   (`local-template`), which Cpp1 does not allow. A `requires` clause follows
-  a function's declarator and precedes a type, object or alias. In it,
+  a function's declarator and precedes a type, object or alias. It ends at
+  the first top-level `=` or `==`, so a comparison in it is parenthesized:
+  `requires T::value == 3 = 6` would leave the body `3 = 6`, and is
+  `requires-comparison`. In it,
   `x.f()` is the member call `x.f()`, as in `decltype`, since the template is
   declared and defined separately and a UFCS call is a lambda, which would
   differ between them; for the same reason a function expression there is
@@ -136,6 +143,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   alias's value and `decltype(e)&` included, is `cpp1-reference-type`:
   passing styles pass by reference, and `cpp1_ref<T>` names a Cpp1
   reference.
+- **No Cpp1 declarators.** A declared type, parameter type, return type or
+  alias value that ends in a Cpp1 declarator's `*`, `const` or `volatile`
+  (`int*`, `int const`, `const char*`, `int const* const`) is
+  `cpp1-declarator`, with the Cpp2 spelling (`*int`, `const int`,
+  `*const char`, `const *const int`); one that also has a `&` or `&&`
+  (`std::string const&`) is `cpp1-reference-type`.
 - **Template arguments** use Cpp2 type syntax: a Cpp1 declarator such as
   `T const` or `int*` is `cpp1-declarator-in-template-argument`. Since `Foo*`
   is a dereference in Cpp2 and `*Foo` the pointer type, a trailing `*` is
@@ -171,7 +184,14 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Function types.** A function pointer parameter takes its passing style
   as any type does (`in` and `copy` pass it by value), a function type may
   return a function pointer, and named returns in a function type are
-  rejected (`function-type-named-returns`).
+  rejected (`function-type-named-returns`). A function type may declare
+  `throws`, `*(x: int) throws -> int`, which, as for a function, does not
+  change its Cpp1 type. A parameter declared with a
+  function type, `f: (x: int) -> int`, declares a function, so it is
+  `function-parameter`; it takes a pointer, `f: *(x: int) -> int`. In a
+  function template, a function type's `in` parameter whose type names one
+  of the template's parameters is `T const&`, as the template's own
+  parameters are, so `id<T>&` converts to `*(x: T) -> T`.
 - **Constraints.** For `_ is C<...>`, when `C` is declared in this
   translation unit, the translator checks what needs no C++ semantics: `C` is
   a concept, its first parameter takes a type, and it accepts the written
@@ -225,7 +245,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Default order.** A parameter with a default followed by one without is
   left to the Cpp1 compiler, for function and template parameters alike.
 - **Requires-expression parameters** use Cpp2 parameter syntax,
-  `requires (inout a: T) { a += a; }`.
+  `requires (inout a: T) { a += a; }`, and may be a pack,
+  `requires (as...: Ts) { (as + ...); }`.
 - **Signature order.** After its parameters, a function declares `throws`,
   then `->` and its return type, then its contracts, then its `requires`
   clause; any other order is `signature-order` or `contract-after-requires`.
@@ -272,6 +293,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   evaluation of a `==` function, which cannot read the group, the checks
   test the flags and the condition, and a violation makes the evaluation not a
   constant expression.
+- **`operator++` and `operator--`** take a single `inout` parameter
+  (`increment-parameters`), since they update their operand in place; the
+  postfix form that Cpp1 callers use is generated, member or not, unless the
+  operand is a type declared here that cannot be copied.
 - **Comparison operators**, member or not, have their return type checked:
   `==` to `>=` declare `-> bool`, and `<=>` is deduced or a `std::` ordering
   category (`comparison-return-type`).
@@ -376,7 +401,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `(r *= ... *= xs)`.
 - **Arithmetic on an address.** `x&` is a pointer, so `x& + 1`, `1 + x&`,
   `x&[i]`, `x&++` and the parenthesized `(x&) - 1` are `pointer-arithmetic`,
-  as on a pointer object.
+  as on a pointer object. So are `(p) + 1` and `pp* - 1` for a `**int pp`,
+  and `f() + 1` for a function returning a pointer.
 - **A fundamental type is not an operand.** `i32`, `int`, `double` and the
   other fundamental type names are types, so as an operand of a binary or
   prefix operator they are `type-as-operand`: `v is int | double` tests
@@ -624,6 +650,13 @@ leaves open.
   translator reports a mixed-sign comparison itself
   (`mixed-sign-comparison`). An unsuffixed literal is signed, like any other
   operand, so `s > 0` for an unsigned `s` needs `0u`; the message says so.
+  The literal `0` is passed as `cpp2::impl::zero`, which a comparison
+  category, such as the result of `<=>`, compares with as the literal, so
+  `(a <=> b) < 0` works; any other operand is compared with `0`.
+  A chain `a < b <= c` evaluates each operand once; in a `requires` clause
+  or a type, which is a constant or unevaluated, it repeats `b` instead, as
+  `cmp_less(a,b) && cmp_less_eq(b,c)`, so that each declaration of a
+  template has the same signature.
 - **Null pointers.** A pointer initialized or assigned from `nullptr`, an
   integer or `()`, also in grouping parentheses, is rejected, whether it is
   an object, a constant (`p: *int == nullptr;`), a parameter or a template

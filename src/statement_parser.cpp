@@ -519,9 +519,13 @@ auto block_parser::flush() -> void {
         saw_expression_start = false;
         return;
     }
+    // A declaration's type reads `<` as a template list, as at namespace scope.
+    const auto declares = is_declaration_name(tokens[statement_begin]) &&
+        context.token_at(statement_begin + 1).text == ":";
     if (context.diagnose_top_level_comma(
             statement_begin, index > statement_begin && tokens[index - 1].text == ";"
-                ? index - 1 : index)) {
+                ? index - 1 : index,
+            declares ? angle_rule::declaration : angle_rule::expression)) {
         statement_begin = index;
         saw_expression_start = false;
         return;

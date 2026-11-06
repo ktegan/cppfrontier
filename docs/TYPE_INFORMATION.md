@@ -92,7 +92,8 @@ states the rules in full.
   are checked for names declared `*T` (or deduced from an initializer that is
   only `x&`, `x*` or a pointer-valued name or call) found by scope lookup,
   and for `*T` data members reached through `this` or an object of a type
-  declared here. A call through a function pointer gives the function's
+  declared here, each also in grouping parentheses or dereferenced to a
+  pointer (`pp*` for `pp: **int`), and for calls that return a pointer. A call through a function pointer gives the function's
   result type. A `+` or `-` whose other operand is a name declared with a
   named type that is not a `<cstdint>` integer, such as `std::string`, is an
   operator call, so `p + i` for an `i` of an integer alias declared elsewhere
@@ -128,8 +129,9 @@ states the rules in full.
 ## Parameters, returns and templates
 
 - **Typed `in`.** A non-dependent type is `cpp2::impl::in<T>`, which chooses
-  by-value or `const&` in Cpp1. A dependent type is `T const&` and a deduced
-  one `auto const&`. No copy-cost analysis is made; `in_ref` asks for a
+  by-value or `const&` in Cpp1. A dependent type is `T const&`, as is a
+  constructor's type that names a template parameter of its class, so class
+  template argument deduction sees it, and a deduced one is `auto const&`. No copy-cost analysis is made; `in_ref` asks for a
   reference.
 - **`typename`** is added to a qualified name whose first component is an
   enclosing template type parameter or a nested type of an enclosing
@@ -140,7 +142,9 @@ states the rules in full.
   in this translation unit; one of a Cpp1 base or of a template parameter
   base, such as `size()` with `this: std::vector<T>`, needs `this.size()`.
 - **Typed `forward` parameters and typed packs** emit a
-  `std::is_convertible_v` constraint. A deduced `move` parameter gets
+  `std::is_convertible_v` constraint. A pack whose type expands a template
+  parameter pack, of the function or, outside `forward`, of a constructor's
+  class, is a Cpp1 pack expansion instead, `Ts const& ...xs`. A deduced `move` parameter gets
   `requires (!std::is_lvalue_reference_v<decltype(x)>)`. A deduced default
   is a defaulted template argument `std::remove_cvref_t<decltype(value)>`.
 - **Constrained parameters** are `C auto` for `in`, `copy` and `inout`, so

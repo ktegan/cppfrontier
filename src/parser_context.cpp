@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <iostream>
+#include <ranges>
 
 namespace cppfrontier::parser_detail {
 
@@ -99,7 +101,9 @@ auto top_level_items(const token_list& tokens, std::size_t begin, std::size_t en
 auto is_type_start(const token_list& tokens, std::size_t position) -> bool {
     if (position >= tokens.size()) return false;
     const auto& value = tokens[position];
+    // `int*` is a Cpp1 declarator, diagnosed where the type is checked.
     return value.text == "*" || value.text == "const" || is_type_name(value) ||
+        value.kind == token_kind::pointer_dereference ||
         is_type_marker(tokens, position) ||
         (value.text == "::" && position + 1 < tokens.size() && is_type_name(tokens[position + 1]));
 }
@@ -120,7 +124,8 @@ auto type_end(const token_list& tokens, std::size_t begin, std::size_t end, bool
     if (tokens[position].text == "(") {
         const auto close = bracket_close(tokens, position, end);
         if (!close) return end;
-        const auto arrow = *close + 1;
+        // A function type may declare `throws`, which, as for a function, changes nothing.
+        const auto arrow = *close + 1 + (*close + 1 < end && tokens[*close + 1].text == "throws");
         if (arrow < end && tokens[arrow].text == "->") {
             return type_end(tokens, arrow + 1, end, type_operators);
         }
@@ -133,7 +138,10 @@ auto type_end(const token_list& tokens, std::size_t begin, std::size_t end, bool
     }
     // `::name` is qualified from the global namespace.
     if (tokens[position].text == "::" && position + 1 < end) ++position;
-    if (!is_type_name(tokens[position])) return end;
+    if (!is_type_name(tokens[position]) &&
+        tokens[position].kind != token_kind::pointer_dereference) {
+        return end;
+    }
 
     ++position;
     // `decltype(expression)` and `type_of(expression)` are single type operands.
@@ -186,6 +194,7 @@ auto type_grammar_end(const token_list& tokens, std::size_t begin, std::size_t e
         const auto close = bracket_close(tokens, at, end);
         if (!close) return at;
         at = *close + 1;
+        if (text(at) == "throws" && text(at + 1) == "->") ++at;
         if (text(at) == "->") {
             ++at;
             if (text(at) == "forward" || text(at) == "forward_ref") ++at;
@@ -372,6 +381,7 @@ auto token_cursor::check_type_tokens(std::size_t begin, std::size_t end) -> void
     // A type operator without its experiment is reported by `check_type_operators`.
     const auto used = type_grammar_end(*tokens_, begin, end, true);
     if (used >= end) return;
+    if (diagnose_cpp1_declarator(begin, end)) return;
     const auto& stray = token_at(used);
     add_diagnostic("unexpected-type-token", diagnostic_severity::error, stray.span,
                    stray.text == "["
@@ -379,6 +389,65 @@ auto token_cursor::check_type_tokens(std::size_t begin, std::size_t end) -> void
                        : used == begin ? "expected a type, not '" + stray.text + "'"
                        : "'" + stray.text + "' is not part of the type - is a ',', '=' or ';' "
                          "missing?");
+}
+
+// A type in [begin, end) that Cpp2 does not read, ending in a Cpp1
+// declarator's `*`, `&`, `&&`, `const` and `volatile`, as in `int*` or `int const&`.
+auto token_cursor::diagnose_cpp1_declarator(std::size_t begin, std::size_t end) -> bool {
+    end = find_top_level(*tokens_, begin, end, angle_rule::type, [&](std::size_t at) {
+        return token_at(at).text == "=" || token_at(at).text == "==";
+    });
+    const auto is_suffix = [&](std::size_t index) {
+        const auto& text = token_at(index).text;
+        return text == "&" || text == "&&" || text == "const" || text == "volatile" ||
+            text == "const*" ||
+            text.find_first_not_of('*') == std::string::npos;
+    };
+    auto base_end = end;
+    while (base_end > begin && is_suffix(base_end - 1)) --base_end;
+    auto base = syntax_text(begin, base_end);
+    auto suffixes = std::vector<std::string>{};
+    // `int*` is one token, whose `*` begins the declarator.
+    if (base_end > begin && token_at(base_end - 1).kind == token_kind::pointer_dereference) {
+        const auto& last = token_at(base_end - 1).text;
+        base = syntax_text(begin, base_end - 1);
+        const auto word = !base.empty() &&
+            (std::isalnum(static_cast<unsigned char>(base.back())) || base.back() == '_');
+        base += (word ? " " : "") + last.substr(0, last.size() - 1);
+        suffixes.emplace_back("*");
+    }
+    // `int S::*` is a Cpp1 pointer to member, which has no Cpp2 spelling.
+    if (base.empty() || base.ends_with("::")) return false;
+    for (auto index = base_end; index < end; ++index) {
+        const auto& text = token_at(index).text;
+        if (text == "const*") suffixes.insert(suffixes.end(), {"const", "*"});
+        else if (text.starts_with('*')) suffixes.insert(suffixes.end(), text.size(), "*");
+        else suffixes.push_back(text);
+    }
+    if (suffixes.empty()) return false;
+    // Cpp1 declarators read right to left; Cpp2 qualifiers read left to right.
+    auto written = base;
+    auto cpp2 = std::string{};
+    auto reference = false;
+    for (const auto& suffix : suffixes) {
+        written += (suffix == "const" || suffix == "volatile" ? " " : "") + suffix;
+    }
+    for (const auto& suffix : std::views::reverse(suffixes)) {
+        if (suffix == "&" || suffix == "&&") reference = true;
+        else cpp2 += suffix == "*" ? "*" : suffix + " ";
+    }
+    const auto span = source_span{token_at(begin).span.begin, token_at(end - 1).span.end};
+    if (reference) {
+        add_diagnostic("cpp1-reference-type", diagnostic_severity::error, span,
+                       "'" + written + "' is a Cpp1 reference type; Cpp2 types have no "
+                       "references - use a passing style such as 'inout' instead");
+    }
+    else {
+        add_diagnostic("cpp1-declarator", diagnostic_severity::error, span,
+                       "'" + written + "' is a Cpp1 declarator; write the Cpp2 type '" + cpp2 +
+                           base + "'");
+    }
+    return true;
 }
 
 auto token_cursor::type_options() const noexcept -> type_parse_options {
@@ -549,6 +618,13 @@ auto token_cursor::check_type_parts(const type_id& type, bool placeholder, bool 
     }
 }
 
+// `f: (x: int) -> int` declares a function, which a parameter cannot be.
+auto token_cursor::check_function_parameter(const type_id& type) -> void {
+    if (!type.is_function()) return;
+    add_diagnostic("function-parameter", diagnostic_severity::error, type.span,
+                   "a parameter cannot be a function; a pointer to one is '*" + type.text + "'");
+}
+
 auto token_cursor::parameter_passing_style(std::string_view text) const
     -> std::optional<passing_style> {
     if (text == "copy") return passing_style::copy;
@@ -670,6 +746,7 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
                            "a parameter pack is declared as '" + output.name + "...: " +
                                output.type.children.front().text + "'");
         }
+        check_function_parameter(output.type);
         if (type_end < end) set_default(type_end);
         // `x: T = name: U` initializes with a declaration rather than an expression.
         if (type_end + 2 < end && is_declaration_name(token_at(type_end + 1)) &&
@@ -685,9 +762,10 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
     return true;
 }
 
-auto token_cursor::diagnose_top_level_comma(std::size_t begin, std::size_t end) -> bool {
+auto token_cursor::diagnose_top_level_comma(std::size_t begin, std::size_t end, angle_rule rule)
+    -> bool {
     end = std::min(end, token_count());
-    const auto items = top_level_items(*tokens_, begin, end);
+    const auto items = top_level_items(*tokens_, begin, end, rule);
     if (items.size() < 2) return false;
     const auto comma = items.front().first == begin ? items.front().second : begin;
     add_diagnostic("top-level-comma", diagnostic_severity::error, token_at(comma).span,
@@ -1223,6 +1301,7 @@ auto token_cursor::template_parameters(std::size_t& index,
             check_type_operators(parsed.type, parsed.type.is_operator());
             if (parsed.type.is_operator()) parsed.constraint = std::exchange(parsed.type, {});
             else check_type_parts(parsed.type, true, true);
+            check_function_parameter(parsed.type);
         }
         if (default_begin && *default_begin < position) {
             if (parsed.is_type_parameter()) {

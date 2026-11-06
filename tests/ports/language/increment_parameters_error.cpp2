@@ -1,0 +1,15 @@
+// Source: common.md "Operators": `++` and `--` update their operand in place,
+// and Cpp2 generates their postfix forms (for Cpp1 callers) from the one
+// written, which takes its operand as `inout`. Upstream rejects the same
+// declarations.
+// expect-error: (11,5): error: an operator++ must have a single 'inout' parameter; its postfix form is generated
+// expect-error: (12,5): error: an operator-- must have a single 'inout' parameter; its postfix form is generated
+// expect-error: (14,1): error: an operator++ must have a single 'inout' parameter; its postfix form is generated
+counter: @value type = {
+    public n: int = 0;
+    operator++: (inout this) -> forward counter = { n++; return this; }
+    operator++: (inout this, _: int) -> counter = { old := this; n++; return old; }
+    operator--: (this) -> int = n - 1;
+}
+operator++: (copy c: counter) -> counter = c;
+main: () = { }

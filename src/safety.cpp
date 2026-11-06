@@ -1554,6 +1554,13 @@ private:
         return index < tokens_.size() ? std::string_view{tokens_[index].text} : "";
     }
 
+    // The name token `index` spells, without the `*` of `p*`.
+    auto name_text(std::size_t index) const -> std::string_view {
+        auto result = text(index);
+        if (tokens_[index].kind == token_kind::pointer_dereference) result.remove_suffix(1);
+        return result;
+    }
+
     // Whether the value beginning at `index` is null or an integer: `nullptr`,
     // an integer literal or `()`, in any number of grouping parentheses.
     auto is_null_value(std::size_t index) const -> bool {
@@ -1602,7 +1609,7 @@ private:
         const symbol* result = nullptr;
         for (const auto& member : program_.symbols) {
             const auto* type = find_symbol(program_, member.parent);
-            if (member.kind != declaration_kind::object || member.name != text(index) ||
+            if (member.kind != declaration_kind::object || member.name != name_text(index) ||
                 type == nullptr || type->kind != declaration_kind::type ||
                 type->name != object->type.text) {
                 continue;
@@ -1748,9 +1755,34 @@ private:
         }
     }
 
+    // Whether the `*` that ends token `index` is postfix: it is binary when an
+    // operand follows, and `p*()` calls `p*`.
+    auto postfix_star(std::size_t index) const -> bool {
+        const auto next = index + 1;
+        if (text(next) == "(") return text(next + 1) == ")";
+        if (next >= tokens_.size()) return true;
+        const auto kind = tokens_[next].kind;
+        if (kind == token_kind::punctuation || kind == token_kind::pointer_suffix) {
+            return text(next) != "::" && text(next) != "!" && text(next) != ":";
+        }
+        return kind == token_kind::end_of_file || detail::is_statement_word(text(next));
+    }
+
+    // Whether the `(` at `index` groups rather than calls or begins a list.
+    auto grouping(std::size_t index) const -> bool {
+        if (index == 0) return true;
+        const auto& previous = tokens_[index - 1];
+        if (previous.kind == token_kind::identifier) {
+            return detail::is_statement_word(previous.text);
+        }
+        return previous.text != ")" && previous.text != "]" && previous.text != ">" &&
+            previous.text != "$" && previous.text != "...";
+    }
+
     auto check_use(std::size_t index) -> void {
         const auto& value = tokens_[index];
-        if (value.kind != token_kind::identifier) return;
+        const auto star = value.kind == token_kind::pointer_dereference;
+        if (value.kind != token_kind::identifier && !star) return;
         // A member named through `this.` is checked like the bare name, and
         // one named through an object like the member of its type.
         const auto through_this =
@@ -1761,13 +1793,31 @@ private:
             return;
         }
         if (text(index + 1) == ":" || text(index + 1) == ":=") return;
+        // `p*` is one token, whose `*` may still be binary, as in `p*(2)`.
+        if (star && !postfix_star(index)) return;
         const auto* found = through_object ? member_referenced(index) : referenced(index);
-        if (found == nullptr || !is_pointer(found, 0, 0)) return;
-        // The whole right operand of a binary `+`, after an integer literal or a
-        // name that is neither a pointer nor of class type, as in `1 + p`.
+        // The operand is the name, its postfix dereferences `pp**`, and any
+        // grouping parentheses around them, `(p)`.
         auto start = through_this || through_object ? index - 2 : index;
         while (start > 1 && text(start - 1) == "::") start -= 2;
-        const auto next = text(index + 1);
+        auto last = index;
+        auto dereferences = star ? 1 : 0;
+        if (star || text(index + 1) != "(") {
+            for (; is_star_run(text(last + 1)) && postfix_star(last + 1); ++last) {
+                dereferences += static_cast<int>(text(last + 1).size());
+            }
+        }
+        if (found == nullptr || !is_pointer(found, dereferences, 0)) return;
+        auto grouped = false;
+        while (start > 0 && text(start - 1) == "(" && text(last + 1) == ")" &&
+               grouping(start - 1)) {
+            --start;
+            ++last;
+            grouped = true;
+        }
+        // The whole right operand of a binary `+`, after an integer literal or a
+        // name that is neither a pointer nor of class type, as in `1 + p`.
+        const auto next = text(last + 1);
         const auto whole = next != "." && next != ".." && next != "(" && next != "[" &&
             next != "->" && next != "*" && next != "&" && next != "$" && next != "::" &&
             next != "++" && next != "--";
@@ -1782,8 +1832,8 @@ private:
                     "+ - pointer arithmetic is illegal - use std::span or gsl::span instead");
             }
         }
-        auto op = index + 1;
-        const auto called = text(op) == "(";
+        auto op = last + 1;
+        const auto called = !grouped && dereferences == 0 && text(op) == "(";
         if (called) op = detail::bracket_end(tokens_, op, tokens_.size()) + 1;
         const auto operation = text(op);
         if (called && found->kind != declaration_kind::function &&
@@ -1799,10 +1849,7 @@ private:
                 " - pointer bitwise manipulation is illegal - use std::bit_cast to convert to "
                 "raw bytes first");
         }
-        else if (called) {
-            return;
-        }
-        else if (is_assignment_operator(operation) && is_null_value(op + 1)) {
+        else if (!called && is_assignment_operator(operation) && is_null_value(op + 1)) {
             add(op, "pointer-null-assignment", std::string{operation} +
                 " - pointer assignment from null or integer is illegal");
         }

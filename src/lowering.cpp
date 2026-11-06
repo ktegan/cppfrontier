@@ -341,15 +341,19 @@ auto template_head_names(const ir_declaration& declaration, bool roots = false)
     return names;
 }
 
+auto mentions_template_parameter(const std::vector<template_parameter>& parameters,
+                                 const type_id& type) -> bool {
+    return std::any_of(parameters.begin(), parameters.end(), [&](const auto& parameter) {
+        return !parameter.name.empty() && mentions_name(type, parameter.name);
+    });
+}
+
 // A type naming any template parameter, including a non-type one such as
 // `N` in `std::array<T, N>`: `cpp2::impl::in<...>` would make it non-deducible.
 auto is_dependent_parameter_type(const declaration_signature& declaration, const type_id& type)
     -> bool {
-    if (type.core().has_type_marker) return true;
-    return std::any_of(declaration.template_parameters.begin(),
-                       declaration.template_parameters.end(), [&](const auto& parameter) {
-                           return !parameter.name.empty() && mentions_name(type, parameter.name);
-                       });
+    return type.core().has_type_marker ||
+        mentions_template_parameter(declaration.template_parameters, type);
 }
 
 auto is_member_that(const ir_declaration& declaration, std::size_t index) -> bool {
@@ -490,6 +494,7 @@ auto render_requires_clause(
     const std::vector<cpp1_expression_options::wrapped_parameter>& wrapped = {}) -> std::string {
     auto options = nonlocal_options({});
     options.member_calls = true;
+    options.constant = true;
     options.wrapped_parameters = wrapped;
     return render_cpp1_expression(text, options);
 }
@@ -544,6 +549,23 @@ auto render_deduced_type(const type_id& type) -> std::string {
 
 // Whether `type` is deduced, as `_` or with `_` below `*` and `const`.
 auto has_deduced_type(const type_id& type) -> bool { return type.core().is_wildcard(); }
+
+// A typed pack `xs...: X` whose type expands no template parameter pack, of
+// the function or, for a constructor, of its class (not for a `forward` pack,
+// whose class type does not deduce), takes any number of arguments convertible
+// to `X`: `auto const& ...xs` with a constraint.
+auto is_typed_pack(const ir_declaration& declaration, const parameter& parsed_parameter)
+    -> bool {
+    const auto expands = [&](const std::vector<template_parameter>& parameters) {
+        return std::ranges::any_of(parameters, [&](const auto& value) {
+            return value.is_variadic && mentions_name(parsed_parameter.type, value.name);
+        });
+    };
+    return parsed_parameter.is_variadic && !has_deduced_type(parsed_parameter.type) &&
+        !expands(declaration.template_parameters) &&
+        (parsed_parameter.passing == passing_style::forward ||
+         !expands(declaration.owner_template_parameters));
+}
 
 // `static_assert(...);` for an operator constraint on the deduced type of
 // `name`, which `render_deduced_type` leaves out; empty otherwise.
@@ -1604,11 +1626,9 @@ auto render_function_parameters(const ir_declaration& declaration, bool with_def
         if (!first) result += ", ";
         first = false;
         // A typed pack deduces its elements, which a constraint converts.
-        const auto is_typed_pack = parsed_parameter.is_variadic &&
-            !has_deduced_type(parsed_parameter.type) &&
-            !is_dependent_parameter_type(declaration, parsed_parameter.type);
-        auto type = parsed_parameter.type.is_wildcard() || is_typed_pack ? std::string{"auto"} :
-            render_cpp1_type(parsed_parameter.type);
+        auto type = parsed_parameter.type.is_wildcard() ||
+                is_typed_pack(declaration, parsed_parameter)
+            ? std::string{"auto"} : render_cpp1_type(parsed_parameter.type);
         if (has_defaulted_type(declaration, parsed_parameter)) {
             type = defaulted_type_name(parsed_parameter);
         }
@@ -1619,8 +1639,9 @@ auto render_function_parameters(const ir_declaration& declaration, bool with_def
             (is_member_that(declaration, index) && !declaration.special_member_owner.empty())) {
             type = render_cpp1_type(declaration.special_member_owner);
         }
-        const auto name = (parsed_parameter.is_variadic ? "..." : "") +
-            render_parameter_name(parsed_parameter, index + 1) +
+        const auto declarator = (parsed_parameter.is_variadic ? "..." : "") +
+            render_parameter_name(parsed_parameter, index + 1);
+        const auto name = declarator +
             (with_defaults && !parsed_parameter.default_value.empty() &&
              !is_assignment_operator(declaration)
                 ? " = " + render_default_argument(parsed_parameter.default_value,
@@ -1633,17 +1654,24 @@ auto render_function_parameters(const ir_declaration& declaration, bool with_def
             : std::string{parameter_unused_prefix(parsed_parameter)};
         // A function type passed `in` or `copy` is passed by value; other
         // passing styles qualify it as one type name.
-        if (parsed_parameter.type.core().is_function()) {
+        if (parsed_parameter.type.core().is_function() &&
+            !is_typed_pack(declaration, parsed_parameter)) {
             if (parsed_parameter.passing == passing_style::in ||
                 parsed_parameter.passing == passing_style::copy) {
-                result += prefix + render_cpp1_type_declaration(parsed_parameter.type, name);
+                result += prefix +
+                    render_cpp1_type_declaration(parsed_parameter.type, declarator) +
+                    name.substr(declarator.size());
                 continue;
             }
             type = "std::type_identity_t<" + render_cpp1_type(parsed_parameter.type) + ">";
         }
+        // A constructor's type naming its class's template parameter is deduced
+        // by class template argument deduction.
         if (parsed_parameter.passing == passing_style::in && !parsed_parameter.is_variadic &&
             !has_deduced_type(parsed_parameter.type) &&
             !is_dependent_parameter_type(declaration, parsed_parameter.type) &&
+            !mentions_template_parameter(declaration.owner_template_parameters,
+                                         parsed_parameter.type) &&
             !is_member_that(declaration, index)) {
             result += prefix + "cpp2::impl::in<" + type + "> " + name;
             continue;
@@ -1785,7 +1813,7 @@ auto parameter_move_constraint(const ir_declaration& declaration,
     }
     const auto& type = parsed_parameter.type;
     const auto forwarding = type.is_wildcard() ||
-        (parsed_parameter.is_variadic && !is_dependent_parameter_type(declaration, type)) ||
+        is_typed_pack(declaration, parsed_parameter) ||
         (type.kind == type_kind::name && type.components.size() == 1 && !type.is_global &&
          !type.components.front().has_arguments &&
          std::ranges::any_of(declaration.template_parameters, [&](const auto& value) {
@@ -1802,10 +1830,7 @@ auto parameter_move_constraint(const ir_declaration& declaration,
 auto parameter_pack_constraint(const ir_declaration& declaration,
                                const parameter& parsed_parameter,
                                std::size_t ordinal) -> std::string {
-    if (!parsed_parameter.is_variadic || has_deduced_type(parsed_parameter.type) ||
-        is_dependent_parameter_type(declaration, parsed_parameter.type)) {
-        return {};
-    }
+    if (!is_typed_pack(declaration, parsed_parameter)) return {};
     return "(std::is_convertible_v<CPP2_TYPEOF(" +
         render_parameter_name(parsed_parameter, ordinal) + "), std::add_const_t<" +
         render_cpp1_type(parsed_parameter.type) + ">&> && ...)";
@@ -3800,6 +3825,50 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     std::stable_sort(identifiers.begin(), identifiers.end(), [&](const auto* left, const auto* right) {
         return at(left->span.begin) < at(right->span.begin);
     });
+    auto source_tokens = std::vector<const token*>{};
+    for (const auto& value : tokens) source_tokens.push_back(&value);
+    std::stable_sort(source_tokens.begin(), source_tokens.end(),
+        [&](const auto* left, const auto* right) {
+            return at(left->span.begin) < at(right->span.begin);
+        });
+    // The operator functions that the source of `declaration` may call: one
+    // for each operator token, `operator[]` for a `[`, `operator()` for a `(`
+    // after an operand, `operator==` also for `!=`, and `operator<=>` also for
+    // each relation.
+    const auto called_operators = [&](const ir_declaration& declaration) {
+        const auto ends_operand = [](const token& value) {
+            return value.kind == token_kind::identifier || value.text == ")" ||
+                value.text == "]" || value.text == ">" ||
+                value.kind == token_kind::integer_literal ||
+                value.kind == token_kind::string_literal ||
+                value.kind == token_kind::character_literal;
+        };
+        auto result = std::set<std::string>{};
+        const auto& span = declaration.span;
+        const auto first = std::lower_bound(source_tokens.begin(), source_tokens.end(),
+            at(span.begin),
+            [&](const auto* value, const auto& position) { return at(value->span.begin) < position; });
+        for (auto current = first;
+             current != source_tokens.end() && at((*current)->span.begin) <= at(span.end);
+             ++current) {
+            const auto& value = **current;
+            if (value.text == "(") {
+                if (current != first && ends_operand(**(current - 1))) result.insert("operator()");
+            }
+            else if (value.text == "[") result.insert("operator[]");
+            else if (value.kind == token_kind::punctuation ||
+                     value.kind == token_kind::pointer_dereference ||
+                     value.kind == token_kind::pointer_suffix) {
+                result.insert("operator" + value.text);
+                if (value.text == "!=") result.insert("operator==");
+                if (value.text == "<" || value.text == ">" || value.text == "<=" ||
+                    value.text == ">=") {
+                    result.insert("operator<=>");
+                }
+            }
+        }
+        return result;
+    };
     // Whether the text of `declaration` names a Cpp2 type or concept, or
     // anything not declared ahead of all type definitions.
     const auto names_any = [&](const ir_declaration& declaration, const auto& predicate) {
@@ -4205,7 +4274,11 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 auto value = rendered_object{moves_defined(*object)
                     ? render_declaration(*object, expression_options) : render(*object), {}, {}};
                 // Its own name does not name its overloads.
-                for (const auto& name : names_in(value.text)) {
+                auto names = names_in(value.text);
+                if (!is_type(*object) && !is_namespace(*object)) {
+                    names.merge(called_operators(*object));
+                }
+                for (const auto& name : names) {
                     if (name == object->name) continue;
                     for (auto [other, last] = entries.objects.equal_range(name); other != last;
                          ++other) {
@@ -4304,7 +4377,12 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             return true;
         };
         auto named = std::vector<const named_object*>{};
-        for (const auto& name : names_in(rendered)) {
+        auto names = names_in(rendered);
+        // A function names itself, as the identifiers of its declaration do
+        // unless it is an operator.
+        if (user.kind == declaration_kind::function) names.insert(user.name);
+        if (!is_type(user) && !is_namespace(user)) names.merge(called_operators(user));
+        for (const auto& name : names) {
             for (auto [entry, last] = entries.objects.equal_range(name); entry != last; ++entry) {
                 if (not_yet_defined(*entry->second.object)) named.push_back(&entry->second);
             }
@@ -4916,57 +4994,12 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 names.erase(own);
             }
         }
-        // The operators each definition's source may call: its operator tokens,
-        // `[]` for a `[`, and `()` for a `(` after an operand.
-        auto source_tokens = std::vector<const token*>{};
-        for (const auto& value : tokens) source_tokens.push_back(&value);
-        std::stable_sort(source_tokens.begin(), source_tokens.end(),
-            [&](const auto* left, const auto* right) {
-                return at(left->span.begin) < at(right->span.begin);
-            });
-        const auto ends_operand = [](const token& value) {
-            return value.kind == token_kind::identifier || value.text == ")" ||
-                value.text == "]" || value.text == ">" ||
-                value.kind == token_kind::integer_literal ||
-                value.kind == token_kind::string_literal ||
-                value.kind == token_kind::character_literal;
-        };
-        auto symbols_of = std::vector<std::set<std::string>>(definitions.size());
+        auto operators_of = std::vector<std::set<std::string>>(definitions.size());
         for (std::size_t index = 0; index < definitions.size(); ++index) {
-            if (!defines_entity(index)) continue;
-            const auto& span = definitions[index].declaration->span;
-            auto first = std::lower_bound(source_tokens.begin(), source_tokens.end(),
-                at(span.begin),
-                [&](const auto* value, const auto& position) { return at(value->span.begin) < position; });
-            for (auto current = first;
-                 current != source_tokens.end() && at((*current)->span.begin) <= at(span.end);
-                 ++current) {
-                const auto& value = **current;
-                if (value.text == "(") {
-                    if (current != first && ends_operand(**(current - 1))) {
-                        symbols_of[index].insert("()");
-                    }
-                }
-                else if (value.text == "[") symbols_of[index].insert("[]");
-                else if (value.kind == token_kind::punctuation ||
-                         value.kind == token_kind::pointer_dereference ||
-                         value.kind == token_kind::pointer_suffix) {
-                    symbols_of[index].insert(value.text);
-                }
+            if (defines_entity(index)) {
+                operators_of[index] = called_operators(*definitions[index].declaration);
             }
         }
-        // Whether a definition may call the operator `name`; `==` is also
-        // called by `!=`, and `<=>` by each relation.
-        const auto calls_operator = [&](std::size_t index, std::string_view name) {
-            const auto& symbols = symbols_of[index];
-            const auto symbol = std::string{name.substr(8)};
-            if (symbol == "==") return symbols.contains("==") || symbols.contains("!=");
-            if (symbol == "<=>") {
-                return std::ranges::any_of(std::array{"<=>", "<", ">", "<=", ">="},
-                    [&](const char* relation) { return symbols.contains(relation); });
-            }
-            return symbols.contains(symbol);
-        };
         // Whether definition `index` waits for `other`, not yet emitted: an
         // object for the earlier objects, and any definition for a deduced
         // function it may call, its own other overloads included.
@@ -4978,7 +5011,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     other < index;
             }
             return names_of[index].contains(defined.name) ||
-                (defined.name.starts_with("operator") && calls_operator(index, defined.name));
+                operators_of[index].contains(defined.name);
         };
         const auto ready = [&](std::size_t index) {
             const auto waits = [&](std::size_t other) { return waits_for(index, other); };

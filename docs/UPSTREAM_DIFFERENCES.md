@@ -65,10 +65,16 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `C auto* const& p`, where upstream emits `auto const& p`.
 - A converting constructor taking a pack of the enclosing class template,
   `operator=: (out this, args...: Ts)` in `record: <Ts...> type`, lowers to
-  `record(auto const& ...args)` constrained by
-  `(std::is_convertible_v<CPP2_TYPEOF(args), std::add_const_t<Ts>&> && ...)`. Upstream emits
-  `record(Ts const& ...args)` and `operator=(Ts const& ...)`, which Cpp1
-  rejects for a pack whose length is not one.
+  `record(Ts const& ...args)`, as upstream, so class template argument
+  deduction sees it, and its generated assignment to
+  `operator=(auto const& ...args)` constrained by
+  `(std::is_convertible_v<CPP2_TYPEOF(args), std::add_const_t<Ts>&> && ...)`.
+  Upstream emits `operator=(Ts const& ...)`, which Cpp1 rejects for a pack
+  whose length is not one.
+- A typed pack whose type names a template parameter that is not a pack,
+  `f: <T> (x: T, xs...: T)`, is `auto const& ...xs` constrained by
+  conversion to `T`, as for `xs...: int`. Upstream emits `T const& ...xs`,
+  which Cpp1 rejects.
 - A pack of bases, `this: Ts...`, is a Cpp1 base pack expansion. Its
   initializer `= ()` is `Ts{}...`, `Ts... = ts...;` in a constructor is
   `Ts{ts}...`, and an assignment, written or generated, is the fold
@@ -86,7 +92,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - A type parameter's default is read as a type, so `*int` there is a pointer
   type; upstream reads it as a prefix dereference.
 - Inside a template argument list, an `=` after `: type` belongs to the typed
-  value, so `std::integral_constant<int, :int = 0>` parses (#790).
+  value, so `std::integral_constant<int, :int = 0>` parses (#790), and so does
+  a `,` in the typed value's type, `f<:std::array<int, 3> = (1, 2, 3)>()`.
+- In a type, a template argument may hold a shift, as in
+  `x: std::array<int, 1 << 3> = ();`; upstream rejects it.
 - A parameter with a deduced default, `y := 2`, gets a defaulted template
   parameter (`template<typename __cpp2_default_y = std::remove_cvref_t<decltype(2)>>`)
   so the argument can be omitted, and so does a typed `forward` parameter,
@@ -235,7 +244,7 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - A qualified UFCS call is a direct call: `x.N::f(args)` is `N::f(x, args)`,
   or the member call `x.N::f(args)` when `N::f` is a function with a
   `this` parameter of a type declared here or `N` is a base of the enclosing
-  type, and
+  type or an element of its pack of bases, and
   `123.u8()` is `cpp2::u8(123)`. Upstream emits `CPP2_UFCS(N::f)(x, args)`,
   whose member test GCC 15 rejects, so `vec.std::ranges::sort()` does not
   compile with GCC 15.
@@ -273,7 +282,17 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   are values, so `b is true`, `p is nullptr` and `is !0 = v;` work; upstream
   reads the keywords as type-ids and rejects `!` in an inspect alternative.
 - The postfix `--` generated from a prefix `operator--` applies `--`; upstream's
-  generated free postfix `--` applies `++`.
+  generated free postfix `--` applies `++`. A non-member `++` or `--` on a
+  type declared here that cannot be copied gets no postfix form, as a member
+  one does not; upstream generates one, which does not compile.
+- A checked comparison passes the literal `0` as `cpp2::impl::zero`, so a
+  comparison category compares with it: `(a <=> b) < 0` and `a <=> b < 0`
+  work. Upstream passes an `int`, which `std::strong_ordering` does not
+  compare with, so neither compiles there.
+- A chained comparison in a `requires` clause or a type repeats its middle
+  operands, `(cmp_less(a,b) && cmp_less_eq(b,c))`. Upstream holds them in a
+  lambda there too, which differs in each declaration of a template, so a
+  call to a template with such a signature is ambiguous.
 
 ## Rejected where upstream accepts
 
@@ -283,6 +302,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A namespace declared in a function body is `local-namespace`, as a local
   function and a local type are for both translators. Upstream emits the
   namespace inside the function, which does not compile.
+- A `requires` constraint ends at its first `==`, so one whose `==` a
+  top-level `=` follows, `requires T::value == 3 = 6`, would leave the body
+  `3 = 6`, and is `requires-comparison`. Upstream emits the assignment, which
+  does not compile.
 - One object passed as `out` twice in one expression, `f(out x, out x)`, is
   `out-argument-twice` (alternatives of one `inspect` may each pass it).
   Upstream accepts it; for a deferred local the second initialization fails
@@ -381,6 +404,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   there.
 - A function type's parameter that is `*(int)`, `*(x)`, `this`, has a default
   or is a pack is diagnosed, where upstream emits invalid Cpp1.
+- A pack of function pointers, `fs...: *(x: int) -> int`, deduces its
+  elements as any typed pack does; upstream drops the pack's name.
 - Every prefix `*` is rejected, including `2 * *p`, since common.md lists only
   `!`, `+` and `-` as prefix operators; `reinterpret_cast` is rejected with the
   other Cpp1 casts, and `unchecked_cast` covers it. Upstream accepts both.
@@ -502,6 +527,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   not compile.
 - Arithmetic on an address, `x& + 1`, `x&[i]` or `(x&) - 1`, is
   `pointer-arithmetic`; upstream checks only pointer objects.
+- A pointer in grouping parentheses, `(p) + 1` or `(p) = nullptr`, a
+  dereference that is still a pointer, `pp* + 1` for a `**int`, and a call
+  that returns one, `f() + 1`, are checked as the pointer name is; upstream
+  checks none of them (and of a call only `f()[i]`, `f()++` and `f()--`).
 - A fundamental type name as an operand, as `double` in `v is int | double`,
   is `type-after-is` or `type-as-operand`; upstream emits Cpp1 that does not
   compile.
@@ -528,6 +557,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - `throw()`, `throw(a, b)` and `throw((a, b))` are `invalid-throw`. Upstream
   emits `throw()`, the Cpp1 comma expression `throw(a, b)`, and
   `throw({a, b})`.
+- A declared type, parameter type, return type or alias value written as a
+  Cpp1 declarator (`p: int* = x&;`, `-> int*`, `x: int const = 1;`) is
+  `cpp1-declarator`, with the Cpp2 spelling. Upstream reports a missing `;`
+  or an unexpected token.
 - A Cpp1 declarator in a template argument (`T const`, `T&&`, `int*`,
   `const char*`) is `cpp1-declarator-in-template-argument`, with the Cpp2
   spelling, and one ending in a postfix `*`, `T*`, is
