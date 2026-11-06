@@ -179,7 +179,7 @@ private:
     auto consume_type(declaration& output) -> void {
         if (at_eof() || !parser_detail::is_type_start(tokens_, index_)) return;
         const auto begin = index_;
-        index_ = parser_detail::type_end(tokens_, begin, context_.token_count(),
+        index_ = parser_detail::type_end(tokens_, begin, context_.token_count() - 1,
                                          context_.experiment_enabled("type-operators"));
         output.type = context_.syntax_type(begin, index_);
     }

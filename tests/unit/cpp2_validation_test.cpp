@@ -1287,3 +1287,14 @@ TEST_CASE("an alias or an object without an initializer reports its missing ';' 
                            "    w: type == std::vector<u>;\n}\nn: namespace == std;\n"
                            "w: type == std::array<int, (3 > 2)>;\n").has_errors());
 }
+
+TEST_CASE("a declared type ends before the end of the file", "[validation][recovery][hunt]") {
+    const auto message = [](const std::string& source) {
+        const auto result = translates(source);
+        return result.diagnostics.size() == 1 ? result.diagnostics.front().message : "";
+    };
+    CHECK(message("x: int*\n") == "'int*' is a Cpp1 declarator; write the Cpp2 type '*int'");
+    CHECK(message("x: int const\n") ==
+          "'int const' is a Cpp1 declarator; write the Cpp2 type 'const int'");
+    CHECK(rejects_once("x: int\n", "uninitialized-namespace-object", 1, 1));
+}
