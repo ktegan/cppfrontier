@@ -629,7 +629,10 @@ leaves open.
   a documentation error. An enumerator `_;` is `enum-anonymous-enumerator`,
   since a value is spelled with its name, and two `@enum` or `@flag_enum`
   enumerators with the same name are `enum-duplicate-enumerator`, at the
-  second. An enum named `type` is `enum-named-type`, since its enumerators,
+  second. An enumerator is `name;` or `name := value;`; as for every member,
+  a name followed by anything but `:` or `;` is
+  `missing-declaration-separator`, so `b = 5;` and `c == 6;` are rejected.
+  An enum named `type` is `enum-named-type`, since its enumerators,
   `a: type == 0`, would be type aliases.
 - **`@regex`** follows Perl's documented rules and diagnoses what Perl
   rejects. Where Perl's result depends on its optimizer, a group in a loop
