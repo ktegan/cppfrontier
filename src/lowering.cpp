@@ -141,7 +141,9 @@ auto alias_type_options(const cpp1_expression_options& options) -> type_parse_op
     return {.type_operators = options.experiments.enabled("type-operators")};
 }
 
-auto render_default_argument(const parsed_expression& text, const type_id& type) -> std::string;
+auto render_default_argument(const parsed_expression& text, const type_id& type,
+                             const scope_model* scopes = nullptr, scope_point point = {})
+    -> std::string;
 
 auto render_template_parameter(const template_parameter& parameter) -> cpp1_template_parameter {
     auto result = cpp1_template_parameter{};
@@ -491,9 +493,14 @@ auto braced_value_type(const type_id& type) -> std::string {
 // An expression holding a UFCS call or a function expression is parenthesized:
 // GCC ends a member's default argument in a type body at the first `, name =`
 // in a lambda's template head, such as the UFCS lambda's `, bool IsNothrow =`.
-auto render_default_argument(const parsed_expression& text, const type_id& type) -> std::string {
+auto render_default_argument(const parsed_expression& text, const type_id& type,
+                             const scope_model* scopes, scope_point point) -> std::string {
     auto options = cpp1_expression_options{};
     options.nonlocal = true;
+    if (scopes != nullptr && point.valid()) {
+        options.scopes = scopes;
+        options.point = point;
+    }
     if (is_braced_initializer(text)) {
         return braced_value_type(type) + render_object_initializer(text, options);
     }
@@ -1636,8 +1643,8 @@ auto is_constrained_auto(const parameter& parsed_parameter) -> bool {
          parsed_parameter.passing == passing_style::inout);
 }
 
-auto render_function_parameters(const ir_declaration& declaration, bool with_defaults)
-    -> std::string {
+auto render_function_parameters(const ir_declaration& declaration, bool with_defaults,
+                                const scope_model* scopes = nullptr) -> std::string {
     if (is_main_args_entry_point(declaration)) return "int const argc_, char** argv_";
     const auto is_special_member_that = [&](const parameter& value, std::size_t index) {
         return index == 1 && is_that_parameter(value) &&
@@ -1676,7 +1683,9 @@ auto render_function_parameters(const ir_declaration& declaration, bool with_def
             (with_defaults && !parsed_parameter.default_value.empty() &&
              !is_assignment_operator(declaration)
                 ? " = " + render_default_argument(parsed_parameter.default_value,
-                                                 parsed_parameter.type)
+                      parsed_parameter.type, scopes,
+                      scopes != nullptr && declaration.symbol != invalid_symbol
+                          ? scopes->inside(declaration.symbol) : scope_point{})
                 : std::string{});
         // `that` may be unused, as in a type with no members; upstream marks it there.
         const auto prefix = is_special_member_that(parsed_parameter, index) ||
@@ -2069,7 +2078,8 @@ auto nodiscard_prefix(const ir_declaration& declaration) -> std::string {
 // A `qualifier` such as `X::` names the type of an out-of-line member
 // definition, which repeats no `explicit`, `virtual`, `override`, or `final`.
 auto render_function_signature(const ir_declaration& declaration, bool with_defaults,
-                               std::string_view qualifier = {}) -> std::string {
+                               std::string_view qualifier = {},
+                               const scope_model* scopes = nullptr) -> std::string {
     const auto in_class = qualifier.empty();
     const auto owner = std::string{qualifier} + render_name(declaration.special_member_owner);
     if (declaration.special_member ==
@@ -2103,10 +2113,10 @@ auto render_function_signature(const ir_declaration& declaration, bool with_defa
     if (declaration.special_member ==
         ir_declaration::special_member_kind::converting_constructor) {
         return (in_class && is_explicit_constructor(declaration) ? "explicit " : "") + owner + "(" +
-            render_function_parameters(declaration, with_defaults) + ")";
+            render_function_parameters(declaration, with_defaults, scopes) + ")";
     }
     auto result = "auto " + std::string{qualifier} + render_name(declaration.name) + "(" +
-        render_function_parameters(declaration, with_defaults) + ")";
+        render_function_parameters(declaration, with_defaults, scopes) + ")";
     if (declaration.special_member ==
         ir_declaration::special_member_kind::move_assignment) {
         result += " noexcept";
@@ -2603,7 +2613,8 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         auto result = !lambda_head.empty() ? lambda_head
             : render_template_prefix(declaration, with_defaults) + nodiscard_prefix(declaration) +
                 (is_static ? "static " : "") + (declaration.is_constexpr ? "constexpr " : "") +
-                render_function_signature(declaration, with_defaults, definition_qualifier);
+                render_function_signature(declaration, with_defaults, definition_qualifier,
+                                          scopes);
         if (lambda_head.empty()) result += render_function_constraint(declaration, scopes);
         result += " ";
         if (declaration.scope == declaration_scope::type_scope && mode != member_mode::definition) {
@@ -3278,7 +3289,7 @@ auto render_function_expression(const ir_declaration& declaration,
         parameter.type = with_declared_types(std::move(parameter.type), captures_options);
     }
     signature.type = with_declared_types(std::move(signature.type), captures_options);
-    head += "(" + render_function_parameters(signature, true) + ")";
+    head += "(" + render_function_parameters(signature, true, expression_options.scopes) + ")";
     // A `==` function expression's call operator stays const.
     if (!expression.captures.empty() && !declaration.is_constexpr) head += " mutable";
     expression_options.nonlocal = false;
@@ -3630,7 +3641,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         return render_named_return_struct(declaration) + render_template_prefix(declaration) +
             nodiscard_prefix(declaration) +
             (declaration.is_constexpr || !declaration.alias.empty() ? "constexpr " : "") +
-            render_function_signature(declaration, true) +
+            render_function_signature(declaration, true, {}, &scopes) +
             render_function_constraint(declaration, &scopes) + ";" +
             (postfix ? "\n" + render_postfix_signature(*postfix, &scopes) + ";" : std::string{});
     };
