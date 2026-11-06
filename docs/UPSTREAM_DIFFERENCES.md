@@ -981,6 +981,9 @@ these differences.
 - Status lines, `file(line,col): error: message` and `-format-colon-errors`
   follow upstream, but the file is printed as given on the command line, where
   upstream strips its directory.
+- When an output goes to stdout (`-output stdout`, or the input `stdin`),
+  status lines and `@print` listings go to stderr, so stdout holds only the
+  Cpp1; upstream writes them to stdout with it.
 - Messages do not end with upstream's `(at 'token')`.
 - Every error is reported, where upstream reports some only once and stops at
   the first lex or parse error: the first syntax error of each statement, and
