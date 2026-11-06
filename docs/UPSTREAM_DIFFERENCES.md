@@ -236,6 +236,11 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   captures `f()`; upstream ends one at the first `)$` and rejects it.
 - In a raw interpolated string `$R"(...)"`, `(expr:spec)$` adds `"{:spec}"`
   as in ordinary strings; upstream emits Cpp1 that does not parse.
+- A function expression's capture is named `_N` with a number that gives a
+  name the function expression does not mention, nested function expressions
+  and interpolations included, as a postcondition's is. Upstream names the
+  first capture `_0`, so `_0` in the body reads the capture, not the
+  namespace-scope `_0`, and a parameter `_0` does not compile.
 - A capture of an unexpanded parameter pack, `xs$...` or `(xs + 1)$...`, in a
   function expression or a postcondition is a pack init-capture
   `..._0 = xs`; upstream emits `_0 = xs`, which does not compile.
