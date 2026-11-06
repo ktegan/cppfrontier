@@ -372,6 +372,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `@interface` function) with named returns is `virtual-named-returns`: each
   class would declare its own result type, which Cpp1 rejects as an invalid
   covariant return type. Upstream emits that Cpp1.
+- A virtual function with template parameters, a `forward` parameter or a
+  deduced parameter type is `virtual-template`; upstream emits a virtual
+  template, which Cpp1 rejects, or for an `@interface` function a pure
+  specifier after the `requires` clause, which does not parse.
 - A `forward` named return value, `-> (forward r: int)`, is
   `forward-named-return`, though functions.md lists `forward` as a return
   kind: the named value is a local the body initializes, so it cannot be a
