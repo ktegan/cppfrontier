@@ -143,7 +143,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - A type-scope object alias is a `static constexpr` member defined in the
   class, so later members can use it in constant expressions, such as an array
   bound (#1221). An alias whose type names its enclosing type or one of its nested
-  types also works in
+  types, or whose value names one of these or a member function of one, is
+  defined after the type, as upstream defines every typed alias; it also works in
   nested and templated types, where upstream reports an alpha limitation, and
   a deduced alias `w :== 7` is `static constexpr auto`, where upstream emits a
   `static const auto` declaration that does not compile. Such an alias, an

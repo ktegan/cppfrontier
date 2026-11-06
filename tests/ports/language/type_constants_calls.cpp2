@@ -1,0 +1,33 @@
+// Source: types.md and declarations.md `==` (a type-scope constant): a typed
+// type-scope constant whose value constructs its type, calls one of its
+// member functions or a nested type's, is evaluated after the type is
+// complete, so it is defined after the type; one that does not, here `c`,
+// sizes an array member in the type. A constant after the type, and a
+// template's constant, evaluate them.
+P: type = {
+    public v: int = 0;
+    operator=: (out this, x: int) == { v = x; }
+    twice: (this) -> int == v * 2;
+    sq: (x: int) -> int == x * x;
+    k: int == P(3).twice();
+    s: int == sq(4) + k;
+    B: type = {
+        f: () -> int == 10;
+    }
+    b: int == B::f();
+    c: int == 5;
+    a: std::array<int, c> = ();
+    get: (this) -> int == k + s + b + a.ssize();
+}
+m :== P::k + P::s;
+static_assert(m == 6 + 22);
+T: <N: int> type = {
+    f: () -> int == N;
+    k: int == f() + 1;
+}
+static_assert(T<3>::k == 4);
+main: () = {
+    p: P = 1;
+    std::cout << P::k << " " << P::s << " " << P::b << " " << p.get() << " " << m << " "
+              << T<5>::k << "\n";
+}

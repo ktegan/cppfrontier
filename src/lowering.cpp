@@ -2423,17 +2423,42 @@ auto is_nested_type(const ir_declaration& member) -> bool {
     return member.kind == declaration_kind::type && member.alias.empty();
 }
 
+// Whether `type` or one of its nested types is named `name` or has a member
+// function named `name`.
+auto has_type_or_member_function(const ir_declaration& type, std::string_view name) -> bool {
+    return type.name == name || std::ranges::any_of(type.members, [&](const ir_declaration& member) {
+        return (member.kind == declaration_kind::function && member.name == name) ||
+            (is_nested_type(member) && has_type_or_member_function(member, name));
+    });
+}
+
 // A type-scope object alias whose type names its enclosing type, which is
 // incomplete in the class, or one of its nested types, whose constructors and
 // enumerators cannot be evaluated there, is declared `static const` there and
-// defined after all type definitions, as upstream.
+// defined after all type definitions, as upstream. So is a typed one whose
+// value names one of these types or a member function of one, which the
+// class cannot evaluate before it is complete.
 auto is_alias_defined_out_of_line(const ir_declaration& type, const ir_declaration& member)
     -> bool {
-    return member.kind == declaration_kind::object && !member.alias.empty() &&
-        (mentions_name(member.type, type.name) ||
-         std::ranges::any_of(type.members, [&](const ir_declaration& nested) {
-             return is_nested_type(nested) && mentions_name(member.type, nested.name);
-         }));
+    if (member.kind != declaration_kind::object || member.alias.empty()) return false;
+    if (mentions_name(member.type, type.name) ||
+        std::ranges::any_of(type.members, [&](const ir_declaration& nested) {
+            return is_nested_type(nested) && mentions_name(member.type, nested.name);
+        })) {
+        return true;
+    }
+    if (member.type.is_wildcard()) return false;
+    const auto value = parse_expression_text(member.alias);
+    return std::ranges::any_of(value.tokens, [&](const expression_token& token) {
+        if (token.kind != expression_token_kind::identifier) return false;
+        const auto text = std::string_view{token.text};
+        for (std::size_t begin = 0; begin < text.size();) {
+            const auto end = std::min(text.find("::", begin), text.size());
+            if (has_type_or_member_function(type, text.substr(begin, end - begin))) return true;
+            begin = end + 2;
+        }
+        return false;
+    });
 }
 
 auto render_declaration(const ir_declaration& declaration,

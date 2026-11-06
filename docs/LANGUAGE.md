@@ -96,7 +96,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   cannot be evaluated in it, is defined right after its outermost type when
   that type defines its constexpr functions in it (they name no type outside it) and the alias
   names no function and nothing declared later, so a constant after the type
-  can evaluate it; otherwise it is defined after all type definitions. A
+  can evaluate it; otherwise it is defined after all type definitions. So is
+  a typed one whose value names its type, one of its nested types or a member
+  function of either, which the class cannot evaluate before it is complete. A
   constexpr member function is defined in its type unless it names a type
   outside its outermost type, a nested type that derives from or holds its
   enclosing type (which is defined after it), something declared later, or a
