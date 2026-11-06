@@ -362,7 +362,7 @@ private:
     }
 
     auto push_parameter(declaration& output, parameter value) -> void {
-        context_.check_in_parameter_type(value);
+        context_.check_parameter_constness(value);
         output.parameters.push_back(std::move(value));
     }
 

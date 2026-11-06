@@ -1,0 +1,14 @@
+words: 29
+  the    6
+  dog    3
+  fox    3
+  a      2
+long: quick brown jumps sleeps quick brown watch
+bigram 'lazy dog' x2
+prefix th: 2
+prefix d: 1
+prefix qu: 1
+prefix x: 0
+t*: the them
+Uryyb, Jbeyq! -> Hello, World!
+total letters 103, longest 6, mean 3.552

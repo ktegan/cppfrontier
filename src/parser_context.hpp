@@ -181,7 +181,7 @@ public:
     auto check_cpp1_auto(const type_id& type, std::string_view name,
                          std::string_view replacement) -> void;
     // An `in` parameter is always const, so its type cannot be `const`.
-    auto check_in_parameter_type(const parameter& value) -> void;
+    auto check_parameter_constness(const parameter& value) -> void;
     // Reports an object named `_` whose type is deduced, as `_ := f();`.
     auto check_anonymous_object(std::string_view name, const type_id& type,
                                 source_span name_span) -> void;

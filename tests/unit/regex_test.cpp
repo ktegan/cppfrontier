@@ -312,6 +312,28 @@ TEST_CASE("@regex undoes \\K of an atomic group that fails later", "[regex][runt
     CHECK(run.exit_status == 0);
 }
 
+TEST_CASE("@regex reads a raw string with a delimiter", "[regex][runtime][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "m: @regex type = {\n"
+        "    regex_quoted := R\"q(\"([^\"]*)\")q\";\n"
+        "    regex_empty := R\"()\";\n"
+        "    regex_flags := R\"x(/a\\)\"/i)x\";\n"
+        "}\n"
+        "main: () -> int = {\n"
+        "    v: m = ();\n"
+        "    if v.regex_quoted.search(R\"(say \"hi\" now)\").group(1) != \"hi\" { return 1; }\n"
+        "    if !v.regex_empty.match(\"\").matched { return 2; }\n"
+        "    if !v.regex_flags.match(\"A)\\\"\").matched { return 3; }\n"
+        "    return 0;\n"
+        "}\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    REQUIRE_FALSE(result.has_errors());
+    const auto run = run_program(result.cpp1, "regex-raw-delimiter");
+    INFO(run.output);
+    REQUIRE_FALSE(run.timed_out);
+    CHECK(run.exit_status == 0);
+}
+
 TEST_CASE("@regex rejects \\K in a lookaround and a lookbehind longer than Perl allows",
           "[regex][diagnostics]") {
     const auto message = [](const std::string& pattern) {

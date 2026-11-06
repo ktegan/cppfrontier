@@ -7,8 +7,9 @@ change the runtime too; the others are this project's own. `cpp2try.h` holds
 the `try-operator` experiment's `cpp2::try_hold` and `cpp2::try_failure`
 (docs/EXPERIMENTS.md), included when lowering hoists a `?` operand.
 
-Differences from upstream in `cpp2util.h`. The first five are collected in
-`upstream.patch` for submission upstream, the rest in `experiments.patch`:
+Differences from upstream in `cpp2util.h`. The first seven are collected in
+`upstream.patch` for submission upstream, the rest in `experiments.patch`;
+`tools/runtime-patches.sh` checks that the patches reproduce the headers:
 
 - `CPP2_ASSERT_IN_BOUNDS_IMPL` builds its message only when the check fails, so
   a bounds-checked subscript can be evaluated in a constant expression.
@@ -29,6 +30,15 @@ Differences from upstream in `cpp2util.h`. The first five are collected in
   which cannot use placement new; `out` reads `std::uncaught_exceptions()`
   only at run time. So a named return value, a local initialized later and
   an `out` argument work in a `==` function evaluated at compile time.
+- `as` for `std::variant`, `std::any` and `std::optional` does not apply when
+  the target is the operand's own type, so `v as V` is the general `as`,
+  which returns `v`; upstream finds both overloads and the call is ambiguous.
+- `cmp_less` and its siblings take `zero`, which lowering emits for a literal
+  `0` operand: a comparison category, such as the result of `<=>`, is
+  compared with the literal `0`, and any other operand with `0` as usual, so
+  `(a <=> b) < 0` compiles; upstream passes the `0` as an `int`, which a
+  comparison category does not compare with. `experiments.patch` adds the
+  same overloads for `cmp_less_literal` and its siblings.
 - `as<C, literal>()` constructs a type `C` that declares `cpp2_newtype_rep`
   (a `@newtype`, `@quantity` or `@unit` type of experiment `newtype`) from a
   literal when `C{literal}` is valid, so `7 as Count` works. No other type

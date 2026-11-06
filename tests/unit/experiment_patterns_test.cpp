@@ -104,15 +104,14 @@ TEST_CASE("patterns lower bindings, guards and alternatives into the inspect cha
               "(__cpp2_expr); [[maybe_unused]] auto&& rect = cpp2::impl::as<Shape::Rect>"
               "(__cpp2_expr); "));
     // Exhaustive over the cases: no `is _`, so the chain ends in `std::terminate()`.
-    CHECK(has("return \"empty\"; else return std::string{}; else return std::string{}; } "
-              "std::terminate();"));
+    CHECK(has("return \"empty\"; } std::terminate();"));
     // Alternatives bind the subject itself.
     CHECK(has("if (cpp2::impl::is<Shape::Circle>(__cpp2_expr) || "
               "cpp2::impl::is<Shape::Rect>(__cpp2_expr)) { [[maybe_unused]] auto&& x = "
               "__cpp2_expr; "));
     // A tuple pattern destructures the subject and matches unconditionally.
     CHECK(has("{ [[maybe_unused]] auto&& [a, b] = __cpp2_expr; if (cpp2::impl::cmp_greater(a,b))"));
-    CHECK(has("{ [[maybe_unused]] auto&& [a, b] = __cpp2_expr; if constexpr( requires{a + b;} )"));
+    CHECK(has("{ [[maybe_unused]] auto&& [a, b] = __cpp2_expr; if constexpr( requires (void (&__cpp2_result)(int)) { __cpp2_result(a + b); } )"));
     CHECK_FALSE(has("else if (cpp2::impl::is"));
 }
 
@@ -206,10 +205,9 @@ TEST_CASE("patterns are rejected and inspect is unchanged without the experiment
     const auto on = cppfrontier::translator{}.translate_source(plain, patterns_options());
     REQUIRE_FALSE(off.has_errors());
     REQUIRE_FALSE(on.has_errors());
-    CHECK(off.cpp1.find("else return 0;") != std::string::npos);
+    CHECK(off.cpp1.find("\n    return 0;") != std::string::npos);
     CHECK(off.cpp1.find("std::terminate") == std::string::npos);
-    CHECK(on.cpp1.find("else return 0;") == std::string::npos);
-    CHECK(on.cpp1.find("\n    return 0;") != std::string::npos);
+    CHECK(on.cpp1 == off.cpp1);
 
     for (const auto* alternative : {"is Shape::Circle(r) = r;", "is Shape::Circle | Shape::Empty = 1.0;",
                                     "is Shape::Circle as c = c.r;", "is Shape::Circle if true = 1.0;",
@@ -326,4 +324,21 @@ TEST_CASE("patterns prove an inspect of this exhaustive in a type with construct
         "}\n"};
     const auto result = cppfrontier::translator{}.translate_source(source, patterns_options());
     CHECK(result.diagnostics.empty());
+}
+
+TEST_CASE("an inspect of a subject declared with an alias of a sum type can be exhaustive",
+          "[experiment][patterns][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        std::string{types_source} +
+        "N: namespace = { C: type == Color; }\n"
+        "S: type == Shape;\n"
+        "f: (c: N::C) -> int = inspect c -> int { is (Color::red) = 1; is (Color::green) = 2; };\n"
+        "g: (s: S) -> int = inspect s -> int { is Shape::Empty = 0; };\n",
+        patterns_options());
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics[0].code == "inspect-not-exhaustive");
+    CHECK(result.diagnostics[0].span.begin.line == 10);
+    CHECK(result.diagnostics[0].message ==
+          "inspect of 'Shape' does not cover Shape::Circle, Shape::Rect - add alternatives or 'is _'");
 }

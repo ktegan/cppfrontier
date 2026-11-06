@@ -1,0 +1,189 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: graph algorithms: an adjacency-list graph template
+// with hashable node keys, BFS, Dijkstra, topological sort and connected
+// components. Upstream: a `forward const` return type, for which upstream
+// emits a duplicate const.
+
+city: @hashable @ordered type = {
+    public name: std::string = ();
+    public zone: int = 0;
+    operator=: (out this, n: std::string, z: int) = { name = n; zone = z; }
+    operator=: (out this, that) = { name = that.name; zone = that.zone; }
+}
+
+edge: <K> type = {
+    public to: K;
+    public weight: int;
+    operator=: (out this, t: K, w: int) = { to = t; weight = w; }
+    operator=: (out this, that) = { to = that.to; weight = that.weight; }
+}
+
+hasher: @value <K> type = {
+    operator(): (this, k: K) -> size_t = {
+        if constexpr std::is_same_v<K, std::string> { return std::hash<std::string>()(k); }
+        else { return k.hash(); }
+    }
+}
+
+graph: <K> type = {
+    adj: std::unordered_map<K, std::vector<edge<K>>, hasher<K>> = ();
+    order: std::vector<K> = ();
+    directed: bool;
+
+    infinity: int == std::numeric_limits<int>::max();
+
+    operator=: (out this, d: bool) = { directed = d; }
+
+    add_node: (inout this, k: K) = {
+        if !adj.contains(k) {
+            adj[k] = ();
+            order.push_back(k);
+        }
+    }
+
+    connect: (inout this, a: K, b: K, w: int) = {
+        add_node(a);
+        add_node(b);
+        adj[a].push_back(edge(b, w));
+        if !directed { adj[b].push_back(edge(a, w)); }
+    }
+
+    neighbors: (this, k: K) -> forward const std::vector<edge<K>> = adj.at(k);
+
+    bfs: (this, start: K) -> std::vector<K> = {
+        seen: std::unordered_set<K, hasher<K>> = ();
+        out: std::vector<K> = ();
+        q: std::deque<K> = ();
+        q.push_back(start);
+        seen.insert(start);
+        while !q.empty() {
+            k := q.front();
+            q.pop_front();
+            out.push_back(k);
+            for neighbors(k) do (e) {
+                if seen.insert(e.to).second { q.push_back(e.to); }
+            }
+        }
+        return out;
+    }
+
+    dijkstra: (this, start: K) -> std::map<K, int> = {
+        dist: std::map<K, int> = ();
+        for order do (k) { dist[k] = infinity; }
+        dist[start] = 0;
+        entry: type == std::pair<int, K>;
+        pq: std::priority_queue<entry, std::vector<entry>, std::greater<entry>> = ();
+        pq.push(entry(0, start));
+        while !pq.empty() {
+            top := pq.top();
+            pq.pop();
+            if top.first > dist[top.second] { continue; }
+            for neighbors(top.second) do (e) {
+                nd := top.first + e.weight;
+                if nd < dist[e.to] {
+                    dist[e.to] = nd;
+                    pq.push(entry(nd, e.to));
+                }
+            }
+        }
+        return dist;
+    }
+
+    topo_sort: (this) -> std::optional<std::vector<K>> = {
+        indegree: std::map<K, int> = ();
+        for order do (k) { indegree[k] += 0; }
+        for order do (k) {
+            for neighbors(k) do (e) { indegree[e.to]++; }
+        }
+        ready: std::vector<K> = ();
+        for order do (k) {
+            if indegree[k] == 0 { ready.push_back(k); }
+        }
+        out: std::vector<K> = ();
+        while !ready.empty() {
+            std::ranges::sort(ready, std::greater<K>());
+            k := ready.back();
+            ready.pop_back();
+            out.push_back(k);
+            for neighbors(k) do (e) {
+                indegree[e.to]--;
+                if indegree[e.to] == 0 { ready.push_back(e.to); }
+            }
+        }
+        if out.ssize() != order.ssize() { return std::nullopt; }
+        return out;
+    }
+
+    components: (this) -> int = {
+        parent: std::map<K, K> = ();
+        for order do (k) { parent.insert_or_assign(k, k); }
+        root := :(copy k: K) -> K = {
+            p := parent&$;
+            while p*.at(k) != k { k = p*.at(k); }
+            return k;
+        };
+        for order do (k) {
+            for neighbors(k) do (e) {
+                a := root(k);
+                b := root(e.to);
+                if a != b { parent.insert_or_assign(a, b); }
+            }
+        }
+        n := 0;
+        for order do (k) {
+            if root(k) == k { n++; }
+        }
+        return n;
+    }
+}
+
+show_list: <K> (v: std::vector<K>, f) -> std::string = {
+    s: std::string = ();
+    for v do (k) {
+        if !s.empty() { s += " "; }
+        s += f(k);
+    }
+    return s;
+}
+
+main: () = {
+    g: graph<city> = (false);
+    a: city = ("Avon", 1);
+    b: city = ("Bury", 1);
+    c: city = ("Cork", 2);
+    d: city = ("Dale", 2);
+    e: city = ("Elm", 3);
+    f: city = ("Fife", 4);
+    g.connect(a, b, 7);
+    g.connect(a, c, 9);
+    g.connect(a, f, 14);
+    g.connect(b, c, 10);
+    g.connect(b, d, 15);
+    g.connect(c, d, 11);
+    g.connect(c, f, 2);
+    g.connect(d, e, 6);
+    g.connect(e, f, 9);
+    name_of := :(k: city) -> std::string = k.name;
+    std::cout << "bfs: (show_list(g.bfs(a), name_of))$\n";
+    for g.dijkstra(a) do (kv) {
+        std::cout << "  (kv.first.name)$ (kv.second)$\n";
+    }
+    std::cout << "components: (g.components())$\n";
+    g.add_node(city("Isle", 9));
+    std::cout << "components with island: (g.components())$\n";
+    std::cout << "a < c (a < c)$, hash equal (a.hash() == city(\"Avon\", 1).hash())$\n";
+
+    tasks: graph<std::string> = (true);
+    tasks.connect("wake", "shower", 1);
+    tasks.connect("wake", "coffee", 1);
+    tasks.connect("coffee", "breakfast", 1);
+    tasks.connect("shower", "dress", 1);
+    tasks.connect("dress", "leave", 1);
+    tasks.connect("breakfast", "leave", 1);
+    id := :(s: std::string) -> std::string = s;
+    (t := tasks.topo_sort()) if t {
+        std::cout << "order: (show_list(t*, id))$\n";
+    }
+    tasks.connect("leave", "wake", 1);
+    std::cout << "cyclic sort ok: (tasks.topo_sort().has_value())$\n";
+}

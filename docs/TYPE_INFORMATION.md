@@ -199,9 +199,10 @@ states the rules in full.
   literal, a function expression, or one starting with `-`, `+` or `!` is a
   value, and anything else is a type-id, so a variable is written `x is (y)`.
 - **Alternatives.** Each `inspect` alternative is guarded by
-  `if constexpr (requires ...)` and `std::is_convertible_v`, so a generic
-  `inspect` skips alternatives that are invalid for the subject's type, and
-  an ill-formed alternative takes the same path (as upstream, #433).
+  `if constexpr (requires ...)`, which tests that its value initializes the
+  result type as a `return` does, so a generic `inspect` skips alternatives
+  that are invalid for the subject's type, and an ill-formed alternative
+  takes the same path (#433): the next alternative is tested.
 
 ## Metafunctions
 

@@ -2,7 +2,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -86,9 +85,6 @@ struct expression_text final {
     std::vector<expression_token> tokens;
     std::string trailing;
     expression root;
-    // For each `inspect` whose alternative does not parse, the token at which
-    // it failed, indexed by the `inspect` token.
-    std::map<std::size_t, std::size_t> inspect_failures;
 };
 
 enum class last_use_kind : std::uint8_t {
@@ -202,6 +198,9 @@ struct type_operand_use final {
 // as in `a = b = 3` or `f(a = 3)`; when `statement`, `text` itself may be one.
 [[nodiscard]] auto find_value_assignment(const expression_text& text, bool statement)
     -> std::optional<std::size_t>;
+
+// Whether the token `token` of `text` is inside a fold expression.
+[[nodiscard]] auto in_fold(const expression_text& text, std::size_t token) -> bool;
 
 // The list `(a, b, ...)` of two or more items that is all of `text` apart
 // from trailing `;`s, or null; `(x)` and `(x,)` are grouping.

@@ -86,7 +86,7 @@ TEST_CASE("a template argument with a pointer is a simple type specifier", "[typ
         "k: (x) -> std::vector<*int> = {\n"
         "    return inspect x -> std::vector<*int> { is int = (1); is _ = (); };\n"
         "}\n");
-    CHECK(cpp1.find("else return std::vector<int*>{};") != std::string::npos);
+    CHECK(cpp1.find("return std::vector<int*>{};") != std::string::npos);
     CHECK(cpp1.find("type_identity_t") == std::string::npos);
 }
 

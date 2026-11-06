@@ -1,0 +1,7 @@
+1;2.5;three;c;
+2 5 6 
+0=1 1=2.500000 2=three 3=c 
+sum<1,2,3,4> 10 count 3 max 8
+last 3.5
+typelist size 3 has string true has char false
+zip 11 2.500000

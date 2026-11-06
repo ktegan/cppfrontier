@@ -709,6 +709,11 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
     ++position;
     if (!receiver && position < end && token_at(position).text == "...") {
         output.is_variadic = true;
+        // A body cannot initialize each element of an `out` pack.
+        if (output.passing == passing_style::out) {
+            add_diagnostic("out-parameter-pack", diagnostic_severity::error,
+                           token_at(position).span, "an 'out' parameter cannot be a pack");
+        }
         ++position;
     }
 
@@ -832,9 +837,75 @@ struct expression_problem final {
     // In an interpolation of the string literal `token`, the offset of the
     // fault in the literal's text.
     std::optional<std::size_t> offset;
-    // The token after a misleadingly spaced postfix operator.
+    // The token after a misleadingly spaced postfix operator, the binary `*`
+    // or `&` before a list, the name a misplaced statement parameter declares,
+    // or `...` for an assignment in a fold.
     std::string after;
 };
+
+auto find_expression_problem(const expression_text& tree, bool statement, bool list,
+                             bool try_operator, bool comprehension)
+    -> std::optional<expression_problem>;
+
+// Why the inspect expression at `tree.tokens[start]` does not parse: the first
+// problem in its subject, an alternative's value pattern or value, an empty
+// pattern or value, or `validated` when its alternatives are malformed, which
+// validation reports. Otherwise nothing is found.
+struct inspect_fault final {
+    std::optional<expression_problem> problem;
+    bool validated = false;
+};
+
+auto find_inspect_fault(const expression_text& tree, std::size_t start, bool try_operator,
+                        bool comprehension) -> inspect_fault {
+    const auto& tokens = tree.tokens;
+    const auto text = [&](std::size_t at) -> std::string_view {
+        return at < tokens.size() ? std::string_view{tokens[at].text} : "";
+    };
+    // The first of `stops` at or after `at` outside brackets, or the end.
+    const auto find = [&](std::size_t at, std::initializer_list<std::string_view> stops) {
+        for (auto depth = 0; at < tokens.size(); ++at) {
+            const auto value = text(at);
+            if (depth == 0 && std::find(stops.begin(), stops.end(), value) != stops.end()) break;
+            if (value == "(" || value == "[" || value == "{") ++depth;
+            else if (value == ")" || value == "]" || value == "}") --depth;
+            if (depth < 0) return tokens.size();
+        }
+        return at;
+    };
+    // The problem of the expression in [begin, end), or of its absence at `end`.
+    const auto piece = [&](std::size_t begin, std::size_t end) -> std::optional<expression_problem> {
+        if (begin == end) return expression_problem{"incomplete-expression", end, tokens[end].text};
+        auto source = std::string{};
+        for (auto at = begin; at < end; ++at) source += (source.empty() ? "" : " ") + tokens[at].text;
+        const auto parsed = parse_expression_text(source, try_operator, comprehension);
+        if (parsed.tokens.size() != end - begin) return std::nullopt;
+        auto found = find_expression_problem(parsed, false, true, try_operator, comprehension);
+        if (found) found->token += begin;
+        return found;
+    };
+    const auto subject = start + 1 + (text(start + 1) == "constexpr" ? 1 : 0);
+    const auto arrow = find(subject, {"->", "{", ";"});
+    if (text(arrow) != "->" || arrow == subject) return {};
+    if (auto found = piece(subject, arrow)) return {found};
+    auto at = find(arrow + 1, {"{", ";"});
+    if (text(at) != "{") return {};
+    for (++at; at < tokens.size() && text(at) != "}";) {
+        if (text(at) != "is") return {.validated = true};
+        const auto equals = find(at + 1, {"=", ";", "{", "}"});
+        if (text(equals) != "=" || text(equals + 1) == "{") return {.validated = true};
+        if (equals == at + 1) return {expression_problem{"incomplete-expression", equals, "="}};
+        // A value pattern is parenthesized.
+        if (text(at + 1) == "(" && find(at + 2, {")"}) == equals - 1) {
+            if (auto found = piece(at + 2, equals - 1)) return {found};
+        }
+        const auto end = find(equals + 1, {";", "}"});
+        if (text(end) != ";") return {.validated = true};
+        if (auto found = piece(equals + 1, end)) return {found};
+        at = end + 1;
+    }
+    return {};
+}
 
 // The first problem in `tree`, then in the interpolations of its string
 // literals, whose `token` is the literal's.
@@ -877,7 +948,14 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
     if (found && code == "juxtaposed-operands" && *found >= 2 &&
         std::ranges::find(parameter_only, tree.tokens[*found - 1].text) != parameter_only.end() &&
         (tree.tokens[*found - 2].text == "(" || tree.tokens[*found - 2].text == ",")) {
-        return problem("argument-passing", *found - 1);
+        auto marked = problem("argument-passing", *found - 1);
+        // `(copy x := v)` inside an expression is a misplaced statement parameter.
+        // Expression text lexes `:=` as `:` and `=`.
+        if (*found + 2 < tree.tokens.size() && tree.tokens[*found + 1].text == ":" &&
+            tree.tokens[*found + 2].text == "=" && tree.tokens[*found + 2].leading.empty()) {
+            marked.after = tree.tokens[*found].text;
+        }
+        return marked;
     }
     if (found) return problem(code, *found);
     // Otherwise the first token outside every parsed expression. An
@@ -914,18 +992,28 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
             if (next == unparsed.end() || *next > *close) break;
             ++first;
         }
-        // An inspect expression is missing what its alternative needs at the failure.
-        if (const auto failure = tree.inspect_failures.find(*first);
-            failure != tree.inspect_failures.end() && failure->second < tree.tokens.size()) {
-            return problem("incomplete-expression", failure->second);
+        // An inspect expression that does not parse holds the problem.
+        if (tree.tokens[*first].text == "inspect") {
+            auto fault = find_inspect_fault(tree, *first, try_operator, comprehension);
+            if (fault.validated) return std::nullopt;
+            if (fault.problem) return fault.problem;
         }
         return problem(tree.tokens[*first].text == "{" ? "braced-list" : "incomplete-expression",
                        *first);
     }
     if (const auto assignment = find_value_assignment(tree, statement)) {
-        return problem("chained-assignment", *assignment);
+        auto found = problem("chained-assignment", *assignment);
+        if (in_fold(tree, *assignment)) found.after = "...";
+        return found;
     }
-    if (const auto group = find_comma_list(tree, list)) return problem("comma-operator", *group);
+    if (const auto group = find_comma_list(tree, list)) {
+        auto found = problem("comma-operator", *group);
+        if (*group > 0 && (tree.tokens[*group - 1].text == "*" ||
+                           tree.tokens[*group - 1].text == "&")) {
+            found.after = tree.tokens[*group - 1].text;
+        }
+        return found;
+    }
     for (auto index = std::size_t{0}; index < tree.tokens.size(); ++index) {
         if (tree.tokens[index].kind != expression_token_kind::string) continue;
         const auto& literal = tree.tokens[index].text;
@@ -1208,8 +1296,13 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                        ? std::string{"a for-comprehension is 'for range do (name) [if guard] "
                                      "yield value' - 'yield' is missing"}
                    : code == "argument-passing"
-                       ? "'" + word + "' cannot mark an argument - an argument is marked only "
-                         "'out', 'move' or 'forward'"
+                       ? problem->after.empty()
+                           ? "'" + word + "' cannot mark an argument - an argument is marked only "
+                             "'out', 'move' or 'forward'"
+                           : "'" + word + " " + problem->after + " := ...' is a statement "
+                             "parameter, which goes before the statement it belongs to, as '(" +
+                             word + " " + problem->after + " := value) if " + problem->after +
+                             " { ... }'"
                    : code == "statement-as-initializer"
                        ? "'" + word + "' begins a statement, not an expression"
                    : code == "empty-interpolation"
@@ -1242,15 +1335,22 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                                     ", write the right operand with postfix operators, as 'a " +
                                     word + " p*'")
                    : code == "chained-assignment"
-                       ? std::string{"an assignment is not a value - write it as its own "
-                                     "statement, before the expression that uses it"}
+                       ? problem->after.empty()
+                           ? std::string{"an assignment is not a value - write it as its own "
+                                         "statement, before the expression that uses it"}
+                           : std::string{"an assignment is not a value, also in a fold - fold "
+                                         "a call instead, as '(v.push_back(xs), ...)'"}
                    : code == "braced-list"
                        ? std::string{"a braced list '{...}' is not Cpp2; write '(...)' or a "
                                      "typed value ':T = (...)'"}
                    : code == "comma-operator"
-                       ? std::string{"Cpp2 has no comma operator, and a list '(a, b)' is "
-                                     "not one value here - write a typed value ':T = (a, b)', "
-                                     "or each expression as its own statement"}
+                       ? problem->after.empty()
+                           ? std::string{"Cpp2 has no comma operator, and a list '(a, b)' is "
+                                         "not one value here - write a typed value ':T = (a, b)', "
+                                         "or each expression as its own statement"}
+                           : "Cpp2 has no comma operator, and a list '(a, b)' is not one value "
+                             "here - '" + problem->after + "' before '(' is binary; to call 'p" +
+                             problem->after + "', write '(p" + problem->after + ")(a, b)'"
                        : "unexpected text '" + word + "' after an expression - is an operator "
                          "or ';' missing?");
     return true;
@@ -1291,13 +1391,28 @@ auto token_cursor::diagnose_block_initializer(std::size_t open, source_span name
     return std::nullopt;
 }
 
-auto token_cursor::check_in_parameter_type(const parameter& value) -> void {
-    if ((value.passing == passing_style::in || value.passing == passing_style::in_ref) &&
-        value.type.kind == type_kind::constant) {
-        add_diagnostic("const-in-parameter", diagnostic_severity::error, value.type.span,
-                       "an 'in' parameter is always const, 'const' isn't needed and isn't "
-                       "allowed");
-    }
+// A `const` type is only for a `copy` parameter: `in` is always const, and
+// `inout`, `out`, `move` and `forward` must be able to change their argument
+// or pass along its constness.
+auto token_cursor::check_parameter_constness(const parameter& value) -> void {
+    if (value.type.kind != type_kind::constant || value.passing == passing_style::copy) return;
+    const auto message = [&]() -> std::string {
+        switch (value.passing) {
+        case passing_style::in:
+        case passing_style::in_ref:
+            return "an 'in' parameter is always const, 'const' isn't needed and isn't allowed";
+        case passing_style::inout:
+            return "an 'inout' parameter can't be const; a const parameter is 'in'";
+        case passing_style::out:
+            return "an 'out' parameter can't be const, since the function initializes it";
+        case passing_style::move:
+            return "a 'move' parameter can't be const, since the function moves from it";
+        default:
+            return "a 'forward' parameter can't be const, since it passes along the "
+                   "argument's constness";
+        }
+    }();
+    add_diagnostic("const-parameter", diagnostic_severity::error, value.type.span, message);
 }
 
 auto token_cursor::template_parameters(std::size_t& index,

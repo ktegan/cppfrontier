@@ -161,7 +161,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `postfix-star-in-template-argument`. In a template argument `|` and `&` are
   Cpp1 operators, as in `std::bitset<A | B>`. C arrays such as
   `std::unique_ptr<int[]>` pass through, since Cpp2 has no other way to write
-  them.
+  them. In an expression, a template argument that begins with `*`, `const`
+  or `type`, or is a function type such as `(x: int) -> int`, is a type-id.
 - **`sizeof`, `alignof` and `typeid`** take a Cpp2 type-id when their
   argument begins with `*` or `const`, and check it as a template argument:
   `sizeof(*int)` is `sizeof(int*)`, `alignof(const T)` is
@@ -228,15 +229,26 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 
 - **`in_ref`** is its own passing style and lowers to `T const&`.
   `forward_ref` is a return form only and is rejected for a parameter.
+- **`const` parameters.** Only a `copy` parameter's type may be `const`: an
+  `in` one is always const, an `inout` or `out` one changes its argument, a
+  `move` one moves from it and a `forward` one passes along its constness
+  (`const-parameter`).
 - **Typed `out` parameters** lower to `cpp2::impl::out<T>`, which constructs
   once: a direct assignment is `.construct(rhs)`, other uses read through
   `.value()`, and an `out x` argument is `cpp2::impl::out(&x)`. An omitted or
   `_` type is a deduced `auto x_` with the prolog
   `auto x = cpp2::impl::out(x_);`, except in a constructor, whose member
   initializers may initialize it before any prolog: there it is `auto x`.
+  A function with a body must initialize it, so it cannot be named `_`
+  (`unnamed-out-parameter`) or be a pack (`out-parameter-pack`).
 - **Typed `forward` parameters** add the constraint
   `std::is_convertible_v<CPP2_TYPEOF(x), std::add_const_t<T>&>`, combined with
   any written `requires` clause.
+- **`forward` arguments.** `forward x` and `forward x.member` forward a
+  `forward` parameter, of a function or a statement or loop, before its last
+  use. An argument that does not begin with the name of one is
+  `forward-argument`, since `forward` would move a local and leave an `in`
+  parameter const.
 - **Deduced `move` parameters** take only rvalues, as every `move` parameter
   does: one whose `&&` is a forwarding reference (`x: _`, a typed pack
   `xs...: X`, or `x: T` with `T` a type parameter of the function) adds the
@@ -249,7 +261,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `forward` parameter's template parameter defaults to its declared type,
   so `forward s: std::string = "c"` binds a `std::string` temporary.
 - **Default order.** A parameter with a default followed by one without is
-  left to the Cpp1 compiler, for function and template parameters alike.
+  left to the Cpp1 compiler, for function and template parameters alike, as
+  is a function parameter's default argument that names an earlier parameter.
 - **Requires-expression parameters** use Cpp2 parameter syntax,
   `requires (inout a: T) { a += a; }`, and may be a pack,
   `requires (as...: Ts) { (as + ...); }`.
@@ -274,7 +287,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   with named returns is `virtual-named-returns`: each class would declare
   its own result struct, an invalid covariant return type in Cpp1, and a
   single named return is rejected alike, so the rule does not depend on the
-  count.
+  count. One with template parameters, a `forward` parameter or a deduced
+  parameter type (`x: _`, `x := 1`) is a template, which Cpp1 does not allow
+  to be virtual (`virtual-template`).
   `override`, `final` and `@interface` functions are virtual. One without a
   body is pure; a body-less virtual destructor, `operator=: (virtual move
   this);`, is too, and is also defined, empty, after the type, since every
@@ -305,7 +320,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   operand is a type declared here that cannot be copied.
 - **Comparison operators**, member or not, have their return type checked:
   `==` to `>=` declare `-> bool`, and `<=>` is deduced or a `std::` ordering
-  category (`comparison-return-type`).
+  category (`comparison-return-type`). An `==` or `<=>` without a body is
+  memberwise, so the Cpp1 body `= default;` is `comparison-default`.
 - **`==` functions** with side effects are left to the Cpp1 constexpr rules.
 - **`that$` in a copy constructor** (`operator=: (out this, that)`), in a
   function expression or a postcondition, is `copy-captures-that`, since
@@ -390,7 +406,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   when the next token begins an operand (a name, literal, `(`, `::`, `!`, or
   the `:` of a typed value or function expression)
   and postfix otherwise, whatever the spacing, so `p* - 1` dereferences and
-  `a * (-1)` multiplies. `p*()` calls `p*`. `~` after an operand is always
+  `a * (-1)` multiplies. `p*()` calls `p*`, but `p*(x)` multiplies; `(p*)(x)`
+  calls it. `~` after an operand is always
   postfix. Spacing never changes the meaning, but spacing that suggests the
   other one is `misleading-postfix-spacing`: a postfix `*` or `&` with
   whitespace before it, followed by a token Cpp1 reads as a prefix operator
@@ -445,7 +462,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   result type, as `:T = value` does (expressions.md), so `-> _`,
   `-> *const _` and `-> void` are `invalid-inspect`, and a list value
   initializes it: `is 1 = (a, b);` is `T{a, b}` and `is _ = ();` is `T{}`.
-  `(x)` is grouping, as everywhere.
+  `(x)` is grouping, as everywhere. An alternative whose value does not
+  initialize the result type as a `return` would, which a generic `inspect`
+  may have, is skipped: the next alternative is tested, so the result type
+  needs no default constructor.
 - **Unreachable alternatives.** Alternatives are tested in order, so one
   after an unguarded `is _` can never be chosen and is
   `unreachable-alternative`.
@@ -506,8 +526,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 
 - **`throw;`** rethrows.
 - **Statement, loop and catch parameters** are passed as function
-  parameters are, so an `in` one is not declared `const`
-  (`const-in-parameter`), and `copy` catches by value and `inout` by
+  parameters are, so only a `copy` one is declared `const`
+  (`const-parameter`), and `copy` catches by value and `inout` by
   reference. Each is initialized where it is declared, by the initializer,
   an element or the exception, so none can be `out`
   (`statement-parameter-out`), and a catch parameter, bound to the exception

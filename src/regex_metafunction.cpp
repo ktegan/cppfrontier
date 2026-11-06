@@ -1598,8 +1598,12 @@ auto apply_regex(ir_declaration& type, std::vector<diagnostic>& diagnostics) -> 
         else if (member.body.tree().tokens.size() != 1) {
             error(member.span, "Unknown string format '" + text + "'");
         }
-        else if (text.starts_with("R\"(") && text.ends_with(")\"") && text.size() >= 5) {
-            expressions[member.name] = {text.substr(3, text.size() - 5), member.span};
+        else if (const auto open = text.find('('); text.starts_with("R\"") &&
+                 open != std::string::npos &&
+                 text.ends_with(")" + text.substr(2, open - 2) + "\"")) {
+            // R"d(...)d", whose closing ")d\"" is as long as its opening "R\"d".
+            expressions[member.name] = {text.substr(open + 1, text.size() - 2 * open - 1),
+                                        member.span};
         }
         else if (text.size() >= 2 && text.starts_with('"') && text.ends_with('"')) {
             expressions[member.name] = {text.substr(1, text.size() - 2), member.span};
