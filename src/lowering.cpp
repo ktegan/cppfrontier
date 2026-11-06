@@ -4224,6 +4224,14 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     auto rendered_objects =
         std::map<std::pair<const ir_declaration*, const member_index*>, rendered_object>{};
     auto member_indexes = std::map<const std::vector<ir_declaration>*, member_index>{};
+    auto complete_names_of = std::map<const ir_declaration*, std::set<std::string>>{};
+    const auto complete_names = [&](const ir_declaration& value) -> const std::set<std::string>& {
+        auto found = complete_names_of.find(&value);
+        if (found == complete_names_of.end()) {
+            found = complete_names_of.emplace(&value, complete_type_names(value)).first;
+        }
+        return found->second;
+    };
     const auto position = [](source_position value) { return std::pair{value.line, value.column}; };
     // The names in a function expression's source, which its placeholder in
     // rendered text stands for until it is substituted.
@@ -4329,8 +4337,23 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         const auto& user = members[index];
         const auto& entries = index_of(members);
         auto visiting = std::set<const ir_declaration*>{};
-        // `user` and the types being moved before it for it.
-        auto holders = std::vector<const ir_declaration*>{&user};
+        // `user` and the types being moved before it for it, and how many of
+        // those that are types need each name complete.
+        auto holders = std::multiset<const ir_declaration*>{};
+        auto held_by_holders = std::map<std::string, std::size_t>{};
+        const auto push_holder = [&](const ir_declaration& holder) {
+            holders.insert(&holder);
+            if (!is_type(holder)) return;
+            for (const auto& name : complete_names(holder)) ++held_by_holders[name];
+        };
+        const auto pop_holder = [&](const ir_declaration& holder) {
+            holders.erase(holders.find(&holder));
+            if (!is_type(holder)) return;
+            for (const auto& name : complete_names(holder)) {
+                if (--held_by_holders[name] == 0) held_by_holders.erase(name);
+            }
+        };
+        push_holder(user);
         auto moved = false;
         const auto after_user = [&](const ir_declaration& value) {
             return position(value.span.begin) > position(user.span.end);
@@ -4390,14 +4413,18 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             // A type may name a type that holds it whole, or one of `user` and
             // the types moved for it when one of them does, unless it holds
             // that type whole too, since every type is declared ahead.
-            const auto names = complete_type_names(*object);
-            const auto held = [&](const ir_declaration* holder) {
-                if (!is_type(*holder)) return false;
-                const auto holds = complete_type_names(*holder);
+            const auto& names = complete_names(*object);
+            const auto holds_object = [&](const std::set<std::string>& holds) {
                 return holds.contains(object->name) || std::ranges::any_of(entry.path,
                     [&](const auto* space) { return holds.contains(space->name); });
             };
-            const auto chain_holds = std::ranges::any_of(holders, held);
+            const auto held = [&](const ir_declaration* holder) {
+                return is_type(*holder) && holds_object(complete_names(*holder));
+            };
+            const auto chain_holds = held_by_holders.contains(object->name) ||
+                std::ranges::any_of(entry.path, [&](const auto* space) {
+                    return held_by_holders.contains(space->name);
+                });
             // Whether the definition of `type` uses `name` where it needs that
             // type complete: anywhere but the signature, outside default
             // arguments, of a member function that is defined after the types
@@ -4426,7 +4453,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             const auto names_holder = [&](const ir_declaration* other) {
                 return is_type(*object) && is_type(*other) && !names.contains(other->name) &&
                     (held(other) ||
-                     (chain_holds && std::ranges::find(holders, other) != holders.end()) ||
+                     (chain_holds && holders.contains(other)) ||
                      !needs_complete(needs_complete, *object, other->name));
             };
             // A declaration between the two that it names and that is not moved ahead.
@@ -4445,13 +4472,13 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 return false;
             }
             // A type that holds it whole is defined after it.
-            holders.push_back(object);
+            push_holder(*object);
             for (const auto* other : rendering.objects) {
                 if (not_yet_defined(*other->object) && !names_holder(other->object)) {
                     self(self, *other);
                 }
             }
-            holders.pop_back();
+            pop_holder(*object);
             // A constexpr function cannot call a function whose result type is
             // deduced before that function's definition: one moved already, or
             // defined where it appears, before `user`.

@@ -112,3 +112,15 @@ TEST_CASE("a chain of deduced functions each calling the next is ordered in line
         return text + "f" + std::to_string(count) + ": () -> _ = 0;\nmain: () = { }\n";
     }, 250) < 8);
 }
+
+TEST_CASE("a chain of types each holding the next is ordered in linear time",
+          "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{};
+        for (auto index = 0; index < count; ++index) {
+            text += "T" + std::to_string(index) + ": type = { public t: T" +
+                std::to_string(index + 1) + " = (); }\n";
+        }
+        return text + "T" + std::to_string(count) + ": type = { }\nmain: () = { }\n";
+    }, 150) < 8);
+}
