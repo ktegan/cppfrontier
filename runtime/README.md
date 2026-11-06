@@ -52,7 +52,8 @@ Differences from upstream in `cpp2util.h`. The first seven are collected in
 - `finally_presuccess`'s destructor is `noexcept(false)`: a `return` with a
   value checks the postconditions there, after the value is computed, so a
   violation handler that throws, as contracts.md allows, throws from the
-  function rather than calling `std::terminate`.
+  function rather than calling `std::terminate`; the checks are released
+  also then.
 - `is` and `as` for an `@adt` type (experiment `adt`), a type with a
   `cpp2_adt_value()` returning a `std::variant`, look through it to that
   variant; `as` only to one of the variant's alternatives, so any other

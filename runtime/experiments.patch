@@ -61,7 +61,7 @@
  //-------------------------------------------------------------------------------------------------------------
  //  std::any is and as
  //
-@@ -2382,7 +2429,9 @@
+@@ -2382,9 +2429,14 @@
          invoke = false;
      }
  
@@ -69,10 +69,16 @@
 +    //  A return with a value leaves the checks to the destructor, which runs
 +    //  after the value is computed; a violation handler may throw from it
 +    constexpr ~finally_presuccess() noexcept(false) {
++        struct release {
++            std::vector<check const*>& fs;
++            constexpr ~release() { for (auto const* f : fs) { delete f; } }
++        } checks{fs};
          run();
-         for (auto const* f : fs) { delete f; }
+-        for (auto const* f : fs) { delete f; }
      }
-@@ -2967,6 +3016,28 @@
+ 
+     finally_presuccess(finally_presuccess const&) = delete;
+@@ -2967,6 +3019,28 @@
  }
  
  
@@ -101,7 +107,7 @@
  
  //  The literal 0 as an operand of a checked comparison, which a comparison
  //  category, such as the result of <=>, compares with only as a literal; any
-@@ -2997,6 +3068,10 @@
+@@ -2997,6 +3071,10 @@
  CPP2_CMP_ZERO(cmp_less_eq, <=)
  CPP2_CMP_ZERO(cmp_greater, >)
  CPP2_CMP_ZERO(cmp_greater_eq, >=)
