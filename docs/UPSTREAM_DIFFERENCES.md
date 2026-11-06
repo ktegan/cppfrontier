@@ -710,6 +710,8 @@ these differences.
   `i64` without one, `u64` for `@flag_enum`), so `@enum<u64>` holds the whole
   `u64` range. Upstream truncates a value outside the underlying type and
   leaves a negative value to the Cpp1 compiler.
+- `@hashable` reads each data member as `this.m`, so a member named `ret`, as
+  the generated hash's local is, is hashed; upstream hashes the local.
 - A `@union` that is also `@hashable`, in either order, is `hashable-union`,
   since its alternatives share storage; upstream emits Cpp1 that does not
   compile, or fails to parse its own generated hash.

@@ -1874,7 +1874,7 @@ auto apply_hashable(ir_program& program, ir_declaration& declaration,
         }
         add_statement(statement_kind::expression, "cpp2::hash_combine(ret, " +
             (is_base_member(member) ? member.type.text + "::hash()"
-                                    : "std::hash<" + member.type.text + ">()(" + member.name + ")") +
+                                    : "std::hash<" + member.type.text + ">()(this." + member.name + ")") +
             ")");
     }
     if (body->statements.size() == 1) {
