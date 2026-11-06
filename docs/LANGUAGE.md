@@ -456,9 +456,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`const-in-parameter`), and `copy` catches by value and `inout` by
   reference. Each is initialized where it is declared, by the initializer,
   an element or the exception, so none can be `out`
-  (`statement-parameter-out`). A deduced `move` one takes only an rvalue, as
-  a `move` function parameter does, so `for v do (move x)` over an lvalue
-  `v` does not compile; `std::views::as_rvalue` gives rvalue elements.
+  (`statement-parameter-out`). A deduced `move` one takes only an rvalue, so
+  `for v do (move x)` over an lvalue `v` does not compile
+  (`std::views::as_rvalue` gives rvalue elements), and a typed `forward` one
+  takes an lvalue or an rvalue convertible to its type, as function
+  parameters do.
 - **`for (x) do`** iterates `x`, since `(x)` is grouping, so `for (1) do` is
   not a range. A one-element range is `std::views::single(x)`.
 - **A `next` clause is one expression**: `next (a += 1, b++)` is

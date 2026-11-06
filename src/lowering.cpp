@@ -504,23 +504,37 @@ auto deduced_constraint_assertion(const type_id& type, const std::string& name) 
         ");";
 }
 
+// Whether the statement or loop parameter `value` is a typed `forward` one,
+// which is a forwarding reference, as a `forward` function parameter is.
+auto is_typed_forward(const parameter& value) -> bool {
+    return value.passing == passing_style::forward && !has_deduced_type(value.type);
+}
+
 // The assertions on a statement or loop parameter `value`: its operator
-// constraint, and for a deduced `move` one, which is a forwarding reference,
-// that it binds an rvalue, as a `move` function parameter does.
+// constraint; for a deduced `move` one, which is a forwarding reference, that
+// it binds an rvalue; and for a typed `forward` one, that it binds a value
+// convertible to its type; as for function parameters.
 auto statement_parameter_assertions(const parameter& value) -> std::string {
     const auto name = render_parameter_name(value, 1);
     auto result = deduced_constraint_assertion(value.type, name);
+    const auto add = [&](const std::string& assertion) {
+        result += std::string{result.empty() ? "" : " "} + assertion;
+    };
     if (value.passing == passing_style::move && value.type.is_wildcard()) {
-        result += std::string{result.empty() ? "" : " "} +
-            "static_assert(!std::is_lvalue_reference_v<decltype(" + name +
-            ")>, \"a 'move' parameter takes an rvalue\");";
+        add("static_assert(!std::is_lvalue_reference_v<decltype(" + name +
+            ")>, \"a 'move' parameter takes an rvalue\");");
+    }
+    if (is_typed_forward(value)) {
+        add("static_assert(std::is_convertible_v<CPP2_TYPEOF(" + name + "), std::add_const_t<" +
+            render_cpp1_type(value.type) +
+            ">&>, \"a 'forward' parameter takes a value convertible to its type\");");
     }
     return result;
 }
 
 auto render_range_parameter(const parameter& value) -> std::string {
-    auto type = value.type.is_wildcard() ? render_deduced_type(value.type) :
-        render_cpp1_type(value.type);
+    auto type = value.type.is_wildcard() || is_typed_forward(value)
+        ? render_deduced_type(value.type) : render_cpp1_type(value.type);
     if (value.passing == passing_style::in && !has_deduced_type(value.type)) {
         return std::string{parameter_unused_prefix(value)} + "cpp2::impl::in<" + type + "> " +
             render_parameter_name(value, 1);
@@ -1345,7 +1359,7 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         const auto parameter = range_parameter ? render_range_parameter(*range_parameter)
                                                : std::string{"auto"};
         const auto assertion = form.range_parameter
-            ? statement_parameter_assertions(*form.range_parameter) : std::string{};
+            ? statement_parameter_assertions(*range_parameter) : std::string{};
         const auto nested_indent = std::string((depth + 1) * 4, ' ');
         const auto parameter_line = form.range_parameter
             ? form.range_parameter->name_span.begin.line : std::uint32_t{0};

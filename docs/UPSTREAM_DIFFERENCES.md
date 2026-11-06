@@ -669,6 +669,10 @@ these differences.
   parameter do. Upstream rejects `move` statement parameters, and binds a
   deduced `move` loop parameter to an lvalue element, whose last use moves
   from the range.
+- A typed `forward` statement or loop parameter binds an lvalue or an rvalue
+  convertible to its type (`forward_statement_parameters` port), as a
+  `forward` function parameter does. Upstream rejects `forward` statement
+  parameters and drops a `forward` loop parameter's type.
 - A range `for`'s `next` clause is outside the loop parameter's scope, so in
   `for v next i++ do (copy i)` it increments the enclosing `i`
   (`loop_next_scope` port); upstream emits it in the parameter's scope, where

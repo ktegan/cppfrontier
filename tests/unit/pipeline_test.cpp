@@ -4368,7 +4368,8 @@ TEST_CASE("a function expression in a member function captures only this by refe
     CHECK(result.cpp1.find("[this]() -> int { return x; }") != std::string::npos);
 }
 
-TEST_CASE("a deduced move statement or loop parameter takes only an rvalue", "[pipeline][hunt]") {
+TEST_CASE("a deduced move statement or loop parameter takes only an rvalue, and a typed "
+          "forward one a value convertible to its type", "[pipeline][hunt]") {
     const auto result = cppfrontier::translator{}.translate_source(
         "main: () = {\n"
         "    s: std::string = \"abc\";\n"
@@ -4376,6 +4377,8 @@ TEST_CASE("a deduced move statement or loop parameter takes only an rvalue", "[p
         "    (move u := s) { _ = u; }\n"
         "    for v do (move x) { _ = x; }\n"
         "    for v next s += \".\" do (move y) { _ = y; }\n"
+        "    for v do (forward f: int) { _ = f; }\n"
+        "    (forward g: int = s) { _ = g; }\n"
         "    _ = s;\n"
         "}\n");
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
@@ -4401,6 +4404,12 @@ TEST_CASE("a deduced move statement or loop parameter takes only an rvalue", "[p
         const auto at = compiler_result.output.find(line);
         REQUIRE(at != std::string::npos);
         CHECK(compiler_result.output.find("error: static assertion failed: a 'move' parameter",
+                                          at) == compiler_result.output.find("error:", at));
+    }
+    for (const auto* line : {"input.cpp2:7:", "input.cpp2:8:"}) {
+        const auto at = compiler_result.output.find(line);
+        REQUIRE(at != std::string::npos);
+        CHECK(compiler_result.output.find("error: static assertion failed: a 'forward' parameter",
                                           at) == compiler_result.output.find("error:", at));
     }
 }
