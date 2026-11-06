@@ -187,52 +187,61 @@ auto parameter_unused_prefix(const parameter& value) -> std::string_view {
     return value.name == "_" ? "[[maybe_unused]] " : "";
 }
 
-// Adds the identifiers in `tokens` to `names`, except member names as in `x.name`.
-auto add_identifiers(const std::vector<expression_token>& tokens, std::set<std::string>& names)
-    -> void {
+// Adds the identifiers in `tokens` to `names`, except member names as in `x.name`;
+// with `roots`, only the first part of a qualified name, `a` of `a::b`.
+auto add_identifiers(const std::vector<expression_token>& tokens, std::set<std::string>& names,
+                     bool roots = false) -> void {
     for (auto index = std::size_t{0}; index < tokens.size(); ++index) {
         if (tokens[index].kind != expression_token_kind::identifier) continue;
         if (index > 0 && (tokens[index - 1].text == "." || tokens[index - 1].text == "..")) continue;
-        names.insert(tokens[index].text);
+        auto text = std::string_view{tokens[index].text};
+        if (roots) {
+            if (text.starts_with("::")) text.remove_prefix(2);
+            text = text.substr(0, text.find("::"));
+        }
+        names.emplace(text);
     }
 }
 
-// Adds the names in `type` to `names`, including each part of a qualified name.
-auto add_type_names(const type_id& type, std::set<std::string>& names) -> void {
+// Adds the names in `type` to `names`, including each part of a qualified
+// name, or with `roots` only its first part.
+auto add_type_names(const type_id& type, std::set<std::string>& names, bool roots = false) -> void {
     switch (type.kind) {
     case type_kind::name:
         for (const auto& component : type.components) {
-            names.insert(component.identifier);
-            for (const auto& argument : component.arguments) add_type_names(argument, names);
+            if (!roots || &component == &type.components.front()) names.insert(component.identifier);
+            for (const auto& argument : component.arguments) add_type_names(argument, names, roots);
         }
         break;
     case type_kind::decltype_of:
     case type_kind::expression:
     case type_kind::cpp1:
-        add_identifiers(parse_expression_text(type.text).tokens, names);
+        add_identifiers(parse_expression_text(type.text).tokens, names, roots);
         break;
     default:
-        for (const auto& child : type.children) add_type_names(child, names);
+        for (const auto& child : type.children) add_type_names(child, names, roots);
     }
 }
 
 // The names that the declaration of `function` uses: in its template
-// parameters, parameter and return types, default arguments and `requires` clause.
-auto signature_names(const declaration_signature& function) -> std::set<std::string> {
+// parameters, parameter and return types, default arguments and `requires`
+// clause; with `roots`, only the first part of each qualified name.
+auto signature_names(const declaration_signature& function, bool roots = false)
+    -> std::set<std::string> {
     auto names = std::set<std::string>{};
     for (const auto& parameter : function.template_parameters) {
-        add_type_names(parameter.type, names);
-        add_type_names(parameter.default_type, names);
-        add_type_names(parameter.constraint, names);
-        add_identifiers(parameter.default_value.tree().tokens, names);
+        add_type_names(parameter.type, names, roots);
+        add_type_names(parameter.default_type, names, roots);
+        add_type_names(parameter.constraint, names, roots);
+        add_identifiers(parameter.default_value.tree().tokens, names, roots);
     }
     for (const auto& parameter : function.parameters) {
-        add_type_names(parameter.type, names);
-        add_identifiers(parameter.default_value.tree().tokens, names);
+        add_type_names(parameter.type, names, roots);
+        add_identifiers(parameter.default_value.tree().tokens, names, roots);
     }
-    for (const auto& named : function.named_returns) add_type_names(named.value.type, names);
-    add_type_names(function.type, names);
-    add_identifiers(function.requires_clause.tree().tokens, names);
+    for (const auto& named : function.named_returns) add_type_names(named.value.type, names, roots);
+    add_type_names(function.type, names, roots);
+    add_identifiers(function.requires_clause.tree().tokens, names, roots);
     return names;
 }
 
@@ -3406,8 +3415,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     };
     // Function declarations whose signatures name no Cpp2 type or concept,
     // namespace-scope object, namespace alias, using-declaration, function that
-    // is not hoisted, or anything Cpp1 lines declare, and that follow no
-    // using-directive, are hoisted ahead of all type definitions; the rest
+    // is not hoisted, or anything Cpp1 lines declare (after a Cpp1 line,
+    // anything not declared in Cpp2), and that follow no using-directive, are
+    // hoisted ahead of all type definitions; the rest
     // wait in source order for the names they may need.
     auto unhoisted_names = cpp1_declared_names(source);
     // The first line of a using-directive, `using namespace n;` or `using n::_;`,
@@ -3494,11 +3504,40 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     (found != last_function_at.end() && found->second > begin);
             });
         };
+        // A signature after a Cpp1 line or directive may name what that line
+        // declares or includes: one naming a name that is not declared in
+        // Cpp2 or the runtime, by its first part, is declared in source order.
+        auto first_cpp1_line = std::numeric_limits<std::uint32_t>::max();
+        for (auto index = prologue ? prologue->end : code_begin_index(source);
+             index < source.lines().size(); ++index) {
+            const auto category = source.lines()[index].category;
+            if (category != source_category::cpp2 && category != source_category::empty &&
+                category != source_category::comment) {
+                first_cpp1_line = static_cast<std::uint32_t>(index + 1);
+                break;
+            }
+        }
+        auto cpp2_names = std::set<std::string>{"cpp2"};
+        ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
+            cpp2_names.insert(declaration.kind == declaration_kind::using_declaration
+                ? using_declared_name(declaration) : declaration.name);
+        });
+        const auto names_cpp1 = [&](const ir_declaration& declaration) {
+            if (declaration.span.begin.line < first_cpp1_line) return false;
+            auto own = std::set<std::string>{};
+            for (const auto& parameter : declaration.template_parameters) own.insert(parameter.name);
+            for (const auto& parameter : declaration.parameters) own.insert(parameter.name);
+            for (const auto& named : declaration.named_returns) own.insert(named.value.name);
+            const auto roots = signature_names(declaration, true);
+            return std::any_of(roots.begin(), roots.end(), [&](const auto& name) {
+                return !cpp2_names.contains(name) && !own.contains(name);
+            });
+        };
         const auto collect = [&](const auto& self, const ir_declaration& declaration) -> void {
             if (declaration.kind == declaration_kind::function) {
                 const auto used = signature_names(declaration);
                 if (declaration.span.begin.line > directive_line || names_late(used) ||
-                    names_later_function(declaration, used)) {
+                    names_later_function(declaration, used) || names_cpp1(declaration)) {
                     unhoisted.push_back(declaration.name);
                     return;
                 }

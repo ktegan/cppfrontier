@@ -245,7 +245,8 @@ remove exception or RTTI syntax from user source.
   `#line` directives and may synthesize forward declarations and includes.
   Output follows upstream's phases: type forward declarations (plus function
   declarations that name no Cpp2 type, concept or function declared later,
-  and no constexpr function,
+  and no constexpr function, and, after a Cpp1 line or directive, nothing
+  declared outside Cpp2,
   then the type aliases and `==` constants that concepts and type template
   heads and `requires` clauses name, when they need nothing defined later
   and follow no Cpp1 line,
