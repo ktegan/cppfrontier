@@ -422,12 +422,20 @@ private:
     // Positive while rendering a requires-expression, whose UFCS calls must
     // fail substitution rather than compilation.
     int requirements_ = 0;
+    // Positive while rendering the body of an inspect expression's lambda, a
+    // block scope where a lambda may capture.
+    int inspect_bodies_ = 0;
     // The hoisted name of each `?` rendered, by path and operator token, so
     // that rendering an operand again hoists nothing more.
     std::map<std::pair<std::vector<std::size_t>, std::size_t>, std::string> try_names_;
     // The names bound by the for-comprehension generators and inspect
     // alternatives (experiment `patterns`) enclosing the text being rendered.
     std::vector<std::string> bound_names_;
+
+    // The capture-default of a lambda in the rendered text, none outside a function.
+    [[nodiscard]] auto capture_default() const -> std::string {
+        return options_.nonlocal && inspect_bodies_ == 0 ? "" : "&";
+    }
 
     [[nodiscard]] auto token(std::size_t index) const -> std::string_view {
         return index < tokens_->size() ? std::string_view{(*tokens_)[index].text}
@@ -1232,10 +1240,12 @@ private:
         const auto type = render_cpp1_expression_type(result_type);
         const auto type_subject = subject_type(node.children[0]);
         const auto subject = type_subject.value_or("__cpp2_expr");
-        auto result = (options_.nonlocal ? "[] () -> " : "[&] () -> ") + type + " {" +
-            (type_subject ? std::string{} :
-            " [[maybe_unused]] " + qualifier + "auto&& __cpp2_expr = " +
-            render(node.children[0]) + ";");
+        auto result = "[" + capture_default() + "] () -> " + type + " {";
+        ++inspect_bodies_;
+        if (!type_subject) {
+            result += " [[maybe_unused]] " + qualifier + "auto&& __cpp2_expr = " +
+                render(node.children[0]) + ";";
+        }
         auto wildcard = false;
         for (auto index = std::size_t{2}; index < node.children.size(); ++index) {
             const auto& alternative = node.children[index];
@@ -1301,6 +1311,7 @@ private:
             }
         }
         if (!wildcard) result += " std::terminate();";
+        --inspect_bodies_;
         return result + leading(node.last - 1) + "}()";
     }
 
@@ -1386,7 +1397,7 @@ private:
         const auto& value = node.children.back();
         const auto name = cpp1_identifier(token(node.children[1].first));
         const auto capture = [&, enclosing = bound_names_](const std::string& body) {
-            auto result = std::string{options_.nonlocal ? "[" : "[&"};
+            auto result = "[" + capture_default();
             for (const auto& bound : enclosing) {
                 if (detail::names_word(body, bound)) {
                     result += (result.size() > 1 ? ", " : "") + bound;
