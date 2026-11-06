@@ -4137,13 +4137,14 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     // name, and an operator function by its token.
     auto constants_defined_late = std::set<const ir_declaration*>{};
     auto declared_at_definition = std::set<const ir_declaration*>{};
+    // The type of each `operator=` member, which names it as a constructor.
+    auto constructed_types = std::map<const ir_declaration*, const ir_declaration*>{};
     {
         // The outermost type of each type-scope constant defined out of line,
         // and those constants of each outermost type.
         auto alias_types = std::map<const ir_declaration*, const ir_declaration*>{};
         auto type_aliases = std::multimap<const ir_declaration*, const ir_declaration*>{};
         auto outermost_types = std::map<const ir_declaration*, const ir_declaration*>{};
-        auto constructed_types = std::map<const ir_declaration*, const ir_declaration*>{};
         const auto collect = [&](const auto& self, const ir_declaration& declaration,
                                  const ir_declaration* outermost) -> void {
             if (is_type(declaration) && outermost == nullptr) outermost = &declaration;
@@ -5308,6 +5309,11 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 (deduces_result_type(*declaration) || declaration->is_constexpr ||
                  declared_at_definition.contains(declaration))) {
                 deduced.emplace(declaration->name, index);
+                // A constructor is also named by its type.
+                if (const auto found = constructed_types.find(declaration);
+                    found != constructed_types.end()) {
+                    deduced.emplace(found->second->name, index);
+                }
             }
         }
         auto emitted = std::vector<bool>(definitions.size(), false);
@@ -5387,8 +5393,12 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 return defined.alias.empty() && waiting.kind == declaration_kind::object &&
                     waiting.alias.empty() && other < index;
             }
+            // A constant waits for the constructors of a type it names.
             return names_of[index].contains(defined.name) ||
-                operators_of[index].contains(defined.name);
+                operators_of[index].contains(defined.name) ||
+                (constructed_types.contains(&defined) &&
+                 definitions[index].declaration->kind == declaration_kind::object &&
+                 text_names_of[index].contains(constructed_types.at(&defined)->name));
         };
         const auto ready = [&](std::size_t index) {
             const auto waits = [&](std::size_t other) { return waits_for(index, other); };
@@ -5398,9 +5408,11 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     if (waits(entry->second)) return false;
                 }
             }
-            for (const auto& name : names_of[index]) {
-                for (auto [entry, last] = deduced.equal_range(name); entry != last; ++entry) {
-                    if (waits(entry->second)) return false;
+            for (const auto* names : {&names_of[index], &text_names_of[index]}) {
+                for (const auto& name : *names) {
+                    for (auto [entry, last] = deduced.equal_range(name); entry != last; ++entry) {
+                        if (waits(entry->second)) return false;
+                    }
                 }
             }
             return std::none_of(deduced.lower_bound("operator"), deduced.end(),
