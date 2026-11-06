@@ -491,6 +491,23 @@ auto render_deduced_type(const type_id& type) -> std::string {
 // Whether `type` is deduced, as `_` or with `_` below `*` and `const`.
 auto has_deduced_type(const type_id& type) -> bool { return type.core().is_wildcard(); }
 
+// A typed pack `xs...: X` whose type expands no template parameter pack, of
+// the function or, for a constructor, of its class (not for a `forward` pack,
+// whose class type does not deduce), takes any number of arguments convertible
+// to `X`: `auto const& ...xs` with a constraint.
+auto is_typed_pack(const ir_declaration& declaration, const parameter& parsed_parameter)
+    -> bool {
+    const auto expands = [&](const std::vector<template_parameter>& parameters) {
+        return std::ranges::any_of(parameters, [&](const auto& value) {
+            return value.is_variadic && mentions_name(parsed_parameter.type, value.name);
+        });
+    };
+    return parsed_parameter.is_variadic && !has_deduced_type(parsed_parameter.type) &&
+        !expands(declaration.template_parameters) &&
+        (parsed_parameter.passing == passing_style::forward ||
+         !expands(declaration.owner_template_parameters));
+}
+
 // `static_assert(...);` for an operator constraint on the deduced type of
 // `name`, which `render_deduced_type` leaves out; empty otherwise.
 auto deduced_constraint_assertion(const type_id& type, const std::string& name) -> std::string {
@@ -1511,11 +1528,9 @@ auto render_function_parameters(const ir_declaration& declaration, bool with_def
         if (!first) result += ", ";
         first = false;
         // A typed pack deduces its elements, which a constraint converts.
-        const auto is_typed_pack = parsed_parameter.is_variadic &&
-            !has_deduced_type(parsed_parameter.type) &&
-            !is_dependent_parameter_type(declaration, parsed_parameter.type);
-        auto type = parsed_parameter.type.is_wildcard() || is_typed_pack ? std::string{"auto"} :
-            render_cpp1_type(parsed_parameter.type);
+        auto type = parsed_parameter.type.is_wildcard() ||
+                is_typed_pack(declaration, parsed_parameter)
+            ? std::string{"auto"} : render_cpp1_type(parsed_parameter.type);
         if (has_defaulted_type(declaration, parsed_parameter)) {
             type = defaulted_type_name(parsed_parameter);
         }
@@ -1696,7 +1711,7 @@ auto parameter_move_constraint(const ir_declaration& declaration,
     }
     const auto& type = parsed_parameter.type;
     const auto forwarding = type.is_wildcard() ||
-        (parsed_parameter.is_variadic && !is_dependent_parameter_type(declaration, type)) ||
+        is_typed_pack(declaration, parsed_parameter) ||
         (type.kind == type_kind::name && type.components.size() == 1 && !type.is_global &&
          !type.components.front().has_arguments &&
          std::ranges::any_of(declaration.template_parameters, [&](const auto& value) {
@@ -1713,10 +1728,7 @@ auto parameter_move_constraint(const ir_declaration& declaration,
 auto parameter_pack_constraint(const ir_declaration& declaration,
                                const parameter& parsed_parameter,
                                std::size_t ordinal) -> std::string {
-    if (!parsed_parameter.is_variadic || has_deduced_type(parsed_parameter.type) ||
-        is_dependent_parameter_type(declaration, parsed_parameter.type)) {
-        return {};
-    }
+    if (!is_typed_pack(declaration, parsed_parameter)) return {};
     return "(std::is_convertible_v<CPP2_TYPEOF(" +
         render_parameter_name(parsed_parameter, ordinal) + "), std::add_const_t<" +
         render_cpp1_type(parsed_parameter.type) + ">&> && ...)";

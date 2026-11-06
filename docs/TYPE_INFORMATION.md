@@ -137,7 +137,9 @@ states the rules in full.
   naming one. A member of a dependent base, or a name dependent only through
   a Cpp1 alias, needs `type T::member`.
 - **Typed `forward` parameters and typed packs** emit a
-  `std::is_convertible_v` constraint. A deduced `move` parameter gets
+  `std::is_convertible_v` constraint. A pack whose type expands a template
+  parameter pack, of the function or, outside `forward`, of a constructor's
+  class, is a Cpp1 pack expansion instead, `Ts const& ...xs`. A deduced `move` parameter gets
   `requires (!std::is_lvalue_reference_v<decltype(x)>)`. A deduced default
   is a defaulted template argument `std::remove_cvref_t<decltype(value)>`.
 - **Constrained parameters** are `C auto` for `in`, `copy` and `inout`, so

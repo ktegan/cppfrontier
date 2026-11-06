@@ -60,10 +60,16 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `C auto* const& p`, where upstream emits `auto const& p`.
 - A converting constructor taking a pack of the enclosing class template,
   `operator=: (out this, args...: Ts)` in `record: <Ts...> type`, lowers to
-  `record(auto const& ...args)` constrained by
-  `(std::is_convertible_v<CPP2_TYPEOF(args), std::add_const_t<Ts>&> && ...)`. Upstream emits
-  `record(Ts const& ...args)` and `operator=(Ts const& ...)`, which Cpp1
-  rejects for a pack whose length is not one.
+  `record(Ts const& ...args)`, as upstream, so class template argument
+  deduction sees it, and its generated assignment to
+  `operator=(auto const& ...args)` constrained by
+  `(std::is_convertible_v<CPP2_TYPEOF(args), std::add_const_t<Ts>&> && ...)`.
+  Upstream emits `operator=(Ts const& ...)`, which Cpp1 rejects for a pack
+  whose length is not one.
+- A typed pack whose type names a template parameter that is not a pack,
+  `f: <T> (x: T, xs...: T)`, is `auto const& ...xs` constrained by
+  conversion to `T`, as for `xs...: int`. Upstream emits `T const& ...xs`,
+  which Cpp1 rejects.
 - A pack of bases, `this: Ts...`, is a Cpp1 base pack expansion. Its
   initializer `= ()` is `Ts{}...`, `Ts... = ts...;` in a constructor is
   `Ts{ts}...`, and an assignment, written or generated, is the fold
