@@ -3766,6 +3766,12 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 return false;
             }
             auto wrapped = line_text{};
+            // A function's named return struct is declared with it, unless that
+            // declaration is emitted already.
+            if (moves_defined(*object) && object->scope != declaration_scope::type_scope &&
+                position(object->span.begin) >= position(user.span.begin)) {
+                wrapped += render_named_return_struct(*object);
+            }
             for (const auto* space : entry.path) {
                 wrapped += namespace_head(space->name) + " { ";
             }
@@ -3824,6 +3830,11 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                         result.begin_line(object.span.begin.line, object.span.end.line);
                         result.append(std::move(text));
                     });
+                // A function that moved its own definition ahead is declared by it.
+                if (moved_objects.contains(&member)) {
+                    empty = false;
+                    continue;
+                }
                 result += "\n";
                 if (moved) result.begin_line(member.span.begin.line, member.span.end.line);
                 else if (member.span.begin.line > last_line) result.begin_line(member.span.begin.line);
@@ -4083,8 +4094,10 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     [&](const ir_declaration& object, line_text text) {
                         emit_line(object.span.begin.line, std::move(text), object.span.end.line);
                     }));
-                emit_line(next_declaration->span.begin.line, std::move(rendered),
-                          next_declaration->span.end.line);
+                if (!moved_objects.contains(&*next_declaration)) {
+                    emit_line(next_declaration->span.begin.line, std::move(rendered),
+                              next_declaration->span.end.line);
+                }
             }
             covered_through = std::max(covered_through, next_declaration->span.end.line);
         }
