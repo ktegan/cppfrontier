@@ -1046,6 +1046,14 @@ auto apply_enum(ir_program& program, ir_declaration& declaration,
     };
     const auto flags = has_metaclass(declaration, "flag_enum");
     const auto metaclass = std::string{flags ? "flag_enum" : "enum"};
+    // Each enumerator is a constant of the enum's type, and `x: type == v`
+    // declares a type alias.
+    if (declaration.name == "type") {
+        error("enum-named-type", declaration.span,
+              "an @" + metaclass + " cannot be named 'type': its enumerators, declared "
+              "'name: type == value', would be type aliases");
+        return;
+    }
     const auto position = static_cast<std::size_t>(
         std::find(declaration.metaclasses.begin(), declaration.metaclasses.end(), metaclass) -
         declaration.metaclasses.begin());

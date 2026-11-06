@@ -722,6 +722,8 @@ these differences.
   destructor, which it generates, is `union-special-member`. Upstream
   generates its own as well, and the Cpp1 compiler reports the redefinition
   in generated code.
+- An `@enum` or `@flag_enum` named `type` is `enum-named-type`; upstream
+  fails to parse its own generated enumerators.
 - Two `@enum` or `@flag_enum` enumerators with the same name are
   `enum-duplicate-enumerator`, at the second. Upstream generates both, and
   the Cpp1 compiler reports the redeclaration in generated code.
