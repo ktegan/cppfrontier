@@ -175,7 +175,8 @@ a variable.
 Diagnostics:
 
 - `comprehension-yield`: a `for` in an expression that is not a complete
-  comprehension, usually because `yield` is missing.
+  comprehension, because `yield` is missing or, when it is there, the head
+  is malformed, as with a typed name `do (x: int)`.
 
 Full entry: [`docs/EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
 

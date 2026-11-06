@@ -197,6 +197,12 @@ public:
     // Reports an access specifier at `index` before a declaration outside a
     // type; returns whether there was one.
     auto diagnose_misplaced_access(std::size_t index) -> bool;
+    // Reports the contract keyword `pre`, `post` or `assert` at `index` when
+    // its condition follows without parentheses, as in `pre x > 0`.
+    auto diagnose_unparenthesized_contract(std::size_t index) -> bool;
+    // Reports the `throws` or contract at `index` after a declaration that is
+    // not a function.
+    auto diagnose_function_only(std::size_t index) -> bool;
     // Reports the first problem in the expression `value` at its token in
     // [begin, end): an operand that directly follows another, as in `x y`, a
     // token that is part of no expression, or an assignment used as a value;
@@ -228,8 +234,9 @@ public:
     // postcondition, receives each `x$` of the condition, which then reads its name.
     auto contract(std::size_t& index, contract_clause& output,
                   std::vector<function_contract::capture>* captures = nullptr) -> bool;
-    [[nodiscard]] auto unsupported_expression(std::size_t begin, std::size_t end) const
-        -> std::optional<source_span>;
+    // Reports a function expression in [begin, end) that extraction left in
+    // place because it is incomplete.
+    auto diagnose_incomplete_function_expression(std::size_t begin, std::size_t end) -> bool;
     [[nodiscard]] auto diagnostic_count() const noexcept -> std::size_t {
         return diagnostics_->size();
     }

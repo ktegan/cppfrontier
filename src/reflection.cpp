@@ -925,8 +925,9 @@ auto next_enum_value(const std::optional<enum_value>& previous, bool flags)
 
 // Adds the Cpp2 members `text` that a metafunction generates to `type`.
 auto add_generated_members(ir_program& program, ir_declaration& type, const std::string& text,
+                           const experiment_set& experiments,
                            std::vector<diagnostic>& diagnostics) -> void {
-    auto parsed = parse_generated_members(text, type, program, type.span);
+    auto parsed = parse_generated_members(text, type, program, type.span, experiments);
     if (!parsed.error.empty()) {
         diagnostics.push_back({"metafunction-generated-code", diagnostic_severity::error,
                                type.span, "generated code is not valid Cpp2 (" + parsed.error +
@@ -1046,7 +1047,7 @@ auto add_sum_case(ir_declaration& declaration, std::string_view name, declaratio
 // successive powers of two, a `none = 0` enumerator is added, and the default
 // underlying type is the smallest unsigned type holding twice the largest value.
 auto apply_enum(ir_program& program, ir_declaration& declaration,
-                std::vector<diagnostic>& diagnostics) -> void {
+                const experiment_set& experiments, std::vector<diagnostic>& diagnostics) -> void {
     const auto error = [&](std::string code, source_span span, std::string message) {
         diagnostics.push_back({std::move(code), diagnostic_severity::error, span,
                                std::move(message)});
@@ -1159,7 +1160,7 @@ auto apply_enum(ir_program& program, ir_declaration& declaration,
     const auto first_generated = declaration.members.size();
     add_generated_members(program, declaration,
                           enum_members(declaration.name, underlying, enumerators, flags),
-                          diagnostics);
+                          experiments, diagnostics);
     // The enumerators are written where the user declared them, in order, so a
     // clash with a generated name is reported there.
     auto written = enumerators.begin();
@@ -1199,7 +1200,7 @@ auto apply_enum(ir_program& program, ir_declaration& declaration,
 // discriminator, with the accessors and special members upstream's `union`
 // generates, except that a move moves the alternative.
 auto apply_union(ir_program& program, ir_declaration& declaration,
-                 std::vector<diagnostic>& diagnostics) -> void {
+                 const experiment_set& experiments, std::vector<diagnostic>& diagnostics) -> void {
     const auto error = [&](std::string code, source_span span, std::string message) {
         diagnostics.push_back({std::move(code), diagnostic_severity::error, span,
                                std::move(message)});
@@ -1251,10 +1252,17 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
     }
     auto sizes = std::string{};
     auto alignments = std::string{};
+    // With type operators, a type is grouped where `*` applies to it, and
+    // marked in a template argument, since it may be a union.
+    const auto type_operators = experiments.enabled("type-operators");
+    const auto grouped = [&](const std::string& type) {
+        return type_operators ? "(" + type + ")" : type;
+    };
     // `std::type_identity_t` makes each type a template argument, where any Cpp2
     // type can be written, as `*const char` cannot be in `sizeof(...)`.
     for (const auto& [name, type] : alternatives) {
-        const auto identity = "(std::type_identity_t<" + type + ">)";
+        const auto identity = "(std::type_identity_t<" +
+            std::string{type_operators ? "type " : ""} + grouped(type) + ">)";
         sizes += (sizes.empty() ? "sizeof" : ", sizeof") + identity;
         alignments += (alignments.empty() ? "alignof" : ", alignof") + identity;
     }
@@ -1268,10 +1276,10 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
     for (std::size_t index = 0; index < count; ++index) {
         const auto& [name, type] = alternatives[index];
         const auto value = std::to_string(index);
-        const auto storage = "reinterpret_cast<*" + type + ">(_storage&)";
+        const auto storage = "reinterpret_cast<*" + grouped(type) + ">(_storage&)";
         text += "is_" + name + ": (this) -> bool = _discriminator == " + value + ";\n" +
             name + ": (this) -> forward " + type + " pre(is_" + name + "()) = "
-            "reinterpret_cast<* const " + type + ">(_storage&)*;\n" +
+            "reinterpret_cast<* const " + grouped(type) + ">(_storage&)*;\n" +
             name + ": (inout this) -> forward " + type + " pre(is_" + name + "()) = " +
             storage + "*;\n" +
             "set_" + name + ": (inout this, _value: " + type + ") = { if !is_" + name +
@@ -1297,7 +1305,7 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
         "_take(that);\n_ = that;\n}\n"
         "private _take: (inout this, inout source: " + declaration.name + ") = {\n" + take +
         "}\n";
-    add_generated_members(program, declaration, text, diagnostics);
+    add_generated_members(program, declaration, text, experiments, diagnostics);
     // Not `explicit`, so an array of unions can be list-initialized.
     add_member(program, declaration, make_defaulted_default_constructor(declaration));
 }
@@ -1512,7 +1520,14 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
                 diagnostics.push_back({
                     "member-not-initialized", diagnostic_severity::error,
                     statement != nullptr ? statement->span : function.span,
-                    object->name == anonymous_object_name(object->span.begin)
+                    function.special_member ==
+                            ir_declaration::special_member_kind::defaulted_default_constructor
+                        ? "a value type's generated default constructor cannot initialize '" +
+                            (object->name == anonymous_object_name(object->span.begin)
+                                 ? "_' at " + position : base_or_name + "'") +
+                            " - give it a default initializer, or write a default "
+                            "constructor 'operator=: (out this)'"
+                    : object->name == anonymous_object_name(object->span.begin)
                         ? "in operator=, the type scope object '_' at " + position +
                             " needs a default initializer, since no statement can name it"
                         : "in operator=, expected '" + base_or_name + " = ...' initialization "
@@ -1950,7 +1965,7 @@ auto apply_cpp1_rule_of_zero(const ir_declaration& declaration,
 // missing move constructor or move assignment is generated memberwise, and
 // the copy functions are deleted.
 auto apply_linear(ir_program& program, ir_declaration& declaration,
-                  std::vector<diagnostic>& diagnostics) -> void {
+                  const experiment_set& experiments, std::vector<diagnostic>& diagnostics) -> void {
     const auto declared = declared_value_set_of(declaration);
     for (const auto* copy : {declared.copy_constructor, declared.copy_assignment}) {
         if (copy == nullptr) continue;
@@ -1959,11 +1974,11 @@ auto apply_linear(ir_program& program, ir_declaration& declaration,
     }
     if (declared.move_constructor == nullptr) {
         add_generated_members(program, declaration, "operator=: (out this, move that) = { }",
-                              diagnostics);
+                              experiments, diagnostics);
     }
     if (declared.move_assignment == nullptr) {
         add_generated_members(program, declaration, "operator=: (inout this, move that) = { }",
-                              diagnostics);
+                              experiments, diagnostics);
     }
     auto [copy_constructor, copy_assignment] = make_deleted_copy_members(declaration);
     add_member(program, declaration, std::move(copy_constructor));
@@ -2168,7 +2183,7 @@ auto apply_newtype(metafunction_context& context) -> void {
             "operator/=: (inout this, k: " + underlying + ") = { value /= k; }\n"
             "operator/: (this, that) -> " + underlying + " = value / that.value;\n";
     }
-    add_generated_members(context.program, declaration, text, diagnostics);
+    add_generated_members(context.program, declaration, text, context.experiments, diagnostics);
     for (auto& member : declaration.members) {
         member.generates_no_assignment = member.is_generated && member.special_member ==
             ir_declaration::special_member_kind::converting_constructor;
@@ -2176,7 +2191,8 @@ auto apply_newtype(metafunction_context& context) -> void {
     // Cpp2 spells neither a conversion function nor a friend. `as` cannot use
     // an explicit conversion function, so `t as U` is a hidden friend `as<U>`
     // that `cpp2::impl::as_` finds by argument-dependent lookup.
-    const auto cpp1_underlying = render_cpp1_type(parse_type(underlying));
+    const auto cpp1_underlying = render_cpp1_type(
+        parse_type(underlying, {}, {context.experiments.enabled("type-operators")}));
     auto conversions = ir_declaration{};
     conversions.kind = declaration_kind::function;
     conversions.name = "operator " + underlying;
@@ -2394,7 +2410,7 @@ auto apply_adt(metafunction_context& context) -> void {
     }
     text += "cpp2_adt_value: (this) -> forward " + variant + " = _value;\n"
         "cpp2_adt_value: (inout this) -> forward " + variant + " = _value;\n";
-    add_generated_members(program, declaration, text, diagnostics);
+    add_generated_members(program, declaration, text, context.experiments, diagnostics);
     // Cpp2 cannot declare an rvalue reference result, and a deduced one could
     // not be called before its out-of-line definition.
     auto moved = ir_declaration{};
@@ -2857,7 +2873,7 @@ constexpr auto metafunctions = std::to_array<metafunction>({
         apply_singleton(context.program, context.type, context.diagnostics);
     }},
     {"linear", [](metafunction_context& context) {
-        apply_linear(context.program, context.type, context.diagnostics);
+        apply_linear(context.program, context.type, context.experiments, context.diagnostics);
     }, experiment_id{"linear"}},
     {"noncopyable", [](metafunction_context& context) {
         apply_noncopyable(context.type, context.diagnostics);
@@ -2874,21 +2890,21 @@ constexpr auto metafunctions = std::to_array<metafunction>({
         context.lower(member_generation::bases);
     }},
     {"enum", [](metafunction_context& context) {
-        apply_enum(context.program, context.type, context.diagnostics);
+        apply_enum(context.program, context.type, context.experiments, context.diagnostics);
         context.lower(member_generation::initialization);
     }},
     {"flag_enum", [](metafunction_context& context) {
-        apply_enum(context.program, context.type, context.diagnostics);
+        apply_enum(context.program, context.type, context.experiments, context.diagnostics);
         context.lower(member_generation::initialization);
     }},
     {"union", [](metafunction_context& context) {
-        apply_union(context.program, context.type, context.diagnostics);
+        apply_union(context.program, context.type, context.experiments, context.diagnostics);
     }},
     {"adt", apply_adt, experiment_id{"adt"}},
     {"regex", [](metafunction_context& context) {
         add_generated_members(context.program, context.type,
                               apply_regex(context.type, context.diagnostics),
-                              context.diagnostics);
+                              context.experiments, context.diagnostics);
         reflect_generated_types(context);
     }},
     {"newtype", apply_newtype, experiment_id{"newtype"}},
@@ -2897,7 +2913,7 @@ constexpr auto metafunctions = std::to_array<metafunction>({
     {"sample_traverser", apply_sample_traverser},
     {"trait", [](metafunction_context& context) {
         auto generated = apply_trait(context.program, context.type, context.parent,
-                                     context.diagnostics);
+                                     context.experiments, context.diagnostics);
         // A trait that failed becomes no Cpp1, so its bodyless functions are not checked.
         if (context.type.kind != declaration_kind::concept_declaration) {
             context.type.members.clear();
@@ -3128,7 +3144,7 @@ auto apply_reflection(ir_program input, const experiment_set& experiments) -> re
         return std::find(unjudged.begin(), unjudged.end(), symbol) != unjudged.end();
     });
     std::sort(declared_functions.begin(), declared_functions.end());
-    apply_autodiff(program, result.diagnostics);
+    apply_autodiff(program, experiments, result.diagnostics);
     const auto traits = experiments.enabled("trait") ? collect_traits(program) : trait_table{};
     auto namespace_members = std::vector<std::pair<ir_declaration*, ir_declaration>>{};
     auto surrounding = std::vector<std::pair<symbol_id, surrounding_declarations>>{};

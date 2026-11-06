@@ -13,6 +13,13 @@ describe: (v: Value) -> std::string =
         is _ = "?";
     };
 
+// An inspect's result type may be a union.
+halve: (n: int) -> int | std::string =
+    inspect n -> int | std::string {
+        is (0) = std::string("zero");
+        is _ = n / 2;
+    };
+
 small: <T> concept = sizeof(T) <= 4u;
 twice: <T: std::integral & small> (x: T) -> T = x * 2;
 twice: <T: std::floating_point | std::same_as<longlong>> (x: T) -> T = x + x;
@@ -36,5 +43,6 @@ main: () = {
     std::cout << twice(21) << " " << twice(1.5) << " " << twice(big) << " "
               << which(7) << which(2.0) << which(big) << " " << b.value << "\n";
     n: _ is std::integral | std::floating_point = 3;
-    std::cout << n << " " << m << "\n";
+    std::cout << n << " " << m << " " << (halve(0) as std::string) << " " << (halve(8) as int)
+              << "\n";
 }

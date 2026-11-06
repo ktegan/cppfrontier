@@ -6,6 +6,7 @@
 #include <vector>
 
 #include <cppfrontier/diagnostic.hpp>
+#include <cppfrontier/experiments.hpp>
 #include <cppfrontier/ir.hpp>
 
 namespace cppfrontier {
@@ -29,10 +30,13 @@ struct generated_members final {
 
 // Parses `text`, Cpp2 member declarations a metafunction generates for the
 // type or namespace `target`, into IR members marked as generated, allocating
-// their symbols in `program`. Their positions move to the line of `origin`, at
-// distinct columns from `generated_column` on.
+// their symbols in `program`. The text is parsed with the program's
+// `experiments`, since it may hold the program's types and expressions. Their
+// positions move to the line of `origin`, at distinct columns from
+// `generated_column` on.
 [[nodiscard]] auto parse_generated_members(std::string_view text, const ir_declaration& target,
-                                           ir_program& program, source_span origin)
+                                           ir_program& program, source_span origin,
+                                           const experiment_set& experiments)
     -> generated_members;
 
 // Moves each diagnostic inside a generated member to the declaration the

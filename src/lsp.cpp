@@ -175,7 +175,8 @@ auto session::to_lsp(const document& file, source_position position) const -> js
         ? std::min<std::uint32_t>(position.column == 0 ? 0 : position.column - 1,
                                   static_cast<std::uint32_t>(text.size()))
         : utf16_offset(text, position.column);
-    return json::object{{"line", line}, {"character", character}};
+    return json::object{{"line", line},
+                        {"character", character + (line == 0 && file.byte_order_mark ? 1 : 0)}};
 }
 
 auto session::to_lsp(const document& file, const source_span& span) const -> json::value {
@@ -192,6 +193,8 @@ auto session::open(const std::string& uri, std::uint64_t version, std::string te
     auto& file = documents_[uri];
     file.version = version;
     file.lines = split_lines(text);
+    file.byte_order_mark = file.lines.front().starts_with("\xEF\xBB\xBF");
+    if (file.byte_order_mark) file.lines.front().erase(0, 3);
     file.ascii.clear();
     for (const auto& line : file.lines) {
         file.ascii.push_back(std::ranges::all_of(line,
@@ -298,8 +301,9 @@ auto session::dispatch(const std::string& method, const json::value& params,
         if (found == documents_.end() || line >= found->second.lines.size()) return {};
         const auto& file = found->second;
         // A character past the line's end is its end.
+        const auto skipped = line == 0 && file.byte_order_mark && character > 0 ? 1 : 0;
         const auto column = byte_column(file.lines[line], static_cast<std::uint32_t>(
-            std::min<std::uint64_t>(character, std::numeric_limits<std::uint32_t>::max())));
+            std::min<std::uint64_t>(character - skipped, std::numeric_limits<std::uint32_t>::max())));
         const auto definition = server_.goto_definition(uri, file.version,
             {static_cast<std::uint32_t>(line + 1), column});
         if (!definition.found) return {};

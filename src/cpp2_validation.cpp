@@ -474,12 +474,50 @@ struct token_roles final {
     std::vector<bool> is_as;
     // A `*` here begins or continues a type: after `:`, `->`, `const`, `is`,
     // `as`, `type ==`, a template argument list's `<` or `,`, or the `(` of
-    // `sizeof`, `alignof` or `typeid`.
+    // `sizeof`, `alignof` or `typeid`; or an operand of `|` or `&`, or the
+    // first token of a parenthesized operand, in a type that begins there,
+    // not counting an unmarked template argument.
     std::vector<bool> in_type;
 };
 
-// With `try_operator`, a `?` after an operand is postfix and ends it.
-auto roles_of(const token_list& tokens, bool try_operator = false) -> token_roles {
+// Marks the operands of `|` and `&`, and the first token of each group
+// operand, in the type that begins at `begin`. A `(` that begins the type is
+// a parameter list unless `|` or `&` follows it or `group` says it is an
+// operand; one after `*`, `const`, `|` or `&` is an operand unless it is a
+// function type's.
+auto mark_type_operands(const token_list& tokens,
+                        const std::vector<std::optional<std::size_t>>& closes, std::size_t begin,
+                        bool group, token_roles& roles) -> void {
+    const auto end = parser_detail::type_end(tokens, begin, tokens.size(), true);
+    const auto combines = [&](std::size_t at) {
+        return at < end && (tokens[at].text == "|" || tokens[at].text == "&");
+    };
+    for (auto at = begin; at + 1 < end; ++at) {
+        const auto& text = tokens[at].text;
+        if (combines(at)) {
+            roles.in_type[at + 1] = true;
+        }
+        else if (text == "<" && closes[at]) {
+            at = *closes[at];
+        }
+        else if (text == "(" || text == "[" || text == "{") {
+            const auto close = parser_detail::bracket_close(tokens, at, end);
+            if (!close) return;
+            const auto& previous = at == begin ? std::string{} : tokens[at - 1].text;
+            const auto operand = text == "(" &&
+                (at == begin ? group || combines(*close + 1)
+                             : previous == "*" || previous == "const" || combines(at - 1)) &&
+                !(*close + 1 < end &&
+                  (tokens[*close + 1].text == "->" || tokens[*close + 1].text == "throws"));
+            if (operand) roles.in_type[at + 1] = true;
+            else at = *close;
+        }
+    }
+}
+
+// With `try_operator`, a `?` after an operand is postfix and ends it; with
+// `type_operators`, `type (` begins a marked template argument.
+auto roles_of(const token_list& tokens, bool try_operator, bool type_operators) -> token_roles {
     const auto size = tokens.size();
     auto roles = token_roles{std::vector<std::optional<std::size_t>>(size),
                              std::vector<std::size_t>(size), std::vector<bool>(size),
@@ -510,7 +548,8 @@ auto roles_of(const token_list& tokens, bool try_operator = false) -> token_role
                 ((tokens[index - 2].kind == token_kind::identifier &&
                   (tokens[index - 3].text == "<" || tokens[index - 3].text == ",")) ||
                  (tokens[index - 2].text == "type" && tokens[index - 3].text == ":"));
-            roles.in_type[index] = type_default || previous == ":" || previous == "->" ||
+            roles.in_type[index] = roles.in_type[index] || type_default || previous == ":" ||
+                previous == "->" ||
                 previous == "const" ||
                 ((previous == "forward" || previous == "forward_ref") && index >= 2 &&
                  tokens[index - 2].text == "->") ||
@@ -522,6 +561,25 @@ auto roles_of(const token_list& tokens, bool try_operator = false) -> token_role
                 (previous == "(" && index >= 2 &&
                  (tokens[index - 2].text == "sizeof" || tokens[index - 2].text == "alignof" ||
                   tokens[index - 2].text == "typeid"));
+            // A type in which `|` and `&` may combine types: a declared, return
+            // or alias type, or a template argument marked `type`.
+            const auto argument = roles.template_close[index - 1] ||
+                (previous == "," && !opens.empty() && opens.back());
+            const auto declared = previous == ":" || previous == "->" ||
+                (previous == "==" && index >= 2 && tokens[index - 2].text == "type") ||
+                ((previous == "forward" || previous == "forward_ref") && index >= 2 &&
+                 tokens[index - 2].text == "->");
+            if (argument && type_operators && text == "type" && index + 1 < size &&
+                tokens[index + 1].text == "(") {
+                // `type (A) | B` is a marked argument beginning with a group.
+                roles.in_type[index + 1] = true;
+                mark_type_operands(tokens, closes, index + 1, true, roles);
+            }
+            else if ((declared && (is_type_name(value) || text == "*" || text == "const" ||
+                                   text == "(" || text == "::")) ||
+                     (argument && parser_detail::is_type_marker(tokens, index))) {
+                mark_type_operands(tokens, closes, index, false, roles);
+            }
         }
         if (roles.template_close[index]) opens.push_back(true);
         else if (text == "(" || text == "[" || text == "{") opens.push_back(false);
@@ -936,12 +994,14 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
 }
 
 // A name before `:` or `:=` is declared, so is not qualified; a conversion
-// function `operator std::string:` names its type.
+// function `operator std::string:` names its type, and a name after `:` is a
+// type, as in `x: int := 1`, which the type's check reports.
 auto validate_declaration_names(const token_list& tokens,
                                 std::vector<diagnostic>& diagnostics) -> void {
     for (auto position = std::size_t{0}; position + 1 < tokens.size(); ++position) {
         const auto& name = tokens[position];
         const auto& next = tokens[position + 1].text;
+        if (position != 0 && tokens[position - 1].text == ":") continue;
         // A Cpp1 keyword that is not a Cpp2 keyword and has no `cpp2_`
         // spelling cannot be declared.
         if ((next == ":" || next == ":=") && name.kind == token_kind::identifier &&
@@ -1053,6 +1113,8 @@ auto validate_preprocessor(const source_text& source) -> std::vector<diagnostic>
 auto validate_cpp1_braces(const source_text& source) -> std::vector<diagnostic> {
     auto diagnostics = std::vector<diagnostic>{};
     auto depth = 0;
+    // The `{` that opens depth 1, which a line of Cpp2 code cannot follow.
+    auto outermost = source_position{};
     auto scanner = detail::line_scanner{};
     const auto& lines = source.lines();
     for (auto index = std::size_t{0}; index < lines.size(); ++index) {
@@ -1061,7 +1123,10 @@ auto validate_cpp1_braces(const source_text& source) -> std::vector<diagnostic> 
             !lines[index].in_later_branch;
         scanner.scan(text, [&](std::size_t column, std::size_t, detail::lexeme_kind kind) {
             if (!cpp1 || kind != detail::lexeme_kind::none) return;
-            if (text[column] == '{') ++depth;
+            if (text[column] == '{' && ++depth == 1) {
+                outermost = {static_cast<std::uint32_t>(index + 1),
+                             static_cast<std::uint32_t>(column + 1)};
+            }
             else if (text[column] == '}' && --depth < 0) {
                 const auto line = static_cast<std::uint32_t>(index + 1);
                 const auto at = static_cast<std::uint32_t>(column + 1);
@@ -1072,6 +1137,11 @@ auto validate_cpp1_braces(const source_text& source) -> std::vector<diagnostic> 
             }
         });
     }
+    if (depth > 0) {
+        diagnostics.push_back({"unterminated-block", diagnostic_severity::error,
+                               {outermost, {outermost.line, outermost.column + 1}},
+                               "expected '}'"});
+    }
     return diagnostics;
 }
 
@@ -1081,7 +1151,7 @@ auto validate_cpp2(const token_list& tokens, const experiment_set& experiments)
     // The parser reports nesting that is too deep, and nothing else.
     if (validate_nesting_depth(tokens)) return diagnostics;
     const auto try_operator = experiments.enabled("try-operator");
-    const auto roles = roles_of(tokens, try_operator);
+    const auto roles = roles_of(tokens, try_operator, experiments.enabled("type-operators"));
     validate_prefix_operators(tokens, roles, diagnostics);
     validate_is_as_chains(tokens, roles, diagnostics);
     validate_metafunction_markers(tokens, roles, diagnostics);

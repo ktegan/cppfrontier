@@ -1097,10 +1097,19 @@ auto misleading_postfix(const expression_text& text, const expression& node)
 auto type_operand(const expression_text& text, const expression& node)
     -> std::optional<type_operand_use> {
     // Template arguments may be types, as `* i32` in `is_void_v<* i32>`, and so
-    // is the type of a typed value, as `:std::vector<int>=(1)`.
+    // are the type of a typed value, as `:std::vector<int>=(1)`, and an
+    // inspect's result type.
     if (node.kind == expression_kind::name) return std::nullopt;
     if (node.kind == expression_kind::typed_value) {
         return node.children.size() == 2 ? type_operand(text, node.children[1]) : std::nullopt;
+    }
+    // An inspect's result type, its second child, is a type.
+    if (node.kind == expression_kind::inspect) {
+        for (auto index = std::size_t{0}; index < node.children.size(); ++index) {
+            if (index == 1) continue;
+            if (const auto found = type_operand(text, node.children[index])) return found;
+        }
+        return std::nullopt;
     }
     const auto cpp2_prefix = node.kind == expression_kind::prefix &&
         (text.tokens[node.op].text == "!" || text.tokens[node.op].text == "+" ||

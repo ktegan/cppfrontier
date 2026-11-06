@@ -121,6 +121,9 @@ struct local_use final {
     // initializer, or a whole argument for a `copy`, `move` or `forward`
     // parameter.
     bool passes = false;
+    // It passes the value on without moving it, in a defer body that does
+    // not declare it.
+    bool unmoved = false;
     // The inspect alternatives holding the mention, outermost first, as the
     // inspect expression and the index of the alternative among its children.
     std::vector<std::pair<const expression*, std::size_t>> alternatives;
@@ -598,6 +601,9 @@ struct analysis_context final {
     // and the number of defer statements registered outside it.
     std::vector<analysis_state>* throws = nullptr;
     std::size_t throw_defers = 0;
+    // In a defer body, the names declared outside it, which have no definite
+    // last use there, so passing one on does not move it.
+    const std::set<const scope_entry*>* unmoved = nullptr;
 
     // Whether moves are followed: for every tracked name under experiment
     // `use-after-move`, and for values of `@linear` types under `linear`.
@@ -725,6 +731,8 @@ auto uses_of_locals(const parsed_expression& text, const analysis_state& state,
             if (!passes) passes = context.callees.passes_by_value(value, point);
         }
         auto& use = result[entry].emplace_back(local_use{value.role, value.path.front(), passes});
+        use.unmoved = passes && value.role != mention_role::moved && context.unmoved != nullptr &&
+            context.unmoved->contains(entry);
         locate_use(text.tree(), value.path.front(), use);
         if (value.capture != nullptr) {
             if (const auto begin = value.capture->position_of(value.token)) {
@@ -789,6 +797,14 @@ auto analyze_moves(const statement& statement, const local_uses& uses, analysis_
         auto& local = state.locals.at(entry);
         if (!local.tracks_moves) continue;
         const auto linear = local.linear_type != nullptr;
+        if (std::any_of(local_uses.begin(), local_uses.end(),
+                        [](const local_use& use) { return use.unmoved; }) &&
+            context.first_report(*entry, "linear-not-consumed", statement.span)) {
+            context.diagnostics.push_back({"linear-not-consumed", diagnostic_severity::error,
+                statement.span, "a defer body does not move " + local.name +
+                ", which is declared outside it, so passing it on does not consume it - "
+                "write 'move " + local.name + "'"});
+        }
         auto pointers = std::vector<const local_use*>{};
         for (const auto& use : local_uses) pointers.push_back(&use);
         const auto paths = move_accesses(pointers, linear, contract);
@@ -1159,6 +1175,9 @@ auto run_defers(analysis_state& state, std::size_t registered, const analysis_co
     for (auto index = pending.size(); index-- > 0;) {
         context.defers->resize(registered + index);
         const auto& [defer, loop_depth] = pending[index];
+        auto outer = std::set<const scope_entry*>{};
+        for (const auto& local : state.locals) outer.insert(local.first);
+        body_context.unmoved = &outer;
         state = analyze_branch(defer->as<statement::block_form>().body, state, body_context,
                                loop_depth);
     }

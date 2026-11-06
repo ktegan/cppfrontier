@@ -99,7 +99,8 @@ auto invalid_expression(const statement_list& statements) -> std::optional<std::
 }
 
 auto parse_generated_members(std::string_view text, const ir_declaration& target,
-                             ir_program& program, source_span origin) -> generated_members {
+                             ir_program& program, source_span origin,
+                             const experiment_set& experiments) -> generated_members {
     const auto wrapper = std::string{"cppfrontier_generated: "} +
         (target.kind == declaration_kind::type ? "type" : "namespace") + " = {\n" +
         std::string{text} + "\n}\n";
@@ -114,7 +115,7 @@ auto parse_generated_members(std::string_view text, const ir_declaration& target
     };
     for (const auto& section : source.cpp2_sections()) {
         const auto tokens = tokenize(source, section.begin_line, section.end_line_exclusive);
-        auto parsed = parse_cpp2(source, tokens);
+        auto parsed = parse_cpp2(source, tokens, parse_options{{}, {}, experiments});
         if (auto error = first_error(parsed.diagnostics); !error.empty()) return {{}, error};
         auto built = build_ir(parsed.tree, std::move(scratch));
         if (auto error = first_error(built.diagnostics); !error.empty()) return {{}, error};

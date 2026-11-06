@@ -1836,8 +1836,9 @@ auto find_declaration(std::vector<ir_declaration>& declarations, symbol_id symbo
 
 // Parses a generated member of `target` into IR, allocating its symbols in `program`.
 auto parse_generated(const addition& value, const ir_declaration& target, ir_program& program,
-                     std::vector<diagnostic>& diagnostics) -> std::vector<ir_declaration> {
-    auto parsed = parse_generated_members(value.text, target, program, value.span);
+                     const experiment_set& experiments, std::vector<diagnostic>& diagnostics)
+    -> std::vector<ir_declaration> {
+    auto parsed = parse_generated_members(value.text, target, program, value.span, experiments);
     if (!parsed.error.empty()) {
         diagnostics.push_back({"autodiff", diagnostic_severity::error, value.span,
                                "AD: Generated code is not valid Cpp2 (" + parsed.error + "):\n" +
@@ -1847,11 +1848,12 @@ auto parse_generated(const addition& value, const ir_declaration& target, ir_pro
 }
 
 auto apply_additions(ir_program& program, const std::vector<addition>& additions,
-                     std::vector<diagnostic>& diagnostics) -> void {
+                     const experiment_set& experiments, std::vector<diagnostic>& diagnostics)
+    -> void {
     for (const auto& value : additions) {
         auto* target = find_declaration(program.declarations, value.target);
         if (target == nullptr) continue;
-        auto members = parse_generated(value, *target, program, diagnostics);
+        auto members = parse_generated(value, *target, program, experiments, diagnostics);
         auto position = target->members.end();
         if (value.before != invalid_symbol) {
             position = std::find_if(target->members.begin(), target->members.end(),
@@ -1869,7 +1871,7 @@ auto apply_additions(ir_program& program, const std::vector<addition>& additions
 
 // Runs one `@autodiff` on `type`.
 auto autodiff(ir_program& program, symbol_id type_symbol,
-              const std::vector<std::string>& arguments,
+              const std::vector<std::string>& arguments, const experiment_set& experiments,
               std::vector<diagnostic>& diagnostics) -> void {
     auto parents = std::unordered_map<const ir_declaration*, ir_declaration*>{};
     parents_of(program.declarations, nullptr, parents);
@@ -1908,12 +1910,13 @@ auto autodiff(ir_program& program, symbol_id type_symbol,
     const auto has_error = std::any_of(
         diagnostics.begin() + static_cast<std::ptrdiff_t>(previous_diagnostics), diagnostics.end(),
         [](const diagnostic& value) { return value.severity == diagnostic_severity::error; });
-    if (!has_error) apply_additions(program, ctx.additions, diagnostics);
+    if (!has_error) apply_additions(program, ctx.additions, experiments, diagnostics);
 }
 
 }
 
-auto apply_autodiff(ir_program& program, std::vector<diagnostic>& diagnostics) -> void {
+auto apply_autodiff(ir_program& program, const experiment_set& experiments,
+                    std::vector<diagnostic>& diagnostics) -> void {
     auto uses = std::vector<std::pair<symbol_id, std::vector<std::string>>>{};
     const auto collect = [&](const auto& self, const std::vector<ir_declaration>& declarations)
         -> void {
@@ -1926,7 +1929,7 @@ auto apply_autodiff(ir_program& program, std::vector<diagnostic>& diagnostics) -
     };
     collect(collect, program.declarations);
     for (const auto& [symbol, arguments] : uses) {
-        autodiff(program, symbol, arguments, diagnostics);
+        autodiff(program, symbol, arguments, experiments, diagnostics);
     }
 }
 
