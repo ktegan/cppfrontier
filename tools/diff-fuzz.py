@@ -400,7 +400,7 @@ class Gen:
         strs = self.vars_of(env, lambda v: v.ty == 'str')
         if strs: opts.append(('var', 5))
         if depth > 0: opts += [('cat', 2), ('tostr', 1)]
-        if depth > 0 and not simple: opts += [('interp', 3), ('inspect', 1)]
+        if depth > 0 and not simple: opts += [('interp', 3), ('inspect', 1), ('raw', 1)]
         getters = [v for v in env.all() if v.ty in self.types and self.types[v.ty].str_getters]
         if getters: opts.append(('getter', 2))
         sfuncs = [f for f in self.funcs if f.ret == 'str']
@@ -418,6 +418,12 @@ class Gen:
             return f'std::to_string({self.int_expr(env, depth - 1, simple)[0]})'
         if kind == 'interp':
             return self.interp(env, depth)
+        if kind == 'raw':
+            # upstream takes no format in a raw interpolation
+            d = self.pick(['', 'x', 'ab'])
+            parts = [f'({self.int_expr(env, depth - 1, True)[0]})$' for _ in range(r.randint(0, 2))]
+            text = f' "{self.pick(WORDS)}" '.join(parts) if parts else f'"{self.pick(WORDS)}"'
+            return f'std::string({"$" if parts else ""}R"{d}({text}){d}")'
         if kind == 'inspect':
             self.noufcs += 1
             s = self.int_expr(env, depth - 1, True)
@@ -1375,6 +1381,27 @@ class Gen:
         ts.mutators.append(lambda gen, env, o: f'{o}.put({gen.str_expr(env, 1)});')
         self.types[ts.name] = ts
 
+    def g_cpp1(self):
+        """Cpp1 declarations that Cpp2 code uses, placed anywhere in the file."""
+        r, out = self.rng, []
+        for _ in range(r.randint(1, 3)):
+            c = r.randrange(3)
+            if c == 0:
+                name = self.fresh('cf')
+                n = r.randint(1, 2)
+                ps = ', '.join(f'std::int64_t {p}' for p in 'ab'[:n])
+                out.append([f'auto {name}({ps}) -> std::int64_t {{ return ({" + ".join("ab"[:n])} * {r.randint(1, 5)}) % 1000; }}'])
+                self.funcs.append(Func(name, 'plain', ['int'] * n, 'int', bound=999, ufcs=True))
+            elif c == 1:
+                name = self.fresh('CM')
+                out.append([f'#define {name}(x) ((x) * {r.randint(1, 5)} % 1000)'])
+                self.funcs.append(Func(name, 'plain', ['int'], 'int', bound=999))
+            else:
+                name = self.fresh('cg')
+                out.append([f'inline std::int64_t {name} = {r.randint(0, 99)};'])
+                self.globals.vars.append(Var(name, 'int', mut=True, **{'global': True}))
+        return out
+
     # ---- whole program
     def program(self):
         r = self.rng
@@ -1384,6 +1411,7 @@ class Gen:
         if self.chance(0.4):
             self.apply = self.fresh('apply')
             self.decls.append([f'{self.apply}: (copy f, x: i64) -> i64 = f(x);'])
+        cpp1 = self.g_cpp1() if self.chance(0.25) else []
         functions = len(self.decls)
         for _ in range(r.randint(1, 6)):
             if self.chance(0.15):
@@ -1397,6 +1425,8 @@ class Gen:
             tail = self.decls[functions:]
             r.shuffle(tail)
             self.decls[functions:] = tail
+        for d in cpp1:
+            self.decls.insert(r.randrange(len(self.decls) + 1), d)
         return '\n'.join(l for d in self.decls for l in d) + '\n'
 
 
@@ -1525,7 +1555,7 @@ def upstream_deduced_order(text, res, work):
     at = int(where.group(1)) - 1
     for name in re.findall(r'\.(\w+)\(', lines[at] if at < len(lines) else ''):
         for k, line in enumerate(lines):
-            if re.match(rf'\s*{name}: \(', line) and k > at and '-> i64' not in line.split(')', 1)[-1]:
+            if k > at and re.match(rf'\s*{name}: \([^()]*(\([^()]*\))?[^()]*\) (-> _ )?=', line):
                 return True
     return False
 
@@ -1692,7 +1722,8 @@ def main():
         return 0
     seeds = [0] if args.file else [args.seed] if args.seed is not None else range(*map(int, args.seeds.split(':')))
     text = open(args.file).read() if args.file else None
-    args.out = os.path.abspath(args.out)
+    # the translators run in each program's work directory
+    args.out, args.bin, args.upstream_bin, args.runtime = map(os.path.abspath, (args.out, args.bin, args.upstream_bin, args.runtime))
     os.makedirs(args.out, exist_ok=True)
     for f in os.listdir(args.out):
         if f.startswith('seed-'):
