@@ -886,7 +886,9 @@ these differences.
   group before it are an octal character of up to three digits (`\01`, `\12`,
   and `\18` is `\1` and `8`), where upstream rejects them as references or
   reads every digit of a longer number, a group may be referenced before it
-  (`(?:\1b|(a))+`), which upstream rejects, and `\g0` is an error. Only a
+  (`(?:\1b|(a))+`), which upstream rejects, and `\g0` is an error. With the
+  `x` modifier, whitespace and comments at the start of a pattern are skipped,
+  where upstream matches them (`/ a/x` does not match `a`). Only a
   pattern's first parse error is reported.
 - `@regex` objects' `search(str, start)`, `match(str, start)` and
   `find_all(f, str, start)`, also with a length, search `str` from `start` as

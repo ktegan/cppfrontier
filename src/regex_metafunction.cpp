@@ -774,6 +774,7 @@ public:
         auto flags = 0u;
         if (!parser_group_modifiers(modifiers, flags)) return false;
         set_modifiers(flags);
+        pos_ = token_position(0, false, false);
         if (!parse_until('\0')) return false;
         for (const auto& reference : forward_references) {
             if (!reference.name.empty()) reference.token->id = get_named_group(reference.name);
@@ -812,13 +813,16 @@ public:
 private:
     // The position of the next token, skipping whitespace and comments for `x`/`xx`.
     [[nodiscard]] auto get_next_position(bool in_class, bool no_skip) const -> std::size_t {
+        return token_position(pos_ + 1, in_class, no_skip);
+    }
+    // The position of the token at or after `cur`.
+    [[nodiscard]] auto token_position(std::size_t cur, bool in_class, bool no_skip) const -> std::size_t {
         auto perl_syntax = false;
         if (!no_skip) {
             perl_syntax = in_class
                 ? has_modifier(flag_perl_code_syntax) && has_modifier(flag_perl_code_syntax_in_classes)
                 : has_modifier(flag_perl_code_syntax);
         }
-        auto cur = pos_ + 1;
         if (perl_syntax) {
             for (; cur < regex_.size(); ++cur) {
                 const auto c = regex_[cur];

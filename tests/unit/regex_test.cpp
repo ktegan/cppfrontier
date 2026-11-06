@@ -409,3 +409,29 @@ TEST_CASE("@regex reads octal escapes and references to later groups as Perl doe
     CHECK(message("(a)\\g0") ==
           "Error during parsing of regex '(a)\\g0' at position '5': Reference to invalid group 0.");
 }
+
+TEST_CASE("@regex skips whitespace and comments at the start of an x pattern",
+          "[regex][runtime][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "m: @regex type = {\n"
+        "    regex_space := R\"(/ a/x)\";\n"
+        "    regex_comment := R\"(/# start\n"
+        "a/x)\";\n"
+        "    regex_alternative := R\"(/ |b/x)\";\n"
+        "    regex_quoted := \"'  a'x\";\n"
+        "}\n"
+        "main: () -> int = {\n"
+        "    v: m = ();\n"
+        "    if v.regex_space.search(\"xa\").group_start(0) != 1 { return 1; }\n"
+        "    if v.regex_comment.search(\"xa\").group_start(0) != 1 { return 2; }\n"
+        "    if v.regex_alternative.search(\"b\").group_end(0) != 0 { return 3; }\n"
+        "    if !v.regex_quoted.match(\"a\").matched { return 4; }\n"
+        "    return 0;\n"
+        "}\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    REQUIRE_FALSE(result.has_errors());
+    const auto run = run_program(result.cpp1, "regex-x-start");
+    INFO(run.output);
+    REQUIRE_FALSE(run.timed_out);
+    CHECK(run.exit_status == 0);
+}
