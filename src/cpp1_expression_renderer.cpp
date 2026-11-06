@@ -1073,6 +1073,22 @@ private:
             found->has_this;
     }
 
+    // Whether the qualifier of `node`, which ends at `separator`, names a base
+    // of the type whose members are visible, as `Base` in `Base::f`.
+    [[nodiscard]] auto names_base_member(const expression& node, std::size_t separator) const
+        -> bool {
+        if (options_.scopes == nullptr || !options_.point.valid()) return false;
+        const auto* type = options_.scopes->enclosing_type(options_.point);
+        if (type == nullptr || type->bases.empty()) return false;
+        const auto qualifier = render_cpp1_expression_type(with_declared_types(
+            parse_dependent_type(*tokens_, node.first, separator, options_.scopes,
+                                 options_.point, {}, type_options()),
+            options_));
+        return std::ranges::any_of(type->bases, [&](const type_id& base) {
+            return render_cpp1_expression_type(base) == qualifier;
+        });
+    }
+
     // The Cpp1 type that the subject of an `is` or `inspect` names when it is
     // visibly a type: a fundamental type, a template type parameter, or a type
     // this translation unit declares or an alias of one, plainly or qualified.
@@ -1421,8 +1437,9 @@ private:
     // `_NONLOCAL` outside function bodies and in requires-expressions, where
     // it is constrained. A qualified name names a non-member, `x.N::f(args)`
     // is `N::f(x, args)`, unless `N::f` is a function with a `this` parameter
-    // of a type this translation unit declares: then it is the member call
-    // `x.N::f(args)`, as `this.Base::f()`.
+    // of a type this translation unit declares, or `N` is a base of the
+    // enclosing type: then it is the member call `x.N::f(args)`, as
+    // `this.Base::f()`.
     auto render_ufcs(const expression& node) -> std::string {
         const auto& callee = node.children.front();
         const auto& member = callee.children[1];
@@ -1446,7 +1463,8 @@ private:
             const auto support = alias || (is_support_name(token(member.first)) &&
                 (member.last == member.first + 1 || token(member.first + 1) == "<"));
             const auto separator = last_separator(member);
-            if (separator && token(member.first) != "::" && names_member_function(member)) {
+            if (separator && token(member.first) != "::" &&
+                (names_member_function(member) || names_base_member(member, *separator))) {
                 return object + "." + name + "(" + call_arguments(node, false) + ")";
             }
             if (support || token(member.first) == "::" || separator) {

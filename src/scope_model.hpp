@@ -70,6 +70,8 @@ public:
         std::string target;
         // The type a type alias names.
         std::string alias;
+        // The bases of a type, its `this: Base` members.
+        std::vector<type_id> bases;
         bool is_template = false;
         // A function whose first parameter is `this`.
         bool has_this = false;

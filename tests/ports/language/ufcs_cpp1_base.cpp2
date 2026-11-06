@@ -1,0 +1,65 @@
+// Source: types.md (`this: Base` bases) and functions.md (qualified UFCS).
+// Exercises: a qualified call `this.Base::f()` where `Base` is a base the
+// type declares with `this: Base` but which Cpp1 code declares, in this file
+// or a header: the call is the non-virtual member call `(*this).Base::f()`,
+// not the free call `Base::f(*this)`, also for a template base, in a type
+// template and in a function expression. A qualified namespace function
+// stays a free call.
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+struct shape {
+    virtual ~shape() = default;
+    virtual std::string name() const { return "shape"; }
+};
+
+template <typename T> struct holder {
+    T held{};
+    T get() const { return held; }
+};
+
+namespace util {
+    inline std::string loud(std::string const& s) { return s + "!"; }
+}
+
+circle: type = {
+    this: shape = ();
+    operator=: (out this) = { }
+    name: (override this) -> std::string = "circle of " + this.shape::name();
+    plain: (this) -> std::string = this.name().util::loud();
+    base_name: (this) -> std::string = {
+        f := :(c: circle) -> std::string = c.shape::name();
+        return f(this);
+    }
+}
+
+failure: type = {
+    this: std::runtime_error = ("bad");
+    operator=: (out this) = { }
+    message: (this) -> std::string = this.std::runtime_error::what();
+}
+
+numbers: type = {
+    this: std::vector<int> = (1, 2, 3);
+    operator=: (out this) = { }
+    count: (this) -> std::size_t = this.std::vector<int>::size();
+}
+
+boxed: <T> type = {
+    this: holder<T> = ();
+    operator=: (out this, v: T) = { holder<T> = (); this.held = v; }
+    get: (this) -> T = this.holder<T>::get() * 2;
+}
+
+main: () = {
+    c: circle = ();
+    std::cout << c.name() << "\n" << c.plain() << "\n" << c.base_name() << "\n";
+    f: failure = ();
+    std::cout << f.message() << "\n";
+    n: numbers = ();
+    std::cout << n.count() << "\n";
+    b: boxed<int> = (21);
+    std::cout << b.get() << "\n";
+}

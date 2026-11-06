@@ -210,15 +210,18 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `..._0 = xs`; upstream emits `_0 = xs`, which does not compile.
 - A qualified UFCS call is a direct call: `x.N::f(args)` is `N::f(x, args)`,
   or the member call `x.N::f(args)` when `N::f` is a function with a
-  `this` parameter of a type declared here, and
+  `this` parameter of a type declared here or `N` is a base of the enclosing
+  type, and
   `123.u8()` is `cpp2::u8(123)`. Upstream emits `CPP2_UFCS(N::f)(x, args)`,
   whose member test GCC 15 rejects, so `vec.std::ranges::sort()` does not
   compile with GCC 15.
 - A call `y.f()` in the initializer of an object named `f` is a member call
   whatever the object's declared type (#863, #864); upstream does this only for
-  deduced types. When `f` in `y.f<T>()` finds an object, the call is
-  `y.template f<T>()`, where upstream's `CPP2_UFCS_TEMPLATE(f<T>)` does not
-  compile (#889).
+  deduced types. So is `x.f()` in a function expression when `f` finds an
+  automatic local or parameter of an enclosing function, which upstream's
+  free-call test names uncaptured. When `f` in `y.f<T>()` finds an object,
+  the call is `y.template f<T>()`, where upstream's
+  `CPP2_UFCS_TEMPLATE(f<T>)` does not compile (#889).
 - A constructor or destructor with an expression body emits the expression as
   a statement, not a `return` (#822).
 - A body-less virtual destructor, `operator=: (virtual move this);`, is pure

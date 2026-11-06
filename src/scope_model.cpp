@@ -251,6 +251,9 @@ auto scope_model::add_declaration(const ir_declaration& declaration, std::size_t
     case declaration_kind::type:
         if (!declaration.alias.empty()) break;
         value.inner = add_scope(scope_kind::type, scope, ordinal, {declaration.span}, generated);
+        for (const auto& member : declaration.members) {
+            if (member.name == "this") value.bases.push_back(member.type);
+        }
         break;
     default:
         break;
