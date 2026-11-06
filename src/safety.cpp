@@ -917,13 +917,14 @@ auto analyze_expression(const statement& statement, const parsed_expression& tex
         auto& local = state.locals.at(entry);
         report_repeated_out(*entry, local, local_uses, text, statement.span, context);
         const auto at = [&](std::size_t token) { return token_span(text, token, statement.span); };
-        // A defer body is analyzed on each path that leaves its block, and an
-        // assignment in it constructs on all of them or none.
+        // An assignment that constructs `local` on some paths only.
         const auto report_mixed = [&](std::size_t token) {
             report_once(local, context.diagnostics, "use-before-initialization", at(token),
                 "local variable " + local.name + " cannot be initialized here, where it is "
                     "initialized on some paths only");
         };
+        // A defer body is analyzed on each path that leaves its block, and an
+        // assignment in it constructs on all of them or none.
         if (!is_pending(local)) {
             if (local.deferred && constructs) {
                 const auto access = initialization_access_of(local_uses, text.tree());
@@ -941,6 +942,12 @@ auto analyze_expression(const statement& statement, const parsed_expression& tex
             continue;
         }
         auto access = initialization_access_of(local_uses, text.tree());
+        // An assignment's right operand is evaluated first, so an `out`
+        // argument there initializes the local that the assignment assigns.
+        if (access.assignment && (access.out_argument || access.conditional_out)) {
+            access.assignment = false;
+            if (!access.out_argument) report_mixed(access.assigned);
+        }
         // Initializing a local that is initialized on some paths only reads it.
         const auto reinitialized = local.initialization == initialization_state::partial &&
             !local.conditional_out && (access.assignment || access.out_argument) &&

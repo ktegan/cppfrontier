@@ -600,7 +600,8 @@ leaves open.
   before its alternatives. A read evaluated after an
   `out` argument whenever it is evaluated reads the initialized object, as
   in `std::cout << h(out b) << b;`, `v: std::vector<int> = (init(out e), e);`
-  and `v[i] = init(out i);`. Other operands, such as those of `+` and the
+  and `v[i] = init(out i);`, and an assignment `x = init(out x);` assigns
+  the object its `out` argument initialized. Other operands, such as those of `+` and the
   arguments of a call, are unsequenced, so a read beside an `out` argument
   there is a use before initialization. Locals that one expression
   initializes must be initialized in declaration order in this evaluation

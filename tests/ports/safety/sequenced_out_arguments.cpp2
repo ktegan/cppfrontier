@@ -1,7 +1,8 @@
 // Source: guaranteed initialization (objects.md) with C++17 sequencing: an
 // `out` argument initializes a read that is evaluated after it, a later
 // operand of `<<` or `&&`, a later list element, an assignment's left
-// operand, or an `inspect` alternative after its subject. Locals that one expression initializes are checked in that
+// operand and the assignment itself (`r = make(out r)` assigns), or an
+// `inspect` alternative after its subject. Locals that one expression initializes are checked in that
 // order, so `second = make(out first)` initializes `first` first. Upstream
 // follows the text: it rejects `v[i] = make(out i)` and the assignment with
 // `first` declared first.
@@ -26,4 +27,7 @@ main: () = {
     d: int;
     x := inspect make(out d) -> int { is 2 = d + 10; is _ = 0; };
     std::cout << x << "\n";
+    r: int;
+    r = make(out r);
+    std::cout << r << "\n";
 }

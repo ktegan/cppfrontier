@@ -1196,3 +1196,22 @@ TEST_CASE("an assignment in a next clause is an initialization inside a loop",
               "local variable x cannot be initialized inside a loop");
     }
 }
+
+TEST_CASE("an out argument in an assignment's value initializes the local it assigns",
+          "[safety][initializers][hunt]") {
+    const auto messages = [](const std::string& body) {
+        auto result = cppfrontier::translator{}.translate_source(
+            "make: (out a: int) -> int = { a = 1; return 2; }\n" + body);
+        auto text = std::string{};
+        for (const auto& issue : result.diagnostics) text += issue.message + "; ";
+        return std::pair{text, result.cpp1};
+    };
+    const auto [assigned, cpp1] = messages("f: () -> int = { x: int; x = make(out x); return x; }\n");
+    CHECK(assigned.empty());
+    CHECK(cpp1.find("x.value() = make(cpp2::impl::out(&x));") != std::string::npos);
+    CHECK(messages("f: (c: bool) -> int = { x: int; x = c && make(out x) == 2; return x; }\n")
+              .first == "local variable x cannot be initialized here, where it is initialized "
+                        "on some paths only; ");
+    CHECK(messages("f: () -> int = { x: int; x = make(out x) + x; return x; }\n").first ==
+          "local variable x is used before it was initialized; ");
+}
