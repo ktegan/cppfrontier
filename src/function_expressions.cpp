@@ -246,14 +246,21 @@ auto capture_begin(const token_list& tokens, std::size_t begin, std::size_t posi
         if (value.kind == token_kind::identifier || value.kind == token_kind::pointer_dereference ||
             value.text == "this" || value.text == "that") {
             --current;
-            if (current > begin + 1 &&
-                (tokens[current - 1].text == "." || tokens[current - 1].text == "::")) {
+            if (current > begin && tokens[current - 1].text == "::") {
+                --current;
+                // A leading `::` names the global namespace, as in `::g$`.
+                if (current == begin) return current;
+                const auto& scope = tokens[current - 1];
+                if (scope.kind != token_kind::identifier && scope.text != ">" &&
+                    scope.text != ")") {
+                    return current;
+                }
+                continue;
+            }
+            if (current > begin + 1 && tokens[current - 1].text == ".") {
                 --current;
                 // The lexer reads the member call `x..f()` as two `.`.
-                if (tokens[current].text == "." && current > begin + 1 &&
-                    tokens[current - 1].text == ".") {
-                    --current;
-                }
+                if (current > begin + 1 && tokens[current - 1].text == ".") --current;
                 continue;
             }
             return current;
