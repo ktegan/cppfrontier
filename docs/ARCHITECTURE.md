@@ -243,6 +243,8 @@ remove exception or RTTI syntax from user source.
   copyable without duplicating statement trees.
 - Emission is position-aware, not byte-for-byte position-preserving. It adds
   `#line` directives and may synthesize forward declarations and includes.
+  A run of consecutive Cpp1 lines follows one `#line`, as upstream copies
+  it, so none splits a macro invocation or a block comment.
   Output follows upstream's phases: type forward declarations (plus function
   declarations that name no Cpp2 type, concept or function declared later,
   and no constexpr function, and, after a Cpp1 line or directive, nothing

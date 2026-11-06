@@ -4421,6 +4421,10 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     // emitted where it begins, and the lines it spans are not copied.
     auto next_declaration = program.declarations.begin();
     auto covered_through = std::uint32_t{0};
+    // The last source line copied, when nothing was emitted after it. A Cpp1
+    // line that follows it is copied without a `#line`, which could split a
+    // macro invocation or a block comment.
+    auto copied_through = std::uint32_t{0};
     for (auto index = prologue ? prologue->end : code_begin_index(source);
          index < source.lines().size(); ++index) {
         const auto& line = source.lines()[index];
@@ -4428,6 +4432,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         for (; next_declaration != program.declarations.end() &&
                next_declaration->span.begin.line <= line_number;
              ++next_declaration) {
+            copied_through = 0;
             auto rendered = moved_objects.contains(&*next_declaration) ? line_text{}
                 : render_type_definitions(render_type_definitions, *next_declaration);
             if (!rendered.empty()) {
@@ -4467,22 +4472,29 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             covered_through = std::max(covered_through, next_declaration->span.end.line);
         }
         if (line_number <= covered_through || line.category == source_category::cpp2) continue;
-        if (line.category == source_category::raw_string) {
+        if (line.category == source_category::raw_string || continues_line(source, index)) {
             output.add_verbatim_line(line_number, line.text);
-            continue;
-        }
-        if (continues_line(source, index)) {
-            output.add_verbatim_line(line_number, line.text);
+            copied_through = line_number;
             continue;
         }
         if (line.category == source_category::preprocessor ||
             line.category == source_category::import) {
             const auto header = include_header(line.text);
-            if (!header.empty() && !output.try_mark_include(header)) continue;
+            if (!header.empty() && !output.try_mark_include(header)) {
+                copied_through = 0;
+                continue;
+            }
         }
-        output.add_raw("\n");
-        emit_line(line_number, line.category == source_category::preprocessor
-            ? lowering_detail::cpp1_include_line(line.text) : line.text);
+        const auto text = line.category == source_category::preprocessor
+            ? lowering_detail::cpp1_include_line(line.text) : line.text;
+        if (copied_through != 0 && copied_through + 1 == line_number) {
+            output.add_verbatim_line(line_number, text);
+        }
+        else {
+            output.add_raw("\n");
+            emit_line(line_number, text);
+        }
+        copied_through = line_number;
     }
 
     const auto emit_chunks = [&](std::vector<line_chunk> chunks) {
