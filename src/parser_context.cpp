@@ -796,8 +796,8 @@ struct expression_problem final {
     // In an interpolation of the string literal `token`, the offset of the
     // fault in the literal's text.
     std::optional<std::size_t> offset;
-    // The token after a misleadingly spaced postfix operator, or the binary
-    // `*` or `&` before a list.
+    // The token after a misleadingly spaced postfix operator, the binary `*`
+    // or `&` before a list, or the name a misplaced statement parameter declares.
     std::string after;
 };
 
@@ -842,7 +842,14 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
     if (found && code == "juxtaposed-operands" && *found >= 2 &&
         std::ranges::find(parameter_only, tree.tokens[*found - 1].text) != parameter_only.end() &&
         (tree.tokens[*found - 2].text == "(" || tree.tokens[*found - 2].text == ",")) {
-        return problem("argument-passing", *found - 1);
+        auto marked = problem("argument-passing", *found - 1);
+        // `(copy x := v)` inside an expression is a misplaced statement parameter.
+        // Expression text lexes `:=` as `:` and `=`.
+        if (*found + 2 < tree.tokens.size() && tree.tokens[*found + 1].text == ":" &&
+            tree.tokens[*found + 2].text == "=" && tree.tokens[*found + 2].leading.empty()) {
+            marked.after = tree.tokens[*found].text;
+        }
+        return marked;
     }
     if (found) return problem(code, *found);
     // Otherwise the first token outside every parsed expression. An
@@ -1174,8 +1181,13 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                        ? std::string{"a for-comprehension is 'for range do (name) [if guard] "
                                      "yield value' - 'yield' is missing"}
                    : code == "argument-passing"
-                       ? "'" + word + "' cannot mark an argument - an argument is marked only "
-                         "'out', 'move' or 'forward'"
+                       ? problem->after.empty()
+                           ? "'" + word + "' cannot mark an argument - an argument is marked only "
+                             "'out', 'move' or 'forward'"
+                           : "'" + word + " " + problem->after + " := ...' is a statement "
+                             "parameter, which goes before the statement it belongs to, as '(" +
+                             word + " " + problem->after + " := value) if " + problem->after +
+                             " { ... }'"
                    : code == "statement-as-initializer"
                        ? "'" + word + "' begins a statement, not an expression"
                    : code == "empty-interpolation"
