@@ -1486,25 +1486,38 @@ using in =
 //
 template<typename T>
 class deferred_init {
-    alignas(T) std::byte data[sizeof(T)];
+    //  A union member, which a constant evaluation can construct
+    union { std::remove_cv_t<T> obj; };
     bool init = false;
 
-    auto t() -> T& { return *std::launder(reinterpret_cast<T*>(&data)); }
+    constexpr auto t() -> T& { return obj; }
 
     template<typename U>
     friend class out;
 
-    auto destroy() -> void         { if (init) { t().~T(); }  init = false; }
+    constexpr auto destroy() -> void { if (init) { std::destroy_at(std::addressof(obj)); }  init = false; }
 
 public:
     constexpr  deferred_init() noexcept       { }
     constexpr ~deferred_init() noexcept       { destroy(); }
     constexpr auto value()     noexcept -> T& { cpp2_default.enforce(init);  return t(); }
 
-    constexpr auto construct(auto&& ...args) -> void { cpp2_default.enforce(!init);  new (&data) T{CPP2_FORWARD(args)...};  init = true; }
+    constexpr auto construct(auto&& ...args) -> void { construct_from([&]{ return T{CPP2_FORWARD(args)...}; }); }
 
-    //  Constructs from the prvalue `make()` returns, which needs no copy or move
-    constexpr auto construct_from(auto&& make) -> void { cpp2_default.enforce(!init);  new (&data) T(make());  init = true; }
+    //  Constructs from the prvalue `make()` returns, which needs no copy or move,
+    //  except in a constant evaluation, which cannot use placement new
+    constexpr auto construct_from(auto&& make) -> void {
+        cpp2_default.enforce(!init);
+        if constexpr (std::is_move_constructible_v<std::remove_cv_t<T>>) {
+            if (std::is_constant_evaluated()) {
+                std::construct_at(std::addressof(obj), make());
+                init = true;
+                return;
+            }
+        }
+        ::new (static_cast<void*>(std::addressof(obj))) std::remove_cv_t<T>(make());
+        init = true;
+    }
 };
 
 
@@ -1519,7 +1532,7 @@ class out {
     bool has_t;
 
     //  Each out in a chain contains its own uncaught_count ...
-    int  uncaught_count   = Uncaught_exceptions();
+    int  uncaught_count   = std::is_constant_evaluated() ? 0 : Uncaught_exceptions();
     //  ... but all in a chain share the topmost called_construct_
     bool called_construct_ = false;
 
@@ -1539,7 +1552,7 @@ public:
     //  In the case of an exception, if the parameter was uninitialized
     //  then leave it in the same state on exit (strong guarantee)
     constexpr ~out() {
-        if (called_construct() && uncaught_count != Uncaught_exceptions()) {
+        if (called_construct() && !std::is_constant_evaluated() && uncaught_count != Uncaught_exceptions()) {
             cpp2_default.enforce(!has_t);
             dt->destroy();
             called_construct() = false;

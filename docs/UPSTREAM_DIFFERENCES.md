@@ -792,12 +792,16 @@ these differences.
   produces, so a type with no copy or move constructor can be initialized from
   a list without narrowing.
 - Generated code includes the headers in `runtime/`, which are upstream's
-  `include/` headers with four patches to `cpp2util.h`: a bounds-checked
+  `include/` headers with five patches to `cpp2util.h`: a bounds-checked
   subscript builds its message only on failure, so it works in a constant
   expression; `unchecked_cast` falls back to `reinterpret_cast` when
   `static_cast` does not apply; `deferred_init` and `out` have
-  `construct_from`; and `finally_presuccess` is constexpr, so a `==`
-  function's postconditions are checked in a constant evaluation. See
+  `construct_from`; `finally_presuccess` is constexpr, so a `==`
+  function's postconditions are checked in a constant evaluation; and
+  `deferred_init` holds its object in a union, and `out` reads the count of
+  uncaught exceptions only at run time, so a `==` function with a named
+  return value, a local initialized later or an `out` argument is a constant
+  expression (`constexpr-deferred` port). See
   [runtime/README.md](../runtime/README.md).
 - The runtime also carries additions and headers used only by experiments,
   listed in [runtime/README.md](../runtime/README.md). They do not change
