@@ -4446,16 +4446,23 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                         result.begin_line(object.span.begin.line, object.span.end.line);
                         result.append(std::move(text));
                     });
-                // A using-declaration waits for the functions it names.
+                // A using-declaration waits for the functions it names, here
+                // in its namespaces inside this one.
                 for (auto pending = waiting_usings.begin(); pending != waiting_usings.end();) {
-                    if (pending->path.empty() || pending->path.back() != &declaration ||
-                        is_late_using(*pending->declaration)) {
+                    const auto inside = std::ranges::find(pending->path, &declaration);
+                    if (inside == pending->path.end() || is_late_using(*pending->declaration)) {
                         ++pending;
                         continue;
                     }
+                    auto text = line_text{};
+                    for (auto space = inside + 1; space != pending->path.end(); ++space) {
+                        text += namespace_head((*space)->name) + " { ";
+                    }
+                    text.append(std::move(pending->text));
+                    for (auto space = inside + 1; space != pending->path.end(); ++space) text += " }";
                     result += "\n";
                     result.begin_line(pending->declaration->span.begin.line);
-                    result.append(std::move(pending->text));
+                    result.append(std::move(text));
                     late_usings.erase(pending->declaration);
                     pending = waiting_usings.erase(pending);
                 }
