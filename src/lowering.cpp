@@ -3966,10 +3966,17 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     [&](const auto& token) { return token.text == lambda.name; });
             });
     };
+    // A lambda in a member function with `this`, directly or in other
+    // lambdas, captures `this`; a default argument cannot.
     const auto in_member_with_this = [&](const ir_declaration& lambda) {
+        const auto* inner = &lambda;
         const auto* innermost = enclosing_function(lambda);
-        // A default argument cannot capture `this`.
-        return innermost != nullptr && !in_default_argument(lambda) &&
+        while (innermost != nullptr && !in_default_argument(*inner) &&
+               is_function_expression_name(innermost->name)) {
+            inner = innermost;
+            innermost = enclosing_function(*inner);
+        }
+        return innermost != nullptr && !in_default_argument(*inner) &&
             innermost->scope == declaration_scope::type_scope && receiver(*innermost) != nullptr;
     };
     const auto unsafe_blocks = options.experiments.enabled("unsafe")

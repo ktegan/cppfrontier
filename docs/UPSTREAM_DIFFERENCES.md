@@ -612,11 +612,13 @@ these differences.
   constructor with no parameter besides `this`, so its converting
   constructors convert implicitly. A list `return (a, b);` from `-> T` is
   `return T{a, b};`, where upstream writes `return { a, b };`.
-- A function expression directly in a member function with `this` captures
-  `[this]`, so it reads members and calls member functions by UFCS, and a
-  local or parameter of the member function named without `$` is rejected by
-  the Cpp1 compiler, as in any other function. Upstream captures `[&]`, which
-  captures such a name by reference, and a stored lambda then dangles.
+- A function expression in a member function with `this`, directly or
+  nested in others, captures `[this]`, so it reads members and calls member
+  functions by UFCS, and a local or parameter of the member function named
+  without `$` is rejected by the Cpp1 compiler, as in any other function.
+  Upstream captures `[&]` in the outermost one, which captures such a name by
+  reference, so a stored lambda then dangles, and nothing in nested ones
+  (`nested_lambda_this` port).
 - The value after `is` is one prefix expression, as operands of the binary
   operators are, so `x is 1 + 1` is `(x is 1) + 1` and
   `x is 1 && y is 2` is two tests. Upstream takes the rest of the
