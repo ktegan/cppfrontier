@@ -20,3 +20,9 @@ lambda capture
 lambda other
   twice 4
   move a
+postcondition
+  copy a
+  checked
+postcondition capture
+  move a
+  captured

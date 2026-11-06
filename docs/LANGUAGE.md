@@ -536,7 +536,8 @@ leaves open.
   is not when a handler may mention the name after it.
 - **Postconditions** are checked after a `return`'s value is computed, and a
   postcondition's mention is a use after every exit, so no mention in the
-  body of a parameter that a postcondition mentions is its last use, and
+  body of a parameter that a postcondition mentions is its last use, nor in a
+  `move this` function a member's when a postcondition mentions a member, and
   `return s;` checks them before Cpp1 moves `s` into the result. A
   constructor's member initializers run before its captures are taken, so
   `name = s;` does not move the `s` that `s$` reads. `(move s)` moves

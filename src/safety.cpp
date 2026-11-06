@@ -1911,6 +1911,16 @@ auto expression_body_text(const parsed_expression& body) -> parsed_expression {
     return body;
 }
 
+// Whether `entry` is a member of `owner` whose mention uses an object of it:
+// not a nested type, an `==` member or a template parameter.
+auto object_member(const scope_model& scopes, const scope_entry& entry, const scope_entry& owner)
+    -> bool {
+    using enum scope_model::entry_kind;
+    return entry.kind != template_parameter && entry.kind != type &&
+        entry.kind != concept_declaration && !(entry.kind == object && entry.is_static_or_alias) &&
+        scopes.declared_in(entry, owner);
+}
+
 struct last_use_candidate final {
     const scope_entry* target = nullptr;
     last_use_kind kind = last_use_kind::move;
@@ -2112,14 +2122,8 @@ private:
     [[nodiscard]] auto matches(const use_site& site) const -> bool {
         if (site.target == nullptr) return false;
         if (site.target == candidate_->target) return true;
-        // A member of a `move this` receiver's type is a use of it, except a
-        // nested type or an `==` member, which is not part of the object.
-        using enum scope_model::entry_kind;
-        const auto kind = site.target->kind;
         return candidate_->type != nullptr && !site.function_name &&
-            kind != template_parameter && kind != type && kind != concept_declaration &&
-            !(kind == object && site.target->is_static_or_alias) &&
-            scopes_.declared_in(*site.target, *candidate_->type);
+            object_member(scopes_, *site.target, *candidate_->type);
     }
 
     // Records the last mention in `sites` unless `live`, `returned` or it is not
@@ -2521,13 +2525,14 @@ auto find_local_last_uses(last_use_finder& finder, const scope_model& scopes,
     }
 }
 
-// Whether a checked postcondition of `declaration` mentions `name`, in a
-// constructor also by a capture, which follows the member initializers.
-auto in_postcondition(const ir_declaration& declaration, std::string_view name) -> bool {
+// Whether a checked postcondition of `declaration` has a mention that
+// `named` accepts, in a constructor also by a capture, which follows the
+// member initializers.
+auto in_postcondition(const ir_declaration& declaration, const auto& named) -> bool {
     const auto mentions = [&](const parsed_expression& text) {
         auto found = false;
         for_each_mention(text.tree(), [&](const mention& value) {
-            found = found || value.name() == name;
+            found = found || named(value);
         });
         return found;
     };
@@ -2621,7 +2626,10 @@ auto find_last_uses(const ir_program& program, const scope_model& scopes,
             const auto* entry = scopes.declared_as(parameter);
             if (entry != nullptr && kind && movable_name(parameter.name)) {
                 candidates.push_back({entry, *kind, parameter.passing != passing_style::forward,
-                                      nullptr, in_postcondition(declaration, parameter.name)});
+                                      nullptr, in_postcondition(declaration,
+                                          [&](const mention& value) {
+                                              return value.name() == parameter.name;
+                                          })});
             }
         }
         const auto inside = scopes.inside(declaration.symbol);
@@ -2632,7 +2640,13 @@ auto find_last_uses(const ir_program& program, const scope_model& scopes,
             // reference, so after one that names a member, the object may be
             // read wherever it is called: no member is moved.
             const auto* self = scopes.declared_as(declaration.parameters.front());
-            const auto candidate = last_use_candidate{self, last_use_kind::this_member, false, type};
+            // A postcondition that mentions a member uses the object after every exit.
+            const auto candidate = last_use_candidate{self, last_use_kind::this_member, false, type,
+                in_postcondition(declaration, [&](const mention& value) {
+                    const auto* target = scopes.lookup(value.name(), inside);
+                    return target != nullptr &&
+                        (target == self || object_member(scopes, *target, *type));
+                })};
             if (self != nullptr && std::ranges::none_of(program.declarations,
                     [&](const ir_declaration& lambda) {
                         return is_function_expression_name(lambda.name) &&

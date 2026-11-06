@@ -5,7 +5,9 @@
 // not moved, and they do not keep an earlier member mention from being the
 // last use. A function expression that names a member reads it through the
 // `this` it captures by reference, so no member is moved, while one that
-// names none, or captures a member's value, leaves the moves alone.
+// names none, or captures a member's value, leaves the moves alone. A
+// postcondition that names a member reads it after the body, so no member is
+// moved, while one that captures a member's value on entry does not.
 #include <iostream>
 #include <string>
 #include <vector>
@@ -60,6 +62,14 @@ box: type = {
         std::cout << "  twice (twice(2))$\n";
         sink(a);
     }
+    checked: (move this) post(a.name == "a") = {
+        sink(a);
+        std::cout << "  checked\n";
+    }
+    captured: (move this) post(a.name$ == "a") = {
+        sink(a);
+        std::cout << "  captured\n";
+    }
 }
 
 main: () = {
@@ -77,4 +87,8 @@ main: () = {
     box().lambda_capture();
     std::cout << "lambda other\n";
     box().lambda_other();
+    std::cout << "postcondition\n";
+    box().checked();
+    std::cout << "postcondition capture\n";
+    box().captured();
 }

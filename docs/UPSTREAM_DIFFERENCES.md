@@ -580,7 +580,8 @@ these differences.
   contract group, which a constant evaluation cannot, so such a function
   with contracts is never a constant expression.
 - A parameter mentioned in a postcondition is never moved by its last
-  mention in the body, since the postcondition uses it later, and `return s;`
+  mention in the body, since the postcondition uses it later, nor a member of
+  a `move this` receiver when a postcondition mentions a member, and `return s;`
   checks the postconditions before Cpp1 moves `s` into the result; upstream
   moves it in the body, so the postcondition sees a moved-from value, as it
   does for an expression body `= s;`, and a constructor's capture `s$` or
