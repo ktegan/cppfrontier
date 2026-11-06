@@ -62,7 +62,7 @@ auto is_passing_word(std::string_view text) -> bool {
 }
 
 // A `:` begins an unnamed function where an expression can begin: after an
-// operator, a bracket other than `)` or `]`, a keyword that an expression
+// operator other than a member access `.` or `..`, a bracket other than `)` or `]`, a keyword that an expression
 // follows (`return`, `for`, `if`, `while`, `throw`, `is`, a loop's `next` or a
 // comprehension's `yield`), or the `)` of a `for` statement's `do (e)`. After
 // a name it declares that name.
@@ -103,7 +103,7 @@ auto begins_function_expression(const token_list& tokens, std::size_t position) 
             left.kind == token_kind::pointer_dereference || left.text == ")" || left.text == "]";
     }
     return previous.kind == token_kind::punctuation && previous.text != ")" &&
-        previous.text != "]" &&
+        previous.text != "]" && previous.text != "." && previous.text != ".." &&
         previous.text != ">" && previous.text != ">>" && !previous.text.starts_with("operator");
 }
 
