@@ -128,8 +128,9 @@ states the rules in full.
 ## Parameters, returns and templates
 
 - **Typed `in`.** A non-dependent type is `cpp2::impl::in<T>`, which chooses
-  by-value or `const&` in Cpp1. A dependent type is `T const&` and a deduced
-  one `auto const&`. No copy-cost analysis is made; `in_ref` asks for a
+  by-value or `const&` in Cpp1. A dependent type is `T const&`, as is a
+  constructor's type that names a template parameter of its class, so class
+  template argument deduction sees it, and a deduced one is `auto const&`. No copy-cost analysis is made; `in_ref` asks for a
   reference.
 - **`typename`** is added to a qualified name whose first component is an
   enclosing template type parameter, or whose scope has template arguments

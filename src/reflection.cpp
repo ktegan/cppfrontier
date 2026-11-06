@@ -177,6 +177,7 @@ auto classify_special_member(const ir_declaration& type, ir_declaration& member,
             }
         }
     }
+    if (is_constructor(member)) member.owner_template_parameters = type.template_parameters;
     if (const auto* self = receiver(member); self != nullptr && is_constructor(member) &&
         self->this_specifier != virtual_specifier::none) {
         diagnostics.push_back({

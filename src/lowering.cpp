@@ -291,15 +291,19 @@ auto template_head_names(const ir_declaration& declaration) -> std::set<std::str
     return names;
 }
 
+auto mentions_template_parameter(const std::vector<template_parameter>& parameters,
+                                 const type_id& type) -> bool {
+    return std::any_of(parameters.begin(), parameters.end(), [&](const auto& parameter) {
+        return !parameter.name.empty() && mentions_name(type, parameter.name);
+    });
+}
+
 // A type naming any template parameter, including a non-type one such as
 // `N` in `std::array<T, N>`: `cpp2::impl::in<...>` would make it non-deducible.
 auto is_dependent_parameter_type(const declaration_signature& declaration, const type_id& type)
     -> bool {
-    if (type.core().has_type_marker) return true;
-    return std::any_of(declaration.template_parameters.begin(),
-                       declaration.template_parameters.end(), [&](const auto& parameter) {
-                           return !parameter.name.empty() && mentions_name(type, parameter.name);
-                       });
+    return type.core().has_type_marker ||
+        mentions_template_parameter(declaration.template_parameters, type);
 }
 
 auto is_member_that(const ir_declaration& declaration, std::size_t index) -> bool {
@@ -1544,9 +1548,13 @@ auto render_function_parameters(const ir_declaration& declaration, bool with_def
             }
             type = "std::type_identity_t<" + render_cpp1_type(parsed_parameter.type) + ">";
         }
+        // A constructor's type naming its class's template parameter is deduced
+        // by class template argument deduction.
         if (parsed_parameter.passing == passing_style::in && !parsed_parameter.is_variadic &&
             !has_deduced_type(parsed_parameter.type) &&
             !is_dependent_parameter_type(declaration, parsed_parameter.type) &&
+            !mentions_template_parameter(declaration.owner_template_parameters,
+                                         parsed_parameter.type) &&
             !is_member_that(declaration, index)) {
             result += prefix + "cpp2::impl::in<" + type + "> " + name;
             continue;
