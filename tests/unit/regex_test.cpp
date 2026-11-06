@@ -435,3 +435,26 @@ TEST_CASE("@regex skips whitespace and comments at the start of an x pattern",
     REQUIRE_FALSE(run.timed_out);
     CHECK(run.exit_status == 0);
 }
+
+TEST_CASE("@regex rejects an unmatched bracket and a group name Perl rejects, and reads character "
+          "set modifiers", "[regex][diagnostics][hunt]") {
+    const auto message = [](const std::string& pattern) {
+        const auto result = cppfrontier::translator{}.translate_source(
+            "t: @regex type = { regex := R\"(" + pattern + ")\"; }\n");
+        return result.diagnostics.empty() ? std::string{} : result.diagnostics.front().message;
+    };
+    CHECK(message("a)b") ==
+          "Error during parsing of regex 'a)b' at position '1': Unmatched closing bracket.");
+    CHECK(message("a\\)[)]").empty());
+    CHECK(message("(?<1a>x)") == "Error during parsing of regex '(?<1a>x)' at position '5': Group "
+                                 "name must start with a non-digit word character.");
+    CHECK(message("(?<_a1>x)\\k<_a1>").empty());
+    CHECK(message("(?a)(?aa:x)(?^l:y)(?dp)z").empty());
+    CHECK(message("/x/a").empty());
+    CHECK(message("(?-a)x") == "Error during parsing of regex '(?-a)x' at position '4': Regexp "
+                               "modifier \"a\" may not appear after the \"-\".");
+    CHECK(message("(?al)x") == "Error during parsing of regex '(?al)x' at position '4': Regexp "
+                               "modifiers \"a\" and \"l\" are mutually exclusive.");
+    CHECK(message("(?u)x") == "Error during parsing of regex '(?u)x' at position '3': Unicode rules "
+                              "(modifier \"u\") are not supported.");
+}

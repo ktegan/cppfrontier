@@ -888,7 +888,12 @@ these differences.
   reads every digit of a longer number, a group may be referenced before it
   (`(?:\1b|(a))+`), which upstream rejects, and `\g0` is an error. With the
   `x` modifier, whitespace and comments at the start of a pattern are skipped,
-  where upstream matches them (`/ a/x` does not match `a`). Only a
+  where upstream matches them (`/ a/x` does not match `a`). As in Perl, an
+  unmatched `)` is an error (upstream matches it as a character), a group
+  name must be a word that does not start with a digit, and the character set
+  modifiers `a`, `aa`, `d` and `l`, which match ASCII as the default rules do,
+  and `p` are accepted, as notes/regex_status.md lists them (upstream rejects
+  them); `u`, Unicode rules, is an error. Only a
   pattern's first parse error is reported.
 - `@regex` objects' `search(str, start)`, `match(str, start)` and
   `find_all(f, str, start)`, also with a length, search `str` from `start` as
