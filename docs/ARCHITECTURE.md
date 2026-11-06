@@ -246,23 +246,30 @@ remove exception or RTTI syntax from user source.
   Output follows upstream's phases: type forward declarations (plus function
   declarations that name no Cpp2 type, concept or function declared later,
   and no constexpr function,
+  then the type aliases and `==` constants that concepts and type template
+  heads and `requires` clauses name, when they need nothing defined later
+  and follow no Cpp1 line,
   then the types again with the template parameter defaults that name a Cpp2
-  type, then concepts, then the forward declarations of types a concept
-  constrains),
+  type or object, and the types whose template parameter types, constraints
+  or `requires` clause name an object or a function, then concepts, then the
+  forward declarations of types a concept constrains; a type whose template
+  parameter types, constraints or `requires` clause name a Cpp2 type is
+  first declared with its definition),
   then type definitions, Cpp1 lines and
   remaining function declarations (and `extern` declarations of typed
-  namespace-scope objects) in source order, then the declarations marked
+  namespace-scope objects, and using-declarations of Cpp2 functions, each
+  once the functions it names are declared) in source order, then the declarations marked
   `is_defined_last` (a trait's `Trait_calls`), then function and out-of-line
   member definitions,
-  using-declarations of Cpp2 functions, and the objects' definitions in source
+  the other using-declarations of Cpp2 functions, and the objects' definitions in source
   order, and last the metafunctions' `trailing_cpp1`. A definition that names
   a later function with a deduced return type, or uses the token of a later
   deduced operator, waits until after that function's definition and is
   emitted in its namespaces; objects keep their order. Of definitions that
   wait for each other, the earliest is emitted first, then those that waited
   only for it. A
-  namespace-scope object, `==` constant, function or type named by the Cpp1
-  text of an earlier member of its namespace is declared (a constexpr function
+  namespace-scope object, `==` constant, function, type or namespace alias
+  named by the Cpp1 text of an earlier member of its namespace is declared (a constexpr function
   or a type defined) before that member, with the later constants and constexpr
   functions it names, when nothing it names is declared between them; a
   constexpr function defined with the other functions moves its definition

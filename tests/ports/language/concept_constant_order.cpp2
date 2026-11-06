@@ -1,0 +1,33 @@
+// Source: hello-world.md "Order-independent by default": a concept, and a
+// type's template parameter default or `requires` clause, may name a type
+// alias, `==` constant or function declared before or after them, through
+// other aliases and constants; such an alias may name a type that a later
+// type holds, which is then defined first. Upstream emits concepts and type
+// template heads before every alias, constant and function, which does not
+// compile.
+limit: int == 2;
+Small: <T> concept = std::ssize(std::array<int, sizeof(T)>()) <= limit * scale;
+Exact: <T> concept = std::is_same_v<T, Id>;
+Grid: <T, N: int = side> type = { public cells: std::array<T, N> = (); }
+Box: <T: type = Id> type = { public v: T = 3; }
+Wide: <T> type requires (std::ssize(std::array<int, sizeof(T)>()) >= limit) = {
+    public w: T = 4;
+}
+Same: <T> type requires std::is_same_v<T, Alias> && enabled<T>() = { public s: T = 5; }
+Holder: type = { public pair: Pair = (); }
+Pair: type == std::array<Cell, 2>;
+Paired: <T> concept = std::is_same_v<T, Pair>;
+Cell: @struct type = { c: int = 6; }
+Id: type == Alias;
+Alias: type == int;
+scale: int == 2;
+side: int == limit + 1;
+enabled: <T> () -> bool == true;
+small: <T: Small> (t: T) -> int = 1;
+exact: <T: Exact> (t: T) -> int = 2;
+paired: <T: Paired> (t: T) -> int = t[1].c;
+main: () = {
+    std::cout << small('c') << exact(0) << paired(Holder().pair) << " "
+              << Grid<int>().cells.size() << Box().v << Holder().pair[0].c << " "
+              << Wide<int>().w << Same<int>().s << "\n";
+}
