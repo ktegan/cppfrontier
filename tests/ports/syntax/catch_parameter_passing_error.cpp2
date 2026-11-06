@@ -1,0 +1,13 @@
+// Source: functions.md "throw, try, catch": a catch parameter is
+// initialized by the exception, an lvalue, so it can be `in`, `copy` or
+// `inout`, but not `move` or `forward`, which would be the Cpp1 rvalue
+// reference catch parameter `E&&` (upstream: "a catch handler must be an
+// 'in' parameter").
+// expect-error: catch_parameter_passing_error.cpp2(10,12): error: a catch parameter cannot be 'move' or 'forward'
+// expect-error: catch_parameter_passing_error.cpp2(12,12): error: a catch parameter cannot be 'move' or 'forward'
+main: () = {
+    try { throw(1); }
+    catch (move e: int) { _ = e; }
+    try { throw(2); }
+    catch (forward e: int) { _ = e; }
+}

@@ -2159,6 +2159,25 @@ TEST_CASE("pointer declarations cannot be initialized to null", "[diagnostics-pa
     CHECK(has_error(lines, "2:15: " + message));
 }
 
+TEST_CASE("constant and template parameter pointers cannot be initialized to null",
+          "[diagnostics-parity][hunt]") {
+    const auto lines = error_lines(
+        "g: *int == nullptr;\nS: type = { q: *const int == 0; }\n"
+        "h: <p: *int = nullptr, n: int = 0> () = {}\n"
+        "T: <q: **int = (0)> type = { m: <r: *int = nullptr> () = {} }\n"
+        "main: () = { f := :<s: *int = nullptr> () = {}; }\n"
+        "x: int = 1;\nk: <t: *const int = x&> () = {}\n");
+    const auto message = std::string{"pointer cannot be initialized to null or int - leave it "
+        "uninitialized and then set it to a non-null value when you have one"};
+    CHECK(has_error(lines, "1:12: " + message));
+    CHECK(has_error(lines, "2:30: " + message));
+    CHECK(has_error(lines, "3:15: " + message));
+    CHECK(has_error(lines, "4:16: " + message));
+    CHECK(has_error(lines, "4:44: " + message));
+    CHECK(has_error(lines, "5:31: " + message));
+    CHECK(lines.size() == 6);
+}
+
 TEST_CASE("upstream parse diagnostics for invalid declarations", "[diagnostics-parity]") {
     CHECK(has_error(error_lines("main: () = {\n  using\n}\n"),
                     "3:1: expected valid id-expression after 'using'"));
@@ -2770,8 +2789,9 @@ TEST_CASE("for ranges may be function expressions and next clauses may discard",
         "    for v next _ = 0 do (j) std::cout << j;\n"
         "}\n");
     INFO(cpp1);
-    CHECK(cpp1.find("for (auto const& i : [_0 = v]() mutable -> decltype(auto) { return _0; }())") !=
+    CHECK(cpp1.find("for (auto&& __cpp2_element_5_5 : [_0 = v]() mutable -> decltype(auto) { return _0; }())") !=
           std::string::npos);
+    CHECK(cpp1.find("auto const& i = CPP2_FORWARD(__cpp2_element_5_5);") != std::string::npos);
     CHECK(cpp1.find("static_cast<void>([](auto&& x) -> decltype(auto) { return CPP2_FORWARD(x); }(v));") !=
           std::string::npos);
     CHECK(cpp1.find("static_cast<void>(0);") != std::string::npos);
@@ -4365,4 +4385,50 @@ TEST_CASE("a function expression in a member function captures only this by refe
     // An uncaptured local `x` is rejected by the Cpp1 compiler, not captured by reference.
     CHECK(result.cpp1.find("[this, _0 = cpp2::move(x)]() mutable -> int {") != std::string::npos);
     CHECK(result.cpp1.find("[this]() -> int { return x; }") != std::string::npos);
+}
+
+TEST_CASE("a deduced move statement or loop parameter takes only an rvalue, and a typed "
+          "forward one a value convertible to its type", "[pipeline][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "main: () = {\n"
+        "    s: std::string = \"abc\";\n"
+        "    v: std::vector<std::string> = (\"a\");\n"
+        "    (move u := s) { _ = u; }\n"
+        "    for v do (move x) { _ = x; }\n"
+        "    for v next s += \".\" do (move y) { _ = y; }\n"
+        "    for v do (forward f: int) { _ = f; }\n"
+        "    (forward g: int = s) { _ = g; }\n"
+        "    _ = s;\n"
+        "}\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    CHECK(result.cpp1.find("auto&& u{s}; static_assert(!std::is_lvalue_reference_v<decltype(u)>, "
+                           "\"a 'move' parameter takes an rvalue\");") != std::string::npos);
+
+    const auto compiler = std::string{CPPFRONTIER_GXX};
+    if (compiler.empty()) SKIP("g++ is unavailable");
+    const auto scratch = test_support::scratch_directory("cppfrontier-move-statement-parameter");
+    std::filesystem::create_directories(scratch);
+    const auto cpp1_path = scratch / "move-statement-parameter.cpp";
+    test_support::write_file(cpp1_path,
+        "#define CPP2_INCLUDE_STD Yes\n#include \"cpp2util.h\"\n" + result.cpp1);
+    const auto compiler_result = test_support::run_process(
+        {compiler, "-std=c++23", "-I", CPPFRONTIER_RUNTIME_INCLUDE, "-fsyntax-only",
+         cpp1_path.string()}, scratch, std::chrono::seconds{60});
+    INFO(compiler_result.output);
+    CHECK(compiler_result.exit_status != 0);
+    // Each failure is on its parameter's line.
+    for (const auto* line : {"input.cpp2:4:", "input.cpp2:5:", "input.cpp2:6:"}) {
+        const auto at = compiler_result.output.find(line);
+        REQUIRE(at != std::string::npos);
+        CHECK(compiler_result.output.find("error: static assertion failed: a 'move' parameter",
+                                          at) == compiler_result.output.find("error:", at));
+    }
+    for (const auto* line : {"input.cpp2:7:", "input.cpp2:8:"}) {
+        const auto at = compiler_result.output.find(line);
+        REQUIRE(at != std::string::npos);
+        CHECK(compiler_result.output.find("error: static assertion failed: a 'forward' parameter",
+                                          at) == compiler_result.output.find("error:", at));
+    }
 }

@@ -197,15 +197,25 @@ TEST_CASE("integer division and modulo operands receive runtime checks",
           "left %= CPP2_ASSERT_NOT_ZERO(CPP2_TYPEOF(left),right)");
 }
 
-TEST_CASE("division checks use the immediate numerator and denominator terms",
+TEST_CASE("division checks use the whole numerator and the immediate denominator",
           "[emitter][expressions][division][precedence]") {
     CHECK(cppfrontier::render_cpp1_expression("a * b / c") ==
-          "a * b / CPP2_ASSERT_NOT_ZERO(CPP2_TYPEOF(b),c)");
+          "a * b / CPP2_ASSERT_NOT_ZERO(CPP2_TYPEOF(a * b),c)");
     CHECK(cppfrontier::render_cpp1_expression("a / b / c") ==
           "a / CPP2_ASSERT_NOT_ZERO(CPP2_TYPEOF(a),b) / "
-          "CPP2_ASSERT_NOT_ZERO(CPP2_TYPEOF(b),c)");
+          "CPP2_ASSERT_NOT_ZERO(CPP2_TYPEOF(a / b),c)");
     CHECK(cppfrontier::render_cpp1_expression("f(a) / (b + c)") ==
           "f(a) / CPP2_ASSERT_NOT_ZERO(CPP2_TYPEOF(f(a)),(b + c))");
+}
+
+TEST_CASE("division check operands with commas are one macro argument each",
+          "[emitter][expressions][division][hunt]") {
+    CHECK(cppfrontier::render_cpp1_expression("f<a, b>() / g<c, d>()") ==
+          "f<a, b>() / CPP2_ASSERT_NOT_ZERO(CPP2_TYPEOF((f<a, b>())),(g<c, d>()))");
+    CHECK(cppfrontier::render_cpp1_expression("f(a, b) / c") ==
+          "f(a, b) / CPP2_ASSERT_NOT_ZERO(CPP2_TYPEOF(f(a, b)),c)");
+    CHECK(cppfrontier::render_cpp1_expression("type_of(f<a, b>())") ==
+          "CPP2_TYPEOF((f<a, b>()))");
 }
 
 TEST_CASE("division checks can be disabled", "[emitter][expressions][division][options]") {

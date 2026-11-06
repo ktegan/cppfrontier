@@ -159,8 +159,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `T const&`; upstream adds the receiver's `const` again, `int const const&`,
   which does not compile.
 - `throw;` rethrows, as in Cpp1; upstream rejects it.
-- A catch parameter may be `copy` or `inout`, `catch (inout e: E)`; upstream
-  requires `in`.
+- A catch parameter may be `copy` or `inout`, `catch (inout e: E)`, but not
+  `move` or `forward`; upstream requires `in`.
 - Loops of one function may share a name, and a nested loop's name hides an
   enclosing loop's (`loop_label_reuse` port); upstream emits the same Cpp1
   labels twice, which does not compile.
@@ -394,6 +394,14 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   signedness is reported as `mixed-sign-comparison` during translation.
   Upstream also rejects it, but only through the `static_assert` in
   `cpp2::impl::cmp_*` when the Cpp1 is compiled.
+- A division's zero check takes the type of everything before the operator,
+  so `x / i / 0` with a `double x` divides a `double` and is not checked.
+  Upstream takes the type of the operand just before it, `i`, and reports a
+  division by zero. A fold over `/` or `%` is not checked; upstream's check
+  of `(... / xs)` does not compile.
+- An operand of a division, a subscript or `type_of` that holds a comma
+  outside parentheses, such as `f<a, b>()`, is parenthesized in its checking
+  macro; upstream passes it as two macro arguments, which does not compile.
 - A returned expression that refers into an object the function owns, a
   local or a `copy` or `move` parameter (its leading name, through member
   accesses, subscripts, calls, postfix operators, parentheses and `move`
@@ -421,8 +429,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   reports only that the type is deduced. `_: T = f();` declares an unnamed
   object.
 - A pointer initialized or assigned from `nullptr`, an integer or `()` in
-  grouping parentheses, `p = (nullptr);`, is rejected as without them;
-  upstream accepts it.
+  grouping parentheses, `p = (nullptr);`, is rejected as without them, and so
+  is a constant pointer, `p: *int == nullptr;`; upstream accepts both.
 - A data member named `_` is copied, moved and hashed by generated members
   under its unique name; upstream's generated members name it `_`, which
   does not compile.
@@ -457,6 +465,17 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A `:=` initializer that assigns to a built-in type name, `my_int := i32 = 300`,
   is diagnosed with the `name: type = value` spelling; upstream emits invalid
   Cpp1 (#436).
+- A call through a function pointer, `fp(3)`, is what the function returns,
+  so `fp(3)++` and `make()[0]` are not pointer arithmetic, and a local
+  deduced from a comparison of pointers, `same := p == q;`, is a `bool`.
+  Upstream treats both as pointers and rejects arithmetic on them.
+- A `+` or `-` of a pointer and a name declared with a class type, such as
+  `p + s` for a `std::string s`, is an operator call, not pointer
+  arithmetic; upstream rejects `p + s`. A pointer after `+`, `1 + p`, is
+  pointer arithmetic after an integer literal or a name that is neither a
+  pointer nor of class type, not after a call, a subscript or a member, so
+  `name() + p` concatenates a returned string; upstream checks no pointer
+  after `+`.
 - `[]`, `+`, `-`, `++` and `--` on a `*T` data member, named in a member
   function with or without `this.`, are pointer arithmetic, as on a `*T` local
   or parameter. Upstream checks only locals and parameters.
@@ -668,8 +687,22 @@ these differences.
 - In a range `for` with a `next` clause, `break` does not run `next` (#1436),
   and a labeled `continue`, in the loop's body or a nested loop, runs `next`,
   which upstream skips.
+- A deduced `move` statement or loop parameter takes only an rvalue
+  (`move_statement_parameters` port), as a typed one and a `move` function
+  parameter do. Upstream rejects `move` statement parameters, and binds a
+  deduced `move` loop parameter to an lvalue element, whose last use moves
+  from the range.
+- A typed `forward` statement or loop parameter binds an lvalue or an rvalue
+  convertible to its type (`forward_statement_parameters` port), as a
+  `forward` function parameter does. Upstream rejects `forward` statement
+  parameters and drops a `forward` loop parameter's type.
+- A range `for`'s `next` clause is outside the loop parameter's scope, so in
+  `for v next i++ do (copy i)` it increments the enclosing `i`
+  (`loop_next_scope` port); upstream emits it in the parameter's scope, where
+  it names the parameter.
 - `(x)` in expression position is grouping everywhere, including a `for`
-  range, so `for (v) do` iterates over `v`; a list needs two or more elements.
+  range, so `for (v) do` iterates over `v`; a list needs two or more elements,
+  or is a pack expansion, so `for (xs...) do` iterates the pack.
   Upstream lowers any parenthesized range to a braced list, so `for (v) do`
   runs once over `{ v }`.
 - Cpp2 has no comma operator, so a parenthesized list inside a list is a

@@ -324,7 +324,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 ## Expressions
 
 - **`(x)` is grouping** everywhere, including a `for` range; a list needs two
-  or more elements.
+  or more elements, or is a pack expansion `(xs...)`.
 - **No comma operator.** A list `(a, b)` is never the Cpp1 comma operator
   (common.md "Lists and commas"): as an operand, argument, condition or index
   it is `comma-operator`, and inside a list it is a nested initializer. A
@@ -463,11 +463,18 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`const-in-parameter`), and `copy` catches by value and `inout` by
   reference. Each is initialized where it is declared, by the initializer,
   an element or the exception, so none can be `out`
-  (`statement-parameter-out`).
+  (`statement-parameter-out`), and a catch parameter, bound to the exception
+  object, cannot be `move` or `forward` (`catch-parameter-passing`). A deduced `move` one takes only an rvalue, so
+  `for v do (move x)` over an lvalue `v` does not compile
+  (`std::views::as_rvalue` gives rvalue elements), and a typed `forward` one
+  takes an lvalue or an rvalue convertible to its type, as function
+  parameters do.
 - **`for (x) do`** iterates `x`, since `(x)` is grouping, so `for (1) do` is
   not a range. A one-element range is `std::views::single(x)`.
 - **A `next` clause is one expression**: `next (a += 1, b++)` is
-  `next-clause-list`.
+  `next-clause-list`. A range `for`'s `next` clause precedes `do (e)`, so it
+  is outside the parameter's scope: in `for v next i++ do (i)` it names the
+  enclosing `i`.
 - **Jumps.** A labeled `break` or `continue` names the innermost enclosing
   loop with that name (`unknown-loop-label`), so a nested loop's name hides
   an enclosing loop's, and loops anywhere in a function may share a name. A
@@ -603,8 +610,13 @@ leaves open.
   (`mixed-sign-comparison`). An unsuffixed literal is signed, like any other
   operand, so `s > 0` for an unsigned `s` needs `0u`; the message says so.
 - **Null pointers.** A pointer initialized or assigned from `nullptr`, an
-  integer or `()`, also in grouping parentheses, is rejected
+  integer or `()`, also in grouping parentheses, is rejected, whether it is
+  an object, a constant (`p: *int == nullptr;`), a parameter or a template
+  parameter
   (`pointer-null-initialization`, `pointer-null-assignment`).
+- **Division by zero.** A `/` or `%` is checked when its numerator, everything
+  before the operator, and its denominator are integers. A fold over `/` or
+  `%` is not checked, since its denominators are not single operands.
 - **Constant expressions.** A bounds-checked subscript works in a constant
   expression: the runtime builds the failure message only on failure.
 
@@ -650,5 +662,7 @@ leaves open.
 - **`#if` branches.** Only the first branch of an `#if` counts Cpp1 braces,
   as if it were taken. Cpp2 declarations inside `#if` branches are
   unconditional.
+- **Directives in Cpp2.** A line inside a Cpp2 declaration is Cpp2, so a
+  preprocessor directive or an `import` there is diagnosed at that line.
 - **Nested Cpp2.** A Cpp2 declaration nested in a Cpp1 body is left to the
   Cpp1 compiler.

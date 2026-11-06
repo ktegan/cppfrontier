@@ -1,0 +1,27 @@
+// Source: functions.md "Loops" and common.md "Lists and commas": a range
+// `for` iterates a list, and `(xs...)` is a list of the pack's elements, as
+// it is in an initializer, so `for (xs...) do (x)` iterates the pack. Cpp2
+// has no comma operator, so `(x)` alone is grouping. Exercises a function
+// template, a generic function expression and a `next` clause.
+#include <iostream>
+#include <string>
+
+sum: (xs...: int) -> int = {
+    total := 0;
+    for (xs...) do (x) total += x;
+    return total;
+}
+
+main: () = {
+    std::cout << sum(1, 2, 3, 4) << " " << sum(7) << "\n";
+    join := :(parts...: std::string) -> std::string = {
+        result: std::string = "";
+        count := 0;
+        for (parts...) next count++ do (p) {
+            if count > 0 { result += ","; }
+            result += p;
+        }
+        return result;
+    };
+    std::cout << join("a", "bb", "ccc") << "\n";
+}

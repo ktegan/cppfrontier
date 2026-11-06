@@ -1,0 +1,24 @@
+// Source: mixed.md: Cpp1 and Cpp2 may be mixed only between declarations, so a
+// preprocessor directive inside a Cpp2 declaration (a function body, a type
+// body or an initializer) is reported at the directive, as upstream reports
+// "unexpected text '#'". Between declarations an `#if` is Cpp1, as on line 9.
+// expect-error: (13,1): error: a preprocessor directive cannot appear inside a Cpp2 declaration
+// expect-error: (15,1): error: a preprocessor directive cannot appear inside a Cpp2 declaration
+// expect-error: (18,1): error: a preprocessor directive cannot appear inside a Cpp2 declaration
+// expect-error: (23,5): error: a preprocessor directive cannot appear inside a Cpp2 declaration
+#if 1
+first: () -> int = 1;
+#endif
+main: () = {
+#if 1
+    std::cout << first();
+#endif
+}
+T: type = {
+#define VALUE 2
+    v: int = VALUE;
+}
+values: std::array<int, 2> = (
+    1,
+    #ifdef NOTDEF
+    2);

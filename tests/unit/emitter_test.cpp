@@ -477,3 +477,60 @@ TEST_CASE("a concept in a namespace keeps its expression", "[emitter][review]") 
     const auto cpp1 = translated("n: namespace = { c: <T> concept = true; }\n");
     CHECK(cpp1.find("template<typename T> concept c = true;") != std::string::npos);
 }
+
+TEST_CASE("consecutive Cpp1 lines are copied without #line between them", "[emitter][hunt]") {
+    const auto cpp1 = translated(
+        "#define ADD(a, b) ((a) + (b))\n"
+        "f: () -> int = 1;\n"
+        "int total = ADD(1,\n"
+        "                2);\n"
+        "/* a\n"
+        "*/ int z = 3;\n"
+        "main: () = { }\n");
+    CHECK(cpp1.find("int total = ADD(1,\n                2);\n/* a\n*/ int z = 3;\n") !=
+          std::string::npos);
+}
+
+TEST_CASE("a function naming what a Cpp1 line before it may declare is not hoisted",
+          "[emitter][hunt]") {
+    const auto cpp1 = translated(
+        "#include <string>\n"
+        "first: () = { }\n"
+        "#define MAKE(n) struct n { }\n"
+        "MAKE(Made);\n"
+        "f: (m: Made) = { }\n"
+        "g: (s: std::string, o: Other) = { }\n"
+        "#include <regex>\n"
+        "h: (x: int, r: std::regex) = { }\n"
+        "k: (x: int) = { }\n");
+    const auto made = cpp1.find("MAKE(Made);");
+    CHECK(cpp1.find("auto f(cpp2::impl::in<Made> m) -> void;") > made);
+    CHECK(cpp1.find("auto g(cpp2::impl::in<std::string> s, cpp2::impl::in<Other> o) -> void;") <
+          made);
+    CHECK(cpp1.find("auto h(cpp2::impl::in<int> x, cpp2::impl::in<std::regex> r) -> void;") >
+          cpp1.find("#include <regex>"));
+    CHECK(cpp1.find("auto k(cpp2::impl::in<int> x) -> void;") < made);
+}
+
+TEST_CASE("a Cpp1 specialization in std does not stop hoisting", "[emitter][hunt]") {
+    const auto cpp1 = translated(
+        "#include <functional>\n"
+        "first: () = { }\n"
+        "template<> struct std::hash<int*> { std::size_t operator()(int*) const { return mix(1); } };\n"
+        "namespace std { }\n"
+        "mix: (a: int) -> std::size_t = 1u;\n");
+    CHECK(cpp1.find("auto mix(cpp2::impl::in<int> a) -> std::size_t;") <
+          cpp1.find("template<> struct std::hash"));
+}
+
+TEST_CASE("an #include with spaces after # is an include", "[emitter][hunt]") {
+    const auto cpp1 = translated(
+        "first: () = { }\n"
+        "#ifndef NONE\n"
+        "#  include \"mine.h\"\n"
+        "#  include \"other.h2\"\n"
+        "#endif\n"
+        "f: (m: Mine) = { }\n");
+    CHECK(cpp1.find("auto f(cpp2::impl::in<Mine> m) -> void;") > cpp1.find("#  include \"mine.h\""));
+    CHECK(cpp1.find("#  include \"other.h\"") != std::string::npos);
+}
