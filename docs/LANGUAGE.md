@@ -20,6 +20,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `cpp2_<name>`. A name that is reserved in Cpp1 and outside that set, such
   as `namespace`, is rejected, since it has no valid Cpp1 spelling.
   Structural words (`this`, `that`, statement keywords) are never names.
+- **`: =`.** `:` and `=` with whitespace or comments between are `:=`
+  everywhere, in the experiments' declarations as well.
 - **Reserved names.** Names beginning with `__cpp2_` belong to the translator
   (`reserved-name`). The runtime support names (`unchecked_*`, `finally`,
   `cpp1_ref`, `cpp1_rvalue_ref`) cannot be declared

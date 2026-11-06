@@ -419,9 +419,10 @@ private:
         if (at_eof() || token_at(index_).text != ":=") return;
         auto equals = tokens_[index_];
         equals.text = "=";
-        equals.span.begin.column += 1;
+        equals.span.begin = {equals.span.end.line, equals.span.end.column - 1};
         tokens_[index_].text = ":";
-        tokens_[index_].span.end = equals.span.begin;
+        auto& colon = tokens_[index_].span;
+        colon.end = {colon.begin.line, colon.begin.column + 1};
         // `name :== value` lexes as `:=` `=`.
         if (index_ + 1 < context_.token_count() && tokens_[index_ + 1].text == "=") {
             tokens_[index_ + 1].text = "==";

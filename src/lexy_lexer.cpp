@@ -593,6 +593,12 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
                     last.text = "!";
                     last.kind = token_kind::punctuation;
                 }
+                // `:` and `=` with whitespace between are `:=`.
+                if (last.text == "=" && tokens.size() > 1 && tokens[tokens.size() - 2].text == ":") {
+                    tokens[tokens.size() - 2].text = ":=";
+                    tokens[tokens.size() - 2].span.end = last.span.end;
+                    tokens.pop_back();
+                }
             }
         }
         else if (!found.terminated) {
