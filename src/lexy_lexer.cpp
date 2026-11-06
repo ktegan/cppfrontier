@@ -359,9 +359,15 @@ auto unlexable_message(std::string_view text) -> std::string {
     if (literal.starts_with('"')) return "string literal is missing its closing \"";
     if (literal.starts_with('\'')) return "character literal is missing its closing '";
     const auto byte = static_cast<unsigned char>(text.front());
-    if (byte < 0x20 || byte == 0x7f) {
-        constexpr auto digits = std::string_view{"0123456789abcdef"};
-        return std::string{"unexpected control character 0x"} + digits[byte >> 4] + digits[byte & 15];
+    constexpr auto digits = std::string_view{"0123456789abcdef"};
+    const auto hex = std::string{"0x"} + digits[byte >> 4] + digits[byte & 15];
+    if (byte < 0x20 || byte == 0x7f) return "unexpected control character " + hex;
+    // A UTF-8 lead byte and the continuation bytes it announces.
+    const auto expected = byte >= 0xf0 && byte < 0xf8 ? 4u : byte >= 0xe0 ? 3u : byte >= 0xc2 ? 2u : 0u;
+    if (byte >= 0x80 && (byte >= 0xf8 || expected != text.size())) return "invalid UTF-8 byte " + hex;
+    if (byte >= 0x80) {
+        return "unexpected character '" + std::string{text} + "' - outside literals and "
+            "comments, Cpp2 code is ASCII";
     }
     return "unexpected text '" + std::string{text} + "'";
 }

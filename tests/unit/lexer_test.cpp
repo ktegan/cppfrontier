@@ -302,7 +302,11 @@ TEST_CASE("lexer reports text that is not a token", "[lexer][lexy][diagnostics]"
     CHECK(lexer_messages("x := 1 ` 2;\n") == strings{"unexpected text '`'"});
     CHECK(lexer_messages("x := 1 \\ 2 # 3;\n") ==
           strings{"unexpected text '\\'", "unexpected text '#'"});
-    CHECK(lexer_messages("x := 1 \xc3\xa9 2;\n") == strings{"unexpected text '\xc3\xa9'"});
+    CHECK(lexer_messages("x := 1 \xc3\xa9 2;\n") ==
+          strings{"unexpected character '\xc3\xa9' - outside literals and comments, Cpp2 code "
+                  "is ASCII"});
+    CHECK(lexer_messages("x := 1 \xff \xc3 \x80 2;\n") ==
+          strings{"invalid UTF-8 byte 0xff", "invalid UTF-8 byte 0xc3", "invalid UTF-8 byte 0x80"});
     CHECK(lexer_messages("x := 1 \x01;\n") == strings{"unexpected control character 0x01"});
     CHECK(lexer_messages("x := (1 - 2, 3)?.y$ * 4;\n").empty());
 }
