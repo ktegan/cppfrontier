@@ -3106,19 +3106,15 @@ auto distinct_types_of(const ir_program& program) -> std::map<symbol_id, std::st
     return result;
 }
 
-auto check_comparisons(const ir_program& program, const scope_model& scopes,
-                       bool check_signedness, const experiment_set& experiments,
-                       std::vector<diagnostic>& diagnostics) -> void {
-    const auto distinct_types = experiments.enabled("newtype")
-        ? distinct_types_of(program) : std::map<symbol_id, std::string>{};
-    auto checker = comparison_checker{scopes, check_signedness, experiments, distinct_types,
-                                      diagnostics};
+// Calls `visit(text, span, point)` with each expression text of `program`:
+// statements, contracts and expression bodies, with the statement or
+// declaration that holds it and the scope point it is evaluated at.
+template<class Visit>
+auto visit_texts(const ir_program& program, const scope_model& scopes, const Visit& visit)
+    -> void {
     auto point = scope_point{};
-    // Everything lexically inside an `unsafe` block, function expressions too.
-    const auto unsafe_blocks = experiments.enabled("unsafe")
-        ? ir_detail::unsafe_spans(program.declarations) : std::vector<source_span>{};
     const auto check = [&](const parsed_expression& text, source_span span) {
-        checker.check(text, span, point, ir_detail::inside_any(unsafe_blocks, span));
+        visit(text, span, point);
     };
     const auto check_contract = [&](const contract_clause& clause, source_span span) {
         for (const auto& flag : clause.flags) check(flag, span);
@@ -3158,7 +3154,7 @@ auto check_comparisons(const ir_program& program, const scope_model& scopes,
             }
         }, value.form);
     };
-    // A generated member may share its source member's body, which is checked once.
+    // A generated member may share its source member's body, which is visited once.
     auto checked = std::set<const function_body*>{};
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
         if (!declaration.is_generated) {
@@ -3179,6 +3175,49 @@ auto check_comparisons(const ir_program& program, const scope_model& scopes,
             point = scopes.inside(declaration.symbol);
             check(expression_body_text(declaration.body), declaration.span);
         }
+    });
+}
+
+auto check_comparisons(const ir_program& program, const scope_model& scopes,
+                       bool check_signedness, const experiment_set& experiments,
+                       std::vector<diagnostic>& diagnostics) -> void {
+    const auto distinct_types = experiments.enabled("newtype")
+        ? distinct_types_of(program) : std::map<symbol_id, std::string>{};
+    auto checker = comparison_checker{scopes, check_signedness, experiments, distinct_types,
+                                      diagnostics};
+    // Everything lexically inside an `unsafe` block, function expressions too.
+    const auto unsafe_blocks = experiments.enabled("unsafe")
+        ? ir_detail::unsafe_spans(program.declarations) : std::vector<source_span>{};
+    visit_texts(program, scopes, [&](const parsed_expression& text, source_span span,
+                                     scope_point point) {
+        checker.check(text, span, point, ir_detail::inside_any(unsafe_blocks, span));
+    });
+}
+
+// A `forward` argument forwards a `forward` parameter, so it begins with the
+// name of one, as in `forward x` or `forward x.member` (functions.md).
+auto check_forward_arguments(const ir_program& program, const scope_model& scopes,
+                             std::vector<diagnostic>& diagnostics) -> void {
+    visit_texts(program, scopes, [&](const parsed_expression& text, source_span span,
+                                     scope_point point) {
+        const auto& tree = text.tree();
+        const auto walk = [&](const auto& self, const expression& node) -> void {
+            if (node.kind == expression_kind::argument &&
+                tree.tokens[node.op].text == "forward") {
+                const auto first = node.children.front().first;
+                const auto& name = tree.tokens[first];
+                const auto* entry = name.kind == expression_token_kind::identifier
+                    ? scopes.lookup(name.text, point) : nullptr;
+                if (entry == nullptr || entry->declared_parameter == nullptr ||
+                    entry->declared_parameter->passing != passing_style::forward) {
+                    diagnostics.push_back({"forward-argument", diagnostic_severity::error,
+                        token_span(text, first, span), "'" + name.text + "' is not a "
+                        "'forward' parameter; a 'forward' argument begins with the name of one"});
+                }
+            }
+            for (const auto& child : node.children) self(self, child);
+        };
+        walk(walk, tree.root);
     });
 }
 
@@ -3496,6 +3535,7 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
         report_uninitialized(state, diagnostics);
     });
     cppfrontier::check_comparisons(program, scopes, check_comparisons, experiments, diagnostics);
+    check_forward_arguments(program, scopes, diagnostics);
     auto copies = member_copy_checker{scopes, output.plan, diagnostics};
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
         copies.check(declaration);

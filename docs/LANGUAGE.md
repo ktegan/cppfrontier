@@ -233,6 +233,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Typed `forward` parameters** add the constraint
   `std::is_convertible_v<CPP2_TYPEOF(x), std::add_const_t<T>&>`, combined with
   any written `requires` clause.
+- **`forward` arguments.** `forward x` and `forward x.member` forward a
+  `forward` parameter, of a function or a statement or loop, before its last
+  use. An argument that does not begin with the name of one is
+  `forward-argument`, since `forward` would move a local and leave an `in`
+  parameter const.
 - **Deduced `move` parameters** take only rvalues, as every `move` parameter
   does: one whose `&&` is a forwarding reference (`x: _`, a typed pack
   `xs...: X`, or `x: T` with `T` a type parameter of the function) adds the
