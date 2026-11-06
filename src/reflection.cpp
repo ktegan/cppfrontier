@@ -100,8 +100,10 @@ auto comparison_return_error(const ir_declaration& function) -> std::string {
         "operator==", "operator!=", "operator<", "operator<=", "operator>", "operator>="};
     if (function.kind != declaration_kind::function) return {};
     const auto form = return_form_of(function);
+    // The Cpp1 spelling, which does not depend on the source's spacing.
+    const auto type = render_cpp1_type(function.type);
     if (std::find(boolean.begin(), boolean.end(), function.name) != boolean.end()) {
-        if (form == return_form::declared && function.type.text == "bool") return {};
+        if (form == return_form::declared && type == "bool") return {};
         return function.name + " must return bool";
     }
     if (function.name != "operator<=>") return {};
@@ -109,7 +111,7 @@ auto comparison_return_error(const ir_declaration& function) -> std::string {
         form != return_form::implicit_void) {
         return {};
     }
-    auto name = std::string_view{function.type.text};
+    auto name = std::string_view{type};
     if (name.starts_with("::")) name.remove_prefix(2);
     if (name.starts_with("std::")) name.remove_prefix(5);
     if (form == return_form::declared &&
@@ -310,7 +312,7 @@ auto has_assignment_from(const ir_declaration& type, std::string_view source_typ
         [source_type](const ir_declaration& member) {
             return is_assignment(member) && member.parameters.size() == 2 &&
                 !is_assignment_with_that(member) &&
-                member.parameters[1].type.text == source_type;
+                render_cpp1_type(member.parameters[1].type) == source_type;
         });
 }
 
@@ -388,12 +390,12 @@ auto generate_value_set(ir_program& program, ir_declaration& type) -> void {
         return conversion->generates_no_assignment;
     });
     for (const auto* conversion : conversions) {
-        const auto& source_type = conversion->parameters[1].type.text;
+        const auto source_type = render_cpp1_type(conversion->parameters[1].type);
         const auto has_conversion_assignment = std::any_of(
             generated.begin(), generated.end(), [&](const ir_declaration& member) {
                 return is_assignment(member) && member.parameters.size() == 2 &&
                     !is_assignment_with_that(member) &&
-                    member.parameters[1].type.text == source_type;
+                    render_cpp1_type(member.parameters[1].type) == source_type;
             });
         if (!has_assignment_from(type, source_type) && !has_conversion_assignment) {
             generated.push_back(make_value_set_member(
