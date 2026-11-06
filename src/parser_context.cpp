@@ -1570,8 +1570,18 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
         const auto close = angle_close(*tokens_, open, token_count());
         // `>>` also closes the last item's own list, as in `pre<group<T>>`.
         const auto closer = close ? std::string_view{token_at(*close).text} : "";
-        if (closer != ">" && closer != ">>") {
-            add_diagnostic("invalid-contract", diagnostic_severity::error, keyword.span,
+        const auto closes_inner_list = [&] {
+            for (auto position = open + 1; position < *close; ++position) {
+                if (token_at(position).text == "<" &&
+                    angle_close(*tokens_, position, token_count()) == close) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        if (closer != ">" && (closer != ">>" || !closes_inner_list())) {
+            add_diagnostic("invalid-contract", diagnostic_severity::error,
+                           close ? token_at(*close).span : keyword.span,
                            "expected '>' after the contract group");
             return false;
         }
