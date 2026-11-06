@@ -231,9 +231,11 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   without the string's escapes, so `('\\')$` works, and a string literal in
   it may hold an escaped quote, so `(std::string(\"say \\\"hi\\\"\"))$` is
   `std::string("say \"hi\"")`; upstream rejects both. The format specification follows the
-  first top-level single `:`, where upstream takes the last single `:`
-  anywhere, so `((:() = 42)():>4)$` and `((:(x) = x + 1)(2))$` work; upstream
-  rejects the latter.
+  first top-level single `:` that does not begin an operand, as the `:` of a
+  typed value or function expression after an operator does, where upstream
+  takes the last single `:` anywhere, so `(:() = 42;():>4)$`,
+  `(:(x) = x + 1;(2))$` and `(x == :int = 5)$` work; upstream rejects the
+  latter two.
 - An interpolated string literal is parenthesized where it is an operand of
   an operator that binds tighter than `+`, of a `+` or `-` on its left, or of
   a fold expression, so `"a(x)$" * 2` and `(std::cout << ... << "(xs)$")`
@@ -352,6 +354,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - An `operator=` with the Cpp1 body `= default;` is
   `operator-assignment-default`, since `= { }` is memberwise. Upstream emits
   the name `cpp2_default`, which is not declared.
+- An `operator==` or `operator<=>` with the body `= default;` is
+  `comparison-default`, since one without a body is memberwise. Upstream
+  returns `cpp2_default`, which is not declared.
 - In a constructor or assignment, a `Base = value;` statement after the
   leading statements that set the bases and data members in declaration
   order (types.md "memberwise operator=") is `base-initialization-order`.
@@ -856,6 +861,8 @@ these differences.
   than as Cpp2 source, escapes quotes and control characters in string and
   character literals, and invalidates a capture group on a later failed match
   with a flag rather than upstream's `cpp2::regex::make_on_return` guard.
+- A `@regex` member's raw string may have a delimiter, `R"d(...)d"`, so a
+  pattern can hold `)"`; upstream reports an unknown string format.
 - `@regex` diagnoses patterns that upstream accepts and miscompiles: a group
   without its closing bracket, an initializer that is not a single string
   literal, a backslash before an unknown word character (`\Q`, `\R`, `\cK`), a
@@ -952,7 +959,7 @@ these differences.
   produces, so a type with no copy or move constructor can be initialized from
   a list without narrowing.
 - Generated code includes the headers in `runtime/`, which are upstream's
-  `include/` headers with five patches to `cpp2util.h`: a bounds-checked
+  `include/` headers with six patches to `cpp2util.h`: a bounds-checked
   subscript builds its message only on failure, so it works in a constant
   expression; `unchecked_cast` falls back to `reinterpret_cast` when
   `static_cast` does not apply; `deferred_init` and `out` have
@@ -961,7 +968,9 @@ these differences.
   `deferred_init` holds its object in a union, and `out` reads the count of
   uncaught exceptions only at run time, so a `==` function with a named
   return value, a local initialized later or an `out` argument is a constant
-  expression (`constexpr-deferred` port). See
+  expression (`constexpr-deferred` port); and `x as T` where `x` is a
+  `std::variant`, `std::any` or `std::optional` of type `T` is `x`, where
+  upstream's overloads are ambiguous (`as_same_type` port). See
   [runtime/README.md](../runtime/README.md).
 - The runtime also carries additions and headers used only by experiments,
   listed in [runtime/README.md](../runtime/README.md). They do not change

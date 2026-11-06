@@ -199,6 +199,9 @@ struct type_operand_use final {
 [[nodiscard]] auto find_value_assignment(const expression_text& text, bool statement)
     -> std::optional<std::size_t>;
 
+// Whether the token `token` of `text` is inside a fold expression.
+[[nodiscard]] auto in_fold(const expression_text& text, std::size_t token) -> bool;
+
 // The list `(a, b, ...)` of two or more items that is all of `text` apart
 // from trailing `;`s, or null; `(x)` and `(x,)` are grouping.
 [[nodiscard]] auto whole_list(const expression_text& text) -> const expression*;

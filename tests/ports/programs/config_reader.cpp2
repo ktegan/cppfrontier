@@ -1,0 +1,133 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a config-file reader built on @regex: sections,
+// key/value pairs with quoted values, comments, escapes, typed lookups and
+// validation. Upstream: a raw string with a delimiter as a @regex member,
+// which upstream's @regex rejects as an unknown string format.
+
+config_rx: @regex type = {
+    regex_section := R"(^\s*\[([A-Za-z_][\w.]*)\]\s*$)";
+    regex_pair := R"(^\s*([A-Za-z_]\w*)\s*=\s*(.*?)\s*$)";
+    regex_comment := R"(^\s*(#|;|$))";
+    regex_quoted := R"q(^"((?:[^"\\]|\\.)*)"$)q";
+    regex_int := R"(^[+-]?\d+$)";
+    regex_bool := "/^(true|false|yes|no|on|off)$/i";
+    regex_list := R"(\s*([^,]+?)\s*(?:,|$))";
+}
+
+unescape: (s: std::string_view) -> std::string = {
+    r: std::string = ();
+    escaped := false;
+    for s do (c) {
+        if escaped {
+            if c == 'n' { r += '\n'; }
+            else if c == 't' { r += '\t'; }
+            else { r += c; }
+            escaped = false;
+        }
+        else if c == '\\' { escaped = true; }
+        else { r += c; }
+    }
+    return r;
+}
+
+config: type = {
+    public values: std::map<std::string, std::string> = ();
+    public errors: std::vector<std::string> = ();
+    rx: config_rx = ();
+
+    load: (inout this, text: std::string_view) = {
+        section: std::string = "";
+        line_no := 0;
+        start: size_t = 0;
+        while start <= text.size() {
+            end := text.find('\n', start);
+            if end == std::string_view::npos { end = text.size(); }
+            line := std::string(text.substr(start, end - start));
+            start = end + 1;
+            line_no++;
+            if rx.regex_comment.search(line).matched { continue; }
+            sm := rx.regex_section.match(line);
+            if sm.matched {
+                section = sm.group(1);
+                continue;
+            }
+            m := rx.regex_pair.match(line);
+            if m.matched {
+                value := m.group(2);
+                q := rx.regex_quoted.match(value);
+                if q.matched {
+                    value = unescape(q.group(1));
+                }
+                key := m.group(1);
+                if !section.empty() { key = section + "." + key; }
+                values[key] = value;
+                continue;
+            }
+            errors.push_back("line (line_no)$: cannot parse '(line)$'");
+        }
+    }
+
+    get: (this, key: std::string) -> std::optional<std::string> = {
+        it := values.find(key);
+        if it == values.end() { return std::nullopt; }
+        return it*.second;
+    }
+
+    get_int: (this, key: std::string, fallback: int) -> int = {
+        v := get(key);
+        if v && rx.regex_int.match(v*).matched { return std::stoi(v*); }
+        return fallback;
+    }
+
+    get_bool: (this, key: std::string) -> std::optional<bool> = {
+        v := get(key);
+        if !v || !rx.regex_bool.match(v*).matched { return std::nullopt; }
+        lower: std::string = v*;
+        for lower do (inout c) { c = unchecked_narrow<char>(std::tolower(c as u8)); }
+        return lower == "true" || lower == "yes" || lower == "on";
+    }
+
+    get_list: (this, key: std::string) -> std::vector<std::string> = {
+        out: std::vector<std::string> = ();
+        v := get(key);
+        if !v { return out; }
+        s: std::string = v*;
+        pos: size_t = 0;
+        while pos < s.size() {
+            m := rx.regex_list.search(s, pos);
+            if !m.matched || unchecked_narrow<size_t>(m.group_end(0)) == pos { break; }
+            out.push_back(m.group(1));
+            pos = unchecked_narrow<size_t>(m.group_end(0));
+        }
+        return out;
+    }
+}
+
+sample: std::string_view == R"(# sample configuration
+name = demo
+[server]
+host = "example.org"
+port = 8080
+debug = Yes
+motd = "Hello\tworld\n\"quoted\""
+[server.limits]
+max_clients = 250
+timeout = soon
+tags = alpha, beta ,gamma,  delta
+; trailing comment
+this line is broken
+)";
+
+main: () = {
+    c: config = ();
+    c.load(sample);
+    for c.values do (kv) {
+        std::cout << "(kv.first:<22)$ = [" << kv.second << "]\n";
+    }
+    std::cout << "port " << c.get_int("server.port", 0) << " timeout " << c.get_int("server.limits.timeout", 30) << "\n";
+    std::cout << "debug " << c.get_bool("server.debug").value_or(false) << " missing " << c.get_bool("nothing").has_value() << "\n";
+    std::cout << "tags:";
+    for c.get_list("server.limits.tags") do (t) { std::cout << " <" << t << ">"; }
+    std::cout << "\n";
+    for c.errors do (e) { std::cout << "error: " << e << "\n"; }
+}

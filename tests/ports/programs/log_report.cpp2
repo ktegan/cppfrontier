@@ -1,0 +1,170 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a log analyzer: parses lines with @regex matchers,
+// aggregates per-host statistics, and prints a report with interpolated
+// formatting. Upstream: a raw string with a delimiter, R"re(...)re", as a
+// @regex member, which upstream's @regex rejects as an unknown string format.
+
+patterns: @regex type = {
+    regex_request := R"re(^(\d+\.\d+\.\d+\.\d+) - \[(\d\d):(\d\d)\] "(GET|POST|PUT) ([^ "]+)" (\d{3}) (\d+)$)re";
+    regex_word := R"([A-Za-z]+)";
+    regex_number := R"(\d+)";
+    regex_kv := R"((?<key>\w+)=(?<val>[^;]*);?)";
+}
+
+severity: @enum type = {
+    ok;
+    redirect;
+    client_error;
+    server_error;
+
+    of_status: (code: int) -> severity = {
+        if code < 300 { return ok; }
+        if code < 400 { return redirect; }
+        if code < 500 { return client_error; }
+        return server_error;
+    }
+}
+
+request: @struct type = {
+    host: std::string = ();
+    hour: int = 0;
+    minute: int = 0;
+    method: std::string = ();
+    path: std::string = ();
+    status: int = 0;
+    bytes: i64 = 0;
+}
+
+host_stats: @value type = {
+    public hits: int = 0;
+    public bytes: i64 = 0;
+    public errors: int = 0;
+    public paths: std::set<std::string> = ();
+
+    add: (inout this, r: request) = {
+        hits++;
+        bytes += r.bytes;
+        if severity::of_status(r.status) >= severity::client_error {
+            errors++;
+        }
+        paths.insert(r.path);
+    }
+}
+
+parse_request: (p: patterns, line: std::string) -> std::optional<request> = {
+    m := p.regex_request.match(line);
+    if !m.matched { return std::nullopt; }
+    r: request = ();
+    r.host = m.group(1);
+    r.hour = std::stoi(m.group(2));
+    r.minute = std::stoi(m.group(3));
+    r.method = m.group(4);
+    r.path = m.group(5);
+    r.status = std::stoi(m.group(6));
+    r.bytes = std::stoll(m.group(7));
+    return r;
+}
+
+count_words: (p: patterns, text: std::string) -> std::map<std::string, int> = {
+    counts: std::map<std::string, int> = ();
+    p.regex_word..find_all(:(m) -> bool == {
+        w: std::string = m.group(0);
+        std::transform(w.begin(), w.end(), w.begin(), :(c: char) -> char = unchecked_narrow<char>(std::tolower(c as int)));
+        counts&$*[w]++;
+        return true;
+    }, text);
+    return counts;
+}
+
+sum_numbers: (p: patterns, text: std::string) -> (total: i64, n: int) = {
+    total = 0;
+    n = 0;
+    p.regex_number..find_all(:(m) -> bool == {
+        total&$* += std::stoll(m.group(0));
+        n&$*++;
+        return true;
+    }, text);
+}
+
+parse_settings: (p: patterns, text: std::string) -> std::vector<std::pair<std::string, std::string>> = {
+    out: std::vector<std::pair<std::string, std::string>> = ();
+    p.regex_kv..find_all(:(m) -> bool == {
+        out&$*.emplace_back(m.group("key"), m.group("val"));
+        return true;
+    }, text);
+    return out;
+}
+
+pad: (s: std::string_view, width: int) -> std::string = {
+    r: std::string = s;
+    while r.ssize() < width { r += ' '; }
+    return r;
+}
+
+human_bytes: (b: i64) -> std::string = {
+    if b >= 1024 * 1024 { return "(unchecked_narrow<double>(b) / (1024.0 * 1024.0):.1f)$M"; }
+    if b >= 1024 { return "(unchecked_narrow<double>(b) / 1024.0:.1f)$K"; }
+    return "(b)$B";
+}
+
+main: () = {
+    p: patterns = ();
+    log: std::vector<std::string> = (
+        R"x(10.0.0.1 - [09:15] "GET /index.html" 200 5120)x",
+        R"x(10.0.0.2 - [09:16] "GET /about.html" 200 2048)x",
+        R"x(10.0.0.1 - [09:17] "POST /login" 302 128)x",
+        R"x(garbage line here)x",
+        R"x(10.0.0.3 - [10:02] "GET /missing" 404 512)x",
+        R"x(10.0.0.1 - [10:05] "PUT /upload" 500 4194304)x",
+        R"x(10.0.0.2 - [11:45] "GET /index.html" 200 5120)x",
+        R"x(10.0.0.3 - [11:59] "DELETE /x" 200 1)x"
+    );
+
+    stats: std::map<std::string, host_stats> = ();
+    by_severity: std::array<int, 4> = ();
+    hourly: std::map<int, int> = ();
+    bad := 0;
+
+    for log do (line) {
+        r := parse_request(p, line);
+        if !r {
+            bad++;
+            std::cout << "skip: \"(line)$\"\n";
+            continue;
+        }
+        stats[r*.host].add(r*);
+        by_severity[severity::of_status(r*.status).get_raw_value() as size_t]++;
+        hourly[r*.hour]++;
+    }
+
+    std::cout << "(pad(\"host\", 10))$ hits  bytes    errors paths\n";
+    for stats do (kv) {
+        s := kv.second&;
+        std::cout << "(pad(kv.first, 10))$ (s*.hits:4)$  (pad(human_bytes(s*.bytes), 8))$ (s*.errors:6)$ (s*.paths.size())$\n";
+    }
+    (copy i := 0)
+    while i < 4 next i++ {
+        name: std::string = "?";
+        if i == 0 { name = severity::ok.to_string(); }
+        else if i == 1 { name = severity::redirect.to_string(); }
+        else if i == 2 { name = severity::client_error.to_string(); }
+        else { name = severity::server_error.to_string(); }
+        std::cout << "  (name)$: (by_severity[i])$\n";
+    }
+    for hourly do (h) {
+        std::cout << "  hour (h.first:02)$: (std::string(h.second as size_t, '*'))$\n";
+    }
+    std::cout << "bad lines: (bad)$\n";
+
+    text := "The quick brown fox; the lazy dog. THE end, 42 foxes and 8 dogs, 100 total.";
+    wc := count_words(p, text);
+    for wc do (kv) {
+        if kv.second > 1 { std::cout << "word '(kv.first)$' x(kv.second)$\n"; }
+    }
+    sn := sum_numbers(p, text);
+    std::cout << "numbers: (sn.n)$ summing to (sn.total)$\n";
+
+    for parse_settings(p, "width=80;height=24;title=My App;empty=") do (kv) {
+        std::cout << "setting (kv.first)$ = [(kv.second)$]\n";
+    }
+}

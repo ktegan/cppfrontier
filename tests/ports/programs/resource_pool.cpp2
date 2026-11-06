@@ -1,0 +1,156 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: resource management: move-only handles, an object
+// pool, out and forward parameters, move this, perfect forwarding factories,
+// std::optional returns, and destructor ordering traced through a log.
+// Upstream: a function expression inside a string interpolation, which
+// upstream does not parse.
+
+trace: std::vector<std::string> = ();
+
+note: (s: std::string) = trace.push_back(s);
+
+handle: type = {
+    id: int = -1;
+    name: std::string = ();
+
+    operator=: (out this) = { }
+    operator=: (out this, i: int, n: std::string) = {
+        id = i;
+        name = n;
+        note("open (name)$#(id)$");
+    }
+    operator=: (out this, move that) = {
+        id = std::exchange(that.id, -1);
+        name = std::move(that.name);
+    }
+    operator=: (inout this, move that) = {
+        id = _;
+        name = _;
+        release();
+        id = std::exchange(that.id, -1);
+        name = std::move(that.name);
+    }
+    operator=: (move this) = { release(); _ = this; }
+
+    release: (inout this) = {
+        if id >= 0 {
+            note("close (name)$#(id)$");
+            id = -1;
+        }
+    }
+    valid: (this) -> bool = id >= 0;
+    get_id: (this) -> int = id;
+    get_name: (this) -> std::string = name;
+    take: (move this) -> std::string = {
+        r := name + "#" + std::to_string(id);
+        id = -1;
+        return r;
+    }
+}
+
+pool: <T> type = {
+    free_list: std::vector<T> = ();
+    public created: int = 0;
+    make: std::function<(i: int) -> T>;
+
+    operator=: (out this, f: std::function<(i: int) -> T>) = { make = f; }
+
+    acquire: (inout this) -> T = {
+        if free_list.empty() {
+            created++;
+            return make(created);
+        }
+        t := std::move(free_list.back());
+        free_list.pop_back();
+        return t;
+    }
+
+    give_back: (inout this, move t: T) = free_list.push_back(t);
+
+    idle: (this) -> int = unchecked_narrow<int>(free_list.ssize());
+}
+
+make_named: <Args...: type> (forward args...: Args) -> handle = handle(args...);
+
+try_open: (id: int, out h: handle) -> bool = {
+    if id % 2 == 1 {
+        h = handle(id, "odd");
+        return true;
+    }
+    h = ();
+    return false;
+}
+
+find_first: (hs: std::vector<handle>, pred) -> std::optional<int> = {
+    (copy i := 0)
+    while i < hs.ssize() next i++ {
+        if pred(hs[i]) { return i; }
+    }
+    return std::nullopt;
+}
+
+counted: type = {
+    public live: int = 0;
+    operator=: (out this) = { }
+}
+
+scoped: type = {
+    c: *counted;
+    tag: char;
+    operator=: (out this, p: *counted, t: char) = {
+        c = p;
+        tag = t;
+        c*.live++;
+        note("enter (tag)$");
+    }
+    operator=: (move this) = {
+        c*.live--;
+        note("leave (tag)$ live=(c*.live)$");
+    }
+}
+
+main: () = {
+    {
+        p: pool<handle> = (:(i: int) -> handle = handle(i, "conn"););
+        a := p.acquire();
+        b := p.acquire();
+        note("got (a.get_id())$ and (b.get_id())$");
+        p.give_back(a);
+        c := p.acquire();
+        note("reused (c.get_id())$, idle (p.idle())$");
+        p.give_back(b);
+        p.give_back(c);
+        note("idle (p.idle())$ created (p.created)$");
+    }
+    {
+        h := make_named(7, std::string("made"));
+        s := (move h).take();
+        note("took (s)$");
+        v: std::vector<handle> = ();
+        (copy i := 1)
+        while i <= 4 next i++ {
+            x: handle;
+            if try_open(i, out x) { v.push_back(x); }
+            else { note("no handle for (i)$, valid (x.valid())$"); }
+        }
+        if (find_first(v, :(h: handle) -> bool = h.get_id() == 3;)) is (std::nullopt) {
+            note("no 3");
+        } else {
+            note("3 at (find_first(v, :(h: handle) -> bool = h.get_id() == 3;).value())$");
+        }
+        r: handle = (10, "reassigned");
+        r = handle(11, "replacement");
+        note("r is (r.get_name())$#(r.get_id())$");
+    }
+    {
+        k: counted = ();
+        s1: scoped = (k&, 'a');
+        {
+            s2: scoped = (k&, 'b');
+            s3: scoped = (k&, 'c');
+            note("inner live=(k.live)$");
+        }
+        note("outer live=(k.live)$");
+    }
+    for trace do (t) { std::cout << t << "\n"; }
+}

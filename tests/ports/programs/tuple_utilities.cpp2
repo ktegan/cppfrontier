@@ -1,0 +1,60 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: tuple utilities: index sequences, generic lambdas with
+// template parameter lists, recursive variadic templates, NTTP auto values,
+// sizeof..., and apply/transform/zip over std::tuple. Upstream: a pack
+// captured by a function expression nested in another, for which upstream
+// emits an unexpanded pack.
+
+for_each_in: <Tuple, F> (t: Tuple, f: F) = {
+    std::apply(:(xs...) = { (f$(xs), ...); }, t);
+}
+
+transform_tuple: <Tuple, F> (t: Tuple, f: F) -> _ = {
+    return std::apply(:(xs...) -> _ = std::make_tuple(f$(xs)...);, t);
+}
+
+indexed: <Tuple> (t: Tuple) -> std::string = {
+    out: std::string = ();
+    walk := :<I...: size_t> (seq: std::index_sequence<I...>) = {
+        _ = seq;
+        (out&$*.append(std::to_string(I) + "=" + cpp2::to_string(std::get<I>(t$)) + " "), ...);
+    };
+    walk(std::make_index_sequence<std::tuple_size_v<Tuple>>());
+    return out;
+}
+
+sum_values: <Vs...: _> () -> _ == (Vs + ... + 0);
+
+type_count: <Ts...: type> () -> int == sizeof...(Ts);
+
+max_size: <Ts...: type> () -> size_t == std::max(:std::initializer_list<size_t> = (sizeof(Ts)...));
+
+last_of: <T> (x: T) -> T = x;
+last_of: <T, Ts...: type> (x: T, rest...: Ts) -> _ requires (sizeof...(Ts) > 0u) = last_of(rest...);
+
+typelist: <Ts...: type> type = {
+    size: int == sizeof...(Ts);
+    contains: <U> () -> bool == (std::is_same_v<U, Ts> || ...);
+}
+
+zip_sum: <Ts...: type> (a: std::tuple<Ts...>, b: std::tuple<Ts...>) -> std::tuple<Ts...> = {
+    return std::apply(:(xs...) -> _ = {
+        return std::apply(:(ys...) -> _ = std::make_tuple((xs$ + ys)...);, b$);
+    }, a);
+}
+
+main: () = {
+    t := std::make_tuple(1, 2.5, std::string("three"), 'c');
+    for_each_in(t, :(x) = std::cout << x << ";";);
+    std::cout << "\n";
+    doubled := transform_tuple(std::make_tuple(1, 2.5, 3u), :(x) -> _ = x + x;);
+    for_each_in(doubled, :(x) = std::cout << x << " ";);
+    std::cout << "\n";
+    std::cout << indexed(t) << "\n";
+    std::cout << "sum<1,2,3,4> (sum_values<1, 2, 3, 4>())$ count (type_count<int, char, double>())$ max (max_size<char, double, int>())$\n";
+    std::cout << "last " << last_of(1, "two", 3.5) << "\n";
+    tl: type == typelist<int, std::string, double>;
+    std::cout << "typelist size (tl::size)$ has string (tl::contains<std::string>())$ has char (tl::contains<char>())$\n";
+    z := zip_sum(std::make_tuple(1, 2.0), std::make_tuple(10, 0.5));
+    std::cout << "zip (std::get<0>(z))$ (std::get<1>(z))$\n";
+}

@@ -2484,6 +2484,25 @@ TEST_CASE("function expressions inside string interpolations become lambdas",
     CHECK(run_mixed_program(result.cpp1, "interpolated-lambdas") == "3 12   42\n3 10\nraw 8 \\n\nab\n");
 }
 
+TEST_CASE("a typed value after an operator in an interpolation is not its format",
+          "[pipeline][interpolation][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "#include <iostream>\n"
+        "#include <vector>\n"
+        "main: () = {\n"
+        "    x := 5;\n"
+        "    p := x&;\n"
+        "    v: std::vector<int> = (1, 2);\n"
+        "    std::cout << \"[(v == :std::vector<int> = (1, 2))$] [(x != :int = 5)$] \"\n"
+        "        \"[(1 + :int = 2:3)$] [(p*:>3)$] [(x~:3)$] [(-x:3)$]\\n\";\n"
+        "}\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    CHECK(run_mixed_program(result.cpp1, "interpolated-typed-values") ==
+          "[true] [false] [  3] [  5] [ -6] [ -5]\n");
+}
+
 TEST_CASE("a labeled break or continue may skip a local's initialization",
           "[pipeline][loops][hunt]") {
     const auto result = cppfrontier::translator{}.translate_source(

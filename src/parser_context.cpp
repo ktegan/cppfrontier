@@ -801,7 +801,9 @@ struct expression_problem final {
     // In an interpolation of the string literal `token`, the offset of the
     // fault in the literal's text.
     std::optional<std::size_t> offset;
-    // The token after a misleadingly spaced postfix operator.
+    // The token after a misleadingly spaced postfix operator, the binary `*`
+    // or `&` before a list, the name a misplaced statement parameter declares,
+    // or `...` for an assignment in a fold.
     std::string after;
 };
 
@@ -906,7 +908,14 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
     if (found && code == "juxtaposed-operands" && *found >= 2 &&
         std::ranges::find(parameter_only, tree.tokens[*found - 1].text) != parameter_only.end() &&
         (tree.tokens[*found - 2].text == "(" || tree.tokens[*found - 2].text == ",")) {
-        return problem("argument-passing", *found - 1);
+        auto marked = problem("argument-passing", *found - 1);
+        // `(copy x := v)` inside an expression is a misplaced statement parameter.
+        // Expression text lexes `:=` as `:` and `=`.
+        if (*found + 2 < tree.tokens.size() && tree.tokens[*found + 1].text == ":" &&
+            tree.tokens[*found + 2].text == "=" && tree.tokens[*found + 2].leading.empty()) {
+            marked.after = tree.tokens[*found].text;
+        }
+        return marked;
     }
     if (found) return problem(code, *found);
     // Otherwise the first token outside every parsed expression. An
@@ -953,9 +962,18 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
                        *first);
     }
     if (const auto assignment = find_value_assignment(tree, statement)) {
-        return problem("chained-assignment", *assignment);
+        auto found = problem("chained-assignment", *assignment);
+        if (in_fold(tree, *assignment)) found.after = "...";
+        return found;
     }
-    if (const auto group = find_comma_list(tree, list)) return problem("comma-operator", *group);
+    if (const auto group = find_comma_list(tree, list)) {
+        auto found = problem("comma-operator", *group);
+        if (*group > 0 && (tree.tokens[*group - 1].text == "*" ||
+                           tree.tokens[*group - 1].text == "&")) {
+            found.after = tree.tokens[*group - 1].text;
+        }
+        return found;
+    }
     for (auto index = std::size_t{0}; index < tree.tokens.size(); ++index) {
         if (tree.tokens[index].kind != expression_token_kind::string) continue;
         const auto& literal = tree.tokens[index].text;
@@ -1237,8 +1255,13 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                        ? std::string{"a for-comprehension is 'for range do (name) [if guard] "
                                      "yield value' - 'yield' is missing"}
                    : code == "argument-passing"
-                       ? "'" + word + "' cannot mark an argument - an argument is marked only "
-                         "'out', 'move' or 'forward'"
+                       ? problem->after.empty()
+                           ? "'" + word + "' cannot mark an argument - an argument is marked only "
+                             "'out', 'move' or 'forward'"
+                           : "'" + word + " " + problem->after + " := ...' is a statement "
+                             "parameter, which goes before the statement it belongs to, as '(" +
+                             word + " " + problem->after + " := value) if " + problem->after +
+                             " { ... }'"
                    : code == "statement-as-initializer"
                        ? "'" + word + "' begins a statement, not an expression"
                    : code == "empty-interpolation"
@@ -1271,15 +1294,22 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                                     ", write the right operand with postfix operators, as 'a " +
                                     word + " p*'")
                    : code == "chained-assignment"
-                       ? std::string{"an assignment is not a value - write it as its own "
-                                     "statement, before the expression that uses it"}
+                       ? problem->after.empty()
+                           ? std::string{"an assignment is not a value - write it as its own "
+                                         "statement, before the expression that uses it"}
+                           : std::string{"an assignment is not a value, also in a fold - fold "
+                                         "a call instead, as '(v.push_back(xs), ...)'"}
                    : code == "braced-list"
                        ? std::string{"a braced list '{...}' is not Cpp2; write '(...)' or a "
                                      "typed value ':T = (...)'"}
                    : code == "comma-operator"
-                       ? std::string{"Cpp2 has no comma operator, and a list '(a, b)' is "
-                                     "not one value here - write a typed value ':T = (a, b)', "
-                                     "or each expression as its own statement"}
+                       ? problem->after.empty()
+                           ? std::string{"Cpp2 has no comma operator, and a list '(a, b)' is "
+                                         "not one value here - write a typed value ':T = (a, b)', "
+                                         "or each expression as its own statement"}
+                           : "Cpp2 has no comma operator, and a list '(a, b)' is not one value "
+                             "here - '" + problem->after + "' before '(' is binary; to call 'p" +
+                             problem->after + "', write '(p" + problem->after + ")(a, b)'"
                        : "unexpected text '" + word + "' after an expression - is an operator "
                          "or ';' missing?");
     return true;

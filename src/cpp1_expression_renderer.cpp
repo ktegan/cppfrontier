@@ -911,7 +911,7 @@ private:
     }
 
     // The rendered template argument lists of a name. Template arguments
-    // spelled with a leading `*`, `const` or `type` are types.
+    // spelled with a leading `*`, `const` or `type`, and function types, are types.
     auto name_texts(const expression& node) -> std::vector<std::string> {
         auto texts = render_children(node);
         for (std::size_t index = 0; index < node.children.size(); ++index) {
@@ -929,10 +929,25 @@ private:
                 }
             }
             arguments.emplace_back(begin, child.last);
+            // A function type `(x: int) -> int`: a parenthesized list followed
+            // by `->` or `throws`, which no expression is.
+            const auto is_function_type = [&](const auto& argument) {
+                if (token(argument.first) != "(") return false;
+                auto nesting = 0;
+                for (auto position = argument.first; position < argument.second; ++position) {
+                    const auto value = token(position);
+                    if (value == "(" || value == "[" || value == "{") ++nesting;
+                    else if ((value == ")" || value == "]" || value == "}") && --nesting == 0) {
+                        return position + 1 < argument.second &&
+                            (token(position + 1) == "->" || token(position + 1) == "throws");
+                    }
+                }
+                return false;
+            };
             const auto is_type = [&](const auto& argument) {
                 return argument.first < argument.second &&
                     (token(argument.first) == "*" || token(argument.first) == "const" ||
-                     is_marked_type(argument.first));
+                     is_marked_type(argument.first) || is_function_type(argument));
             };
             if (std::none_of(arguments.begin(), arguments.end(), is_type)) continue;
             auto text = std::string{};

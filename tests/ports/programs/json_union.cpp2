@@ -1,0 +1,308 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a JSON parser, query helper and pretty printer, with
+// values held in a recursive @union and parse errors reported through
+// exceptions. Upstream: a member of @union type
+// initialized with '= ()', for which upstream emits Cpp1 that needs the
+// @union's explicit default constructor implicitly.
+
+
+json_array: type == std::vector<json>;
+json_object: type == std::vector<std::pair<std::string, json>>;
+
+json_data: @union type = {
+    null: std::monostate;
+    boolean: bool;
+    number: double;
+    text: std::string;
+    array: std::shared_ptr<json_array>;
+    object: std::shared_ptr<json_object>;
+}
+
+json: type = {
+    data: json_data = ();
+
+    operator=: (implicit out this) = { data.set_null(std::monostate()); }
+    operator=: (implicit out this, b: bool) = { data.set_boolean(b); }
+    operator=: (implicit out this, d: double) = { data.set_number(d); }
+    operator=: (implicit out this, s: std::string) = { data.set_text(s); }
+    operator=: (out this, that) = { data = that.data; }
+    operator=: (inout this, that) = { data = that.data; }
+
+    make_array: () -> json = {
+        j: json = ();
+        j.data.set_array(std::make_shared<json_array>());
+        return j;
+    }
+    make_object: () -> json = {
+        j: json = ();
+        j.data.set_object(std::make_shared<json_object>());
+        return j;
+    }
+
+    is_null: (this) -> bool = data.is_null();
+    is_array: (this) -> bool = data.is_array();
+    is_object: (this) -> bool = data.is_object();
+
+    push: (inout this, v: json) = data.array()*.push_back(v);
+    set: (inout this, k: std::string, v: json) = data.object()*.emplace_back(k, v);
+
+    operator[]: (this, i: int) -> json = {
+        if !data.is_array() || i >= data.array()*.ssize() { return (); }
+        return data.array()*[i];
+    }
+    operator[]: (this, k: std::string_view) -> json = {
+        if !data.is_object() { return (); }
+        for data.object()* do (kv) {
+            if kv.first == k { return kv.second; }
+        }
+        return ();
+    }
+
+    size: (this) -> int = {
+        if data.is_array() { return unchecked_narrow<int>(data.array()*.ssize()); }
+        if data.is_object() { return unchecked_narrow<int>(data.object()*.ssize()); }
+        return 0;
+    }
+
+    number_or: (this, d: double) -> double = {
+        if data.is_number() { return data.number(); }
+        return d;
+    }
+
+    text_or: (this, d: std::string) -> std::string = {
+        if data.is_text() { return data.text(); }
+        return d;
+    }
+
+    dump: (this, indent: int) -> std::string = {
+        pad := std::string(indent as size_t * 2, ' ');
+        inner := std::string((indent + 1) as size_t * 2, ' ');
+        if data.is_null() { return "null"; }
+        if data.is_boolean() {
+            if data.boolean() { return "true"; }
+            return "false";
+        }
+        if data.is_number() {
+            d := data.number();
+            if d == std::floor(d) && std::abs(d) < 1e15 { return "(unchecked_narrow<i64>(d))$"; }
+            return "(d)$";
+        }
+        if data.is_text() { return quote(data.text()); }
+        if data.is_array() {
+            a := data.array();
+            if a*.empty() { return "[]"; }
+            s: std::string = "[\n";
+            (copy i := 0)
+            for a* do (e) {
+                s += inner + e.dump(indent + 1);
+                i++;
+                if i < a*.ssize() { s += ","; }
+                s += "\n";
+            }
+            return s + pad + "]";
+        }
+        o := data.object();
+        if o*.empty() { return "{}"; }
+        s: std::string = "{\n";
+        (copy i := 0)
+        for o* do (kv) {
+            s += "(inner)$(quote(kv.first))$: (kv.second.dump(indent + 1))$";
+            i++;
+            if i < o*.ssize() { s += ","; }
+            s += "\n";
+        }
+        return s + pad + "}";
+    }
+}
+
+quote: (s: std::string_view) -> std::string = {
+    r: std::string = "\"";
+    for s do (c) {
+        if c == '"' { r += "\\\""; }
+        else if c == '\\' { r += "\\\\"; }
+        else if c == '\n' { r += "\\n"; }
+        else { r += c; }
+    }
+    return r + "\"";
+}
+
+parse_error: type = {
+    public what: std::string;
+    public at: int;
+    operator=: (out this, w: std::string, a: int) = { what = w; at = a; }
+}
+
+reader: type = {
+    s: std::string_view;
+    i: int = 0;
+
+    operator=: (out this, text: std::string_view) = { s = text; }
+
+    fail: (this, what: std::string) -> json = { throw(parse_error(what, i)); }
+
+    skip_ws: (inout this) = {
+        while i < s.ssize() && (s[i] == ' ' || s[i] == '\n' || s[i] == '\t' || s[i] == '\r') { i++; }
+    }
+
+    peek: (inout this) -> char = {
+        skip_ws();
+        if i < s.ssize() { return s[i]; }
+        return '\0';
+    }
+
+    expect: (inout this, word: std::string_view) -> bool = {
+        if s.substr(i as size_t).starts_with(word) {
+            i += unchecked_narrow<int>(word.ssize());
+            return true;
+        }
+        return false;
+    }
+
+    value: (inout this) -> json = {
+        c := peek();
+        if c == '{' { return object(); }
+        if c == '[' { return array(); }
+        if c == '"' { return string_value(); }
+        if c == '-' || std::isdigit(c as int) != 0 { return number(); }
+        if expect("true") { return true; }
+        if expect("false") { return false; }
+        if expect("null") { return (); }
+        return fail("unexpected character");
+    }
+
+    string_value: (inout this) -> std::string = {
+        i++;
+        r: std::string = ();
+        while i < s.ssize() && s[i] != '"' {
+            if s[i] == '\\' && i + 1 < s.ssize() {
+                i++;
+                e := s[i];
+                if e == 'n' { r += '\n'; }
+                else if e == 't' { r += '\t'; }
+                else { r += e; }
+            }
+            else { r += s[i]; }
+            i++;
+        }
+        if i >= s.ssize() { _ = fail("unterminated string"); }
+        i++;
+        return r;
+    }
+
+    number: (inout this) -> json = {
+        start := i;
+        if s[i] == '-' { i++; }
+        while i < s.ssize() && (std::isdigit(s[i] as int) != 0 || s[i] == '.' || s[i] == 'e' || s[i] == 'E' || s[i] == '+' || s[i] == '-') { i++; }
+        txt := std::string(s.substr(start as size_t, (i - start) as size_t));
+        return std::stod(txt);
+    }
+
+    array: (inout this) -> json = {
+        a := json::make_array();
+        i++;
+        if peek() == ']' { i++; return a; }
+        loop: while true {
+            a.push(value());
+            c := peek();
+            i++;
+            if c == ']' { break loop; }
+            if c != ',' { i--; return fail("expected , or ]"); }
+        }
+        return a;
+    }
+
+    object: (inout this) -> json = {
+        o := json::make_object();
+        i++;
+        if peek() == '}' { i++; return o; }
+        while true {
+            if peek() != '"' { return fail("expected key"); }
+            k := string_value();
+            if peek() != ':' { return fail("expected :"); }
+            i++;
+            o.set(k, value());
+            c := peek();
+            i++;
+            if c == '}' { break; }
+            if c != ',' { i--; return fail("expected , or }"); }
+        }
+        return o;
+    }
+}
+
+parse: (text: std::string_view) -> json = {
+    r: reader = (text);
+    v := r.value();
+    if r.peek() != '\0' { _ = r.fail("trailing characters"); }
+    return v;
+}
+
+// Query a path such as "users.1.name".
+query: (root: json, path: std::string_view) -> json = {
+    cur := root;
+    rest := path;
+    while !rest.empty() {
+        dot := rest.find('.');
+        part := rest.substr(0, dot);
+        if cur.is_array() {
+            n := 0;
+            std::from_chars(part.data(), part.data() + part.size(), n);
+            cur = cur[n];
+        } else {
+            cur = cur[part];
+        }
+        if dot == std::string_view::npos { break; }
+        rest = rest.substr(dot + 1);
+    }
+    return cur;
+}
+
+main: () = {
+    text := R"({
+        "name": "inventory",
+        "version": 3,
+        "ratio": 0.75,
+        "active": true,
+        "owner": null,
+        "users": [ {"name": "ann", "age": 31}, {"name": "bob", "age": 27, "tags": ["admin", "ops"]} ],
+        "notes": "line1\nline \"two\"",
+        "empty": {}, "none": []
+    })";
+    doc := parse(text);
+    std::cout << doc.dump(0) << "\n";
+    std::cout << "users: (doc[\"users\"].size())$\n";
+    for (std::string_view("users.0.name"), std::string_view("users.1.tags.1"),
+         std::string_view("users.1.age"), std::string_view("missing.path"), std::string_view("version")) do (p) {
+        v := query(doc, p);
+        std::cout << "(p)$ -> (v.dump(0))$\n";
+    }
+    total := 0.0;
+    users := doc["users"];
+    (copy i := 0)
+    while i < users.size() next i++ {
+        total += users[i]["age"].number_or(0.0);
+    }
+    std::cout << "total age (total)$\n";
+
+    built := json::make_object();
+    built.set("pi", 3.14159);
+    list := json::make_array();
+    for (1.0, 2.0, 3.0) do (x) { list.push(x * x); }
+    built.set("squares", list);
+    built.set("label", std::string("built"));
+    std::cout << built.dump(1) << "\n";
+
+    copy_of := built;
+    copy_of.set("extra", true);
+    std::cout << "sizes (built.size())$ (copy_of.size())$\n";
+
+    for (std::string_view("[1, 2"), std::string_view("{\"a\" 1}"), std::string_view("[1] x"), std::string_view("\"open")) do (bad) {
+        try {
+            _ = parse(bad);
+            std::cout << "parsed?\n";
+        }
+        catch (e: parse_error) {
+            std::cout << "error '(e.what)$' at (e.at)$ in (bad)$\n";
+        }
+    }
+}

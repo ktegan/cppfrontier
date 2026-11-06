@@ -1,0 +1,13 @@
+== v3 new squares 16 ==
+t=0 [low] tick
+t=10 [low] tick
+t=15 [high] report
+t=15 [normal] alarm
+  alarm seq 2 queued wake
+t=15 [high] wake
+  awake at 15
+t=20 [low] tick
+t=30 [low] tick
+ran 7, pending 1, ticks 4, clock 30
+clamped 30
+mean of squares 7.500000

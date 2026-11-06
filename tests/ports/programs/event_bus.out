@@ -1,0 +1,13 @@
+sum 10.500000 empty 0
+positive true false
+1, two, 3, c
+ints 3
+pumped 5 delivered 9 keys 'hi!' area 1920
+  key 'h'
+  key 'i'
+  move to 3,4
+  resize 80x24
+  key '!'
+1 ship at 3,6
+2 anon at 10,10
+3 anon at 2,5

@@ -161,7 +161,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `postfix-star-in-template-argument`. In a template argument `|` and `&` are
   Cpp1 operators, as in `std::bitset<A | B>`. C arrays such as
   `std::unique_ptr<int[]>` pass through, since Cpp2 has no other way to write
-  them.
+  them. In an expression, a template argument that begins with `*`, `const`
+  or `type`, or is a function type such as `(x: int) -> int`, is a type-id.
 - **`sizeof`, `alignof` and `typeid`** take a Cpp2 type-id when their
   argument begins with `*` or `const`, and check it as a template argument:
   `sizeof(*int)` is `sizeof(int*)`, `alignof(const T)` is
@@ -319,7 +320,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   operand is a type declared here that cannot be copied.
 - **Comparison operators**, member or not, have their return type checked:
   `==` to `>=` declare `-> bool`, and `<=>` is deduced or a `std::` ordering
-  category (`comparison-return-type`).
+  category (`comparison-return-type`). An `==` or `<=>` without a body is
+  memberwise, so the Cpp1 body `= default;` is `comparison-default`.
 - **`==` functions** with side effects are left to the Cpp1 constexpr rules.
 - **`that$` in a copy constructor** (`operator=: (out this, that)`), in a
   function expression or a postcondition, is `copy-captures-that`, since
@@ -404,7 +406,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   when the next token begins an operand (a name, literal, `(`, `::`, `!`, or
   the `:` of a typed value or function expression)
   and postfix otherwise, whatever the spacing, so `p* - 1` dereferences and
-  `a * (-1)` multiplies. `p*()` calls `p*`. `~` after an operand is always
+  `a * (-1)` multiplies. `p*()` calls `p*`, but `p*(x)` multiplies; `(p*)(x)`
+  calls it. `~` after an operand is always
   postfix. Spacing never changes the meaning, but spacing that suggests the
   other one is `misleading-postfix-spacing`: a postfix `*` or `&` with
   whitespace before it, followed by a token Cpp1 reads as a prefix operator

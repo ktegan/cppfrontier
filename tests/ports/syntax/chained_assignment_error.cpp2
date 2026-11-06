@@ -1,11 +1,19 @@
 // Source: Cpp1 `a = b = 0;` resetting two counters at once. An assignment is
 // not a value, so it cannot be chained, initialize, or be an argument or a
 // parenthesized operand. cppfront accepts an initializer `x: int = y = 1`.
+// The operand of a fold is no exception.
 // expect-error: an assignment is not a value - write it as its own statement, before the expression that uses it
+// expect-error: an assignment is not a value, also in a fold - fold a call instead, as '(v.push_back(xs), ...)'
+sum: <Ts...: type> (xs...: Ts) -> int = {
+    s := 0;
+    ((s += xs), ...);
+    return s;
+}
+
 main: () = {
     a := 1;
     b := 2;
     a = b = 0;
     c: int = b = 3;
-    std::cout << a << b << c << "\n";
+    std::cout << a << b << c << sum(1, 2) << "\n";
 }

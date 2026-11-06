@@ -1172,6 +1172,16 @@ auto find_value_assignment(const expression_text& text, bool statement)
     return nested_assignment(text.root, !statement);
 }
 
+auto in_fold(const expression_text& text, std::size_t token) -> bool {
+    const auto search = [&](const auto& self, const expression& node) -> bool {
+        if (token < node.first || token >= node.last) return false;
+        if (node.kind == expression_kind::fold) return true;
+        return std::ranges::any_of(node.children,
+                                   [&](const expression& child) { return self(self, child); });
+    };
+    return search(search, text.root);
+}
+
 auto whole_list(const expression_text& text) -> const expression* {
     const auto& root = text.root.kind == expression_kind::sequence &&
             text.root.children.size() == 1

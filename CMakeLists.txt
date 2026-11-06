@@ -236,6 +236,10 @@ endforeach()
 add_test(NAME self-host COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tools/self-host.sh)
 set_tests_properties(self-host PROPERTIES LABELS corpus PROCESSORS 4
   ENVIRONMENT "${CPPFRONTIER_CORPUS_ENVIRONMENT};OUT=${CMAKE_CURRENT_BINARY_DIR}/corpus/self-host")
+# The runtime patches reproduce the runtime headers from upstream's (runtime/README.md).
+add_test(NAME runtime-patches COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tools/runtime-patches.sh)
+set_tests_properties(runtime-patches PROPERTIES LABELS corpus
+  ENVIRONMENT "${CPPFRONTIER_CORPUS_ENVIRONMENT};OUT=${CMAKE_CURRENT_BINARY_DIR}/corpus/runtime-patches")
 add_test(NAME fuzz-truncation COMMAND python3
   ${CMAKE_CURRENT_SOURCE_DIR}/tools/fuzz-truncation.py --bin $<TARGET_FILE:cppfrontier-bin>
   --out ${CMAKE_CURRENT_BINARY_DIR}/corpus/fuzz-truncation)
