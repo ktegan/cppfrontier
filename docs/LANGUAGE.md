@@ -253,11 +253,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   is the default argument's type, so the argument can be omitted. A typed
   `forward` parameter's template parameter defaults to its declared type,
   so `forward s: std::string = "c"` binds a `std::string` temporary.
-- **Defaults read no parameter.** A default argument is evaluated in the
-  caller, so one that reads an earlier parameter, `y := x` or `y: int = x`,
-  is `default-reads-parameter`; `sizeof(x)` does not read it.
 - **Default order.** A parameter with a default followed by one without is
-  left to the Cpp1 compiler, for function and template parameters alike.
+  left to the Cpp1 compiler, for function and template parameters alike, as
+  is a function parameter's default argument that names an earlier parameter.
 - **Requires-expression parameters** use Cpp2 parameter syntax,
   `requires (inout a: T) { a += a; }`, and may be a pack,
   `requires (as...: Ts) { (as + ...); }`.
