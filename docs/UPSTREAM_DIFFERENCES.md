@@ -882,8 +882,12 @@ these differences.
   such as `\d`, where it is an error, and a bound with a leading zero, a
   `*`, `+` or `?` after `|` or `(?i)`, and a quantifier after a quantifier
   (`a**`, `a{2}{3}`; a lazy or possessive suffix such as `a*?` is not one) are
-  errors. Only a pattern's first parse
-  error is reported.
+  errors. As in Perl, `\0` and a number of two or more digits that is not a
+  group before it are an octal character of up to three digits (`\01`, `\12`,
+  and `\18` is `\1` and `8`), where upstream rejects them as references or
+  reads every digit of a longer number, a group may be referenced before it
+  (`(?:\1b|(a))+`), which upstream rejects, and `\g0` is an error. Only a
+  pattern's first parse error is reported.
 - `@regex` objects' `search(str, start)`, `match(str, start)` and
   `find_all(f, str, start)`, also with a length, search `str` from `start` as
   Perl does from pos(): `\G` matches at `start`, `^`, `\A`, `\b` and

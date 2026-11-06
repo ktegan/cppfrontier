@@ -86,9 +86,8 @@ TEST_CASE("@regex reports invalid patterns and initializers", "[regex]") {
     CHECK(message("t: @regex type = { regex := R\"(a{2,1})\"; }\n") ==
           "Error during parsing of regex 'a{2,1}' at position '5': Min and max values in range "
           "are wrong it should hold 0 <= min <= max. Have 0 <= 2 <= 1");
-    CHECK(message("t: @regex type = { regex_x := R\"(\\1(a))\"; }\n") ==
-          "Error during parsing of regex '\\1(a)' at position '1': Group reference is used before "
-          "the group is declared.");
+    CHECK(message("t: @regex type = { regex_x := R\"((a)\\2)\"; }\n") ==
+          "Error during parsing of regex '(a)\\2' at position '4': Reference to nonexistent group.");
     CHECK(message("t: @regex type = { regex := R\"([[:nope:]])\"; }\n").starts_with(
           "Error during parsing of regex '[[:nope:]]' at position '7': Unsupported character class."));
     CHECK(message("t: @regex type = { regex: std::string; }\n") ==
@@ -391,4 +390,22 @@ TEST_CASE("@regex matches an empty alternative as the empty string", "[regex][ru
     INFO(run.output);
     REQUIRE_FALSE(run.timed_out);
     CHECK(run.exit_status == 0);
+}
+
+TEST_CASE("@regex reads octal escapes and references to later groups as Perl does",
+          "[regex][diagnostics][hunt]") {
+    const auto message = [](const std::string& pattern) {
+        const auto result = cppfrontier::translator{}.translate_source(
+            "t: @regex type = { regex := R\"(" + pattern + ")\"; }\n");
+        return result.diagnostics.empty() ? std::string{} : result.diagnostics.front().message;
+    };
+    CHECK(message("\\1(a)").empty());
+    CHECK(message("\\k<n>(?<n>a)").empty());
+    CHECK(message("\\12\\01\\0\\18").empty());
+    CHECK(message("\\81") ==
+          "Error during parsing of regex '\\81' at position '2': Reference to nonexistent group.");
+    CHECK(message("\\k<m>(?<n>a)") == "Error during parsing of regex '\\k<m>(?<n>a)' at position "
+                                      "'4': Group names does not exist. (Name is: m)");
+    CHECK(message("(a)\\g0") ==
+          "Error during parsing of regex '(a)\\g0' at position '5': Reference to invalid group 0.");
 }

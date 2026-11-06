@@ -623,6 +623,14 @@ public:
     std::string error_message;
     // The number of lookarounds around the current position.
     int lookaround_depth = 0;
+    // A reference to a group after it, resolved at the end: the token, the group's name (empty
+    // for a number), and the reference's position.
+    struct forward_reference {
+        std::shared_ptr<group_ref_token> token;
+        std::string name;
+        std::size_t pos;
+    };
+    std::vector<forward_reference> forward_references;
 
     auto start_group() -> group_state {
         auto old_state = std::exchange(cur_group_state_, {});
@@ -737,9 +745,20 @@ public:
         auto flags = 0u;
         if (!parser_group_modifiers(modifiers, flags)) return false;
         set_modifiers(flags);
-        const auto result = parse_until('\0');
-        if (result) root_ = cur_group_state_.get_as_token();
-        return result;
+        if (!parse_until('\0')) return false;
+        for (const auto& reference : forward_references) {
+            if (!reference.name.empty()) reference.token->id = get_named_group(reference.name);
+            if (reference.token->id == -1) {
+                error_at(reference.pos, "Group names does not exist. (Name is: " + reference.name + ")");
+                return false;
+            }
+            if (reference.token->id >= get_cur_group()) {
+                error_at(reference.pos, "Reference to nonexistent group.");
+                return false;
+            }
+        }
+        root_ = cur_group_state_.get_as_token();
+        return true;
     }
 
     [[nodiscard]] auto get_pos() const -> std::size_t { return pos_; }
@@ -752,10 +771,11 @@ public:
         error(message);
         return false;
     }
-    auto error(const std::string& message) -> token_ptr {
+    auto error(const std::string& message) -> token_ptr { return error_at(pos_, message); }
+    auto error_at(std::size_t pos, const std::string& message) -> token_ptr {
         if (error_message.empty()) {
             error_message = "Error during parsing of regex '" + std::string{regex_} +
-                "' at position '" + std::to_string(pos_) + "': " + message;
+                "' at position '" + std::to_string(pos) + "': " + message;
         }
         return nullptr;
     }
@@ -1101,16 +1121,27 @@ auto group_ref_parse(parse_context& ctx) -> token_ptr {
     const auto next_char = ctx.peek();
     if ('0' <= next_char && next_char <= '9') {
         ctx.next();
-        group = ctx.grab_number();
-        if (group.size() >= 3) {
-            // `\000` is an octal character, not a group reference.
-            auto number = 0;
-            if (!string_to_int(group, number, 8)) return ctx.error("Could not convert octal to int.");
+        const auto rest = ctx.rest();
+        const auto digits = std::string{rest.substr(0, rest.find_first_not_of("0123456789"))};
+        auto number = 0;
+        const auto is_reference = digits[0] != '0' &&
+            (digits.size() == 1 || (string_to_int(digits, number) && number < ctx.get_cur_group()));
+        if (!is_reference && digits[0] <= '7') {
+            // As in Perl, `\0` and a number of two or more digits that is not a group before it
+            // are an octal character of up to three digits: `\012`, `\101`, and `\18` is `\1`, `8`.
+            auto count = 0;
+            number = 0;
+            while (count < 3 && count < static_cast<int>(digits.size()) && digits[count] <= '7') {
+                if (count > 0) ctx.next_no_skip();
+                number = number * 8 + (digits[count] - '0');
+                ++count;
+            }
             if (!byte_number(ctx, number)) return nullptr;
             return with_string(std::make_shared<char_token>(static_cast<char>(number),
                                                             ctx.has_modifier(flag_case_insensitive)),
                                "\\" + int_to_string(number, true));
         }
+        group = ctx.grab_number();
         str += group;
     }
     else if (next_char == 'g') {
@@ -1146,6 +1177,7 @@ auto group_ref_parse(parse_context& ctx) -> token_ptr {
     group = trim_copy(group);
     auto group_id = 0;
     if (string_to_int(group, group_id)) {
+        if (group_id == 0) return ctx.error("Reference to invalid group 0.");
         if (group_id < 0) {
             group_id = ctx.get_cur_group() + group_id;
             if (group_id < 1) {
@@ -1153,16 +1185,17 @@ auto group_ref_parse(parse_context& ctx) -> token_ptr {
                                  "(Would be " + std::to_string(group_id) + ".)");
             }
         }
-        if (group_id >= ctx.get_cur_group()) {
-            return ctx.error("Group reference is used before the group is declared.");
-        }
     }
     else {
         group_id = ctx.get_named_group(group);
-        if (group_id == -1) return ctx.error("Group names does not exist. (Name is: " + group + ")");
     }
-    return std::make_shared<group_ref_token>(group_id, ctx.has_modifier(flag_case_insensitive),
-                                             str);
+    // As in Perl, a group may be referenced before it.
+    auto token = std::make_shared<group_ref_token>(group_id, ctx.has_modifier(flag_case_insensitive),
+                                                   str);
+    if (group_id == -1 || group_id >= ctx.get_cur_group()) {
+        ctx.forward_references.push_back({token, group_id == -1 ? group : std::string{}, ctx.get_pos()});
+    }
+    return token;
 }
 
 auto parse_lookaround(parse_context& ctx, const std::string& syntax, bool lookahead,
