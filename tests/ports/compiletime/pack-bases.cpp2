@@ -3,6 +3,8 @@
 // initialized as `Ts{value}...`, `Ts... = ts...;` in a constructor as
 // `Ts{ts}...`, and assigned by a fold `(Ts::operator=(v), ...)`, also in the
 // copy and move members @value generates; @hashable combines each base's hash.
+// A qualified call `this.std::vector<Ts>::size()` in a fold is a member call of
+// each base.
 // Upstream does not parse a pack base.
 A: @value type = {
     public x: int = 1;
@@ -35,6 +37,11 @@ hmix: @hashable <Ts...: type> type = {
     this: Ts... = ();
     tag: int = 5;
 }
+vecs: <Ts...: type> type = {
+    this: std::vector<Ts>... = ();
+    count: (this) -> std::size_t = (0u + ... + this.std::vector<Ts>::size());
+    add: (inout this, xs...: Ts) = { (this.std::vector<Ts>::push_back(xs), ...); }
+}
 main: () = {
     o: over<A, B> = (3, A(10), B(20));
     std::cout << o.x << " " << o.y << " " << o.count() << "\n";
@@ -49,4 +56,8 @@ main: () = {
     cpp2::hash_combine(expected, C().hash());
     cpp2::hash_combine(expected, std::hash<int>()(5));
     std::cout << (h.hash() == expected) << "\n";
+    v: vecs<int, char> = ();
+    v.add(1, 'a');
+    v.add(2, 'b');
+    std::cout << v.count() << "\n";
 }

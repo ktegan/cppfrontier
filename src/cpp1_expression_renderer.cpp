@@ -1086,7 +1086,8 @@ private:
     }
 
     // Whether the qualifier of `node`, which ends at `separator`, names a base
-    // of the type whose members are visible, as `Base` in `Base::f`.
+    // of the type whose members are visible, as `Base` in `Base::f`, or an
+    // element of a pack of bases.
     [[nodiscard]] auto names_base_member(const expression& node, std::size_t separator) const
         -> bool {
         if (options_.scopes == nullptr || !options_.point.valid()) return false;
@@ -1097,7 +1098,8 @@ private:
                                  options_.point, {}, type_options()),
             options_));
         return std::ranges::any_of(type->bases, [&](const type_id& base) {
-            return render_cpp1_expression_type(base) == qualifier;
+            return render_cpp1_expression_type(
+                       base.kind == type_kind::pack ? base.children.front() : base) == qualifier;
         });
     }
 
