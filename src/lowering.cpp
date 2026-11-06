@@ -4328,10 +4328,36 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     [&](const auto* space) { return holds.contains(space->name); });
             };
             const auto chain_holds = std::ranges::any_of(holders, held);
+            // Whether the definition of `type` uses `name` where it needs that
+            // type complete: anywhere but the signature, outside default
+            // arguments, of a member function that is defined after the types
+            // and has no named return struct.
+            const auto needs_complete = [&](const auto& inner, const ir_declaration& type,
+                                            const std::string& name) -> bool {
+                if (template_head_names(type, true).contains(name)) return true;
+                return std::ranges::any_of(type.members, [&](const ir_declaration& member) {
+                    if (member.kind == declaration_kind::function && member.named_returns.empty() &&
+                        (!member.is_constexpr || members_defined_late.contains(&member))) {
+                        auto defaults = std::set<std::string>{};
+                        for (const auto& parameter : member.parameters) {
+                            if (parameter.default_value.empty()) continue;
+                            add_identifiers(
+                                parse_expression_text(parameter.default_value.source()).tokens,
+                                defaults);
+                        }
+                        return std::ranges::any_of(defaults, [&](const std::string& text) {
+                            return text == name || text.starts_with(name + "::");
+                        });
+                    }
+                    if (is_type(member)) return inner(inner, member, name);
+                    return names_any(member, [&](const std::string& part) { return part == name; });
+                });
+            };
             const auto names_holder = [&](const ir_declaration* other) {
                 return is_type(*object) && is_type(*other) && !names.contains(other->name) &&
                     (held(other) ||
-                     (chain_holds && std::ranges::find(holders, other) != holders.end()));
+                     (chain_holds && std::ranges::find(holders, other) != holders.end()) ||
+                     !needs_complete(needs_complete, *object, other->name));
             };
             // A declaration between the two that it names and that is not moved ahead.
             const auto blocks = [&](const auto& other) {
