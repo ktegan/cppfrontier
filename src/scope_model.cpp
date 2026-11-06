@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <unordered_set>
 
 namespace cppfrontier {
 
@@ -154,7 +155,10 @@ auto scope_model::parameter_symbol(const parameter& value,
 
 auto scope_model::add_entry(entry value) -> std::size_t {
     const auto index = entries_.size();
-    if (!value.name.empty()) scopes_[value.scope].names[value.name].push_back(index);
+    if (!value.name.empty()) {
+        scopes_[value.scope].names[value.name].push_back(index);
+        if (scopes_[value.scope].kind == scope_kind::type) member_names_.insert(value.name);
+    }
     if (value.declared_parameter != nullptr) {
         parameter_entries_.try_emplace(value.declared_parameter, index);
     }
@@ -537,12 +541,14 @@ auto scope_model::unqualified(std::string_view name, scope_point point, bool qua
 
 auto scope_model::find_in_bases(std::size_t scope, std::string_view name, bool qualifier,
                                 int depth) const -> const entry* {
-    if (scopes_[scope].kind != scope_kind::type || scopes_[scope].owner == none || depth > 8) {
+    if (scopes_[scope].kind != scope_kind::type || scopes_[scope].owner == none || depth > 8 ||
+        !member_names_.contains(name)) {
         return nullptr;
     }
     // Only a base that names a type declared here without template arguments,
     // which a template parameter cannot make dependent.
     auto searched = std::vector<std::size_t>{scope};
+    auto seen = std::unordered_set<std::size_t>{scope};
     for (auto index = std::size_t{0}; index < searched.size(); ++index) {
         const auto& owner = entries_[scopes_[searched[index]].owner];
         for (const auto& base : owner.bases) {
@@ -558,7 +564,7 @@ auto scope_model::find_in_bases(std::size_t scope, std::string_view name, bool q
             const auto* found = qualified(base_name, {owner.scope, owner.ordinal}, depth + 1);
             if (found != nullptr) found = resolve(*found, depth + 1);
             if (found == nullptr || found->kind != entry_kind::type || found->inner == none ||
-                std::ranges::find(searched, found->inner) != searched.end()) {
+                !seen.insert(found->inner).second) {
                 continue;
             }
             if (const auto* member = find_in(found->inner, none, name, qualifier, depth)) {

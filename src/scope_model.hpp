@@ -10,6 +10,7 @@
 #include <string_view>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace cppfrontier {
@@ -167,6 +168,8 @@ private:
 
     std::vector<scope> scopes_;
     std::vector<entry> entries_;
+    // The names declared in any type scope, which a search of bases can find.
+    std::unordered_set<std::string, name_hash, std::equal_to<>> member_names_;
     std::unordered_map<const void*, scope_point> statement_points_;
     std::unordered_map<const statement*, std::size_t> statement_entries_;
     std::unordered_map<const statement::binding*, std::size_t> binding_entries_;

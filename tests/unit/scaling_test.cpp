@@ -55,3 +55,26 @@ TEST_CASE("an else-if chain is translated in linear time", "[scaling][hunt]") {
         return text + "    return -1;\n}\nmain: () = { }\n";
     }, 500) < 8);
 }
+
+TEST_CASE("a chain of bases is translated in linear time", "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{"B0: type = { }\n"};
+        for (auto index = 1; index < count; ++index) {
+            text += "B" + std::to_string(index) + ": type = { this: B" +
+                std::to_string(index - 1) + " = (); }\n";
+        }
+        return text + "main: () = { }\n";
+    }, 250) < 8);
+}
+
+TEST_CASE("a type of many bases is translated in linear time", "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{};
+        auto derived = std::string{"D: type = {\n"};
+        for (auto index = 0; index < count; ++index) {
+            text += "B" + std::to_string(index) + ": type = { }\n";
+            derived += "    this: B" + std::to_string(index) + " = ();\n";
+        }
+        return text + derived + "}\nmain: () = { }\n";
+    }, 150) < 8);
+}
