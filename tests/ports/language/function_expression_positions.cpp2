@@ -1,0 +1,27 @@
+// Source: expressions.md "Function expressions": a function expression begins
+// wherever an expression can, so it may be a contract's argument, a loop's range
+// or condition, an `if` condition, a statement parameter's initializer and an
+// `inspect` subject, each invoked or passed on. Upstream rejects the `inspect`
+// subject.
+allpos: (v: std::vector<int>) -> int pre(std::ranges::all_of(v, :(x) = x > 0;)) = v.ssize();
+below: (v: std::vector<int>, m: int) pre(std::ranges::all_of(v, :(x) == x < m$;), "bad") = {
+    std::cout << "below\n";
+}
+positive: (n: int) -> (r: int) post(:(x) = x > 0;(r)) = { r = n; }
+main: () = {
+    v: std::vector<int> = (1, 2, 3);
+    std::cout << allpos(v) << "\n";
+    below(v, 5);
+    std::cout << positive(3) << "\n";
+    for :() = v$;() do (x) std::cout << x;
+    std::cout << "\n";
+    if :() = v$.ssize() > 2;() { std::cout << "big\n"; }
+    i := 0;
+    while :(k) = k < 3;(i) next i++ { std::cout << i; }
+    std::cout << "\n";
+    r := inspect :() = 4;() -> std::string { is 4 = "four"; is _ = "?"; };
+    std::cout << r << "\n";
+    std::cout << inspect :(n) = n * 2;(i) -> int { is 6 = 60; is _ = 0; } << "\n";
+    (copy j := :() = 10;()) while j < 12 next j++ { std::cout << j; }
+    std::cout << "\n";
+}
