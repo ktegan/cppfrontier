@@ -482,13 +482,33 @@ private:
         return nullptr;
     }
 
+    // Whether the interpolated string literal `index`, rendered as a `+`
+    // concatenation, is the operand of an operator that binds tighter than
+    // `+`, of a `+` or `-` on its left, or of a fold expression.
+    [[nodiscard]] auto concatenation_needs_parentheses(std::size_t index) const -> bool {
+        static constexpr auto tighter = std::array<std::string_view, 9>{
+            "*", "/", "%", ".", "[", "->", ".*", "->*", "("};
+        const auto binary = [&](std::size_t at) {
+            return at < tokens_->size() && (*tokens_)[at].kind == expression_token_kind::punctuation &&
+                token(at) != "(" && token(at) != ")" && token(at) != "," && token(at) != "...";
+        };
+        const auto before = index > 0 ? token(index - 1) : std::string_view{};
+        const auto after = token(index + 1);
+        return std::find(tighter.begin(), tighter.end(), after) != tighter.end() ||
+            before == "*" || before == "/" || before == "%" || before == "+" || before == "-" ||
+            before == "!" || before == "~" || before == "&" || before == "..." ||
+            (index > 1 && binary(index - 1) && token(index - 2) == "...") ||
+            (binary(index + 1) && token(index + 2) == "...");
+    }
+
     auto token_text(std::size_t index) -> std::string {
         const auto& value = (*tokens_)[index];
         if (value.kind == expression_token_kind::string) {
             path_.push_back(index);
             auto text = render_string(value.text);
             path_.pop_back();
-            return text;
+            return text != value.text && concatenation_needs_parentheses(index)
+                ? "(" + text + ")" : text;
         }
         if (value.kind != expression_token_kind::identifier) return value.text;
         auto text = identifier_text(index);
