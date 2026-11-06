@@ -100,3 +100,15 @@ TEST_CASE("many function expressions are translated in linear time", "[scaling][
         return text + "main: () = { }\n";
     }, 150) < 8);
 }
+
+TEST_CASE("a chain of deduced functions each calling the next is ordered in linear time",
+          "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{};
+        for (auto index = 0; index < count; ++index) {
+            text += "f" + std::to_string(index) + ": () -> _ = f" + std::to_string(index + 1) +
+                "() + 1;\n";
+        }
+        return text + "f" + std::to_string(count) + ": () -> _ = 0;\nmain: () = { }\n";
+    }, 250) < 8);
+}
