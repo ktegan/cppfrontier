@@ -1617,7 +1617,8 @@ auto render_function_parameters(const ir_declaration& declaration, bool with_def
             : std::string{parameter_unused_prefix(parsed_parameter)};
         // A function type passed `in` or `copy` is passed by value; other
         // passing styles qualify it as one type name.
-        if (parsed_parameter.type.core().is_function() && !is_typed_pack) {
+        if (parsed_parameter.type.core().is_function() &&
+            !is_typed_pack(declaration, parsed_parameter)) {
             if (parsed_parameter.passing == passing_style::in ||
                 parsed_parameter.passing == passing_style::copy) {
                 result += prefix +
