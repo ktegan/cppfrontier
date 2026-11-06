@@ -1,8 +1,8 @@
 // Source: expressions.md "Function expressions": a function expression begins
 // wherever an expression can, so it may be a contract's argument, a loop's range
 // or condition, an `if` condition, a statement parameter's initializer and an
-// `inspect` subject, each invoked or passed on. Upstream rejects the `inspect`
-// subject.
+// `inspect` subject, each invoked or passed on, and an operand after `>` or
+// `>>`. Upstream rejects the `inspect` subject.
 allpos: (v: std::vector<int>) -> int pre(std::ranges::all_of(v, :(x) = x > 0;)) = v.ssize();
 below: (v: std::vector<int>, m: int) pre(std::ranges::all_of(v, :(x) == x < m$;), "bad") = {
     std::cout << "below\n";
@@ -22,6 +22,8 @@ main: () = {
     r := inspect :() = 4;() -> std::string { is 4 = "four"; is _ = "?"; };
     std::cout << r << "\n";
     std::cout << inspect :(n) = n * 2;(i) -> int { is 6 = 60; is _ = 0; } << "\n";
+    b := i > :() = 1;();
+    std::cout << b << (i >> :() = 1;()) << (i >= :(k) = k;(3)) << "\n";
     (copy j := :() = 10;()) while j < 12 next j++ { std::cout << j; }
     std::cout << "\n";
 }

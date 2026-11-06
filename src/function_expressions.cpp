@@ -105,7 +105,7 @@ auto begins_function_expression(const token_list& tokens, std::size_t position) 
     }
     return previous.kind == token_kind::punctuation && previous.text != ")" &&
         previous.text != "]" && previous.text != "." && previous.text != ".." &&
-        previous.text != ">" && previous.text != ">>" && !previous.text.starts_with("operator");
+        !previous.text.starts_with("operator");
 }
 
 struct extent final {
