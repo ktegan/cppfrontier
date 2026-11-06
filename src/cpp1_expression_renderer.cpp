@@ -670,13 +670,15 @@ private:
                 const std::vector<std::size_t>& templated = {}) -> std::string {
         auto result = std::string{};
         // A space keeps two pieces from joining into another token, as `-` and
-        // `--b` into `---b`, which Cpp1 reads as `-- -b`.
+        // `--b` into `---b`, which Cpp1 reads as `-- -b`, or `%` and `::k` into
+        // the digraph `%:`.
         const auto append = [&](std::string_view piece) {
             if (!result.empty() && !piece.empty()) {
                 const auto left = result.back();
                 const auto right = piece.front();
                 if ((left == right && (left == '+' || left == '-' || left == '&')) ||
-                    (left == '/' && (right == '*' || right == '/'))) {
+                    (left == '/' && (right == '*' || right == '/')) ||
+                    (left == '%' && right == ':')) {
                     result += ' ';
                 }
             }

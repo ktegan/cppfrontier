@@ -2,9 +2,12 @@
 // prefix operators, written next to the operator before them.
 // Exercises: `a-b--`, `a+b++`, `-a--` and `+a++`, whose Cpp1 forms would join
 // into `---` and `+++`, which Cpp1 reads as `a-- - b` and `++ +a`; and
-// `a/p*` without division checks, whose `/*` would begin a comment.
+// `a/p*` without division checks, whose `/*` would begin a comment; and
+// `a % ::k`, whose `%:` would be a digraph.
 // flags: -no-div-zero-checks
 #include <iostream>
+
+k: int = 4;
 
 main: () = {
     a := 10;
@@ -18,5 +21,5 @@ main: () = {
     std::cout << z << " " << w << " " << a << "\n";
     p := b&;
     q := a/p*;
-    std::cout << q << "\n";
+    std::cout << q << " " << a % ::k << "\n";
 }
