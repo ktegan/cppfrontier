@@ -105,9 +105,16 @@ auto parse_generated_members(std::string_view text, const ir_declaration& target
         (target.kind == declaration_kind::type ? "type" : "namespace") + " = {\n" +
         std::string{text} + "\n}\n";
     const auto source = source_text::from_bytes(wrapper);
+    // The members are built after the program's symbols, which are given
+    // back without the members' on an error.
     auto scratch = ir_program{};
-    scratch.symbols = program.symbols;
+    scratch.symbols = std::move(program.symbols);
     const auto first_symbol = scratch.symbols.size();
+    const auto fail = [&](std::vector<symbol>& symbols, std::string error) -> generated_members {
+        symbols.erase(symbols.begin() + static_cast<std::ptrdiff_t>(first_symbol), symbols.end());
+        program.symbols = std::move(symbols);
+        return {{}, std::move(error)};
+    };
     const auto first_error = [](const std::vector<diagnostic>& diagnostics) {
         const auto found = std::find_if(diagnostics.begin(), diagnostics.end(),
             [](const diagnostic& issue) { return issue.severity == diagnostic_severity::error; });
@@ -116,17 +123,21 @@ auto parse_generated_members(std::string_view text, const ir_declaration& target
     for (const auto& section : source.cpp2_sections()) {
         const auto tokens = tokenize(source, section.begin_line, section.end_line_exclusive);
         auto parsed = parse_cpp2(source, tokens, parse_options{{}, {}, experiments});
-        if (auto error = first_error(parsed.diagnostics); !error.empty()) return {{}, error};
+        if (auto error = first_error(parsed.diagnostics); !error.empty()) {
+            return fail(scratch.symbols, std::move(error));
+        }
         auto built = build_ir(parsed.tree, std::move(scratch));
-        if (auto error = first_error(built.diagnostics); !error.empty()) return {{}, error};
+        if (auto error = first_error(built.diagnostics); !error.empty()) {
+            return fail(built.program.symbols, std::move(error));
+        }
         scratch = std::move(built.program);
     }
-    if (scratch.declarations.size() != 1) return {{}, "expected one declaration"};
+    if (scratch.declarations.size() != 1) return fail(scratch.symbols, "expected one declaration");
     auto& wrapped = scratch.declarations.front();
     for (const auto& member : wrapped.members) {
         if (!member.function_statements) continue;
         if (const auto expression = invalid_expression(member.function_statements->statements)) {
-            return {{}, "'" + *expression + "' is not an expression"};
+            return fail(scratch.symbols, "'" + *expression + "' is not an expression");
         }
     }
     for (auto index = first_symbol; index < scratch.symbols.size(); ++index) {

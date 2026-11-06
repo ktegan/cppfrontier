@@ -153,3 +153,13 @@ TEST_CASE("a template of many parameters is translated in linear time", "[scalin
         return text + "> () = { }\nmain: () = { }\n";
     }, 1000) < 8);
 }
+
+TEST_CASE("many types with metafunctions are translated in linear time", "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{};
+        for (auto index = 0; index < count; ++index) {
+            text += "E" + std::to_string(index) + ": @enum type = { a; b; c; }\n";
+        }
+        return text + "main: () = { }\n";
+    }, 40) < 8);
+}
