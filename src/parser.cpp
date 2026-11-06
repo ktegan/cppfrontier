@@ -871,6 +871,7 @@ private:
                     break;
                 }
                 else if (token_at(index_).text == ";") {
+                    complete = !diagnose_missing_body(*member, index_);
                     ++index_;
                     break;
                 }
@@ -1096,6 +1097,20 @@ private:
         }
     }
 
+    // A type or namespace is defined by its `= { ... }` body; there are no
+    // forward declarations to write.
+    auto diagnose_missing_body(const declaration& output, std::size_t at) -> bool {
+        if (output.kind != declaration_kind::type &&
+            output.kind != declaration_kind::namespace_node) {
+            return false;
+        }
+        const auto kind = output.kind == declaration_kind::type ? "type" : "namespace";
+        add_diagnostic("missing-body", token_at(at).span,
+                       std::string{"a "} + kind + " must have a '= { ... }' body - write '" +
+                           output.name + ": " + kind + " = { }' for an empty one");
+        return true;
+    }
+
     auto consume_definition(declaration& output) -> bool {
         if (at_eof()) return false;
         if (token_at(index_).text == "==") {
@@ -1122,6 +1137,7 @@ private:
         if (token_at(index_).text != "=") return false;
         ++index_;
         if (!at_eof() && token_at(index_).text == ";") {
+            if (diagnose_missing_body(output, index_)) return false;
             if (output.kind == declaration_kind::object) {
                 add_diagnostic("missing-initializer", token_at(index_ - 1).span,
                                "expected an initializer after '='");
@@ -1228,6 +1244,7 @@ private:
                 break;
             }
             else if (token_at(index_).text == ";") {
+                complete = !diagnose_missing_body(*output, index_);
                 ++index_;
                 break;
             }
