@@ -472,6 +472,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A declaration name that is reserved in Cpp1 and outside the `cpp2_<name>`
   escape set, such as `namespace`, is rejected; upstream emits it as is. Names
   beginning with `__cpp2_` are reserved for the translator (`reserved-name`).
+  A name in the escape set is spelled `cpp2_<name>` in using-declarations,
+  using-directives and namespace aliases too; upstream emits `using and::or;`.
 - `_` in a template argument, `h: std::vector<_> = ();`, is `nested-wildcard`;
   upstream emits `std::vector<_>`.
 - `static` on an alias is diagnosed; upstream drops it silently (#1093).
