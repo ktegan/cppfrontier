@@ -428,7 +428,9 @@ entry here is the reference for its exact rules and implementation.
   missing; outside a constraint, `int&` stays `cpp1-reference-type`) and `type-operator-constraint` (`&` in a type position). Without
   the experiment the operators stay Cpp1 text. Not covered: operators in
   expressions (`x is (A | B)`, `as` targets), where `|` and `&` keep their
-  meaning. Touches `src/type_model.cpp` (`union_type`, `intersection_type`,
+  meaning. Code a metafunction generates is parsed with the same
+  experiments, so its members may have union types. Touches
+  `src/type_model.cpp` (`union_type`, `intersection_type`,
   `type_parse_options`), the parser (`type_end`, `syntax_type`,
   `template_parameters`, type aliases), `ast.hpp`
   (`template_parameter::constraint`), `src/cpp1_type_renderer.cpp`,

@@ -179,6 +179,9 @@ or `&` and past a `(` that follows one. There is no lexing change.
   `std::vector<type (*int) | long>`. At the start of a declared type or a
   return type, `(` begins a parameter list, so `x: (int | long) = 1;`
   declares a function; a group is never needed there, since unions flatten.
+- The code a metafunction generates follows the experiment, so a member of
+  an `@union`, `@adt`, `@newtype` underlying type, or `@trait` or `@given`
+  function may have a union type.
 - Without the experiment `|` or `&` between two types or constraints, where
   the experiment would read a type operator, is the error
   `type-operator-experiment`, which names the experiment; `int & long` is
@@ -198,4 +201,5 @@ Full entry: [`docs/EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
 Tests: [`type_operators.cpp2`](../../tests/ports/experiments/type_operators.cpp2),
 [`type_operators_error.cpp2`](../../tests/ports/experiments/type_operators_error.cpp2),
 [`type_operators_arguments.cpp2`](../../tests/ports/experiments/type_operators_arguments.cpp2),
+[`type_operators_metafunctions.cpp2`](../../tests/ports/experiments/type_operators_metafunctions.cpp2),
 [`experiment_type_operators_test.cpp`](../../tests/unit/experiment_type_operators_test.cpp).

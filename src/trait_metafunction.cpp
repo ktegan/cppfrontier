@@ -209,8 +209,10 @@ auto trait_functions(const ir_declaration& type, std::vector<diagnostic>& diagno
 // a function given for `T` is visible to it wherever it is declared. Its
 // `__cpp2_satisfied()` is whether `T` has each trait function, as a member or
 // as a free function UFCS reaches, and each `__cpp2_f` calls the function `f`.
-auto render_calls(const std::string& name, const std::vector<trait_function>& functions)
-    -> std::string {
+// With `type_operators`, a return type in a template argument is marked a
+// type, since it may be a union.
+auto render_calls(const std::string& name, const std::vector<trait_function>& functions,
+                  bool type_operators) -> std::string {
     auto requirements = std::string{};
     auto forwarders = std::string{};
     for (const auto& function : functions) {
@@ -222,12 +224,15 @@ auto render_calls(const std::string& name, const std::vector<trait_function>& fu
         const auto call = "__cpp2_self." + function.name + "(" + argument_list(function) + ")";
         // A forwarded result is an lvalue, const unless `this` is `inout`, as a
         // member function returning `forward` returns it.
+        const auto argument = type_operators ? "type (" + function.return_type + ")"
+                                             : function.return_type;
         const auto forwarded = function.is_inout
-            ? function.return_type : "std::add_const_t<" + function.return_type + ">";
+            ? function.return_type : "std::add_const_t<" + argument + ">";
         const auto requirement = function.return_type.empty() ? call + ";"
             : function.returns_forward
-            ? "{ (" + call + ")& } -> std::convertible_to<std::add_pointer_t<" + forwarded + ">>;"
-            : "{ " + call + " } -> std::convertible_to<" + function.return_type + ">;";
+            ? "{ (" + call + ")& } -> std::convertible_to<std::add_pointer_t<" +
+                  (function.is_inout ? argument : forwarded) + ">>;"
+            : "{ " + call + " } -> std::convertible_to<" + argument + ">;";
         requirements += std::string{requirements.empty() ? "" : "\n        && "} + "requires (" +
             parameters + ") { " + requirement + " }";
         auto forwarder = function;
@@ -296,11 +301,12 @@ auto render_dyn(const std::string& name, const std::vector<trait_function>& func
 // `parent` (null at file scope).
 auto parse_declarations(std::string_view text, const ir_declaration* parent,
                         const ir_declaration& origin, ir_program& program,
+                        const experiment_set& experiments,
                         std::vector<diagnostic>& diagnostics) -> std::vector<ir_declaration> {
     auto file_scope = ir_declaration{};
     file_scope.kind = declaration_kind::namespace_node;
     auto parsed = parse_generated_members(text, parent == nullptr ? file_scope : *parent,
-                                          program, origin.span);
+                                          program, origin.span, experiments);
     if (!parsed.error.empty()) {
         add_error(diagnostics, origin.span, "trait-generated-code",
                   "'@trait' generated invalid Cpp2: " + parsed.error);
@@ -359,7 +365,8 @@ auto collect_traits(const ir_program& program) -> trait_table {
 }
 
 auto apply_trait(ir_program& program, ir_declaration& type, const ir_declaration* parent,
-                 std::vector<diagnostic>& diagnostics) -> surrounding_declarations {
+                 const experiment_set& experiments, std::vector<diagnostic>& diagnostics)
+    -> surrounding_declarations {
     if (parent != nullptr && parent->kind != declaration_kind::namespace_node) {
         add_error(diagnostics, type.span, "trait-scope",
                   "a trait can only be declared at namespace scope");
@@ -379,15 +386,15 @@ auto apply_trait(ir_program& program, ir_declaration& type, const ir_declaration
         }
     }
     if (collides) return {};
-    auto before = parse_declarations(render_calls(type.name, *functions), parent, type, program,
-                                     diagnostics);
+    const auto calls = render_calls(type.name, *functions, experiments.enabled("type-operators"));
+    auto before = parse_declarations(calls, parent, type, program, experiments, diagnostics);
     auto concept_declaration = parse_declarations(
         type.name + ": <__cpp2_T> concept = " + type.name +
             "_calls<__cpp2_T>::__cpp2_satisfied();",
-        parent, type, program, diagnostics);
+        parent, type, program, experiments, diagnostics);
     auto after = parse_declarations(
         render_archetype(type.name, *functions) + render_dyn(type.name, *functions), parent,
-        type, program, diagnostics);
+        type, program, experiments, diagnostics);
     if (before.size() != 1 || concept_declaration.size() != 1 || after.size() != 2) return {};
     before.front().is_defined_last = true;
     // The trait becomes the concept, keeping its symbol.
