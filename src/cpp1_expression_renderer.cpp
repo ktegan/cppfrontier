@@ -936,10 +936,13 @@ private:
                 }
                 return false;
             };
+            // With type operators, `type (A) | B` is marked too.
             const auto is_type = [&](const auto& argument) {
                 return argument.first < argument.second &&
                     (token(argument.first) == "*" || token(argument.first) == "const" ||
-                     is_marked_type(argument.first) || is_function_type(argument));
+                     is_marked_type(argument.first) || is_function_type(argument) ||
+                     (type_options().type_operators && token(argument.first) == "type" &&
+                      argument.first + 1 < argument.second && token(argument.first + 1) == "("));
             };
             if (std::none_of(arguments.begin(), arguments.end(), is_type)) continue;
             auto text = std::string{};

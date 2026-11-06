@@ -411,7 +411,8 @@ entry here is the reference for its exact rules and implementation.
   and lowers to `std::variant<A, B>`; `|` binds loosest, `*` and `const`
   apply to one operand, and a parenthesized operand groups. In a template
   argument `|` and `&` are Cpp1 operators, as in `std::bitset<A | B>`,
-  unless the argument is marked `type`: `std::vector<type int | std::string>`;
+  unless the argument is marked `type`: `std::vector<type int | std::string>`,
+  `std::vector<type (*int) | long>`;
   an unmarked argument with an operand that can only be a type is
   `type-operator-argument`. A written nested
   union is flattened, alternatives spelled alike in Cpp1 are kept once, and
@@ -420,9 +421,9 @@ entry here is the reference for its exact rules and implementation.
   `_ is A | B`, `&` and `|` are a conjunction and disjunction of concepts;
   Cpp1 has no `A & B auto`, so the parameter becomes `typename T` (or
   `auto`) and the check `A<T> && B<T>` goes into the declaration's `requires`
-  clause, joined with a written one by `&&`; an object `x: _ is A | B = v`,
-  local or at namespace scope, and a loop or statement parameter become
-  `auto x` and a `static_assert`. Each operand is checked by
+  clause, joined with a written one by `&&`; a local `x: _ is A | B = v`, a
+  namespace-scope constant `m: _ is A | B == v`, and a loop or statement
+  parameter become `auto x` and a `static_assert`. Each operand is checked by
   `constraint-not-concept`. Diagnostics: `type-operator-single` (an operand
   missing; outside a constraint, `int&` stays `cpp1-reference-type`) and `type-operator-constraint` (`&` in a type position). Without
   the experiment the operators stay Cpp1 text. Not covered: operators in

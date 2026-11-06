@@ -175,6 +175,10 @@ or `&` and past a `(` that follows one. There is no lexing change.
   namespace-scope constant (`m: _ is A | B == v;`), and as the first statement
   of the body for a `for` loop parameter. A single-concept loop parameter,
   `(x: _ is std::integral)`, stays Cpp1 `std::integral auto const& x`.
+- A template argument marked `type` may begin with a group,
+  `std::vector<type (*int) | long>`. At the start of a declared type or a
+  return type, `(` begins a parameter list, so `x: (int | long) = 1;`
+  declares a function; a group is never needed there, since unions flatten.
 - Without the experiment `|` or `&` between two types or constraints, where
   the experiment would read a type operator, is the error
   `type-operator-experiment`, which names the experiment; `int & long` is
@@ -193,4 +197,5 @@ Full entry: [`docs/EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
 
 Tests: [`type_operators.cpp2`](../../tests/ports/experiments/type_operators.cpp2),
 [`type_operators_error.cpp2`](../../tests/ports/experiments/type_operators_error.cpp2),
+[`type_operators_arguments.cpp2`](../../tests/ports/experiments/type_operators_arguments.cpp2),
 [`experiment_type_operators_test.cpp`](../../tests/unit/experiment_type_operators_test.cpp).
