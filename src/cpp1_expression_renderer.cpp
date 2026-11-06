@@ -282,19 +282,14 @@ private:
     }
 };
 
-// The text of an ordinary-string interpolation in [begin, end): a backslash escapes
-// the next character, except one beginning a character literal's escape sequence,
-// as in `'\\n'`.
+// The expression that the ordinary-string interpolation text [begin, end) spells.
 auto unescape_interpolation(std::string_view literal, std::size_t begin, std::size_t end)
     -> std::string {
     auto chunk = std::string{};
-    for (auto index = begin; index < end; ++index) {
-        if (literal[index] == '\\') {
-            if (literal[index - 1] == '\'') chunk += '\\';
-            if (index + 1 < end) ++index;
-        }
-        chunk += literal[index];
-    }
+    detail::read_interpolation(literal, begin, end, false, [&](char value, std::size_t, bool) {
+        chunk += value;
+        return false;
+    });
     return chunk;
 }
 
@@ -1987,17 +1982,10 @@ auto interpolated_offset(std::string_view literal, std::size_t ordinal, std::siz
     -> std::size_t {
     const auto [open, close] = detail::scan_interpolations(literal).parts.at(ordinal);
     if (literal.starts_with("$R\"")) return open + 1 + offset;
-    // As `unescape_interpolation` reads it.
     auto read = std::size_t{0};
-    for (auto index = open + 1; index < close; ++index) {
-        const auto at = index;
-        if (literal[index] == '\\') {
-            if (literal[index - 1] == '\'') ++read;
-            if (index + 1 < close) ++index;
-        }
-        if (++read > offset) return at;
-    }
-    return close;
+    const auto at = detail::read_interpolation(literal, open + 1, close, false,
+        [&](char, std::size_t, bool) { return read++ == offset; });
+    return at == std::string_view::npos ? close : at;
 }
 
 auto is_type_subject(const std::vector<expression_token>& tokens, const expression& node,

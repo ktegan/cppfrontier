@@ -421,22 +421,17 @@ auto extract_interpolated(token& value, token_list& declarations,
     const auto chunks = detail::scan_interpolations(value.text).parts;
     for (auto chunk = chunks.rbegin(); chunk != chunks.rend(); ++chunk) {
         const auto [open, close] = *chunk;
-        // An ordinary string's interpolation is tokenized without its escapes, as
-        // `unescape_interpolation` reads it; `origin` maps each character to its offset.
+        // An ordinary string's interpolation is tokenized as `unescape_interpolation`
+        // reads it; `origin` maps each character to where its spelling begins.
         auto expression = std::string{};
         auto origin = std::vector<std::size_t>{};
         const auto raw = value.text.starts_with("$R");
-        for (auto index = open; index <= close; ++index) {
-            if (!raw && value.text[index] == '\\' && value.text[index - 1] != '\'' && index < close) {
-                ++index;
-            }
-            else if (!raw && value.text[index] == '\\' && index < close) {
-                origin.push_back(index);
-                expression += value.text[index++];
-            }
-            origin.push_back(index);
-            expression += value.text[index];
-        }
+        detail::read_interpolation(value.text, open, close + 1, raw,
+            [&](char character, std::size_t offset, bool) {
+                expression += character;
+                origin.push_back(offset);
+                return false;
+            });
         origin.push_back(close + 1);
         if (expression.find(':') == std::string::npos) continue;
         // Tokenize the interpolation at its own column, then move it to its line.
@@ -451,10 +446,9 @@ auto extract_interpolated(token& value, token_list& declarations,
             moved.span.begin.line += begin.line - 1;
             moved.span.end.line += begin.line - 1;
             if (raw) continue;
-            // A token begins after the character before it, so it includes its escapes.
+            // A token's span includes the escapes that spell it.
             const auto after = [&](std::size_t index) {
-                return begin.column + static_cast<std::uint32_t>(
-                    (index == 0 ? origin[0] : origin[index - 1] + 1) - open);
+                return begin.column + static_cast<std::uint32_t>(origin[index] - open);
             };
             moved.span.begin.column = after(moved.span.begin.column - begin.column);
             moved.span.end.column = after(moved.span.end.column - begin.column);

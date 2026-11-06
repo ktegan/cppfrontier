@@ -196,8 +196,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `-> *const char` (#724).
 - A character literal with an octal escape of more than one digit, such as
   `'\101'`, is accepted; upstream reports it unterminated.
-- In a string interpolation, a backslash that begins a character literal's
-  escape is kept, so `('\\')$` works. The format specification follows the
+- In a string interpolation, a character literal is spelled as in Cpp1,
+  without the string's escapes, so `('\\')$` works, and a string literal in
+  it may hold an escaped quote, so `(std::string(\"say \\\"hi\\\"\"))$` is
+  `std::string("say \"hi\"")`; upstream rejects both. The format specification follows the
   first top-level single `:`, where upstream takes the last single `:`
   anywhere, so `((:() = 42)():>4)$` and `((:(x) = x + 1)(2))$` work; upstream
   rejects the latter.
