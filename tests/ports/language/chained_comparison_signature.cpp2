@@ -1,15 +1,21 @@
 // Source: expressions.md "chained comparisons" and functions.md "requires": a
 // chain in a `requires` clause or a type is a constant, so it repeats its
 // middle operand; a lambda would make each declaration of the template a
-// different one, and a call ambiguous. Upstream's call is ambiguous.
+// different one, a call ambiguous and a type template redeclared with other
+// constraints, as upstream's are.
 small: <N: int> () -> bool requires (0 < N <= 4) = true;
 large: <N: int> () -> bool requires (4 < N < 100) = false;
 
 flags: <N: int> (a: std::array<int, (0 < N < 9) as int + 1>) -> int = a.ssize();
 
+holder: <N: int> type requires (0 < N < 5) = {
+    public x: std::conditional_t<(0 < N < 3), int, long> = N;
+}
+
 pick: <T> (x: T) -> decltype(0 < x < 3) = 0 < x < 3;
 
 main: () = {
     a: std::array<int, 2> = ();
-    std::cout << small<3>() << large<5>() << flags<3>(a) << pick(2) << pick(7) << "\n";
+    h: holder<2> = ();
+    std::cout << h.x << sizeof(h.x) << small<3>() << large<5>() << flags<3>(a) << pick(2) << pick(7) << "\n";
 }
