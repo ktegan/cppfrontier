@@ -2359,8 +2359,9 @@ TEST_CASE("mixed programs keep source lines, chained comparisons, and contracts"
     INFO(result.cpp1);
     CHECK(result.cpp1.find("cpp2_finally_presuccess.add([&, _0 = CPP2_UFCS(ssize)(vec)]{") !=
           std::string::npos);
-    CHECK(result.cpp1.find("[_0 = 0, _1 = where, _2 = CPP2_UFCS(ssize)(vec)]{ return "
-                           "cpp2::impl::cmp_less_eq(_0,_1) && cpp2::impl::cmp_less_eq(_1,_2); }()") !=
+    CHECK(result.cpp1.find("[_1 = where, _2 = CPP2_UFCS(ssize)(vec)]{ return "
+                           "cpp2::impl::cmp_less_eq(cpp2::impl::zero,_1) && "
+                           "cpp2::impl::cmp_less_eq(_1,_2); }()") !=
           std::string::npos);
     CHECK(result.cpp1.find("cpp2::impl::cmp_greater_eq(_0,_1) && cpp2::impl::cmp_greater(_1,_2)") !=
           std::string::npos);

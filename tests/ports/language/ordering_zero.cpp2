@@ -1,6 +1,6 @@
 // Source: cppreference "Default comparisons": the result of `<=>` is compared
 // with the literal `0`, and `<=>` binds tighter than the relational operators.
-// Exercises: `(a <=> b) < 0`, `a <=> b < 0` and `0 < a <=> b`, with each
+// Exercises: `(a <=> b) < 0`, `a <=> b < 0`, `0 < a <=> b` and `0 <= d <= 0`, with each
 // ordering category, through a variable, and in a user `operator<`; the
 // literal 0 compared with an integer and with a type that converts from one
 // keeps the comparison checks. Upstream's checked comparison passes the 0 as an
@@ -45,4 +45,5 @@ main: () = {
     std::cout << (n < 0) << (0 <= n) << (a > 0) << (0 > a) << "\n";
     o: std::optional<int> = 4;
     std::cout << (o > 0) << (0 >= o) << "\n";
+    std::cout << (0 <= d <= 0) << (0 <= a < b) << "\n";
 }

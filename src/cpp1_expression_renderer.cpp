@@ -1661,18 +1661,18 @@ private:
             }
             kinds += kind;
         }
+        // The literal 0 is `cpp2::impl::zero`, which a comparison category
+        // compares with as the literal.
+        const auto zero = [&](const expression& operand, const std::string& text) {
+            return text == "0" && operand.kind == expression_kind::literal &&
+                operand.last == operand.first + 1;
+        };
         const auto checked = [&](std::size_t index, const std::string& lhs,
                                  const std::string& rhs) {
             const auto op = operator_text(index);
             if (op == "==" || !options_.check_comparisons) return lhs + op + rhs;
             const auto literal = either_sign_literal(node.children[index - 1]) ||
                 either_sign_literal(node.children[index]);
-            // The literal 0 is `cpp2::impl::zero`, which a comparison category
-            // compares with as the literal.
-            const auto zero = [&](const expression& operand, const std::string& text) {
-                return text == "0" && operand.kind == expression_kind::literal &&
-                    operand.last == operand.first + 1;
-            };
             auto left = lhs;
             auto right = rhs;
             if (zero(node.children[index], rhs)) right = "cpp2::impl::zero";
@@ -1693,9 +1693,11 @@ private:
             }
             return "(" + body + ")";
         }
-        // A literal operand is compared as itself, a constant the compiler knows is non-negative.
+        // A literal operand is compared as itself: `0`, or a constant the compiler
+        // knows is non-negative.
         const auto literal = [&](std::size_t index) {
-            return either_sign_literal(node.children[index]);
+            return zero(node.children[index], texts[index]) ||
+                either_sign_literal(node.children[index]);
         };
         auto captures = std::string{};
         for (auto index = std::size_t{0}; index < node.children.size(); ++index) {
