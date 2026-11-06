@@ -276,6 +276,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A namespace declared in a function body is `local-namespace`, as a local
   function and a local type are for both translators. Upstream emits the
   namespace inside the function, which does not compile.
+- A `requires` constraint ends at its first `==`, so one whose `==` a
+  top-level `=` follows, `requires T::value == 3 = 6`, would leave the body
+  `3 = 6`, and is `requires-comparison`. Upstream emits the assignment, which
+  does not compile.
 - One object passed as `out` twice in one expression, `f(out x, out x)`, is
   `out-argument-twice` (alternatives of one `inspect` may each pass it).
   Upstream accepts it; for a deferred local the second initialization fails
