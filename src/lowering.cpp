@@ -52,6 +52,8 @@ struct lowering_options final : cpp1_expression_options {
     // The function returns `-> forward`, a reference or by `decltype`, so a
     // returned name is the object itself unless it is the function's own.
     bool forwarding_return = false;
+    // The function returns a reference, `-> forward T` or `-> forward_ref _`.
+    bool reference_return = false;
     // The function has one typed return, so a returned expression list such
     // as `(1, 2)` is list-initialized.
     bool braced_return_list = false;
@@ -940,9 +942,14 @@ auto returned_name(const parsed_expression& text) -> std::string_view {
 
 // For a returned text that lowering must check (`initialization_plan::value_returns`),
 // a `static_assert` that its lowered `value` is not a reference, which the
-// deduced return type would return; otherwise empty.
+// deduced return type would return; in a reference return, that `value` is
+// not a prvalue, a temporary; otherwise empty.
 auto value_return_check(const lowering_options& options, const text_key& key,
                         const std::string& value) -> std::string {
+    if (options.reference_return) {
+        return "static_assert(std::is_reference_v<decltype((" + value + "))>, \"" +
+            std::string{forward_temporary_message} + "\"); ";
+    }
     if (options.plan == nullptr || !options.plan->value_returns.contains(key)) return {};
     return "static_assert(!std::is_reference_v<decltype(" + value + ")>, \"" +
         std::string{forward_return_message} + "\"); ";
@@ -2702,6 +2709,9 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         }
         expression_options_with_out.forwarding_return =
             declaration.deduction == return_deduction::by_forwarding ||
+            declaration.deduction == return_deduction::by_forwarding_ref ||
+            declaration.deduction == return_deduction::by_forwarding_typed;
+        expression_options_with_out.reference_return =
             declaration.deduction == return_deduction::by_forwarding_ref ||
             declaration.deduction == return_deduction::by_forwarding_typed;
         expression_options_with_out.braced_return_list = has_typed_return(declaration);

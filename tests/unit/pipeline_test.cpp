@@ -2270,6 +2270,60 @@ TEST_CASE("a forward return follows statement, range and catch parameters to the
     CHECK(result.cpp1.find("cpp2::move(e)") == std::string::npos);
 }
 
+TEST_CASE("a reference return of a temporary is rejected", "[pipeline][returns][hunt]") {
+    const auto message = std::string{cppfrontier::forward_temporary_message};
+    const auto lists = error_lines(
+        "p: () -> forward const std::pair<int, int> = { return (1, 2); }\n"
+        "q: () -> forward const std::pair<int, int> = ();\n");
+    CHECK(has_error(lists, "1:48: " + message));
+    CHECK(has_error(lists, "2:46: " + message));
+    CHECK(lists.size() == 2);
+
+    // Any other prvalue is rejected by a `static_assert` in the Cpp1 compile.
+    const auto result = cppfrontier::translator{}.translate_source(
+        "f: (x: int) -> forward const int = x + 1;\n"
+        "g: (x: int) -> forward const int = { return x + 1; }\n"
+        "h: () -> forward_ref _ = 1;\n"
+        "k: (x: int) -> forward_ref _ = x is int;\n"
+        "s: () -> forward const std::string = \"abc\";\n"
+        "l: () -> forward_ref _ = { return :() -> int = { return 1; }; }\n"
+        "main: () = {}\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    CHECK(result.cpp1.find("static_assert(std::is_reference_v<decltype((x + 1))>, \"" + message +
+                           "\"); return x + 1;") != std::string::npos);
+
+    const auto compiler = std::string{CPPFRONTIER_GXX};
+    if (compiler.empty()) SKIP("g++ is unavailable");
+    const auto scratch = test_support::scratch_directory("cppfrontier-temporary-return");
+    std::filesystem::create_directories(scratch);
+    const auto cpp1_path = scratch / "temporary-return.cpp";
+    test_support::write_file(cpp1_path,
+        "#define CPP2_INCLUDE_STD Yes\n#include \"cpp2util.h\"\n" + result.cpp1);
+    const auto compiler_result = test_support::run_process(
+        {compiler, "-std=c++23", "-I", CPPFRONTIER_RUNTIME_INCLUDE, "-fsyntax-only",
+         cpp1_path.string()}, scratch, std::chrono::seconds{60});
+    INFO(compiler_result.output);
+    CHECK(compiler_result.exit_status != 0);
+    for (const auto* line : {"input.cpp2:1:", "input.cpp2:2:", "input.cpp2:3:", "input.cpp2:4:",
+                             "input.cpp2:5:", "input.cpp2:6:"}) {
+        CAPTURE(line);
+        const auto at = compiler_result.output.find(line);
+        REQUIRE(at != std::string::npos);
+        CHECK(compiler_result.output.find("error: static assertion failed: " + message, at) ==
+              compiler_result.output.find("error:", at));
+    }
+}
+
+TEST_CASE("a forward return of this or its member refers into the caller's object",
+          "[pipeline][returns][hunt]") {
+    CHECK(error_lines("t: type = {\n    public v: int = 1;\n"
+                      "    self: (this) -> forward t = this;\n"
+                      "    get: (this) -> forward int = this.v;\n"
+                      "    take: (move this) -> forward_ref _ = (move this).v;\n}\n").empty());
+}
+
 TEST_CASE("a deduced forward return of a moved owned object is checked to be a value",
           "[pipeline][returns][hunt]") {
     const auto result = cppfrontier::translator{}.translate_source(

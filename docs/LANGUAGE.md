@@ -379,10 +379,16 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   in `for v do (e)` and `(e := v)` it is `v`; a `copy` one, and a catch
   parameter, which names the exception object, is a local.
 - **Forwarding returns.** A reference return may not refer into an object the
-  function owns: a local or a `copy` or `move` parameter. A `-> forward T` or
+  function owns: a local or a `copy` or `move` parameter, but never `this`,
+  which is the caller's object. A `-> forward T` or
   `-> forward_ref _` function always returns a reference, so such a return is
   rejected there, and so is one into an `in` parameter, which may be passed by
-  value. A `-> forward _` function and an expression body deduce a value or a
+  value. Nor may it return a temporary: a returned list, `(a, b)` or `()`,
+  is rejected, and for any other value the generated Cpp1 holds
+  `static_assert(std::is_reference_v<decltype((expr))>)`, so a prvalue such
+  as `x + 1`, a literal or a call that returns a value is rejected by the
+  Cpp1 compiler with the translator's message, as is a prvalue that converts
+  to the reference, `std::ref(x)`. A `-> forward _` function and an expression body deduce a value or a
   reference from the returned expression's `decltype` (functions.md), so the
   generated Cpp1 holds `static_assert(!std::is_reference_v<decltype(expr)>)`
   for an owned object: `return i;` and `(copy x: int) = x` return a copy,

@@ -1650,8 +1650,9 @@ auto add_parameter_referents(const statement_list& statements, const scope_model
 // Whether a value returned from `function` that leads with `name`, looked up
 // at `at`, refers into an object the function owns: a local or a `copy` or
 // `move` parameter, and, with `reference`, an `in` parameter, which may be
-// passed by value. A statement, range or catch parameter refers into what its
-// referent does. An invalid `at` is an expression body, which has no locals.
+// passed by value; `this` is always the caller's object. A statement, range
+// or catch parameter refers into what its referent does. An invalid `at` is
+// an expression body, which has no locals.
 auto refers_into_function(std::string_view name, const ir_declaration& function,
                           const scope_model& scopes, scope_point at, bool reference,
                           const parameter_referents& referents = {},
@@ -1661,6 +1662,7 @@ auto refers_into_function(std::string_view name, const ir_declaration& function,
     const auto* found = !at.valid() ? parameter : scopes.lookup(name, at);
     if (found == nullptr) return false;
     if (found == parameter) {
+        if (is_this_parameter(*found->declared_parameter)) return false;
         const auto passing = found->declared_parameter->passing;
         return (reference && passing == passing_style::in) || passing == passing_style::copy ||
             passing == passing_style::move;
@@ -1678,6 +1680,17 @@ auto refers_into_function(std::string_view name, const ir_declaration& function,
         found->declaring_statement != nullptr && !found->is_static_or_alias;
 }
 
+// Whether a returned `text` is a list, `()`, `(a, b)` or `(xs...)`, which
+// initializes a temporary.
+auto is_returned_list(const parsed_expression& text) -> bool {
+    const auto& tree = text.tree();
+    const auto* value = whole_expression(tree);
+    return value != nullptr && value->kind == expression_kind::group &&
+        (value->children.size() != 1 ||
+         (value->children.front().kind == expression_kind::postfix &&
+          tree.tokens[value->children.front().op].text == "..."));
+}
+
 // The forwarding returns of `function` that refer into it: an error when the
 // return type is a reference, `-> forward T` or `-> forward_ref _`, and
 // otherwise, for `-> forward _`, a text whose type must not be a reference
@@ -1688,9 +1701,15 @@ auto check_forward_returns(const statement_list& statements, const ir_declaratio
                            std::vector<diagnostic>& diagnostics) -> void {
     for (const auto& statement_ptr : statements) {
         const auto& statement = *statement_ptr;
-        if (statement.kind == statement_kind::return_statement &&
-            refers_into_function(returned_name(statement.as<statement::expression_form>().text),
-                                 function, scopes, scopes.at(statement), reference, referents)) {
+        const auto* text = statement.kind == statement_kind::return_statement
+            ? &statement.as<statement::expression_form>().text : nullptr;
+        if (text != nullptr && reference && is_returned_list(*text)) {
+            diagnostics.push_back({"forward-return-reference", diagnostic_severity::error,
+                statement.span, std::string{forward_temporary_message}});
+        }
+        else if (text != nullptr &&
+                 refers_into_function(returned_name(*text), function, scopes,
+                                      scopes.at(statement), reference, referents)) {
             if (reference) {
                 diagnostics.push_back({"forward-return-reference", diagnostic_severity::error,
                     statement.span, std::string{forward_return_message}});
@@ -3761,9 +3780,14 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
         // A discard `_ = value` returns nothing.
         const auto discards = expression_body &&
             expression_body_text(declaration.body).source() != declaration.body.source();
-        if (forwards && expression_body && !discards &&
-            refers_into_function(returned_name(declaration.body), declaration, scopes, {},
-                                 reference)) {
+        if (reference && expression_body && is_returned_list(declaration.body)) {
+            diagnostics.push_back({"forward-return-reference", diagnostic_severity::error,
+                token_span(declaration.body, 0, declaration.span),
+                std::string{forward_temporary_message}});
+        }
+        else if (forwards && expression_body && !discards &&
+                 refers_into_function(returned_name(declaration.body), declaration, scopes, {},
+                                      reference)) {
             if (reference) {
                 diagnostics.push_back({"forward-return-reference", diagnostic_severity::error,
                     token_span(declaration.body, 0, declaration.span),

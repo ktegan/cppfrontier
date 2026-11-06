@@ -486,6 +486,13 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   range does, and a `copy` one or a catch parameter is a local, so
   `for v do (inout e) { return e; }` is accepted for an `inout v`; upstream
   rejects every local name, a statement or range parameter included.
+  `this` is never owned, so `(this) -> forward T = this;` and `= this.m;`
+  are accepted as `= m;` is; upstream rejects `this` of an `in this`
+  receiver. A `-> forward T` or `-> forward_ref _` return of a temporary is
+  rejected: a list during translation, any other prvalue by a `static_assert`
+  in the Cpp1 compile. Upstream rejects only a literal and a postfix `&` or
+  `~`, and accepts `-> forward const int = x + 1;`, which returns a dangling
+  reference.
 - An object named `_` with a deduced type (`_ := f();`, `_: _ = f();`,
   `_: const _ = f();`) is `anonymous-object` in every scope, with upstream's
   message and at the name. Upstream gives that message for a local; it
