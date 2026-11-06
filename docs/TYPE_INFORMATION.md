@@ -85,7 +85,9 @@ states the rules in full.
   known signedness, and hex, octal and binary literals may be unsigned.
 - **Division by zero.** Every `/` and `%` denominator is
   `CPP2_ASSERT_NOT_ZERO(CPP2_TYPEOF(numerator), denominator)`, which checks
-  only integral operands when the Cpp1 is compiled.
+  only integral operands when the Cpp1 is compiled. The numerator is
+  everything before the operator, so `x / i / 0` with a `double x` is not
+  checked.
 - **Pointers.** Null initialization and assignment, and pointer arithmetic,
   are checked for names declared `*T` (or deduced from `x&`, `x*` or a
   pointer-valued name or call) found by scope lookup, and for `*T` data

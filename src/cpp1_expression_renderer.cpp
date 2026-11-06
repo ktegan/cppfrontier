@@ -35,6 +35,22 @@ struct delimiter_depths final {
     }
 };
 
+// `text` as one macro argument: parenthesized when it may hold a comma outside
+// parentheses, as in template arguments, a braced list or a lambda's captures.
+auto macro_argument(std::string text) -> std::string {
+    // A function expression is a placeholder for a lambda, whose captures may hold commas.
+    auto comma = text.find("__cpp2_function_expression_") != std::string::npos;
+    // A literal may hold parentheses, so any comma counts after one.
+    const auto literal = text.find_first_of("\"'") != std::string::npos;
+    auto depth = 0;
+    for (const auto value : text) {
+        if (value == '(') ++depth;
+        else if (value == ')') --depth;
+        else if (value == ',' && (depth == 0 || literal)) comma = true;
+    }
+    return comma ? "(" + text + ")" : text;
+}
+
 auto update_forward_depths(char value, delimiter_depths& depths) -> void {
     switch (value) {
     case '<': ++depths.angle; break;
@@ -1567,6 +1583,10 @@ private:
             token(callee.children.front().first) == "type") {
             texts.front() = render(callee.children.front());
         }
+        // `type_of(x)` is the macro `CPP2_TYPEOF(x)`.
+        if (texts.front() == "CPP2_TYPEOF" && texts.size() == 2) {
+            texts[1] = macro_argument(texts[1]);
+        }
         // `x.template f<T>()`, since `x` may be dependent and `f` is a member.
         if (kind == call_kind::member_template) {
             const auto& callee = node.children.front();
@@ -1588,19 +1608,9 @@ private:
         const auto& index = node.children[1];
         const auto literal = index.kind == expression_kind::literal &&
             index.last == index.first + 1 && is_integer_literal(token(index.first));
-        // A macro argument cannot hold a comma outside parentheses, as in a lambda's captures.
-        const auto argument = [](std::string text) {
-            auto depth = 0;
-            auto comma = text.find("__cpp2_function_expression_") != std::string::npos;
-            for (const auto value : text) {
-                if (value == '(') ++depth;
-                else if (value == ')') --depth;
-                else if (value == ',' && depth == 0) comma = true;
-            }
-            return comma ? "(" + text + ")" : text;
-        };
         return std::string{literal ? "CPP2_ASSERT_IN_BOUNDS_LITERAL(" : "CPP2_ASSERT_IN_BOUNDS("} +
-            argument(receiver(node.children.front())) + ", " + argument(render(index)) + ")";
+            macro_argument(receiver(node.children.front())) + ", " +
+            macro_argument(render(index)) + ")";
     }
 
     [[nodiscard]] auto is_number(const expression& node) const -> bool {
@@ -1647,7 +1657,8 @@ private:
         const auto literal = denominator.kind == expression_kind::literal &&
             denominator.last == denominator.first + 1 && is_integer_literal(token(denominator.first));
         return std::string{literal ? "CPP2_ASSERT_NOT_ZERO_LITERAL" : "CPP2_ASSERT_NOT_ZERO"} +
-            "(CPP2_TYPEOF(" + std::string{numerator} + ")," + std::string{text} + ")";
+            "(CPP2_TYPEOF(" + macro_argument(std::string{numerator}) + ")," +
+            macro_argument(std::string{text}) + ")";
     }
 
     // Whether `node`, with experiment `nonnegative-literal-comparisons`, is a decimal literal
@@ -1771,13 +1782,15 @@ private:
             if (auto chain = render_checked_arithmetic(node, texts)) return *std::move(chain);
         }
         if (options_.check_division_by_zero) {
-            const auto rendered = texts;
+            // The numerator is everything before the operator: `a * b / c` divides `a * b`.
+            auto numerator = texts.front();
             for (auto index = std::size_t{1}; index < node.children.size(); ++index) {
                 const auto op = token(node.children[index - 1].last);
+                const auto denominator = texts[index];
                 if (op == "/" || op == "%") {
-                    texts[index] = checked_denominator(rendered[index - 1], node.children[index],
-                                                       rendered[index]);
+                    texts[index] = checked_denominator(numerator, node.children[index], denominator);
                 }
+                numerator += " " + std::string{op} + " " + denominator;
             }
         }
         return verbatim(node, texts);

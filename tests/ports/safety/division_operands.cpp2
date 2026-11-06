@@ -1,0 +1,47 @@
+// Source: safety.md "Integer division by zero": a division is checked when
+// its numerator, everything before the operator in a chain, and its
+// denominator are integers. `x / i / 0` divides the double `x / i`, so it is
+// not checked; upstream checks it against the type of `i`. Operands holding
+// commas, in template arguments or a function expression's captures, are one
+// macro argument each.
+#include <iostream>
+#include <stdexcept>
+#include <utility>
+
+throw_violation: (msg: * const char, copy _: std::source_location) = {
+    throw(std::runtime_error(msg));
+}
+
+size_sum: <A, B> () -> int = sizeof(A) + sizeof(B);
+
+attempt: (name: std::string_view, copy f) = {
+    std::cout << name << ": ";
+    try {
+        std::cout << f() << "\n";
+    }
+    catch (e: std::runtime_error) {
+        std::cout << e.what() << "\n";
+    }
+}
+
+main: () = {
+    cpp2::type_safety.set_handler(throw_violation&);
+    x: double = 1.0;
+    i := 2;
+    zero := 0;
+    attempt("x / i / zero", :() -> double = x$ / i$ / zero$);
+    attempt("x * i / zero", :() -> double = x$ * i$ / zero$);
+    attempt("i / x / zero", :() -> double = i$ / x$ / zero$);
+    attempt("i * i / zero", :() -> int = i$ * i$ / zero$);
+    attempt("i / i % zero", :() -> int = i$ / i$ % zero$);
+
+    a := size_sum<int, char>() / 2;
+    b := 10 / size_sum<int, char>();
+    c := std::pair<int, int>(9, 2).first % std::pair<int, int>(9, 2).second;
+    y := 2;
+    d := :(t) -> int = t + i$ + y$;(1) / :(t) -> int = t + i$ * y$;(1);
+    e := i;
+    e /= size_sum<int, char>();
+    s := sizeof(type_of(std::pair<int, char>(1, 'a')));
+    std::cout << a << " " << b << " " << c << " " << d << " " << e << " " << s << "\n";
+}

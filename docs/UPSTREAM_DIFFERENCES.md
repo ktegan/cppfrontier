@@ -390,6 +390,13 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   signedness is reported as `mixed-sign-comparison` during translation.
   Upstream also rejects it, but only through the `static_assert` in
   `cpp2::impl::cmp_*` when the Cpp1 is compiled.
+- A division's zero check takes the type of everything before the operator,
+  so `x / i / 0` with a `double x` divides a `double` and is not checked.
+  Upstream takes the type of the operand just before it, `i`, and reports a
+  division by zero.
+- An operand of a division, a subscript or `type_of` that holds a comma
+  outside parentheses, such as `f<a, b>()`, is parenthesized in its checking
+  macro; upstream passes it as two macro arguments, which does not compile.
 - A returned expression that refers into an object the function owns, a
   local or a `copy` or `move` parameter (its leading name, through member
   accesses, subscripts, calls, postfix operators, parentheses and `move`
