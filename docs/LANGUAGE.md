@@ -163,6 +163,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   name that no lookup finds and that is a data member or function of a base
   declared in this translation unit is `this->name` (`Base::name` in a
   function without `this`), since Cpp1 does not look into a dependent base.
+  A dependent base's nested type or type alias is named qualified,
+  `b<T>::vt`.
 - **Pack bases.** `this: Ts...` declares one base per pack element, and
   `Ts... = ts...;` initializes or assigns each from the matching element of
   `ts`; any other value, `Ts... = (k);`, sets every base from it.
