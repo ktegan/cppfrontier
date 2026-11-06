@@ -7,9 +7,10 @@ Explores: a new feature.
 
 In a type position, `A | B` is a union type: a value that holds an `A` or
 a `B`. It lowers to `std::variant<A, B>`. Type positions are object,
-parameter and return types, type alias targets and typed values, so
-`x: int | std::string`, `Cell: type == i64 | std::string;` and
-`:int | double = 1` all work.
+parameter and return types, type alias targets, typed values and an
+`inspect`'s result type, so `x: int | std::string`,
+`Cell: type == i64 | std::string;`, `:int | double = 1` and
+`inspect n -> int | std::string { ... }` all work.
 
 A template argument can be a type or a value, and Cpp2 tells them apart
 without name lookup, so in a template argument `|` and `&` keep their Cpp1

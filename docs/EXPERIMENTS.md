@@ -407,7 +407,8 @@ entry here is the reference for its exact rules and implementation.
   `src/safety.cpp` (`for_each_mention`), `src/include_policy.cpp` and
   `src/lowering.cpp`.
 - [`type-operators`](experiments/type-operators.md) (none): in a type position (an object, parameter or return
-  type, a `type`-marked template argument, a type alias's target) `A | B` is a union type
+  type, a `type`-marked template argument, a type alias's target, an `inspect`'s
+  result type) `A | B` is a union type
   and lowers to `std::variant<A, B>`; `|` binds loosest, `*` and `const`
   apply to one operand, and a parenthesized operand groups. In a template
   argument `|` and `&` are Cpp1 operators, as in `std::bitset<A | B>`,
