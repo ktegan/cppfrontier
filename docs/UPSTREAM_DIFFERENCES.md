@@ -605,6 +605,10 @@ these differences.
   when `take` takes a `move` parameter.
 - An `inout` statement parameter's initializer is never moved; upstream emits
   the ill-formed `auto& t{cpp2::move(x)}`.
+- A mention of an `in`, `inout` or `forward` statement parameter is a use of
+  the names its initializer mentions, so `(x := s) { sink(s); look(x); }`
+  does not move `s`; upstream moves it, and `look(x)` reads a moved-from
+  value.
 - The last mention before a `return`, `throw`, `break` or `continue` that
   leaves the name's scope is a definite last use, and so is a `catch`
   handler's last mention; upstream moves neither. A mention in a `catch`

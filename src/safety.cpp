@@ -2030,7 +2030,8 @@ private:
         return value.call != nullptr && !callees_.passes_by_value(value, point);
     }
 
-    // A binding refers to its pattern test's subject, so a mention of it is
+    // A binding refers to its pattern test's subject, and an `in`, `inout` or
+    // `forward` statement parameter to its initializer, so a mention of it is
     // also an unmoved use of the names the subject mentions.
     auto add_referents(const scope_entry& binding, const text_key& key,
                        std::vector<use_site>& output, int depth) -> void {
@@ -2038,20 +2039,47 @@ private:
         const auto* condition = declaring != nullptr ? condition_of(*declaring) : nullptr;
         const auto* initializer = declaring != nullptr ? let_else_initializer(*declaring)
                                                        : nullptr;
-        if ((condition == nullptr && initializer == nullptr) || depth > 8) return;
-        const auto& tree = (condition != nullptr ? condition : initializer)->tree();
+        const auto* parameter = declaring != nullptr
+            ? referring_parameter(*declaring, binding) : nullptr;
+        if ((condition == nullptr && initializer == nullptr && parameter == nullptr) ||
+            depth > 8) {
+            return;
+        }
+        const auto& tree = (condition != nullptr ? condition
+                            : initializer != nullptr ? initializer
+                                                     : &parameter->initializer)->tree();
         // A let-else name refers into the value its initializer casts.
         const auto* subject = condition != nullptr
             ? bound_subject(tree, tree.root, binding.name).first
-            : &tree.root.children.front().children[0];
+            : initializer != nullptr ? &tree.root.children.front().children[0]
+                                     : &tree.root;
         if (subject == nullptr) return;
-        const auto point = scopes_.at(*declaring);
+        const auto point = parameter != nullptr ? scopes_.at(*parameter) : scopes_.at(*declaring);
         for_each_mention(tree, [&](const mention& value) {
             if (value.token < subject->first || value.token >= subject->last) return;
             const auto* target = scopes_.lookup(value.name(), point);
             output.push_back({key, value.path, value.name(), target, false, false, false, true});
             if (target != nullptr) add_referents(*target, key, output, depth + 1);
         });
+    }
+
+    // The `in`, `inout` or `forward` statement parameter of `block` that
+    // `entry` declares, which refers to the object its initializer names.
+    [[nodiscard]] static auto referring_parameter(const statement& block,
+                                                  const scope_entry& entry)
+        -> const initialized_parameter* {
+        const auto* form = std::get_if<statement::block_form>(&block.form);
+        if (form == nullptr || entry.kind != scope_model::entry_kind::statement_parameter) {
+            return nullptr;
+        }
+        for (const auto& parameter : form->parameters) {
+            if (&parameter.value != entry.declared_parameter) continue;
+            const auto passing = parameter.value.passing;
+            return passing == passing_style::copy || passing == passing_style::move ||
+                    passing == passing_style::out
+                ? nullptr : &parameter;
+        }
+        return nullptr;
     }
 
     // A function expression's captures are mentions where it appears.
