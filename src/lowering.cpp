@@ -3741,8 +3741,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     // such a line before it other than `std`, which only a header may
     // declare, or after an `#include` or import there any name but its own
     // parameters' and those of Cpp2 and the runtime, stays in source order.
-    auto cpp1_words = std::map<std::string, std::uint32_t, std::less<>>{};
-    auto first_include = std::numeric_limits<std::uint32_t>::max();
+    // Each word with the lines that hold it, in order.
+    auto cpp1_words = std::map<std::string, std::vector<std::uint32_t>, std::less<>>{};
+    auto include_lines = std::vector<std::uint32_t>{};
     for (auto index = prologue ? prologue->end : code_begin_index(source);
          index < source.lines().size(); ++index) {
         const auto& line = source.lines()[index];
@@ -3753,7 +3754,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             continue;
         }
         if (line.category == source_category::import || !include_header(line.text).empty()) {
-            first_include = std::min(first_include, number);
+            include_lines.push_back(number);
         }
         const auto text = std::string_view{line.text};
         for (auto position = std::size_t{0}; position < text.size();) {
@@ -3761,7 +3762,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             while (end < text.size() && detail::is_identifier_continue(text[end])) ++end;
             if (end == position) ++end;
             else if (!std::isdigit(static_cast<unsigned char>(text[position]))) {
-                cpp1_words.emplace(text.substr(position, end - position), number);
+                auto& lines = cpp1_words[std::string{text.substr(position, end - position)}];
+                if (lines.empty() || lines.back() != number) lines.push_back(number);
             }
             position = end;
         }
@@ -3778,8 +3780,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         return std::any_of(names.begin(), names.end(), [&](const auto& name) {
             if (cpp2_names.contains(name) || own.contains(name)) return false;
             const auto word = cpp1_words.find(name);
-            return line > first_include ||
-                (name != "std" && word != cpp1_words.end() && word->second < line);
+            return (!include_lines.empty() && line > include_lines.front()) ||
+                (name != "std" && word != cpp1_words.end() && word->second.front() < line);
         });
     };
     const auto signature_names_cpp1 = [&](const ir_declaration& declaration) {
@@ -4512,15 +4514,24 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         add(add, members);
         return found->second;
     };
-    const auto has_cpp1_line = [&](std::uint32_t from, std::uint32_t to) {
-        for (auto line = from; line < to && line <= source.lines().size(); ++line) {
-            const auto category = source.lines()[line - 1].category;
-            if (category != source_category::cpp2 && category != source_category::empty &&
-                category != source_category::comment) {
-                return true;
+    // Whether a Cpp1 line or directive from line `from` to before `to` may
+    // declare or include what `declaration` names: a word of such a line other
+    // than `std` and Cpp1 keywords, or, after an `#include` or import there,
+    // any name not declared in Cpp2.
+    const auto cpp1_between = [&](std::uint32_t from, std::uint32_t to,
+                                  const ir_declaration& declaration) {
+        const auto within = [&](std::uint32_t line) { return line >= from && line < to; };
+        const auto included = std::ranges::any_of(include_lines, within);
+        return names_any(declaration, [&](const std::string& part) {
+            if (cpp2_names.contains(part) || is_cpp1_reserved_name(part) ||
+                is_fundamental_type_keyword(part)) {
+                return false;
             }
-        }
-        return false;
+            if (included) return true;
+            const auto word = cpp1_words.find(part);
+            return part != "std" && word != cpp1_words.end() &&
+                std::ranges::any_of(word->second, within);
+        });
     };
     // Calls `emit` with each object that `rendered`, the text of `members[index]`,
     // names and that moves before it, and returns whether any did.
@@ -4670,7 +4681,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 return false;
             }
             if (std::any_of(rendering.declared.begin(), rendering.declared.end(), blocks)) return false;
-            if (file_scope && has_cpp1_line(user.span.begin.line, object->span.begin.line)) {
+            if (file_scope && cpp1_between(user.span.begin.line, object->span.begin.line, *object)) {
                 return false;
             }
             auto wrapped = line_text{};
@@ -5034,9 +5045,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     // A namespace-scope type alias or `==` constant that a concept or the
     // template head or `requires` clause of a type names is defined after the
     // type declarations, before those, with the aliases and constants it
-    // names, when no Cpp1 line precedes it and it names no other object,
-    // function or Cpp1 declaration, nor a type declared after it, and, if a
-    // constant, no type.
+    // names, when no Cpp1 line before it may declare what it names and it
+    // names no other object, function or Cpp1 declaration, nor a type
+    // declared after it, and, if a constant, no type.
     struct early_entry final {
         const ir_declaration* declaration = nullptr;
         std::vector<const ir_declaration*> path;
@@ -5070,8 +5081,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             return found->second;
         }
         early[&declaration] = false;
-        if (has_cpp1_line(static_cast<std::uint32_t>(code_begin_index(source) + 1),
-                          declaration.span.begin.line)) {
+        if (cpp1_between(static_cast<std::uint32_t>(code_begin_index(source) + 1),
+                         declaration.span.begin.line, declaration)) {
             return false;
         }
         const auto is_alias_type = declaration.kind == declaration_kind::type;

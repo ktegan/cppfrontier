@@ -61,7 +61,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   member function is defined in its type, where the types enclosing it are
   complete, unless it names another type, a later function or one whose
   return type is deduced and that is not constexpr. Either stays in place
-  when something it names, or a Cpp1 line, comes between the two. A constant
+  when something it names comes between the two, or a Cpp1 line or
+  directive that may declare it: one holding a word it names other than
+  `std` and Cpp1 keywords, or an `#include` or import when it names anything
+  not declared in Cpp2, as for a function declaration (see "Mixed Cpp1/Cpp2
+  files" in UPSTREAM_AUDIT.md). A constant
   that evaluates what is defined after the types (a constexpr member function
   defined after them, a type-scope constant defined after all type
   definitions, or a constexpr function or constant that names one) is
@@ -73,7 +77,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `==` constant, which is then defined before every type, with the aliases
   and constants it names, unless it names another object, a function, a
   type declared after it or (for a constant) any type, or follows a Cpp1
-  line. A type template whose template parameter types or `requires` clause
+  line or directive that may declare what it names. A type template whose template parameter types or `requires` clause
   name a Cpp2 type, as `<P: Point>` does, is declared with its definition,
   which follows that type's.
 - **Using and namespace aliases.** `using M::_;` may precede the definition of `M`: a
