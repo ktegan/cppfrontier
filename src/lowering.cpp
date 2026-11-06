@@ -3332,7 +3332,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     // wait in source order for the names they may need.
     auto unhoisted_names = cpp1_declared_names(source);
     // The first line of a using-directive, `using namespace n;` or `using n::_;`,
-    // and the innermost namespace that each names.
+    // and the innermost namespace that each, or a namespace alias, names.
     auto directive_line = std::numeric_limits<std::uint32_t>::max();
     auto directive_namespaces = std::set<std::string>{};
     const auto add_directive_namespace = [&](std::string_view target) {
@@ -3368,7 +3368,11 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         }
         if (declaration.kind == declaration_kind::object) unhoisted_names.insert(declaration.name);
         if (declaration.kind != declaration_kind::namespace_node) return;
-        if (!declaration.alias.empty()) unhoisted_names.insert(declaration.name);
+        // A namespace alias, like a using-directive, needs its namespace declared.
+        if (!declaration.alias.empty()) {
+            unhoisted_names.insert(declaration.name);
+            add_directive_namespace(declaration.alias);
+        }
         for (const auto& member : declaration.members) self(self, member);
     };
     for (const auto& declaration : program.declarations) {
@@ -3672,7 +3676,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                          (member.kind == declaration_kind::function &&
                           (is_defined_in_place(member) || !is_hoisted_function(member) ||
                            moves_defined(member))) ||
-                         member.kind == declaration_kind::type) {
+                         member.kind == declaration_kind::type ||
+                         member.kind == declaration_kind::namespace_node) {
                     found->second.objects.emplace(member.name, named_object{&member, path});
                 }
             }

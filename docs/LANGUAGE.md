@@ -48,8 +48,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   declared before or after it, unless it calls a function whose return type
   is deduced and that is not defined before that use. Either stays in place
   when something it names, or a Cpp1 line, comes between the two.
-- **Using-directives.** `using M::_;` may precede the definition of `M`: a
-  namespace that a using-directive names is declared first. A
+- **Using and namespace aliases.** `using M::_;` may precede the definition of `M`: a
+  namespace that a using-directive or a namespace alias names is declared
+  first, and a namespace alias named earlier in its namespace is declared
+  before that use, as a constant is. A
   using-declaration `using M::f;` of a Cpp2 function is declared where it
   appears, or after every declaration when an `f` declared after it is
   declared in source order, as one whose signature names a type is.

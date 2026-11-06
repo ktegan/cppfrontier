@@ -1,0 +1,19 @@
+// Source: hello-world.md "Order-independent by default" and namespaces.md
+// namespace aliases: a signature, a default argument or a data member may
+// name a namespace alias declared later, also one whose namespace holds only
+// objects and functions or is declared after it. Upstream emits the alias in
+// source order, which does not compile.
+use: (x: int = Objects::k) -> int = x + Objects::f();
+Objects: namespace == N::Values;
+Holder: type = { public z: Types::Z = (); }
+Types: namespace == Later;
+N: namespace = {
+    Values: namespace = {
+        k: int = 3;
+        f: () -> int = 1;
+    }
+}
+Later: namespace = { Z: @struct type = { q: int = 9; } }
+main: () = {
+    std::cout << use() << " " << Holder().z.q << "\n";
+}

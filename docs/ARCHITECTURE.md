@@ -259,8 +259,8 @@ remove exception or RTTI syntax from user source.
   emitted in its namespaces; objects keep their order. Of definitions that
   wait for each other, the earliest is emitted first, then those that waited
   only for it. A
-  namespace-scope object, `==` constant, function or type named by the Cpp1
-  text of an earlier member of its namespace is declared (a constexpr function
+  namespace-scope object, `==` constant, function, type or namespace alias
+  named by the Cpp1 text of an earlier member of its namespace is declared (a constexpr function
   or a type defined) before that member, with the later constants and constexpr
   functions it names, when nothing it names is declared between them; a
   constexpr function defined with the other functions moves its definition
