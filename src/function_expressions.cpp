@@ -5,8 +5,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <functional>
+#include <numeric>
 #include <optional>
 #include <set>
+#include <vector>
 
 namespace cppfrontier {
 
@@ -547,6 +550,10 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
                                tokens.begin() + static_cast<std::ptrdiff_t>(found->end)};
         // Captures are read from the back, so a repeated capture is placed at
         // its first occurrence; one in a string interpolation has no place.
+        // `sightings` orders the captures by their last sighting, which is
+        // their first occurrence.
+        auto sightings = std::vector<std::size_t>{};
+        auto sighting = std::size_t{0};
         const auto capture_name = [&](const std::string& text, bool expanded,
                                       std::optional<source_position> begin = std::nullopt) {
             const auto existing = std::find_if(expression.captures.begin(),
@@ -556,11 +563,14 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
             if (existing != expression.captures.end()) {
                 if (begin) existing->expression = parsed_expression{text, false, false, false, begin};
                 existing->expanded = existing->expanded || expanded;
+                sightings[static_cast<std::size_t>(existing - expression.captures.begin())] =
+                    sighting++;
                 return existing->name;
             }
             auto name = "_" + std::to_string(expression.captures.size());
             expression.captures.push_back(
                 {name, parsed_expression{text, false, false, false, begin}, expanded});
+            sightings.push_back(sighting++);
             return name;
         };
         const auto on_entry = entry_captures(body);
@@ -650,6 +660,14 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
             body.insert(body.begin() + static_cast<std::ptrdiff_t>(*captured), replacement);
             dollar = *captured;
         }
+        // A lambda's init-captures are evaluated in order.
+        auto order = std::vector<std::size_t>(expression.captures.size());
+        std::iota(order.begin(), order.end(), std::size_t{0});
+        std::ranges::sort(order, std::greater<>{},
+                          [&](std::size_t index) { return sightings[index]; });
+        auto ordered = std::vector<function_expression::capture>{};
+        for (const auto index : order) ordered.push_back(std::move(expression.captures[index]));
+        expression.captures = std::move(ordered);
         auto placeholder = tokens[position];
         placeholder.kind = token_kind::identifier;
         placeholder.text = expression.name;
