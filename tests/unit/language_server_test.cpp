@@ -310,3 +310,30 @@ TEST_CASE("language server resolves generated members to the source declarations
     CHECK(definition.span.begin.line == 2);
     CHECK(definition.span.begin.column == 5);
 }
+
+TEST_CASE("language server resolves a UFCS call to the function it calls", "[language-server][symbols][hunt]") {
+    const auto source = std::string{
+        "widget: type = { size: (this) -> int = 1; }\n"
+        "twice: (n: int) -> int = n * 2;\n"
+        "area: (w: widget) -> int = w.size();\n"
+        "main: () -> int = { w: widget = (); n: int = 3; return w.area() + n.twice() + 4.twice() + w.size(); }\n"};
+    cppfrontier::language_server server;
+    server.open_document({"file:///ufcs.cpp2", 1, source});
+
+    const auto at = [&](std::uint32_t column) {
+        return server.goto_definition("file:///ufcs.cpp2", 1, {4, column});
+    };
+    const auto area = at(58);
+    REQUIRE(area.found);
+    CHECK(area.span.begin.line == 3);
+    const auto twice = at(69);
+    REQUIRE(twice.found);
+    CHECK(twice.span.begin.line == 2);
+    const auto literal = at(81);
+    REQUIRE(literal.found);
+    CHECK(literal.span.begin.line == 2);
+    const auto member = at(93);
+    REQUIRE(member.found);
+    CHECK(member.span.begin.line == 1);
+    CHECK(member.span.begin.column == 18);
+}

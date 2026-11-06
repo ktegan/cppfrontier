@@ -26,7 +26,8 @@ auto named_type(const type_id& declared) -> std::string {
 }
 
 // Looks up each identifier token in the scope model at its source position.
-// After `.`, a name is a member of the object's declared Cpp2 type.
+// After `.`, a name is a member of the object's declared Cpp2 type, or for a
+// call on an object that visibly has no such member, a function UFCS calls.
 auto resolve_symbols(const ir_program& program, const scope_model& scopes,
                      const token_list& tokens) -> std::vector<symbol_reference> {
     auto references = std::vector<symbol_reference>{};
@@ -51,6 +52,36 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
         if (type == nullptr) return nullptr;
         type = scopes.resolve(*type);
         return type->kind == scope_model::entry_kind::type ? scopes.member(*type, name) : nullptr;
+    };
+    // Whether the object before the `.` at `object + 1` visibly has no member
+    // `name`: a literal, an object of fundamental type, or one of a type
+    // declared here without bases, or `this` in one, without such a member.
+    const auto lacks_member = [&](std::size_t object, std::string_view name,
+                                  scope_point point) {
+        if (object > 0 && (tokens[object - 1].text == "." || tokens[object - 1].text == ".." ||
+                           tokens[object - 1].text == "::")) {
+            return false;
+        }
+        const auto& value = tokens[object];
+        if (value.kind == token_kind::integer_literal ||
+            value.kind == token_kind::character_literal) {
+            return true;
+        }
+        if (value.text == "this") {
+            const auto* type = scopes.enclosing_type(point);
+            return type != nullptr && type->bases.empty() && scopes.member(*type, name) == nullptr;
+        }
+        if (value.kind != token_kind::identifier) return false;
+        const auto* found = scopes.lookup(value.text, point);
+        if (found == nullptr) return false;
+        if (found->type.kind == type_kind::fundamental) return true;
+        const auto type_name = named_type(found->type);
+        if (type_name.empty()) return false;
+        const auto* type = scopes.lookup(type_name, {found->scope, found->ordinal});
+        if (type == nullptr) return false;
+        type = scopes.resolve(*type);
+        return type->kind == scope_model::entry_kind::type && type->alias.empty() &&
+            type->bases.empty() && scopes.member(*type, name) == nullptr;
     };
 
     const auto key = [](source_position position) {
@@ -110,6 +141,18 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
             (tokens[position - 1].text == "." || tokens[position - 1].text == "..");
         const auto* found = member ? member_of(position - 2, name, point)
                                    : scopes.lookup(name, point);
+        // A UFCS call `x.f(args)` without a member `f` calls the function `f`.
+        if (found == nullptr && member && tokens[position - 1].text == "." &&
+            position + 1 < tokens.size() &&
+            (tokens[position + 1].text == "(" || tokens[position + 1].text == "<") &&
+            lacks_member(position - 2, name, point)) {
+            found = scopes.lookup(name, point);
+            if (found != nullptr && found->kind != scope_model::entry_kind::function &&
+                found->kind != scope_model::entry_kind::object &&
+                found->kind != scope_model::entry_kind::parameter) {
+                found = nullptr;
+            }
+        }
         if (found != nullptr) found = scopes.resolve(*found);
         if (found != nullptr && found->symbol != invalid_symbol) {
             references.push_back({found->symbol, value.span});

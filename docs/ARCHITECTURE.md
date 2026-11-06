@@ -123,7 +123,10 @@ The project, its namespace, include paths and targets are named
   lookup results. `CPP2_UFCS_NONLOCAL` follows the emitting context, as
   upstream, rather than lookup.
 - `src/symbol_resolver.cpp`: token-to-symbol references by scope lookup; a
-  capture `x$` refers to what `x` names where its function expression appears.
+  capture `x$` refers to what `x` names where its function expression appears,
+  and the name of a call `x.f()` on an object that visibly has no member `f`
+  (a literal, or of a fundamental type or a type declared here without bases)
+  refers to the `f` that UFCS calls.
 - `src/safety.cpp`: `analyze_safety` (initialization, definite last uses,
   mixed-sign comparisons, and the `use-after-move` and `linear` flow
   analyses) and `check_pointer_safety`. Default-on integer division and
