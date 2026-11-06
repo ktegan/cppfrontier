@@ -4148,19 +4148,31 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     const auto position = [](source_position value) { return std::pair{value.line, value.column}; };
     // The names in a function expression's source, which its placeholder in
     // rendered text stands for until it is substituted.
+    // The source names a capture `x$` as its `_N` name, so its expression's
+    // names are added.
     auto lambda_names = std::map<std::string, std::set<std::string>, std::less<>>{};
     for (const auto* lambda : lambda_declarations) {
         auto& names = lambda_names[lambda->name];
+        const auto add = [&](const std::string& text) {
+            for (std::size_t begin = 0; begin < text.size();) {
+                const auto end = std::min(text.find("::", begin), text.size());
+                names.emplace(text.substr(begin, end - begin));
+                begin = end + 2;
+            }
+        };
         auto first = std::lower_bound(identifiers.begin(), identifiers.end(),
             at(lambda->span.begin),
             [&](const auto* value, const auto& position) { return at(value->span.begin) < position; });
         for (; first != identifiers.end() && at((*first)->span.begin) <= at(lambda->span.end);
              ++first) {
-            const auto& text = (*first)->text;
-            for (std::size_t begin = 0; begin < text.size();) {
-                const auto end = std::min(text.find("::", begin), text.size());
-                names.emplace(text.substr(begin, end - begin));
-                begin = end + 2;
+            add((*first)->text);
+        }
+        for (const auto& expression : input.function_expressions) {
+            if (expression.name != lambda->name) continue;
+            for (const auto& capture : expression.captures) {
+                for (const auto& value : capture.expression.tree().tokens) {
+                    if (value.kind == expression_token_kind::identifier) add(value.text);
+                }
             }
         }
     }
