@@ -261,7 +261,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Pack captures.** A capture whose expression mentions an unexpanded
   parameter pack, `xs$...` or `(xs + 1)$...`, captures each element: it is
   the init-capture pack `..._0 = xs`, in a function expression or a
-  postcondition. `sizeof...(xs)$` is one value.
+  postcondition. `sizeof...(xs)$` is one value. A function expression
+  captures each element only when it expands the capture, in an item of a
+  list, block or fold that holds a `...`, as in `f(xs$...)`, `(... + xs$)` or
+  `sizeof...(xs$)`; otherwise it is the pattern of an expansion around it,
+  `(:() = xs$ * 2;() + ...)`, and captures one element, `_0 = xs`.
 - **Postcondition captures in a function expression.** A capture in a
   function expression's postcondition, in its condition, message, group or
   flags and also in an interpolation, whose expression names one of its

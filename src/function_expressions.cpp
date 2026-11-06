@@ -336,6 +336,36 @@ auto entry_captures(const token_list& body) -> entry_capture_set {
     return result;
 }
 
+// Whether the tokens [begin, end) of `body` are in a pack expansion there: in
+// an item of an enclosing bracket or block, delimited by `,` or `;`, that holds
+// a `...` outside nested brackets, as in `f(x...)`, `(... + x)` and
+// `sizeof...(x)`.
+auto in_expansion(const token_list& body, std::size_t begin, std::size_t end) -> bool {
+    for (;;) {
+        auto found = false;
+        auto left = begin;
+        for (auto depth = 0; left > 0; --left) {
+            const auto& text = body[left - 1].text;
+            if (is_close_bracket(text)) ++depth;
+            else if (detail::is_open_bracket(text) && depth-- == 0) break;
+            else if (depth == 0 && (text == "," || text == ";")) break;
+            else if (depth == 0 && text == "...") found = true;
+        }
+        auto right = end;
+        for (auto depth = 0; right < body.size(); ++right) {
+            const auto& text = body[right].text;
+            if (detail::is_open_bracket(text)) ++depth;
+            else if (is_close_bracket(text) && depth-- == 0) break;
+            else if (depth == 0 && (text == "," || text == ";")) break;
+            else if (depth == 0 && text == "...") found = true;
+        }
+        if (found) return true;
+        if (left == 0 || right == body.size()) return false;
+        begin = left - 1;
+        end = right + 1;
+    }
+}
+
 // Whether the postfix expression ending just before the `$` at `position`
 // already holds a capture.
 auto follows_capture(const token_list& tokens, std::size_t position) -> bool {
@@ -506,7 +536,7 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
                                tokens.begin() + static_cast<std::ptrdiff_t>(found->end)};
         // Captures are read from the back, so a repeated capture is placed at
         // its first occurrence; one in a string interpolation has no place.
-        const auto capture_name = [&](const std::string& text,
+        const auto capture_name = [&](const std::string& text, bool expanded,
                                       std::optional<source_position> begin = std::nullopt) {
             const auto existing = std::find_if(expression.captures.begin(),
                 expression.captures.end(), [&](const auto& capture) {
@@ -514,10 +544,12 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
                 });
             if (existing != expression.captures.end()) {
                 if (begin) existing->expression = parsed_expression{text, false, false, false, begin};
+                existing->expanded = existing->expanded || expanded;
                 return existing->name;
             }
             auto name = "_" + std::to_string(expression.captures.size());
-            expression.captures.push_back({name, parsed_expression{text, false, false, false, begin}});
+            expression.captures.push_back(
+                {name, parsed_expression{text, false, false, false, begin}, expanded});
             return name;
         };
         const auto on_entry = entry_captures(body);
@@ -542,7 +574,7 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
                                 return captured + "$";
                             }
                         }
-                        return capture_name(captured);
+                        return capture_name(captured, in_expansion(body, dollar, dollar + 1));
                     });
                 if (text != body[dollar].text) {
                     check_outside_parameters(dollar);
@@ -595,6 +627,7 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
             }
             check_outside_parameters(*captured);
             const auto name = capture_name(joined_text(body, *captured, dollar),
+                                           in_expansion(body, *captured, dollar + 1),
                                            body[*captured].span.begin);
             auto replacement = body[*captured];
             replacement.kind = token_kind::identifier;
