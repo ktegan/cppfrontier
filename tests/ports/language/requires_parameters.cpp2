@@ -2,8 +2,8 @@
 // `requires requires` and `if constexpr (requires ...)` forms.
 // Requires-expression parameters use Cpp2 syntax, with the passing style
 // giving the value category (`inout a: T` is `T& a`, `b: T` is
-// `T const& b`, `move a: T` is `T&& a`); requires_parameters_error.cpp2 has
-// the Cpp1 form. Upstream does not parse requires-expressions in Cpp2 code.
+// `T const& b`, `move a: T` is `T&& a`), and a pack `inout as...: Ts` is
+// `Ts& ...as`; requires_parameters_error.cpp2 has the Cpp1 form. Upstream does not parse requires-expressions in Cpp2 code.
 #include <iostream>
 #include <memory>
 #include <string>
@@ -17,6 +17,10 @@ appendable: <T> concept = requires (inout a: T, b: T) {
 
 // A type that copies from a named rvalue reference, which is an lvalue.
 copies_named: <T> concept = requires (move a: T) { T(a); };
+
+// Types whose values can be summed, and each incremented in place.
+summable: <Ts...: type> concept = requires (as...: Ts) { (as + ...); };
+incrementable: <Ts...: type> concept = requires (inout as...: Ts) { (as++, ...); };
 
 twice: <T: type> (x: T) -> T requires appendable<T> = {
     result := x;
@@ -42,4 +46,6 @@ main: () = {
     std::cout << appendable<std::string> << appendable<std::vector<int>> << appendable<int>;
     std::cout << copies_named<std::string> << copies_named<std::unique_ptr<int>> << "\n";
     std::cout << negated(2) << sized(std::string("x")) << sized(3) << "\n";
+    std::cout << summable<int, double> << summable<std::string, int>;
+    std::cout << incrementable<int, char> << incrementable<int, std::string> << "\n";
 }

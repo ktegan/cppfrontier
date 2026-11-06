@@ -206,7 +206,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Default order.** A parameter with a default followed by one without is
   left to the Cpp1 compiler, for function and template parameters alike.
 - **Requires-expression parameters** use Cpp2 parameter syntax,
-  `requires (inout a: T) { a += a; }`.
+  `requires (inout a: T) { a += a; }`, and may be a pack,
+  `requires (as...: Ts) { (as + ...); }`.
 - **Signature order.** After its parameters, a function declares `throws`,
   then `->` and its return type, then its contracts, then its `requires`
   clause; any other order is `signature-order` or `contract-after-requires`.

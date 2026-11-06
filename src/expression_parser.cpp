@@ -769,14 +769,15 @@ private:
         return result;
     }
 
-    // `passing? name: type` in [begin, end), or a sequence for a parameter in
-    // Cpp1 syntax, which validation rejects.
+    // `passing? name: type` or the pack `passing? name...: type` in [begin, end),
+    // or a sequence for a parameter in Cpp1 syntax, which validation rejects.
     auto parameter(std::size_t begin, std::size_t end) -> expression {
         const auto name = contains(parameter_passing_words, text(begin)) ? begin + 1 : begin;
-        if (kind(name) == expression_token_kind::identifier && text(name + 1) == ":" &&
-            name + 2 < end) {
+        const auto colon = text(name + 1) == "..." ? name + 2 : name + 1;
+        if (kind(name) == expression_token_kind::identifier && text(colon) == ":" &&
+            colon + 1 < end) {
             return expression{expression_kind::parameter, begin, end, name,
-                              {sequence(name + 2, end)}};
+                              {sequence(colon + 1, end)}};
         }
         return expression{expression_kind::sequence, begin, end, begin, {}};
     }

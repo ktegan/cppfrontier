@@ -1013,7 +1013,8 @@ private:
         }
     }
 
-    // A requires-expression parameter as a Cpp1 declaration: `inout a: T` is `T& a`.
+    // A requires-expression parameter as a Cpp1 declaration: `inout a: T` is `T& a`,
+    // and the pack `as...: Ts` is `Ts const& ...as`.
     auto requires_parameter(const expression& node) -> std::string {
         const auto passing = node.op == node.first ? std::string_view{} : token(node.first);
         const auto* qualifier = passing == "copy" ? "" : passing == "inout" || passing == "out"
@@ -1024,7 +1025,8 @@ private:
                                                options_.scopes, options_.point, {},
                                                type_options());
         return render_cpp1_type_declaration(type,
-            (type.core().is_function() ? "" : qualifier) + std::string{token(node.op)});
+            std::string{type.core().is_function() ? "" : qualifier} +
+                (token(node.op + 1) == "..." ? "..." : "") + std::string{token(node.op)});
     }
 
     // `subject is pattern`, where `pattern` is a type-id or a value. A concept
