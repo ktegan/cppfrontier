@@ -268,7 +268,11 @@ auto token_cursor::source_at(source_position begin, source_position end) const -
     auto result = std::string{};
     auto position = begin;
     // Replacements are ordered by start; each one taken covers those nested in it.
-    for (const auto& replacement : *replacements_) {
+    const auto first = std::lower_bound(replacements_->begin(), replacements_->end(), begin,
+        [&](const auto& replacement, source_position value) {
+            return key(replacement.span.begin) < key(value);
+        });
+    for (const auto& replacement : std::ranges::subrange(first, replacements_->end())) {
         if (key(replacement.span.begin) < key(position)) continue;
         if (key(replacement.span.end) > key(end)) {
             if (key(replacement.span.begin) >= key(end)) break;

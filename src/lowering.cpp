@@ -4794,22 +4794,14 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     };
     const auto unsafe_blocks = options.experiments.enabled("unsafe")
         ? ir_detail::unsafe_spans(program.declarations) : std::vector<source_span>{};
-    // The first lambda and function expression of each name.
+    // The first lambda of each name.
     auto lambdas_named = std::unordered_map<std::string_view, const ir_declaration*>{};
     for (const auto* lambda : lambda_declarations) lambdas_named.emplace(lambda->name, lambda);
-    auto function_expressions_named =
-        std::unordered_map<std::string_view, const function_expression*>{};
-    for (const auto& expression : input.function_expressions) {
-        function_expressions_named.emplace(expression.name, &expression);
-    }
     const auto render_lambda = [&](const std::string& name) -> std::optional<line_text> {
         if (!is_function_expression_name(name)) return std::nullopt;
         const auto declaration = lambdas_named.find(name);
-        const auto expression = function_expressions_named.find(name);
-        if (declaration == lambdas_named.end() ||
-            expression == function_expressions_named.end()) {
-            return std::nullopt;
-        }
+        const auto* expression = find_function_expression(input.function_expressions, name);
+        if (declaration == lambdas_named.end() || expression == nullptr) return std::nullopt;
         // Everything lexically inside an `unsafe` block is unchecked.
         auto lambda_options = expression_options;
         // Captures of `that` move at its last uses in the enclosing function.
@@ -4824,7 +4816,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         // Captures outside any function body, or in a default argument, are nonlocal.
         lambda_options.nonlocal = enclosing_function(lambda) == nullptr ||
             in_default_argument(lambda);
-        return render_function_expression(lambda, *expression->second, lambda_options,
+        return render_function_expression(lambda, *expression, lambda_options,
                                           in_member_with_this(lambda));
     };
     // The concepts in source order, each after the later ones it names, in its

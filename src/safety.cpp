@@ -2313,12 +2313,9 @@ private:
 
     // A function expression's captures are mentions where it appears.
     auto add_captures(std::string_view name, std::vector<use_site>& output) -> void {
-        const auto found = std::find_if(program_.function_expressions.begin(),
-            program_.function_expressions.end(),
-            [&](const auto& expression) { return expression.name == name; });
+        const auto* found = find_function_expression(program_.function_expressions, name);
         const auto symbol = function_expressions_.find(std::string{name});
-        if (found == program_.function_expressions.end() ||
-            symbol == function_expressions_.end()) {
+        if (found == nullptr || symbol == function_expressions_.end()) {
             return;
         }
         const auto point = scopes_.outside(symbol->second);

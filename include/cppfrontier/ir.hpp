@@ -1,5 +1,6 @@
 #pragma once
 
+#include <charconv>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -218,6 +219,26 @@ struct function_expression final {
     // `x$` in the body is the capture `_0 = x`.
     std::vector<capture> captures;
 };
+
+// The function expression `name` in `expressions`, or nullptr. The
+// translator numbers them in order, so `expressions[n]` is the one whose name
+// ends in `n`.
+[[nodiscard]] inline auto find_function_expression(
+    const std::vector<function_expression>& expressions, std::string_view name)
+    -> const function_expression* {
+    if (!is_function_expression_name(name)) return nullptr;
+    const auto digits = name.substr(std::string_view{"__cpp2_function_expression_"}.size());
+    auto index = std::size_t{0};
+    const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), index);
+    if (error == std::errc{} && end == digits.data() + digits.size() &&
+        index < expressions.size() && expressions[index].name == name) {
+        return &expressions[index];
+    }
+    for (const auto& expression : expressions) {
+        if (expression.name == name) return &expression;
+    }
+    return nullptr;
+}
 
 struct ir_program final {
     std::vector<symbol> symbols;

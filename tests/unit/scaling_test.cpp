@@ -163,3 +163,15 @@ TEST_CASE("many types with metafunctions are translated in linear time", "[scali
         return text + "main: () = { }\n";
     }, 40) < 8);
 }
+
+TEST_CASE("many capturing function expressions in one function are translated in linear time",
+          "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{"main: () = {\n    x := 1;\n"};
+        for (auto index = 0; index < count; ++index) {
+            text += "    f" + std::to_string(index) + " := :() -> int = x$ + " +
+                std::to_string(index) + ";\n";
+        }
+        return text + "}\n";
+    }, 250) < 8);
+}
