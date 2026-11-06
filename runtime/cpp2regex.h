@@ -719,7 +719,7 @@ template<typename CharT, typename matcher> class regular_expression
     private: template<typename Iter> [[nodiscard]] auto search_from(Iter const& begin, Iter const& start, Iter const& end) const& -> search_return<Iter>;
 
 #line 882 "cpp2regex.h2"
-    private: template<typename Iter> [[nodiscard]] auto search_with_context(context<Iter>& ctx, Iter const& start) const& -> match_return<Iter>;
+    private: template<typename Iter> [[nodiscard]] auto search_with_context(context<Iter>& ctx, Iter const& start, auto const& end_func) const& -> match_return<Iter>;
 
 #line 907 "cpp2regex.h2"
     public: [[nodiscard]] auto to_string() const& -> decltype(auto);
@@ -1400,9 +1400,14 @@ template<typename CharT, bool negate> [[nodiscard]] auto word_boundary_token_mat
         auto sr {search_return<Iter>(begin, end)}; 
         auto cont {true}; 
         auto cur {start}; 
+        //  As Perl's //g, a match may not be empty where the previous match was empty.
+        auto after_empty {false}; 
+        auto end_func {[&](auto const& end_cur, auto& end_ctx) {
+            return after_empty && end_cur == cur ? end_ctx.fail() : end_ctx.pass(end_cur);
+        }};
 
         while( cont ) {
-            auto r {search_with_context(sr.ctx, cur)}; 
+            auto r {search_with_context(sr.ctx, cur, end_func)}; 
             cont = r.matched; // First update the continue so that the user can override it.
 
             if (r.matched) {
@@ -1410,13 +1415,9 @@ template<typename CharT, bool negate> [[nodiscard]] auto word_boundary_token_mat
                 cont = func(sr);
             }
 
-            if (cont) {
-                // Prevent infinity loop for zero length match.
-                cont = 0 != sr.ctx.get_group_end(0) - sr.ctx.get_group_start(0);
-            }
-
             // Check now if to continue, user may override
             if (cont) {
+                after_empty = sr.ctx.get_group_end(0) == sr.ctx.get_group_start(0);
                 cur = begin + sr.ctx.get_group_end(0);
                 CPP2_UFCS(reset)(sr.ctx);
             }
@@ -1437,8 +1438,10 @@ template<typename CharT, bool negate> [[nodiscard]] auto word_boundary_token_mat
         context<Iter> ctx {begin, end}; 
         ctx.search_start = start;
 
-        auto r {matcher::entry(start, ctx)}; 
-        return search_return<Iter>(r.matched && r.pos == end, cpp2::move(ctx), r.pos); 
+        //  The match must end at the end of the string; the matcher backtracks until it does.
+        auto at_end {[](auto const& cur, auto& end_ctx) { return cur == end_ctx.end ? end_ctx.pass(cur) : end_ctx.fail(); }};
+        auto r {matcher::entry(start, ctx, cpp2::move(at_end))}; 
+        return search_return<Iter>(r.matched, cpp2::move(ctx), r.pos); 
     }
 
 #line 872 "cpp2regex.h2"
@@ -1453,19 +1456,19 @@ template<typename CharT, bool negate> [[nodiscard]] auto word_boundary_token_mat
     template <typename CharT, typename matcher> template<typename Iter> [[nodiscard]] auto regular_expression<CharT,matcher>::search_from(Iter const& begin, Iter const& start, Iter const& end) const& -> search_return<Iter>
     {
         context<Iter> ctx {begin, end}; 
-        auto r {search_with_context(ctx, start)}; 
+        auto r {search_with_context(ctx, start, true_end_func())}; 
         return search_return<Iter>(r.matched, cpp2::move(ctx), cpp2::move(r).pos); 
     }
 
 #line 882 "cpp2regex.h2"
-    template <typename CharT, typename matcher> template<typename Iter> [[nodiscard]] auto regular_expression<CharT,matcher>::search_with_context(context<Iter>& ctx, Iter const& start) const& -> match_return<Iter>
+    template <typename CharT, typename matcher> template<typename Iter> [[nodiscard]] auto regular_expression<CharT,matcher>::search_with_context(context<Iter>& ctx, Iter const& start, auto const& end_func) const& -> match_return<Iter>
     {
         auto r {ctx.fail()}; 
         ctx.search_start = start;
 
         auto cur {start}; 
         for( ; true; (++cur) ) {
-            r = matcher::entry(cur, ctx);
+            r = matcher::entry(cur, ctx, end_func);
             if (r.matched) {
                 break;
             }
@@ -1483,7 +1486,7 @@ template<typename CharT, bool negate> [[nodiscard]] auto word_boundary_token_mat
 
 #line 911 "cpp2regex.h2"
     template <typename CharT, typename matcher> [[nodiscard]] auto regular_expression<CharT,matcher>::get_iter(cpp2::impl::in<bview<CharT>> str, auto const& pos) -> auto{
-        if (cpp2::impl::cmp_less(pos,str.size())) {
+        if (std::cmp_less(pos, str.size())) {
             return str.begin() + pos; 
         }
         else {

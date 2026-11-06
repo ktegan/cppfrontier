@@ -752,7 +752,8 @@ leaves open.
   does not state follows the rules it does state. `search(str, start)`,
   `match(str, start)` and `find_all(f, str, start)` search `str` from `start`
   as Perl does from pos(), and `find_all` starts each search where the
-  previous match ended, as `//g`. UPSTREAM_DIFFERENCES.md lists the cases.
+  previous match ended, as `//g`, where a match may not be empty at the
+  position where the previous one was empty. UPSTREAM_DIFFERENCES.md lists the cases.
 
 ## Mixed files
 

@@ -890,6 +890,12 @@ these differences.
   lookbehind see the text before it, and group positions count from the start
   of `str`; `find_all` starts each search, and `\G`, where the previous match
   ended. Upstream treats `start` as the start of the string.
+- A `@regex` object's `match` backtracks until a match ends at the end of the
+  string, as metafunctions.md says ("match the entire string"), so `a|ab`
+  matches `ab` and `a+?` matches `aaa`; upstream takes the first match and
+  fails when it ends earlier. `find_all` continues after an empty match, as
+  Perl's //g, where upstream stops at the first one, and a `start` may be a
+  signed integer, which upstream's `find_all(f, str, start)` rejects.
 - `@regex` matches as Perl's documented rules (perlre) say. Where Perl's
   result depends on its optimizer, it deliberately differs: a group in a loop
   keeps the match of the last repetition that set it, as in PCRE and Python,

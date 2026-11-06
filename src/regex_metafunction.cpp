@@ -1558,10 +1558,10 @@ auto generate_regex_matcher(std::string_view name, std::string_view pattern) -> 
         "  context: <Iter> type == cpp2::regex::match_context<CharT, Iter, " +
         std::to_string(ctx.get_cur_group()) + ">;\n";
     source += generation.run(ctx.get_as_token());
-    source += "  entry: <Iter> (cur: Iter, inout ctx: context<Iter>) "
+    source += "  entry: <Iter> (cur: Iter, inout ctx: context<Iter>, end_func) "
               "-> cpp2::regex::match_return<Iter> = {\n"
               "    ctx..set_group_start(0, cur);\n"
-              "    r := " + generation.entry_func + "(cur, ctx, cpp2::regex::true_end_func());\n"
+              "    r := " + generation.entry_func + "(cur, ctx, end_func);\n"
               "    if r.matched { ctx..set_group_end(0, r.pos); }\n"
               "    return r;\n"
               "  }\n";
