@@ -3,12 +3,15 @@
 // dependent base, so a data member or function of a Cpp2 base that no other
 // lookup finds is `this->name`. A function expression's parameters, loop and
 // statement parameters, and locals still hide it, and a type nested in a
-// template uses it too. Upstream emits the bare name, which does not compile.
+// template uses it too. A default argument and a `requires` clause, which
+// cannot use `this`, name the base. Upstream emits the bare name, which does
+// not compile.
 b: <T> type = {
     public bv: T = 5;
     public items: std::vector<T> = (1, 2, 3);
     helper: (this, x: T) -> T = bv * x;
     stat: () -> int = 3;
+    k: int == 4;
     vf: (virtual this) -> int = 1;
     operator=: (out this) = {}
     operator=: (virtual move this) = {}
@@ -35,6 +38,8 @@ d: <T> type = {
 dd: <T> type = {
     this: d<T> = ();
     deep: (this) -> T = bv + helper(2) + stat();
+    def: (this, x: int = k) -> int = x;
+    req: (this) -> int requires (k > 1) = k;
     operator=: (out this) = {}
 }
 outer: <T> type = {
@@ -48,4 +53,5 @@ main: () = {
     x: d<int> = ();
     std::cout << x.sum() << " " << x.name() << " " << x.captured() << "\n";
     std::cout << dd<int>().deep() << " " << outer<long>::inner().twice() << " " << d<int>::stat2() << "\n";
+    std::cout << dd<int>().def() << " " << dd<int>().req() << "\n";
 }

@@ -198,9 +198,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `this.member`, an inherited one included. In a template, an unqualified
   name that no lookup finds and that is a data member or function of a base
   declared in this translation unit is `this->name` (`Base::name` in a
-  function without `this`), since Cpp1 does not look into a dependent base.
-  A dependent base's nested type or type alias is named qualified,
-  `b<T>::vt`.
+  function without `this`, a default argument or a `requires` clause), since
+  Cpp1 does not look into a dependent base. A name in a type, as `k` in
+  `std::array<int, k>`, and a dependent base's nested type or type alias are
+  named qualified, `b<T>::k`, `b<T>::vt`.
 - **Pack bases.** `this: Ts...` declares one base per pack element, and
   `Ts... = ts...;` initializes or assigns each from the matching element of
   `ts`; any other value, `Ts... = (k);`, sets every base from it.

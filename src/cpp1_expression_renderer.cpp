@@ -540,7 +540,8 @@ private:
     // The qualifier of an unqualified `name` that no lookup finds and that is a
     // data member or function of a base of the enclosing type, in a template,
     // since Cpp1 does not look into a dependent base: `this->`, or the base's
-    // name where there is no `this`.
+    // name where there is no `this` or it cannot be used, as in a default
+    // argument or a `requires` clause.
     [[nodiscard]] auto base_member_qualifier(std::string_view name) const -> std::string {
         if (options_.scopes == nullptr || !options_.point.valid()) return {};
         const auto& scopes = *options_.scopes;
@@ -581,7 +582,8 @@ private:
             auto single = *type;
             single.bases = {base};
             if (!has_member(has_member, single, options_.point, 0)) continue;
-            return scopes.lookup("this", options_.point) != nullptr
+            return scopes.lookup("this", options_.point) != nullptr && !options_.nonlocal &&
+                    !options_.constant
                 ? std::string{"this->"} : render_cpp1_expression_type(base) + "::";
         }
         return {};
