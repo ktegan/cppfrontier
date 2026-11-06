@@ -534,8 +534,12 @@ auto roles_of(const token_list& tokens, bool try_operator = false) -> token_role
             roles.is_as[index] = true;
         }
         // `...` after an operand expands a pack; elsewhere it is a fold's operand.
+        // A keyword that can be a name, such as `move`, is one unless an
+        // operand follows it.
         else if (is_operand(value) || text == ")" || text == "]" || text == "}" ||
-                 text == "..." || roles.closed_lists[index] != 0) {
+                 text == "..." || roles.closed_lists[index] != 0 ||
+                 (value.kind == token_kind::keyword && is_declaration_name(value) &&
+                  !(index + 1 < size && is_operand(tokens[index + 1])))) {
             roles.ends_operand[index] = true;
         }
         else if (after_operand &&

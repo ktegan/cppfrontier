@@ -1,0 +1,12 @@
+// Source: declarations.md "Names": `type`, `in`, `next`, `move` and
+// `forward` can name objects, and such a name is an operand, so a `*` or `&`
+// after it is binary, as in upstream.
+main: () = {
+    move := 3;
+    forward := 4;
+    type := 5;
+    in := 6;
+    next := 7;
+    std::cout << move * 2 << " " << forward * 2 << " " << (move & forward) << " ";
+    std::cout << type * in << " " << (next & 3) << " " << move - 1 << "\n";
+}
