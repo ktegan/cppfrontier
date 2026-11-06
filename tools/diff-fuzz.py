@@ -6,9 +6,11 @@ both with g++, run both, and compare translate/compile/run status and output.
 The generator is grammar-driven, in the spirit of Csmith and YARPGen: it keeps
 an environment of typed variables, functions and types, so every program is
 well-formed, and tracks a bound on every integer expression, so no program
-overflows, divides by zero or indexes out of range. Programs are deterministic
-for a given seed. When a pair differs, the program is reduced by deleting lines
-and brace-matched blocks while the difference persists; the original and the
+overflows, divides by zero or indexes out of range. cppfrontier may get the
+functions in another order, and Cpp1 declarations among them, while upstream
+gets them in an order it supports. Programs are deterministic for a given
+seed. When a pair differs, the program is reduced by deleting lines and
+brace-matched blocks while the difference persists; the original and the
 reduced program are saved to the output directory.
 
 Constructs listed in docs/UPSTREAM_DIFFERENCES.md, and features upstream
@@ -508,6 +510,7 @@ class Gen:
         if self.vars_of(env, lambda v: v.ty == 'str' and v.mut): opts.append(('strset', 1))
         if self.vars_of(env, lambda v: v.ty in ('ptr', 'uptr')): opts.append(('ptrset', 1.5))
         if self.grefs and not ctx.pure: opts.append(('grefset', 1))
+        if self.out_ints(ctx) and [f for f in self.funcs if f.kind == 'ref']: opts.append(('refset', 1.5))
         if [t for t in self.types.values() if t.tracer] and not ctx.pure: opts.append(('trace', 2))
         opts += [('assert', 0.5), ('discard', 0.5), ('stmtparam', 0.5)]
         if not ctx.pure and ctx.depth < 3: opts.append(('try', 0.5))
@@ -818,6 +821,16 @@ class Gen:
             return [f'{v.name}* {self.pick(["+=", "-="])} {self.rng.randint(0, 9)};', f'{v.name}* %= 1000;']
         return [f'{v.name}* = {self.wrap(self.int_expr(ctx.env, 2))[0]};']
 
+    def s_refset(self, ctx):
+        f = self.pick([f for f in self.funcs if f.kind == 'ref'])
+        v = self.pick(self.out_ints(ctx))
+        self.modified(ctx.env, v.name)
+        args = ''.join(', ' + self.wrap(self.int_expr(ctx.env, 1))[0] for _ in f.params[1:])
+        call = f'{v.name}.{f.name}({args[2:]})' if f.info.get('ufcs') and self.chance(0.4) else f'{f.name}({v.name}{args})'
+        if self.chance(0.5):
+            return [f'{call} = {self.wrap(self.int_expr(ctx.env, 2))[0]};']
+        return [f'{call} += {self.rng.randint(0, 9)};', f'{v.name} %= 1000;']
+
     def s_grefset(self, ctx):
         f, g = self.pick(self.grefs)
         return [f'{f}() = {self.wrap(self.int_expr(ctx.env, 2))[0]};']
@@ -913,7 +926,8 @@ class Gen:
         r = self.rng
         kind = self.weighted([('expr', 4), ('block', 4), ('nr', 2), ('inout', 2), ('out', 2), ('tmpl', 1.5),
                               ('generic', 1.5), ('nttp', 1), ('pack', 1), ('count', 0.5), ('rec', 1),
-                              ('void', 1.5), ('str', 1.5), ('constexpr', 1), ('contract', 1.5)])
+                              ('void', 1.5), ('str', 1.5), ('constexpr', 1), ('contract', 1.5),
+                              ('ref', 1)])
         name = self.fresh('f')
         qual = f'{ns}::{name}' if ns else name
         nparams = r.randint(1, 3)
@@ -1055,6 +1069,11 @@ class Gen:
                 self.decls.append([f'{name}: ({params}) -> std::string = {{', f'    s: std::string = {e};',
                                    '    return s.substr(0, 20);', '}'])
                 self.funcs.append(Func(qual, 'plain', ['int'] * nparams, 'str'))
+        elif kind == 'ref':
+            # returns its `inout` parameter, which the caller assigns through
+            rest = ''.join(f', {s}{p}: i64' for s, p in zip(styles[1:], pnames[1:]))
+            self.decls.append([f'{name}: (inout a: i64{rest}) -> forward i64 = a;'])
+            self.funcs.append(Func(qual, 'ref', ['int'] * nparams, 'void', ufcs=ufcs))
         elif kind == 'constexpr':
             e = self.wrap(self.const_expr(pnames))
             self.decls.append([f'{name}: ({params}) -> i64 == {e[0]};'])
@@ -1420,7 +1439,9 @@ class Gen:
                 self.g_function()
         ctx = Ctx(Env(self.globals), 1)
         self.decls.append(['main: () = {'] + self.body(self.block(ctx, r.randint(8, 25))) + ['}'])
-        if self.chance(0.3):
+        # upstream runs the declarations in order, with the Cpp1 ones first
+        self.ordered = '\n'.join(l for d in cpp1 + self.decls for l in d) + '\n'
+        if self.chance(0.5):
             # functions may be declared in any order
             tail = self.decls[functions:]
             r.shuffle(tail)
@@ -1431,7 +1452,10 @@ class Gen:
 
 
 def generate(seed):
-    return Gen(seed).program()
+    """The program for cppfrontier, and the same program in an order upstream supports."""
+    gen = Gen(seed)
+    text = gen.program()
+    return text, gen.ordered
 
 
 # ---- running
@@ -1478,11 +1502,15 @@ class Runner:
             return ('run', str(e))
         return ('run', p.returncode, p.stdout.decode(errors='replace'))
 
-    def run(self, text, work):
+    def run(self, text, work, ordered=None):
         os.makedirs(work, exist_ok=True)
         with open(os.path.join(work, 'fuzz.cpp2'), 'w') as f:
             f.write(text)
-        return {side: self.run_side(side, 'fuzz.cpp2', work) for side in ('ours', 'upstream')}
+        ours = self.run_side('ours', 'fuzz.cpp2', work)
+        if ordered is not None and ordered != text:
+            with open(os.path.join(work, 'fuzz.cpp2'), 'w') as f:
+                f.write(ordered)
+        return {'ours': ours, 'upstream': self.run_side('upstream', 'fuzz.cpp2', work)}
 
 
 def first_error(msg):
@@ -1542,21 +1570,20 @@ def upstream_moves_more(text, res, work):
 
 def upstream_deduced_order(text, res, work):
     """Upstream calls a function with a deduced return type before its definition:
-    directly, or through UFCS, whose static assertion then fails."""
+    directly, or through UFCS, whose static assertion then fails (at a line
+    that need not be the call's)."""
     up = res['upstream']
     if res['ours'][0] != 'run' or up[0] != 'compile':
         return False
     if 'before deduction of' in up[1]:
         return True
-    where = re.match(r'fuzz\.cpp2:(\d+):', up[1])
-    if not where or 'both failed' not in up[1]:
+    if 'both failed' not in up[1]:
         return False
     lines = text.splitlines()
-    at = int(where.group(1)) - 1
-    for name in re.findall(r'\.(\w+)\(', lines[at] if at < len(lines) else ''):
-        for k, line in enumerate(lines):
-            if k > at and re.match(rf'\s*{name}: \([^()]*(\([^()]*\))?[^()]*\) (-> _ )?=', line):
-                return True
+    for k, line in enumerate(lines):
+        found = re.match(r'\s*(\w+): \([^()]*(\([^()]*\))?[^()]*\) (-> _ )?=', line)
+        if found and any(f'.{found.group(1)}(' in earlier for earlier in lines[:k]):
+            return True
     return False
 
 
@@ -1662,9 +1689,9 @@ def describe(res):
 
 def check(runner, seed, text=None):
     args = runner.args
-    text = text if text is not None else generate(seed)
+    text, ordered = (text, text) if text is not None else generate(seed)
     work = os.path.join(args.out, 'work', str(seed))
-    res = runner.run(text, work)
+    res = runner.run(text, work, ordered)
     status = 'same'
     if same(res):
         if res['ours'][0] != 'run':
@@ -1718,7 +1745,7 @@ def main():
     p.add_argument('--file', help='check (and reduce) this program instead of generated ones')
     args = p.parse_args()
     if args.seed is not None and args.print:
-        sys.stdout.write(generate(args.seed))
+        sys.stdout.write(generate(args.seed)[0])
         return 0
     seeds = [0] if args.file else [args.seed] if args.seed is not None else range(*map(int, args.seeds.split(':')))
     text = open(args.file).read() if args.file else None
