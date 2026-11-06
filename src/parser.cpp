@@ -697,6 +697,13 @@ private:
                      access_kind::private_access);
                 ++index_;
                 if (skip_unsupported_operator()) continue;
+                if (!at_eof() && token_at(index_).text == ":") {
+                    add_diagnostic("invalid-member-start", token_at(index_).span,
+                                   "':' is not allowed after an access-specifier, which "
+                                   "begins one declaration, as in '" +
+                                   std::string{token_at(index_ - 1).text} + " x: int = 0;'");
+                    return false;
+                }
                 if (at_eof() || (!is_declaration_name(token_at(index_)) &&
                                  token_at(index_).text != "this")) {
                     add_diagnostic("invalid-member-start", token_at(index_).span,

@@ -106,7 +106,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   with a function expression, `f := :(x) = x + 1;`, a type is `local-type`
   and a namespace is `local-namespace`.
 - **Access specifiers** begin only a type-scope declaration; on a namespace
-  member or a local they are `misplaced-access`. A using-declaration in a
+  member or a local they are `misplaced-access`, and a Cpp1-style label
+  `private:` is `invalid-member-start`. A using-declaration in a
   type, `using Base::f;` or `using B<T>::f;`, is public, as the functions and
   nested types it names are by default. A using-directive `using N::_;` in a
   type is `using-directive-in-type`, since Cpp1 allows one only in a
