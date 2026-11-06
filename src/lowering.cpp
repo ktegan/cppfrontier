@@ -277,6 +277,19 @@ auto complete_type_names(const ir_declaration& member) -> std::set<std::string> 
     return names;
 }
 
+// The names in the template parameter types, constraints and `requires`
+// clause of `declaration`, other than its own.
+auto template_head_names(const ir_declaration& declaration) -> std::set<std::string> {
+    auto names = std::set<std::string>{};
+    for (const auto& parameter : declaration.template_parameters) {
+        add_type_names(parameter.type, names);
+        add_type_names(parameter.constraint, names);
+    }
+    add_identifiers(declaration.requires_clause.tree().tokens, names);
+    names.erase(declaration.name);
+    return names;
+}
+
 // A type naming any template parameter, including a non-type one such as
 // `N` in `std::array<T, N>`: `cpp2::impl::in<...>` would make it non-deducible.
 auto is_dependent_parameter_type(const declaration_signature& declaration, const type_id& type)
@@ -2649,14 +2662,27 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         }
         auto order = std::vector<const ir_declaration*>{};
         auto placed = std::set<const ir_declaration*>{};
+        // A nested type whose template head names another needs it complete,
+        // and is placed after it and before each member that names it.
+        const auto head_names_nested = [&](const ir_declaration& member) {
+            const auto names = template_head_names(member);
+            return member.kind == declaration_kind::type && std::any_of(names.begin(),
+                names.end(), [&](const auto& name) { return nested_types.contains(name); });
+        };
         const auto place = [&](const auto& self, const ir_declaration& member) -> void {
             if (!placed.insert(&member).second) return;
-            for (const auto& name : member_declaration_names(member)) {
+            const auto declared = member_declaration_names(member);
+            for (const auto& name : declared) {
                 for (auto [entry, last] = aliases.equal_range(name); entry != last; ++entry) {
                     self(self, *entry->second);
                 }
+                for (auto [entry, last] = nested_types.equal_range(name); entry != last; ++entry) {
+                    if (head_names_nested(*entry->second)) self(self, *entry->second);
+                }
             }
-            for (const auto& name : complete_type_names(member)) {
+            auto complete = complete_type_names(member);
+            if (member.kind == declaration_kind::type) complete.merge(template_head_names(member));
+            for (const auto& name : complete) {
                 for (auto [entry, last] = nested_types.equal_range(name); entry != last; ++entry) {
                     self(self, *entry->second);
                 }
@@ -3557,14 +3583,30 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     };
     // The type forward declarations and hoisted function declarations come
     // first, then (`defaults`) those types again with the template parameter
-    // defaults that name a Cpp2 type, which may be declared later, then the
-    // concepts, which may name those types, then (`late`) the forward
-    // declarations of types that a concept constrains, each in source order.
+    // defaults that name a Cpp2 type or object, which may be declared later,
+    // and the types whose template parameter types, constraints or `requires`
+    // clause name one or a function, then the concepts, which may name those
+    // types, then (`late`) the forward declarations of types that a concept
+    // constrains, each in source order.
     enum class type_stage : std::uint8_t { early, defaults, late };
     const auto is_constrained_type = [&](const ir_declaration& declaration) {
         const auto names = signature_names(declaration);
         return std::any_of(names.begin(), names.end(),
             [&](const auto& name) { return concept_names.contains(name); });
+    };
+    const auto has_late_head = [&](const ir_declaration& declaration) {
+        const auto names = template_head_names(declaration);
+        return std::any_of(names.begin(), names.end(), [&](const auto& name) {
+            return function_names.contains(name) || unhoisted_names.contains(name);
+        });
+    };
+    // A type whose template head or `requires` clause names a Cpp2 type, which
+    // it may need complete, is first declared with its definition.
+    const auto is_declared_at_definition = [&](const ir_declaration& declaration) {
+        const auto names = template_head_names(declaration);
+        return is_type(declaration) && !is_constrained_type(declaration) &&
+            std::any_of(names.begin(), names.end(),
+                        [&](const auto& name) { return type_names.contains(name); });
     };
     const auto has_late_defaults = [&](const ir_declaration& declaration) {
         auto names = std::set<std::string>{};
@@ -3585,6 +3627,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             }
             if (!is_type(value)) return stage == type_stage::early && is_hoisted_function(value);
             if (is_constrained_type(value)) return stage == type_stage::late;
+            if (is_declared_at_definition(value)) return false;
+            if (has_late_head(value)) return stage == type_stage::defaults;
             return stage == type_stage::early ||
                 (stage == type_stage::defaults && has_late_defaults(value));
         };
@@ -3886,6 +3930,13 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             result += "\n}";
             return result;
         }
+        if (is_declared_at_definition(declaration)) {
+            auto result = line_text{render_template_prefix(declaration) +
+                render_constraint(declaration) + "struct " + render_name(declaration.name) + ";\n"};
+            result.append(render_declaration(declaration, expression_options,
+                                             member_mode::declaration));
+            return result;
+        }
         return render_declaration(declaration, expression_options, member_mode::declaration);
     };
     auto has_out_of_line_members = [&](const auto& self, const ir_declaration& declaration)
@@ -4088,18 +4139,18 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         result += "\n";
         output.add_raw(std::move(result));
     };
-    // A namespace-scope type alias or `==` constant that a concept or a
-    // template parameter default of a type names is defined after the type
-    // declarations, before those, with the aliases and constants it names,
-    // when no Cpp1 line precedes it and it names no other object, function or
-    // Cpp1 declaration, nor a type with template parameter defaults, and, if
-    // a constant, no type.
+    // A namespace-scope type alias or `==` constant that a concept or the
+    // template head or `requires` clause of a type names is defined after the
+    // type declarations, before those, with the aliases and constants it
+    // names, when no Cpp1 line precedes it and it names no other object,
+    // function or Cpp1 declaration, nor a type declared after it, and, if a
+    // constant, no type.
     struct early_entry final {
         const ir_declaration* declaration = nullptr;
         std::vector<const ir_declaration*> path;
     };
     auto early_candidates = std::multimap<std::string, early_entry>{};
-    auto types_with_defaults = std::set<std::string>{};
+    auto types_declared_late = std::set<std::string>{};
     {
         auto path = std::vector<const ir_declaration*>{};
         const auto collect = [&](const auto& self, const ir_declaration& declaration) -> void {
@@ -4107,9 +4158,11 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                  declaration.kind == declaration_kind::object) && !declaration.alias.empty()) {
                 early_candidates.emplace(declaration.name, early_entry{&declaration, path});
             }
-            if (is_type(declaration) && std::ranges::any_of(declaration.template_parameters,
-                    [](const auto& parameter) { return parameter.has_default(); })) {
-                types_with_defaults.insert(declaration.name);
+            if (is_type(declaration) && (is_constrained_type(declaration) ||
+                    has_late_head(declaration) || is_declared_at_definition(declaration) ||
+                    std::ranges::any_of(declaration.template_parameters,
+                        [](const auto& parameter) { return parameter.has_default(); }))) {
+                types_declared_late.insert(declaration.name);
             }
             if (!is_namespace(declaration)) return;
             path.push_back(&declaration);
@@ -4141,7 +4194,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 }
                 return false;
             }
-            if (concept_names.contains(name) || types_with_defaults.contains(name) ||
+            if (concept_names.contains(name) || types_declared_late.contains(name) ||
                 unhoisted_names.contains(name) || function_names.contains(name) ||
                 (type_names.contains(name) && !is_alias_type)) {
                 return false;
@@ -4182,11 +4235,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     }
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
         if (!is_type(declaration) && !is_concept(declaration)) return;
-        auto names = std::set<std::string>{};
-        for (const auto& parameter : declaration.template_parameters) {
-            add_type_names(parameter.default_type, names);
-            add_identifiers(parameter.default_value.tree().tokens, names);
-        }
+        auto names = signature_names(declaration);
         if (is_concept(declaration)) {
             names.merge(names_in(render_declaration(declaration, expression_options)));
         }

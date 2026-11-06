@@ -47,12 +47,14 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   the later constants and constexpr functions it names, whether it is
   declared before or after it, unless it calls a function whose return type
   is deduced and that is not defined before that use. Either stays in place
-  when something it names, or a Cpp1 line, comes between the two. A concept
-  or a type's template parameter default may name a type alias or `==`
-  constant, which is then defined before every type, with the aliases and
-  constants it names, unless it names another object, a function, a type
-  with template parameter defaults or (for a constant) any type, or follows
-  a Cpp1 line.
+  when something it names, or a Cpp1 line, comes between the two. A concept,
+  or a type's template head or `requires` clause, may name a type alias or
+  `==` constant, which is then defined before every type, with the aliases
+  and constants it names, unless it names another object, a function, a
+  type declared after it or (for a constant) any type, or follows a Cpp1
+  line. A type template whose template parameter types or `requires` clause
+  name a Cpp2 type, as `<P: Point>` does, is declared with its definition,
+  which follows that type's.
 - **Using and namespace aliases.** `using M::_;` may precede the definition of `M`: a
   namespace that a using-directive or a namespace alias names is declared
   first, and a namespace alias named earlier in its namespace is declared
