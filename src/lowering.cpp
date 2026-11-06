@@ -358,12 +358,20 @@ auto render_object_initializer(std::string_view text,
     return render_object_initializer(parsed_expression{std::string{text}}, expression_options);
 }
 
-// Whether `text` is a list `(a, b)` of two or more elements; `(x)` and `(x,)`
-// are grouping. Cpp2 has no comma operator, so a list is list-initialized.
+// Whether `text` is a list `(a, b)` of two or more elements or a pack
+// expansion `(xs...)`; `(x)` and `(x,)` are grouping. Cpp2 has no comma
+// operator, so a list is list-initialized.
 auto is_list_expression(const parsed_expression& text) -> bool {
-    const auto& root = single_expression(text.tree());
-    return root.kind == expression_kind::group && root.children.size() > 1 &&
-        root.first == 0 && root.last == text.tree().tokens.size();
+    const auto& tree = text.tree();
+    const auto& root = single_expression(tree);
+    if (root.kind != expression_kind::group || root.first != 0 ||
+        root.last != tree.tokens.size()) {
+        return false;
+    }
+    const auto expansion = root.children.size() == 1 &&
+        root.children.front().kind == expression_kind::postfix &&
+        tree.tokens[root.children.front().op].text == "...";
+    return root.children.size() > 1 || expansion;
 }
 
 // Whether `text` is list-initialized where a braced list is expected: `()`, or

@@ -317,7 +317,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 ## Expressions
 
 - **`(x)` is grouping** everywhere, including a `for` range; a list needs two
-  or more elements.
+  or more elements, or is a pack expansion `(xs...)`.
 - **No comma operator.** A list `(a, b)` is never the Cpp1 comma operator
   (common.md "Lists and commas"): as an operand, argument, condition or index
   it is `comma-operator`, and inside a list it is a nested initializer. A

@@ -669,7 +669,8 @@ these differences.
   (`loop_next_scope` port); upstream emits it in the parameter's scope, where
   it names the parameter.
 - `(x)` in expression position is grouping everywhere, including a `for`
-  range, so `for (v) do` iterates over `v`; a list needs two or more elements.
+  range, so `for (v) do` iterates over `v`; a list needs two or more elements,
+  or is a pack expansion, so `for (xs...) do` iterates the pack.
   Upstream lowers any parenthesized range to a braced list, so `for (v) do`
   runs once over `{ v }`.
 - Cpp2 has no comma operator, so a parenthesized list inside a list is a
