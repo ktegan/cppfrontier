@@ -186,3 +186,11 @@ TEST_CASE("a long else-if chain is translated in linear time", "[scaling][hunt]"
         return text + "    return -1;\n}\n";
     }, 150) < 8);
 }
+
+TEST_CASE("deeply nested parentheses are translated in quadratic time at most",
+          "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        return "main: () = { x := 1; y := " + std::string(count, '(') + "x" +
+            std::string(count, ')') + "; }\n";
+    }, 60) < 24);
+}
