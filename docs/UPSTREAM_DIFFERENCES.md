@@ -283,6 +283,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 These programs are rejected during translation. In most cases upstream emits
 Cpp1 that the Cpp1 compiler rejects, and the item says so.
 
+- A using-directive `using N::_;` in a type is `type-using-directive`;
+  upstream emits `using namespace N;` in the class.
 - A namespace declared in a function body is `local-namespace`, as a local
   function and a local type are for both translators. Upstream emits the
   namespace inside the function, which does not compile.

@@ -1,0 +1,15 @@
+// Source: Cpp1 [namespace.udir]: a using-directive may appear in a namespace
+// or a block, not in a class. `using N::_;` in a type is diagnosed at the
+// directive; upstream emits `using namespace N;` in the class, which does not
+// compile.
+// expect-error: type_using_directive_error.cpp2(9,5): error: a type cannot contain the using-directive 'using N::_;' - write 'using N::name;' for each name it uses
+N: namespace = { k: int == 3; }
+T: type = {
+    using N::k;
+    using N::_;
+    f: (this) -> int = k;
+}
+main: () = {
+    using N::_;
+    std::cout << k << "\n";
+}

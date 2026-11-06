@@ -693,6 +693,15 @@ private:
             const auto using_result = consume_using(*member, index_);
             if (using_result == parser_detail::using_parse_result::valid) {
                 member->span.end = index_ > before ? token_at(index_ - 1).span.end : member->span.begin;
+                // Cpp1 has no using-directive in a class.
+                if (member->scope == declaration_scope::type_scope &&
+                    member->using_name.ends_with("::_")) {
+                    const auto named = member->using_name.substr(0, member->using_name.size() - 3);
+                    add_diagnostic("type-using-directive", member->span,
+                                   "a type cannot contain the using-directive 'using " +
+                                       member->using_name + ";' - write 'using " + named +
+                                       "::name;' for each name it uses");
+                }
                 output.members.push_back(std::move(member));
                 continue;
             }
