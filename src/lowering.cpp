@@ -358,12 +358,20 @@ auto is_braced_initializer(const parsed_expression& text) -> bool {
     return is_empty_initializer(text.source()) || is_expression_list(text);
 }
 
-// `= 5` stays an expression; `= (1, 2)` and `= ()` are list-initialized.
+// `= 5` stays an expression; `= (1, 2)` and `= ()` are list-initialized. An
+// expression holding a UFCS call or a function expression is parenthesized:
+// GCC ends a member's default argument in a type body at the first `, name =`
+// in a lambda's template head, such as the UFCS lambda's `, bool IsNothrow =`.
 auto render_default_argument(const parsed_expression& text) -> std::string {
     auto options = cpp1_expression_options{};
     options.nonlocal = true;
     if (is_braced_initializer(text)) return render_object_initializer(text, options);
-    return render_cpp1_expression(text, options);
+    auto result = render_cpp1_expression(text, options);
+    const auto holds = [&](std::string_view text) {
+        return result.find(text) != std::string::npos;
+    };
+    if (holds("CPP2_UFCS") || holds("__cpp2_function_expression_")) return "(" + result + ")";
+    return result;
 }
 
 // Options for an initializer or alias outside a function body.

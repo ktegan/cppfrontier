@@ -1,0 +1,28 @@
+// Source: functions.md (UFCS) and declarations.md (default arguments).
+// Exercises: UFCS calls and function expressions in the default arguments of
+// member functions declared in a type body and of a free function. A UFCS
+// lambda's template head holds `, bool IsNothrow =`, at which GCC would end a
+// member's default argument, so the argument is parenthesized. Upstream emits
+// it bare, which GCC rejects.
+#include <iostream>
+#include <string>
+
+len: (s: std::string) -> int = unchecked_narrow<int>(s.ssize());
+greeting: std::string = "hello";
+
+counter: type = {
+    base: int = 10;
+    operator=: (out this) = { }
+    plus: (this, n: int = greeting.len()) -> int = base + n;
+    scaled: (this, n: int = :<U, K: int = 3> (u: U) -> int = u * K;(2)) -> int = base * n;
+    chained: (this, n: int = std::string("abc").len().std::to_string().len()) -> int = n;
+}
+
+free_plus: (x: int, n: int = greeting.len()) -> int = x + n;
+
+main: () = {
+    c: counter = ();
+    std::cout << c.plus() << " " << c.plus(1) << "\n";
+    std::cout << c.scaled() << " " << c.scaled(2) << "\n";
+    std::cout << c.chained() << " " << free_plus(1) << "\n";
+}
