@@ -485,7 +485,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - An object whose initializer names itself, `g: int = g + 1;`, is
   `own-initializer` in every scope; upstream rejects it only for a local.
 - A declaration name that is reserved in Cpp1 and outside the `cpp2_<name>`
-  escape set, such as `namespace`, is rejected; upstream emits it as is. Names
+  escape set, such as `namespace`, is `cpp1-keyword-name`; upstream emits it
+  as is or reports a parse error. Names
   beginning with `__cpp2_` are reserved for the translator (`reserved-name`).
   A name in the escape set is spelled `cpp2_<name>` in using-declarations,
   using-directives and namespace aliases too; upstream emits `using and::or;`.

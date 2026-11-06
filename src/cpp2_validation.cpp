@@ -938,6 +938,16 @@ auto validate_declaration_names(const token_list& tokens,
     for (auto position = std::size_t{0}; position + 1 < tokens.size(); ++position) {
         const auto& name = tokens[position];
         const auto& next = tokens[position + 1].text;
+        // A Cpp1 keyword that is not a Cpp2 keyword and has no `cpp2_`
+        // spelling cannot be declared.
+        if ((next == ":" || next == ":=") && name.kind == token_kind::identifier &&
+            is_cpp1_reserved_name(name.text) && !is_escapable_cpp1_name(name.text) &&
+            (position == 0 || tokens[position - 1].text != "operator")) {
+            diagnostics.push_back({
+                "cpp1-keyword-name", diagnostic_severity::error, name.span,
+                "'" + name.text + "' is a Cpp1 keyword, so it cannot be declared as a name"});
+            continue;
+        }
         if (name.kind != token_kind::identifier || name.text.find("::") == std::string::npos ||
             name.text.ends_with("::") || (next != ":" && next != ":=") ||
             (position != 0 && tokens[position - 1].text == "operator")) {

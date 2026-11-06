@@ -19,7 +19,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   name, and upstream's Cpp1 escape set (`class`, `default`, ...) lowers to
   `cpp2_<name>`, also in a using-declaration, using-directive or namespace
   alias. A name that is reserved in Cpp1 and outside that set, such
-  as `namespace`, is rejected, since it has no valid Cpp1 spelling.
+  as `namespace`, is `cpp1-keyword-name`, since it has no valid Cpp1
+  spelling.
   Structural words (`this`, `that`, statement keywords) are never names.
 - **Reserved names.** Names beginning with `__cpp2_` belong to the translator
   (`reserved-name`). The runtime support names (`unchecked_*`, `finally`,
