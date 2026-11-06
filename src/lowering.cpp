@@ -4284,12 +4284,18 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     auto moved_objects = std::set<const ir_declaration*>{};
     // Those of them defined with the type declarations, before every member.
     auto early_objects = std::set<const ir_declaration*>{};
-    const auto is_late_using = [&](const ir_declaration& declaration) {
-        const auto at = std::pair{declaration.span.begin.line, declaration.span.begin.column};
+    // Whether the using-declaration `declaration` must still wait when the
+    // declarations before `reached` (by default, itself) have been emitted:
+    // a function it names begins at or after `reached` and has not moved
+    // ahead.
+    const auto is_late_using = [&](const ir_declaration& declaration,
+                                   std::optional<source_position> reached = std::nullopt) {
+        const auto position = reached.value_or(declaration.span.begin);
+        const auto at = std::pair{position.line, position.column};
         const auto [first, last] = unhoisted_functions.equal_range(using_declared_name(declaration));
         return is_function_using(declaration) && std::any_of(first, last, [&](const auto& entry) {
             const auto& function = *entry.second;
-            return std::pair{function.span.begin.line, function.span.begin.column} > at &&
+            return std::pair{function.span.begin.line, function.span.begin.column} >= at &&
                 !moved_objects.contains(&function);
         });
     };
@@ -4790,7 +4796,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 // in its namespaces inside this one.
                 for (auto pending = waiting_usings.begin(); pending != waiting_usings.end();) {
                     const auto inside = std::ranges::find(pending->path, &declaration);
-                    if (inside == pending->path.end() || is_late_using(*pending->declaration)) {
+                    if (inside == pending->path.end() ||
+                        is_late_using(*pending->declaration, member.span.begin)) {
                         ++pending;
                         continue;
                     }
@@ -5214,7 +5221,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 // A using-declaration waits for the functions it names, here
                 // in its namespaces.
                 for (auto pending = waiting_usings.begin(); pending != waiting_usings.end();) {
-                    if (is_late_using(*pending->declaration)) {
+                    if (is_late_using(*pending->declaration, next_declaration->span.begin)) {
                         ++pending;
                         continue;
                     }
@@ -5327,9 +5334,15 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         // an object first declared at its definition.
         auto objects = std::vector<std::size_t>{};
         auto constants = std::multimap<std::string, std::size_t>{};
+        // A using-declaration that waited for the functions it names, by the
+        // name it declares, which a definition before it may use.
+        auto usings = std::multimap<std::string, std::size_t>{};
         for (std::size_t index = 0; index < definitions.size(); ++index) {
             if (!defines_entity(index)) continue;
             const auto& defined = *definitions[index].declaration;
+            if (defined.kind == declaration_kind::using_declaration) {
+                usings.emplace(using_declared_name(defined), index);
+            }
             if (defined.kind != declaration_kind::object) continue;
             if (defined.alias.empty()) objects.push_back(index);
             if (!defined.alias.empty() || declared_at_definition.contains(&defined)) {
@@ -5398,6 +5411,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 return defined.alias.empty() && waiting.kind == declaration_kind::object &&
                     waiting.alias.empty() && other < index;
             }
+            if (defined.kind == declaration_kind::using_declaration) {
+                return names_of[index].contains(using_declared_name(defined));
+            }
             // A constant waits for the constructors of a type it names.
             return names_of[index].contains(defined.name) ||
                 operators_of[index].contains(defined.name) ||
@@ -5410,6 +5426,11 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             if (std::any_of(objects.begin(), objects.end(), waits)) return false;
             for (const auto& name : text_names_of[index]) {
                 for (auto [entry, last] = constants.equal_range(name); entry != last; ++entry) {
+                    if (waits(entry->second)) return false;
+                }
+            }
+            for (const auto& name : names_of[index]) {
+                for (auto [entry, last] = usings.equal_range(name); entry != last; ++entry) {
                     if (waits(entry->second)) return false;
                 }
             }

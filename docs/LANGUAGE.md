@@ -83,8 +83,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   using-declaration `using M::f;` of a Cpp2 function is declared where it
   appears; when an `f` declared after it is declared in source order, as
   one whose signature names a type is, it waits until each such `f` is
-  declared, moved ahead of an earlier use or at its place, else follows
-  every declaration.
+  declared or moved ahead of an earlier use, and a definition that uses the
+  name it declares follows it.
 - **Deduced return types and `==` functions.** A function whose return type
   is deduced, such as `f: () = 10;`, may be called, and a `==` function
   evaluated, before its definition: a function or object definition that
