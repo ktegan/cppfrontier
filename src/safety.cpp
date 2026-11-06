@@ -557,6 +557,8 @@ struct analysis_context final {
     // `that$` would copy by calling the constructor again; and its span.
     const scope_entry* copied_that = nullptr;
     source_span copy_span;
+    // Inside a `try` block with handlers: the states in which it may throw.
+    std::vector<analysis_state>* throws = nullptr;
 
     // Whether moves are followed: for every tracked name under experiment
     // `use-after-move`, and for values of `@linear` types under `linear`.
@@ -798,7 +800,6 @@ auto analyze_moves(const statement& statement, const local_uses& uses, analysis_
 
 auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statements,
                         analysis_state& state, const analysis_context& context, int loop_depth,
-                        std::vector<analysis_state>* states = nullptr,
                         const source_span* body_end = nullptr) -> void;
 
 auto report_uninitialized(const local_state& local, std::vector<diagnostic>& diagnostics)
@@ -827,14 +828,12 @@ auto close_scope(const analysis_state& outer, analysis_state& inner,
     });
 }
 
-// Analyzes a nested body from `before`. With `states`, it receives the
-// state before each statement and at the end.
+// Analyzes a nested body from `before`.
 auto analyze_branch(const std::vector<std::unique_ptr<statement>>& statements,
                     const analysis_state& before, const analysis_context& context,
-                    int loop_depth, std::vector<analysis_state>* states = nullptr)
-    -> analysis_state {
+                    int loop_depth) -> analysis_state {
     auto result = before;
-    analyze_statements(statements, result, context, loop_depth, states);
+    analyze_statements(statements, result, context, loop_depth);
     close_scope(before, result, context);
     return result;
 }
@@ -1165,17 +1164,34 @@ auto analyze_iteration(const statement& statement, const statement::loop_form& l
     return result;
 }
 
-// Analyzes `statements` from `state`. With `states`, it receives the state
-// before each statement and at the end. With `body_end`, they are a function
+// Analyzes `statements` from `state`. With `body_end`, they are a function
 // body, whose end returns.
 auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statements,
                         analysis_state& state, const analysis_context& context, int loop_depth,
-                        std::vector<analysis_state>* states, const source_span* body_end)
+                        const source_span* body_end)
     -> void {
     const auto registered = context.defers->size();
+    // Records, inside a try block, a state in which the current statement may
+    // throw: the state now, with the initializations made since `from`, by
+    // default the state before the statement, undone, since a throw undoes
+    // them (an `out` argument's object is destroyed, and an assignment
+    // constructs last).
+    auto before = std::optional<analysis_state>{};
+    const auto record_throw = [&](const analysis_state* from = nullptr) {
+        if (context.throws == nullptr) return;
+        auto thrown = state;
+        thrown.leaves = false;
+        for (auto& [entry, local] : thrown.locals) {
+            const auto found = (from ? *from : *before).locals.find(entry);
+            if (found == (from ? *from : *before).locals.end()) continue;
+            local.initialization = found->second.initialization;
+            local.conditional_out = found->second.conditional_out;
+        }
+        context.throws->push_back(std::move(thrown));
+    };
     for (const auto& statement_ptr : statements) {
         const auto& statement = *statement_ptr;
-        if (states != nullptr) states->push_back(state);
+        if (context.throws != nullptr) before = state;
         const auto point = context.scopes.at(statement);
         // A defer body runs when a path leaves the block.
         if (statement.kind == statement_kind::defer_statement) {
@@ -1189,6 +1205,7 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
             if (!declaration.initializer.empty()) {
                 analyze_expression(statement, declaration.initializer, state,
                                    context, loop_depth, text_kind::initializer, point);
+                record_throw();
             }
             // A let-else `else` block leaves the scope.
             if (declaration_form->is_let_else) {
@@ -1203,6 +1220,7 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
                      std::get_if<statement::destructuring_form>(&statement.form)) {
             analyze_expression(statement, destructuring->initializer, state,
                                context, loop_depth, text_kind::other, point);
+            record_throw();
             if (destructuring->is_let_else) {
                 static_cast<void>(analyze_branch(destructuring->else_body, state, context,
                                                  loop_depth));
@@ -1224,29 +1242,19 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
                     declare(state, *entry, loop_depth, context);
                 }
             }
-            // A handler starts from the join of the states before and after
-            // each statement of the try block.
-            auto steps = std::vector<analysis_state>{};
+            if (!block->parameters.empty()) record_throw();
+            // A handler starts from each state in which the try block may
+            // throw, which may also reach an enclosing try block.
+            auto throws = std::vector<analysis_state>{state};
+            auto body_context = context;
+            if (!block->handlers.empty()) body_context.throws = &throws;
             auto paths = std::vector<analysis_state>{};
-            paths.push_back(analyze_branch(block->body, state, context, loop_depth,
-                                           block->handlers.empty() ? nullptr : &steps));
-            // A throw from an expression statement undoes its initializations:
-            // an assignment constructs last, and an `out` argument is destroyed
-            // when its expression throws. So after a last such statement, only
-            // its moves reach a handler.
-            if (!block->handlers.empty() && !block->body.empty() &&
-                (block->body.back()->kind == statement_kind::expression ||
-                 block->body.back()->kind == statement_kind::discard_statement)) {
-                const auto& before_last = steps[steps.size() - 2];
-                for (auto& [entry, local] : steps.back().locals) {
-                    const auto before = before_last.locals.find(entry);
-                    if (before == before_last.locals.end()) continue;
-                    local.initialization = before->second.initialization;
-                    local.conditional_out = before->second.conditional_out;
-                }
+            paths.push_back(analyze_branch(block->body, state, body_context, loop_depth));
+            if (context.throws != nullptr && !block->handlers.empty()) {
+                context.throws->insert(context.throws->end(), throws.begin(), throws.end());
             }
-            auto thrown = std::vector<const analysis_state*>{&state};
-            for (const auto& step : steps) thrown.push_back(&step);
+            auto thrown = std::vector<const analysis_state*>{};
+            for (const auto& path : throws) thrown.push_back(&path);
             const auto throwing = join(state, thrown);
             for (const auto& handler : block->handlers) {
                 auto caught = throwing;
@@ -1266,7 +1274,9 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
             if (statement.kind == statement_kind::for_statement) {
                 analyze_expression(statement, loop->condition, state, context, loop_depth,
                                    text_kind::other, point);
+                record_throw();
             }
+            const auto entered = state;
             auto paths = analyze_iteration(statement, *loop, state, context, loop_depth);
             // A second pass, from the paths that reach the loop and its next
             // iteration, finds the uses of a move made in the previous one. A
@@ -1288,10 +1298,11 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
             }
             if (carries) {
                 auto dropped = std::vector<diagnostic>{};
-                const auto again = analysis_context{dropped, context.plan, context.scopes,
+                auto again = analysis_context{dropped, context.plan, context.scopes,
                     context.expressions, context.callees, context.use_after_move,
                     context.try_operator, context.loops, context.defers, context.linear_types,
                     context.reported, context.assignments, &context.diagnostics};
+                again.throws = context.throws;
                 paths = analyze_iteration(statement, *loop, join(state, {&state, &paths.next}),
                                           again, loop_depth);
             }
@@ -1300,10 +1311,12 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
             auto after = join(state, exits);
             for (auto& [entry, local] : after.locals) local.carried = state.locals.at(entry).carried;
             state = std::move(after);
+            record_throw(&entered);
         }
         else if (const auto* branch = std::get_if<statement::if_form>(&statement.form)) {
             analyze_expression(statement, branch->condition, state, context, loop_depth,
                                text_kind::condition, point);
+            record_throw();
             auto bound = state;
             declare_bindings(bound, branch->bindings, loop_depth, context);
             auto then_state = analyze_branch(branch->body, bound, context, loop_depth);
@@ -1319,6 +1332,7 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
             const auto& text = statement.as<statement::expression_form>().text;
             analyze_expression(statement, text, state, context, loop_depth, text_kind::statement,
                                point);
+            record_throw();
             const auto& tokens = text.tree().tokens;
             // A path that throws needs no local initialized.
             if (!tokens.empty() && tokens.front().text == "throw") {
@@ -1351,11 +1365,13 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
                                                                &contract->message};
             for (const auto& flag : contract->flags) texts.push_back(&flag);
             check_reads(statement, texts, state, context);
+            record_throw();
         }
         else if (statement.kind == statement_kind::return_statement) {
             const auto& text = statement.as<statement::expression_form>().text;
             analyze_expression(statement, text, state, context, loop_depth,
                                text_kind::initializer, point);
+            record_throw();
             const auto* value = whole_expression(text.tree());
             leave_function(state, statement.span, context, false,
                            value != nullptr && is_single_name(*value)
@@ -1363,7 +1379,6 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
                                : nullptr);
         }
     }
-    if (states != nullptr) states->push_back(state);
     if (!state.leaves) {
         if (body_end != nullptr) leave_function(state, *body_end, context, true);
         else run_defers(state, registered, context);
@@ -3522,8 +3537,7 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
         auto brace = declaration.span.end;
         if (brace.column > 1) --brace.column;
         const auto end = source_span{brace, brace};
-        analyze_statements(declaration.function_statements->statements, state, context, 0,
-                           nullptr, &end);
+        analyze_statements(declaration.function_statements->statements, state, context, 0, &end);
         report_uninitialized(state, diagnostics);
     });
     cppfrontier::check_comparisons(program, scopes, check_comparisons, experiments, diagnostics);

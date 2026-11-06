@@ -610,11 +610,13 @@ leaves open.
   expression, an expression body or a contract included, is
   `out-argument-twice`.
 - **Handlers.** A `catch` handler starts from each state in which its `try`
-  block may throw. A throw from an expression statement undoes the
-  initializations it makes (an `out` argument's object is destroyed), so a
-  local that the block's last statement initializes, directly or as an `out`
+  block may throw, in a nested statement or a nested `try` and its handlers
+  included. A throw undoes the initializations that its statement makes (an
+  `out` argument's object is destroyed), so a local that the last statement
+  on each path through the block initializes, directly or as an `out`
   argument, may be initialized in a handler:
-  `try { n = parse(s); } catch (_) { n = -1; }`.
+  `try { n = parse(s); } catch (_) { n = -1; }`, and
+  `try { if c { n = parse(a); } else { n = parse(b); } } catch (_) { n = -1; }`.
 - **Captures.** A capture `x$` of an uninitialized local is reported at the
   capture.
 - **Members in a constructor.** An `operator=: (out this, ...)` checks its

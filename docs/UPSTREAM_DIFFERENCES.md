@@ -679,8 +679,9 @@ these differences.
   one expression is checked in the evaluation order too, so `a = f(out b);`
   with `a` declared first is rejected and with `b` declared first is
   accepted; upstream does the reverse.
-- A local that the last statement of a `try` block initializes may be
-  initialized in a `catch` handler, `try { n = f(); } catch (_) { n = -1; }`;
+- A local that the last statement on each path through a `try` block
+  initializes may be initialized in a `catch` handler,
+  `try { n = f(); } catch (_) { n = -1; }`;
   upstream emits a handler assignment that does not compile.
 - A local named like an uninitialized local of the same function is accepted
   and does not initialize the outer one, since lookup tells the two apart;

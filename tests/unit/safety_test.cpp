@@ -975,8 +975,8 @@ TEST_CASE("an uninitialized local is reported once, whichever path reports it",
     CHECK(messages("x: int; try { x = 1; std::cout << x; } catch (_) { x = 2; } return x;") ==
           "local variable x cannot be initialized here, where it is initialized on some "
           "paths only; ");
-    CHECK(messages("x: int; try { if n > 0 { x = 1; } else { x = 3; } } catch (_) { x = 2; } "
-                   "return x;") ==
+    CHECK(messages("x: int; try { if n > 0 { x = 1; std::cout << x; } else { x = 3; } } "
+                   "catch (_) { x = 2; } return x;") ==
           "local variable x cannot be initialized here, where it is initialized on some "
           "paths only; ");
     // A last statement that throws undoes its initializations.
@@ -1214,4 +1214,35 @@ TEST_CASE("an out argument in an assignment's value initializes the local it ass
                         "on some paths only; ");
     CHECK(messages("f: () -> int = { x: int; x = make(out x) + x; return x; }\n").first ==
           "local variable x is used before it was initialized; ");
+}
+
+TEST_CASE("a handler starts from the states in which a nested statement of its try block throws",
+          "[safety][initializers][hunt]") {
+    const auto messages = [](const std::string& body) {
+        auto result = std::string{};
+        for (const auto& issue : cppfrontier::translator{}.translate_source(
+                 "may: () -> int = 1;\ng: () = { }\nf: (c: bool) -> int = { x: int; " + body +
+                 " return x; }\n").diagnostics) {
+            result += issue.message + "; ";
+        }
+        return result;
+    };
+    const auto some_paths = std::string{
+        "local variable x cannot be initialized here, where it is initialized on some paths "
+        "only; "};
+    CHECK(messages("try { if c { x = may(); } else { { x = 1; } } } catch (_) { x = 2; }")
+              .empty());
+    CHECK(messages("try { while c { g(); break; } x = may(); } catch (_) { x = 2; }").empty());
+    CHECK(messages("try { (copy y := may()) { x = y; } } catch (_) { x = 2; }").empty());
+    CHECK(messages("try { try { x = may(); } catch (e: std::runtime_error) { x = 3; } } "
+                   "catch (_) { x = 2; }").empty());
+    CHECK(messages("try { if c { x = may(); g(); } else { x = 1; } } catch (_) { x = 2; }") ==
+          some_paths);
+    CHECK(messages("try { { x = may(); } g(); } catch (_) { x = 2; }") == some_paths);
+    CHECK(messages("try { x = may(); while c { g(); break; } } catch (_) { x = 2; }") ==
+          some_paths);
+    CHECK(messages("try { try { x = may(); } catch (_) { x = 3; g(); } } catch (_) { x = 2; }") ==
+          some_paths);
+    CHECK(messages("try { try { x = may(); g(); } catch (e: std::runtime_error) { return 0; } } "
+                   "catch (_) { x = 2; }") == some_paths);
 }
