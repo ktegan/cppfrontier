@@ -1265,7 +1265,8 @@ public:
             const auto variable = ctx.lookup_variable_declaration(name);
             ctx.add_restored(name);
             pushes += "cpp2::ad_stack::push<" + variable.decl + ">(" + name + ");";
-            pops += name + " = cpp2::ad_stack::pop<" + variable.decl + ">();";
+            // The stack pops the last push first.
+            pops = name + " = cpp2::ad_stack::pop<" + variable.decl + ">();" + pops;
         }
         diff.add_reverse_primal("{\n" + pushes + handler.diff.rws_primal + "}\n");
         diff.add_reverse_backprop("{\n" + pops + rerun.diff.rws_primal + rerun.diff.rws_backprop +
