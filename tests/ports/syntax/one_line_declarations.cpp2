@@ -1,0 +1,6 @@
+// Source: common.md: line breaks between tokens have no meaning, so a line
+// may hold several declarations. Each member a metafunction generates is
+// judged by its own text, not by the declarations after it on its line.
+#include <iostream>
+
+color: @enum type = { red; green; } flags: @flag_enum<u8> type = { a; b; } point: @value type = { public x: int = 1; } main: () = { c: color = color::green; f := flags::a; f |= flags::b; p: point = (); std::cout << c.to_string() << " " << f.to_string() << " " << p.x << "\n"; }

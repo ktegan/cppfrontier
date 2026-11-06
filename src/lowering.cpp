@@ -3814,6 +3814,12 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     std::stable_sort(identifiers.begin(), identifiers.end(), [&](const auto* left, const auto* right) {
         return at(left->span.begin) < at(right->span.begin);
     });
+    // The end of the source text of `declaration`. A generated declaration's
+    // span runs from its origin to the end of that line, whose source tokens
+    // are not its text.
+    const auto source_end = [&](const ir_declaration& declaration) {
+        return at(declaration.is_generated ? declaration.span.begin : declaration.span.end);
+    };
     auto source_tokens = std::vector<const token*>{};
     for (const auto& value : tokens) source_tokens.push_back(&value);
     std::stable_sort(source_tokens.begin(), source_tokens.end(),
@@ -3838,7 +3844,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             at(span.begin),
             [&](const auto* value, const auto& position) { return at(value->span.begin) < position; });
         for (auto current = first;
-             current != source_tokens.end() && at((*current)->span.begin) <= at(span.end);
+             current != source_tokens.end() && at((*current)->span.begin) <= source_end(declaration);
              ++current) {
             const auto& value = **current;
             if (value.text == "(") {
@@ -3864,7 +3870,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         auto first = std::lower_bound(identifiers.begin(), identifiers.end(),
             at(declaration.span.begin),
             [&](const auto* value, const auto& position) { return at(value->span.begin) < position; });
-        for (; first != identifiers.end() && at((*first)->span.begin) <= at(declaration.span.end);
+        for (; first != identifiers.end() && at((*first)->span.begin) <= source_end(declaration);
              ++first) {
             // Each part of a qualified name `N::x`.
             const auto& text = (*first)->text;
@@ -4984,7 +4990,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             const auto& span = definitions[index].declaration->span;
             auto first = std::lower_bound(identifiers.begin(), identifiers.end(), at(span.begin),
                 [&](const auto* value, const auto& position) { return at(value->span.begin) < position; });
-            for (; first != identifiers.end() && at((*first)->span.begin) <= at(span.end); ++first) {
+            for (; first != identifiers.end() &&
+                   at((*first)->span.begin) <= source_end(*definitions[index].declaration);
+                 ++first) {
                 if (at((*first)->span.begin) == at(span.begin)) continue;
                 const auto& text = (*first)->text;
                 auto name = text.substr(text.rfind("::") == std::string::npos ? 0 : text.rfind("::") + 2);
