@@ -1061,6 +1061,14 @@ TEST_CASE("a grouped, dereferenced or returned pointer is checked like a pointer
                  "    e := g * (g) + 1;\n"
                  "    _ = (a, b, c, d, e);\n"
                  "}\n").empty());
+    // A qualified name's dereference `N::pp*` is one operand.
+    CHECK(issues("N: namespace = { g: int = 1; p: *int = g&; pp: **int = p&; }\n"
+                 "main: () = {\n"
+                 "    N::pp* = nullptr;\n"
+                 "    a := N::pp* + 1;\n"
+                 "    N::p*++;\n"
+                 "    _ = a;\n"
+                 "}\n") == "3:12 4:17 ");
 }
 
 TEST_CASE("a contract group is a use of the names it mentions", "[safety][contracts][hunt]") {
