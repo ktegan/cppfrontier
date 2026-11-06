@@ -321,6 +321,7 @@ private:
     // A declaration that runs into the `}` closing its scope, the next
     // declaration or the file's end is missing its `;`.
     auto diagnose_missing_equal() -> void {
+        if (context_.diagnose_unparenthesized_contract(index_)) return;
         const auto text = context_.quoted(token_at(index_));
         const auto& next = token_at(index_ + 1).text;
         if (text == "}" || token_at(index_).kind == token_kind::end_of_file ||

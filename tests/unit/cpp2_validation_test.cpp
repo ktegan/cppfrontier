@@ -1306,3 +1306,15 @@ TEST_CASE("a Cpp1 '{' left open at the end of the file is reported at it",
     CHECK_FALSE(translates("#if 1\nnamespace N {\n#else\nnamespace M {\n#endif\nint g();\n}\n"
                            "main: () = { }\n").has_errors());
 }
+
+TEST_CASE("a contract condition without parentheses is reported at it",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("f: (x: int) pre x > 0 = { }\n", "unparenthesized-contract", 1, 17));
+    CHECK(rejects_once("f: (x: int) -> int post r > 0 = x;\n", "unparenthesized-contract", 1, 25));
+    CHECK(rejects_once("main: () = {\n    x := 1;\n    assert x > 0;\n    y := 2;\n}\n",
+                       "unparenthesized-contract", 3, 12));
+    CHECK(rejects_once("main: () = {\n    x := true;\n    assert !x;\n}\n",
+                       "unparenthesized-contract", 3, 12));
+    CHECK_FALSE(translates("main: () = {\n    assert := 3;\n    pre := 1;\n    post := pre + 1;\n"
+                           "    std::cout << assert + post;\n}\n").has_errors());
+}

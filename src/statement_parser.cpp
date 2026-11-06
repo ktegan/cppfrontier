@@ -483,9 +483,20 @@ auto block_parser::parse_statement(const token& current) -> step {
         return parse_unsafe(current);
     }
     if (current.text == "assert" && current.kind == token_kind::identifier &&
-        statement_begin == index && !saw_expression_start &&
-        (context.token_at(index + 1).text == "(" || context.token_at(index + 1).text == "<")) {
-        return parse_contract(current);
+        statement_begin == index && !saw_expression_start) {
+        if (context.token_at(index + 1).text == "(" || context.token_at(index + 1).text == "<") {
+            return parse_contract(current);
+        }
+        if (context.diagnose_unparenthesized_contract(index)) {
+            index = find_top_level(tokens, index, tokens.size() - 1, angle_rule::expression,
+                [&](std::size_t position) {
+                    return is_terminator(tokens[position]) || tokens[position].text == ";";
+                });
+            if (context.token_at(index).text == ";") ++index;
+            statement_begin = index;
+            saw_expression_start = false;
+            return step::next;
+        }
     }
     if (statement_begin == index && !saw_expression_start &&
         context.experiment_enabled("let-else")) {

@@ -381,6 +381,7 @@ auto token_cursor::check_type_tokens(std::size_t begin, std::size_t end) -> void
     // A type operator without its experiment is reported by `check_type_operators`.
     const auto used = type_grammar_end(*tokens_, begin, end, true);
     if (used >= end) return;
+    if (diagnose_unparenthesized_contract(used)) return;
     if (diagnose_cpp1_declarator(begin, end)) return;
     const auto& stray = token_at(used);
     add_diagnostic("unexpected-type-token", diagnostic_severity::error, stray.span,
@@ -774,6 +775,24 @@ auto token_cursor::diagnose_top_level_comma(std::size_t begin, std::size_t end, 
     add_diagnostic("top-level-comma", diagnostic_severity::error, token_at(comma).span,
                    "unexpected ',' - Cpp2 has no comma operator, and a declaration declares "
                    "one name; write each as its own statement");
+    return true;
+}
+
+auto token_cursor::diagnose_unparenthesized_contract(std::size_t index) -> bool {
+    if (index + 1 >= token_count()) return false;
+    const auto& keyword = token_at(index);
+    const auto& next = token_at(index + 1);
+    if (keyword.kind != token_kind::identifier ||
+        (keyword.text != "pre" && keyword.text != "post" && keyword.text != "assert") ||
+        (next.kind != token_kind::identifier && next.kind != token_kind::integer_literal &&
+         next.kind != token_kind::string_literal && next.kind != token_kind::character_literal &&
+         next.text != "!" && next.text != "this" && next.text != "true" &&
+         next.text != "false")) {
+        return false;
+    }
+    add_diagnostic("unparenthesized-contract", diagnostic_severity::error, next.span,
+                   "expected '(' before the contract condition - write '" + keyword.text +
+                       "(condition)'");
     return true;
 }
 
