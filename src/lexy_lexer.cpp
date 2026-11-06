@@ -498,12 +498,21 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
             diagnostics->push_back({"lexer", diagnostic_severity::error, {at, at},
                 "no matching ( for string interpolation ending in )$"});
         }
-        // The character literals in each interpolation, as its expression spells them.
+        // The escapes and character literals in each interpolation, as its
+        // expression spells them.
         for (const auto& [open, close] : interpolations.parts) {
             auto expression = std::string{};
             auto origin = std::vector<std::size_t>{};
             detail::read_interpolation(literal, open + 1, close, literal.starts_with("$R"),
-                [&](char value, std::size_t at, bool) {
+                [&](char value, std::size_t at, bool in_code) {
+                    if (in_code && literal[at] == '\\' && value != '"' && value != '\\') {
+                        const auto where = position_after(line_starts, offset + position + at);
+                        diagnostics->push_back({"lexer", diagnostic_severity::error,
+                            {where, position_after(line_starts, offset + position + at + 2)},
+                            std::string{"'\\"} + value + "' in a string interpolation's "
+                            "expression is not an escape - outside its literals, a backslash "
+                            "escapes only '\"' and '\\'"});
+                    }
                     expression += value;
                     origin.push_back(at);
                     return false;

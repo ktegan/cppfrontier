@@ -411,6 +411,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   removed (`\"` is `"`, `\\` is `\`), except inside a character literal,
   which is spelled as in Cpp1 (`('\n')$`, `('\\')$`); its `)` and format
   specification are found outside its string and character literals.
+  Outside those literals a backslash escapes only `"` and `\`, so
+  `(\n)$` is an error.
   An empty interpolation, `()$` or `( )$`, is `empty-interpolation`.
   An interpolation is a `std::string`, so a prefixed literal (`u8`, `u`,
   `U`, `L`) cannot hold one: `u8"(x)$"` and `$u8R"((x)$)"` are errors.

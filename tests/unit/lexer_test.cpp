@@ -424,6 +424,19 @@ TEST_CASE("lexer checks the character literals in an interpolation",
     CHECK(lexer_messages("s := \"('\\n')$ ('\\\\')$ (1'000)$ (\\\"it's\\\")$ (x'y)$\";\n").empty());
 }
 
+TEST_CASE("lexer reports a backslash that escapes no quote or backslash in an interpolation",
+          "[lexer][lexy][diagnostics][interpolation][hunt]") {
+    using strings = std::vector<std::string>;
+    const auto message = [](const std::string& escape) {
+        return "'" + escape + "' in a string interpolation's expression is not an escape - "
+            "outside its literals, a backslash escapes only '\"' and '\\'";
+    };
+    CHECK(lexer_messages("s := \"(\\n x)$ (x:\\\\>4)$ (x \\t y)$\";\n") ==
+          strings{message("\\n"), message("\\t")});
+    CHECK(lexer_messages("s := \"(\\\"a\\\\n\\\")$ ('\\n')$ (x)$\\n\";\n").empty());
+    CHECK(lexer_messages("s := $R\"((\"\\n\")$)\";\n").empty());
+}
+
 TEST_CASE("operator names lex as one token before a colon", "[lexer][lexy][names]") {
     for (const auto* name : {"operator*=", "operator*", "operator=", "operator->*"}) {
         const auto source = cppfrontier::source_text::from_bytes(
