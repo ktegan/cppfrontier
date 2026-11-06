@@ -2463,6 +2463,22 @@ auto last_use_output(std::string_view source) -> std::string {
 
 }
 
+TEST_CASE("a member call on a number parenthesizes the number", "[hunt][ufcs]") {
+    // `twice` names the local in its own initializer, so the call is a member
+    // call; Cpp1 would lex `5.twice` as one number.
+    const auto cpp1 = last_use_output(
+        "twice: (x: int) -> int = x * 2;\n"
+        "main: () = {\n"
+        "    twice := 5.twice();\n"
+        "    f := 1..f();\n"
+        "    g := 2.5.g<int>();\n"
+        "}\n");
+    INFO(cpp1);
+    CHECK(cpp1.find("auto twice {(5).twice()};") != std::string::npos);
+    CHECK(cpp1.find("auto f {(1).f()};") != std::string::npos);
+    CHECK(cpp1.find("auto g {(2.5).template g<int>()};") != std::string::npos);
+}
+
 TEST_CASE("definite last uses of locals and parameters move or forward", "[last-use]") {
     const auto cpp1 = last_use_output(
         "g: (x: _) = { }\n"
@@ -2641,7 +2657,7 @@ TEST_CASE("UFCS outside function bodies uses the nonlocal macros", "[ufcs]") {
     CHECK(cpp1.find("extern int n;") != std::string::npos);
     CHECK(cpp1.find("int n {CPP2_UFCS_NONLOCAL(size)(v)};") != std::string::npos);
     CHECK(cpp1.find("int auto_3_1 {CPP2_UFCS_NONLOCAL(size)(v)};") != std::string::npos);
-    CHECK(cpp1.find("a = CPP2_UFCS_NONLOCAL(size)(v)") != std::string::npos);
+    CHECK(cpp1.find("a = (CPP2_UFCS_NONLOCAL(size)(v))") != std::string::npos);
     CHECK(cpp1.find("requires ((cpp2::impl::cmp_greater(x.size(),0)))") != std::string::npos);
     CHECK(cpp1.find("int m {CPP2_UFCS(size)(v)};") != std::string::npos);
     CHECK(cpp1.find("a {CPP2_UFCS_NONLOCAL(size)(v)}") != std::string::npos);

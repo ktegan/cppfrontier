@@ -1526,7 +1526,8 @@ private:
         // `x.template f<T>()`, since `x` may be dependent and `f` is a member.
         if (kind == call_kind::member_template) {
             const auto& callee = node.children.front();
-            texts.front() = receiver(callee.children[0]) + ".template " + render(callee.children[1]);
+            texts.front() = member_object(callee.children[0]) + ".template " +
+                render(callee.children[1]);
         }
         // Cpp1 calls do not allow a trailing comma.
         if (has_trailing_comma(node)) {
@@ -1558,6 +1559,17 @@ private:
             argument(receiver(node.children.front())) + ", " + argument(render(index)) + ")";
     }
 
+    [[nodiscard]] auto is_number(const expression& node) const -> bool {
+        return node.kind == expression_kind::literal && node.last == node.first + 1 &&
+            (*tokens_)[node.first].kind == expression_token_kind::number;
+    }
+
+    // The object of a member access; a number is parenthesized, since Cpp1
+    // would lex `5.f` as one number.
+    auto member_object(const expression& node) -> std::string {
+        return is_number(node) ? "(" + render(node) + ")" : receiver(node);
+    }
+
     auto render_member(const expression& node) -> std::string {
         const auto& member = node.children[1];
         if (token(node.op) == "." && is_allocation(member)) {
@@ -1565,15 +1577,19 @@ private:
             if (object == "unique" || object == "shared") object = "cpp2::" + object;
             return object + ".cpp2_new<" + compact_template_arguments(member) + ">";
         }
+        const auto& object = node.children[0];
         // `x..f()` names a member, never a UFCS call; `x.template f<T>()` in
         // case `x` is dependent.
         if (token(node.op) == "..") {
-            return receiver(node.children[0]) +
+            return member_object(object) +
                 (has_template_arguments(member) ? ".template " : ".") + render(member);
         }
         // A member template of a `decltype(e)` scope takes `template`.
         if (token(node.op) == "::" && has_template_arguments(member)) {
-            return render(node.children[0]) + "::template " + render(member);
+            return render(object) + "::template " + render(member);
+        }
+        if (is_number(object)) {
+            return member_object(object) + std::string{token(node.op)} + render(member);
         }
         return postfix_chain(node);
     }
