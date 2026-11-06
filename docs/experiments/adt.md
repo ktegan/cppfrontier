@@ -104,7 +104,7 @@ public: Event(Key _case);
 [[nodiscard]] auto operator==(Event const& that) const& -> bool = default;
 [[nodiscard]] auto cpp2_adt_value() const& -> std::variant<Key, Click, Quit> const&;
 [[nodiscard]] auto cpp2_adt_value()& -> std::variant<Key, Click, Quit>&;
-[[nodiscard]] auto cpp2_adt_value()&& -> auto&&;
+[[nodiscard]] auto cpp2_adt_value() && -> std::variant<Key, Click, Quit>&& { return std::move(_value); }
 };
 ```
 

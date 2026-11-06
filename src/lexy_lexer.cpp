@@ -399,7 +399,8 @@ auto is_declaration_name(const token& value) noexcept -> bool {
         return true;
     }
     if (!is_contextual_name(value) && !value.escaped_identifier) return false;
-    if (!value.escaped_identifier && (value.text == "this" || value.text == "that")) {
+    if (!value.escaped_identifier && (value.text == "this" || value.text == "that" ||
+                                      is_fundamental_type_keyword(value.text))) {
         return false;
     }
     return !is_cpp1_reserved_name(value.text) || is_escapable_cpp1_name(value.text);
@@ -592,6 +593,12 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
                     std::isspace(static_cast<unsigned char>(text[end])) != 0) {
                     last.text = "!";
                     last.kind = token_kind::punctuation;
+                }
+                // `:` and `=` with whitespace between are `:=`.
+                if (last.text == "=" && tokens.size() > 1 && tokens[tokens.size() - 2].text == ":") {
+                    tokens[tokens.size() - 2].text = ":=";
+                    tokens[tokens.size() - 2].span.end = last.span.end;
+                    tokens.pop_back();
                 }
             }
         }

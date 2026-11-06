@@ -369,15 +369,22 @@ translation_result translator::translate_source(const std::string& source_data,
                                   exclusivity_issues.end());
     }
     // Text the lexer could not read leaves the tokens around it incomplete, so
-    // after a lexical error only the lexical errors are reported.
-    const auto lexical = [](const diagnostic& value) { return value.code == "lexer"; };
-    if (std::any_of(result.diagnostics.begin(), result.diagnostics.end(), lexical)) {
+    // after a lexical error only the lexical errors are reported. A brace
+    // without its match moves every declaration after it into or out of the
+    // wrong scope, so after one only the unmatched braces are reported.
+    const auto keep_only = [&](auto&& kept) {
+        if (std::none_of(result.diagnostics.begin(), result.diagnostics.end(), kept)) return;
         result.diagnostics.erase(
             std::remove_if(result.diagnostics.begin() + static_cast<std::ptrdiff_t>(source_checks),
                            result.diagnostics.end(),
-                           [&](const diagnostic& value) { return !lexical(value); }),
+                           [&](const diagnostic& value) { return !kept(value); }),
             result.diagnostics.end());
-    }
+    };
+    keep_only([](const diagnostic& value) { return value.code == "lexer"; });
+    keep_only([](const diagnostic& value) {
+        return value.code == "unterminated-block" || value.code == "unterminated-do-body" ||
+            value.code == "unmatched-open-brace" || value.code == "unmatched-close-brace";
+    });
     locate_generated_diagnostics(result.program, result.diagnostics);
     if (result.options.pure_cpp2 && !result.has_errors()) {
         const auto pure = pure_cpp2_diagnostics(source);

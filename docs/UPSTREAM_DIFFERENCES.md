@@ -127,8 +127,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   declared before or after it (`constexpr_function_order` port). Upstream
   declares it in source order and defines it after the types, so the use does
   not compile.
-- A function with a deduced return type may be called before its
-  definition; upstream defines the caller first, which does not compile.
+- A function with a deduced return type may be called, and a `==` function
+  evaluated in a function body, before its definition
+  (`constexpr_later_in_body` port); upstream defines the caller first, which
+  does not compile.
 - A using-directive may precede the namespace it names, which is declared
   first; upstream emits the directive before any declaration of it.
 - A `==` (constexpr) function that names no Cpp2 type and no later function is

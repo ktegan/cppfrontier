@@ -1874,6 +1874,8 @@ private:
         const auto& value = node.children[1];
         const auto op = token(node.op);
         if (op == "=" && target.kind == expression_kind::name && target.last == target.first + 1) {
+            // `_ = value`, as a loop's `next` clause, discards `value`.
+            if (token(target.first) == "_") return "static_cast<void>(" + render(value) + ")";
             if (const auto* parameter = wrapped(token(target.first))) {
                 const auto name = std::string{token(target.first)};
                 auto text = render(value);

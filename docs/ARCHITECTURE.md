@@ -269,8 +269,8 @@ remove exception or RTTI syntax from user source.
   member definitions,
   the other using-declarations of Cpp2 functions, and the objects' definitions in source
   order, and last the metafunctions' `trailing_cpp1`. A definition that names
-  a later function with a deduced return type, or uses the token of a later
-  deduced operator, waits until after that function's definition and is
+  a later function with a deduced return type or a later constexpr function,
+  or uses the token of a later deduced operator, waits until after that function's definition and is
   emitted in its namespaces; objects keep their order. Of definitions that
   wait for each other, the earliest is emitted first, then those that waited
   only for it. A
