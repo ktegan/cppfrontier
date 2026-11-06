@@ -233,7 +233,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `auto x = cpp2::impl::out(x_);`, except in a constructor, whose member
   initializers may initialize it before any prolog: there it is `auto x`.
   A function with a body must initialize it, so it cannot be named `_`
-  (`unnamed-out-parameter`).
+  (`unnamed-out-parameter`) or be a pack (`out-parameter-pack`).
 - **Typed `forward` parameters** add the constraint
   `std::is_convertible_v<CPP2_TYPEOF(x), std::add_const_t<T>&>`, combined with
   any written `requires` clause.

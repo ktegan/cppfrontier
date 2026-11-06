@@ -703,6 +703,11 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
     ++position;
     if (!receiver && position < end && token_at(position).text == "...") {
         output.is_variadic = true;
+        // A body cannot initialize each element of an `out` pack.
+        if (output.passing == passing_style::out) {
+            add_diagnostic("out-parameter-pack", diagnostic_severity::error,
+                           token_at(position).span, "an 'out' parameter cannot be a pack");
+        }
         ++position;
     }
 
