@@ -29,7 +29,8 @@ inline auto name_spelling(const expression_text& text, const expression& node) -
     return result;
 }
 
-// The expression a text consists of, ignoring a trailing `;`, or null.
+// The expression a text consists of, ignoring a trailing `;` and grouping
+// parentheses `(x)`, or null. A pack expansion `(xs...)` is a list.
 inline auto whole_expression(const expression_text& text) -> const expression* {
     const auto& tokens = text.tokens;
     const auto end = !tokens.empty() && tokens.back().text == ";" ? tokens.size() - 1
@@ -38,7 +39,13 @@ inline auto whole_expression(const expression_text& text) -> const expression* {
     if (children.size() != 1 || children.front().first != 0 || children.front().last != end) {
         return nullptr;
     }
-    return &children.front();
+    const auto* result = &children.front();
+    while (result->kind == expression_kind::group && result->children.size() == 1 &&
+           !(result->children.front().kind == expression_kind::postfix &&
+             tokens[result->children.front().op].text == "...")) {
+        result = &result->children.front();
+    }
+    return result;
 }
 
 // Whether child `index` of `node` is in a compile-time context, where a
@@ -206,6 +213,15 @@ auto for_each_mention(const expression_text& text, const Visit& visit,
             }
             return;
         }
+        case expression_kind::group:
+            // `(x)` is grouping: a grouped whole argument is still that argument.
+            if (node.children.size() == 1) {
+                auto inner = where;
+                inner.callee_of = nullptr;
+                self(self, node.children.front(), inner);
+                return;
+            }
+            break;
         case expression_kind::argument: {
             const auto& op = tokens[node.op].text;
             self(self, node.children.front(), context{where.compile_time, where.expanded,
