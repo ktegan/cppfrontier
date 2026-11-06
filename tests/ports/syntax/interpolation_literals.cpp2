@@ -2,8 +2,8 @@
 // "Expressions": an ordinary string's interpolation is read with the string's
 // escapes removed, except inside a character literal, which is spelled as in
 // Cpp1; string and character literals in it may hold `(`, `)`, `)$`, `'` and
-// escaped quotes, a format specification may use `\` as its fill, and a
-// comment is not emitted.
+// escaped quotes and `$`, a format specification may use `\` as its fill,
+// a comment is not emitted, and a capture follows the literals before it.
 // Upstream rejects most of these lines.
 #include <iostream>
 #include <string>
@@ -22,4 +22,6 @@ main: () = {
     std::cout << "9 (x /* note */ + 1)$ (x // note)$ ";
     std::cout << $R"((x // note
         * 2)$ end)" << "\n";
+    f := :() -> std::string = "10 (std::string(\"$\") + s$)$ (\"'\" + s$)$ ('$')$ (std::string(\"a\")$)$";
+    std::cout << f() << "\n";
 }
