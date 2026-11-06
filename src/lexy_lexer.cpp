@@ -444,9 +444,16 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
     // Reports the text [position, end) as no token.
     const auto report = [&](std::size_t end) {
         if (diagnostics == nullptr) return;
+        const auto at = offset + position;
+        const auto begin = position_after(line_starts, at);
+        // A `#` that begins its line.
+        const auto directive = data[at] == '#' &&
+            std::string_view{data}.substr(at - (begin.column - 1), begin.column - 1)
+                .find_first_not_of(" \t") == std::string_view::npos;
         diagnostics->push_back({"lexer", diagnostic_severity::error,
-            {position_after(line_starts, offset + position), position_after(line_starts, offset + end)},
-            unlexable_message(text.substr(position, end - position))});
+            {begin, position_after(line_starts, offset + end)},
+            directive ? "a preprocessor directive cannot appear inside a Cpp2 declaration"
+                      : unlexable_message(text.substr(position, end - position))});
     };
     const auto push = [&](std::size_t end) {
         tokens.push_back(make_token(text.substr(position, end - position), offset + position,
