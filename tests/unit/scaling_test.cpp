@@ -37,3 +37,10 @@ TEST_CASE("a chain of postfix operators is parsed in linear time", "[scaling][hu
         return "f: (p: _) -> int = p" + repeat("*", count) + ";\nmain: () = { }\n";
     }, 1000) < 8);
 }
+
+TEST_CASE("a chain of UFCS calls is rendered in linear time", "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        return "g: (x: int) -> int = x + 1;\nmain: () = { x := 1; std::cout << x" +
+            repeat(".g()", count) + "; }\n";
+    }, 250) < 8);
+}
