@@ -59,6 +59,8 @@ struct ir_declaration final : declaration_signature {
         std::optional<statement_id> source;
         // A base set from `that` is moved from it.
         bool move_that = false;
+        // A data member's declared type, which a list assigned to it initializes.
+        type_id type;
     };
 
     symbol_id symbol = invalid_symbol;

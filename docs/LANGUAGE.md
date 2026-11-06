@@ -147,9 +147,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   to the Cpp1 compiler.
 - **Constructors are `explicit`** unless `this` is declared `implicit`, as
   `operator=: (implicit out this, x: int)`, so a converting constructor
-  converts neither an argument nor a list `f((a, b))`. A list returned to a
-  named type, `return (a, b);` from `-> T`, is `return T{a, b};`, which may
-  call one.
+  converts neither an argument nor a list `f((a, b))`. A list that
+  initializes a declared type names it, so it may call one: `return (a, b);`
+  from `-> T` is `return T{a, b};`, a default argument `x: T = (a, b)` or
+  `= ()` is `T{a, b}` or `T{}`, and in an `operator=` a member or base set from
+  a list, by its declared initializer or a leading `m = (a, b);`, is assigned
+  `M{a, b}`.
 - **Generated assignments** follow types.md's graphic. A copy constructor
   `(out this, that)` gives the move constructor, and also both assignments
   when no more specific copy or move function is written; a copy assignment

@@ -608,7 +608,10 @@ these differences.
   (`explicit_constructors` port). Upstream marks `explicit` only a
   constructor with no parameter besides `this`, so its converting
   constructors convert implicitly. A list `return (a, b);` from `-> T` is
-  `return T{a, b};`, where upstream writes `return { a, b };`.
+  `return T{a, b};`, where upstream writes `return { a, b };`, and an
+  assignment sets a member or base from a list as `m = M{a, b}` or
+  `B::operator=(B{a, b})`, where upstream writes the comma operator
+  `m = a, b` or `B::operator=(a, b)`.
 - A function expression directly in a member function with `this` captures
   `[this]`, so it reads members and calls member functions by UFCS, and a
   local or parameter of the member function named without `$` is rejected by

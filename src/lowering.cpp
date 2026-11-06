@@ -51,8 +51,8 @@ struct lowering_options final : cpp1_expression_options {
     // The function has one typed return, so a returned expression list such
     // as `(1, 2)` is list-initialized.
     bool braced_return_list = false;
-    // A named `-> T` return type, as `T` in `return T{1, 2};`, so that a list
-    // may call an explicit constructor.
+    // The declared `-> T` return type as it begins `return T{1, 2};`, so that a
+    // list may call an explicit constructor.
     std::string braced_return_type;
     // `[captures]<T>(params) mutable -> R`, which replaces the signature of the
     // function declaration standing in for a function expression.
@@ -113,7 +113,7 @@ auto alias_type_options(const cpp1_expression_options& options) -> type_parse_op
     return {.type_operators = options.experiments.enabled("type-operators")};
 }
 
-auto render_default_argument(const parsed_expression& text) -> std::string;
+auto render_default_argument(const parsed_expression& text, const type_id& type) -> std::string;
 
 auto render_template_parameter(const template_parameter& parameter) -> cpp1_template_parameter {
     auto result = cpp1_template_parameter{};
@@ -124,7 +124,7 @@ auto render_template_parameter(const template_parameter& parameter) -> cpp1_temp
         result.default_argument = render_cpp1_type(parameter.default_type);
     }
     else if (!parameter.default_value.empty()) {
-        result.default_argument = render_default_argument(parameter.default_value);
+        result.default_argument = render_default_argument(parameter.default_value, parameter.type);
     }
     result.is_variadic = parameter.is_variadic;
     return result;
@@ -358,11 +358,22 @@ auto is_braced_initializer(const parsed_expression& text) -> bool {
     return is_empty_initializer(text.source()) || is_expression_list(text);
 }
 
-// `= 5` stays an expression; `= (1, 2)` and `= ()` are list-initialized.
-auto render_default_argument(const parsed_expression& text) -> std::string {
+// `T` as it begins `T{items}`, or `std::type_identity_t<T>` when `T` is not a
+// simple type specifier, such as `int const*`.
+auto value_initialized_type(const type_id& type) -> std::string {
+    const auto spelling = render_cpp1_type(type);
+    return is_simple_type_specifier(type) ? spelling : "std::type_identity_t<" + spelling + ">";
+}
+
+// `= 5` stays an expression; `= (1, 2)` and `= ()` initialize a declared
+// type, as `T{1, 2}`, so that they may call an explicit constructor.
+auto render_default_argument(const parsed_expression& text, const type_id& type) -> std::string {
     auto options = cpp1_expression_options{};
     options.nonlocal = true;
-    if (is_braced_initializer(text)) return render_object_initializer(text, options);
+    if (is_braced_initializer(text)) {
+        return (type.core().is_wildcard() ? std::string{} : value_initialized_type(type)) +
+            render_object_initializer(text, options);
+    }
     return render_cpp1_expression(text, options);
 }
 
@@ -1474,7 +1485,8 @@ auto render_function_parameters(const ir_declaration& declaration, bool with_def
             render_parameter_name(parsed_parameter, index + 1) +
             (with_defaults && !parsed_parameter.default_value.empty() &&
              !is_assignment_operator(declaration)
-                ? " = " + render_default_argument(parsed_parameter.default_value)
+                ? " = " + render_default_argument(parsed_parameter.default_value,
+                                                 parsed_parameter.type)
                 : std::string{});
         // `that` may be unused, as in a type with no members; upstream marks it there.
         const auto prefix = is_special_member_that(parsed_parameter, index) ||
@@ -1771,7 +1783,7 @@ auto cpp1_template_parameters(const declaration_signature& declaration, bool wit
                 ? render_cpp1_type(*constraint) : "typename";
             added.default_argument = parameter.type.is_wildcard()
                 ? "std::remove_cvref_t<decltype(" +
-                    render_default_argument(parameter.default_value) + ")>"
+                    render_default_argument(parameter.default_value, parameter.type) + ")>"
                 : render_cpp1_type(parameter.type);
             parameters.push_back(std::move(added));
         }
@@ -2173,9 +2185,7 @@ auto render_lazy_declarator(const type_id& type, std::string_view name) -> std::
 
 auto render_lazy_initializer(const type_id& type, const parsed_expression& initializer,
                              const cpp1_expression_options& expression_options) -> std::string {
-    const auto spelling = render_cpp1_type(type);
-    return "{[]{ return " + (is_simple_type_specifier(type) ? spelling
-                                 : "std::type_identity_t<" + spelling + ">") +
+    return "{[]{ return " + value_initialized_type(type) +
         render_object_initializer(initializer, expression_options) + "; }}";
 }
 
@@ -2387,16 +2397,30 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             const auto uses = initializer_last_uses(source, expression_options);
             auto options = expression_options;
             if (source != nullptr) options.last_uses = &uses;
+            // A list `()` or `(a, b)` sets a member or base as a constructor's
+            // `m{a, b}` does, as `M{a, b}`, which may call an explicit constructor;
+            // one value `(x)` is braced, so `B = (that)` binds `that` without
+            // constructing a `B`.
+            const auto is_list = is_empty_initializer(text.source()) || is_list_expression(text);
+            if (is_list && !assignment.is_base && !assignment.type.empty()) {
+                auto member_options = expression_options_with_out;
+                if (source != nullptr) member_options.last_uses = &uses;
+                that_assignments += render_name(assignment.member) + " = " +
+                    value_initialized_type(assignment.type) +
+                    render_object_initializer(text, member_options) + "; ";
+                continue;
+            }
             // A leading member or `out` parameter assignment is rendered as in the body.
             if (source != nullptr && !assignment.is_base) {
                 that_assignments +=
                     render_statement_text(*source, expression_options_with_out) + "; ";
                 continue;
             }
-            // A base list is assigned as a braced list, like a member's `m = {x}`, so
-            // `B = (that)` binds `that` without constructing a `B`.
             const auto value = assignment.is_base && assignment.value == "that"
                 ? render_base_from_that(assignment)
+                : assignment.is_base && is_list
+                ? render_base_type(assignment) +
+                    render_object_initializer(text, options)
                 : assignment.is_base && is_braced_initializer(text)
                 ? render_object_initializer(text, options)
                 : render_cpp1_expression(text, options);
@@ -2407,9 +2431,11 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 : render_name(assignment.member) + " = " + value + "; ";
         }
         expression_options_with_out.braced_return_list = has_typed_return(declaration);
-        if (return_form_of(declaration) == return_form::declared &&
-            declaration.named_returns.empty() && declaration.type.kind == type_kind::name) {
-            expression_options_with_out.braced_return_type = render_cpp1_type(declaration.type);
+        if (has_typed_return(declaration) &&
+            return_form_of(declaration) == return_form::declared &&
+            !has_deduced_type(declaration.type)) {
+            expression_options_with_out.braced_return_type =
+                value_initialized_type(declaration.type);
         }
         if (declaration.function_statements) {
             auto body = line_text{result + member_initializers + " {\n"};

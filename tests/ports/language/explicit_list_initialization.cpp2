@@ -1,0 +1,89 @@
+// Source: types.md "implicit" and LANGUAGE.md "Constructors are explicit".
+// Exercises: a list the translator places where a type is declared names that
+// type, so it may call an explicit constructor: a default argument
+// `= (a, b)`, `= (x)` or `= ()`, a list returned from `-> const T`, and a
+// list that an assignment sets a member or base from, by its declared
+// initializer or a leading statement, including the assignment generated
+// from a converting constructor. Upstream rejects a list default argument.
+#include <chrono>
+#include <iostream>
+#include <utility>
+
+Span: type = {
+    public lo: int = 0;
+    public hi: int = 0;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { lo = that.lo; hi = that.hi; }
+    operator=: (out this, a: int, b: int) = { lo = a; hi = b; }
+}
+
+show: (s: Span) = { std::cout << s.lo << s.hi << " "; }
+
+pair_default: (s: Span = (1, 2)) = show(s);
+empty_default: (s: Span = ()) = show(s);
+copy_default: (copy s: Span = (3, 4)) = show(s);
+template_default: <T: type> (s: Span = (T(7), T(7))) = show(s);
+constant: () -> const Span = { return (5, 6); }
+// `std::chrono::seconds` converts from its count only explicitly.
+seconds: (d: std::chrono::seconds = (8)) -> i64 = d.count();
+
+// The converting assignment generated from this constructor sets `m` as the
+// constructor does.
+Holder: type = {
+    public m: Span;
+    operator=: (out this, x: int) = { m = (x, x + 1); }
+}
+
+// A dependent member type is named with `typename`.
+Traits: type = {
+    pair_type: type == std::pair<int, int>;
+}
+
+Element: <C: type> type = {
+    public m: C::pair_type = ();
+    operator=: (out this, x: int) = { m = (x, x); }
+}
+
+// A polymorphic base has no converting assignment.
+Base: type = {
+    public lo: int = 0;
+    public hi: int = 0;
+    operator=: (virtual move this) = { }
+    operator=: (out this, that) = { lo = that.lo; hi = that.hi; }
+    operator=: (out this, a: int, b: int) = { lo = a; hi = b; }
+}
+
+FromDefault: type = {
+    this: Base = (1, 9);
+    operator=: (out this) = { }
+    operator=: (inout this, x: int) = { _ = x; }
+}
+
+FromStatement: type = {
+    this: Base = (0, 0);
+    operator=: (out this) = { }
+    operator=: (inout this, x: int) = { Base = (x, x * 2); }
+}
+
+main: () = {
+    pair_default();
+    empty_default();
+    copy_default();
+    template_default<int>();
+    show(constant());
+    std::cout << seconds() << " ";
+    std::cout << "\n";
+
+    h: Holder = 1;
+    h = 5;
+    show(h.m);
+    e: Element<Traits> = 1;
+    e = 6;
+    std::cout << e.m.second << " ";
+    a: FromDefault = ();
+    a.lo = 0;
+    a = 3;
+    b: FromStatement = ();
+    b = 4;
+    std::cout << a.lo << a.hi << " " << b.lo << b.hi << "\n";
+}

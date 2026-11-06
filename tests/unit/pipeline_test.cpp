@@ -1591,7 +1591,7 @@ TEST_CASE("default arguments appear only where a function is first declared",
           std::string::npos);
     CHECK(result.cpp1.find("auto add(cpp2::impl::in<int> a, cpp2::impl::in<int> b) -> int {") !=
           std::string::npos);
-    CHECK(result.cpp1.find("items = {1, 2}) -> int;") != std::string::npos);
+    CHECK(result.cpp1.find("items = std::vector<int>{1, 2}) -> int;") != std::string::npos);
     CHECK(result.cpp1.find("P(cpp2::impl::in<int> l_ = 1)") != std::string::npos);
     CHECK(result.cpp1.find("auto scaled(cpp2::impl::in<int> k = 10) const& -> int") !=
           std::string::npos);
