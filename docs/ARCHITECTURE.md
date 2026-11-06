@@ -253,7 +253,7 @@ remove exception or RTTI syntax from user source.
   heads and `requires` clauses name, when they need nothing defined later
   and follow no Cpp1 line,
   then the types again with the template parameter defaults that name a Cpp2
-  type or object, and the types whose template parameter types, constraints
+  type, object or function, and the types whose template parameter types, constraints
   or `requires` clause name an object or a function, then concepts, then the
   forward declarations of types a concept constrains; a type whose template
   parameter types, constraints or `requires` clause name a Cpp2 type, or

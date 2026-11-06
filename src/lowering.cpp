@@ -4234,8 +4234,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     };
     // The type forward declarations and hoisted function declarations come
     // first, then (`defaults`) those types again with the template parameter
-    // defaults that name a Cpp2 type or object, which may be declared later,
-    // and the types whose template parameter types, constraints or `requires`
+    // defaults that name a Cpp2 type, object or function, which may be
+    // declared later, and the types whose template parameter types, constraints or `requires`
     // clause name one or a function, then the concepts, which may name those
     // types, then (`late`) the forward declarations of types that a concept
     // constrains, each in source order.
@@ -4307,7 +4307,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             add_identifiers(parameter.default_value.tree().tokens, names);
         }
         return std::any_of(names.begin(), names.end(), [&](const auto& name) {
-            return type_names.contains(name) || unhoisted_names.contains(name);
+            return type_names.contains(name) || unhoisted_names.contains(name) ||
+                function_names.contains(name);
         });
     };
     auto render_type_declarations = [&](const auto& self, const ir_declaration& declaration,
