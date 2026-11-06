@@ -1110,31 +1110,33 @@ auto token_cursor::check_pattern_tests(const parsed_expression& value, std::size
     walk(walk, tree.root);
 }
 
-// The type of a typed value `:T = v` takes the checks of a declared type.
-// The tree's text may differ from the source's around the expression, so each
-// typed value is found as the next `: T =` in the source with its spelling.
+// The type of a typed value `:T = v`, and an inspect's result type `-> T {`,
+// take the checks of a declared type. The tree's text may differ from the
+// source's around the expression, so each type is found as the next `: T =`
+// or `-> T {` in the source with its spelling.
 auto token_cursor::check_typed_values(const parsed_expression& value, std::size_t begin,
                                       std::size_t end) -> void {
     const auto& tree = value.tree();
     end = std::min(end, token_count());
     auto from = begin;
-    const auto walk = [&](const auto& self, const cppfrontier::expression& node) -> void {
-        if (node.kind == expression_kind::typed_value) {
-            auto spelling = std::string{};
-            for (auto at = node.children[0].first; at < node.children[0].last; ++at) {
-                spelling += tree.tokens[at].text;
-            }
-            for (auto colon = from; colon < end; ++colon) {
-                if (token_at(colon).text != ":") continue;
-                auto written = std::string{};
-                auto at = colon + 1;
-                while (at < end && written.size() < spelling.size()) written += token_at(at++).text;
-                if (written != spelling || at >= end || token_at(at).text != "=") continue;
-                static_cast<void>(syntax_type(colon + 1, at));
-                from = at;
-                break;
-            }
+    const auto check = [&](const cppfrontier::expression& type, std::string_view open,
+                           std::string_view close) {
+        auto spelling = std::string{};
+        for (auto at = type.first; at < type.last; ++at) spelling += tree.tokens[at].text;
+        for (auto opener = from; opener < end; ++opener) {
+            if (token_at(opener).text != open) continue;
+            auto written = std::string{};
+            auto at = opener + 1;
+            while (at < end && written.size() < spelling.size()) written += token_at(at++).text;
+            if (written != spelling || at >= end || token_at(at).text != close) continue;
+            static_cast<void>(syntax_type(opener + 1, at));
+            from = at;
+            break;
         }
+    };
+    const auto walk = [&](const auto& self, const cppfrontier::expression& node) -> void {
+        if (node.kind == expression_kind::typed_value) check(node.children[0], ":", "=");
+        else if (node.kind == expression_kind::inspect) check(node.children[1], "->", "{");
         for (const auto& child : node.children) self(self, child);
     };
     walk(walk, tree.root);
