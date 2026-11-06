@@ -356,8 +356,12 @@ auto unlexable_message(std::string_view text) -> std::string {
     if (!literal.empty()) literal.remove_prefix(detail::encoding_prefix_size(literal, 0));
     if (text.starts_with("/*")) return "block comment is missing its closing */";
     if (literal.starts_with("R\"")) return "raw string literal is missing its closing )\"";
-    if (literal.starts_with('"')) return "string literal is missing its closing \"";
-    if (literal.starts_with('\'')) return "character literal is missing its closing '";
+    // Cpp2 has no line splices.
+    const auto last = literal.find_last_not_of('\r');
+    const auto spliced = last != std::string_view::npos && literal[last] == '\\'
+        ? std::string{" - a literal cannot continue on the next line"} : std::string{};
+    if (literal.starts_with('"')) return "string literal is missing its closing \"" + spliced;
+    if (literal.starts_with('\'')) return "character literal is missing its closing '" + spliced;
     const auto byte = static_cast<unsigned char>(text.front());
     constexpr auto digits = std::string_view{"0123456789abcdef"};
     const auto hex = std::string{"0x"} + digits[byte >> 4] + digits[byte & 15];

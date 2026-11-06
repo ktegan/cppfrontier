@@ -366,6 +366,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Unreachable alternatives.** Alternatives are tested in order, so one
   after an unguarded `is _` can never be chosen and is
   `unreachable-alternative`.
+- **Line splices.** Cpp2 code has no line splices: a backslash at the end of
+  a line is an error, also in a string or character literal, which ends with
+  its line.
 - **Character literals** hold exactly one character or escape sequence, so
   `'ab'`, `'\\n'` and `''` are errors; Cpp1 gives a multi-character literal
   an implementation-defined `int` value. An unprefixed or `u8` literal holds

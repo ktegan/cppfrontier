@@ -395,6 +395,22 @@ TEST_CASE("lexer reports a literal suffix on an interpolated string literal",
     CHECK(lexer_messages("s := \"(x)\"sv + R\"((x)$)\"s + $R\"((x)$)\" + \"(x)$\";\n").empty());
 }
 
+TEST_CASE("lexer ends a literal at its line, also after a backslash",
+          "[lexer][lexy][diagnostics][hunt]") {
+    using strings = std::vector<std::string>;
+    const auto message = [](const std::string& kind) {
+        return kind + " literal is missing its closing " + (kind == "string" ? "\"" : "'") +
+            " - a literal cannot continue on the next line";
+    };
+    CHECK(lexer_messages("s := \"abc\\\ndef\";\n") ==
+          strings{message("string"), "string literal is missing its closing \""});
+    CHECK(lexer_messages("s := \"abc\\\r\n\";\n") ==
+          strings{message("string"), "string literal is missing its closing \""});
+    CHECK(lexer_messages("c := '\\\n';\n") ==
+          strings{message("character"), "character literal is missing its closing '"});
+    CHECK(lexer_messages("s := \"a\\\\\";\n").empty());
+}
+
 TEST_CASE("operator names lex as one token before a colon", "[lexer][lexy][names]") {
     for (const auto* name : {"operator*=", "operator*", "operator=", "operator->*"}) {
         const auto source = cppfrontier::source_text::from_bytes(

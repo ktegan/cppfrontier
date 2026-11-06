@@ -124,8 +124,9 @@ inline auto lexeme_at(std::string_view text, std::size_t position) -> lexeme {
     const auto quote = text[literal];
     if (quote != '"' && quote != '\'') return {};
     const auto kind = quote == '"' ? lexeme_kind::string : lexeme_kind::character;
+    // A literal ends with its line: Cpp2 has no line splices.
     for (auto at = literal + 1; at < text.size() && text[at] != '\n'; ++at) {
-        if (text[at] == '\\') ++at;
+        if (text[at] == '\\' && at + 1 < text.size() && text[at + 1] != '\n') ++at;
         else if (text[at] == quote) return {kind, at + 1};
     }
     return {kind, std::min(text.find('\n', literal), text.size()), false};
