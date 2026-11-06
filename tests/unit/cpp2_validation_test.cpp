@@ -867,6 +867,12 @@ TEST_CASE("an inspect that does not parse is reported inside it", "[validation][
     CHECK(rejects_once(source("x", "is 1 = (1; is _ = 0;"), "invalid-inspect", 3, 28));
 }
 
+TEST_CASE("an == value without its ';' is reported once", "[validation][recovery][hunt]") {
+    CHECK(rejects_once("T: type = {\n    s: int == 3\n}\n", "missing-semicolon", 2, 15));
+    CHECK(rejects_once("T: type = {\n    s: int == inspect 3 -> int { is _ = 1; }\n}\n",
+                       "missing-semicolon", 2, 44));
+}
+
 TEST_CASE("a contract left open is reported at its '('", "[validation][recovery][hunt]") {
     CHECK(rejects_once("f: (x: int) -> int\n    pre(x > 0\n= x;\nmain: () = { }\n",
                        "unmatched-open-parenthesis", 2, 8));

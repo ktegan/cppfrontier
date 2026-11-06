@@ -816,7 +816,7 @@ private:
                     }
                     ++index_;
                     const auto alias_begin = index_;
-                    while (!at_eof() && token_at(index_).text != ";") ++index_;
+                    index_ = alias_end(alias_begin);
                     if (index_ == alias_begin) {
                         add_diagnostic("missing-alias-value", token_at(index_).span,
                                        "expected a type or namespace after '=='");
@@ -825,6 +825,7 @@ private:
                     else {
                         member->alias = syntax_text(alias_begin, index_);
                         check_alias_value(*member, alias_begin, index_);
+                        expect_semicolon();
                     }
                     break;
                 }
@@ -1129,6 +1130,14 @@ private:
         return true;
     }
 
+    // The end of an alias value at `begin`: a `;` outside brackets, as an
+    // `inspect`'s braces hold some, or an unmatched close bracket.
+    [[nodiscard]] auto alias_end(std::size_t begin) const -> std::size_t {
+        return parser_detail::find_top_level(tokens_, begin, context_.token_count() - 1,
+            parser_detail::angle_rule::expression,
+            [&](std::size_t position) { return token_at(position).text == ";"; });
+    }
+
     auto consume_definition(declaration& output) -> bool {
         if (at_eof()) return false;
         if (token_at(index_).text == "==") {
@@ -1141,7 +1150,7 @@ private:
                 if (consume_expression_body(output)) return true;
             }
             const auto begin = index_;
-            while (!at_eof() && token_at(index_).text != ";") ++index_;
+            index_ = alias_end(begin);
             if (index_ == begin) {
                 add_diagnostic("missing-alias-value", token_at(index_).span,
                                "expected a type or namespace after '=='");
@@ -1149,6 +1158,7 @@ private:
             }
             output.alias = syntax_text(begin, index_);
             check_alias_value(output, begin, index_);
+            expect_semicolon();
             if (!at_eof() && token_at(index_).text == ";") ++index_;
             return true;
         }
