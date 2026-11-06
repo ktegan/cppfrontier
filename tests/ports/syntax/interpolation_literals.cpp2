@@ -2,7 +2,8 @@
 // "Expressions": an ordinary string's interpolation is read with the string's
 // escapes removed, except inside a character literal, which is spelled as in
 // Cpp1; string and character literals in it may hold `(`, `)`, `)$`, `'` and
-// escaped quotes. Upstream rejects most of these lines.
+// escaped quotes, and a format specification may use `\` as its fill.
+// Upstream rejects most of these lines.
 #include <iostream>
 #include <string>
 
@@ -16,4 +17,5 @@ main: () = {
     std::cout << "5 (:() -> std::string = \"in(\\\"x\\\")\";())$ (:() = x$ * 2;())$\n";
     std::cout << "6 (x:>3)$ (s.size():03)$ (std::max(x, (7)))$\n";
     std::cout << $R"(7 "(x)$" '(s + "'")$' \n)" << "\n";
+    std::cout << "8 [(x:\\>4)$] [(s:*^6)$]" << $R"( [(x:\<4)$])" << "\n";
 }

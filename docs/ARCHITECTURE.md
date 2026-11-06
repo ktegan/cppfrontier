@@ -442,8 +442,8 @@ translation test alone does not establish compatibility.
   `runtime/cpp2util.h`.
 - Ordinary string interpolation for `(expr)$` and `(expr:spec)$` inside string
   literals. A capture emits `cpp2::to_string(expr)`, a format specification
-  emits `cpp2::to_string(expr,"{:spec}")`, and an empty specification emits
-  `cpp2::to_string(expr,"{:}")`. Captures may use qualified names and nested
+  emits `cpp2::to_string(expr,"{:spec}")`, with `"` and `\` in `spec`
+  escaped, and an empty specification emits `cpp2::to_string(expr,"{:}")`. Captures may use qualified names and nested
   parentheses; as upstream, a backslash inside an interpolation escapes the
   next character (`(std::string(\"a\"))$`), except inside a character
   literal; `detail::read_interpolation` reads it for rendering, checks and

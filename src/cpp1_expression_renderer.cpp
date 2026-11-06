@@ -316,6 +316,16 @@ auto split_interpolation(std::string_view expression)
     return {expression, std::nullopt};
 }
 
+// The argument `,"{:spec}"` of `cpp2::to_string` for the format specification `spec`.
+auto format_argument(std::string_view spec) -> std::string {
+    auto result = std::string{",\"{:"};
+    for (const auto value : spec) {
+        if (value == '"' || value == '\\') result += '\\';
+        result += value;
+    }
+    return result + "}\"";
+}
+
 // Whether `entry` is a template parameter or an alias of a type that names one
 // or a `decltype`.
 auto is_dependent_scope(const scope_model::entry* entry, const scope_model& scopes, int depth)
@@ -581,7 +591,7 @@ private:
             path_.push_back(ordinal++);
             auto piece = "cpp2::to_string(" + render_text(expression);
             path_.pop_back();
-            if (format) piece += ",\"{:" + std::string{*format} + "}\"";
+            if (format) piece += format_argument(*format);
             pieces.push_back(piece + ")");
             chunk_begin = end + 2;
         }
@@ -616,7 +626,7 @@ private:
             path_.push_back(ordinal++);
             auto piece = "cpp2::to_string(" + render_text(expression);
             path_.pop_back();
-            if (format) piece += ",\"{:" + std::string{*format} + "}\"";
+            if (format) piece += format_argument(*format);
             pieces.push_back(piece + ")");
             chunk_begin = close + 2;
         }
