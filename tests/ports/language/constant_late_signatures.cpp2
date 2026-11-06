@@ -1,0 +1,24 @@
+// Source: hello-world.md "Order-independent by default": a signature may name
+// a constant defined with the function definitions, here one that evaluates
+// a constexpr member naming a later type, as an array bound, a named
+// return's default or a constexpr function's default argument. Such a
+// function is first declared at its definition, after the constant, and a
+// definition that calls it, such as `caller`, follows it.
+caller: () -> int = g(arr3) + h();
+k :== u::f();
+g: (a: std::array<int, k>) -> int = a.ssize();
+h: () -> (n: int = k) = { n += 1; }
+arr3: std::array<int, 3> = ();
+N: namespace = {
+    w: (a: std::array<int, k * 2>) -> int = a.ssize();
+}
+scale: (x: int, f: int = k + 1) -> int == x * f;
+r :== scale(2);
+u: type = {
+    f: () -> int == other().v;
+}
+other: type = { public v: int = 3; }
+main: () = {
+    b: std::array<int, 6> = ();
+    std::cout << caller() << " " << N::w(b) << " " << r << scale(1, 5) << "\n";
+}

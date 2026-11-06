@@ -274,7 +274,9 @@ remove exception or RTTI syntax from user source.
   emitted in its namespaces; objects keep their order. A namespace-scope
   constant that names what is defined there (a constexpr member defined
   late, a type-scope constant defined after all types, or a constexpr
-  function or constant that names one) is defined there too. Of definitions that
+  function or constant that names one) is defined there too, and a namespace
+  function whose signature names one is first declared there, at its
+  definition, which a definition that calls it waits for. Of definitions that
   wait for each other, the earliest is emitted first, then those that waited
   only for it. A
   namespace-scope object, `==` constant, function, type or namespace alias

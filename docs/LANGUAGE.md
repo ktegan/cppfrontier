@@ -66,7 +66,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   defined after them, a type-scope constant defined after all type
   definitions, or a constexpr function or constant that names one) is
   defined with the function definitions, after what it names, and a
-  constexpr member function that names one is defined after the types. A concept,
+  constexpr member function that names one is defined after the types; a
+  namespace function whose signature names such a constant is first declared
+  at its definition, after it. A concept,
   or a type's template head or `requires` clause, may name a type alias or
   `==` constant, which is then defined before every type, with the aliases
   and constants it names, unless it names another object, a function, a

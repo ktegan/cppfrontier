@@ -4193,6 +4193,23 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         }
     }
     expression_options.aliases_defined_early = &aliases_defined_early;
+    // A namespace function whose signature names such a constant is first
+    // declared where it is defined, and a definition that names it waits for it.
+    auto declared_at_definition = std::set<const ir_declaration*>{};
+    {
+        auto late_constants = std::set<std::string>{};
+        for (const auto* constant : constants_defined_late) late_constants.insert(constant->name);
+        ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
+            if (value.kind != declaration_kind::function ||
+                value.scope == declaration_scope::type_scope) {
+                return;
+            }
+            const auto names = signature_names(value);
+            if (std::ranges::any_of(names, [&](const auto& name) { return late_constants.contains(name); })) {
+                declared_at_definition.insert(&value);
+            }
+        });
+    }
     // The namespace members that `move_named_objects` declares or defines
     // before an earlier member that names them.
     auto moved_objects = std::set<const ir_declaration*>{};
@@ -4451,6 +4468,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 else if ((member.kind == declaration_kind::object && member.cpp1_text.empty() &&
                           !constants_defined_late.contains(&member)) ||
                          (member.kind == declaration_kind::function &&
+                          !declared_at_definition.contains(&member) &&
                           (is_defined_in_place(member) || !is_hoisted_function(member) ||
                            moves_defined(member))) ||
                          member.kind == declaration_kind::type ||
@@ -4663,7 +4681,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             return render_declaration(declaration, expression_options);
         }
         if (declaration.kind == declaration_kind::function) {
-            return is_hoisted_function(declaration) ? std::string{} : function_declaration(declaration);
+            return is_hoisted_function(declaration) || declared_at_definition.contains(&declaration)
+                ? std::string{} : function_declaration(declaration);
         }
         if (is_concept(declaration)) {
             return late_concepts.contains(declaration.name)
@@ -4780,8 +4799,14 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             render_out_of_line_members(declaration, expression_options, result);
         }
         else if (is_phase2(declaration)) {
-            result.push_back({declaration.span.begin.line,
-                              render_declaration(declaration, expression_options),
+            auto options = expression_options;
+            auto text = line_text{};
+            if (declared_at_definition.contains(&declaration)) {
+                options.first_declaration = true;
+                text += render_named_return_struct(declaration);
+            }
+            text.append(render_declaration(declaration, options));
+            result.push_back({declaration.span.begin.line, std::move(text),
                               declaration.span.end.line, &declaration});
         }
         else if (is_namespace(declaration) && contains(contains, declaration, is_definition)) {
@@ -5203,7 +5228,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             }
         }
         // Whether a chunk defines a function or object, rather than opening or
-        // closing a namespace or defining a constant.
+        // closing a namespace or defining a lazy member.
         const auto defines_entity = [&](std::size_t index) {
             const auto* defined = definitions[index].declaration;
             return defined != nullptr && !is_namespace(*defined);
@@ -5212,7 +5237,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         for (std::size_t index = 0; index < definitions.size(); ++index) {
             if (const auto* declaration = definitions[index].declaration;
                 defines_entity(index) && declaration->kind == declaration_kind::function &&
-                (deduces_result_type(*declaration) || declaration->is_constexpr)) {
+                (deduces_result_type(*declaration) || declaration->is_constexpr ||
+                 declared_at_definition.contains(declaration))) {
                 deduced.emplace(declaration->name, index);
             }
         }
