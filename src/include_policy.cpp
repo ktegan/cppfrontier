@@ -11,7 +11,10 @@ auto include_header(std::string_view line) -> std::string {
     const auto begin = line.find_first_not_of(" \t\r");
     if (begin == std::string_view::npos) return {};
     line.remove_prefix(begin);
-    if (!line.starts_with("#include")) return {};
+    if (!line.starts_with('#')) return {};
+    // Spaces may separate `#` from `include`.
+    line.remove_prefix(std::min(line.find_first_not_of(" \t", 1), line.size()));
+    if (!line.starts_with("include")) return {};
     const auto open = line.find_first_of("<\u0022");
     if (open == std::string_view::npos) return {};
     const auto close = line.find(line[open] == '<' ? '>' : '\u0022', open + 1);

@@ -1,4 +1,5 @@
 #include "lowering_detail.hpp"
+#include <cppfrontier/include_policy.hpp>
 
 #include <algorithm>
 #include <iterator>
@@ -59,7 +60,7 @@ auto output_builder::add_include(const std::string& header) -> bool {
 }
 
 auto cpp1_include_line(std::string_view line) -> std::string {
-    if (line.find("#include") == std::string_view::npos || !line.ends_with(".h2\"")) {
+    if (include_header(line).empty() || !line.ends_with(".h2\"")) {
         return std::string{line};
     }
     return std::string{line.substr(0, line.size() - 2)} + "\"";

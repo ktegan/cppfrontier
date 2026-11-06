@@ -603,8 +603,13 @@ leaves open.
   (`mixed-sign-comparison`). An unsuffixed literal is signed, like any other
   operand, so `s > 0` for an unsigned `s` needs `0u`; the message says so.
 - **Null pointers.** A pointer initialized or assigned from `nullptr`, an
-  integer or `()`, also in grouping parentheses, is rejected
+  integer or `()`, also in grouping parentheses, is rejected, whether it is
+  an object, a constant (`p: *int == nullptr;`), a parameter or a template
+  parameter
   (`pointer-null-initialization`, `pointer-null-assignment`).
+- **Division by zero.** A `/` or `%` is checked when its numerator, everything
+  before the operator, and its denominator are integers. A fold over `/` or
+  `%` is not checked, since its denominators are not single operands.
 - **Constant expressions.** A bounds-checked subscript works in a constant
   expression: the runtime builds the failure message only on failure.
 
@@ -646,5 +651,7 @@ leaves open.
 - **`#if` branches.** Only the first branch of an `#if` counts Cpp1 braces,
   as if it were taken. Cpp2 declarations inside `#if` branches are
   unconditional.
+- **Directives in Cpp2.** A line inside a Cpp2 declaration is Cpp2, so a
+  preprocessor directive or an `import` there is diagnosed at that line.
 - **Nested Cpp2.** A Cpp2 declaration nested in a Cpp1 body is left to the
   Cpp1 compiler.

@@ -390,6 +390,14 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   signedness is reported as `mixed-sign-comparison` during translation.
   Upstream also rejects it, but only through the `static_assert` in
   `cpp2::impl::cmp_*` when the Cpp1 is compiled.
+- A division's zero check takes the type of everything before the operator,
+  so `x / i / 0` with a `double x` divides a `double` and is not checked.
+  Upstream takes the type of the operand just before it, `i`, and reports a
+  division by zero. A fold over `/` or `%` is not checked; upstream's check
+  of `(... / xs)` does not compile.
+- An operand of a division, a subscript or `type_of` that holds a comma
+  outside parentheses, such as `f<a, b>()`, is parenthesized in its checking
+  macro; upstream passes it as two macro arguments, which does not compile.
 - A returned expression that refers into an object the function owns, a
   local or a `copy` or `move` parameter (its leading name, through member
   accesses, subscripts, calls, postfix operators, parentheses and `move`
@@ -417,8 +425,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   reports only that the type is deduced. `_: T = f();` declares an unnamed
   object.
 - A pointer initialized or assigned from `nullptr`, an integer or `()` in
-  grouping parentheses, `p = (nullptr);`, is rejected as without them;
-  upstream accepts it.
+  grouping parentheses, `p = (nullptr);`, is rejected as without them, and so
+  is a constant pointer, `p: *int == nullptr;`; upstream accepts both.
 - A data member named `_` is copied, moved and hashed by generated members
   under its unique name; upstream's generated members name it `_`, which
   does not compile.
@@ -453,6 +461,17 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A `:=` initializer that assigns to a built-in type name, `my_int := i32 = 300`,
   is diagnosed with the `name: type = value` spelling; upstream emits invalid
   Cpp1 (#436).
+- A call through a function pointer, `fp(3)`, is what the function returns,
+  so `fp(3)++` and `make()[0]` are not pointer arithmetic, and a local
+  deduced from a comparison of pointers, `same := p == q;`, is a `bool`.
+  Upstream treats both as pointers and rejects arithmetic on them.
+- A `+` or `-` of a pointer and a name declared with a class type, such as
+  `p + s` for a `std::string s`, is an operator call, not pointer
+  arithmetic; upstream rejects `p + s`. A pointer after `+`, `1 + p`, is
+  pointer arithmetic after an integer literal or a name that is neither a
+  pointer nor of class type, not after a call, a subscript or a member, so
+  `name() + p` concatenates a returned string; upstream checks no pointer
+  after `+`.
 - `[]`, `+`, `-`, `++` and `--` on a `*T` data member, named in a member
   function with or without `this.`, are pointer arithmetic, as on a `*T` local
   or parameter. Upstream checks only locals and parameters.

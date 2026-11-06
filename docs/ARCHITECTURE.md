@@ -243,9 +243,12 @@ remove exception or RTTI syntax from user source.
   copyable without duplicating statement trees.
 - Emission is position-aware, not byte-for-byte position-preserving. It adds
   `#line` directives and may synthesize forward declarations and includes.
+  A run of consecutive Cpp1 lines follows one `#line`, as upstream copies
+  it, so none splits a macro invocation or a block comment.
   Output follows upstream's phases: type forward declarations (plus function
   declarations that name no Cpp2 type, concept or function declared later,
-  and no constexpr function,
+  and no constexpr function, nor a word of a Cpp1 line or directive before
+  them, nor, after an `#include` or import, anything declared outside Cpp2,
   then the type aliases and `==` constants that concepts and type template
   heads and `requires` clauses name, when they need nothing defined later
   and follow no Cpp1 line,
@@ -253,8 +256,10 @@ remove exception or RTTI syntax from user source.
   type or object, and the types whose template parameter types, constraints
   or `requires` clause name an object or a function, then concepts, then the
   forward declarations of types a concept constrains; a type whose template
-  parameter types, constraints or `requires` clause name a Cpp2 type is
-  first declared with its definition),
+  parameter types, constraints or `requires` clause name a Cpp2 type, or
+  whose template head names what a Cpp1 line may declare, as a function's
+  signature may, is first declared with its definition, and such a concept,
+  or one naming such a concept, is defined in source order),
   then type definitions, Cpp1 lines and
   remaining function declarations (and `extern` declarations of typed
   namespace-scope objects, and using-declarations of Cpp2 functions, each

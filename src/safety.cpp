@@ -1505,6 +1505,8 @@ auto is_null_or_integer(const token& value) -> bool {
     return value.text == "nullptr" || value.kind == token_kind::integer_literal;
 }
 
+auto integer_signedness(const type_id& type) -> std::optional<bool>;
+
 // cppfront's partial pointer-safety rules: a name is a pointer when it is
 // declared with a `*` type, returns one, or is deduced from `x&`, `x*` or a
 // pointer-valued name or call. Names are the program's resolved references.
@@ -1526,6 +1528,9 @@ public:
                 check_null_initializer(value);
             }
         }
+        ir_detail::visit_declarations(program_.declarations, [&](const ir_declaration& value) {
+            check_null_defaults(value.template_parameters);
+        });
         for (auto index = std::size_t{0}; index < tokens_.size(); ++index) {
             check_use(index);
         }
@@ -1626,21 +1631,46 @@ private:
             index += 2;
         }
         if (index >= tokens_.size()) return result;
+        // The initializer is a name, a call, or either dereferenced or with its address taken.
         const auto& first = tokens_[index];
-        if (first.kind == token_kind::pointer_dereference) {
-            result.source = referenced(index);
-            result.dereferences = 1;
-            for (auto next = index + 1; is_star_run(text(next)); ++next) {
-                result.dereferences += static_cast<int>(text(next).size());
-            }
+        if (first.kind != token_kind::pointer_dereference &&
+            first.kind != token_kind::identifier) {
+            return result;
         }
-        else if (first.kind == token_kind::identifier) {
-            result.source = referenced(index);
-            if (text(index + 1) == "&" && (text(index + 2) == ";" || index + 2 >= tokens_.size())) {
-                result.addresses = 1;
-            }
+        const auto* source = referenced(index);
+        auto next = index + 1;
+        if (text(next) == "$") ++next;
+        if (first.kind == token_kind::pointer_dereference) result.dereferences = 1;
+        const auto called = first.kind == token_kind::identifier && text(next) == "(";
+        if (called) next = detail::bracket_end(tokens_, next, tokens_.size()) + 1;
+        for (; is_star_run(text(next)); ++next) {
+            result.dereferences += static_cast<int>(text(next).size());
         }
+        if (text(next) == "&") {
+            result.addresses = 1;
+            ++next;
+        }
+        if (next < tokens_.size() && text(next) != ";" && text(next) != ")" &&
+            text(next) != ",") {
+            return shape{};
+        }
+        if (called && source != nullptr && source->kind != declaration_kind::function) {
+            result.stars = call_pointer_depth(*source);
+            return result;
+        }
+        result.source = source;
         return result;
+    }
+
+    // The pointer depth of what calling `value`, a pointer to a function, returns.
+    static auto call_pointer_depth(const symbol& value) -> int {
+        const auto* type = &value.type;
+        while ((type->kind == type_kind::pointer || type->kind == type_kind::constant) &&
+               !type->children.empty()) {
+            type = &type->children.front();
+        }
+        return type->is_function() && !type->children.empty()
+            ? pointer_depth(type->children.back()) : 0;
     }
 
     auto is_pointer(const symbol* value, int dereferences, int addresses, int depth = 0)
@@ -1658,6 +1688,25 @@ private:
         return value_shape.stars + addresses - dereferences > 0;
     }
 
+    // Whether token `index` is a whole operand naming an object of class type,
+    // whose `+` or `-` with a pointer is an operator call, as for `std::string`.
+    auto is_class_object(std::size_t index) const -> bool {
+        if (index >= tokens_.size() || tokens_[index].kind != token_kind::identifier) return false;
+        if (index > 0 && (text(index - 1) == "." || text(index - 1) == ".." ||
+                          text(index - 1) == "::")) {
+            return false;
+        }
+        const auto next = text(index + 1);
+        if (next == "." || next == ".." || next == "(" || next == "[" || next == "::" ||
+            next == "$" || next == "&" || next == "<") {
+            return false;
+        }
+        const auto* value = referenced(index);
+        return value != nullptr && value->kind == declaration_kind::object &&
+            pointer_depth(value->type) == 0 && value->type.core().kind == type_kind::name &&
+            !integer_signedness(value->type);
+    }
+
     auto add(std::size_t index, std::string code, std::string message) -> void {
         diagnostics_.push_back({std::move(code), diagnostic_severity::error,
                                 tokens_[index].span, std::move(message)});
@@ -1666,14 +1715,29 @@ private:
     auto check_null_initializer(const symbol& value) -> void {
         const auto name = name_token(value);
         if (!name || text(*name + 1) != ":" || pointer_depth(value.type) == 0) return;
-        auto index = *name + 2;
+        check_null_initializer(*name + 2);
+    }
+
+    // Each pointer value template parameter's default.
+    auto check_null_defaults(const std::vector<template_parameter>& parameters) -> void {
+        for (const auto& parameter : parameters) {
+            if (parameter.default_value.empty() || pointer_depth(parameter.type) == 0) continue;
+            if (const auto found = token_index_.find(key(parameter.type.span.begin));
+                found != token_index_.end()) {
+                check_null_initializer(found->second);
+            }
+        }
+    }
+
+    // The initializer after the type beginning at token `index`.
+    auto check_null_initializer(std::size_t index) -> void {
         for (auto depth = 0; index < tokens_.size(); ++index) {
             if (text(index) == "(" || text(index) == "[" || text(index) == "{") ++depth;
             else if (text(index) == ")" || text(index) == "]" || text(index) == "}") {
                 if (--depth < 0) return;
             }
             else if (depth == 0 && (text(index) == ";" || text(index) == ",")) return;
-            else if (depth == 0 && text(index) == "=") break;
+            else if (depth == 0 && (text(index) == "=" || text(index) == "==")) break;
         }
         ++index;
         if (index >= tokens_.size()) return;
@@ -1699,21 +1763,21 @@ private:
         if (text(index + 1) == ":" || text(index + 1) == ":=") return;
         const auto* found = through_object ? member_referenced(index) : referenced(index);
         if (found == nullptr || !is_pointer(found, 0, 0)) return;
-        // The whole right operand of a binary `+`, after an operand that is
-        // not a pointer, as in `1 + p`.
+        // The whole right operand of a binary `+`, after an integer literal or a
+        // name that is neither a pointer nor of class type, as in `1 + p`.
         auto start = through_this || through_object ? index - 2 : index;
         while (start > 1 && text(start - 1) == "::") start -= 2;
         const auto next = text(index + 1);
         const auto whole = next != "." && next != ".." && next != "(" && next != "[" &&
             next != "->" && next != "*" && next != "&" && next != "$" && next != "::" &&
             next != "++" && next != "--";
-        if (whole && start > 1 && text(start - 1) == "+" &&
-            (tokens_[start - 2].kind == token_kind::identifier ||
-             tokens_[start - 2].kind == token_kind::integer_literal ||
-             text(start - 2) == ")" || text(start - 2) == "]")) {
-            const auto* left = tokens_[start - 2].kind == token_kind::identifier
-                ? referenced(start - 2) : nullptr;
-            if (left == nullptr || !is_pointer(left, 0, 0)) {
+        if (const auto left = start - 2; whole && start > 1 && text(start - 1) == "+" &&
+            (tokens_[left].kind == token_kind::integer_literal ||
+             (tokens_[left].kind == token_kind::identifier && text(left - 1) != "." &&
+              text(left - 1) != ".."))) {
+            const auto* named = tokens_[left].kind == token_kind::identifier
+                ? referenced(left) : nullptr;
+            if ((named == nullptr || !is_pointer(named, 0, 0)) && !is_class_object(left)) {
                 add(start - 1, "pointer-arithmetic",
                     "+ - pointer arithmetic is illegal - use std::span or gsl::span instead");
             }
@@ -1722,6 +1786,10 @@ private:
         const auto called = text(op) == "(";
         if (called) op = detail::bracket_end(tokens_, op, tokens_.size()) + 1;
         const auto operation = text(op);
+        if (called && found->kind != declaration_kind::function &&
+            call_pointer_depth(*found) == 0) {
+            return;
+        }
         if (operation == "++" || operation == "--" || operation == "[") {
             add(op, "pointer-arithmetic", std::string{operation} +
                 " - pointer arithmetic is illegal - use std::span or gsl::span instead");
@@ -1738,7 +1806,8 @@ private:
             add(op, "pointer-null-assignment", std::string{operation} +
                 " - pointer assignment from null or integer is illegal");
         }
-        else if (operation == "+" || operation == "+=" || operation == "-" || operation == "-=") {
+        else if ((operation == "+" || operation == "+=" || operation == "-" || operation == "-=") &&
+                 !is_class_object(op + 1)) {
             add(op, "pointer-arithmetic", std::string{operation} +
                 " - pointer arithmetic is illegal - use std::span or gsl::span instead");
         }

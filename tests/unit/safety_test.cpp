@@ -1001,7 +1001,7 @@ TEST_CASE("pointer arithmetic is diagnosed with the pointer as the right operand
                 "S: type = {\n"
                 "    public q: *int = A::x&;\n"
                 "    f: (this) -> *int = 1 + q;\n"
-                "    g: (this, s: S) -> *int = (2) + s.q;\n"
+                "    g: (this, s: S) -> *int = 2 + s.q;\n"
                 "}\n"
                 "main: () = {\n"
                 "    n := 1;\n"
@@ -1012,6 +1012,11 @@ TEST_CASE("pointer arithmetic is diagnosed with the pointer as the right operand
                 "}\n") == "4 5 9 11 ");
     CHECK(lines("f: (p: *int) -> int = 1 + g(p);\ng: (p: *int) -> int = p*;\n").empty());
     CHECK(lines("f: (p: *int) -> int = 1 + p*;\n").empty());
+    // A call, a subscript or a member may be of class type, as a std::string is.
+    CHECK(lines("n: () -> std::string = \"n\";\n"
+                "f: (p: *const char, v: std::vector<std::string>, s: std::string) = {\n"
+                "    a := n() + p;\n    b := v[0] + p;\n    c := s.substr(1) + p;\n"
+                "    d := s + p;\n    e := p + s;\n    _ = (a, b, c, d, e);\n}\n").empty());
 }
 
 TEST_CASE("a contract group is a use of the names it mentions", "[safety][contracts][hunt]") {
