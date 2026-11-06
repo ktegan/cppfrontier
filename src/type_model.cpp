@@ -87,10 +87,12 @@ public:
     auto parse(std::size_t first, std::size_t last, bool uncombined = false) -> type_id {
         auto result = type_id{};
         if (first >= last) return result;
-        if (options_.type_operators && !uncombined) {
+        if (options_.type_operators) {
             // `type A | B` is `A | B`, as in a template argument marked a type.
             const auto begin = word(first, "type") && first + 1 < last ? first + 1 : first;
-            if (auto combined = combination(begin, last)) return std::move(*combined);
+            if (!uncombined) {
+                if (auto combined = combination(begin, last)) return std::move(*combined);
+            }
             // A parenthesized operand groups.
             if (text(first) == "(" && matching(first, last) == last - 1 &&
                 (operator_at(first + 1, last - 1, "|") != last - 1 ||
