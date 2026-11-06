@@ -2410,6 +2410,13 @@ private:
     // Returns whether the name is live before `statements`, given `live` after
     // them. A statement that mentions no declaration the candidate matches is skipped.
     auto scan(const statement_list& statements, std::size_t begin, bool live) -> bool {
+        // A nested list's mentions are collected once.
+        if (collecting_ != nullptr && begin == 0) {
+            for (const auto& [target, indices] : mentions_in(statements)) {
+                collecting_->push_back(target);
+            }
+            return false;
+        }
         // A defer body runs at every exit of the block, so a name it mentions
         // has no last use in the block.
         if (collecting_ == nullptr) {
@@ -2487,6 +2494,7 @@ private:
         }
         auto result = std::unordered_map<const scope_entry*, std::vector<std::size_t>>{};
         auto targets = std::vector<const scope_entry*>{};
+        auto* const saved = collecting_;
         collecting_ = &targets;
         for (auto index = std::size_t{0}; index < statements.size(); ++index) {
             targets.clear();
@@ -2495,7 +2503,7 @@ private:
             targets.erase(std::unique(targets.begin(), targets.end()), targets.end());
             for (const auto* target : targets) result[target].push_back(index);
         }
-        collecting_ = nullptr;
+        collecting_ = saved;
         return mentions_[&statements] = std::move(result);
     }
 

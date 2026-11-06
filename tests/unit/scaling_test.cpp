@@ -175,3 +175,14 @@ TEST_CASE("many capturing function expressions in one function are translated in
         return text + "}\n";
     }, 250) < 8);
 }
+
+TEST_CASE("a long else-if chain is translated in linear time", "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{"f: (s: std::string) -> int = {\n    x := s;\n"};
+        for (auto index = 0; index < count; ++index) {
+            text += std::string{index == 0 ? "    if" : "    else if"} + " x == \"" +
+                std::to_string(index) + "\" { return " + std::to_string(index) + "; }\n";
+        }
+        return text + "    return -1;\n}\n";
+    }, 150) < 8);
+}
