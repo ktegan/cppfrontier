@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -273,6 +274,54 @@ inline auto scan_interpolations(std::string_view literal) -> string_interpolatio
         ++position;
     }
     return result;
+}
+
+struct delimiter_depths final {
+    std::size_t angle = 0;
+    std::size_t parenthesis = 0;
+    std::size_t bracket = 0;
+    std::size_t brace = 0;
+
+    [[nodiscard]] auto at_top_level() const noexcept -> bool {
+        return angle == 0 && parenthesis == 0 && bracket == 0 && brace == 0;
+    }
+};
+
+inline auto update_forward_depths(char value, delimiter_depths& depths) -> void {
+    switch (value) {
+    case '<': ++depths.angle; break;
+    case '>': if (depths.angle != 0) --depths.angle; break;
+    case '(': ++depths.parenthesis; break;
+    case ')': if (depths.parenthesis != 0) --depths.parenthesis; break;
+    case '[': ++depths.bracket; break;
+    case ']': if (depths.bracket != 0) --depths.bracket; break;
+    case '{': ++depths.brace; break;
+    case '}': if (depths.brace != 0) --depths.brace; break;
+    default: break;
+    }
+}
+
+// Splits `expression:format` at the first top-level single colon outside literals.
+inline auto split_interpolation(std::string_view expression)
+    -> std::pair<std::string_view, std::optional<std::string_view>> {
+    auto depths = delimiter_depths{};
+    for (auto position = std::size_t{0}; position < expression.size(); ++position) {
+        if (const auto found = lexeme_at(expression, position);
+            found.kind != lexeme_kind::none && found.end > position) {
+            position = found.end - 1;
+            continue;
+        }
+        const auto value = expression[position];
+        if (value == ':' && position + 1 < expression.size() && expression[position + 1] == ':') {
+            ++position;
+            continue;
+        }
+        if (value == ':' && depths.at_top_level() && position != 0) {
+            return {expression.substr(0, position), expression.substr(position + 1)};
+        }
+        update_forward_depths(value, depths);
+    }
+    return {expression, std::nullopt};
 }
 
 }

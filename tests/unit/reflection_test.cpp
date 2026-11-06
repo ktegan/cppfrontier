@@ -1120,6 +1120,20 @@ TEST_CASE("@print shows metafunction arguments apart from template parameters",
     CHECK(result.printed.find("b:/* @print @value */ <T: type, > type = \n") != std::string::npos);
 }
 
+TEST_CASE("@print splits an interpolation's format where lowering does",
+          "[reflection][print][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "call: (f) -> int = f();\n"
+        "t: @print type = {\n"
+        "    s: (this, x: int) -> std::string = \"(call(:() = 5;))$ (:() = x$;())$ (x:>5)$\";\n"
+        "}\n");
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.printed);
+    CHECK(result.printed.find("\"\" + cpp2::to_string(call(:() = 5;)) + \" \" + "
+                              "cpp2::to_string(:() = x$;()) + \" \" + "
+                              "cpp2::to_string(x, \"{:>5}\") + \"\"") != std::string::npos);
+}
+
 TEST_CASE("@copyable generates the copy and move functions", "[reflection][copyable]") {
     const auto result = cppfrontier::translator{}.translate_source(
         "C: @copyable type = {\n"

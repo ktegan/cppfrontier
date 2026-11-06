@@ -1,6 +1,7 @@
 #include <cppfrontier/pipeline.hpp>
 
 #include "brackets.hpp"
+#include "cpp1_text.hpp"
 
 #include <algorithm>
 #include <array>
@@ -31,7 +32,8 @@ auto contains(const std::array<std::string_view, N>& values, std::string_view va
 auto pre(int indent) -> std::string { return std::string(static_cast<std::size_t>(indent) * 4, ' '); }
 
 // Upstream's lexer expansion of an interpolated string literal:
-// `"a(x)$b"` reads as `"a" + cpp2::to_string(x) + "b"`.
+// `"a(x)$b"` reads as `"a" + cpp2::to_string(x) + "b"`, with the format
+// specification after the first top-level `:`, as lowering reads it.
 auto expand_interpolation(const std::string& text) -> std::string {
     const auto quote = text.find('"');
     if (quote == std::string::npos || text.back() != '"' || text.starts_with('$') ||
@@ -67,10 +69,10 @@ auto expand_interpolation(const std::string& text) -> std::string {
             if (!escaping) unescaped += character;
         }
         chunk = unescaped;
-        if (const auto colon = chunk.find_last_of(':');
-            colon != std::string::npos && colon > 0 && chunk[colon - 1] != ':') {
-            chunk.insert(colon, ", \"{");
-            chunk.insert(chunk.size() - 1, "}\"");
+        const auto [expression, format] =
+            detail::split_interpolation(std::string_view{chunk}.substr(1, chunk.size() - 2));
+        if (format) {
+            chunk = "(" + std::string{expression} + ", \"{:" + std::string{*format} + "}\")";
         }
         parts.push_back({true, "cpp2::to_string" + chunk});
         current = position + 1;

@@ -24,31 +24,6 @@ namespace {
 // The objects of the innermost `lazy_objects_scope` on this thread.
 thread_local const std::vector<lazy_object>* current_lazy_objects = nullptr;
 
-struct delimiter_depths final {
-    std::size_t angle = 0;
-    std::size_t parenthesis = 0;
-    std::size_t bracket = 0;
-    std::size_t brace = 0;
-
-    [[nodiscard]] auto at_top_level() const noexcept -> bool {
-        return angle == 0 && parenthesis == 0 && bracket == 0 && brace == 0;
-    }
-};
-
-auto update_forward_depths(char value, delimiter_depths& depths) -> void {
-    switch (value) {
-    case '<': ++depths.angle; break;
-    case '>': if (depths.angle != 0) --depths.angle; break;
-    case '(': ++depths.parenthesis; break;
-    case ')': if (depths.parenthesis != 0) --depths.parenthesis; break;
-    case '[': ++depths.bracket; break;
-    case ']': if (depths.bracket != 0) --depths.bracket; break;
-    case '{': ++depths.brace; break;
-    case '}': if (depths.brace != 0) --depths.brace; break;
-    default: break;
-    }
-}
-
 constexpr std::array support_names{
     std::string_view{"unchecked_narrow"}, std::string_view{"unchecked_cast"},
     std::string_view{"unchecked_cmp_less"}, std::string_view{"unchecked_cmp_less_eq"},
@@ -296,29 +271,6 @@ auto unescape_interpolation(std::string_view literal, std::size_t begin, std::si
         chunk += literal[index];
     }
     return chunk;
-}
-
-// Splits `expression:format` at the first top-level single colon outside literals.
-auto split_interpolation(std::string_view expression)
-    -> std::pair<std::string_view, std::optional<std::string_view>> {
-    auto depths = delimiter_depths{};
-    for (auto position = std::size_t{0}; position < expression.size(); ++position) {
-        if (const auto found = detail::lexeme_at(expression, position);
-            found.kind != detail::lexeme_kind::none && found.end > position) {
-            position = found.end - 1;
-            continue;
-        }
-        const auto value = expression[position];
-        if (value == ':' && position + 1 < expression.size() && expression[position + 1] == ':') {
-            ++position;
-            continue;
-        }
-        if (value == ':' && depths.at_top_level() && position != 0) {
-            return {expression.substr(0, position), expression.substr(position + 1)};
-        }
-        update_forward_depths(value, depths);
-    }
-    return {expression, std::nullopt};
 }
 
 // Whether `entry` is a template parameter or an alias of a type that names one
@@ -582,7 +534,7 @@ private:
         for (const auto& [start, end] : detail::scan_interpolations(text).parts) {
             add_raw(text.substr(chunk_begin, start - chunk_begin));
             const auto [expression, format] =
-                split_interpolation(text.substr(start + 1, end - start - 1));
+                detail::split_interpolation(text.substr(start + 1, end - start - 1));
             path_.push_back(ordinal++);
             auto piece = "cpp2::to_string(" + render_text(expression);
             path_.pop_back();
@@ -617,7 +569,7 @@ private:
                                  "\"");
             }
             const auto chunk = unescape_interpolation(text, open + 1, close);
-            const auto [expression, format] = split_interpolation(chunk);
+            const auto [expression, format] = detail::split_interpolation(chunk);
             path_.push_back(ordinal++);
             auto piece = "cpp2::to_string(" + render_text(expression);
             path_.pop_back();
@@ -1976,7 +1928,7 @@ auto interpolated_expressions(std::string_view literal) -> std::vector<std::stri
     auto result = std::vector<std::string>{};
     const auto raw = literal.starts_with("$R\"");
     for (const auto& [open, close] : detail::scan_interpolations(literal).parts) {
-        result.emplace_back(split_interpolation(
+        result.emplace_back(detail::split_interpolation(
             raw ? std::string{literal.substr(open + 1, close - open - 1)}
                 : unescape_interpolation(literal, open + 1, close)).first);
     }
