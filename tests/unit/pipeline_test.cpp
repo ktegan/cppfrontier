@@ -2770,8 +2770,9 @@ TEST_CASE("for ranges may be function expressions and next clauses may discard",
         "    for v next _ = 0 do (j) std::cout << j;\n"
         "}\n");
     INFO(cpp1);
-    CHECK(cpp1.find("for (auto const& i : [_0 = v]() mutable -> decltype(auto) { return _0; }())") !=
+    CHECK(cpp1.find("for (auto&& __cpp2_element_5_5 : [_0 = v]() mutable -> decltype(auto) { return _0; }())") !=
           std::string::npos);
+    CHECK(cpp1.find("auto const& i = CPP2_FORWARD(__cpp2_element_5_5);") != std::string::npos);
     CHECK(cpp1.find("static_cast<void>([](auto&& x) -> decltype(auto) { return CPP2_FORWARD(x); }(v));") !=
           std::string::npos);
     CHECK(cpp1.find("static_cast<void>(0);") != std::string::npos);

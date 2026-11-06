@@ -692,7 +692,8 @@ TEST_CASE("range for next runs after continue and skips after break", "[runtime]
     const auto translation = cppfrontier::translator{}.translate_source(source);
     INFO(translation.cpp1);
     REQUIRE_FALSE(translation.has_errors());
-    CHECK(translation.cpp1.find("for (auto const& value : CPP2_FORWARD(values))") != std::string::npos);
+    CHECK(translation.cpp1.find("for (auto&& __cpp2_element_6_5 : CPP2_FORWARD(values))") != std::string::npos);
+    CHECK(translation.cpp1.find("auto const& value = CPP2_FORWARD(__cpp2_element_6_5);") != std::string::npos);
     CHECK(translation.cpp1.find("if (__cpp2_for_break_") != std::string::npos);
 
     const auto compiler = std::string{CPPFRONTIER_GXX};

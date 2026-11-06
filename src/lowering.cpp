@@ -1337,11 +1337,18 @@ auto render_statement_text(const statement& statement, line_text& output, int de
                 loop = loop_context{true,
                     "__cpp2_for_break_" + std::to_string(statement.span.begin.line)};
             }
-            output += open;
+            // The next clause is outside the parameter's scope, so the parameter
+            // is declared in the body, from the element.
+            const auto element = std::string{generated_name_prefix} + "element_" +
+                generated_suffix(statement);
+            output += indent + "for (auto&& " + element + " : " + condition + ") {\n";
             if (loop.wraps_next) {
                 output += nested_indent + "bool " + loop.break_flag + " = false;\n";
             }
             output += nested_indent + "do {\n";
+            const auto body_indent = std::string((depth + 2) * 4, ' ');
+            output += body_indent + parameter + " = CPP2_FORWARD(" + element + ");\n";
+            if (!assertion.empty()) output += body_indent + assertion + "\n";
             render_statements(form.body, output, depth + 2, loop_options,
                               loop.wraps_next ? &loop : nullptr);
             output += nested_indent + "} while (false);\n";

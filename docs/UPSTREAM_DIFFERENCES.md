@@ -664,6 +664,10 @@ these differences.
 - In a range `for` with a `next` clause, `break` does not run `next` (#1436),
   and a labeled `continue`, in the loop's body or a nested loop, runs `next`,
   which upstream skips.
+- A range `for`'s `next` clause is outside the loop parameter's scope, so in
+  `for v next i++ do (copy i)` it increments the enclosing `i`
+  (`loop_next_scope` port); upstream emits it in the parameter's scope, where
+  it names the parameter.
 - `(x)` in expression position is grouping everywhere, including a `for`
   range, so `for (v) do` iterates over `v`; a list needs two or more elements.
   Upstream lowers any parenthesized range to a braced list, so `for (v) do`
