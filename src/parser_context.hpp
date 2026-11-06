@@ -158,6 +158,8 @@ public:
     // have: a `_` where Cpp1 has no `auto` (unless `placeholder`), a Cpp1
     // reference `T&` or `T&&`, and a function type with named returns.
     auto check_type_parts(const type_id& type, bool placeholder, bool top) -> void;
+    // Reports a parameter declared with a function type, which declares a function.
+    auto check_function_parameter(const type_id& type) -> void;
     // Reports the expression problems of the value template arguments in
     // `type`, written in tokens [begin, end).
     auto check_type_arguments(const type_id& type, std::size_t begin, std::size_t end) -> void;

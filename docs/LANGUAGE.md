@@ -149,7 +149,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Function types.** A function pointer parameter takes its passing style
   as any type does (`in` and `copy` pass it by value), a function type may
   return a function pointer, and named returns in a function type are
-  rejected (`function-type-named-returns`).
+  rejected (`function-type-named-returns`). A parameter declared with a
+  function type, `f: (x: int) -> int`, declares a function, so it is
+  `function-parameter`; it takes a pointer, `f: *(x: int) -> int`. In a
+  function template, a function type's `in` parameter whose type names one
+  of the template's parameters is `T const&`, as the template's own
+  parameters are, so `id<T>&` converts to `*(x: T) -> T`.
 - **Constraints.** For `_ is C<...>`, when `C` is declared in this
   translation unit, the translator checks what needs no C++ semantics: `C` is
   a concept, its first parameter takes a type, and it accepts the written

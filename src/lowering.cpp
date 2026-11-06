@@ -1533,8 +1533,9 @@ auto render_function_parameters(const ir_declaration& declaration, bool with_def
             (is_member_that(declaration, index) && !declaration.special_member_owner.empty())) {
             type = render_cpp1_type(declaration.special_member_owner);
         }
-        const auto name = (parsed_parameter.is_variadic ? "..." : "") +
-            render_parameter_name(parsed_parameter, index + 1) +
+        const auto declarator = (parsed_parameter.is_variadic ? "..." : "") +
+            render_parameter_name(parsed_parameter, index + 1);
+        const auto name = declarator +
             (with_defaults && !parsed_parameter.default_value.empty() &&
              !is_assignment_operator(declaration)
                 ? " = " + render_default_argument(parsed_parameter.default_value,
@@ -1547,10 +1548,12 @@ auto render_function_parameters(const ir_declaration& declaration, bool with_def
             : std::string{parameter_unused_prefix(parsed_parameter)};
         // A function type passed `in` or `copy` is passed by value; other
         // passing styles qualify it as one type name.
-        if (parsed_parameter.type.core().is_function()) {
+        if (parsed_parameter.type.core().is_function() && !is_typed_pack) {
             if (parsed_parameter.passing == passing_style::in ||
                 parsed_parameter.passing == passing_style::copy) {
-                result += prefix + render_cpp1_type_declaration(parsed_parameter.type, name);
+                result += prefix +
+                    render_cpp1_type_declaration(parsed_parameter.type, declarator) +
+                    name.substr(declarator.size());
                 continue;
             }
             type = "std::type_identity_t<" + render_cpp1_type(parsed_parameter.type) + ">";

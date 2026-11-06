@@ -371,6 +371,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   there.
 - A function type's parameter that is `*(int)`, `*(x)`, `this`, has a default
   or is a pack is diagnosed, where upstream emits invalid Cpp1.
+- A pack of function pointers, `fs...: *(x: int) -> int`, deduces its
+  elements as any typed pack does; upstream drops the pack's name.
 - Every prefix `*` is rejected, including `2 * *p`, since common.md lists only
   `!`, `+` and `-` as prefix operators; `reinterpret_cast` is rejected with the
   other Cpp1 casts, and `unchecked_cast` covers it. Upstream accepts both.

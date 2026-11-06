@@ -614,6 +614,23 @@ auto mark_dependent_names(type_id& type, const std::vector<std::string>& names) 
     }
 }
 
+auto mark_dependent_function_parameters(type_id& type, const std::vector<std::string>& names)
+    -> void {
+    if (names.empty()) return;
+    if (type.is_function()) {
+        for (std::size_t index = 0; index < type.parameters.size(); ++index) {
+            type.parameters[index].dependent = std::any_of(names.begin(), names.end(),
+                [&](const std::string& name) { return mentions_name(type.children[index], name); });
+        }
+    }
+    for (auto& component : type.components) {
+        for (auto& argument : component.arguments) {
+            mark_dependent_function_parameters(argument, names);
+        }
+    }
+    for (auto& child : type.children) mark_dependent_function_parameters(child, names);
+}
+
 auto cpp1_fundamental_spelling(std::string_view name) noexcept -> std::string_view {
     const auto found = std::find_if(fundamental_aliases.begin(), fundamental_aliases.end(),
         [name](const auto& alias) { return alias.cpp2 == name; });

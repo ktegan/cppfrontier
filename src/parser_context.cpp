@@ -549,6 +549,13 @@ auto token_cursor::check_type_parts(const type_id& type, bool placeholder, bool 
     }
 }
 
+// `f: (x: int) -> int` declares a function, which a parameter cannot be.
+auto token_cursor::check_function_parameter(const type_id& type) -> void {
+    if (!type.is_function()) return;
+    add_diagnostic("function-parameter", diagnostic_severity::error, type.span,
+                   "a parameter cannot be a function; a pointer to one is '*" + type.text + "'");
+}
+
 auto token_cursor::parameter_passing_style(std::string_view text) const
     -> std::optional<passing_style> {
     if (text == "copy") return passing_style::copy;
@@ -670,6 +677,7 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
                            "a parameter pack is declared as '" + output.name + "...: " +
                                output.type.children.front().text + "'");
         }
+        check_function_parameter(output.type);
         if (type_end < end) set_default(type_end);
         // `x: T = name: U` initializes with a declaration rather than an expression.
         if (type_end + 2 < end && is_declaration_name(token_at(type_end + 1)) &&
@@ -1223,6 +1231,7 @@ auto token_cursor::template_parameters(std::size_t& index,
             check_type_operators(parsed.type, parsed.type.is_operator());
             if (parsed.type.is_operator()) parsed.constraint = std::exchange(parsed.type, {});
             else check_type_parts(parsed.type, true, true);
+            check_function_parameter(parsed.type);
         }
         if (default_begin && *default_begin < position) {
             if (parsed.is_type_parameter()) {

@@ -199,7 +199,9 @@ auto render_function_parameter(const type_parameter& parameter, const type_id& t
     auto result = std::string{unnamed ? "[[maybe_unused]] " : ""};
     // A `forward` parameter is diagnosed.
     switch (parameter.passing) {
-    case passing_style::in: return result + "cpp2::impl::in<" + spelled + "> " + name;
+    case passing_style::in:
+        if (parameter.dependent) return result + named_spelling(parsed, "const& " + name);
+        return result + "cpp2::impl::in<" + spelled + "> " + name;
     case passing_style::in_ref: return result + named_spelling(parsed, "const& " + name);
     case passing_style::copy: return result + named_spelling(parsed, name);
     case passing_style::inout: return result + named_spelling(parsed, "& " + name);
