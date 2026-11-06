@@ -624,10 +624,11 @@ leaves open.
 - **Returned names.** Where the return type is deduced by `decltype`, a
   returned name is not moved, since `cpp2::move(x)` would return a reference;
   elsewhere `return x;` is left to Cpp1's implicit move.
-- **`move this`.** In a `move this` member function, a mention of a member
-  is a use of `this`, and the last one moves the object, `cpp2::move(*this).m`.
-  A nested type, a type alias and an `==` member are not part of the object:
-  a mention of one is not a use, so `x := inner();` is not moved. A
+- **`move this`.** In a `move this` member function, a mention of a member,
+  an inherited one included, is a use of `this`, and the last one moves the
+  object, `cpp2::move(*this).m`. A nested type, a type alias, an `==` member
+  and a function without `this` are not part of the object: a mention of one
+  is not a use, so `x := inner();` is not moved. A
   function expression there captures `this` by reference, so when one names
   a member, the object may be read wherever it is called, and no member is
   moved.

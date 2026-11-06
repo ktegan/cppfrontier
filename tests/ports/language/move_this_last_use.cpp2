@@ -1,13 +1,14 @@
 // Source: functions.md "Move/forward from definite last use".
 // Exercises: in a `move this` member function, a mention of a data member is a
-// use of `this`, so the last one moves (`cpp2::move(*this).m`), while a nested
-// type, a type alias and an `==` member are not part of the object: they are
-// not moved, and they do not keep an earlier member mention from being the
-// last use. A function expression that names a member reads it through the
-// `this` it captures by reference, so no member is moved, while one that
-// names none, or captures a member's value, leaves the moves alone. A
-// postcondition that names a member reads it after the body, so no member is
-// moved, while one that captures a member's value on entry does not.
+// use of `this`, so the last one moves (`cpp2::move(*this).m`), an inherited
+// member's included, while a nested type, a type alias, an `==` member and a
+// function without `this` are not part of the object: they are not moved, and
+// they do not keep an earlier member mention from being the last use. A
+// function expression that names a member reads it through the `this` it
+// captures by reference, so no member is moved, while one that names none, or
+// captures a member's value, leaves the moves alone. A postcondition that names
+// a member reads it after the body, so no member is moved, while one that
+// captures a member's value on entry does not.
 #include <iostream>
 #include <string>
 #include <vector>
@@ -21,11 +22,18 @@ item: type = {
 
 sink: (copy x: item) = { }
 
+base: type = {
+    public b: item = "b";
+    operator=: (out this) = { }
+}
+
 box: type = {
+    this: base = ();
     public a: item = "a";
     inner: @struct type = { v: int = 3; }
     numbers: type == std::vector<int>;
     k: int == 7;
+    seven: () -> int = 7;
 
     operator=: (out this) = { }
 
@@ -42,6 +50,17 @@ box: type = {
     constant: (move this) = {
         sink(a);
         std::cout << "  k (k)$\n";
+    }
+    function: (move this) = {
+        sink(a);
+        std::cout << "  seven (seven())$\n";
+    }
+    inherited: (move this) = {
+        sink(b);
+    }
+    inherited_read: (move this) = {
+        sink(b);
+        std::cout << "  b (b.name)$\n";
     }
     member: (move this) = {
         sink(a);
@@ -79,6 +98,12 @@ main: () = {
     box().alias();
     std::cout << "constant\n";
     box().constant();
+    std::cout << "function\n";
+    box().function();
+    std::cout << "inherited\n";
+    box().inherited();
+    std::cout << "inherited read\n";
+    box().inherited_read();
     std::cout << "member\n";
     box().member();
     std::cout << "lambda member\n";

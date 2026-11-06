@@ -697,10 +697,11 @@ these differences.
 - Constructor member initializers lowered from leading `m = value;`
   statements, and generated `@struct`-style constructors, are not rewritten
   for last use; upstream forwards `a_` there.
-- In a `move this` member function, a nested type, a type alias or an `==`
-  member is not part of the object, so a mention of one is not a use of
-  `this` and is not moved; upstream emits `cpp2::move(*this).inner()`, which
-  does not compile. When a function expression there names a member, which
+- In a `move this` member function, a nested type, a type alias, an `==`
+  member or a function without `this` is not part of the object, so a
+  mention of one is not a use of `this` and is not moved; upstream emits
+  `cpp2::move(*this).inner()`, which does not compile. The last mention of
+  an inherited member moves it, which upstream does not. When a function expression there names a member, which
   it reads through the `this` it captures by reference, no member is moved;
   upstream moves the member at its last mention outside the function
   expression, which then reads a moved-from value.
