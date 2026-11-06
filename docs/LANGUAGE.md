@@ -22,6 +22,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   as `namespace`, is `cpp1-keyword-name`, since it has no valid Cpp1
   spelling.
   Structural words (`this`, `that`, statement keywords) are never names.
+- **`: =`.** `:` and `=` with whitespace or comments between are `:=`
+  everywhere, in the experiments' declarations as well.
 - **Reserved names.** Names beginning with `__cpp2_` belong to the translator
   (`reserved-name`). The runtime support names (`unchecked_*`, `finally`,
   `cpp1_ref`, `cpp1_rvalue_ref`) cannot be declared
@@ -32,7 +34,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   Cpp1 code names; a namespace at file scope reopens it, and an object or
   function does not hide a namespace before `::`.
 - **Fundamental aliases.** Exactly the aliases of common.md "Fundamental data
-  types" are keywords, `uint` included; `f32` and `f64` are ordinary names.
+  types" are keywords, `uint` included, so none can be declared as a name;
+  `f32` and `f64` are ordinary names.
 - **Anonymous objects.** An object can have an anonymous name or an
   anonymous type, not both: `_ := f();` and `_: _ = f();` are
   `anonymous-object` in every scope. `_ := f()` is one character from
@@ -74,9 +77,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   one whose signature names a type is, it waits until each such `f` is
   declared, moved ahead of an earlier use or at its place, else follows
   every declaration.
-- **Deduced return types.** A function whose return type is deduced, such
-  as `f: () = 10;`, may be called before its definition: a function or
-  object definition that names a later one, or uses a later operator's
+- **Deduced return types and `==` functions.** A function whose return type
+  is deduced, such as `f: () = 10;`, may be called, and a `==` function
+  evaluated, before its definition: a function or object definition that
+  names a later one, or uses a later operator's
   token, is defined after it, in its namespaces, and namespace-scope objects
   keep their order of initialization. A function that calls its own name
   also follows that name's other overloads. Of definitions that wait for
@@ -758,6 +762,10 @@ leaves open.
 - **`#if` branches.** Only the first branch of an `#if` counts Cpp1 braces,
   as if it were taken. Cpp2 declarations inside `#if` branches are
   unconditional.
+- **Declaration ends.** A Cpp2 declaration ends at the end of a line that
+  closes its brackets with `;`, or with a `}` that does not close a
+  requires-expression of its `requires` clause (a `{` that does not follow
+  `=`), so its body may begin on the next line.
 - **Directives in Cpp2.** A line inside a Cpp2 declaration is Cpp2, so a
   preprocessor directive or an `import` there is diagnosed at that line.
 - **Nested Cpp2.** A Cpp2 declaration nested in a Cpp1 body is left to the

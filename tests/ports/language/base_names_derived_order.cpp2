@@ -1,0 +1,33 @@
+// Source: hello-world.md "Order-independent by default": derived types
+// declared before their base, whose member function names each of them, and
+// a type holding one of them first. The base is defined before the derived
+// types, since each holds it whole, and they follow it.
+#include <iostream>
+
+Holder: type = {
+    public sq: N::Square = ();
+}
+
+N: namespace = {
+    Square: type = {
+        this: Shape = ();
+        s: double = 2.0;
+        area: (override this) -> double = s * s;
+    }
+
+    Circle: type = {
+        this: Shape = ();
+        area: (override this) -> double = 3.0;
+    }
+
+    Shape: @polymorphic_base type = {
+        area: (virtual this) -> double;
+        sum: (this, q: Square, c: Circle) -> double = q.area() + c.area() + area();
+    }
+}
+
+main: () = {
+    h: Holder = ();
+    c: N::Circle = ();
+    std::cout << h.sq.area() << " " << c.sum(h.sq, c) << "\n";
+}

@@ -1,0 +1,23 @@
+// Source: common.md: whitespace between tokens has no meaning, so a type
+// spelled `std :: weak_ordering` is the comparison category `<=>` must
+// return, and an assignment from `std :: string` is the one a converting
+// constructor from `std::string` would otherwise generate.
+#include <iostream>
+#include <string>
+
+X: type = {
+    v: int = 0;
+    operator=: (out this, x: int) = { v = x; }
+    operator<=>: (this, that) -> std :: weak_ordering = v <=> that.v;
+    operator==: (this, that) -> bool = v == that.v;
+}
+Y: @value type = {
+    public s: std::string = ();
+    operator=: (out this, x: std::string) = { s = x; }
+    operator=: (inout this, x: std :: string) = { s = x + "!"; }
+}
+main: () = {
+    y: Y = ("a");
+    y = std::string("b");
+    std::cout << (X(1) < X(2)) << (X(1) == X(1)) << y.s << "\n";
+}

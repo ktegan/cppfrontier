@@ -1,0 +1,28 @@
+// Experiment delegate (docs/EXPERIMENTS.md): the member's type is looked up
+// as a name is, in the type, then in each enclosing namespace outward.
+// flags: -experiment=delegate
+#include <iostream>
+
+outer: namespace = {
+    lib: namespace = {
+        Counter: type = {
+            n: int = 0;
+            add: (inout this, k: int) = { n += k; }
+            get: (this) -> int = n;
+        }
+    }
+    Tally: @struct type = { total: int = 5; read: (this) -> int = total; }
+    inner: namespace = {
+        Service: @delegate<counter> @delegate<tally> type = {
+            counter: lib::Counter = ();
+            tally: Tally = ();
+        }
+    }
+}
+
+main: () = {
+    s: outer::inner::Service = ();
+    s.add(3);
+    s.add(4);
+    std::cout << s.get() << " " << s.read() << "\n";
+}

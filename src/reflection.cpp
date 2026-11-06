@@ -100,8 +100,10 @@ auto comparison_return_error(const ir_declaration& function) -> std::string {
         "operator==", "operator!=", "operator<", "operator<=", "operator>", "operator>="};
     if (function.kind != declaration_kind::function) return {};
     const auto form = return_form_of(function);
+    // The Cpp1 spelling, which does not depend on the source's spacing.
+    const auto type = render_cpp1_type(function.type);
     if (std::find(boolean.begin(), boolean.end(), function.name) != boolean.end()) {
-        if (form == return_form::declared && function.type.text == "bool") return {};
+        if (form == return_form::declared && type == "bool") return {};
         return function.name + " must return bool";
     }
     if (function.name != "operator<=>") return {};
@@ -109,7 +111,7 @@ auto comparison_return_error(const ir_declaration& function) -> std::string {
         form != return_form::implicit_void) {
         return {};
     }
-    auto name = std::string_view{function.type.text};
+    auto name = std::string_view{type};
     if (name.starts_with("::")) name.remove_prefix(2);
     if (name.starts_with("std::")) name.remove_prefix(5);
     if (form == return_form::declared &&
@@ -310,7 +312,7 @@ auto has_assignment_from(const ir_declaration& type, std::string_view source_typ
         [source_type](const ir_declaration& member) {
             return is_assignment(member) && member.parameters.size() == 2 &&
                 !is_assignment_with_that(member) &&
-                member.parameters[1].type.text == source_type;
+                render_cpp1_type(member.parameters[1].type) == source_type;
         });
 }
 
@@ -388,12 +390,12 @@ auto generate_value_set(ir_program& program, ir_declaration& type) -> void {
         return conversion->generates_no_assignment;
     });
     for (const auto* conversion : conversions) {
-        const auto& source_type = conversion->parameters[1].type.text;
+        const auto source_type = render_cpp1_type(conversion->parameters[1].type);
         const auto has_conversion_assignment = std::any_of(
             generated.begin(), generated.end(), [&](const ir_declaration& member) {
                 return is_assignment(member) && member.parameters.size() == 2 &&
                     !is_assignment_with_that(member) &&
-                    member.parameters[1].type.text == source_type;
+                    render_cpp1_type(member.parameters[1].type) == source_type;
             });
         if (!has_assignment_from(type, source_type) && !has_conversion_assignment) {
             generated.push_back(make_value_set_member(
@@ -2398,9 +2400,20 @@ auto apply_adt(metafunction_context& context) -> void {
         text += "operator==: (this, that) -> bool;\n";
     }
     text += "cpp2_adt_value: (this) -> forward " + variant + " = _value;\n"
-        "cpp2_adt_value: (inout this) -> forward " + variant + " = _value;\n"
-        "cpp2_adt_value: (move this) -> forward_ref _ = _value;\n";
+        "cpp2_adt_value: (inout this) -> forward " + variant + " = _value;\n";
     add_generated_members(program, declaration, text, diagnostics);
+    // Cpp2 cannot declare an rvalue reference result, and a deduced one could
+    // not be called before its out-of-line definition.
+    auto moved = ir_declaration{};
+    moved.kind = declaration_kind::function;
+    moved.name = "cpp2_adt_value";
+    moved.scope = declaration_scope::type_scope;
+    moved.access = access_kind::public_access;
+    moved.span = declaration.span;
+    moved.is_generated = true;
+    moved.cpp1_text = "[[nodiscard]] auto cpp2_adt_value() && -> " +
+        render_cpp1_type(parse_type(variant)) + "&& { return std::move(_value); }";
+    add_member(program, declaration, std::move(moved));
     for (const auto& adt : cases) add_sum_case(declaration, adt.name, declaration_kind::type);
     reflect_generated_types(context);
     // Copy and move are Cpp1's, which a case with a move-only field leaves move-only.
@@ -2453,10 +2466,23 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
         }
         return nullptr;
     };
+    // The declarations enclosing `parent`, outermost first, and `parent`.
+    auto enclosing = std::vector<const ir_declaration*>{};
+    const auto find_path = [&](const auto& self, const std::vector<ir_declaration>& declarations)
+        -> bool {
+        for (const auto& candidate : declarations) {
+            enclosing.push_back(&candidate);
+            if (&candidate == parent || self(self, candidate.members)) return true;
+            enclosing.pop_back();
+        }
+        return false;
+    };
+    if (parent != nullptr && !find_path(find_path, program.declarations)) enclosing = {parent};
     const auto& first = type.components.front().identifier;
     const auto* found = type.is_global ? nullptr : find_in(type_scope.members, first);
-    if (found == nullptr && parent != nullptr && !type.is_global) {
-        found = find_in(parent->members, first);
+    for (auto scope = enclosing.rbegin(); found == nullptr && !type.is_global &&
+         scope != enclosing.rend(); ++scope) {
+        found = find_in((*scope)->members, first);
     }
     if (found == nullptr) found = find_in(program.declarations, first);
     for (auto position = std::size_t{1}; found != nullptr && position < type.components.size();
