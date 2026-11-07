@@ -1739,11 +1739,24 @@ private:
         return verbatim(node, texts);
     }
 
+    // A subscript that is not checked; a first index that begins with a
+    // lambda, as a UFCS call's macro expands to, is parenthesized, since `[[`
+    // begins an attribute.
+    auto unchecked_subscript(const expression& node) -> std::string {
+        auto texts = render_children(node, receiver(node.children.front()));
+        if (texts.size() > 1 && (texts[1].starts_with('[') || texts[1].starts_with("CPP2_UFCS"))) {
+            texts[1] = "(" + texts[1] + ")";
+        }
+        return verbatim(node, texts);
+    }
+
     // A single-index subscript is bounds checked, as upstream.
     auto render_subscript(const expression& node) -> std::string {
-        if (!options_.check_subscripts || node.children.size() != 2) return postfix_chain(node);
+        if (!options_.check_subscripts || node.children.size() != 2) {
+            return unchecked_subscript(node);
+        }
         // `xs...[0]` indexes a pack (C++26), which is not a subscript.
-        if (token(node.op - 1) == "...") return postfix_chain(node);
+        if (token(node.op - 1) == "...") return unchecked_subscript(node);
         const auto& index = node.children[1];
         const auto literal = index.kind == expression_kind::literal &&
             index.last == index.first + 1 && is_integer_literal(token(index.first));

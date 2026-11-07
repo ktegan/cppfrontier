@@ -1,46 +1,95 @@
-// Source: metafunctions.md "enum", "flag_enum", "union", "struct" and
-// "copyable": metafunction types nested in a class template, using one
-// another and the template parameter, and @enum and @flag_enum values as
-// inspect patterns in a function and a function template.
-outer: @copyable <T: type> type = {
-    kind: @enum type = { small; big; }
-    val: @union type = { i: T; s: std::string; }
-    rec: @struct type = { k: kind = kind::small; v: val = (); }
-    data: rec = ();
-    operator=: (out this) = { }
-    set: (inout this, x: T) = { data.v.set_i(x); data.k = kind::big; }
-    show: (this) -> std::string = {
-        if data.v.is_i() { return data.k.to_string() + std::to_string(data.v.i()); }
-        return data.k.to_string() + "-";
+// Source: metafunctions.md "enum", "union", "value", "struct", "interface" and
+// "polymorphic_base": the metafunctions in templates, nested in each other's
+// types and in namespaces, with bases and with written special members. A
+// nested `@union` in a template is an alternative of the outer one; a
+// `@value` with a base compares it first. Upstream's explicit default
+// constructors reject `x: v = ()` returns and `@struct` braced arguments.
+ns: namespace = {
+    perms: @flag_enum<u16> type = { r; w; x; }
+    pt: @value type = { public x: int = 0; public y: int = 0; }
+}
+e: @enum type = {
+    a;
+    b;
+    inner: type = { public v: int = 3; }
+    k: int == 7;
+    f: (this) -> int = k + get_raw_value();
+    g: () -> inner = ();
+}
+u: @union <T> type = {
+    t: T;
+    s: std::string;
+    nested: @union type = { i: int; d: double; }
+    n: nested;
+    describe: (this) -> std::string = {
+        if is_t() { return "t"; }
+        if is_n() { return "n"; }
+        return "s";
     }
 }
-
-dir: @enum type = { north; east; south; west; }
-fl: @flag_enum type = { a; b; c; }
-
-name: (d: dir) -> std::string = inspect d -> std::string {
-    is (dir::north) = "N";
-    is (dir::south) = "S";
-    is _ = "?";
-};
-fname: (f: fl) -> std::string = inspect f -> std::string {
-    is (fl::a) = "A";
-    is (fl::a | fl::b) = "AB";
-    is _ = "?";
-};
-tname: <T: type> (x: T) -> std::string = inspect x -> std::string {
-    is (dir::east) = "E";
-    is dir = "dir";
-    is int = "int";
-    is _ = "?";
-};
-
+v: @value type = {
+    this: std::string = "base";
+    public n: int = 1;
+    sub: @value type = { public y: int = 2; }
+    public s: sub = ();
+    make: () -> v = ();
+}
+box: @value <T> type = {
+    public v: T = ();
+    operator=: (out this, x: T) = { v = x; }
+}
+st: @struct <T> type = {
+    a: T;
+    b: std::vector<T>;
+    in2: @struct type = { z: int; }
+    c: in2;
+}
+pb: @polymorphic_base <T> type = {
+    operator=: (virtual move this) = { std::cout << "~pb "; }
+    f: (virtual this) -> T = T();
+}
+pd: <T> type = {
+    this: pb<T> = ();
+    f: (override this) -> T = T(7);
+    operator=: (override move this) = { std::cout << "~pd "; }
+}
+call: @interface <T> type = {
+    operator(): (this, x: T) -> T;
+    operator[]: (this, i: int) -> T;
+}
+twice: type = {
+    this: call<int>;
+    operator(): (override this, x: int) -> int = x * 2;
+    operator[]: (override this, i: int) -> int = i * 10;
+}
 main: () = {
-    o: outer<int> = ();
-    std::cout << o.show() << "\n";
-    o.set(4);
-    p := o;
-    std::cout << p.show() << " " << o.show() << "\n";
-    std::cout << name(dir::north) << name(dir::west) << fname(fl::a | fl::b) << fname(fl::c) << "\n";
-    std::cout << tname(dir::east) << tname(dir::west) << tname(3) << tname(1.5) << "\n";
+    p: ns::perms = ns::perms::r | ns::perms::x;
+    std::cout << p.to_string() << " " << (ns::perms::r | ns::perms::w).to_code() << "\n";
+    std::cout << (ns::pt() == ns::pt()) << "\n";
+    x := e::b;
+    std::cout << x.f() << e::g().v << x.to_string() << "\n";
+    w: u<int> = ();
+    nn: u<int>::nested = ();
+    nn.set_d(2.5);
+    w.set_n(nn);
+    std::cout << w.describe() << w.n().d() << "\n";
+    w2 := w;
+    w.set_s("hello");
+    w2 = w;
+    std::cout << w2.describe() << w2.s() << "\n";
+    vv := v::make();
+    v2 := vv;
+    v2.n = 2;
+    std::cout << vv.s.y << (vv == v()) << (vv < v2) << vv.size() << "\n";
+    b: box<std::string> = std::string("boxed");
+    std::cout << b.v << (b == box<std::string>(std::string("boxed"))) << "\n";
+    s: st<int> = (1, (2, 3), (4));
+    std::cout << s.a << s.b.ssize() << s.c.z << "\n";
+    {
+        d: std::unique_ptr<pb<int>> = std::make_unique<pd<int>>();
+        std::cout << d*.f() << " ";
+    }
+    std::cout << "\n";
+    c: std::unique_ptr<call<int>> = std::make_unique<twice>();
+    std::cout << (c*)(4) << (c*)[3] << "\n";
 }

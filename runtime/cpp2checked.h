@@ -13,11 +13,14 @@
 
 #include "cpp2util.h"
 
+//  After cpp2util.h's `import std.compat;`, the standard headers are not included.
+#if !defined(CPP2_IMPORT_STD) || !defined(__cpp_lib_modules)
 #include <concepts>
 #include <cstdint>
 #include <limits>
 #include <type_traits>
 #include <utility>
+#endif
 
 //  The overflow builtins of GCC and Clang; defining CPP2_CHECKED_HAS_BUILTINS
 //  as 0 selects the portable checks instead.

@@ -6,7 +6,7 @@
 // A union generates its copy constructor, so it may not declare one; a
 // converting constructor is its own.
 // expect-error: an enumerator cannot be protected or private
-// expect-error: an explicit underlying type should be specified as a compile-time argument to the metafunction
+// expect-error: an enumerator is declared without a type, since its type is the enum; an underlying type is the metafunction's argument
 // expect-error: an enum may not have a user-defined operator=
 // expect-error: a union alternative cannot have an initializer
 // expect-error: a union alternative's name cannot start with 'is_' or 'set_'

@@ -4127,8 +4127,12 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         }
         if (!options.exceptions) output.add_raw("#define CPP2_NO_EXCEPTIONS       Yes\n");
         if (!options.rtti) output.add_raw("#define CPP2_NO_RTTI             Yes\n");
-        output.add_include("\"cpp2util.h\"");
     }
+    // The generated includes, after the Cpp1 headers the source includes first.
+    auto generated_includes = std::vector<std::string>{};
+    const auto add_include = [&](std::string header) {
+        generated_includes.push_back(std::move(header));
+    };
     const auto uses_metaclass = [&](std::string_view name) {
         const auto uses = [&](const auto& self, const ir_declaration& declaration) -> bool {
             return std::find(declaration.metaclasses.begin(), declaration.metaclasses.end(),
@@ -4141,9 +4145,12 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                                return uses(uses, declaration);
                            });
     };
-    if (uses_metaclass("regex")) output.add_include("\"cpp2regex.h\"");
+    // As upstream, the headers that metafunctions need come before cpp2util.h.
+    for (const auto& include : autodiff_includes(program.declarations)) add_include(include);
+    if (uses_metaclass("regex")) add_include("\"cpp2regex.h\"");
+    if (source.has_cpp2() || all_std) add_include("\"cpp2util.h\"");
     if (options.experiments.enabled("newtype") && uses_metaclass("unit")) {
-        output.add_include("\"cpp2units.h\"");
+        add_include("\"cpp2units.h\"");
     }
     // Every mention of a lazy object reads it through `.value()`.
     auto lazy_objects = std::vector<lazy_object>{};
@@ -4151,17 +4158,36 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
             if (declaration.is_lazy) lazy_objects.push_back({declaration.name, declaration.symbol});
         });
-        if (!lazy_objects.empty()) output.add_include("\"cpp2lazy.h\"");
+        if (!lazy_objects.empty()) add_include("\"cpp2lazy.h\"");
     }
     const auto lazy_scope = lazy_objects_scope{std::move(lazy_objects)};
-    for (const auto& include : autodiff_includes(program.declarations)) {
-        output.add_include(include);
-    }
     if (!all_std) {
         for (const auto& include : standard_include_directives(source, tokens, options)) {
-            output.add_include(include);
+            add_include(include);
         }
     }
+    // As upstream, the source's leading `#include` lines of Cpp1 headers, up
+    // to its first other line but empty and comment lines, come before the
+    // generated ones, so that they precede the runtime's `import std.compat;`.
+    auto leading_end = std::size_t{0};
+    if (source.has_cpp2() || all_std) {
+        for (; leading_end < source.lines().size(); ++leading_end) {
+            const auto& line = source.lines()[leading_end];
+            if (line.category == source_category::empty ||
+                line.category == source_category::comment) {
+                continue;
+            }
+            const auto header = include_header(line.text);
+            if (line.category != source_category::preprocessor || header.empty() ||
+                header.ends_with(".h2\"") || continues_line(source, leading_end + 1)) {
+                break;
+            }
+            if (std::ranges::find(generated_includes, header) == generated_includes.end()) {
+                output.add_line(static_cast<std::uint32_t>(leading_end + 1), line.text);
+            }
+        }
+    }
+    for (const auto& include : generated_includes) output.add_include(include);
 
     // Phases follow upstream: type declarations, then type definitions and
     // function declarations in source order, then function definitions. The
@@ -5887,7 +5913,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     };
     auto emit_preamble = [&]() {
         const auto begin = code_begin_index(source);
-        for (std::size_t index = 0; index < begin; ++index) {
+        for (auto index = leading_end; index < begin; ++index) {
             const auto& line = source.lines()[index];
             if (line.category != source_category::preprocessor &&
                 line.category != source_category::import) {
@@ -6666,20 +6692,26 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         output.add_raw("\n#endif\n");
     }
     auto text = substitute_function_expressions(output.take(), render_lambda);
+    const auto add_runtime_header = [&](std::string_view header) {
+        const auto runtime = std::ranges::find_if(text.pieces(), [](const auto& piece) {
+            return piece.text.find("#include \"cpp2util.h\"\n") != std::string::npos;
+        });
+        if (runtime != text.pieces().end()) add_runtime_include(runtime->text, header);
+    };
     if (options.experiments.enabled("checked-arithmetic") &&
         std::any_of(text.pieces().begin(), text.pieces().end(), [](const auto& piece) {
             return piece.text.find("cpp2::checked_") != std::string::npos ||
                 piece.text.find("cpp2::wrapping_") != std::string::npos;
         })) {
-        add_runtime_include(text.pieces().front().text, "cpp2checked.h");
+        add_runtime_header("cpp2checked.h");
     }
     if (options.experiments.enabled("comprehension") &&
         std::any_of(text.pieces().begin(), text.pieces().end(), [](const auto& piece) {
             return piece.text.find("cpp2::comprehend") != std::string::npos;
         })) {
-        add_runtime_include(text.pieces().front().text, "cpp2comprehension.h");
+        add_runtime_header("cpp2comprehension.h");
     }
-    if (try_hoists.count > 0) add_runtime_include(text.pieces().front().text, "cpp2try.h");
+    if (try_hoists.count > 0) add_runtime_header("cpp2try.h");
     auto emitted = output.finish(text, options.line_directives);
     return {std::move(emitted.text), std::move(emitted.source_map)};
 }

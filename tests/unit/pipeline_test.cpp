@@ -4672,3 +4672,35 @@ TEST_CASE("a deduced move statement or loop parameter takes only an rvalue, and 
                                           at) == compiler_result.output.find("error:", at));
     }
 }
+
+TEST_CASE("the leading Cpp1 includes precede the runtime's", "[pipeline][includes][hunt]") {
+    // So they precede cpp2util.h's `import std.compat;`, which GCC needs.
+    auto options = cppfrontier::translation_options{};
+    options.standard_library = cppfrontier::standard_library_mode::import_all;
+    options.experiments.enable("try-operator");
+    const auto result = cppfrontier::translator{}.translate_source(
+        "// a comment\n"
+        "#include <iostream>\n"
+        "\n"
+        "#include <cmath>\n"
+        "#include \"x.h2\"\n"
+        "#include <vector>\n"
+        "ad: @autodiff<\"reverse\"> type = { f: (x: double) -> (r: double) = { r = x * x; } }\n"
+        "g: () -> std::optional<int> = 1;\n"
+        "h: () -> std::optional<int> = { return g()? + 1; }\n"
+        "main: () = { std::cout << std::sqrt(2.0); }\n",
+        options);
+    REQUIRE_FALSE(result.has_errors());
+    const auto& cpp1 = result.cpp1;
+    const auto at = [&](std::string_view text) {
+        const auto position = cpp1.find(text);
+        CHECK(position != std::string::npos);
+        return position;
+    };
+    CHECK(at("#define CPP2_IMPORT_STD") < at("#include <iostream>\n"));
+    CHECK(at("#include <iostream>\n") < at("#include <cmath>\n"));
+    CHECK(at("#include <cmath>\n") < at("#include \"cpp2ad_stack.h\"\n"));
+    CHECK(at("#include \"cpp2ad_stack.h\"\n#include \"cpp2util.h\"\n#include \"cpp2try.h\"\n") <
+          at("#include \"x.h\"\n"));
+    CHECK(at("#include \"x.h\"\n") < at("#include <vector>\n"));
+}

@@ -1,0 +1,11 @@
+// Source: metafunctions.md "union": each alternative has a type, which its
+// accessors name, and `set_` assigns an active alternative, so a `const`
+// alternative cannot be set. Only an `@enum` after the `@union` allows an
+// object without a type, which the union then sees. Upstream fails to parse
+// its own generated code for both.
+// expect-error: (9,24): error: a union alternative cannot be const, since setting it assigns it
+// expect-error: (10,30): error: a union alternative must have a type
+// expect-error: (10,33): error: a union alternative must have a type
+fixed: @union type = { x: const int; y: int; }
+named: @union @enum type = { a; b; }
+main: () = { }

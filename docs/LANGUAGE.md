@@ -164,6 +164,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   other than its parameters, its locals and members after `.`), a function whose return type is deduced and that is not constexpr,
   or a later constexpr member function in its outermost type whose return
   type is deduced or one that is defined after the types.
+- **Member names.** A member of a type cannot have the type's name
+  (`member-named-type`), which in Cpp1 names its constructors; a function,
+  nested type or data member with it does not compile there.
 - **Templates.** Metafunctions come before template parameters, and a
   trailing comma in `<...>` is dropped, as in every list; any other empty
   template parameter or argument is diagnosed, as is a `=` without a
@@ -886,6 +889,17 @@ leaves open.
 
 ## Metafunctions
 
+- **Repeated metafunctions.** A metafunction written twice on one type with
+  the same arguments is `metafunction-repeated`, since it would generate its
+  members twice; `@autodiff<"suffix=_d2">` after `@autodiff` is another use.
+- **Combinations.** A metafunction whose check rejects a member that an
+  earlier metafunction generated reports `metafunction-combination` at the
+  type, once for the two, naming both: `@value @enum` is "'@enum' cannot
+  follow '@value', which generates 'operator<=>'". `@polymorphic_base`, which
+  is not copyable, cannot follow `@enum`, `@flag_enum`, `@struct` or
+  `@cpp1_rule_of_zero`, which leave the type's copy to Cpp1. `@hashable`
+  before `@enum` or `@regex` cannot hash the member they give a type
+  (`hashable-untyped-member`).
 - **Reserved members.** A metafunction reserves exactly the names it
   generates, such as `_value`, `_storage`, `_discriminator` and `@union`'s
   `is_`/`set_` accessors; a member declared with one is
@@ -896,6 +910,8 @@ leaves open.
   accessors cannot name, is `union-anonymous-alternative`. A union generates
   its default, copy and move constructors and assignments and its destructor,
   so declaring one is `union-special-member`; converting ones are allowed.
+  An alternative has a type and is not `const`, since `set_` assigns it
+  (`union-alternative-type`).
   Any Cpp2 type can be an alternative, a pointer or function pointer
   included. A move-only alternative keeps the generated copy members, since
   constraining them without types would work only in
@@ -909,7 +925,8 @@ leaves open.
   a name followed by anything but `:` or `;` is
   `missing-declaration-separator`, so `b = 5;` and `c == 6;` are rejected.
   An enum named `type` is `enum-named-type`, since its enumerators,
-  `a: type == 0`, would be type aliases.
+  `a: type == 0`, would be type aliases. An enum has no base type
+  (`enum-base`), since its value is its only data.
 - **`@regex`** follows Perl's documented rules and diagnoses what Perl
   rejects. Where Perl's result depends on its optimizer, a group in a loop
   keeps its last successful match, as PCRE and Python do; a result perlre

@@ -917,6 +917,18 @@ these differences.
 
 ## Metafunctions
 
+- A metafunction written twice on one type with the same arguments is
+  `metafunction-repeated`; upstream applies it twice, which redefines what it
+  generates.
+- A metafunction whose check rejects a member that an earlier metafunction
+  generated says the two cannot be combined (`metafunction-combination`);
+  upstream reports the member as if it were written, or emits Cpp1 that does
+  not compile, as for `@singleton @value`, `@enum @polymorphic_base` and
+  `@hashable @enum`. `@polymorphic_base` after `@struct` or
+  `@cpp1_rule_of_zero`, whose type stays copyable, is rejected; upstream
+  accepts it.
+- An untyped or `const` `@union` alternative is `union-alternative-type`;
+  upstream fails to parse its own generated code.
 - The default constructor `@value` generates is not `explicit`, so an array of
   values can be list-initialized; upstream's is `explicit`.
 - In a type that applies a metafunction, a member that shares a name a
@@ -951,7 +963,11 @@ these differences.
   generates its own as well, and the Cpp1 compiler reports the redefinition
   in generated code.
 - An `@enum` or `@flag_enum` named `type` is `enum-named-type`; upstream
-  fails to parse its own generated enumerators.
+  fails to parse its own generated enumerators. One with a base type is
+  `enum-base`; upstream fails to parse its own generated code.
+- A member with its type's name is `member-named-type`; upstream emits it,
+  and the Cpp1 compiler reports a misplaced constructor or that the name is
+  not a type.
 - Two `@enum` or `@flag_enum` enumerators with the same name are
   `enum-duplicate-enumerator`, at the second. Upstream generates both, and
   the Cpp1 compiler reports the redeclaration in generated code.
@@ -1084,6 +1100,10 @@ these differences.
   holds a UFCS call or a function expression is parenthesized, since GCC ends
   a member's default argument in a type body at a `, name =` in the lambda's
   template head (`ufcs_default_arguments` port); upstream's does not compile.
+  The first index of a subscript that is not checked (`-no-subscript-checks`,
+  or several indexes) is parenthesized when it begins with a UFCS call or
+  another lambda, since `[[` begins an attribute
+  (`unchecked_subscript_calls` port); upstream's does not compile.
 - Unused-warning attributes: an object named `_` is `auto_<line>_<column>`
   in every scope (upstream numbers function locals `auto_1`, `auto_2`, ...),
   and a local one is `[[maybe_unused]]`. A `that` parameter is always
