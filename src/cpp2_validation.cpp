@@ -963,6 +963,28 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
                     valid = false;
                 }
             }
+            // A pattern that does not parse, other than a parenthesized value,
+            // whose problem the expression's diagnostic reports, before or in
+            // the experiment's forms.
+            const auto group_end = text(pattern) == "(" ? top_level_end(tokens, pattern + 1, {")"}) + 1
+                                                        : pattern + 1;
+            if (valid && (text(pattern) != "(" || group_end != index)) {
+                const auto stop = parser_detail::inspect_pattern_end(tokens, pattern, index,
+                    experiments.enabled("try-operator"), experiments.enabled("comprehension"));
+                if (stop < index &&
+                    stop >= top_level_end(tokens, group_end, {"(", "|", "as", "if"}, index)) {
+                    add(keyword, "expected 'is pattern [(names)] [| pattern]... [as name] "
+                                 "[if guard] = value;' in an inspect alternative");
+                    valid = false;
+                }
+                else if (stop < index) {
+                    add(tokens[stop], "'" + tokens[stop].text + "' " +
+                        (stop == pattern ? "does not begin" : "cannot follow") + " a pattern - "
+                        "a pattern is a type-id or a value, and a value other than a literal is "
+                        "parenthesized, as 'is (x + 1)'");
+                    valid = false;
+                }
+            }
             const auto end = top_level_end(tokens, index + 1, {";"});
             // A value ends at its `;`; one that runs into the close or into
             // the next alternative's `is pattern =` is missing it.
