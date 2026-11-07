@@ -396,6 +396,16 @@ TEST_CASE("lexer reports a literal suffix on an interpolated string literal",
     CHECK(lexer_messages("s := \"(x)\"sv + R\"((x)$)\"s + $R\"((x)$)\" + \"(x)$\";\n").empty());
 }
 
+TEST_CASE("lexer says an unescaped quote in an interpolation ends the literal",
+          "[lexer][lexy][diagnostics][interpolation][hunt]") {
+    using strings = std::vector<std::string>;
+    const auto message = std::string{"a '\"' in an interpolation '(...)$' ends the string "
+        "literal - write a string literal there with escaped quotes, as \\\"dime\\\""};
+    CHECK(lexer_messages("s := \"a (f(\"dime\"))$\";\n") == strings{message});
+    CHECK(lexer_messages("s := \"(x)$ (f(\"dime\"))$\";\n") == strings{message});
+    CHECK(lexer_messages("s := \"a (f(\\\"dime\\\"))$\";\n").empty());
+}
+
 TEST_CASE("lexer ends a literal at its line, also after a backslash",
           "[lexer][lexy][diagnostics][hunt]") {
     using strings = std::vector<std::string>;
