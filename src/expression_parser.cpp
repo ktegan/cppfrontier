@@ -665,10 +665,6 @@ private:
                 !contains(contextual_names, text(start))) {
                 return std::nullopt;
             }
-            if (kind(start + 1) == expression_token_kind::string && joined(start + 1)) {
-                position_ += 2;
-                return literal(start);
-            }
             return name();
         }
         if (*value == expression_token_kind::string) {
@@ -688,8 +684,7 @@ private:
         }
         // After a name, `:` begins a declaration rather than a typed value.
         if (at(":") && (start == 0 || !(is_operand_token(start - 1) ||
-                                        text(start - 1) == ")" || text(start - 1) == "]" ||
-                                        text(start - 1) == ">"))) {
+                                        text(start - 1) == ")" || text(start - 1) == "]"))) {
             return typed_value();
         }
         return std::nullopt;
@@ -1120,6 +1115,14 @@ auto type_operand(const expression_text& text, const expression& node)
             if (const auto found = type_operand(text, node.children[index])) return found;
         }
         return std::nullopt;
+    }
+    // A parenthesized one, `(int)`, is a type too.
+    if (node.kind == expression_kind::group && node.children.size() == 1) {
+        const auto& child = node.children.front();
+        if (child.kind == expression_kind::name && child.last == child.first + 1 &&
+            is_fundamental_type_name(text.tokens[child.first].text)) {
+            return type_operand_use{child.first, false};
+        }
     }
     const auto cpp2_prefix = node.kind == expression_kind::prefix &&
         (text.tokens[node.op].text == "!" || text.tokens[node.op].text == "+" ||

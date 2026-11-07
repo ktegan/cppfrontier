@@ -132,7 +132,7 @@ auto validate_captures(const token_list& tokens,
         }
         // A function expression's interpolated captures are already replaced.
         const auto interpolated = value.kind == token_kind::string_literal &&
-            parser_detail::replace_interpolated_captures(value.text, [](const std::string&) {
+            parser_detail::replace_interpolated_captures(value.text, [](const std::string&, bool) {
                 return std::string{};
             }) != value.text;
         if ((value.text != "$" && !interpolated) || position < post_end) continue;
@@ -1146,6 +1146,24 @@ auto validate_cpp1_braces(const source_text& source) -> std::vector<diagnostic> 
     return diagnostics;
 }
 
+// An interpolation's expression is checked as an expression outside a string.
+auto validate_interpolations(const token_list& tokens, bool try_operator, bool type_operators,
+                             std::vector<diagnostic>& diagnostics) -> void {
+    for (const auto& value : tokens) {
+        if (value.kind != token_kind::string_literal) continue;
+        for (const auto& part : parser_detail::interpolation_tokens(value)) {
+            const auto roles = roles_of(part, try_operator, type_operators);
+            validate_prefix_operators(part, roles, diagnostics);
+            validate_is_as_chains(part, roles, diagnostics);
+            if (!try_operator) validate_conditional_operator(part, diagnostics);
+            validate_pointer_to_member(part, diagnostics);
+            validate_cpp1_words(part, diagnostics);
+            validate_legacy_types(part, diagnostics);
+            validate_interpolations(part, try_operator, type_operators, diagnostics);
+        }
+    }
+}
+
 auto validate_cpp2(const token_list& tokens, const experiment_set& experiments)
     -> std::vector<diagnostic> {
     auto diagnostics = std::vector<diagnostic>{};
@@ -1170,6 +1188,8 @@ auto validate_cpp2(const token_list& tokens, const experiment_set& experiments)
     validate_function_type_colon(tokens, diagnostics);
     validate_typed_value_initializer(tokens, diagnostics);
     validate_inspect(tokens, experiments, diagnostics);
+    validate_interpolations(tokens, try_operator, experiments.enabled("type-operators"),
+                            diagnostics);
     std::sort(diagnostics.begin(), diagnostics.end(), compare_by_source);
     return diagnostics;
 }

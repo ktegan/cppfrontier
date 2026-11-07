@@ -84,12 +84,15 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Using and namespace aliases.** `using M::_;` may precede the definition of `M`: a
   namespace that a using-directive or a namespace alias names is declared
   first, and a namespace alias named earlier in its namespace is declared
-  before that use, as a constant is. A
+  before that use, as a constant is. A declaration after a
+  using-directive, in its namespace or one enclosing it, that moves ahead of
+  an earlier use moves the directive ahead first, so its names are found as
+  in source order. A
   using-declaration `using M::f;` of a Cpp2 function is declared where it
   appears; when an `f` declared after it is declared in source order, as
   one whose signature names a type is, it waits until each such `f` is
-  declared, moved ahead of an earlier use or at its place, else follows
-  every declaration.
+  declared or moved ahead of an earlier use, and a definition that uses the
+  name it declares follows it.
 - **Deduced return types and `==` functions.** A function whose return type
   is deduced, such as `f: () = 10;`, may be called, and a `==` function
   evaluated, before its definition: a function or object definition that
@@ -97,8 +100,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   token, is defined after it, in its namespaces, and namespace-scope objects
   keep their order of initialization. A function that calls its own name
   also follows that name's other overloads. Of definitions that wait for
-  each other, the earliest is defined first, then each that waited only for
-  it. A default argument or a data member's initializer is part of a declaration,
+  each other, the earliest that waits only through member calls, `x.f()`,
+  which may call a member rather than `f`, and calls of functions whose
+  result type is declared, which need only their declarations, is defined
+  first, else the
+  earliest, then each that waited only for it. A default argument or a data member's initializer is part of a declaration,
   so it cannot call a later one.
 - **Object aliases** are `constexpr` in a function, `inline constexpr` at
   namespace scope and `static constexpr` members at type scope. A typed one
@@ -113,8 +119,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   function of either, which the class cannot evaluate before it is complete. A
   constexpr member function is defined in its type unless it names a type
   outside its outermost type, a nested type that derives from or holds its
-  enclosing type (which is defined after it), something declared later, or a
-  function whose return type is deduced and that is not constexpr.
+  enclosing type (which is defined after it), something declared later, a
+  function whose return type is deduced and that is not constexpr, or a
+  later constexpr member function in its outermost type whose return type
+  is deduced or one that is defined after the types.
 - **Templates.** Metafunctions come before template parameters, and a
   trailing comma in `<...>` is dropped, as in every list. A template
   parameter declared twice, and a pack that is not the last parameter of a
@@ -239,7 +247,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `= ()` is `T{a, b}` or `T{}`, and in an `operator=` a member or base set from
   a list, by its declared initializer or a leading `m = (a, b);`, is assigned
   `M{a, b}`. A returned or default `(x)` is `T{x}` too, but `{x}` for
-  `cpp1_ref<T>`, `cpp1_rvalue_ref<T>` or an alias of one, which it binds.
+  `cpp1_ref<T>`, `cpp1_rvalue_ref<T>` or an alias of one, a `decltype` type or
+  a returned type parameter (which `forward x: T` deduces as a reference),
+  which may be a reference that it binds.
 - **Generated assignments** follow types.md's graphic. A copy constructor
   `(out this, that)` gives the move constructor, and also both assignments
   when no more specific copy or move function is written; a copy assignment
@@ -425,7 +435,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 ## Expressions
 
 - **`(x)` is grouping** everywhere, including a `for` range; a list needs two
-  or more elements, or is a pack expansion `(xs...)`.
+  or more elements, or is a pack expansion `(xs...)`. So in a function that
+  deduces its return type, `return (x);` and `= (x);` return what `return x;`
+  does: the parentheses never make a `-> forward _` return a reference. (A
+  declared return type is initialized from `(x)` as `T{x}`; see "Constructors
+  are `explicit`".)
 - **No comma operator.** A list `(a, b)` is never the Cpp1 comma operator
   (common.md "Lists and commas"): as an operand, argument, condition or index
   it is `comma-operator`, and inside a list it is a nested initializer. A
@@ -467,7 +481,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   and `f() + 1` for a function returning a pointer.
 - **A fundamental type is not an operand.** `i32`, `int`, `double` and the
   other fundamental type names are types, so as an operand of a binary or
-  prefix operator they are `type-as-operand`: `v is int | double` tests
+  prefix operator, or alone in parentheses as in the value pattern
+  `is (int)`, they are `type-as-operand`: `v is int | double` tests
   `is int` and then uses `double` as a value (`type-after-is`, suggesting
   `v is int || v is double`). Template arguments, `sizeof(int)`, `int(3)`
   and the type of a typed value are unaffected.
@@ -547,7 +562,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Interpolation.** An interpolation `(...)$` ends at the `)` that matches
   its `(`, so `(f()$)$` captures `f()`. A `)$` with no matching `(` is an
   error; the adjacent literals `")" "$"` write it literally. A capture in an
-  interpolation, as outside one, belongs to a function expression or a
+  interpolation, also in a string literal there as in `("[(x$)$]")$`, as
+  outside one, belongs to a function expression or a
   postcondition (its condition or message), and elsewhere is
   `unsupported-capture`. A `$` follows the expression it captures
   (`invalid-capture`) and appears at most once in a postfix expression, so
@@ -558,14 +574,22 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   An ordinary string's interpolation is read with the string's escapes
   removed (`\"` is `"`, `\\` is `\`), except inside a character literal,
   which is spelled as in Cpp1 (`('\n')$`, `('\\')$`); its `)` and format
-  specification are found outside its string and character literals.
+  specification are found outside its string and character literals, and a
+  raw string literal in it ends at its own `)d"`, as in
+  `(std::string(R\"d(q\")d\"))$`.
   Outside those literals a backslash escapes only `"` and `\`, so
-  `(\n)$` is an error.
+  `(\n)$` is an error. A format specification `(expr:spec)$` is not
+  code: it ends at the first `)`, so its fill may be a quote, as in
+  `(x:'^9)$`, but not `)`, and a `(` before that `)` begins an
+  interpolation in it, so `(Name: (x)$)` is text around `(x)$`.
   An empty interpolation, `()$` or `( )$`, is `empty-interpolation`.
   An interpolation is a `std::string`, so a prefixed literal (`u8`, `u`,
   `U`, `L`) cannot hold one: `u8"(x)$"` and `$u8R"((x)$)"` are errors.
   Nor can a literal with a suffix, which calls a literal operator:
   `"(x)$"sv` is an error.
+  A string literal in an interpolation interpolates and is checked as one
+  outside it, except that it may hold a `)$` with no `(`, as text:
+  `(std::string(\")$\"))$` is `)$`.
 
 ## Statements
 
@@ -650,7 +674,9 @@ leaves open.
   last use, in its own expansion: `g(CPP2_FORWARD(xs)...)`.
 - **Returned names.** Where the return type is deduced by `decltype`, a
   returned name is not moved, since `cpp2::move(x)` would return a reference;
-  elsewhere `return x;` is left to Cpp1's implicit move.
+  elsewhere `return x;` is left to Cpp1's implicit move. A grouped `(x)`
+  returned from a declared type is `T{x}`, which Cpp1 does not move, so `x`
+  is moved there at its last use.
 - **`move this`.** In a `move this` member function, a mention of a member,
   an inherited one included, a template base's too, is a use of `this`, and the last one moves the
   object, `cpp2::move(*this).m`. A nested type, a type alias, an `==` member

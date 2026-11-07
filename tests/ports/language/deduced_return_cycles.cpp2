@@ -3,11 +3,25 @@
 // that seem to wait for each other follow in source order, each as soon as
 // it is the earliest left in the cycle, with the others that wait for it.
 // Here `helper` seems to call `value`, through the member call
-// `opt.value()`, while `value` calls `helper`; `early` waits for both.
+// `opt.value()`, while `value` calls `helper`; `early` waits for both. A
+// definition that waits only through such a member call is defined first,
+// as `R::helper` is, before the earlier `R::value`, as is one that waits
+// only for functions whose result type is declared, as `D::up` is, before
+// the earlier `D::down`.
 // Upstream emits the definitions in source order, which does not compile.
+D: namespace = { base: int == 2; }
+D: namespace = { down: (n: int) -> int == { if n <= 0 { return base; } return up(n - 1); } }
+D: namespace = { twice_n: int == n() * 2; }
+D: namespace = { up: (n: int) -> _ == { if n <= 0 { return 0; } return down(n - 1) + 1; } }
 early: () -> _ = helper(1) + show(2);
 helper: (x: int) -> _ = std::optional<int>(x).value() + 1;
 value: (x: int) -> _ = helper(x) * 10;
 show: (x: int) -> _ = show(x * 1.5) + 1.0;
 show: (x: double) -> _ = x * 2.0;
-main: () = std::cout << early() << " " << value(3) << "\n";
+R: namespace = {
+    value: (x: int) -> _ = helper(x) * 100;
+    helper: (x: int) -> _ = std::optional<int>(x).value() + 2;
+}
+using D::_;
+main: () = std::cout << early() << " " << value(3) << " " << R::value(1) << " " << twice_n << up(3) << "\n";
+D: namespace = { n: () -> int == base + 1; }

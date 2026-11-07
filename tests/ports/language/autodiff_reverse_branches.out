@@ -6,3 +6,5 @@ nested 0.3 1.2: d/dx 1, d/dy 1
 nested 0.8 1.2: d/dx 1, d/dy 1
 two -0.5: d/dx 1
 two 1.2: d/dx 1
+scoped -0.5: d/dx 1
+scoped 1.2: d/dx 1

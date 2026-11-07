@@ -473,8 +473,9 @@ entry here is the reference for its exact rules and implementation.
   `try-operator` rules apply in it. The initializer must be one `value as
   T` (`let-else-initializer`), and the block's last statement `return`,
   `throw`, `break`, `continue`, a call to `std::terminate`, `std::abort`,
-  `std::exit`, `std::quick_exit` or `std::unreachable`, or an `if` with an
-  `else` whose branches each end so (`let-else-falls-through`). The names
+  `std::exit`, `std::quick_exit` or `std::unreachable`, an `if` with an
+  `else` whose branches each end so, or a block that ends so
+  (`let-else-falls-through`). The names
   are declared at a scope item after the statement, so they are not in
   scope in the initializer or the block. The flow analyses treat the block
   as a path that leaves; the names are references into the value, which is

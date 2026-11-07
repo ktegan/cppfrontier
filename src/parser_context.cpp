@@ -1,6 +1,7 @@
 #include "parser_context.hpp"
 
 #include "cpp1_expression_renderer.hpp"
+#include "cpp1_text.hpp"
 
 #include <algorithm>
 #include <array>
@@ -267,6 +268,15 @@ auto token_cursor::source_at(source_position begin, source_position end) const -
     const auto key = [](source_position value) { return std::pair{value.line, value.column}; };
     auto result = std::string{};
     auto position = begin;
+    // Appends `text`, apart from a word it would otherwise join, as in `}x`
+    // after a function expression's replacement by its name.
+    const auto append = [&](std::string_view text) {
+        if (!result.empty() && !text.empty() && detail::is_identifier_continue(result.back()) &&
+            detail::is_identifier_continue(text.front())) {
+            result += ' ';
+        }
+        result += text;
+    };
     // Replacements are ordered by start; each one taken covers those nested in it.
     const auto first = std::lower_bound(replacements_->begin(), replacements_->end(), begin,
         [&](const auto& replacement, source_position value) {
@@ -278,10 +288,12 @@ auto token_cursor::source_at(source_position begin, source_position end) const -
             if (key(replacement.span.begin) >= key(end)) break;
             continue;
         }
-        result += source_->text_between(position, replacement.span.begin) + replacement.text;
+        append(source_->text_between(position, replacement.span.begin));
+        append(replacement.text);
         position = replacement.span.end;
     }
-    return result + source_->text_between(position, end);
+    append(source_->text_between(position, end));
+    return result;
 }
 
 auto token_cursor::quoted(const token& written) const -> std::string {
@@ -749,6 +761,22 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
     return true;
 }
 
+auto token_cursor::strip_grouping(std::size_t& begin, std::size_t& end) const -> void {
+    const auto keeps = [&] {
+        return token_at(begin + 1).text == ":" ||
+            (end > begin + 3 && parameter_passing_style(token_at(begin + 1).text).has_value());
+    };
+    while (end > begin + 2 && token_at(begin).text == "(" && !keeps() &&
+           bracket_close(*tokens_, begin, end) == end - 1 &&
+           find_top_level(*tokens_, begin + 1, end - 1, angle_rule::expression,
+               [&](std::size_t position) {
+                   return token_at(position).text == "," || token_at(position).text == "...";
+               }) == end - 1) {
+        ++begin;
+        --end;
+    }
+}
+
 auto token_cursor::diagnose_top_level_comma(std::size_t begin, std::size_t end, angle_rule rule)
     -> bool {
     end = std::min(end, token_count());
@@ -1003,7 +1031,9 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
         for (std::size_t ordinal = 0; ordinal < interpolations.size(); ++ordinal) {
             const auto& nested = interpolations[ordinal];
             if (nested.find_first_not_of(" \t\r\n") == std::string::npos) {
-                return problem("empty-interpolation", index);
+                auto found = problem("empty-interpolation", index);
+                found.offset = interpolated_offset(literal, ordinal, 0) - 1;
+                return found;
             }
             const auto parsed = parse_expression_text(nested, try_operator, comprehension);
             auto inner = find_expression_problem(parsed, false, false, try_operator,
@@ -1625,7 +1655,7 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
             const auto& value = token_at(position);
             if (value.kind == token_kind::string_literal) {
                 auto literal = replace_interpolated_captures(value.text,
-                    [&](const std::string& expression) {
+                    [&](const std::string& expression, bool) {
                         return add(expression, value.span.begin);
                     });
                 if (literal == value.text) continue;
