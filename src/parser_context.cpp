@@ -965,6 +965,23 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
     // A statement keyword outside every parsed expression is never an operand,
     // though one inside a `{ ... }` that does not parse follows from that.
     const auto unparsed = find_unparsed_tokens(tree);
+    // A requires expression whose `(` or `{` is left open is the error at it.
+    for (const auto index : unparsed) {
+        if (tree.tokens[index].text != "requires" ||
+            tree.tokens[index].kind != expression_token_kind::identifier) {
+            continue;
+        }
+        auto at = index + 1;
+        if (at < tree.tokens.size() && tree.tokens[at].text == "(") {
+            const auto close = detail::bracket_close(tree.tokens, at, tree.tokens.size());
+            if (!close) return problem("unmatched-open-parenthesis", at);
+            at = *close + 1;
+        }
+        if (at < tree.tokens.size() && tree.tokens[at].text == "{" &&
+            !detail::bracket_close(tree.tokens, at, tree.tokens.size())) {
+            return problem("unmatched-open-brace", at);
+        }
+    }
     const auto brace = std::find_if(unparsed.begin(), unparsed.end(),
                                     [&](auto index) { return tree.tokens[index].text == "{"; });
     // With the `comprehension` experiment, a `for` that does not begin one is
@@ -1405,6 +1422,7 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                                      "inside its parentheses"}
                    : code == "unmatched-open-parenthesis" ? std::string{"expected ')'"}
                    : code == "unmatched-open-bracket" ? std::string{"expected ']'"}
+                   : code == "unmatched-open-brace" ? std::string{"expected '}'"}
                    : code == "incomplete-expression"
                        ? "'" + word + "' is not part of an expression - is an operand missing?"
                    : code == "type-as-operand" ? "'" + word + "' is a type, not a value"

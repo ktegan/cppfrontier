@@ -1384,6 +1384,12 @@ TEST_CASE("after a brace without its match only the unmatched braces and the fir
     // Only the first error is reported with the unmatched brace.
     CHECK(reported("a: int = 1 +;\nmain: () = {\n    x: int;\n    f(x);\n}\n}\n") ==
           list{"1:12 incomplete-expression", "6:1 unmatched-close-brace"});
+    // A requires expression's `{` left open is the unmatched brace.
+    CHECK(reported("c: <T> concept = requires (c: T, inout m: T) {\n    c.begin();\n"
+                   "    m.clear();\nmain: () = {\n    x := 1;\n}\n") ==
+          list{"1:46 unmatched-open-brace"});
+    CHECK(reported("f: <T> (x: T) -> bool = requires (x: T {\n    x + x;\n};\n") ==
+          list{"1:34 unmatched-open-parenthesis"});
 }
 
 TEST_CASE("an alias or an object without an initializer reports its missing ';' at the end of "
