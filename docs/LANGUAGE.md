@@ -460,7 +460,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   and `f() + 1` for a function returning a pointer.
 - **A fundamental type is not an operand.** `i32`, `int`, `double` and the
   other fundamental type names are types, so as an operand of a binary or
-  prefix operator they are `type-as-operand`: `v is int | double` tests
+  prefix operator, or alone in parentheses as in the value pattern
+  `is (int)`, they are `type-as-operand`: `v is int | double` tests
   `is int` and then uses `double` as a value (`type-after-is`, suggesting
   `v is int || v is double`). Template arguments, `sizeof(int)`, `int(3)`
   and the type of a typed value are unaffected.

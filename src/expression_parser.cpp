@@ -1107,6 +1107,14 @@ auto type_operand(const expression_text& text, const expression& node)
         }
         return std::nullopt;
     }
+    // A parenthesized one, `(int)`, is a type too.
+    if (node.kind == expression_kind::group && node.children.size() == 1) {
+        const auto& child = node.children.front();
+        if (child.kind == expression_kind::name && child.last == child.first + 1 &&
+            is_fundamental_type_name(text.tokens[child.first].text)) {
+            return type_operand_use{child.first, false};
+        }
+    }
     const auto cpp2_prefix = node.kind == expression_kind::prefix &&
         (text.tokens[node.op].text == "!" || text.tokens[node.op].text == "+" ||
          text.tokens[node.op].text == "-");

@@ -589,8 +589,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   that returns one, `f() + 1`, are checked as the pointer name is; upstream
   checks none of them (and of a call only `f()[i]`, `f()++` and `f()--`).
 - A fundamental type name as an operand, as `double` in `v is int | double`,
-  is `type-after-is` or `type-as-operand`; upstream emits Cpp1 that does not
-  compile.
+  or parenthesized, as in `is (int)`, is `type-after-is` or
+  `type-as-operand`; upstream emits Cpp1 that does not compile.
 - An `inspect` result type that is deduced (`-> _`, `-> *const _`) or `void`
   is diagnosed, since each value converts to it; upstream emits Cpp1 that does
   not compile.
