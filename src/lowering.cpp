@@ -2544,7 +2544,8 @@ auto is_alias_defined_out_of_line(const ir_declaration& type, const ir_declarati
 }
 
 // The members of `type` in order, but each alias defined out of line after
-// those its value names.
+// those its value names, and after the nested types it names, whose own
+// aliases it may use.
 auto out_of_line_order(const ir_declaration& type) -> std::vector<const ir_declaration*> {
     auto result = std::vector<const ir_declaration*>{};
     auto placed = std::set<const ir_declaration*>{};
@@ -2558,7 +2559,7 @@ auto out_of_line_order(const ir_declaration& type) -> std::vector<const ir_decla
                     const auto end = std::min(text.find("::", begin), text.size());
                     for (const auto& other : type.members) {
                         if (other.name == text.substr(begin, end - begin) &&
-                            is_alias_defined_out_of_line(type, other)) {
+                            (is_nested_type(other) || is_alias_defined_out_of_line(type, other))) {
                             self(self, other);
                         }
                     }

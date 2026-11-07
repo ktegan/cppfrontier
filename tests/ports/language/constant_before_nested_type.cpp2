@@ -1,0 +1,20 @@
+// Source: hello-world.md "Order-independent by default": a constant of a
+// type that names a constant of a nested type declared after it, here an
+// enumerator, is defined after that nested type's constants, also in a type
+// template, so it can be used in a constant expression.
+o: type = {
+    pick: color == color::green;
+    pair: std::pair<color, int> == (color::red, inner::k);
+    color: @enum type = { green; red; }
+    inner: type = { k: int == 4; }
+}
+t: <T> type = {
+    pick: mode == mode::b;
+    mode: @enum type = { a; b; }
+}
+main: () = {
+    static_assert(o::pick == o::color::green);
+    static_assert(t<int>::pick == t<int>::mode::b);
+    std::cout << o::pick.to_string() << " " << o::pair.first.to_string() << o::pair.second
+              << " " << t<long>::pick.to_string() << "\n";
+}
