@@ -700,7 +700,8 @@ auto scope_model::outside_function_expression(const entry& value, scope_point po
     -> bool {
     if ((value.kind != entry_kind::object && value.kind != entry_kind::parameter &&
          value.kind != entry_kind::statement_parameter) ||
-        value.is_static_or_alias) {
+        value.is_static_or_alias || scopes_[value.scope].kind == scope_kind::namespace_scope ||
+        scopes_[value.scope].kind == scope_kind::type) {
         return false;
     }
     auto crossed = false;
