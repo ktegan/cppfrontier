@@ -1538,3 +1538,14 @@ TEST_CASE("a declaration a syntax error may have dropped hides the flow analyses
     REQUIRE(linear.diagnostics.size() == 1);
     CHECK(linear.diagnostics.front().span.begin.line == 5);
 }
+
+TEST_CASE("a block after an expression is reported at the block, before the next statement",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("f: (n: int) = {\n    e := n;\n    e < 0 { return; }\n"
+                       "    if n == 1 { return; }\n}\n", "braced-list", 3, 11));
+    CHECK(rejects_once("f: (n: int) = {\n    move { std::cout << n; }\n"
+                       "    for (1, 2) do (i) { }\n}\n", "braced-list", 2, 10));
+    const auto block = translates("f: (n: int) = {\n    e := n;\n    e < 0 { return; }\n}\n");
+    REQUIRE(block.diagnostics.size() == 1);
+    CHECK(block.diagnostics.front().message.starts_with("a block '{ ... }' cannot follow"));
+}

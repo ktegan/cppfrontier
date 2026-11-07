@@ -902,7 +902,17 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
                              bool try_operator, bool comprehension)
     -> std::optional<expression_problem> {
     const auto problem = [&](std::string_view code, std::size_t token) {
-        return expression_problem{code, token, tree.tokens[token].text};
+        auto found = expression_problem{code, token, tree.tokens[token].text};
+        // A `{ ... }` that holds a `;` is a block.
+        if (code == "braced-list") {
+            const auto close = detail::bracket_close(tree.tokens, token, tree.tokens.size());
+            const auto end = close.value_or(tree.tokens.size());
+            const auto semicolon = detail::find_top_level(tree.tokens, token + 1, end,
+                [](std::size_t) { return std::optional<std::size_t>{}; },
+                [&](std::size_t at) { return tree.tokens[at].text == ";"; });
+            if (semicolon < end) found.after = ";";
+        }
+        return found;
     };
     // With the `comprehension` experiment, a `for` that does not begin one is
     // missing its `yield`, or, when one follows, has a malformed head.
@@ -1340,8 +1350,12 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                            : std::string{"an assignment is not a value, also in a fold - fold "
                                          "a call instead, as '(v.push_back(xs), ...)'"}
                    : code == "braced-list"
-                       ? std::string{"a braced list '{...}' is not Cpp2; write '(...)' or a "
-                                     "typed value ':T = (...)'"}
+                       ? problem->after == ";"
+                           ? std::string{"a block '{ ... }' cannot follow an expression - is "
+                                         "an 'if' or 'while' missing before the expression, "
+                                         "or a ';' after it?"}
+                           : std::string{"a braced list '{...}' is not Cpp2; write '(...)' or a "
+                                         "typed value ':T = (...)'"}
                    : code == "comma-operator"
                        ? problem->after.empty()
                            ? std::string{"Cpp2 has no comma operator, and a list '(a, b)' is "

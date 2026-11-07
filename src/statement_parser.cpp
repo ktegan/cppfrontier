@@ -48,7 +48,7 @@ auto begins_statement_after_operand(const token_list& tokens, std::size_t positi
         previous.kind == token_kind::string_literal ||
         previous.kind == token_kind::character_literal ||
         previous.kind == token_kind::pointer_dereference || previous.text == ")" ||
-        previous.text == "]" || previous.text == "++" || previous.text == "--" ||
+        previous.text == "]" || previous.text == "}" || previous.text == "++" || previous.text == "--" ||
         previous.text == "this" || previous.text == "true" || previous.text == "false" ||
         previous.text == "nullptr";
 }
