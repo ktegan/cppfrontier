@@ -50,6 +50,8 @@ struct local_state final {
     // An `out` parameter or named return value, which every return must initialize.
     bool returned = false;
     bool named_return = false;
+    // Initialized on a path that left the scope, as by `return`.
+    bool initialized_before_leaving = false;
     // The number of loops enclosing the declaration.
     int loop_depth = 0;
     // A local or parameter whose explicit moves are followed (experiment
@@ -520,7 +522,11 @@ auto join(const analysis_state& before, const std::vector<const analysis_state*>
         // A local reported on any path is not reported again.
         for (auto& [symbol, local] : result.locals) {
             const auto found = path->locals.find(symbol);
-            if (found != path->locals.end()) local.reported = local.reported || found->second.reported;
+            if (found == path->locals.end()) continue;
+            local.reported = local.reported || found->second.reported;
+            local.initialized_before_leaving = local.initialized_before_leaving ||
+                found->second.initialized_before_leaving ||
+                (path->leaves && found->second.initialization != initialization_state::uninitialized);
         }
         if (path->leaves && !all_leave) continue;
         for (auto& [symbol, local] : result.locals) {
@@ -879,7 +885,8 @@ auto report_uninitialized(const local_state& local, std::vector<diagnostic>& dia
     diagnostics.push_back({
         "use-before-initialization", diagnostic_severity::error, local.declaration,
         described(local) +
-            (local.initialization == initialization_state::partial
+            (local.initialization == initialization_state::partial ||
+                     local.initialized_before_leaving
                 ? " must be initialized on every path" : " is never initialized") +
             out_hint(local)});
 }
