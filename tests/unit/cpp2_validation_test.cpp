@@ -1746,6 +1746,14 @@ TEST_CASE("a catch without a try is reported, and its block read on",
     CHECK(rejects_once("main: () = {\n    catch (_) { }\n}\n", "catch-without-try", 2, 5));
 }
 
+TEST_CASE("an initializer or expression body with a '{' left open is reported at the brace",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("c: (t: int) -> int = inspect t -> int {\n    is 1 = 2;\n    is 2 = 3;\n"
+                       "    is _ = 4;\n\nmain: () = {\n    x := 1;\n}\n",
+                       "unmatched-open-brace", 1, 39));
+    CHECK(rejects_once("v: std::vector<int> = {1, 2;\nmain: () = { }\n", "unmatched-open-brace", 1, 23));
+}
+
 TEST_CASE("a requires clause with a '(' left open is reported there, and the body still read",
           "[validation][recovery][hunt]") {
     CHECK(rejects_once("box: <T> type requires (T().size( == 0) = {\n    public v: T = ();\n}\n"

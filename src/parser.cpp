@@ -1087,8 +1087,9 @@ private:
     }
 
     // The end of the value at `begin`: its `;`, or a later position where
-    // `stop` holds. A value with a bracket left open ends at the first `;`
-    // after the bracket.
+    // `stop` holds. A value with a `(` or `[` left open ends at the first `;`
+    // after the bracket; one with a `{` left open, which holds statements or
+    // alternatives, holds the rest of the text.
     template<class Stop>
     auto value_end(std::size_t begin, Stop stop) -> std::size_t {
         auto unclosed = std::optional<std::size_t>{};
@@ -1097,6 +1098,10 @@ private:
                 return token_at(position).text == ";" || (position != begin && stop(position));
             },
             [&](std::size_t open) { if (!unclosed) unclosed = open; });
+        if (unclosed && token_at(*unclosed).text == "{") {
+            add_diagnostic("unmatched-open-brace", token_at(*unclosed).span, "expected '}'");
+            return context_.token_count() - 1;
+        }
         return unclosed ? parser_detail::unclosed_end(tokens_, *unclosed, end) : end;
     }
 
