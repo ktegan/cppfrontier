@@ -865,7 +865,8 @@ private:
                 token(index - 1) != "operator") {
                 return true;
             }
-            // `operator()<T>` and `operator[]<T>`.
+            // `operator+<T>`, `operator()<T>` and `operator[]<T>`.
+            if (index >= node.first + 2 && token(index - 2) == "operator") return true;
             if (index >= node.first + 3 && token(index - 3) == "operator" &&
                 (token(index - 1) == ")" || token(index - 1) == "]")) {
                 return true;
