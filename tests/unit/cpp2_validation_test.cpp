@@ -896,6 +896,12 @@ TEST_CASE("a declared name is not qualified", "[validation][recovery][hunt]") {
     CHECK(rejects_once("main: () = {\n    std::x := 1;\n}\n", "qualified-declaration-name", 2, 5));
     CHECK(rejects_once("T: type = {\n    a::b: int = 0;\n}\n", "qualified-declaration-name", 2, 5));
     CHECK(rejects_once("f: (std::x: int) = { }\n", "qualified-declaration-name", 1, 5));
+    // A line that declares a qualified name is Cpp2, not a Cpp1 line.
+    CHECK(rejects_once("a: namespace = { }\na::b: namespace = { }\n",
+                       "qualified-declaration-name", 2, 1));
+    CHECK(rejects_once("a::t: type = { }\n", "qualified-declaration-name", 1, 1));
+    CHECK(rejects_once("a::x := 1;\n", "qualified-declaration-name", 1, 1));
+    CHECK(rejects_once("a::t: <T> type = { }\n", "qualified-declaration-name", 1, 1));
     CHECK(rejects_once("f: (x::y) = { }\n", "invalid-parameter-declaration", 1, 5));
     CHECK(rejects_once("main: () = {\n    for (1, 2) do (a::b) { }\n}\n",
                        "invalid-for-parameter", 2, 19));

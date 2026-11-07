@@ -829,6 +829,10 @@ leaves open.
 
 - **`using` lines.** A `using` line is Cpp2 exactly in the documented forms
   `using a::b;` and `using a::_;`.
+- **Qualified declarations.** A line that declares a qualified name as Cpp2,
+  `a::b: namespace`, `a::t: type`, `a::t: <T>`, `a::m: @`, or `a::x :=`, is
+  Cpp2, so it is `qualified-declaration-name`, as such a declaration is
+  after another Cpp2 one on its line.
 - **Byte order mark.** A leading UTF-8 byte order mark is skipped.
 - **Includes.** `#include "x.h2"` includes the generated `x.h`, also when a
   comment follows it on its line. Every `#include` line is copied, each

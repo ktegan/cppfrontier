@@ -1113,6 +1113,9 @@ these differences.
 - Only the first branch of an `#if`/`#elif`/`#else` counts Cpp1 braces, as
   if it were taken. Upstream counts every branch, and counts once when every
   branch, `#else` included, opens the same number.
+- A line that declares a qualified name as Cpp2, `a::b: namespace = { }`,
+  is Cpp2 and diagnosed (`qualified-declaration-name`); upstream copies it as
+  a Cpp1 line, which does not compile.
 - A leading UTF-8 byte order mark is skipped; upstream reads the file as Cpp1.
 - `#include "x.h2"` followed by a comment, spaces or the carriage return of
   a CRLF line includes `x.h`; upstream changes the line only when it ends
