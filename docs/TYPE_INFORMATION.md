@@ -113,7 +113,8 @@ states the rules in full.
   member call.
 - **Qualified UFCS.** `x.N::f(args)` is the free call `N::f(x, args)`,
   unless `N::f` is a function with a `this` parameter of a type declared
-  here, or `N` is a base of the enclosing type. Another type from Cpp1 code
+  here, or `N` is a base of the enclosing type (overloads with and without
+  `this` give `CPP2_UFCS(N::f)`, which tries both). Another type from Cpp1 code
   gets the free call. GCC and Clang each
   reject one of the two spellings before choosing, so both cannot be
   emitted.

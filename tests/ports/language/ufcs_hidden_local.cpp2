@@ -5,7 +5,9 @@
 // call `x.f()`; upstream emits `CPP2_UFCS(f)(x)`, whose free-call test names
 // the local and fails as "not captured". With template arguments, as for a
 // call `f := y.f<T>()` in the initializer of `f`, it is `x.template f<T>()`,
-// since `x` may be dependent.
+// since `x` may be dependent. A namespace-scope object or a data member is
+// not such a local: a function expression names it, so `x.f()` stays UFCS.
+#include <functional>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -29,6 +31,16 @@ report: (b: box, total: int) = {
 wrapper: @value type = {
     pick: <T> (this) -> T = T(1);
     other: <T> (this) -> T = T(2);
+}
+
+triple: std::function<int(int)> = :(x: int) -> int = x * 3;
+
+adder: @value type = {
+    public add: std::function<int(int)> = :(x: int) -> int = x + 100;
+    run: (this, n: int) -> int = {
+        each := :(x: int) -> int = x.add() + x.triple();
+        return each(n);
+    }
 }
 
 picks: <W> (w: W) -> int = {
@@ -56,4 +68,5 @@ main: () = {
         std::cout << each(b) + total << "\n";
     }
     std::cout << picks(wrapper()) << "\n";
+    std::cout << adder().run(2) << "\n";
 }

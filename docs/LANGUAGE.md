@@ -565,8 +565,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   its line. A line comment ends with its line too; one kept in the Cpp1 code
   drops a trailing backslash.
 - **Numbers** are Cpp1 literals, user-defined literals included. A `.`
-  before a name or another `.` ends one, so `1.f()` is a UFCS call and
-  `0..<n` a range. A sign continues a number only after its exponent, `e`
+  before a name, `::` or another `.` ends one, so `1.f()` and `1.::f()` are
+  UFCS calls and `0..<n` a range. A sign continues a number only after its exponent, `e`
   in a decimal literal and `p` in a hexadecimal one, so `0x1e+2` is
   `0x1e + 2`, as upstream reads it. A `0x` or `0b` prefix must be followed
   by a digit of its base: `0x;` and `0b2` are errors.
@@ -586,12 +586,15 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   enclosing function, which the function expression cannot name.
 - **Qualified UFCS.** When `N::f` resolves to a function with a `this`
   parameter of a type this translation unit declares (`N` may be an alias
-  of one), or `N` is a base the enclosing type declares with `this: N`, Cpp1
-  types included, `x.N::f(args)` is the member call `x.N::f(args)`, a
+  of one, and the name may begin with `::`), or `N` is a base the
+  enclosing type declares with `this: N`, Cpp1 types included, `x.N::f(args)` is the member call `x.N::f(args)`, a
   non-virtual call of that class's function, as `this.Base::f()` in an
   override.
   Otherwise, as for a namespace or a static function, it is the free call
-  `N::f(x, args)` (`vec.std::ranges::sort(...)` in the docs).
+  `N::f(x, args)` (`vec.std::ranges::sort(...)` in the docs). When the
+  type declares `f` both with and without `this`, the call is
+  `CPP2_UFCS(N::f)(x, args)`, which tries the member call first, as
+  upstream.
 - **Casts.** `unchecked_cast` is the one spelling for every type-unsafe cast:
   it reinterprets when no `static_cast` exists (expressions.md "Casts").
   `reinterpret_cast`, `const_cast`, prefix `*` and the other Cpp1-only forms

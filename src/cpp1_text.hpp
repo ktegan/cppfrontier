@@ -36,8 +36,8 @@ inline auto names_word(std::string_view text, std::string_view word) -> bool {
 }
 
 // End of the pp-number starting at `position`. `..` is excluded because it
-// begins a Cpp2 range operator, and `.` before an identifier because `0.f()`
-// is a UFCS call. A sign follows only an exponent, which is `e` in a decimal
+// begins a Cpp2 range operator, and `.` before an identifier or `::` because
+// `0.f()` and `0.::f()` are UFCS calls. A sign follows only an exponent, which is `e` in a decimal
 // literal and `p` in a hexadecimal one, so `0x1e+2` is `0x1e + 2`.
 inline auto pp_number_end(std::string_view text, std::size_t position) -> std::size_t {
     const auto hexadecimal = text.substr(position, 2) == "0x" || text.substr(position, 2) == "0X";
@@ -56,7 +56,8 @@ inline auto pp_number_end(std::string_view text, std::size_t position) -> std::s
             position += 2;
         }
         else if (value == '.' && next != '.' && next != '_' &&
-                 !std::isalpha(static_cast<unsigned char>(next))) {
+                 !std::isalpha(static_cast<unsigned char>(next)) &&
+                 text.substr(position + 1, 2) != "::") {
             ++position;
         }
         else {
