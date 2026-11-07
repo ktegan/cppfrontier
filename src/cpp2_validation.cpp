@@ -854,8 +854,9 @@ auto pattern_alternative(const token_list& tokens, std::size_t begin, std::size_
 // `check_inspect_patterns` removes the wildcard error from an inspect that
 // it proves exhaustive. An alternative after an unguarded `is _` can never be
 // chosen (`unreachable-alternative`).
+// `expression` tokens are one expression, which no statement precedes.
 auto validate_inspect(const token_list& tokens, const experiment_set& experiments,
-                      std::vector<diagnostic>& diagnostics) -> void {
+                      std::vector<diagnostic>& diagnostics, bool expression = false) -> void {
     const auto patterns = experiments.enabled("patterns");
     const auto add = [&](const token& at, std::string message) {
         diagnostics.push_back({
@@ -867,7 +868,7 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
     for (auto position = std::size_t{0}; position < tokens.size(); ++position) {
         const auto& start = tokens[position];
         if (!is_word(start, "inspect")) continue;
-        const auto previous = position == 0 ? ";" : text(position - 1);
+        const auto previous = position > 0 ? text(position - 1) : expression ? "(" : ";";
         if (previous == ";" || previous == "{" || previous == "}") {
             // `inspect: ...` declares `inspect`.
             if (text(position + 1) == ":" || text(position + 1) == ":=") continue;
@@ -1194,31 +1195,33 @@ auto validate_cpp1_braces(const source_text& source) -> std::vector<diagnostic> 
     return diagnostics;
 }
 
-auto validate_expression(const token_list& tokens, bool try_operator, bool type_operators,
+auto validate_expression(const token_list& tokens, const experiment_set& experiments,
                          std::vector<diagnostic>& diagnostics) -> void;
 
 // An interpolation's expression is checked as an expression outside a string.
-auto validate_interpolations(const token_list& tokens, bool try_operator, bool type_operators,
+auto validate_interpolations(const token_list& tokens, const experiment_set& experiments,
                              std::vector<diagnostic>& diagnostics) -> void {
     for (const auto& value : tokens) {
         if (value.kind != token_kind::string_literal) continue;
         for (const auto& part : parser_detail::interpolation_tokens(value)) {
-            validate_expression(part, try_operator, type_operators, diagnostics);
+            validate_expression(part, experiments, diagnostics);
         }
     }
 }
 
 // The checks of an expression outside a declaration: an interpolation's or a capture's.
-auto validate_expression(const token_list& tokens, bool try_operator, bool type_operators,
+auto validate_expression(const token_list& tokens, const experiment_set& experiments,
                          std::vector<diagnostic>& diagnostics) -> void {
-    const auto roles = roles_of(tokens, try_operator, type_operators);
+    const auto try_operator = experiments.enabled("try-operator");
+    const auto roles = roles_of(tokens, try_operator, experiments.enabled("type-operators"));
     validate_prefix_operators(tokens, roles, diagnostics);
     validate_is_as_chains(tokens, roles, diagnostics);
     if (!try_operator) validate_conditional_operator(tokens, diagnostics);
     validate_pointer_to_member(tokens, diagnostics);
     validate_cpp1_words(tokens, diagnostics);
     validate_legacy_types(tokens, diagnostics);
-    validate_interpolations(tokens, try_operator, type_operators, diagnostics);
+    validate_inspect(tokens, experiments, diagnostics, true);
+    validate_interpolations(tokens, experiments, diagnostics);
 }
 
 auto validate_cpp2(const token_list& tokens, const experiment_set& experiments,
@@ -1246,12 +1249,11 @@ auto validate_cpp2(const token_list& tokens, const experiment_set& experiments,
     validate_function_type_colon(tokens, diagnostics);
     validate_typed_value_initializer(tokens, diagnostics);
     validate_inspect(tokens, experiments, diagnostics);
-    validate_interpolations(tokens, try_operator, experiments.enabled("type-operators"),
-                            diagnostics);
+    validate_interpolations(tokens, experiments, diagnostics);
     for (const auto& expression : expressions) {
         for (const auto& capture : expression.captures) {
-            validate_expression(parser_detail::source_tokens(capture.expression), try_operator,
-                                experiments.enabled("type-operators"), diagnostics);
+            validate_expression(parser_detail::source_tokens(capture.expression), experiments,
+                                diagnostics);
         }
     }
     std::sort(diagnostics.begin(), diagnostics.end(), compare_by_source);
