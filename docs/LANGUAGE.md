@@ -560,7 +560,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   which is spelled as in Cpp1 (`('\n')$`, `('\\')$`); its `)` and format
   specification are found outside its string and character literals.
   Outside those literals a backslash escapes only `"` and `\`, so
-  `(\n)$` is an error.
+  `(\n)$` is an error. A format specification `(expr:spec)$` is not
+  code: it ends at the first `)`, so its fill may be a quote or `(`, as in
+  `(x:'^9)$`, but not `)`.
   An empty interpolation, `()$` or `( )$`, is `empty-interpolation`.
   An interpolation is a `std::string`, so a prefixed literal (`u8`, `u`,
   `U`, `L`) cannot hold one: `u8"(x)$"` and `$u8R"((x)$)"` are errors.

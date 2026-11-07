@@ -280,49 +280,6 @@ inline auto interpolation_close(std::string_view text, std::size_t open, std::si
     });
 }
 
-inline auto scan_interpolations(std::string_view literal) -> string_interpolations {
-    auto result = string_interpolations{};
-    const auto raw = literal.starts_with("$R\"");
-    auto begin = std::size_t{0};
-    auto end = std::size_t{0};
-    if (raw) {
-        const auto open = literal.find('(');
-        if (open == std::string_view::npos || literal.size() < 2 * open) return result;
-        begin = open + 1;
-        end = literal.size() - (open - 3) - 2;
-    }
-    else {
-        const auto quote = literal.find('"');
-        if (quote == std::string_view::npos || (quote > 0 && literal[quote - 1] == 'R') ||
-            literal.size() < quote + 2) {
-            return result;
-        }
-        begin = quote + 1;
-        end = literal.size() - 1;
-    }
-    for (auto position = begin; position < end;) {
-        const auto value = literal[position];
-        if (!raw && value == '\\') {
-            position += 2;
-            continue;
-        }
-        if (value == '(') {
-            const auto close = interpolation_close(literal, position, end, raw);
-            if (close != std::string_view::npos && close + 1 < end && literal[close + 1] == '$') {
-                result.parts.emplace_back(position, close);
-                position = close + 2;
-                continue;
-            }
-        }
-        else if (value == ')' && position + 1 < end && literal[position + 1] == '$' &&
-                 result.unmatched == std::string_view::npos) {
-            result.unmatched = position;
-        }
-        ++position;
-    }
-    return result;
-}
-
 struct delimiter_depths final {
     std::size_t angle = 0;
     std::size_t parenthesis = 0;
@@ -348,16 +305,15 @@ inline auto update_forward_depths(char value, delimiter_depths& depths) -> void 
     }
 }
 
-// Splits `expression:format` at the first top-level single colon outside
-// literals that does not begin an operand: a typed value or function
-// expression, as the `:` of `v == :T = (1, 2)` follows a character that no
-// operand ends with. The `:` of a function expression `1 * :() = 2;()` or
+// The colon of `expression:format`, or npos: the first top-level single colon
+// outside literals, before an unmatched `)`, that does not begin an operand: a
+// typed value or function expression, as the `:` of `v == :T = (1, 2)` follows
+// a character that no operand ends with. The `:` of a function expression `1 * :() = 2;()` or
 // `1 * :<T> (v: T) = v;(2)` may also follow a postfix `*`, `&`, `~` or `$`;
 // a format that begins with `<`, as `(p*:<3)$`, has no template parameter.
 // Only a function expression's template parameter list `:<T: type>` holds a
 // `:` inside `<...>`, so another `<`, as in `(a < b:>5)$`, is an operator.
-inline auto split_interpolation(std::string_view expression)
-    -> std::pair<std::string_view, std::optional<std::string_view>> {
+inline auto format_colon(std::string_view expression) -> std::size_t {
     const auto template_parameter_list = [&](std::size_t open) {
         auto at = expression.find_first_not_of(" \t", open + 1);
         if (at == std::string_view::npos || std::isdigit(static_cast<unsigned char>(expression[at])) ||
@@ -400,8 +356,9 @@ inline auto split_interpolation(std::string_view expression)
         }
         if (value == ':' && depths.at_top_level() && position != 0 &&
             !begins_operand(position)) {
-            return {expression.substr(0, position), expression.substr(position + 1)};
+            return position;
         }
+        if (depths.at_top_level() && (value == ')' || value == ']' || value == '}')) break;
         if ((value == '<' || value == '>') && depths.angle == 0) {
             const auto previous = position == 0 ? std::string_view::npos
                                                 : expression.find_last_not_of(" \t", position - 1);
@@ -411,7 +368,78 @@ inline auto split_interpolation(std::string_view expression)
         }
         update_forward_depths(value, depths);
     }
-    return {expression, std::nullopt};
+    return std::string_view::npos;
 }
+
+// Splits `expression:format` at its format colon.
+inline auto split_interpolation(std::string_view expression)
+    -> std::pair<std::string_view, std::optional<std::string_view>> {
+    const auto colon = format_colon(expression);
+    if (colon == std::string_view::npos) return {expression, std::nullopt};
+    return {expression.substr(0, colon), expression.substr(colon + 1)};
+}
+
+inline auto scan_interpolations(std::string_view literal) -> string_interpolations {
+    auto result = string_interpolations{};
+    const auto raw = literal.starts_with("$R\"");
+    auto begin = std::size_t{0};
+    auto end = std::size_t{0};
+    if (raw) {
+        const auto open = literal.find('(');
+        if (open == std::string_view::npos || literal.size() < 2 * open) return result;
+        begin = open + 1;
+        end = literal.size() - (open - 3) - 2;
+    }
+    else {
+        const auto quote = literal.find('"');
+        if (quote == std::string_view::npos || (quote > 0 && literal[quote - 1] == 'R') ||
+            literal.size() < quote + 2) {
+            return result;
+        }
+        begin = quote + 1;
+        end = literal.size() - 1;
+    }
+    for (auto position = begin; position < end;) {
+        const auto value = literal[position];
+        if (!raw && value == '\\') {
+            position += 2;
+            continue;
+        }
+        if (value == '(') {
+            auto close = interpolation_close(literal, position, end, raw);
+            // A format specification is not code: it ends at the first `)`.
+            auto expression = std::string{};
+            auto spelling = std::vector<std::size_t>{};
+            read_interpolation(literal, position + 1, std::min(close, end), raw,
+                [&](char character, std::size_t at, bool) {
+                    expression += character;
+                    spelling.push_back(at);
+                    return false;
+                });
+            if (const auto colon = format_colon(expression); colon != std::string_view::npos) {
+                close = std::string_view::npos;
+                for (auto at = spelling[colon] + 1; at < end; ++at) {
+                    if (!raw && literal[at] == '\\') ++at;
+                    else if (literal[at] == ')') {
+                        close = at;
+                        break;
+                    }
+                }
+            }
+            if (close != std::string_view::npos && close + 1 < end && literal[close + 1] == '$') {
+                result.parts.emplace_back(position, close);
+                position = close + 2;
+                continue;
+            }
+        }
+        else if (value == ')' && position + 1 < end && literal[position + 1] == '$' &&
+                 result.unmatched == std::string_view::npos) {
+            result.unmatched = position;
+        }
+        ++position;
+    }
+    return result;
+}
+
 
 }

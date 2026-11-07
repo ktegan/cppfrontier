@@ -269,7 +269,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   an expression split over lines, drops the backslash; upstream emits it, and
   the Cpp1 compiler splices the next line into the comment.
 - An interpolation ends at the `)` that matches its `(`, so `(f()$)$`
-  captures `f()`; upstream ends one at the first `)$` and rejects it.
+  captures `f()`; upstream ends one at the first `)$` and rejects it. A
+  format specification ends at the first `)`, and its quotes begin no
+  literal, so `(x:'^9)$` and `(x:\"^9)$` work, where upstream rejects them;
+  upstream reads `(x:)^9)$` with the fill `)`, which is an error here.
 - In a raw interpolated string `$R"(...)"`, `(expr:spec)$` adds `"{:spec}"`
   as in ordinary strings; upstream emits Cpp1 that does not parse.
 - A function expression's capture is named `_N` with a number that gives a
