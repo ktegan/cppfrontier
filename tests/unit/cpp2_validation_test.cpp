@@ -1552,3 +1552,9 @@ TEST_CASE("a block after an expression is reported at the block, before the next
     REQUIRE(block.diagnostics.size() == 1);
     CHECK(block.diagnostics.front().message.starts_with("a block '{ ... }' cannot follow"));
 }
+
+TEST_CASE("a Cpp2 declaration ends at its body's '}' though a '(' is left open in it",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    x := f(1;\n}\n\n#define TWICE(x) ((x) * 2)\n",
+                       "unmatched-open-parenthesis", 2, 11));
+}
