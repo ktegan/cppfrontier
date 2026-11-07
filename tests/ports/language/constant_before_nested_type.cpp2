@@ -1,12 +1,21 @@
 // Source: hello-world.md "Order-independent by default": a constant of a
 // type that names a constant of a nested type declared after it, here an
-// enumerator, is defined after that nested type's constants, also in a type
-// template, so it can be used in a constant expression.
+// enumerator, is defined after that nested type's constants, and a nested
+// type's constants after the constants of its enclosing type that they name,
+// also in a type template, so they can be used in a constant expression.
 o: type = {
     pick: color == color::green;
     pair: std::pair<color, int> == (color::red, inner::k);
     color: @enum type = { green; red; }
     inner: type = { k: int == 4; }
+}
+q: type = {
+    first: pt == pt::origin;
+    pt: @struct type = {
+        x: int;
+        origin: pt == (q::second.x + 1);
+    }
+    second: pt == (6);
 }
 t: <T> type = {
     pick: mode == mode::b;
@@ -15,6 +24,7 @@ t: <T> type = {
 main: () = {
     static_assert(o::pick == o::color::green);
     static_assert(t<int>::pick == t<int>::mode::b);
+    static_assert(q::first.x == 7);
     std::cout << o::pick.to_string() << " " << o::pair.first.to_string() << o::pair.second
-              << " " << t<long>::pick.to_string() << "\n";
+              << " " << t<long>::pick.to_string() << " " << q::first.x << "\n";
 }

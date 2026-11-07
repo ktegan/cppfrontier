@@ -126,7 +126,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   function of either, which the class cannot evaluate before it is complete.
   Such aliases are defined after those their values name, and after the
   aliases of the nested types they name, as `pick: color == color::green;`
-  is after a later nested `@enum` `color`'s enumerators. A
+  is after a later nested `@enum` `color`'s enumerators; a nested type's
+  aliases follow the enclosing type's aliases they name. A
   constexpr member function is defined in its type unless it names a type
   outside its outermost type, a nested type that derives from or holds its
   enclosing type (which is defined after it), something declared later, a

@@ -2545,14 +2545,15 @@ auto is_alias_defined_out_of_line(const ir_declaration& type, const ir_declarati
 
 // The members of `type` in order, but each alias defined out of line after
 // those its value names, and after the nested types it names, whose own
-// aliases it may use.
+// aliases it may use; a nested type follows those its aliases name.
 auto out_of_line_order(const ir_declaration& type) -> std::vector<const ir_declaration*> {
     auto result = std::vector<const ir_declaration*>{};
     auto placed = std::set<const ir_declaration*>{};
     const auto place = [&](const auto& self, const ir_declaration& member) -> void {
         if (!placed.insert(&member).second) return;
-        if (is_alias_defined_out_of_line(type, member)) {
-            for (const auto& token : parse_expression_text(member.alias).tokens) {
+        // Places first the members of `type` that the value of `alias` names.
+        const auto place_named = [&](const ir_declaration& alias) {
+            for (const auto& token : parse_expression_text(alias.alias).tokens) {
                 if (token.kind != expression_token_kind::identifier) continue;
                 const auto text = std::string_view{token.text};
                 for (std::size_t begin = 0; begin < text.size();) {
@@ -2566,7 +2567,15 @@ auto out_of_line_order(const ir_declaration& type) -> std::vector<const ir_decla
                     begin = end + 2;
                 }
             }
-        }
+        };
+        const auto place_nested = [&](const auto& inner, const ir_declaration& nested) -> void {
+            for (const auto& value : nested.members) {
+                if (is_nested_type(value)) inner(inner, value);
+                else if (is_alias_defined_out_of_line(nested, value)) place_named(value);
+            }
+        };
+        if (is_alias_defined_out_of_line(type, member)) place_named(member);
+        else if (is_nested_type(member)) place_nested(place_nested, member);
         result.push_back(&member);
     };
     for (const auto& member : type.members) place(place, member);
