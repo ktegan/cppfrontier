@@ -638,11 +638,12 @@ private:
                     std::move(callee), sequence(open + 1, *close));
     }
 
-    // `decltype(e)`, which `::` may follow.
+    // `decltype(e)` or `type_of(e)`, which `::` may follow.
     [[nodiscard]] auto is_decltype(const expression& node) const -> bool {
         return node.kind == expression_kind::call &&
             node.children.front().kind == expression_kind::name &&
-            node.children.front().last == node.first + 1 && text(node.first) == "decltype";
+            node.children.front().last == node.first + 1 &&
+            (text(node.first) == "decltype" || text(node.first) == "type_of");
     }
 
     // `*` and `&` are binary when followed by an operand; `p*()` calls `*p`.
