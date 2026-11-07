@@ -258,12 +258,13 @@ translation_result translator::translate_source(const std::string& source_data,
     result.tokens = std::move(all_tokens);
     keep_first_error_per_statement(result.tokens, result.diagnostics, source_checks);
     // With `patterns`, a missing `is _` is checked after reflection.
+    const auto is_parse_error = [&](const diagnostic& value) {
+        return value.severity == diagnostic_severity::error &&
+            !(result.options.experiments.enabled("patterns") &&
+              value.code == "invalid-inspect" && value.message == inspect_wildcard_message);
+    };
     const auto parsed_without_errors = std::none_of(result.diagnostics.begin(),
-        result.diagnostics.end(), [&](const diagnostic& value) {
-            return value.severity == diagnostic_severity::error &&
-                !(result.options.experiments.enabled("patterns") &&
-                  value.code == "invalid-inspect" && value.message == inspect_wildcard_message);
-        });
+        result.diagnostics.end(), is_parse_error);
     const auto reserve = [&](const std::string& name, source_span span) {
         if (is_cpp2_support_name(name, result.options.experiments)) {
             result.diagnostics.push_back({"reserved-support-name", diagnostic_severity::error,
@@ -314,7 +315,7 @@ translation_result translator::translate_source(const std::string& source_data,
     for (const auto& declaration : program.declarations) {
         if (std::any_of(result.diagnostics.begin(), result.diagnostics.end(),
                         [&](const diagnostic& value) {
-                            return value.severity == diagnostic_severity::error &&
+                            return is_parse_error(value) &&
                                 contains(declaration.span, value.span.begin);
                         })) {
             recovered.push_back(declaration.span);
