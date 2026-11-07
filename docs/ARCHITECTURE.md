@@ -295,7 +295,7 @@ remove exception or RTTI syntax from user source.
   later declaration (a Cpp2 type declared before it is not) or function with
   a deduced return type that is not constexpr is defined at its source
   position, and such a member function in its type, where it may name the
-  types declared before its outermost type. As upstream, a
+  types declared before its outermost type that do not need it complete. As upstream, a
   type cannot be declared in a function body (`local-type`), and no template
   can (`local-template`).
 

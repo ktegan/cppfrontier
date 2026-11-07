@@ -60,8 +60,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   type is deduced and that is not defined before that use. A constexpr
   member function is defined in its type, where the types enclosing it are
   complete, unless it names another type not declared before its outermost
-  type, a later function or one whose return type is deduced and that is
-  not constexpr. Either stays in place
+  type or one that needs that type complete, a later function or one whose
+  return type is deduced and that is not constexpr. Either stays in place
   when something it names comes between the two (for `N::x`, the member `x`,
   not the namespace `N`), or a Cpp1 line or
   directive that may declare it: one holding a word it names other than
@@ -116,9 +116,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`outer::k`, `inner::j` of a complete nested type), which it follows there.
   One defined after the type follows the constants it names. A
   constexpr member function is defined in its type unless it names a type
-  outside its outermost type and not declared before it, a nested type that derives from or holds its
-  enclosing type (which is defined after it), something declared later, or a
-  function whose return type is deduced and that is not constexpr.
+  outside its outermost type that is declared after it or needs it complete
+  (holding it whole, deriving from it or naming it in its template head,
+  directly or through another type), a nested type that derives from or
+  holds its enclosing type (which is defined after it), something declared
+  later, or a function whose return type is deduced and that is not
+  constexpr.
 - **Templates.** Metafunctions come before template parameters, and a
   trailing comma in `<...>` is dropped, as in every list. A template
   parameter declared twice, and a pack that is not the last parameter of a

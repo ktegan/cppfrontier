@@ -4128,8 +4128,11 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             deduced_runtime_names.insert(declaration.name);
         }
     });
-    // Each type name with the end of its last declaration.
+    // Each type name with the end of its last declaration, and the types that
+    // need each name complete: that hold it whole, derive from it or name it
+    // in their template heads.
     auto type_ends = std::map<std::string, std::pair<std::uint32_t, std::uint32_t>>{};
+    auto held_by = std::multimap<std::string, std::string>{};
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
         if (declaration.kind != declaration_kind::type &&
             declaration.kind != declaration_kind::concept_declaration) {
@@ -4138,9 +4141,35 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         auto& end = type_ends[declaration.name];
         end = std::max(end, declaration.is_defined_last
             ? std::pair{UINT32_MAX, UINT32_MAX} : at(declaration.span.end));
+        auto held = complete_type_names(declaration);
+        held.merge(template_head_names(declaration));
+        for (auto& name : held) held_by.emplace(std::move(name), declaration.name);
     });
+    // The names of the types that need `type` or one of its nested types
+    // complete, directly or through others.
+    auto holders = std::map<const ir_declaration*, std::set<std::string>>{};
+    const auto holders_of = [&](const ir_declaration& type) -> const std::set<std::string>& {
+        const auto [found, added] = holders.try_emplace(&type);
+        if (!added) return found->second;
+        auto pending = std::vector<std::string>{};
+        const auto add = [&](const auto& self, const ir_declaration& nested) -> void {
+            pending.push_back(nested.name);
+            for (const auto& member : nested.members) {
+                if (is_type(member)) self(self, member);
+            }
+        };
+        add(add, type);
+        while (!pending.empty()) {
+            const auto name = std::move(pending.back());
+            pending.pop_back();
+            for (auto [entry, last] = held_by.equal_range(name); entry != last; ++entry) {
+                if (found->second.insert(entry->second).second) pending.push_back(entry->second);
+            }
+        }
+        return found->second;
+    };
     // With `before`, the types each of whose declarations ends before it are
-    // not late either.
+    // not late either, unless `before` is a type that they need complete.
     const auto names_late = [&](const ir_declaration& declaration,
                                 const std::set<std::string>& complete = {},
                                 const ir_declaration* before = nullptr) {
@@ -4148,7 +4177,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             const auto end = type_ends.find(part);
             return (type_names.contains(part) && !complete.contains(part) &&
                     (before == nullptr || end == type_ends.end() ||
-                     end->second >= at(before->span.begin))) ||
+                     end->second >= at(before->span.begin) ||
+                     (is_type(*before) && holders_of(*before).contains(part)))) ||
                 unhoisted_names.contains(part) ||
                 (part != declaration.name && deduced_runtime_names.contains(part));
         });
@@ -4164,7 +4194,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     // Likewise a constexpr member function that names nothing declared later is
     // defined in its type. Its body sees the types in its outermost enclosing
     // type complete, but those defined after their enclosing type, and the
-    // types declared before that type.
+    // types declared before that type that do not need it complete, directly
+    // or through others.
     auto members_defined_late = std::set<const ir_declaration*>{};
     const auto find_late_members = [&](const auto& self, const ir_declaration& declaration,
                                        const std::set<std::string>& complete,
