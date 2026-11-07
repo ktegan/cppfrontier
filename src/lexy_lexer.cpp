@@ -154,7 +154,7 @@ auto merge_operator_name(const token_list& tokens, std::size_t index, token& nam
     auto consumed = std::size_t{0};
     const auto* second = at(2);
     if ((first->text == "(" || first->text == "[") && second != nullptr &&
-        second->text == (first->text == "(" ? ")" : "]") && is_adjacent(*first, *second)) {
+        second->text == (first->text == "(" ? ")" : "]")) {
         consumed = 2;
     }
     else if (first->text == "->" && second != nullptr && second->text == "*" &&
