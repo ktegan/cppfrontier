@@ -293,6 +293,22 @@ auto split_type_closes(token_list& tokens) -> void {
     tokens = std::move(output);
 }
 
+// What is wrong with the number `text`, or empty: a `0x` or `0b` prefix must
+// be followed by a digit of its base.
+auto number_problem(std::string_view text) -> std::string {
+    if (text.size() < 2 || text[0] != '0') return {};
+    const auto base = static_cast<char>(std::tolower(static_cast<unsigned char>(text[1])));
+    if (base != 'x' && base != 'b') return {};
+    const auto digit = text.size() > 2 ? text[2] : '\0';
+    if (base == 'x' ? std::isxdigit(static_cast<unsigned char>(digit)) != 0
+                    : digit == '0' || digit == '1') {
+        return {};
+    }
+    return std::string{base == 'x' ? "hexadecimal" : "binary"} + " literal '" + std::string{text} +
+        "' has no digits - '" + std::string{text.substr(0, 2)} + "' must be followed by " +
+        (base == 'x' ? "a hexadecimal digit" : "a binary digit, 0 or 1");
+}
+
 // Whether the character literal `literal` holds one character or escape sequence.
 auto holds_one_character(std::string_view literal) -> bool {
     literal.remove_prefix(detail::encoding_prefix_size(literal, 0) + 1);
@@ -473,6 +489,13 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
         tokens.push_back(make_token(text.substr(position, end - position), offset + position,
                                     line_starts));
         if (diagnostics == nullptr) return;
+        if (tokens.back().kind == token_kind::integer_literal) {
+            if (auto problem = number_problem(tokens.back().text); !problem.empty()) {
+                diagnostics->push_back({"lexer", diagnostic_severity::error, tokens.back().span,
+                                        std::move(problem)});
+            }
+            return;
+        }
         if (tokens.back().kind == token_kind::character_literal) {
             if (auto problem = character_literal_problem(tokens.back().text); !problem.empty()) {
                 diagnostics->push_back({"lexer", diagnostic_severity::error, tokens.back().span,
@@ -509,8 +532,8 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
             diagnostics->push_back({"lexer", diagnostic_severity::error, {at, at},
                 "no matching ( for string interpolation ending in )$"});
         }
-        // The escapes and character literals in each interpolation, as its
-        // expression spells them.
+        // The escapes, numbers and character literals in each interpolation, as
+        // its expression spells them.
         for (const auto& [open, close] : interpolations.parts) {
             auto expression = std::string{};
             auto origin = std::vector<std::size_t>{};
@@ -537,8 +560,12 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
                         ++next;
                     }
                 }
-                else if (found.kind == detail::lexeme_kind::character && found.terminated) {
-                    if (auto problem = character_literal_problem(expression.substr(at, next - at));
+                else if ((found.kind == detail::lexeme_kind::character && found.terminated) ||
+                         found.kind == detail::lexeme_kind::number) {
+                    const auto lexeme = expression.substr(at, next - at);
+                    if (auto problem = found.kind == detail::lexeme_kind::number
+                                           ? number_problem(lexeme)
+                                           : character_literal_problem(lexeme);
                         !problem.empty()) {
                         diagnostics->push_back({"lexer", diagnostic_severity::error,
                             {position_after(line_starts, offset + position + origin[at]),
