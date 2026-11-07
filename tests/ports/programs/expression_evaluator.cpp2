@@ -1,0 +1,112 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: an expression evaluator over an @adt syntax tree of
+// shared_ptr nodes, with condition bindings (including a destructuring of
+// only `_`), let-else, destructuring, inspect over chars, std::expected
+// errors propagated by `?` from functions whose return type is a Cpp2
+// alias, a defer that restores a depth counter, and a comprehension.
+// Upstream: none of these experiments.
+// flags: -experiment=adt -experiment=patterns -experiment=condition-bindings -experiment=let-else -experiment=destructuring -experiment=try-operator -experiment=defer -experiment=comprehension
+#include <expected>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+expr: @adt type = {
+    num: (value: i64);
+    var: (name: std::string);
+    neg: (inner: std::shared_ptr<expr>);
+    bin: (op: char, lhs: std::shared_ptr<expr>, rhs: std::shared_ptr<expr>);
+    let_in: (name: std::string, bound: std::shared_ptr<expr>, body: std::shared_ptr<expr>);
+}
+
+node: type == std::shared_ptr<expr>;
+env: type == std::vector<std::pair<std::string, i64>>;
+result: type == std::expected<i64, std::string>;
+
+mk: (e: expr) -> node = std::make_shared<expr>(e);
+
+lookup: (bindings: env, name: std::string) -> result = {
+    for bindings.rbegin() ..< bindings.rend() do (it) {
+        (n, v) := it*;
+        if n == name { return v; }
+    }
+    return std::unexpected("unbound '(name)$'");
+}
+
+depth: int = 0;
+
+eval: (e: node, bindings: env) -> result = {
+    depth++;
+    defer depth--;
+    if depth > 50 { return std::unexpected<std::string>("too deep"); }
+
+    if e* is expr::num(v) { return v; }
+    if e* is expr::var(name) { return lookup(bindings, name)?; }
+    if e* is expr::neg(inner) { return -eval(inner, bindings)?; }
+    if e* is expr::let_in(name, bound, body) {
+        v := eval(bound, bindings)?;
+        inner := bindings;
+        _ = inner.emplace_back(name, v);
+        return eval(body, inner)?;
+    }
+    (op, lhs, rhs) := e* as expr::bin else { return std::unexpected<std::string>("bad node"); }
+    a := eval(lhs, bindings)?;
+    b := eval(rhs, bindings)?;
+    return inspect op -> result {
+        is '+' = a + b;
+        is '-' = a - b;
+        is '*' = a * b;
+        is '/' = divide(a, b);
+        is _ = std::unexpected("unknown operator '(op)$'");
+    };
+}
+
+divide: (a: i64, b: i64) -> result = {
+    if b == 0 { return std::unexpected<std::string>("division by zero"); }
+    return a / b;
+}
+
+show: (e: node) -> std::string = {
+    return inspect e* -> std::string {
+        is expr::num(v) = std::to_string(v);
+        is expr::var(name) = name;
+        is expr::neg(inner) = "-(show(inner))$";
+        is expr::bin(op, l, r) = "((show(l))$ (op)$ (show(r))$)";
+        is expr::let_in(name, b, body) = "let (name)$ = (show(b))$ in (show(body))$";
+        is _ = "?";
+    };
+}
+
+count_nums: (e: node) -> int = {
+    if e* is expr::num(_) { return 1; }
+    if e* is expr::neg(inner) { return count_nums(inner); }
+    if e* is expr::bin(_, l, r) { return count_nums(l) + count_nums(r); }
+    if e* is expr::let_in(_, b, body) { return count_nums(b) + count_nums(body); }
+    return 0;
+}
+
+num: (v: i64) -> node = mk(expr::num(v));
+var: (n: std::string) -> node = mk(expr::var(n));
+bin: (op: char, l: node, r: node) -> node = mk(expr::bin(op, l, r));
+
+main: () = {
+    x := var("x");
+    programs: std::vector<node> = (
+        bin('+', num(2), bin('*', num(3), num(4))),
+        mk(expr::let_in("x", num(5), bin('*', x, x))),
+        bin('/', num(7), bin('-', num(2), num(2))),
+        mk(expr::neg(var("y"))),
+        mk(expr::let_in("y", num(10), mk(expr::let_in("y", num(3), bin('-', var("y"), num(1)))))),
+        bin('%', num(1), num(2))
+    );
+    for programs do (p) {
+        r := eval(p, :env = ());
+        if r { std::cout << show(p) << " = " << r* << "\n"; }
+        else { std::cout << show(p) << " : error: " << r.error() << "\n"; }
+    }
+    sizes := for programs do (p) if count_nums(p) > 1 yield count_nums(p);
+    for sizes do (s) { std::cout << s << " "; }
+    std::cout << "\ndepth after (depth)$\n";
+}

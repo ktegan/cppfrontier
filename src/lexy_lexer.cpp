@@ -416,8 +416,9 @@ auto is_declaration_name(const token& value) noexcept -> bool {
         return true;
     }
     if (!is_contextual_name(value) && !value.escaped_identifier) return false;
-    if (!value.escaped_identifier && (value.text == "this" || value.text == "that" ||
-                                      is_fundamental_type_keyword(value.text))) {
+    // `this` and `that` name the receiver and the source object, even escaped.
+    if (value.text == "this" || value.text == "that" ||
+        (!value.escaped_identifier && is_fundamental_type_keyword(value.text))) {
         return false;
     }
     return !is_cpp1_reserved_name(value.text) || is_escapable_cpp1_name(value.text);
@@ -491,6 +492,7 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
     // Checks the string literal `literal`, followed by `after`, whose offset
     // `at` is at the offset `source_of(at)` in the source, and the string
     // literals in its interpolations, which may hold a `)$` with no `(`.
+    auto unescaped_word = std::string_view::npos;
     std::function<void(std::string_view, std::string_view,
                        const std::function<std::size_t(std::size_t)>&, bool)> check_string;
     check_string = [&](std::string_view literal, std::string_view after,
@@ -508,21 +510,39 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
                 "interpolation is a std::string; use an unprefixed literal"});
             return;
         }
+        // `"(f("a"))$"` ends the literal at the second `"`, and the next
+        // begins after the word or number `a`, which is reported once.
+        const auto unescaped = [](std::string_view word) {
+            return "a '\"' in an interpolation '(...)$' ends the string literal - write a "
+                "string literal there with escaped quotes, as \\\"" + std::string{word} + "\\\"";
+        };
         // A literal operator, as in `"(x)$"sv`, takes a literal, not a std::string.
         if (interpolates && !after.empty() && detail::is_identifier_continue(after[0])) {
             auto suffix = std::size_t{0};
             while (suffix < after.size() && detail::is_identifier_continue(after[suffix])) ++suffix;
+            const auto word = after.substr(0, suffix);
+            const auto quoted = suffix < after.size() && after[suffix] == '"';
+            if (quoted) unescaped_word = source_of(literal.size());
             diagnostics->push_back({"lexer", diagnostic_severity::error, span,
+                quoted ? unescaped(word) :
                 "a string literal with an interpolation '(...)$' cannot have the suffix '" +
-                std::string{after.substr(0, suffix)} + "' - an interpolation is a "
-                "std::string, not a literal"});
+                std::string{word} + "' - an interpolation is a std::string, not a literal"});
             return;
         }
         const auto interpolations = detail::scan_interpolations(literal);
-        if (!nested && interpolations.unmatched != std::string_view::npos) {
+        const auto begin = source_of(0);
+        auto word = begin;
+        while (word > 0 && (detail::is_identifier_continue(data[word - 1]) ||
+                            data[word - 1] == '.')) {
+            --word;
+        }
+        if (!nested && interpolations.unmatched != std::string_view::npos &&
+            word != unescaped_word) {
             const auto at = position_after(line_starts, source_of(interpolations.unmatched));
             diagnostics->push_back({"lexer", diagnostic_severity::error, {at, at},
-                "no matching ( for string interpolation ending in )$"});
+                word < begin && word > 0 && data[word - 1] == '"'
+                    ? unescaped(std::string_view{data}.substr(word, begin - word))
+                    : "no matching ( for string interpolation ending in )$"});
         }
         // The escapes, numbers, character and string literals in each
         // interpolation, as its expression spells them.

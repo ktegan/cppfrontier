@@ -1,0 +1,10 @@
+a = [1, 2, 3]
+z = [2, 7]
+a+b = [11, 22, 33]
+a*b+c = [10.5, 40.5, 90.5]
+2*(a+b) = [22, 44, 66]
+d = [8.5, 17, 25.5]
+d' = [-1, 17, 25.5]
+dot 140.000000, dot expr 33.000000
+sum 6.500000, vecs 3
+vector expression of size 3; number 4; something else

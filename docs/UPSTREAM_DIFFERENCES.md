@@ -639,7 +639,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   there.
 - `inspect: ...` at the start of a declaration declares `inspect`; upstream
   reports an `inspect` statement.
-- An escaped passing style is a parameter name, as `(__identifier__in: int)`;
+- An escaped passing style is a name, as `(__identifier__in: int)`, a
+  statement parameter `(__identifier__in := 1)`, a parameter type
+  `(x: __identifier__in)` or a return type `-> __identifier__forward`;
   upstream rejects it. `__identifier__1` is a lexical error; upstream emits
   the Cpp1 name `1`.
 - A typed value with no initializer after `(` or `,`, as in
@@ -755,7 +757,7 @@ these differences.
   statements, and generated `@struct`-style constructors, are not rewritten
   for last use; upstream forwards `a_` there.
 - In a `move this` member function, a nested type, a type alias, an `==`
-  member or a function without `this` is not part of the object, so a
+  member or a function with no overload that has `this` is not part of the object, so a
   mention of one is not a use of `this` and is not moved; upstream emits
   `cpp2::move(*this).inner()`, which does not compile. The last mention of
   an inherited member moves it, a template base's member included,

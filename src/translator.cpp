@@ -497,7 +497,7 @@ translation_result translator::translate_source(const std::string& source_data,
                                result.diagnostics);
     }
     if (result.options.experiments.enabled("try-operator")) {
-        auto try_issues = check_try_operator(result.program, result.tokens);
+        auto try_issues = check_try_operator(result.program, scopes, result.tokens);
         result.diagnostics.insert(result.diagnostics.end(), try_issues.begin(), try_issues.end());
     }
     if (result.options.experiments.enabled("exclusivity")) {

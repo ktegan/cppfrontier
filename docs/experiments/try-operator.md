@@ -161,9 +161,10 @@ operand, as in `return ? n;`, is `try-operator-context`.
 - The operand must be a `std::expected` or `std::optional`;
   `cpp2::try_failure` has overloads for those two only.
 - The enclosing function must declare its return type as
-  `std::expected<...>` or `std::optional<...>`, spelled that way. A
-  deduced return type, `-> _`, no return type and named return values are
-  rejected. Whether the failure converts to the declared type is checked by
+  `std::expected<...>` or `std::optional<...>`, or as a Cpp2 type alias
+  of one (`result: type == std::expected<int, std::string>;`); a Cpp1
+  alias is not looked through. A deduced return type, `-> _`, no return
+  type and named return values are rejected. Whether the failure converts to the declared type is checked by
   the Cpp1 compiler.
 - `?` may appear in an expression statement, a `_ =` discard, a `return`, a
   local object's initializer, a destructuring initializer, an
@@ -197,7 +198,7 @@ Diagnostics:
   return value, a local function or type declaration, or an initializer
   outside a function; or a `?` that follows no operand.
 - `try-operator-return-type`: the function's declared return type is not
-  `std::expected` or `std::optional`.
+  `std::expected` or `std::optional` or a Cpp2 alias of one.
 - `try-operator-short-circuit`: `?` on the right of `&&` or `||`, where
   hoisting would evaluate it unconditionally.
 

@@ -26,7 +26,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   alias. A name that is reserved in Cpp1 and outside that set, such
   as `namespace`, is `cpp1-keyword-name`, since it has no valid Cpp1
   spelling.
-  Structural words (`this`, `that`, statement keywords) are never names.
+  Structural words (`this`, `that`, statement keywords) are never names, even
+  escaped, so `__identifier__that: int` is an error.
 - **`: =`.** `:` and `=` with whitespace or comments between are `:=`
   everywhere, in the experiments' declarations as well.
 - **Reserved names.** Names beginning with `__cpp2_` belong to the translator
@@ -112,9 +113,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   names a later one, or uses a later operator's
   token, is defined after it, in its namespaces, and namespace-scope objects
   keep their order of initialization, so an initializer that reads one
-  declared later, `a: int = b + 1;` before `b`, is
+  declared later, `a: int = b + 1;` or `N::b + 1` before `b`, is
   `use-before-initialization`; its address `b&`, a compile-time context and
-  a function expression are not reads. A function that calls its own name
+  a function expression's body are not reads, and its capture `b$` is. A function that calls its own name
   also follows that name's other overloads. Of definitions that wait for
   each other, the earliest that waits only through member calls, `x.f()`,
   which may call a member rather than `f`, and calls of functions whose
@@ -157,7 +158,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`local-template`), which Cpp1 does not allow. A `requires` clause follows
   a function's declarator and precedes a type, object or alias. It ends at
   the first top-level `=` or `==`, so a comparison in it is parenthesized:
-  `requires T::value == 3 = 6` would leave the body `3 = 6`, and is
+  `requires T::value == 3 = 6` would leave the body `3 = 6`, and
+  `requires R == C == { ... }` the body `C == { ... }`; each is
   `requires-comparison`. In it,
   `x.f()` is the member call `x.f()`, as in `decltype`, since the template is
   declared and defined separately and a UFCS call is a lambda, which would
@@ -729,8 +731,8 @@ leaves open.
 - **`move this`.** In a `move this` member function, a mention of a member,
   an inherited one included, a template base's too, is a use of `this`, and the last one moves the
   object, `cpp2::move(*this).m`. A nested type, a type alias, an `==` member
-  and a function without `this` are not part of the object: a mention of one
-  is not a use, so `x := inner();` is not moved. A
+  and a function with no overload that has `this` are not part of the
+  object: a mention of one is not a use, so `x := inner();` is not moved. A
   function expression there captures `this` by reference, so when one names
   a member, the object may be read wherever it is called, and no member is
   moved.

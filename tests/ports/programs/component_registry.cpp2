@@ -1,0 +1,113 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: an entity-component registry: a variadic type
+// template holding a tuple of store templates, member function templates
+// with explicit template arguments called through UFCS, packs in
+// parameters, fold expressions and expansions of calls, std::apply with a
+// variadic function expression, forward returns, pointer returns, and
+// function expressions with pointer captures. Upstream: same output.
+#include <iostream>
+#include <map>
+#include <optional>
+#include <string>
+#include <tuple>
+#include <typeindex>
+#include <vector>
+
+entity: type == int;
+
+// A dense store of one component type, keyed by entity.
+store: <C> type = {
+    ids: std::vector<entity> = ();
+    items: std::vector<C> = ();
+
+    put: (inout this, e: entity, forward c: C) = {
+        for 0 ..< ids.ssize() do (i) {
+            if ids[i] == e { items[i] = c; return; }
+        }
+        ids.push_back(e);
+        items.push_back(c);
+    }
+
+    get: (inout this, e: entity) -> * C = {
+        for 0 ..< ids.ssize() do (i) {
+            if ids[i] == e { return items[i]&; }
+        }
+        return nullptr;
+    }
+
+    has: (this, e: entity) -> bool = std::ranges::find(ids, e) != ids.end();
+    size: (this) -> int = cpp2::unchecked_narrow<int>(ids.ssize());
+    entities: (this) -> forward std::vector<entity> = ids;
+}
+
+registry: <Cs...: type> type = {
+    stores: std::tuple<store<Cs>...> = ();
+    next_id: entity = 1;
+
+    create: (inout this) -> entity = { id := next_id; next_id++; return id; }
+
+    of: <C> (inout this) -> forward store<C> = std::get<store<C>>(stores);
+
+    add: <C> (inout this, e: entity, c: C) = of<C>().put(e, c);
+
+    add_all: <Ts...: type> (inout this, e: entity, xs...: Ts) = { (add(e, xs), ...); }
+
+    has_all: <Ts...: type> (inout this, e: entity) -> bool = (of<Ts>().has(e) && ...);
+
+    // Calls f with pointers to each requested component of every entity
+    // that has all of them, driven by the first component's store.
+    each: <First, Rest...> (inout this, copy f) = {
+        for of<First>().entities() do (e) {
+            if has_all<First, Rest...>(e) {
+                f(e, of<First>().get(e), of<Rest>().get(e)...);
+            }
+        }
+    }
+
+    count: (this) -> int = {
+        return std::apply(:(xs...: _) -> int = (0 + ... + xs.size()), stores);
+    }
+}
+
+position: @value type = { public x: double = 0.0; public y: double = 0.0; }
+velocity: @value type = { public dx: double = 0.0; public dy: double = 0.0; }
+name: @value type = {
+    public text: std::string = "";
+    operator=: (implicit out this, s: std::string) = { text = s; }
+}
+health: @value type = { public hp: int = 100; }
+
+make_pos: (x: double, y: double) -> position = { p: position = (); p.x = x; p.y = y; return p; }
+make_vel: (dx: double, dy: double) -> velocity = { v: velocity = (); v.dx = dx; v.dy = dy; return v; }
+
+world: type == registry<position, velocity, name, health>;
+
+main: () = {
+    w: world = ();
+    a := w.create();
+    b := w.create();
+    c := w.create();
+    w.add_all(a, make_pos(0.0, 0.0), make_vel(1.0, 2.0), :name = "ship");
+    w.add_all(b, make_pos(5.0, 5.0), :name = "rock");
+    w.add_all(c, make_pos(1.0, 1.0), make_vel(-1.0, 0.0), :health = ());
+    w.add(b, :health = ());
+    w.of<health>().get(b)*.hp = 40;
+
+    for 1 ..= 3 do (_) {
+        w.each<position, velocity>(:(_: entity, p: *position, v: *velocity) = {
+            p*.x += v*.dx;
+            p*.y += v*.dy;
+        });
+    }
+    w.each<position, name>(:(e: entity, p: *position, n: *name) = {
+        std::cout << e << " " << n*.text << " at " << p*.x << "," << p*.y << "\n";
+    });
+    total := 0;
+    w.each<health>(:(_: entity, h: *health) = { total&$* += h*.hp; });
+    std::cout << "total hp " << total << "\n";
+    std::cout << "components " << w.count() << "\n";
+    std::cout << w.has_all<position, velocity>(a) << w.has_all<position, velocity>(b)
+              << w.has_all<health>(c) << "\n";
+    missing := w.of<velocity>().get(b);
+    std::cout << (missing == nullptr) << " " << w.count() << "\n";
+}

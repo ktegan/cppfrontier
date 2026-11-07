@@ -1,0 +1,12 @@
+// Source: common.md "Identifiers" (`__identifier__`): `that` names the source
+// object of a copy or move, so an escaped `that` cannot be declared, neither
+// as a parameter, which would be read as that source, nor as a local or a
+// member.
+// expect-error: escaped_that_error.cpp2(9,27): error: 'that' names the source object of a copy or move, so it cannot be declared as a name
+// expect-error: escaped_that_error.cpp2(10,12): error: 'that' names the source object of a copy or move, so it cannot be declared as a name
+// expect-error: escaped_that_error.cpp2(12,14): error: 'that' names the source object of a copy or move, so it cannot be declared as a name
+U: type = {
+    operator=: (out this, __identifier__that: int) = { }
+    public __identifier__that: int = 1;
+}
+main: () = { __identifier__that := 1; }
