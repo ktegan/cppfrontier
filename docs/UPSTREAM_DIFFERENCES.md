@@ -212,8 +212,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - A contract's group is a value expression, as contracts.md's
   `assert<group_c*>(c)`, and a postcondition's group and flags may hold `$`
   captures taken on entry, `post<groups[i$], enabled$>(c)`
-  (`contract_group_expressions` port). Upstream accepts only a name, `g` or
-  `g<T>`, as the group and rejects a `$` in the group list.
+  (`contract_group_expressions` port). A group that is not a name is
+  evaluated once, after the flags (`contract_group_once` port). Upstream
+  accepts only a name, `g` or `g<T>`, as the group and rejects a `$` in the
+  group list.
 - A group named like a predefined group, `testing` or `bounds_safety`, is
   the program's own declaration of that name where one is in scope, and the
   `cpp2::` group elsewhere (`contract_group_names` port); upstream always

@@ -328,7 +328,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   initializers do not move a parameter, or a member of `that`, that a capture
   names. A `$` anywhere in a postcondition is a capture taken on entry, in
   its group and flags too: `post<groups[i$], enabled$>(...)` reports to the
-  group that `i` chose on entry, if `enabled` was then true. In a constant
+  group that `i` chose on entry, if `enabled` was then true. A group that
+  is not a name, `pre<pick()*>`, is evaluated once, after the flags and only
+  when they hold, for both asking whether it is active and reporting the
+  violation. In a constant
   evaluation of a `==` function, which cannot read the group, the checks
   test the flags and the condition, and a violation makes the evaluation not a
   constant expression. A group named like a predefined group, `testing`, is

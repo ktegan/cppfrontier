@@ -811,7 +811,8 @@ auto place_on_line(const lowering_options& options, line_text& output,
 }
 
 // `if (flags && group.is_active() && !(condition) ) { group.report_violation(message); }`,
-// with the last uses of the contract statement `source`, if any.
+// with the last uses of the contract statement `source`, if any. A group that
+// is not a name is evaluated once, after the flags, as `cpp2_group`.
 auto render_contract_check(const statement::contract_form& form,
                            const lowering_options& expression_options,
                            const statement* source = nullptr) -> std::string {
@@ -824,6 +825,7 @@ auto render_contract_check(const statement::contract_form& form,
     };
     auto group = form.group.empty() || form.group == "_" || form.group == "default"
         ? std::string{"cpp2_default"} : form.group;
+    auto bound_group = std::string{};
     static constexpr auto predefined = std::array<std::string_view, 5>{
         "cpp2_default", "bounds_safety", "null_safety", "type_safety", "testing"};
     // A predefined group's name, unless it names a declaration of the program.
@@ -834,6 +836,9 @@ auto render_contract_check(const statement::contract_form& form,
     }
     else {
         // A group may be an expression, such as `pre<this>` or `assert<group*>`.
+        constexpr auto name_characters = std::string_view{
+            "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_:"};
+        const auto is_name = group.find_first_not_of(name_characters) == std::string::npos;
         auto group_options = cpp1_expression_options{expression_options};
         group_options.last_uses = nullptr;
         group = render_cpp1_expression(group, group_options);
@@ -847,10 +852,12 @@ auto render_contract_check(const statement::contract_form& form,
             }
             return true;
         };
-        if (group.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
-                                    "0123456789_:") != std::string::npos &&
-            !parenthesized()) {
+        if (group.find_first_not_of(name_characters) != std::string::npos && !parenthesized()) {
             group = "(" + group + ")";
+        }
+        if (!is_name) {
+            bound_group = group;
+            group = "cpp2_group";
         }
     }
     auto condition = std::string{};
@@ -862,8 +869,14 @@ auto render_contract_check(const statement::contract_form& form,
         : "CPP2_CONTRACT_MSG(" + render_cpp1_expression(form.message,
               options(text_key::part::message)) + ")";
     const auto checked = render_cpp1_expression(form.condition, options(text_key::part::condition));
-    const auto check = "if (" + condition + group + ".is_active() && !(" + checked + ") ) { " +
-        group + ".report_violation(" + message + "); }";
+    auto check = "if (" + (bound_group.empty() ? condition : std::string{}) + group +
+        ".is_active() && !(" + checked + ") ) { " + group + ".report_violation(" + message + "); }";
+    if (!bound_group.empty()) {
+        check = "{ auto&& cpp2_group = " + bound_group + "; " + check + " }";
+        if (!condition.empty()) {
+            check = "if (" + condition.substr(0, condition.size() - 4) + ") " + check;
+        }
+    }
     // A constant evaluation cannot read the group, so it checks the condition
     // and fails to be a constant expression on a violation.
     if (!expression_options.constant_evaluable) return check;
