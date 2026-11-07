@@ -98,14 +98,29 @@ auto begins_cpp2_declaration(std::string_view text, const experiment_set& experi
     if (name == "public" || name == "protected" || name == "private" || name == "default") {
         return false;
     }
+    // Skips spaces, tabs and block comments that end on the line.
+    const auto skip_blanks = [&] {
+        for (;;) {
+            while (position < text.size() && (text[position] == ' ' || text[position] == '\t')) {
+                ++position;
+            }
+            if (text.substr(position, 2) != "/*") return;
+            const auto close = text.find("*/", position + 2);
+            if (close == std::string_view::npos) return;
+            position = close + 2;
+        }
+    };
     if (name == "operator") {
+        skip_blanks();
+        const auto symbol = position;
         while (position < text.size() &&
-               std::string_view{"=!<>+-*/%^&|~()[]"}.find(text[position]) != std::string_view::npos) {
+               std::string_view{"=!<>+-*/%^&|~()[] \t"}.find(text[position]) != std::string_view::npos &&
+               text.substr(position, 2) != "/*") {
             ++position;
         }
         // `operator T:` is a Cpp2-style conversion function, and `operator "" _x:` a
         // literal operator, which the parser diagnoses.
-        if (position == name.size()) {
+        if (position == symbol) {
             const auto is_name = [&](char c) {
                 return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == ' ' ||
                     c == '\t';
@@ -122,7 +137,7 @@ auto begins_cpp2_declaration(std::string_view text, const experiment_set& experi
             if (text.substr(position, 2) == "[]") position += 2;
         }
     }
-    while (position < text.size() && (text[position] == ' ' || text[position] == '\t')) ++position;
+    skip_blanks();
     return position < text.size() && text[position] == ':' &&
         (position + 1 == text.size() || text[position + 1] != ':');
 }

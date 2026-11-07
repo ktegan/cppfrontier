@@ -1122,6 +1122,9 @@ these differences.
 - Only the first branch of an `#if`/`#elif`/`#else` counts Cpp1 braces, as
   if it were taken. Upstream counts every branch, and counts once when every
   branch, `#else` included, opens the same number.
+- A line whose name is followed by a block comment and `:`, as
+  `g /* c */ : () = ...`, begins a Cpp2 declaration; upstream reads it as
+  Cpp1.
 - A leading UTF-8 byte order mark is skipped; upstream reads the file as Cpp1.
 - `#include "x.h2"` followed by a comment, spaces or the carriage return of
   a CRLF line includes `x.h`; upstream changes the line only when it ends

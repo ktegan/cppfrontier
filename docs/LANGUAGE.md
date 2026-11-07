@@ -846,6 +846,10 @@ leaves open.
 - **`#if` branches.** Only the first branch of an `#if` counts Cpp1 braces,
   as if it were taken. Cpp2 declarations inside `#if` branches are
   unconditional.
+- **Declaration starts.** A line outside Cpp1 braces begins a Cpp2
+  declaration when it begins with a name, or `operator` and its symbol,
+  followed by `:`, with spaces, tabs or block comments between them, as in
+  `g /* c */ : () = ...` and `operator == : (a: X, b: X) -> bool = ...`.
 - **Declaration ends.** A Cpp2 declaration ends at the end of a line that
   closes its brackets with `;`, or with a `}` that does not close a
   requires-expression of its `requires` clause (a `{` that does not follow
