@@ -555,8 +555,16 @@ auto block_parser::flush() -> void {
         const auto& name = tokens[*operand];
         const auto& next = context.token_at(*operand + 1).text;
         const auto type = context.syntax_text(statement_begin, *operand);
-        const auto cpp1_declaration = is_declaration_name(name) &&
-            (next == "=" || next == "{" || next == "(" ||
+        // The type is a name, as `T` or `N::T`, not a call or member access.
+        const auto type_is_name = std::all_of(tokens.begin() + statement_begin,
+            tokens.begin() + *operand, [](const token& value) {
+                return value.kind == token_kind::identifier || value.kind == token_kind::keyword;
+            });
+        const auto arguments_close = next == "("
+            ? bracket_close(tokens, *operand + 1, index) : std::nullopt;
+        const auto cpp1_declaration = type_is_name && is_declaration_name(name) &&
+            (next == "=" || next == "{" ||
+             (arguments_close && context.token_at(*arguments_close + 1).text == ";") ||
              (next == ";" && (is_builtin_type_name(type) ||
                               type.find("::") != std::string::npos)));
         context.add_diagnostic(

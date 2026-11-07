@@ -912,6 +912,11 @@ TEST_CASE("a Cpp1 local declaration is named as one", "[validation][recovery][hu
     CHECK(message("auto y = 3;") ==
           "to define a variable y with deduced type, write 'y := /* initializer */'");
     CHECK(message("retrun y;") == "invalid statement expression");
+    // A call, a member access or a following operator is not a Cpp1 declaration.
+    CHECK(message("std::cout f() << 1;") == "invalid statement expression");
+    CHECK(message("v.size size();") == "invalid statement expression");
+    CHECK(message("f(1)\n    g(2);") == "invalid statement expression");
+    CHECK(message("f(1)\n    x = 2;") == "invalid statement expression");
     CHECK(message("std::string s;") ==
           "to define a variable s of type std::string, write 's: std::string = /* initializer */'");
 }
