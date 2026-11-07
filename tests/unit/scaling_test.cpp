@@ -194,3 +194,16 @@ TEST_CASE("deeply nested parentheses are translated in quadratic time at most",
             std::string(count, ')') + "; }\n";
     }, 60) < 24);
 }
+
+TEST_CASE("a chain of constants each waiting for a later function is ordered in linear time",
+          "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{};
+        for (auto index = 0; index < count; ++index) {
+            text += "k" + std::to_string(index) + ": int == u::f() + k" +
+                std::to_string(index + 1) + ";\n";
+        }
+        return text + "k" + std::to_string(count) +
+            ": int == 0;\nu: namespace = { f: () -> int == 1; }\nmain: () = { }\n";
+    }, 250) < 8);
+}
