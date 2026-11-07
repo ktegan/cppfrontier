@@ -724,7 +724,8 @@ these differences.
   member or a function without `this` is not part of the object, so a
   mention of one is not a use of `this` and is not moved; upstream emits
   `cpp2::move(*this).inner()`, which does not compile. The last mention of
-  an inherited member moves it, which upstream does not. When a function expression there names a member, which
+  an inherited member moves it, a template base's member included,
+  which upstream does not. When a function expression there names a member, which
   it reads through the `this` it captures by reference, no member is moved;
   upstream moves the member at its last mention outside the function
   expression, which then reads a moved-from value.

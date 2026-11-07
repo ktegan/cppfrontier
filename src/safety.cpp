@@ -2216,7 +2216,27 @@ auto object_member(const scope_model& scopes, const scope_entry& entry, const sc
     return entry.kind != template_parameter && entry.kind != type &&
         entry.kind != concept_declaration && !(entry.kind == object && entry.is_static_or_alias) &&
         !(entry.kind == function && !entry.has_this) &&
-        (scopes.declared_in(entry, owner) || scopes.member(owner, entry.name) == &entry);
+        (scopes.declared_in(entry, owner) || scopes.member(owner, entry.name) == &entry ||
+         std::ranges::any_of(owner.bases, [&](const type_id& base) {
+             return scopes.base_member(base, entry.name, {owner.scope, owner.ordinal}) == &entry;
+         }));
+}
+
+// What an unqualified `name` at `point` names: as lookup finds it, but a data
+// member or function of a base of the enclosing type, a template base
+// included, where no lookup finds the name or finds it outside the type.
+auto named_at(const scope_model& scopes, std::string_view name, scope_point point)
+    -> const scope_entry* {
+    const auto* found = scopes.lookup(name, point);
+    const auto* type = scopes.enclosing_type(point);
+    if (type == nullptr || type->bases.empty() ||
+        (found != nullptr && found != scopes.lookup(name, {type->scope, type->ordinal}))) {
+        return found;
+    }
+    for (const auto& base : type->bases) {
+        if (const auto* member = scopes.base_member(base, name, point)) return member;
+    }
+    return found;
 }
 
 struct last_use_candidate final {
@@ -2314,7 +2334,7 @@ private:
             }
             else {
                 output.push_back({key, value.path, value.name(),
-                                  scopes_.lookup(value.name(), point), value.expanded,
+                                  named_at(scopes_, value.name(), point), value.expanded,
                                   value.function_name, false,
                                   value.subject ||
                                       (move_only_to_known_callees_ && unmoved(value, point)),
@@ -2950,7 +2970,7 @@ auto find_last_uses(const ir_program& program, const scope_model& scopes,
             // A postcondition that mentions a member uses the object after every exit.
             const auto candidate = last_use_candidate{self, last_use_kind::this_member, false, type,
                 in_postcondition(declaration, [&](const mention& value) {
-                    const auto* target = scopes.lookup(value.name(), inside);
+                    const auto* target = named_at(scopes, value.name(), inside);
                     return target != nullptr &&
                         (target == self || object_member(scopes, *target, *type));
                 })};

@@ -512,7 +512,10 @@ private:
             switch (use->kind) {
             case last_use_kind::move: return "cpp2::move(" + text + ")";
             case last_use_kind::forward: return "CPP2_FORWARD(" + text + ")";
-            case last_use_kind::this_member: return "cpp2::move(*this)." + text;
+            // A dependent base's member is named through the moved object.
+            case last_use_kind::this_member:
+                return "cpp2::move(*this)." +
+                    (text.starts_with("this->") ? text.substr(6) : text);
             }
         }
         return text;
@@ -558,32 +561,8 @@ private:
             in_template = outer->is_template;
         }
         if (!in_template) return {};
-        // Whether a base of `owner`, whose names are found at `point`, has the member.
-        const auto has_member = [&](const auto& self, const scope_model::entry& owner,
-                                    scope_point point, int depth) -> bool {
-            if (depth > 16) return false;
-            for (const auto& base : owner.bases) {
-                if (base.kind != type_kind::name || base.components.empty()) continue;
-                auto qualified = std::string{};
-                for (const auto& component : base.components) {
-                    qualified += (qualified.empty() ? "" : "::") + component.identifier;
-                }
-                const auto* found = scopes.lookup(qualified, point);
-                if (found == nullptr) continue;
-                found = scopes.resolve(*found);
-                if (found == nullptr || found->kind != scope_model::entry_kind::type) continue;
-                if (const auto* member = scopes.member(*found, name); member != nullptr) {
-                    return member->kind == scope_model::entry_kind::object ||
-                        member->kind == scope_model::entry_kind::function;
-                }
-                if (self(self, *found, {found->scope, found->ordinal}, depth + 1)) return true;
-            }
-            return false;
-        };
         for (const auto& base : type->bases) {
-            auto single = *type;
-            single.bases = {base};
-            if (!has_member(has_member, single, options_.point, 0)) continue;
+            if (scopes.base_member(base, name, options_.point) == nullptr) continue;
             return scopes.lookup("this", options_.point) != nullptr && !options_.nonlocal &&
                     !options_.constant
                 ? std::string{"this->"} : render_cpp1_expression_type(base) + "::";
