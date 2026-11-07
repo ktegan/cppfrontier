@@ -252,7 +252,7 @@ remove exception or RTTI syntax from user source.
   them, nor, after an `#include` or import, anything declared outside Cpp2,
   then the type aliases and `==` constants that concepts and type template
   heads and `requires` clauses name, when they need nothing defined later
-  and follow no Cpp1 line,
+  and follow no Cpp1 line or directive that may declare what they name,
   then the types again with the template parameter defaults that name a Cpp2
   type, object or function, and the types whose template parameter types, constraints
   or `requires` clause name an object or a function, then concepts, then the

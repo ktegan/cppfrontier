@@ -2237,14 +2237,16 @@ auto expression_body_text(const parsed_expression& body) -> parsed_expression {
     return body;
 }
 
-// Whether `entry` is a member of `owner` whose mention uses an object of it:
-// not a nested type, an `==` member or a template parameter.
+// Whether `entry` is a member of `owner` or of its bases whose mention uses an
+// object of it: not a nested type, an `==` member, a function without `this`
+// or a template parameter.
 auto object_member(const scope_model& scopes, const scope_entry& entry, const scope_entry& owner)
     -> bool {
     using enum scope_model::entry_kind;
     return entry.kind != template_parameter && entry.kind != type &&
         entry.kind != concept_declaration && !(entry.kind == object && entry.is_static_or_alias) &&
-        scopes.declared_in(entry, owner);
+        !(entry.kind == function && !entry.has_this) &&
+        (scopes.declared_in(entry, owner) || scopes.member(owner, entry.name) == &entry);
 }
 
 struct last_use_candidate final {
@@ -2422,12 +2424,9 @@ private:
 
     // A function expression's captures are mentions where it appears.
     auto add_captures(std::string_view name, std::vector<use_site>& output) -> void {
-        const auto found = std::find_if(program_.function_expressions.begin(),
-            program_.function_expressions.end(),
-            [&](const auto& expression) { return expression.name == name; });
+        const auto* found = find_function_expression(program_.function_expressions, name);
         const auto symbol = function_expressions_.find(std::string{name});
-        if (found == program_.function_expressions.end() ||
-            symbol == function_expressions_.end()) {
+        if (found == nullptr || symbol == function_expressions_.end()) {
             return;
         }
         const auto point = scopes_.outside(symbol->second);
@@ -2522,6 +2521,13 @@ private:
     // Returns whether the name is live before `statements`, given `live` after
     // them. A statement that mentions no declaration the candidate matches is skipped.
     auto scan(const statement_list& statements, std::size_t begin, bool live) -> bool {
+        // A nested list's mentions are collected once.
+        if (collecting_ != nullptr && begin == 0) {
+            for (const auto& [target, indices] : mentions_in(statements)) {
+                collecting_->push_back(target);
+            }
+            return false;
+        }
         // A defer body runs at every exit of the block, so a name it mentions
         // has no last use in the block.
         if (collecting_ == nullptr) {
@@ -2599,6 +2605,7 @@ private:
         }
         auto result = std::unordered_map<const scope_entry*, std::vector<std::size_t>>{};
         auto targets = std::vector<const scope_entry*>{};
+        auto* const saved = collecting_;
         collecting_ = &targets;
         for (auto index = std::size_t{0}; index < statements.size(); ++index) {
             targets.clear();
@@ -2607,7 +2614,7 @@ private:
             targets.erase(std::unique(targets.begin(), targets.end()), targets.end());
             for (const auto* target : targets) result[target].push_back(index);
         }
-        collecting_ = nullptr;
+        collecting_ = saved;
         return mentions_[&statements] = std::move(result);
     }
 
@@ -3704,38 +3711,6 @@ auto check_own_initializers(const ir_program& program, const scope_model& scopes
             }
         }
     });
-}
-
-// Whether a declared type is visibly a Cpp1 reference: `cpp1_ref<T>`,
-// `cpp1_rvalue_ref<T>`, `const` of one, or an alias of this translation unit
-// for one.
-auto is_reference_type(const type_id& type, const scope_model& scopes, scope_point point,
-                       int depth = 0) -> bool {
-    if (depth > 8) return false;
-    if (type.kind == type_kind::reference) return true;
-    if (type.kind == type_kind::constant) {
-        return !type.children.empty() &&
-            is_reference_type(type.children.front(), scopes, point, depth);
-    }
-    if (type.kind != type_kind::name || type.components.empty()) return false;
-    auto name = std::string{type.is_global ? "::" : ""};
-    for (auto index = std::size_t{0}; index < type.components.size(); ++index) {
-        if (index + 1 < type.components.size() && type.components[index].has_arguments) {
-            return false;
-        }
-        if (index != 0) name += "::";
-        name += type.components[index].identifier;
-    }
-    const auto* entry = scopes.lookup(name, point);
-    if (entry != nullptr) entry = scopes.resolve(*entry);
-    if (entry == nullptr) {
-        if (name.starts_with("::")) name.erase(0, 2);
-        if (name.starts_with("cpp2::")) name.erase(0, 6);
-        return name == "cpp1_ref" || name == "cpp1_rvalue_ref";
-    }
-    return entry->kind == scope_model::entry_kind::type && !entry->alias.empty() &&
-        is_reference_type(parse_type(entry->alias), scopes, {entry->scope, entry->ordinal},
-                          depth + 1);
 }
 
 // Rejects a local without an initializer whose type is visibly a reference,

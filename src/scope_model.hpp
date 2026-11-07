@@ -10,6 +10,7 @@
 #include <string_view>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace cppfrontier {
@@ -153,13 +154,16 @@ private:
         bool generated = false;
         // The entry of the namespace or type that opens this scope.
         std::size_t owner = scope_point::none;
-        // The spans of the other non-generated child scopes, ordered by begin.
+        // The spans of the other non-generated child scopes: disjoint ones
+        // ordered by begin, which allow a binary search in `at`, and those
+        // that overlap one of them, as an implicit member's spans its type.
         std::vector<std::pair<source_span, std::size_t>> regions;
-        // Whether item begins, and item ends, are non-decreasing, and whether
-        // `regions` are disjoint; each allows a binary search in `at`.
-        bool begins_sorted = true;
-        bool ends_sorted = true;
-        bool regions_disjoint = true;
+        std::vector<std::pair<source_span, std::size_t>> overlapping_regions;
+        // The items whose begins, and in a scope without order also ends,
+        // are not before the previous such item's, which allow a binary
+        // search in `at`, and the others, as an implicit member's spans its type.
+        std::vector<std::size_t> sorted_items;
+        std::vector<std::size_t> unsorted_items;
         // The entries declared in this scope by name.
         std::unordered_map<std::string, std::vector<std::size_t>, name_hash, std::equal_to<>>
             names;
@@ -167,6 +171,8 @@ private:
 
     std::vector<scope> scopes_;
     std::vector<entry> entries_;
+    // The names declared in any type scope, which a search of bases can find.
+    std::unordered_set<std::string, name_hash, std::equal_to<>> member_names_;
     std::unordered_map<const void*, scope_point> statement_points_;
     std::unordered_map<const statement*, std::size_t> statement_entries_;
     std::unordered_map<const statement::binding*, std::size_t> binding_entries_;
@@ -220,5 +226,11 @@ private:
         -> const entry*;
     [[nodiscard]] auto resolve(const entry& value, int depth) const -> const entry*;
 };
+
+// Whether a declared type is visibly a Cpp1 reference: `cpp1_ref<T>`,
+// `cpp1_rvalue_ref<T>`, `const` of one, or an alias of this translation unit
+// for one.
+[[nodiscard]] auto is_reference_type(const type_id& type, const scope_model& scopes,
+                                     scope_point point, int depth = 0) -> bool;
 
 }

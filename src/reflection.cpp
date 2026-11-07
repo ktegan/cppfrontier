@@ -1593,9 +1593,8 @@ auto add_that_mentions(const expression_text& parsed, that_mentions& output) -> 
             continue;
         }
         if (is_function_expression_name(text(index))) {
-            const auto found = std::find_if(output.expressions.begin(), output.expressions.end(),
-                [&](const auto& value) { return value.name == text(index); });
-            if (found == output.expressions.end()) continue;
+            const auto* found = find_function_expression(output.expressions, text(index));
+            if (found == nullptr) continue;
             for (const auto& capture : found->captures) {
                 add_that_mentions(capture.expression.tree(), output);
             }

@@ -61,7 +61,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   member function is defined in its type, where the types enclosing it are
   complete, unless it names another type, a later function or one whose
   return type is deduced and that is not constexpr. Either stays in place
-  when something it names, or a Cpp1 line, comes between the two. A constant
+  when something it names comes between the two (for `N::x`, the member `x`,
+  not the namespace `N`), or a Cpp1 line or
+  directive that may declare it: one holding a word it names other than
+  `std` and Cpp1 keywords, or an `#include` or import when it names anything
+  not declared in Cpp2, as for a function declaration (see "Mixed Cpp1/Cpp2
+  files" in UPSTREAM_AUDIT.md). A constant
   that evaluates what is defined after the types (a constexpr member function
   defined after them, a type-scope constant defined after all type
   definitions, or a constexpr function or constant that names one) is
@@ -73,7 +78,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `==` constant, which is then defined before every type, with the aliases
   and constants it names, unless it names another object, a function, a
   type declared after it or (for a constant) any type, or follows a Cpp1
-  line. A type template whose template parameter types or `requires` clause
+  line or directive that may declare what it names. A type template whose template parameter types or `requires` clause
   name a Cpp2 type, as `<P: Point>` does, is declared with its definition,
   which follows that type's.
 - **Using and namespace aliases.** `using M::_;` may precede the definition of `M`: a
@@ -196,11 +201,13 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   lowers without `typename`, which Cpp1 allows only before a qualified name.
 - **Members of a base.** As types.md says, a member's name means
   `this.member`, an inherited one included. In a template, an unqualified
-  name that no lookup finds and that is a data member or function of a base
-  declared in this translation unit is `this->name` (`Base::name` in a
-  function without `this`), since Cpp1 does not look into a dependent base.
-  A dependent base's nested type or type alias is named qualified,
-  `b<T>::vt`.
+  name that no lookup finds, or finds only outside the type, and that is a
+  data member or function of a base declared in this translation unit is
+  `this->name` (`Base::name` in a
+  function without `this`, a default argument or a `requires` clause), since
+  Cpp1 does not look into a dependent base. A name in a type, as `k` in
+  `std::array<int, k>`, and a dependent base's nested type or type alias are
+  named qualified, `b<T>::k`, `b<T>::vt`.
 - **Pack bases.** `this: Ts...` declares one base per pack element, and
   `Ts... = ts...;` initializes or assigns each from the matching element of
   `ts`; any other value, `Ts... = (k);`, sets every base from it.
@@ -232,7 +239,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `= ()` is `T{a, b}` or `T{}`, and in an `operator=` a member or base set from
   a list, by its declared initializer or a leading `m = (a, b);`, is assigned
   `M{a, b}`. A returned or default `(x)` is `T{x}` too, but `{x}` for
-  `cpp1_ref<T>`, which it binds.
+  `cpp1_ref<T>`, `cpp1_rvalue_ref<T>` or an alias of one, which it binds.
 - **Generated assignments** follow types.md's graphic. A copy constructor
   `(out this, that)` gives the move constructor, and also both assignments
   when no more specific copy or move function is written; a copy assignment
@@ -638,10 +645,11 @@ leaves open.
 - **Returned names.** Where the return type is deduced by `decltype`, a
   returned name is not moved, since `cpp2::move(x)` would return a reference;
   elsewhere `return x;` is left to Cpp1's implicit move.
-- **`move this`.** In a `move this` member function, a mention of a member
-  is a use of `this`, and the last one moves the object, `cpp2::move(*this).m`.
-  A nested type, a type alias and an `==` member are not part of the object:
-  a mention of one is not a use, so `x := inner();` is not moved. A
+- **`move this`.** In a `move this` member function, a mention of a member,
+  an inherited one included, is a use of `this`, and the last one moves the
+  object, `cpp2::move(*this).m`. A nested type, a type alias, an `==` member
+  and a function without `this` are not part of the object: a mention of one
+  is not a use, so `x := inner();` is not moved. A
   function expression there captures `this` by reference, so when one names
   a member, the object may be read wherever it is called, and no member is
   moved.

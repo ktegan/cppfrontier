@@ -537,16 +537,19 @@ private:
             [&](const auto& object) { return named(object) && object.symbol == found->symbol; });
     }
 
-    // The qualifier of an unqualified `name` that no lookup finds and that is a
-    // data member or function of a base of the enclosing type, in a template,
+    // The qualifier of an unqualified `name` that no lookup finds, or finds
+    // outside the enclosing type, and that is a data member or function of a
+    // base of that type, which hides the outer name, in a template,
     // since Cpp1 does not look into a dependent base: `this->`, or the base's
-    // name where there is no `this`.
+    // name where there is no `this` or it cannot be used, as in a default
+    // argument or a `requires` clause.
     [[nodiscard]] auto base_member_qualifier(std::string_view name) const -> std::string {
         if (options_.scopes == nullptr || !options_.point.valid()) return {};
         const auto& scopes = *options_.scopes;
         const auto* type = scopes.enclosing_type(options_.point);
-        if (type == nullptr || type->bases.empty() ||
-            scopes.lookup(name, options_.point) != nullptr) {
+        if (type == nullptr || type->bases.empty()) return {};
+        if (const auto* found = scopes.lookup(name, options_.point);
+            found != nullptr && found != scopes.lookup(name, {type->scope, type->ordinal})) {
             return {};
         }
         auto in_template = false;
@@ -581,7 +584,8 @@ private:
             auto single = *type;
             single.bases = {base};
             if (!has_member(has_member, single, options_.point, 0)) continue;
-            return scopes.lookup("this", options_.point) != nullptr
+            return scopes.lookup("this", options_.point) != nullptr && !options_.nonlocal &&
+                    !options_.constant
                 ? std::string{"this->"} : render_cpp1_expression_type(base) + "::";
         }
         return {};
@@ -723,6 +727,18 @@ private:
         return result;
     }
 
+    // The rendered children with `front` as the first one's text, so that
+    // each child is rendered once.
+    auto render_children(const expression& node, std::string front) -> std::vector<std::string> {
+        auto result = std::vector<std::string>{};
+        result.reserve(node.children.size());
+        result.push_back(std::move(front));
+        for (auto index = std::size_t{1}; index < node.children.size(); ++index) {
+            result.push_back(render(node.children[index]));
+        }
+        return result;
+    }
+
     // The tokens of [first, last) with `children` substituted by `texts`.
     // `templated` lists the tokens that take a `template` keyword before them.
     auto splice(std::size_t first, std::size_t last, const std::vector<expression>& children,
@@ -799,9 +815,7 @@ private:
     }
 
     auto postfix_chain(const expression& node) -> std::string {
-        auto texts = render_children(node);
-        texts.front() = receiver(node.children.front());
-        return verbatim(node, texts);
+        return verbatim(node, render_children(node, receiver(node.children.front())));
     }
 
     // The template arguments of `new<T>`, without whitespace.
@@ -1609,7 +1623,7 @@ private:
 
     // The rendered arguments of call `node`, each after a comma if `leading`.
     auto call_arguments(const expression& node, bool leading) -> std::string {
-        auto texts = render_children(node);
+        auto texts = render_children(node, {});
         const auto end = has_trailing_comma(node) ? node.last - 2 : node.last - 1;
         if (node.children.size() <= 1) return {};
         return (leading ? ", " : "") + splice(node.op + 1, end, node.children, texts);
@@ -1633,30 +1647,30 @@ private:
                 }
             }
         }
-        auto texts = render_children(node);
-        texts.front() = receiver(node.children.front());
+        const auto& callee = node.children.front();
+        auto texts = render_children(node, [&] {
+            // `(type T::x)(args)` constructs a `T::x`, written `typename T::x(args)`.
+            if (callee.kind == expression_kind::group && callee.children.size() == 1 &&
+                callee.children.front().kind == expression_kind::name &&
+                token(callee.children.front().first) == "type") {
+                return render(callee.children.front());
+            }
+            // `x.template f<T>()`, since `x` may be dependent and `f` is a member.
+            if (kind == call_kind::member_template) {
+                return member_object(callee.children[0]) + ".template " +
+                    render(callee.children[1]);
+            }
+            return receiver(callee);
+        }());
         // The type-id of `sizeof(*int)`, `alignof(const T)` or `typeid(*T)`.
         if (node.children.size() == 2 && node.children[1].kind == expression_kind::sequence &&
             (token(node.first) == "sizeof" || token(node.first) == "alignof" ||
              token(node.first) == "typeid")) {
             texts[1] = render_cpp1_expression_type(type_of(node.children[1]));
         }
-        // `(type T::x)(args)` constructs a `T::x`, written `typename T::x(args)`.
-        if (const auto& callee = node.children.front();
-            callee.kind == expression_kind::group && callee.children.size() == 1 &&
-            callee.children.front().kind == expression_kind::name &&
-            token(callee.children.front().first) == "type") {
-            texts.front() = render(callee.children.front());
-        }
         // `type_of(x)` is the macro `CPP2_TYPEOF(x)`.
         if (texts.front() == "CPP2_TYPEOF" && texts.size() == 2) {
             texts[1] = macro_argument(texts[1]);
-        }
-        // `x.template f<T>()`, since `x` may be dependent and `f` is a member.
-        if (kind == call_kind::member_template) {
-            const auto& callee = node.children.front();
-            texts.front() = member_object(callee.children[0]) + ".template " +
-                render(callee.children[1]);
         }
         // Cpp1 calls do not allow a trailing comma.
         if (has_trailing_comma(node)) {

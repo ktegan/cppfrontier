@@ -733,11 +733,12 @@ auto validate_metafunction_markers(const token_list& tokens, const token_roles& 
     }
 }
 
-// The end of [position, tokens.size()) at the first top-level token in
-// `stops`, or where a closing delimiter leaves the range.
+// The end of [position, end) at the first top-level token in `stops`, or
+// where a closing delimiter leaves the range; `end` is at most the last token.
 auto top_level_end(const token_list& tokens, std::size_t position,
-                   std::initializer_list<std::string_view> stops) -> std::size_t {
-    return parser_detail::find_top_level(tokens, position, tokens.size(),
+                   std::initializer_list<std::string_view> stops,
+                   std::size_t end = std::string::npos) -> std::size_t {
+    return parser_detail::find_top_level(tokens, position, std::min(end, tokens.size()),
         parser_detail::angle_rule::expression, [&](std::size_t at) {
             return std::find(stops.begin(), stops.end(), tokens[at].text) != stops.end();
         });
@@ -938,7 +939,7 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
                             text(pattern + 1) == "(" ? pattern + 1 : index;
                 auto at = operand < index ? top_level_end(tokens, operand + 1, {")"}) + 1
                                           : pattern + 1;
-                at = top_level_end(tokens, at, {"(", "|", "as", "if"});
+                at = top_level_end(tokens, at, {"(", "|", "as", "if"}, index);
                 if (at < index) {
                     add(tokens[at], "destructuring, alternatives, bindings and guards in an "
                         "inspect alternative require '-experiment=patterns'");

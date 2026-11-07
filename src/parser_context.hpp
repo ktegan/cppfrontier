@@ -68,17 +68,44 @@ enum class angle_rule : std::uint8_t { expression, type, declaration };
 [[nodiscard]] auto template_argument_closes(const token_list& tokens)
     -> std::vector<std::optional<std::size_t>>;
 
+// The spelling of the token at an index of `tokens`, empty past the end.
+template<class Tokens>
+auto token_text(const Tokens& tokens) {
+    return [&](std::size_t index) -> std::string_view {
+        return index < tokens.size() ? std::string_view{tokens[index].text} : std::string_view{};
+    };
+}
+
+// Whether the token at an index of `tokens` is an operand.
+template<class Tokens>
+auto token_operand(const Tokens& tokens) {
+    return [&](std::size_t index) {
+        if (index >= tokens.size()) return false;
+        const auto kind = tokens[index].kind;
+        return (kind == token_kind::identifier || kind == token_kind::integer_literal ||
+                kind == token_kind::string_literal || kind == token_kind::character_literal) &&
+            !detail::is_statement_word(tokens[index].text);
+    };
+}
+
 // The `>` in [open, end) closing the template list that the `<` at `open`
 // begins, read as in a type when `type`, or nullopt when it begins none.
-[[nodiscard]] auto template_list_close(const token_list& tokens, std::size_t open,
-                                       std::size_t end, bool type)
-    -> std::optional<std::size_t>;
+// `tokens` is a sequence of tokens such as a `token_list`.
+template<class Tokens>
+auto template_list_close(const Tokens& tokens, std::size_t open, std::size_t end, bool type)
+    -> std::optional<std::size_t> {
+    if (type || (open != 0 && tokens[open - 1].text == ":")) return angle_close(tokens, open, end);
+    if (open == 0 || tokens[open - 1].kind != token_kind::identifier) return std::nullopt;
+    const auto close = detail::template_argument_close(token_text(tokens), token_operand(tokens),
+                                                       open, tokens.size());
+    return close && *close < end ? close : std::nullopt;
+}
 
 // The first position in [begin, end) outside brackets and template lists at
 // which `stop(position)` holds or a closer leaves the range, else `end`; see
 // `detail::find_top_level`.
-template<class Stop, class Unclosed = detail::ignore_unclosed>
-auto find_top_level(const token_list& tokens, std::size_t begin, std::size_t end,
+template<class Tokens, class Stop, class Unclosed = detail::ignore_unclosed>
+auto find_top_level(const Tokens& tokens, std::size_t begin, std::size_t end,
                     angle_rule rule, Stop stop, Unclosed unclosed = {}) -> std::size_t {
     auto type = rule != angle_rule::expression;
     return detail::find_top_level(tokens, begin, end,

@@ -1,14 +1,22 @@
 // Source: types.md "this": inside a type, a member's name means `this.member`,
 // inherited members included. In a template, Cpp1 does not look a name up in a
 // dependent base, so a data member or function of a Cpp2 base that no other
-// lookup finds is `this->name`. A function expression's parameters, loop and
-// statement parameters, and locals still hide it, and a type nested in a
-// template uses it too. Upstream emits the bare name, which does not compile.
+// lookup finds, or that a lookup finds only outside the type, is `this->name`:
+// the base's member hides a namespace's `helper` and `bv`, and the enclosing
+// type's `bw`, as for a base that is not dependent. A function expression's
+// parameters, loop and statement parameters, and locals still hide it, and a
+// type nested in a template uses it too. A default argument and a `requires`
+// clause, which cannot use `this`, name the base. Upstream emits the bare name,
+// which does not compile.
+helper: (x: int) -> int = x + 1000;
+bv: int = 999;
 b: <T> type = {
     public bv: T = 5;
+    public bw: T = 7;
     public items: std::vector<T> = (1, 2, 3);
     helper: (this, x: T) -> T = bv * x;
     stat: () -> int = 3;
+    k: int == 4;
     vf: (virtual this) -> int = 1;
     operator=: (out this) = {}
     operator=: (virtual move this) = {}
@@ -35,12 +43,16 @@ d: <T> type = {
 dd: <T> type = {
     this: d<T> = ();
     deep: (this) -> T = bv + helper(2) + stat();
+    def: (this, x: int = k) -> int = x;
+    req: (this) -> int requires (k > 1) = k;
     operator=: (out this) = {}
 }
 outer: <T> type = {
+    public bw: int = 50;
     inner: type = {
         this: b<T> = ();
         twice: (this) -> T = helper(2);
+        hidden: (this) -> T = bw + helper(1) + bv;
         operator=: (out this) = {}
     }
 }
@@ -48,4 +60,5 @@ main: () = {
     x: d<int> = ();
     std::cout << x.sum() << " " << x.name() << " " << x.captured() << "\n";
     std::cout << dd<int>().deep() << " " << outer<long>::inner().twice() << " " << d<int>::stat2() << "\n";
+    std::cout << dd<int>().def() << " " << dd<int>().req() << " " << outer<int>::inner().hidden() << "\n";
 }

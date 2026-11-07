@@ -37,9 +37,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   (`std::vector<T>::size_type`), and to a member of a `decltype(e)` scope.
   Upstream omits them. Template arguments still need the `type` marker.
 - In a template, an unqualified name of a data member or function of a
-  Cpp2 base is `this->name`, as Cpp1 does not look into a dependent base;
-  upstream emits the bare name, which does not compile
-  (`dependent_base_members` port).
+  Cpp2 base is `this->name`, as Cpp1 does not look into a dependent base, so
+  it hides a namespace's name as a base that is not dependent does;
+  upstream emits the bare name, which does not compile or names the
+  namespace's (`dependent_base_members` port).
 - The value of a type alias marks dependent names as other type positions do:
   `a: <H> type == H::rebind<int>;` is
   `using a = typename H::template rebind<int>;`, where upstream emits
@@ -719,10 +720,11 @@ these differences.
 - Constructor member initializers lowered from leading `m = value;`
   statements, and generated `@struct`-style constructors, are not rewritten
   for last use; upstream forwards `a_` there.
-- In a `move this` member function, a nested type, a type alias or an `==`
-  member is not part of the object, so a mention of one is not a use of
-  `this` and is not moved; upstream emits `cpp2::move(*this).inner()`, which
-  does not compile. When a function expression there names a member, which
+- In a `move this` member function, a nested type, a type alias, an `==`
+  member or a function without `this` is not part of the object, so a
+  mention of one is not a use of `this` and is not moved; upstream emits
+  `cpp2::move(*this).inner()`, which does not compile. The last mention of
+  an inherited member moves it, which upstream does not. When a function expression there names a member, which
   it reads through the `this` it captures by reference, no member is moved;
   upstream moves the member at its last mention outside the function
   expression, which then reads a moved-from value.

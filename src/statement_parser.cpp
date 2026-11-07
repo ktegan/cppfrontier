@@ -346,6 +346,10 @@ struct block_parser final {
     std::size_t statement_begin = index;
     bool saw_expression_start = false;
     std::string current_label;
+    // The last `if` an `else` attached to, which continues the else-if chain
+    // of `chain_top`, so that each `else` walks only the chain's new links.
+    const statement* chain_top = nullptr;
+    statement::if_form* chain_end = nullptr;
 
     auto parse_block(std::vector<std::unique_ptr<statement>>& body, std::size_t& position,
                      const token& terminator, std::size_t nested_depth,
@@ -1171,7 +1175,8 @@ auto block_parser::parse_else(const token& current) -> step {
         if (statements.empty() || !statements.back()->is<statement::if_form>()) {
             return std::nullopt;
         }
-        auto* parent = &statements.back()->as<statement::if_form>();
+        auto* parent = statements.back().get() == chain_top
+            ? chain_end : &statements.back()->as<statement::if_form>();
         while (parent->has_else) {
             auto* nested = parent->else_body.size() == 1
                 ? std::get_if<statement::if_form>(&parent->else_body.back()->form) : nullptr;
@@ -1236,6 +1241,8 @@ auto block_parser::parse_else(const token& current) -> step {
     const auto close = context.token_at(close_index);
     auto returned_index = index;
     (*else_parent)->has_else = true;
+    chain_top = statements.back().get();
+    chain_end = *else_parent;
     if (else_if) {
         parse_block(else_if->as<statement::if_form>().body, returned_index, close, depth + 1);
         (*else_parent)->else_body.push_back(std::move(else_if));
