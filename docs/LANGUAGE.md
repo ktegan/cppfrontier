@@ -343,7 +343,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   body, `:(x) = f(x);(a)` invokes the function when the parenthesized text is an
   expression list. Before `)`, `]`, `,`, `.`, `is`, `as`, a template argument
   list's `>` or a braced initializer's `}`, the `;` ends only the function
-  expression, as in `f(:() = 0;)`; otherwise it ends the statement. A capture
+  expression, as in `f(:() = 0;)`; otherwise it ends the statement. An
+  `is` that begins an inspect's next alternative does not keep it, so in
+  `is 1 = :(a) = a;` the `;` ends the alternative too. A capture
   in its parameters, `:(a: int = k$)`, is `capture-in-parameters`, since a
   default argument cannot read the lambda's captures.
 - **Virtual functions** may have an expression body. One that deduces its

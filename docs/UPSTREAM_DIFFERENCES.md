@@ -241,6 +241,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   tested; upstream returns `T{}`, which needs a default constructor, and tests
   `std::is_convertible_v`, which rejects a prvalue of a type that cannot be
   moved.
+- In an `inspect` alternative whose value is a function expression with an
+  expression body, `is 1 = :(a) = a;`, the `;` ends the alternative too;
+  upstream reads the next alternative as part of the function expression.
 - An `inspect` alternative whose value holds a function expression or another
   `inspect` keeps only its convertibility check, since a requires-expression
   cannot hold a lambda that captures; upstream puts the value in

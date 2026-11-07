@@ -48,6 +48,31 @@ auto is_braced_initializer_close(const Tokens& tokens, std::size_t close) -> boo
     return true;
 }
 
+// Whether the token at `position` is directly inside an inspect's
+// alternatives, `inspect x -> T { ... }`, so a `;` there ends an alternative.
+template<class Tokens>
+auto in_inspect_alternatives(const Tokens& tokens, std::size_t position) -> bool {
+    auto at = position;
+    while (at-- > 0 && !detail::is_open_bracket(tokens[at].text)) {
+        if (!is_close_bracket(tokens[at].text)) continue;
+        const auto open = detail::bracket_open(tokens, 0, at);
+        if (!open) return false;
+        at = *open;
+    }
+    if (at >= position || tokens[at].text != "{") return false;
+    while (at-- > 0) {
+        const auto& text = tokens[at].text;
+        if (is_close_bracket(text)) {
+            const auto open = detail::bracket_open(tokens, 0, at);
+            if (!open) return false;
+            at = *open;
+        }
+        else if (text == "inspect") return true;
+        else if (text == ";" || text == "{" || text == "}" || text == "=") return false;
+    }
+    return false;
+}
+
 // Whether the `(` at `open` begins an argument list: its contents read as an
 // expression list, not as statement parameters such as `(copy i := 0)` or the
 // names of a destructuring `(a, b) := value;`.
@@ -190,11 +215,12 @@ auto function_expression_extent(const Tokens& tokens, std::size_t begin)
     if (position < end && tokens[position].text == ";") {
         // The `;` ends the body inside a larger expression, as in
         // `f(:() = 0;)`, `T{:() = 0;}` and the invocation `:() = x;(a)`;
-        // otherwise it ends the enclosing statement.
+        // otherwise it ends the enclosing statement or inspect alternative.
         const auto following = position + 1 < end ? tokens[position + 1].text : "";
         if ((following == "(" && is_argument_list(tokens, position + 1, end)) ||
             following == ")" || following == "]" ||
-            following == "," || following == "." || following == "is" ||
+            following == "," || following == "." ||
+            (following == "is" && !in_inspect_alternatives(tokens, begin)) ||
             following == "as" || following == ">" || following == ">>" ||
             (following == "}" && is_braced_initializer_close(tokens, position + 1))) {
             ++position;
