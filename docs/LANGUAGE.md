@@ -900,7 +900,8 @@ leaves open.
   `g /* c */ : () = ...` and `operator == : (a: X, b: X) -> bool = ...`.
   A line `enum : int { ... };` or `struct : B { ... } b;`, where the name is
   `enum`, `struct`, `class` or `union` and a `{` follows the `:` before any
-  `=` or `;`, is an unnamed Cpp1 enum or class.
+  `=` or `;`, is an unnamed Cpp1 enum or class, and `module :private;`
+  begins a private module fragment.
 - **Declaration ends.** A Cpp2 declaration ends at the end of a line that
   closes its brackets with `;`, or with a `}` that does not close a
   requires-expression of its `requires` clause (a `{` that does not follow

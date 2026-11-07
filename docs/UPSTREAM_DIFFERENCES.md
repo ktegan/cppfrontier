@@ -1144,8 +1144,8 @@ these differences.
   `g /* c */ : () = ...`, begins a Cpp2 declaration; upstream reads it as
   Cpp1.
 - A line `enum : int { ... };` or `struct : B { } b;`, an unnamed enum or
-  class with a base, is Cpp1; upstream reads it as a Cpp2 declaration and
-  rejects it.
+  class with a base, and `module :private;` are Cpp1; upstream reads them as
+  Cpp2 declarations and rejects them.
 - A leading UTF-8 byte order mark is skipped; upstream reads the file as Cpp1.
 - `#include "x.h2"` followed by a comment, spaces or the carriage return of
   a CRLF line includes `x.h`; upstream changes the line only when it ends

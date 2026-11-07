@@ -158,6 +158,14 @@ auto begins_cpp2_declaration(std::string_view text, const experiment_set& experi
         const auto mark = text.find_first_of("{=;", position + 1);
         if (mark != std::string_view::npos && text[mark] == '{') return false;
     }
+    // `module :private;`, which begins a private module fragment.
+    if (name == "module") {
+        const auto rest = trimmed(text.substr(position + 1));
+        if (rest.starts_with("private") &&
+            (rest.size() == 7 || !is_identifier_character(rest[7]))) {
+            return false;
+        }
+    }
     if (!qualified) return true;
     ++position;
     skip_blanks();
