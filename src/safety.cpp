@@ -2268,7 +2268,7 @@ public:
     auto find(const last_use_candidate& candidate, const text_key& key,
               const parsed_expression& text, scope_point point) -> void {
         candidate_ = &candidate;
-        static_cast<void>(scan_text(key, text, point, false));
+        static_cast<void>(scan_returned(key, text, point));
     }
 
     // Whether the body of `function` mentions the candidate.
@@ -2428,8 +2428,10 @@ private:
     }
 
     // Records the last mention in `sites` unless `live`, `returned` or it is not
-    // safe to move. Returns whether the name is live before `sites`.
-    auto scan_sites(const std::vector<use_site>& sites, bool live, bool returned) -> bool {
+    // safe to move. Returns whether the name is live before `sites`. A
+    // postcondition does not use a returned name later, since it is checked first.
+    auto scan_sites(const std::vector<use_site>& sites, bool live, bool returned,
+                    bool checked_before = false) -> bool {
         if (collecting_ != nullptr) {
             for (const auto& site : sites) {
                 if (site.target != nullptr) collecting_->push_back(site.target);
@@ -2442,7 +2444,7 @@ private:
         }
         if (uses.empty()) return live;
         ++mentions_found_;
-        if (live || returned || candidate_->in_postcondition) return true;
+        if (live || returned || (candidate_->in_postcondition && !checked_before)) return true;
         // A definite last use is the only use of the name in its statement,
         // except for uses in other alternatives of an inspect, which are not
         // evaluated with it, so each alternative may hold one.
@@ -2468,6 +2470,17 @@ private:
     auto scan_text(const text_key& key, const parsed_expression& text, scope_point point,
                    bool live, bool returned = false) -> bool {
         return scan_sites(sites(key, text.tree(), point), live, returned);
+    }
+
+    // Scans a returned `text`: a name, grouped or not, is returned after the
+    // postconditions are checked, and one not grouped is left to Cpp1's implicit move.
+    auto scan_returned(const text_key& key, const parsed_expression& text, scope_point point)
+        -> bool {
+        const auto* value = whole_expression(text.tree());
+        const auto checked_before = value != nullptr && is_single_name(*value) &&
+            text.tree().tokens[value->first].text == candidate_->target->name;
+        return scan_sites(sites(key, text.tree(), point), live_at_exit_,
+                          returns_candidate(text), checked_before);
     }
 
     // Whether `statements` mention the name, recording no last use there.
@@ -2614,9 +2627,7 @@ private:
                              is_exit(value) ? live_at_exit_ : live);
         }
         case statement_kind::return_statement: {
-            const auto& form = value.as<statement::expression_form>();
-            return scan_text(key(text), form.text, point, live_at_exit_,
-                             returns_candidate(form.text));
+            return scan_returned(key(text), value.as<statement::expression_form>().text, point);
         }
         case statement_kind::block:
         case statement_kind::unsafe_block: {
@@ -2971,11 +2982,7 @@ auto find_last_uses(const ir_program& program, const scope_model& scopes,
         }
         const auto text = expression_body_text(declaration.body);
         const auto key = text_key{declaration.symbol, text_key::part::body};
-        const auto returned = implicitly_moved_name(text);
-        for (const auto& candidate : candidates) {
-            if (candidate.initialized_local && candidate.target->name == returned) continue;
-            finder.find(candidate, key, text, inside);
-        }
+        for (const auto& candidate : candidates) finder.find(candidate, key, text, inside);
     };
     for (const auto& declaration : program.declarations) visit(visit, declaration);
     for (auto& [function, texts] : plan.that_last_uses) {

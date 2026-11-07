@@ -931,13 +931,13 @@ auto add_mentioned_names(const statement_list& statements, std::vector<std::stri
     }
 }
 
-// The name that `return name;` returns, or empty.
+// The name that `return name;` or `return (name);` returns, or empty.
 auto returned_name(const parsed_expression& text) -> std::string_view {
-    const auto& tokens = text.tree().tokens;
-    const auto count = !tokens.empty() && tokens.back().text == ";" ? tokens.size() - 1
-                                                                    : tokens.size();
-    return count == 1 && tokens.front().kind == expression_token_kind::identifier
-        ? std::string_view{tokens.front().text} : std::string_view{};
+    const auto& tree = text.tree();
+    const auto* value = whole_expression(tree);
+    return value != nullptr && is_single_name(*value) &&
+            tree.tokens[value->first].kind == expression_token_kind::identifier
+        ? std::string_view{tree.tokens[value->first].text} : std::string_view{};
 }
 
 // For a returned text that lowering must check (`initialization_plan::value_returns`),
