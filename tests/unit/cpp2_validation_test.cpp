@@ -1480,7 +1480,7 @@ TEST_CASE("a token that cannot begin a declaration's type is reported after its 
                        "unexpected-type-token", 1, 4));
     CHECK(rejects_once("S: type = {\n    f: ) = { }\n}\n", "unexpected-type-token", 2, 8));
     CHECK(rejects_once("main: () = {\n    f: catch = 1;\n}\n", "unexpected-type-token", 2, 8));
-    CHECK(rejects_once("f: (x: ) = { }\n", "unexpected-type-token", 1, 8));
+    CHECK(translates("f: (x: , inout _:) = { }\nmain: () = { }\n").diagnostics.empty());
 }
 
 TEST_CASE("a file-scope declaration with a stray token is skipped through its body",

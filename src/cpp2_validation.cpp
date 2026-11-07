@@ -1017,11 +1017,16 @@ auto cannot_follow_declaration_colon(const token& value) -> bool {
 
 auto validate_declaration_names(const token_list& tokens,
                                 std::vector<diagnostic>& diagnostics) -> void {
+    auto parentheses = 0;
     for (auto position = std::size_t{0}; position + 1 < tokens.size(); ++position) {
         const auto& name = tokens[position];
         const auto& next = tokens[position + 1].text;
-        // A declaration's type, signature or kind follows its `:`.
-        if (next == ":" && name.kind == token_kind::identifier &&
+        parentheses += name.text == "(" ? 1 : name.text == ")" ? -1 : 0;
+        // A declaration's type, signature or kind follows its `:`; a
+        // parameter's may be omitted, as in `(x:, y:)`.
+        const auto omitted = parentheses > 0 && position + 2 < tokens.size() &&
+            (tokens[position + 2].text == ")" || tokens[position + 2].text == ",");
+        if (next == ":" && name.kind == token_kind::identifier && !omitted &&
             position + 2 < tokens.size() && cannot_follow_declaration_colon(tokens[position + 2])) {
             diagnostics.push_back({
                 "unexpected-type-token", diagnostic_severity::error, tokens[position + 2].span,
