@@ -552,11 +552,14 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
                     return false;
                 });
             origin.push_back(close);
-            for (auto at = std::size_t{0}; at < expression.size();) {
+            // The format specification is not code.
+            const auto code = detail::split_interpolation(expression).first.size();
+            for (auto at = std::size_t{0}; at < code;) {
                 const auto found = detail::lexeme_at(expression, at);
                 auto next = std::max(found.end, at + 1);
-                if (found.kind == detail::lexeme_kind::none) {
-                    while (next < expression.size() && detail::is_identifier_continue(expression[next])) {
+                if (found.kind == detail::lexeme_kind::none &&
+                    detail::is_identifier_continue(expression[at])) {
+                    while (next < code && detail::is_identifier_continue(expression[next])) {
                         ++next;
                     }
                 }
