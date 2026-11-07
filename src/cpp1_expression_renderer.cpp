@@ -2011,13 +2011,49 @@ private:
         if (options_.check_division_by_zero && (op == "/=" || op == "%=")) {
             texts[1] = checked_denominator(texts[0], value, texts[1]);
         }
-        // `v = (1, 2)` assigns a braced initializer list; `v: T = (1, 2)` is a declaration.
-        if (op == "=" && value.kind == expression_kind::group && !value.children.empty() &&
-            (target.first == 0 || token(target.first - 1) != ":") &&
-            texts[1].size() >= 2 && texts[1].front() == '(' && texts[1].back() == ')') {
-            texts[1] = "{ " + texts[1].substr(1, texts[1].size() - 2) + " }";
+        // `v = (1, 2)` assigns a braced initializer list, or `T{1, 2}` to an
+        // object declared `v: T`, so that it may call an explicit constructor;
+        // `v = ()` is `T{}` too, not a `{}` that a converting assignment takes,
+        // and `v = (x)` is `{ x }`, which one does. `v: T = (1, 2)` is a
+        // declaration.
+        if (op == "=" && value.kind == expression_kind::group &&
+            (target.first == 0 || token(target.first - 1) != ":")) {
+            if (const auto* type = value.children.size() != 1 ? list_target_type(target)
+                                                                : nullptr) {
+                texts[1] = value_initialized(*type, inner(value));
+            }
+            else if (!value.children.empty() && texts[1].size() >= 2 &&
+                     texts[1].front() == '(' && texts[1].back() == ')') {
+                texts[1] = "{ " + texts[1].substr(1, texts[1].size() - 2) + " }";
+            }
         }
         return verbatim(node, texts);
+    }
+
+    // The declared type of the object a list assigned to `target`, a name,
+    // initializes: not a deduced type, a `decltype` type, a reference, or a
+    // `forward` parameter's type, which may deduce a reference.
+    [[nodiscard]] auto list_target_type(const expression& target) const -> const type_id* {
+        if (options_.scopes == nullptr || !options_.point.valid() ||
+            target.kind != expression_kind::name || target.last != target.first + 1) {
+            return nullptr;
+        }
+        const auto* found = options_.scopes->lookup(std::string{token(target.first)},
+                                                    options_.point);
+        if (found != nullptr) found = options_.scopes->resolve(*found);
+        if (found == nullptr || (found->kind != scope_model::entry_kind::object &&
+                                 found->kind != scope_model::entry_kind::parameter)) {
+            return nullptr;
+        }
+        const auto& type = found->type;
+        if (type.empty() || type.core().is_wildcard() || type.kind == type_kind::decltype_of ||
+            type.kind == type_kind::cpp1 ||
+            is_reference_type(type, *options_.scopes, {found->scope, found->ordinal}) ||
+            (found->declared_parameter != nullptr &&
+             found->declared_parameter->passing == passing_style::forward)) {
+            return nullptr;
+        }
+        return &type;
     }
 };
 

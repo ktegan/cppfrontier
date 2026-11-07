@@ -840,7 +840,10 @@ these differences.
   `return T{a, b};`, where upstream writes `return { a, b };`, and an
   assignment sets a member or base from a list as `m = M{a, b}` or
   `B::operator=(B{a, b})`, where upstream writes the comma operator
-  `m = a, b` or `B::operator=(a, b)`.
+  `m = a, b` or `B::operator=(a, b)`. Elsewhere `v = (a, b)` and `v = ()`
+  for `v: T` are `v = T{a, b}` and `v = T{}`, where upstream writes
+  `v = { a, b }` and `v = {}`, which a converting assignment such as
+  `operator=: (inout this, n: int)` takes as `0`.
 - A function expression in a member function with `this`, directly or
   nested in others, captures `[this]`, so it reads members and calls member
   functions by UFCS, and a local or parameter of the member function named

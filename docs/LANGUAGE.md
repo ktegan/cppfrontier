@@ -289,9 +289,14 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   converts neither an argument nor a list `f((a, b))`. A list that
   initializes a declared type names it, so it may call one: `return (a, b);`
   from `-> T` is `return T{a, b};`, a default argument `x: T = (a, b)` or
-  `= ()` is `T{a, b}` or `T{}`, and in an `operator=` a member or base set from
+  `= ()` is `T{a, b}` or `T{}`, in an `operator=` a member or base set from
   a list, by its declared initializer or a leading `m = (a, b);`, is assigned
-  `M{a, b}`. A returned or default `(x)` is `T{x}` too, but `{x}` for
+  `M{a, b}`, and elsewhere an assignment `v = (a, b)` or `v = ()` to a local,
+  parameter or member `v: T` is `v = T{a, b}` or `v = T{}`, so `()` assigns
+  the default value rather than what `{}` converts to; an assignment `v = (x)`
+  is `v = {x}`, which a converting assignment takes, and the type is not named
+  for a deduced, `decltype` or reference type or a `forward` parameter.
+  A returned or default `(x)` is `T{x}` too, but `{x}` for
   `cpp1_ref<T>`, `cpp1_rvalue_ref<T>` or an alias of one, a `decltype` type or
   a returned type parameter (which `forward x: T` deduces as a reference),
   which may be a reference that it binds.
