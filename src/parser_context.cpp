@@ -359,6 +359,18 @@ auto token_cursor::check_type_tokens(std::size_t begin, std::size_t end) -> void
     // A type operator without its experiment is reported by `check_type_operators`.
     const auto used = type_grammar_end(*tokens_, begin, end, true);
     if (used >= end) return;
+    auto unclosed = std::optional<std::size_t>{};
+    find_top_level(*tokens_, begin, end, angle_rule::type, [](std::size_t) { return false; },
+                   [&](std::size_t open) {
+                       if (!unclosed) unclosed = open;
+                   });
+    if (unclosed && (token_at(*unclosed).text == "(" || token_at(*unclosed).text == "[")) {
+        const auto parenthesis = token_at(*unclosed).text == "(";
+        add_diagnostic(parenthesis ? "unmatched-open-parenthesis" : "unmatched-open-bracket",
+                       diagnostic_severity::error, token_at(*unclosed).span,
+                       parenthesis ? "expected ')'" : "expected ']'");
+        return;
+    }
     if (diagnose_unparenthesized_contract(used)) return;
     if (diagnose_cpp1_declarator(begin, end)) return;
     const auto& stray = token_at(used);

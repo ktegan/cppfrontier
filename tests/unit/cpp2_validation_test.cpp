@@ -1486,3 +1486,13 @@ TEST_CASE("a file-scope declaration with a stray token is skipped through its bo
     CHECK(rejects_once("main: final) = {\n    x := 1;\n}\n", "unexpected-token", 1, 12));
     CHECK(rejects_once("x: int, y: int = 1;\n", "top-level-comma", 1, 7));
 }
+
+TEST_CASE("a declared type with a bracket left open is reported there and ends at its ';'",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("S: type = {\n    count: decltype(f() = 5;\n    g: int = 1;\n}\n",
+                       "unmatched-open-parenthesis", 2, 20));
+    CHECK(rejects_once("S: type = {\n    call: *(x: int -> int;\n    g: int = 1;\n}\n",
+                       "unmatched-open-parenthesis", 2, 12));
+    CHECK(rejects_once("S: type = {\n    b: *(x: int) -> -> void;\n    g: int = 1;\n}\n",
+                       "unexpected-type-token", 2, 21));
+}

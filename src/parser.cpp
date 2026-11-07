@@ -188,7 +188,12 @@ private:
     auto consume_type(declaration& output) -> void {
         if (at_eof() || !parser_detail::is_type_start(tokens_, index_)) return;
         const auto begin = index_;
-        index_ = parser_detail::type_end(tokens_, begin, context_.token_count() - 1,
+        // A type that does not parse ends with its declaration's `;` or `=`.
+        const auto limit = value_end(begin, [&](std::size_t position) {
+            const auto& text = token_at(position).text;
+            return text == "=" || text == "==" || text == "{" || text == "}";
+        });
+        index_ = parser_detail::type_end(tokens_, begin, limit,
                                          context_.experiment_enabled("type-operators"));
         output.type = context_.syntax_type(begin, index_);
     }
