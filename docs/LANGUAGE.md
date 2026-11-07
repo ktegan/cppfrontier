@@ -109,9 +109,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   names a later one, or uses a later operator's
   token, is defined after it, in its namespaces, and namespace-scope objects
   keep their order of initialization, so an initializer that reads one
-  declared later, `a: int = b + 1;` before `b`, is
+  declared later, `a: int = b + 1;` or `N::b + 1` before `b`, is
   `use-before-initialization`; its address `b&`, a compile-time context and
-  a function expression are not reads. A function that calls its own name
+  a function expression's body are not reads, and its capture `b$` is. A function that calls its own name
   also follows that name's other overloads. Of definitions that wait for
   each other, the earliest that waits only through member calls, `x.f()`,
   which may call a member rather than `f`, and calls of functions whose
