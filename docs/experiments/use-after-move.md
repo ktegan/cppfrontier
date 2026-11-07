@@ -178,9 +178,10 @@ while in.good() {
   the state after each statement of the try block. After the `try`
   statement, the state is the join of the end of the try block and of each
   handler.
-- Under [`try-operator`](try-operator.md), the operand of a `?` is
-  evaluated before the rest of its statement, and the function may return
-  there: the defers run and the named return values are read on that path.
+- Under [`try-operator`](try-operator.md), the operands of a statement's
+  `?`s are evaluated before the rest of it, in the order they are hoisted,
+  and the function may return after each one: the defers run and the named
+  return values are read on that path.
 - A loop is analysed again from the join of the state entering it and the
   state at the end of its body. After the loop, a name moved inside it may
   have been moved.

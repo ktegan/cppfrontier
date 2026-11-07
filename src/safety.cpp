@@ -910,42 +910,52 @@ auto leave_function(analysis_state& state, source_span at, const analysis_contex
                     bool end = false, const scope_entry* returned_name = nullptr) -> void;
 
 // Experiment `try-operator`: the token ranges of the operands of the `?` in
-// `text`.
+// `text`, in the order they are hoisted: inner operands first, then left to
+// right.
 auto question_operands(const expression_text& text, const expression& node,
                        std::vector<std::pair<std::size_t, std::size_t>>& result) -> void {
+    for (const auto& child : node.children) question_operands(text, child, result);
     if (node.kind == expression_kind::postfix && text.tokens[node.op].text == "?" &&
         !node.children.empty()) {
         result.emplace_back(node.children.front().first, node.children.front().last);
-        return;
     }
-    for (const auto& child : node.children) question_operands(text, child, result);
 }
 
-// Records the moves of `uses`, the uses of `text`. Under `try-operator`, the
-// operands of its `?` are evaluated before the rest of `statement`, and the
-// function may return after them.
+// `uses`, the uses of `text`, in the order they are evaluated. Under
+// `try-operator`, each operand of a `?` is evaluated before the rest of its
+// statement, in the order the operands are hoisted, and the function may
+// return after each one: the uses in each operand, outside the operands
+// within it, and then the uses outside every operand.
+auto evaluation_groups(const parsed_expression& text, local_uses uses,
+                       const analysis_context& context) -> std::vector<local_uses> {
+    auto operands = std::vector<std::pair<std::size_t, std::size_t>>{};
+    if (context.try_operator) question_operands(text.tree(), text.tree().root, operands);
+    if (operands.empty()) return {std::move(uses)};
+    auto result = std::vector<local_uses>(operands.size() + 1);
+    for (const auto& [entry, list] : uses) {
+        for (const auto& use : list) {
+            const auto operand = std::find_if(operands.begin(), operands.end(),
+                [&](const auto& range) {
+                    return use.token >= range.first && use.token < range.second;
+                });
+            result[static_cast<std::size_t>(operand - operands.begin())][entry].push_back(use);
+        }
+    }
+    return result;
+}
+
+// Records the moves of `uses`, the uses of `text`, which `statement` evaluates.
 auto analyze_text_moves(const statement& statement, const parsed_expression& text,
                         local_uses uses, analysis_state& state, const analysis_context& context,
                         bool contract = false) -> void {
-    auto operands = std::vector<std::pair<std::size_t, std::size_t>>{};
-    if (context.try_operator) question_operands(text.tree(), text.tree().root, operands);
-    if (!operands.empty()) {
-        auto hoisted = local_uses{};
-        for (auto& [entry, list] : uses) {
-            const auto first = std::stable_partition(list.begin(), list.end(),
-                [&](const local_use& use) {
-                    return std::none_of(operands.begin(), operands.end(), [&](const auto& range) {
-                        return use.token >= range.first && use.token < range.second;
-                    });
-                });
-            if (first != list.end()) hoisted[entry].assign(first, list.end());
-            list.erase(first, list.end());
+    const auto groups = evaluation_groups(text, std::move(uses), context);
+    for (auto index = std::size_t{0}; index < groups.size(); ++index) {
+        analyze_moves(statement, groups[index], state, context, contract);
+        if (index + 1 < groups.size()) {
+            auto early = state;
+            leave_function(early, statement.span, context);
         }
-        analyze_moves(statement, hoisted, state, context, contract);
-        auto early = state;
-        leave_function(early, statement.span, context);
     }
-    analyze_moves(statement, uses, state, context, contract);
 }
 
 // Reports `local`, the local of `entry`, passed as `out` twice in `text`.
@@ -969,20 +979,19 @@ enum class text_kind : std::uint8_t {
     other,
 };
 
-// Analyzes `text`, which `statement` evaluates at `point`. Outside an
-// expression statement, only `out` arguments initialize a deferred local.
-auto analyze_expression(const statement& statement, const parsed_expression& text,
-                        analysis_state& state, const analysis_context& context, int loop_depth,
-                        text_kind kind, scope_point point) -> void {
+// Analyzes the initializations and reads of `uses`, uses of `text`, which
+// `statement` evaluates at `point`. Outside an expression statement, only
+// `out` arguments initialize a deferred local.
+auto analyze_initialization(const statement& statement, const parsed_expression& text,
+                            const local_uses& uses, analysis_state& state,
+                            const analysis_context& context, int loop_depth, text_kind kind,
+                            scope_point point) -> void {
     const auto constructs = kind == text_kind::statement;
     const auto condition = kind == text_kind::condition;
-    const auto uses = uses_of_locals(text, state, context, point, kind == text_kind::initializer);
-    analyze_text_moves(statement, text, uses, state, context);
     auto initialized = std::vector<local_state*>{};
     auto positions = std::vector<std::size_t>{};
     for (const auto& [entry, local_uses] : uses) {
         auto& local = state.locals.at(entry);
-        report_repeated_out(*entry, local, local_uses, text, statement.span, context);
         const auto at = [&](std::size_t token) { return token_span(text, token, statement.span); };
         // An assignment that constructs `local` on some paths only.
         const auto report_mixed = [&](std::size_t token) {
@@ -1114,6 +1123,28 @@ auto analyze_expression(const statement& statement, const parsed_expression& tex
         }
     }
     for (auto* local : initialized) local->initialization = initialization_state::initialized;
+}
+
+// Analyzes `text`, which `statement` evaluates at `point`, in the order of
+// `evaluation_groups`.
+auto analyze_expression(const statement& statement, const parsed_expression& text,
+                        analysis_state& state, const analysis_context& context, int loop_depth,
+                        text_kind kind, scope_point point) -> void {
+    auto uses = uses_of_locals(text, state, context, point, kind == text_kind::initializer);
+    for (const auto& [entry, local_uses] : uses) {
+        report_repeated_out(*entry, state.locals.at(entry), local_uses, text, statement.span,
+                            context);
+    }
+    const auto groups = evaluation_groups(text, std::move(uses), context);
+    for (auto index = std::size_t{0}; index < groups.size(); ++index) {
+        analyze_moves(statement, groups[index], state, context);
+        analyze_initialization(statement, text, groups[index], state, context, loop_depth, kind,
+                               point);
+        if (index + 1 < groups.size()) {
+            auto early = state;
+            leave_function(early, statement.span, context);
+        }
+    }
 }
 
 // Initializes, in `when_true` and `when_false`, the deferred locals that

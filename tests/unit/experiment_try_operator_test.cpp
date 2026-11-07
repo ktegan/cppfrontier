@@ -396,6 +396,27 @@ TEST_CASE("try operator programs compile and run", "[experiments][try-operator][
     CHECK(run_result.output == "ok 3\nerror empty\nerror empty\n3 -1\nabab none\n");
 }
 
+TEST_CASE("try operator operands initialize before the rest of the statement and each early return",
+          "[experiments][try-operator][hunt]") {
+    const auto result = translate(std::string{prelude} +
+        "get: (out x: int, n: int) -> std::optional<int> = { x = n; return half(n); }\n"  // 12
+        "f: (out o: int, n: int) -> std::optional<int> = {\n"                  // 13
+        "    x: int;\n"                                                        // 14
+        "    y := get(out o, n)? + get(out x, o)? + x;\n"                      // 15
+        "    w: int;\n"                                                        // 16
+        "    return w + get(out w, y)?;\n"                                     // 17
+        "}\n"
+        "g: (out o: int, out p: int) -> std::optional<int> = {\n"              // 19
+        "    return get(out o, 1)? + get(out p, 2)?;\n"                        // 20
+        "}\n");
+    const auto* early = diagnostic_named(result, "use-before-initialization");
+    REQUIRE(early != nullptr);
+    CHECK(early->span.begin.line == 20);
+    CHECK(early->message == "p must be initialized before 'return'");
+    const auto codes = codes_of(result);
+    CHECK(std::count(codes.begin(), codes.end(), "use-before-initialization") == 1);
+}
+
 TEST_CASE("try operator returns early before a later initialization",
           "[experiments][try-operator][review]") {
     const auto result = translate(std::string{prelude} +
