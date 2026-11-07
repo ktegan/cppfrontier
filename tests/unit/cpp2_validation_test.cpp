@@ -1442,3 +1442,13 @@ TEST_CASE("an inspect pattern that begins with 'is' is reported there",
         CHECK(rejects_once(source, "invalid-inspect", 4, static_cast<std::uint32_t>(column)));
     }
 }
+
+TEST_CASE("a repeated ':' after a declaration's name is reported once, at the second",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("f: : () = { }\nmain: () = { }\n", "repeated-colon", 1, 4));
+    CHECK(rejects_once("x: : int = 10;\nmain: () = { }\n", "repeated-colon", 1, 4));
+    CHECK(rejects_once("S: type = {\n    operator=: : (out this, s: int) = { }\n"
+                       "    area: (this) -> int = 1;\n}\n", "repeated-colon", 2, 16));
+    CHECK(rejects_once("main: () = {\n    x: : int = 1;\n    std::cout << x;\n}\n",
+                       "repeated-colon", 2, 8));
+}

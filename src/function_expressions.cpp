@@ -72,7 +72,7 @@ auto is_passing_word(std::string_view text) -> bool {
 // `]`, a keyword that an expression follows (`return`, `for`, `if`, `while`,
 // `throw`, `is`, `inspect`, `requires`, a loop's `next` or a comprehension's
 // `yield`), or the `)` of a `for` statement's `do (e)`. After a name it
-// declares that name.
+// declares that name, and after a declaration's `:` it is an error.
 template<class Tokens>
 auto begins_function_expression(const Tokens& tokens, std::size_t position) -> bool {
     if (position == 0 || position + 1 >= tokens.size() || tokens[position].text != ":") {
@@ -111,8 +111,10 @@ auto begins_function_expression(const Tokens& tokens, std::size_t position) -> b
             left.kind == token_kind::character_literal ||
             left.kind == token_kind::pointer_dereference || left.text == ")" || left.text == "]";
     }
+    // A declaration's `:` is followed by a type.
     return previous.kind == token_kind::punctuation && previous.text != ")" &&
         previous.text != "]" && previous.text != "." && previous.text != ".." &&
+        previous.text != ":" &&
         !previous.text.starts_with("operator");
 }
 

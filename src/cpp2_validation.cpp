@@ -1007,6 +1007,12 @@ auto validate_declaration_names(const token_list& tokens,
     for (auto position = std::size_t{0}; position + 1 < tokens.size(); ++position) {
         const auto& name = tokens[position];
         const auto& next = tokens[position + 1].text;
+        if (name.text == ":" && next == ":") {
+            diagnostics.push_back({
+                "repeated-colon", diagnostic_severity::error, tokens[position + 1].span,
+                "a declaration has one ':' before its type - remove this one"});
+            continue;
+        }
         if (position != 0 && tokens[position - 1].text == ":") continue;
         // A Cpp1 keyword that is not a Cpp2 keyword and has no `cpp2_`
         // spelling cannot be declared.
