@@ -4670,9 +4670,10 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 });
             };
             // A type alias may name a type that holds `user` or a type moved
-            // for it whole, which they cannot need complete, unless it names
-            // a member of that type or holds an expression, as in
-            // `decltype(T().m)`; every type is declared ahead.
+            // for it whole, or a type in `user` when it is a namespace, which
+            // they cannot need complete, unless it names a member of that type
+            // or holds an expression, as in `decltype(T().m)`; every type is
+            // declared ahead.
             const auto alias_names_holder = [&](const ir_declaration& other) {
                 const auto& value = object->alias;
                 if (value.find('(') != std::string::npos) return false;
@@ -4682,8 +4683,14 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     if (found == 0 || !detail::is_identifier_continue(value[found - 1])) return false;
                 }
                 const auto holds = complete_type_names(other);
+                const auto held_part = [&](const auto& part, const ir_declaration& holder) -> bool {
+                    if (!is_namespace(holder)) return holds.contains(holder.name);
+                    return std::ranges::any_of(holder.members, [&](const ir_declaration& member) {
+                        return (is_type(member) || is_namespace(member)) && part(part, member);
+                    });
+                };
                 return std::ranges::any_of(holders, [&](const ir_declaration* holder) {
-                    return holds.contains(holder->name);
+                    return held_part(held_part, *holder);
                 });
             };
             const auto names_holder = [&](const ir_declaration* other) {
