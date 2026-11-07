@@ -4833,14 +4833,22 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             }
             // A type may name a type that holds it whole, or one of `user` and
             // the types moved for it when one of them does, unless it holds
-            // that type whole too, since every type is declared ahead.
+            // that type whole too, since every type is declared ahead but one
+            // first declared with its definition.
             const auto& names = complete_names(*object);
             const auto holds_object = [&](const std::set<std::string>& holds) {
                 return holds.contains(object->name) || std::ranges::any_of(entry.path,
                     [&](const auto* space) { return holds.contains(space->name); });
             };
+            // Whether `holder` holds it whole, itself or through one of `user`
+            // and the types moved for it that does.
             const auto held = [&](const ir_declaration* holder) {
-                return is_type(*holder) && holds_object(complete_names(*holder));
+                if (!is_type(*holder)) return false;
+                const auto& holds = complete_names(*holder);
+                return holds_object(holds) || std::ranges::any_of(holders, [&](const auto* other) {
+                    return is_type(*other) && holds.contains(other->name) &&
+                        holds_object(complete_names(*other));
+                });
             };
             const auto chain_holds = held_by_holders.contains(object->name) ||
                 std::ranges::any_of(entry.path, [&](const auto* space) {
@@ -4903,7 +4911,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     return alias_names_holder(*other);
                 }
                 return is_type(*object) && is_type(*other) && !names.contains(other->name) &&
-                    (held(other) ||
+                    !is_declared_at_definition(*other) && (held(other) ||
                      (chain_holds && holders.contains(other)) ||
                      !needs_complete(needs_complete, *object, other->name));
             };

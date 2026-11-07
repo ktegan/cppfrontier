@@ -1,0 +1,17 @@
+// Source: hello-world.md "Order-independent by default": a base that a type
+// needs complete moves ahead of it with the types it holds, also one that
+// names the derived type only through a pointer, and a type template whose
+// template head needs a type complete, which is first declared with its
+// definition, moves ahead with a base whose signature names it.
+J_base: type = { public e: N::E = (); }
+J: type = { this: J_base = (); }
+N: namespace = { E: type = { public items: std::vector<std::shared_ptr<J>> = (); } }
+Pt: @struct type = { x: int = 0; }
+User: type = { this: User_base = (); }
+Painted: <P: Pt> type = { x: (this) -> int = P.x * 10; }
+User_base: type = { f: (this, p: Painted<Pt(3)>) -> int = p.x(); }
+main: () = {
+    j: J = ();
+    j.e.items.push_back(std::make_shared<J>());
+    std::cout << j.e.items.size() << " " << User().f(Painted<Pt(3)>()) << "\n";
+}
