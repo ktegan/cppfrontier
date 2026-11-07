@@ -4698,9 +4698,15 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                      (chain_holds && std::ranges::find(holders, other) != holders.end()) ||
                      !needs_complete(needs_complete, *object, other->name));
             };
-            // A declaration between the two that it names and that is not moved ahead.
+            // A declaration between the two that it names and that is not moved
+            // ahead. A namespace alias needs its namespace only declared, which it
+            // is ahead.
             const auto blocks = [&](const auto& other) {
                 if (names_holder(other.first)) return false;
+                if (object->kind == declaration_kind::namespace_node && !object->alias.empty() &&
+                    is_namespace(*other.first)) {
+                    return false;
+                }
                 return between(*other.first) && !moved_objects.contains(other.first) &&
                     std::find(entry.path.begin(), entry.path.end(), other.first) == entry.path.end();
             };

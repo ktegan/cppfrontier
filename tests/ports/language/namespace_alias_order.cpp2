@@ -1,7 +1,8 @@
 // Source: hello-world.md "Order-independent by default" and namespaces.md
 // namespace aliases: a signature, a default argument or a data member may
 // name a namespace alias declared later, also one whose namespace holds only
-// objects and functions or is declared after it. Upstream emits the alias in
+// objects and functions or is declared after it, past a declaration of that
+// namespace between them (`Late` past `R`). Upstream emits the alias in
 // source order, which does not compile.
 use: (x: int = Objects::k) -> int = x + Objects::f();
 Objects: namespace == N::Values;
@@ -14,6 +15,9 @@ N: namespace = {
     }
 }
 Later: namespace = { Z: @struct type = { q: int = 9; } }
+late_use: (x: int = Late::m) -> int = x;
+R: namespace = { S: namespace = { m: int = 6; } }
+Late: namespace == R::S;
 main: () = {
-    std::cout << use() << " " << Holder().z.q << "\n";
+    std::cout << use() << " " << Holder().z.q << " " << late_use() << "\n";
 }
