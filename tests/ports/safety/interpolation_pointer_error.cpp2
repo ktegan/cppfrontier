@@ -1,0 +1,14 @@
+// Pointer arithmetic is checked in an interpolation as outside one, also in a
+// string literal or a function expression there, as upstream does.
+// expect-error: (12,24): error: + - pointer arithmetic is illegal - use std::span or gsl::span instead
+// expect-error: (12,32): error: [ - pointer arithmetic is illegal - use std::span or gsl::span instead
+// expect-error: (12,43): error: ++ - pointer arithmetic is illegal - use std::span or gsl::span instead
+// expect-error: (12,65): error: - - pointer arithmetic is illegal - use std::span or gsl::span instead
+// expect-error: (13,36): error: + - pointer arithmetic is illegal - use std::span or gsl::span instead
+main: () = {
+    i := 1;
+    p: *int = i&;
+    q: *int = i&;
+    std::cout << "a (p + 1)$ (p[0])$ (\"(q++)$\")$ (p* - 1)$ (p - 1)$\n";
+    l := :() -> std::string = "(p$ + 1)$ (p$*)$";
+}

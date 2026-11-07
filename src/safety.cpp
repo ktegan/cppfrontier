@@ -23,6 +23,7 @@
 #include "ir_walk.hpp"
 #include "known_types.hpp"
 #include "mentions.hpp"
+#include "parser_context.hpp"
 #include "scope_model.hpp"
 
 namespace cppfrontier {
@@ -1801,7 +1802,7 @@ auto integer_signedness(const type_id& type) -> std::optional<bool>;
 class pointer_checker final {
 public:
     pointer_checker(const ir_program& program, const token_list& tokens)
-        : program_{program}, tokens_{tokens} {
+        : program_{program}, tokens_{&tokens} {
         for (auto index = std::size_t{0}; index < tokens.size(); ++index) {
             token_index_[key(tokens[index].span.begin)] = index;
         }
@@ -1819,13 +1820,24 @@ public:
         ir_detail::visit_declarations(program_.declarations, [&](const ir_declaration& value) {
             check_null_defaults(value.template_parameters);
         });
-        for (auto index = std::size_t{0}; index < tokens_.size(); ++index) {
-            check_use(index);
-        }
+        check_uses(*tokens_);
         return std::move(diagnostics_);
     }
 
 private:
+    // Checks the uses in `tokens`, and in the interpolations of its string literals.
+    auto check_uses(const token_list& tokens) -> void {
+        const auto* section = std::exchange(tokens_, &tokens);
+        for (auto index = std::size_t{0}; index < tokens.size(); ++index) {
+            check_use(index);
+        }
+        for (const auto& value : tokens) {
+            if (value.kind != token_kind::string_literal) continue;
+            for (const auto& part : parser_detail::interpolation_tokens(value)) check_uses(part);
+        }
+        tokens_ = section;
+    }
+
     struct shape final {
         int stars = 0;
         // A deduced type: the initializer's leading name and how it is used.
@@ -1839,13 +1851,13 @@ private:
     }
 
     auto text(std::size_t index) const -> std::string_view {
-        return index < tokens_.size() ? std::string_view{tokens_[index].text} : "";
+        return index < (*tokens_).size() ? std::string_view{(*tokens_)[index].text} : "";
     }
 
     // The name token `index` spells, without the `*` of `p*`.
     auto name_text(std::size_t index) const -> std::string_view {
         auto result = text(index);
-        if (tokens_[index].kind == token_kind::pointer_dereference) result.remove_suffix(1);
+        if ((*tokens_)[index].kind == token_kind::pointer_dereference) result.remove_suffix(1);
         return result;
     }
 
@@ -1855,7 +1867,7 @@ private:
         auto depth = std::size_t{0};
         while (text(index + depth) == "(") ++depth;
         if (depth > 0 && text(index + depth) == ")") return true;
-        if (index + depth >= tokens_.size() || !is_null_or_integer(tokens_[index + depth])) {
+        if (index + depth >= (*tokens_).size() || !is_null_or_integer((*tokens_)[index + depth])) {
             return false;
         }
         for (auto close = std::size_t{1}; close <= depth; ++close) {
@@ -1867,16 +1879,16 @@ private:
     auto name_token(const symbol& value) const -> std::optional<std::size_t> {
         const auto found = token_index_.find(key(value.span.begin));
         if (found == token_index_.end()) return std::nullopt;
-        for (auto index = found->second; index < tokens_.size() && index < found->second + 4;
+        for (auto index = found->second; index < (*tokens_).size() && index < found->second + 4;
              ++index) {
-            if (tokens_[index].text == value.name) return index;
+            if ((*tokens_)[index].text == value.name) return index;
         }
         return std::nullopt;
     }
 
     // The object, function or parameter token `index` names.
     auto referenced(std::size_t index) const -> const symbol* {
-        const auto found = references_.find(key(tokens_[index].span.begin));
+        const auto found = references_.find(key((*tokens_)[index].span.begin));
         if (found == references_.end()) return nullptr;
         const auto* value = find_symbol(program_, found->second);
         if (value == nullptr || (value->kind != declaration_kind::object &&
@@ -1925,9 +1937,9 @@ private:
             if (text(index) != ":" || text(index + 1) != "=") return result;
             index += 2;
         }
-        if (index >= tokens_.size()) return result;
+        if (index >= (*tokens_).size()) return result;
         // The initializer is a name, a call, or either dereferenced or with its address taken.
-        const auto& first = tokens_[index];
+        const auto& first = (*tokens_)[index];
         if (first.kind != token_kind::pointer_dereference &&
             first.kind != token_kind::identifier) {
             return result;
@@ -1937,7 +1949,7 @@ private:
         if (text(next) == "$") ++next;
         if (first.kind == token_kind::pointer_dereference) result.dereferences = 1;
         const auto called = first.kind == token_kind::identifier && text(next) == "(";
-        if (called) next = detail::bracket_end(tokens_, next, tokens_.size()) + 1;
+        if (called) next = detail::bracket_end(*tokens_, next, (*tokens_).size()) + 1;
         for (; is_star_run(text(next)); ++next) {
             result.dereferences += static_cast<int>(text(next).size());
         }
@@ -1945,7 +1957,7 @@ private:
             result.addresses = 1;
             ++next;
         }
-        if (next < tokens_.size() && text(next) != ";" && text(next) != ")" &&
+        if (next < (*tokens_).size() && text(next) != ";" && text(next) != ")" &&
             text(next) != ",") {
             return shape{};
         }
@@ -1986,7 +1998,7 @@ private:
     // Whether token `index` is a whole operand naming an object of class type,
     // whose `+` or `-` with a pointer is an operator call, as for `std::string`.
     auto is_class_object(std::size_t index) const -> bool {
-        if (index >= tokens_.size() || tokens_[index].kind != token_kind::identifier) return false;
+        if (index >= (*tokens_).size() || (*tokens_)[index].kind != token_kind::identifier) return false;
         if (index > 0 && (text(index - 1) == "." || text(index - 1) == ".." ||
                           text(index - 1) == "::")) {
             return false;
@@ -2004,7 +2016,7 @@ private:
 
     auto add(std::size_t index, std::string code, std::string message) -> void {
         diagnostics_.push_back({std::move(code), diagnostic_severity::error,
-                                tokens_[index].span, std::move(message)});
+                                (*tokens_)[index].span, std::move(message)});
     }
 
     auto check_null_initializer(const symbol& value) -> void {
@@ -2026,7 +2038,7 @@ private:
 
     // The initializer after the type beginning at token `index`.
     auto check_null_initializer(std::size_t index) -> void {
-        for (auto depth = 0; index < tokens_.size(); ++index) {
+        for (auto depth = 0; index < (*tokens_).size(); ++index) {
             if (text(index) == "(" || text(index) == "[" || text(index) == "{") ++depth;
             else if (text(index) == ")" || text(index) == "]" || text(index) == "}") {
                 if (--depth < 0) return;
@@ -2035,7 +2047,7 @@ private:
             else if (depth == 0 && (text(index) == "=" || text(index) == "==")) break;
         }
         ++index;
-        if (index >= tokens_.size()) return;
+        if (index >= (*tokens_).size()) return;
         if (is_null_value(index)) {
             add(index, "pointer-null-initialization",
                 "pointer cannot be initialized to null or int - leave it uninitialized and "
@@ -2048,8 +2060,8 @@ private:
     auto postfix_star(std::size_t index) const -> bool {
         const auto next = index + 1;
         if (text(next) == "(") return text(next + 1) == ")";
-        if (next >= tokens_.size()) return true;
-        const auto kind = tokens_[next].kind;
+        if (next >= (*tokens_).size()) return true;
+        const auto kind = (*tokens_)[next].kind;
         if (kind == token_kind::punctuation || kind == token_kind::pointer_suffix) {
             return text(next) != "::" && text(next) != "!" && text(next) != ":";
         }
@@ -2059,7 +2071,7 @@ private:
     // Whether the `(` at `index` groups rather than calls or begins a list.
     auto grouping(std::size_t index) const -> bool {
         if (index == 0) return true;
-        const auto& previous = tokens_[index - 1];
+        const auto& previous = (*tokens_)[index - 1];
         if (previous.kind == token_kind::identifier) {
             return detail::is_statement_word(previous.text);
         }
@@ -2068,7 +2080,7 @@ private:
     }
 
     auto check_use(std::size_t index) -> void {
-        const auto& value = tokens_[index];
+        const auto& value = (*tokens_)[index];
         const auto star = value.kind == token_kind::pointer_dereference;
         if (value.kind != token_kind::identifier && !star) return;
         // A member named through `this.` is checked like the bare name, and
@@ -2110,10 +2122,10 @@ private:
             next != "->" && next != "*" && next != "&" && next != "$" && next != "::" &&
             next != "++" && next != "--";
         if (const auto left = start - 2; whole && start > 1 && text(start - 1) == "+" &&
-            (tokens_[left].kind == token_kind::integer_literal ||
-             (tokens_[left].kind == token_kind::identifier && text(left - 1) != "." &&
+            ((*tokens_)[left].kind == token_kind::integer_literal ||
+             ((*tokens_)[left].kind == token_kind::identifier && text(left - 1) != "." &&
               text(left - 1) != ".."))) {
-            const auto* named = tokens_[left].kind == token_kind::identifier
+            const auto* named = (*tokens_)[left].kind == token_kind::identifier
                 ? referenced(left) : nullptr;
             if ((named == nullptr || !is_pointer(named, 0, 0)) && !is_class_object(left)) {
                 add(start - 1, "pointer-arithmetic",
@@ -2122,7 +2134,7 @@ private:
         }
         auto op = last + 1;
         const auto called = !grouped && dereferences == 0 && text(op) == "(";
-        if (called) op = detail::bracket_end(tokens_, op, tokens_.size()) + 1;
+        if (called) op = detail::bracket_end(*tokens_, op, (*tokens_).size()) + 1;
         const auto operation = text(op);
         if (called && found->kind != declaration_kind::function &&
             call_pointer_depth(*found) == 0) {
@@ -2149,7 +2161,7 @@ private:
     }
 
     const ir_program& program_;
-    const token_list& tokens_;
+    const token_list* tokens_;
     std::unordered_map<std::uint64_t, std::size_t> token_index_;
     std::unordered_map<std::uint64_t, symbol_id> references_;
     std::unordered_map<const symbol*, shape> shapes_;
