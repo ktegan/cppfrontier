@@ -151,6 +151,13 @@ auto begins_cpp2_declaration(std::string_view text, const experiment_set& experi
         (position + 1 < text.size() && text[position + 1] == ':')) {
         return false;
     }
+    // `enum : int { A };` and `struct : B { } b;`, an unnamed Cpp1 enum or
+    // class with a base, where a Cpp2 declaration of that name has `=`
+    // before its `{`.
+    if (name == "enum" || name == "struct" || name == "class" || name == "union") {
+        const auto mark = text.find_first_of("{=;", position + 1);
+        if (mark != std::string_view::npos && text[mark] == '{') return false;
+    }
     if (!qualified) return true;
     ++position;
     skip_blanks();

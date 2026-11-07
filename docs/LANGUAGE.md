@@ -897,6 +897,9 @@ leaves open.
   declaration when it begins with a name, or `operator` and its symbol,
   followed by `:`, with spaces, tabs or block comments between them, as in
   `g /* c */ : () = ...` and `operator == : (a: X, b: X) -> bool = ...`.
+  A line `enum : int { ... };` or `struct : B { ... } b;`, where the name is
+  `enum`, `struct`, `class` or `union` and a `{` follows the `:` before any
+  `=` or `;`, is an unnamed Cpp1 enum or class.
 - **Declaration ends.** A Cpp2 declaration ends at the end of a line that
   closes its brackets with `;`, or with a `}` that does not close a
   requires-expression of its `requires` clause (a `{` that does not follow

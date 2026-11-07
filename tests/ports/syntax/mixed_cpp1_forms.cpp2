@@ -2,7 +2,8 @@
 // classifier must leave to Cpp1: `using enum`, a using-declaration list, an
 // alias whose `=` is on the next line, braces in both branches of an
 // `#ifdef`/`#elif`/`#else` (only the first branch is counted), and a
-// conditional expression whose `a : b` continues the line before it.
+// conditional expression whose `a : b` continues the line before it, and an
+// unnamed enum or class with a base, `enum : int { ... };`.
 #include <iostream>
 enum class Color { red, green };
 using enum Color;
@@ -21,6 +22,10 @@ int widen(int x) {
     return x + 1;
 }
 
+enum : int { offset = 10 };
+struct Base { int b = 20; };
+struct : Base { } unnamed;
+
 const bool wide = false;
 const int narrow = 4, broad = 8;
 const int chosen = wide ?
@@ -32,4 +37,5 @@ color: () -> bool = green == Color::green;
 int main() {
     call(callback);
     cout << color() << chosen << endl;
+    cout << offset + unnamed.b << endl;
 }
