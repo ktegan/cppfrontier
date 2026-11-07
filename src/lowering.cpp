@@ -4837,13 +4837,15 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             if (declared_only && position(object->span.begin) < position(user.span.begin)) {
                 return true;
             }
-            // Nor before a function it names that is declared in place after it.
+            // Nor before a function it names that is declared in place after it,
+            // or moved in `user`, after it too.
             if (moves_defined(*object) &&
                 std::ranges::any_of(names_in(rendering.text), [&](const auto& name) {
                     const auto [first, last] = unhoisted_functions.equal_range(name);
                     return name != object->name && std::any_of(first, last, [&](const auto& entry) {
-                        return position(entry.second->span.begin) >= position(user.span.begin) &&
-                            !moved_objects.contains(entry.second);
+                        const auto at = position(entry.second->span.begin);
+                        return at >= position(user.span.begin) &&
+                            (!moved_objects.contains(entry.second) || at < position(user.span.end));
                     });
                 })) {
                 return false;

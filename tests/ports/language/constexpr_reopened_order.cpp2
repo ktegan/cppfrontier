@@ -9,7 +9,9 @@
 // A named return struct moves into its namespace with its function (`pair`),
 // and an overload that calls an earlier one in a later namespace declaration
 // (`span`) is defined after it. One declared before the deduced function it
-// calls keeps its one declaration (`P::sink`).
+// calls keeps its one declaration (`P::sink`). One that calls a function
+// declared after it in the namespace that holds both is defined after that
+// declaration (`W::climb`).
 Z: namespace = { zero: int == 0; }
 using Z::_;
 N: namespace = { down: (n: int) -> int == { if n <= zero { return base; } return up(n - 1) * 10; } }
@@ -20,7 +22,7 @@ M: namespace = { fall: (n: int) -> int == { if n <= zero { return 3; } return ri
 P: namespace = { sink: (n: int, k: int = 0) -> int == { if n <= zero { return 3 + k; } return lift(n - 1) * 10; } }
 P: namespace = { lift: (n: int) -> _ == { if n <= zero { return 1; } return sink(n - 1) + 1; } }
 main: () = {
-    std::cout << from() << " " << pairs() << " " << O::span(4, 5, 6).hi << " " << P::lift(3) << " ";
+    std::cout << from() << " " << pairs() << " " << O::span(4, 5, 6).hi << " " << P::lift(3) << " " << W::climb(3) << " ";
     static_assert(N::up(3) == 31);
     static_assert(M::rise(3) == 41);
     std::cout << N::up(3) << " " << N::down(3) << " " << M::rise(3) << " " << M::fall(3) << "\n";
@@ -36,3 +38,8 @@ O: namespace = { span: (a: int, b: int, c: int) -> (lo: int, hi: int) == {
     lo = span(a, b).lo;
     hi = span(b, c).hi;
 } }
+using W::_;
+W: namespace = {
+    climb: (n: int) -> _ == { if n <= zero { return 0; } return drop(n - 1) + 1; }
+    drop: (n: int) -> int == { if n <= zero { return 2; } return climb(n - 1); }
+}
