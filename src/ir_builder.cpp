@@ -221,8 +221,10 @@ auto add_symbol(ir_program& program, symbol value) -> symbol_id {
 
 auto build_ir(const ast& tree, ir_program program) -> build_result {
     auto result = build_result{std::move(program), {}};
-    // The template parameters of the declarations being built.
+    // The template parameters of the declarations being built, and the packs
+    // of the types among them.
     auto template_names = std::vector<std::string>{};
+    auto type_packs = std::vector<std::string>{};
     // The template parameters of each written declaration. A function
     // expression is built at file scope, but its types may name those of the
     // declarations it is written in.
@@ -250,6 +252,13 @@ auto build_ir(const ast& tree, ir_program program) -> build_result {
         output.using_name = input.using_name;
         output.special_member = ir_declaration::special_member_kind::none;
         const auto enclosing_names = template_names.size();
+        const auto enclosing_packs = type_packs.size();
+        if (output.kind == declaration_kind::function) output.enclosing_packs = type_packs;
+        if (output.kind == declaration_kind::type) {
+            for (const auto& parameter : output.template_parameters) {
+                if (parameter.is_variadic) type_packs.push_back(parameter.name);
+            }
+        }
         if (is_function_expression_name(input.name)) {
             for (const auto& [span, names] : enclosing_templates) {
                 if (key(span.begin) <= key(input.span.begin) &&
@@ -479,6 +488,7 @@ auto build_ir(const ast& tree, ir_program program) -> build_result {
             }
         }
         template_names.resize(enclosing_names);
+        type_packs.resize(enclosing_packs);
         return output;
     };
 

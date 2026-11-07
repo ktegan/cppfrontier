@@ -72,6 +72,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `(std::is_convertible_v<CPP2_TYPEOF(args), std::add_const_t<Ts>&> && ...)`.
   Upstream emits `operator=(Ts const& ...)`, which Cpp1 rejects for a pack
   whose length is not one.
+- Another member function's pack of an enclosing class template's pack,
+  `call: (virtual this, args...: Args)` in `<R, Args...> type` or a type
+  nested in it, is `Args const& ...args`, so it can be virtual. Upstream emits
+  `auto const& ...args`, a member template, which cannot.
 - A typed pack whose type names a template parameter that is not a pack,
   `f: <T> (x: T, xs...: T)`, is `auto const& ...xs` constrained by
   conversion to `T`, as for `xs...: int`. Upstream emits `T const& ...xs`,
