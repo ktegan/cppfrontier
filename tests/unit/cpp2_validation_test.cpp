@@ -1739,6 +1739,13 @@ TEST_CASE("a missing 'is _' is not reported after a metafunction fails",
     CHECK(result.diagnostics.front().code == "adt-duplicate-case");
 }
 
+TEST_CASE("a catch without a try is reported, and its block read on",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    x := 1;\n    catch (e: int) { x = 2; }\n    y := x;\n}\n",
+                       "catch-without-try", 3, 5));
+    CHECK(rejects_once("main: () = {\n    catch (_) { }\n}\n", "catch-without-try", 2, 5));
+}
+
 TEST_CASE("a requires clause with a '(' left open is reported there, and the body still read",
           "[validation][recovery][hunt]") {
     CHECK(rejects_once("box: <T> type requires (T().size( == 0) = {\n    public v: T = ();\n}\n"

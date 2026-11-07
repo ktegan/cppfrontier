@@ -500,6 +500,20 @@ auto block_parser::parse_statement(const token& current) -> step {
         return parse_loop_or_branch(context.token_at(index), false);
     }
     if (current.kind == token_kind::keyword && current.text == "else") return parse_else(current);
+    // A `catch` with no `try` before it is reported, and its block read on.
+    if (current.kind == token_kind::keyword && current.text == "catch") {
+        context.add_diagnostic("catch-without-try", diagnostic_severity::error, current.span,
+                               "'catch' must follow a 'try' block");
+        ++index;
+        if (context.token_at(index).text == "(") {
+            if (const auto close = bracket_close(tokens, index, tokens.size() - 1)) {
+                index = *close + 1;
+            }
+        }
+        statement_begin = index;
+        saw_expression_start = false;
+        return step::next;
+    }
     if (current.text == "break" || current.text == "continue") return parse_jump(current);
     if (current.text == ";") {
         if (statement_begin == index && !saw_expression_start) {
