@@ -10,6 +10,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <unordered_map>
 #include <utility>
 #include "ir_walk.hpp"
@@ -2650,7 +2651,8 @@ auto has_type_or_member_function(const ir_declaration& type, std::string_view na
 using alias_decisions = std::map<const ir_declaration*, std::optional<bool>>;
 
 auto alias_defined_out_of_line(const ir_declaration& type, const ir_declaration& member,
-                               alias_decisions& decided) -> bool;
+                               alias_decisions& decided,
+                               std::span<const ir_declaration* const> enclosing = {}) -> bool;
 
 // The nested type `name` of `outer` that is defined in it, so complete there.
 auto nested_type_complete_in(const ir_declaration& outer, std::string_view name)
@@ -2693,22 +2695,40 @@ auto names_constant_defined_in_class(const ir_declaration& type,
 
 // A type-scope object alias whose type names its enclosing type, which is
 // incomplete in the class, or one of its nested types, whose constructors and
-// enumerators cannot be evaluated there, is declared `static const` there and
+// enumerators cannot be evaluated there, or one of the types `enclosing` that
+// enclose it or a nested type of one, is declared `static const` there and
 // defined after all type definitions, as upstream. So is a typed one whose
 // value names one of these types or a member function of one, which the
 // class cannot evaluate before it is complete, other than as the qualifier of
 // a constant defined in the class. A typed alias whose value names another
 // that is, is too; `decided` holds the aliases decided or being decided.
 auto alias_defined_out_of_line(const ir_declaration& type, const ir_declaration& member,
-                               alias_decisions& decided) -> bool {
+                               alias_decisions& decided,
+                               std::span<const ir_declaration* const> enclosing) -> bool {
     if (member.kind != declaration_kind::object || member.alias.empty()) return false;
     if (const auto found = decided.find(&member); found != decided.end()) {
         return found->second.value_or(false);
     }
-    if (mentions_name(member.type, type.name) ||
-        std::ranges::any_of(type.members, [&](const ir_declaration& nested) {
-            return is_nested_type(nested) && mentions_name(member.type, nested.name);
+    // Whether `named` names `scope` or a nested type of it, also through its
+    // type aliases.
+    auto aliases_seen = std::set<const ir_declaration*>{};
+    const auto names_type_in = [&](const auto& self, const type_id& named,
+                                   const ir_declaration& scope) -> bool {
+        return mentions_name(named, scope.name) ||
+            std::ranges::any_of(scope.members, [&](const ir_declaration& nested) {
+                if (nested.kind != declaration_kind::type || !mentions_name(named, nested.name)) {
+                    return false;
+                }
+                return nested.alias.empty() ||
+                    (aliases_seen.insert(&nested).second &&
+                     self(self, parse_type(nested.alias), scope));
+            });
+    };
+    if (names_type_in(names_type_in, member.type, type) ||
+        std::ranges::any_of(enclosing, [&](const ir_declaration* outer) {
+            return names_type_in(names_type_in, member.type, *outer);
         })) {
+        decided[&member] = true;
         return true;
     }
     if (member.type.is_wildcard()) return false;
@@ -2777,12 +2797,18 @@ thread_local const alias_decisions* program_alias_decisions = nullptr;
 class program_aliases_scope final {
 public:
     explicit program_aliases_scope(const ir_program& program) : previous_{program_alias_decisions} {
-        ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& type) {
-            if (!is_nested_type(type)) return;
-            for (const auto& member : type.members) {
-                alias_defined_out_of_line(type, member, decided_);
+        auto enclosing = std::vector<const ir_declaration*>{};
+        const auto decide = [&](const auto& self, const ir_declaration& declaration) -> void {
+            const auto type = is_nested_type(declaration);
+            if (type) enclosing.push_back(&declaration);
+            for (const auto& member : declaration.members) self(self, member);
+            if (!type) return;
+            enclosing.pop_back();
+            for (const auto& member : declaration.members) {
+                alias_defined_out_of_line(declaration, member, decided_, enclosing);
             }
-        });
+        };
+        for (const auto& declaration : program.declarations) decide(decide, declaration);
         program_alias_decisions = &decided_;
     }
     ~program_aliases_scope() { program_alias_decisions = previous_; }
@@ -3386,6 +3412,20 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             if (member.kind == declaration_kind::type && member.alias.empty()) {
                 add_constant_values(add_constant_values, member);
             }
+            // A type alias needs complete the types it holds.
+            for (auto pending = std::vector<std::string>(complete.begin(), complete.end());
+                 !pending.empty();) {
+                const auto name = std::move(pending.back());
+                pending.pop_back();
+                for (auto [entry, last] = aliases.equal_range(name); entry != last; ++entry) {
+                    if (entry->second->kind != declaration_kind::type) continue;
+                    auto held = std::set<std::string>{};
+                    add_held_type_names(parse_type(entry->second->alias), held);
+                    for (const auto& other : held) {
+                        if (complete.insert(other).second) pending.push_back(other);
+                    }
+                }
+            }
             for (const auto& name : complete) {
                 for (auto [entry, last] = nested_types.equal_range(name); entry != last; ++entry) {
                     self(self, *entry->second);
@@ -3587,11 +3627,13 @@ struct line_chunk final {
 
 // The out-of-line definitions of the member functions of `type` and its nested
 // types, each at its own line, without the object aliases defined early, or
-// (`early`) only those; `heads` holds the template heads of the enclosing types.
-auto render_out_of_line_members(const ir_declaration& type,
-                                lowering_options expression_options,
-                                std::vector<line_chunk>& result, bool early = false,
-                                std::string heads = {}, std::string qualifier = {}) -> void {
+// (`early`) only those; `heads` holds the template heads of the enclosing types,
+// and `enclosing` each of them with its qualifier.
+auto render_out_of_line_members(
+    const ir_declaration& type, lowering_options expression_options,
+    std::vector<line_chunk>& result, bool early = false, std::string heads = {},
+    std::string qualifier = {},
+    std::vector<std::pair<const ir_declaration*, std::string>> enclosing = {}) -> void {
     const auto in_template = !heads.empty();
     const auto* scopes = expression_options.scopes;
     heads += render_template_prefix(type, false) + render_constraint(type, scopes);
@@ -3602,8 +3644,10 @@ auto render_out_of_line_members(const ir_declaration& type,
         const auto defined_early = expression_options.aliases_defined_early != nullptr &&
             expression_options.aliases_defined_early->contains(&member);
         if (member.kind == declaration_kind::type && member.alias.empty()) {
+            enclosing.emplace_back(&type, qualifier);
             render_out_of_line_members(member, expression_options, result, early, heads,
-                                       qualifier);
+                                       qualifier, enclosing);
+            enclosing.pop_back();
         }
         else if (early != defined_early) {
             continue;
@@ -3615,16 +3659,24 @@ auto render_out_of_line_members(const ir_declaration& type,
         }
         else if (member.is_lazy || is_alias_defined_out_of_line(type, member)) {
             // The type's name is qualified, with its template arguments,
-            // outside the type, as are its nested types' names.
+            // outside the type, as are the names of its nested types and type
+            // aliases and those of the enclosing types.
             auto alias_type = member.type;
             if (!outer.empty() || !type.template_parameters.empty()) {
                 qualify_name(alias_type, type.name,
                              parse_type(qualifier.substr(0, qualifier.size() - 2)), in_template);
             }
             for (const auto& nested : type.members) {
-                if (!is_nested_type(nested)) continue;
+                if (nested.kind != declaration_kind::type) continue;
                 qualify_name(alias_type, nested.name, parse_type(qualifier + nested.name),
                              in_template || !type.template_parameters.empty());
+            }
+            for (auto scope = enclosing.rbegin(); scope != enclosing.rend(); ++scope) {
+                for (const auto& nested : scope->first->members) {
+                    if (nested.kind != declaration_kind::type) continue;
+                    qualify_name(alias_type, nested.name,
+                                 parse_type(scope->second + nested.name), in_template);
+                }
             }
             if (member.is_lazy) {
                 result.push_back({member.span.begin.line,

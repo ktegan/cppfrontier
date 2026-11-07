@@ -137,7 +137,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   is list-initialized, `k: P == 4;` as `P k {4}`, as a typed object is.
   One whose type names its enclosing type, as an `@enum`'s enumerators do,
   or one of that type's nested types, whose constructors and enumerators
-  cannot be evaluated in it, is defined right after its outermost type when
+  cannot be evaluated in it, or a type enclosing that type or a nested type
+  of one, also through a type alias (`inner: type = { k: point == 5; }`
+  beside a nested `point`), is defined right after its outermost type when
   that type defines its constexpr functions in it (they name no type outside it) and the alias
   names no function and nothing declared later, so a constant after the type
   can evaluate it; otherwise it is defined after all type definitions. So is
