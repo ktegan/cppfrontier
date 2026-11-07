@@ -55,11 +55,7 @@ struct function_expression_result final {
 [[nodiscard]] auto validate_cpp2(const token_list& tokens, const experiment_set& experiments = {})
     -> std::vector<diagnostic>;
 
-// The `try-operator` experiment: `?` outside a function body statement that can
-// return early, in a function whose return type is not `std::expected` or
-// `std::optional`, or on the right of `&&` or `||`.
-[[nodiscard]] auto check_try_operator(const ir_program& program, const token_list& tokens)
-    -> std::vector<diagnostic>;
+
 
 // The parser recurses once per nested bracket or template argument list, so
 // it rejects sources nested deeper than this before parsing.
@@ -228,6 +224,12 @@ auto check_inspect_patterns(const ir_program& program, const scope_model& scopes
 // pointers. Reads the program's resolved `references`.
 [[nodiscard]] auto check_pointer_safety(const ir_program& program, const token_list& tokens)
     -> std::vector<diagnostic>;
+
+// The `try-operator` experiment: `?` outside a function body statement that can
+// return early, in a function whose return type is neither `std::expected` nor
+// `std::optional` nor a Cpp2 alias of one, or on the right of `&&` or `||`.
+[[nodiscard]] auto check_try_operator(const ir_program& program, const scope_model& scopes,
+                                      const token_list& tokens) -> std::vector<diagnostic>;
 
 // Experiment `exclusivity`: an object passed `inout` or `out` to a function
 // declared in this translation unit while another argument of the same call

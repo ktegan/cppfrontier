@@ -26,6 +26,12 @@ half: (n: int) -> std::optional<int> = {
 
 quarter: (n: int) -> std::optional<int> = half(half(n)?);
 
+// The return type may be a Cpp2 alias, here an alias of an alias, declared
+// after its use.
+eighth: (n: int) -> maybe_int = half(quarter(n)?);
+maybe_int: type == optional_int;
+optional_int: type == std::optional<int>;
+
 make: () -> std::tuple<std::optional<std::string>> =
     (std::optional<std::string>("a string long enough to live on the heap"));
 
@@ -39,5 +45,6 @@ first: () -> std::optional<std::string> = {
 main: () = {
     std::cout << sum("2", "40").value() << " " << sum("2", "").error() << "\n";
     std::cout << quarter(8).value() << " " << quarter(6).has_value() << "\n";
+    std::cout << eighth(16).value() << " " << eighth(12).has_value() << "\n";
     std::cout << first().value() << "\n";
 }
