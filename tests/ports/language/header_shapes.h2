@@ -1,0 +1,23 @@
+// The header of header_shapes.cpp2: types, templates, constants and
+// functions, some declared at their definitions, used by a .cpp2 file.
+util: namespace = {
+    twice: <T> (v: T) -> T = v + v;
+    scaled: (x: int) -> _ = x * factor;
+    factor :== big::f() + 1;
+    big: type = { f: () -> int == later().v; }
+    later: type = { public v: int = 2; }
+    sized: (a: std::array<int, factor>) -> int = a.ssize();
+}
+#include "header_shapes_base.h2" // after Cpp2 code
+geo: namespace = {
+    square: type = {
+        this: shape = ();
+        public side: int = 1;
+        operator=: (out this) = { }
+        operator=: (out this, s: int) = { side = clamp(s); }
+        area: (override this) -> int = side * side;
+        name: (override this) -> std::string = "square";
+    }
+    holder: <T: type = square> type = { public item: T = (); }
+    describe: (s: shape) -> std::string = "(s.name())$:(s.area())$";
+}
