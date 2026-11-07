@@ -1,0 +1,164 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a type-erased callable like std::function: a nested
+// @polymorphic_base interface whose virtual call takes the enclosing class
+// template's pack, a nested model type template, a constrained implicit
+// converting constructor, a cloning copy constructor and assignment, a moving
+// constructor, a call operator with a precondition, partial application
+// through a function expression taking a pack, a signal type template of
+// @struct slots removed with std::erase_if, and function expressions
+// capturing values and pointers. Upstream: the virtual call's pack is a
+// member template, which cannot be virtual, so it does not compile.
+#include <iostream>
+#include <memory>
+#include <string>
+#include <utility>
+#include <type_traits>
+#include <concepts>
+#include <vector>
+
+callable: <R: type, Args...: type> type = {
+    concept_base: @polymorphic_base type = {
+        call: (virtual inout this, args...: Args) -> R;
+        clone: (virtual this) -> std::unique_ptr<concept_base>;
+    }
+
+    model: <F: type> type = {
+        this: concept_base = ();
+        f: F;
+        operator=: (out this, x: F) = { f = x; }
+        call: (override inout this, args...: Args) -> R = f(args...);
+        clone: (override this) -> std::unique_ptr<concept_base> = std::make_unique<model<F>>(f);
+    }
+
+    impl: std::unique_ptr<concept_base> = ();
+
+    operator=: (out this) = { }
+
+    operator=: <F: type> (implicit out this, forward f: F)
+        requires std::invocable<std::add_lvalue_reference_t<std::remove_cvref_t<F>>, Args...> && !std::same_as<std::remove_cvref_t<F>, callable>
+    = {
+        impl = std::make_unique<model<std::remove_cvref_t<F>>>(f);
+    }
+
+    operator=: (out this, that) = {
+        impl = ();
+        if that.impl { impl = that.impl*.clone(); }
+    }
+
+    // Moving steals the model; copying and assigning clone it.
+    operator=: (out this, move that) = {
+        impl = (move that.impl);
+    }
+
+    operator=: (inout this, that) = {
+        impl = ();
+        if that.impl { impl = that.impl*.clone(); }
+    }
+
+    operator(): (this, args...: Args) -> R
+        pre(impl != nullptr, "call of an empty callable")
+    = impl*.call(args...);
+
+    empty: (this) -> bool = !impl;
+}
+
+// Fixes a callable's first argument.
+bind_first: <R: type, A: type, Rest...: type> (f: callable<R, A, Rest...>, a: A) -> callable<R, Rest...> =
+    :(rest...: Rest) -> R = f$(a$, rest...);
+
+// Slots called in connection order, each removable by its id.
+signal: <Args...: type> type = {
+    slot: @struct type = {
+        id: int;
+        fn: callable<void, Args...>;
+    }
+    slots: std::vector<slot> = ();
+    next_id: int = 1;
+
+    operator=: (out this) = { }
+
+    connect: (inout this, forward f: _) -> int = {
+        id := next_id++;
+        slots.push_back(:slot = (id, callable<void, Args...>(f)));
+        return id;
+    }
+
+    disconnect: (inout this, id: int) -> bool = {
+        n := std::erase_if(slots, :(s: slot) -> bool = s.id == id$;);
+        return n != 0u;
+    }
+
+    emit: (this, args...: Args) = {
+        for slots do (s) { s.fn(args...); }
+    }
+
+    size: (this) -> std::size_t = slots.size();
+}
+
+compose: <F: type, G: type> (f: F, g: G) = :(x: int) -> int = f$(g$(x));
+
+apply_all: <R: type, Args...: type> (inout fs: std::vector<callable<R, Args...>>, args...: Args) -> std::vector<R> = {
+    out: std::vector<R> = ();
+    for fs do (inout f) { out.push_back(f(args...)); }
+    return out;
+}
+
+counter: type = {
+    public n: int = 0;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { n = that.n; }
+    operator(): (inout this, step: int) -> int = { n += step; return n; }
+}
+
+main: () -> int = {
+    add: callable<int, int, int> = :(a: int, b: int) -> int = a + b;
+    std::cout << "add " << add(2, 3) << "\n";
+
+    base := 100;
+    offset: callable<int, int, int> = :(a: int, b: int) -> int = base$ + a * b;
+    std::cout << "offset " << offset(4, 5) << "\n";
+
+    c: callable<int, int> = counter();
+    _ = c(1);
+    _ = c(2);
+    copy_of_c := c;
+    std::cout << "counter " << c(10) << " copy " << copy_of_c(1) << "\n";
+
+    moved := (move c);
+    std::cout << "moved " << moved(0) << " empty " << moved.empty() << "\n";
+
+    fs: std::vector<callable<std::string, std::string>> = ();
+    fs.push_back(:(s: std::string) -> std::string = s + s;);
+    fs.push_back(:(s: std::string) -> std::string = "<" + s + ">";);
+    suffix := std::string("!");
+    fs.push_back(:(s: std::string) -> std::string = s + suffix$;);
+    for apply_all(fs, std::string("ab")) do (r) { std::cout << r << " "; }
+    std::cout << fs.size() << "\n";
+
+    h := compose(:(x: int) -> int = x * 2;, :(x: int) -> int = x + 3;);
+    std::cout << "compose " << h(4) << "\n";
+
+    scale: callable<int, int, int> = :(k: int, x: int) -> int = k * x;
+    triple := bind_first(scale, 3);
+    std::cout << "bound " << triple(7) << " " << bind_first(triple, 5)() << "\n";
+
+    log: std::vector<std::string> = ();
+    changed: signal<std::string, int> = ();
+    first := changed.connect(:(name: std::string, v: int) = {
+        log&$*.push_back(name + "=" + std::to_string(v));
+    });
+    total := 0;
+    _ = changed.connect(:(_: std::string, v: int) = { total&$* += v; });
+    changed.emit("x", 4);
+    changed.emit("y", 6);
+    std::cout << "disconnect " << changed.disconnect(first) << changed.disconnect(first) << "\n";
+    changed.emit("z", 10);
+    for log do (entry) { std::cout << entry << " "; }
+    std::cout << "total " << total << " slots " << changed.size() << "\n";
+
+    e: callable<void> = ();
+    std::cout << "empty " << e.empty() << "\n";
+    static_assert(!std::is_constructible_v<callable<int, int>, std::string>);
+    static_assert(std::is_constructible_v<callable<int, int>, counter>);
+    return 0;
+}

@@ -1,0 +1,155 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: Huffman coding: a tree of std::shared_ptr nodes with
+// two constructors, a std::priority_queue ordered by a function expression
+// through decltype, a recursive walk through a std::function capturing
+// itself and a table by pointer, bit packing with unchecked_narrow and 'as',
+// and a round trip. Upstream: same output.
+#include <iostream>
+#include <map>
+#include <memory>
+#include <queue>
+#include <string>
+#include <vector>
+#include <functional>
+#include <bitset>
+
+huffman: namespace = {
+
+node: type = {
+    public symbol: char = '\0';
+    public weight: int = 0;
+    public left: std::shared_ptr<node> = ();
+    public right: std::shared_ptr<node> = ();
+
+    operator=: (out this, s: char, w: int) = {
+        symbol = s;
+        weight = w;
+    }
+    operator=: (out this, l: std::shared_ptr<node>, r: std::shared_ptr<node>) = {
+        weight = l*.weight + r*.weight;
+        left = l;
+        right = r;
+    }
+
+    leaf: (this) -> bool = !left && !right;
+}
+
+frequencies: (text: std::string_view) -> std::map<char, int> = {
+    f: std::map<char, int> = ();
+    for text do (c) { f[c]++; }
+    return f;
+}
+
+build: (freq: std::map<char, int>) -> std::shared_ptr<node> = {
+    heavier := :(a: std::shared_ptr<node>, b: std::shared_ptr<node>) -> bool = {
+        if a*.weight != b*.weight { return a*.weight > b*.weight; }
+        return a*.symbol > b*.symbol;
+    };
+    pq: std::priority_queue<std::shared_ptr<node>, std::vector<std::shared_ptr<node>>, decltype(heavier)> = (heavier);
+    for freq do (entry) {
+        pq.push(std::make_shared<node>(entry.first, entry.second));
+    }
+    if pq.size() == 1u {
+        only := pq.top();
+        return std::make_shared<node>(only, std::make_shared<node>('\0', 0));
+    }
+    while pq.size() > 1u {
+        a := pq.top();
+        pq.pop();
+        b := pq.top();
+        pq.pop();
+        merged := std::make_shared<node>(a, b);
+        merged*.symbol = std::min(a*.symbol, b*.symbol);
+        pq.push(merged);
+    }
+    return pq.top();
+}
+
+code_table: type == std::map<char, std::string>;
+
+codes: (root: std::shared_ptr<node>) -> code_table = {
+    table: code_table = ();
+    walk: std::function<void(std::shared_ptr<node>, std::string)> = ();
+    walk = :(n: std::shared_ptr<node>, prefix: std::string) = {
+        if !n { return; }
+        if n*.leaf() {
+            table&$*[n*.symbol] = prefix;
+            return;
+        }
+        (walk&$*)(n*.left, prefix + "0");
+        (walk&$*)(n*.right, prefix + "1");
+    };
+    walk(root, "");
+    return table;
+}
+
+encode: (text: std::string_view, table: code_table) -> std::string = {
+    bits: std::string = ();
+    for text do (c) { bits += table.at(c); }
+    return bits;
+}
+
+decode: (bits: std::string_view, root: std::shared_ptr<node>) -> std::string = {
+    out: std::string = ();
+    n := root;
+    for bits do (b) {
+        if b == '0' { n = n*.left; }
+        else { n = n*.right; }
+        if n*.leaf() {
+            out.push_back(n*.symbol);
+            n = root;
+        }
+    }
+    return out;
+}
+
+// Packs a bit string into bytes, most significant bit first.
+pack: (bits: std::string_view) -> std::vector<u8> = {
+    bytes: std::vector<u8> = ();
+    current: u8 = 0;
+    count := 0;
+    for bits do (b) {
+        current = unchecked_narrow<u8>((current << 1) | ((b == '1') as int));
+        count++;
+        if count == 8 {
+            bytes.push_back(current);
+            current = 0;
+            count = 0;
+        }
+    }
+    if count != 0 {
+        bytes.push_back(unchecked_narrow<u8>(current << (8 - count)));
+    }
+    return bytes;
+}
+
+}
+
+main: () -> int = {
+    text := std::string("abracadabra alakazam");
+    freq := huffman::frequencies(text);
+    for freq do (entry) {
+        std::cout << "'" << entry.first << "':" << entry.second << " ";
+    }
+    std::cout << "\n";
+
+    root := huffman::build(freq);
+    std::cout << "root weight " << root*.weight << "\n";
+    table := huffman::codes(root);
+    for table do (entry) {
+        std::cout << "'" << entry.first << "' = " << entry.second << "\n";
+    }
+    bits := huffman::encode(text, table);
+    std::cout << "bits " << bits.size() << " vs " << text.size() * 8 << "\n";
+    back := huffman::decode(bits, root);
+    std::cout << "round trip: " << (back == text) << " '" << back << "'\n";
+    packed := huffman::pack(bits);
+    std::cout << "packed " << packed.size() << " bytes:";
+    for packed do (b) { std::cout << " " << std::bitset<8>(b).to_string(); }
+    std::cout << "\n";
+
+    single := huffman::build(huffman::frequencies("zzz"));
+    stable := huffman::codes(single);
+    std::cout << "single symbol code '" << stable.at('z') << "', decode " << huffman::decode(huffman::encode("zzz", stable), single) << "\n";
+    return 0;
+}

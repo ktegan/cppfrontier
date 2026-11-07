@@ -1,0 +1,9 @@
+keys: d a c
+b present: 0, a = 1
+get_or: 200 200 computed 1, hits 3, misses 2
+collatz total 552, len(27) 111, cache hits 2
+squares: 0,1,4,9,16,25,36,49
+even halves: 0 2 8 18
+shifted: 10 11 12 13 14
+fig kiwi pear apple banana 
+sum of lengths 22
