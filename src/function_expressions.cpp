@@ -219,6 +219,40 @@ auto joined_text(const token_list& tokens, std::size_t begin, std::size_t end) -
     return result;
 }
 
+// The text of tokens [begin, end) with each token at its source position
+// relative to the first, so that a position in the text maps to the source.
+auto spaced_text(const token_list& tokens, std::size_t begin, std::size_t end) -> std::string {
+    auto result = std::string{};
+    auto at = begin < end ? tokens[begin].span.begin : source_position{};
+    for (auto position = begin; position < end; ++position) {
+        const auto& value = tokens[position];
+        for (; at.line < value.span.begin.line; ++at.line) {
+            result += '\n';
+            at.column = 1;
+        }
+        if (at.column < value.span.begin.column) {
+            result.append(value.span.begin.column - at.column, ' ');
+            at.column = value.span.begin.column;
+        }
+        else if (!result.empty() && !value.text.empty() && is_word(result.back()) &&
+                 is_word(value.text.front())) {
+            result += ' ';
+            ++at.column;
+        }
+        for (const auto character : value.text) {
+            result += character;
+            if (character == '\n') {
+                ++at.line;
+                at.column = 1;
+            }
+            else {
+                ++at.column;
+            }
+        }
+    }
+    return result;
+}
+
 // The first token of the postfix expression ending just before the `$` at `position`.
 auto capture_begin(const token_list& tokens, std::size_t begin, std::size_t position)
     -> std::optional<std::size_t> {
@@ -771,13 +805,18 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
         // its first occurrence; one in a string interpolation has no place.
         // `sightings` orders the captures by their last sighting, which is
         // their first occurrence.
+        // Captures are the same when their tokens are, `keys` holding each one's.
         auto sightings = std::vector<std::size_t>{};
+        auto keys = std::vector<std::string>{};
         auto sighting = std::size_t{0};
-        const auto capture_name = [&](const std::string& text, bool expanded,
-                                      std::optional<source_position> begin = std::nullopt) {
+        const auto capture_name = [&](const std::string& key, bool expanded,
+                                      std::optional<source_position> begin = std::nullopt,
+                                      const std::string* spelled = nullptr) {
+            const auto& text = spelled != nullptr ? *spelled : key;
             const auto existing = std::find_if(expression.captures.begin(),
                 expression.captures.end(), [&](const auto& capture) {
-                    return capture.expression.source() == text;
+                    return keys[static_cast<std::size_t>(&capture - expression.captures.data())] ==
+                        key;
                 });
             if (existing != expression.captures.end()) {
                 if (begin) existing->expression = parsed_expression{text, false, false, false, begin};
@@ -793,6 +832,7 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
             taken.insert(name);
             expression.captures.push_back(
                 {name, parsed_expression{text, false, false, false, begin}, expanded});
+            keys.push_back(key);
             sightings.push_back(sighting++);
             return name;
         };
@@ -871,9 +911,10 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
                 break;
             }
             check_outside_parameters(*captured);
+            const auto spelled = spaced_text(body, *captured, dollar);
             const auto name = capture_name(joined_text(body, *captured, dollar),
                                            in_expansion(body, *captured, dollar + 1),
-                                           body[*captured].span.begin);
+                                           body[*captured].span.begin, &spelled);
             auto replacement = body[*captured];
             replacement.kind = token_kind::identifier;
             replacement.text = name;

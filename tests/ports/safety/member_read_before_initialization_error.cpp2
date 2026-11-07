@@ -27,7 +27,7 @@ rectangle: type = {
         width = this.width + 1;
     }
     operator=: (out this, w: int, h: int, k: bool) = {
-        width = :() -> int = w$ * k$ + height$;();
+        width = :() -> int = w$ * (k + height)$;();
         height = h;
     }
 }
