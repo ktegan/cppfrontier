@@ -4810,11 +4810,33 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                         !declared_ahead.contains(function)) ||
                     (in_place && at < position(user.span.begin));
             };
+            // Nor one that calls its own name before that name's other overloads,
+            // which `user` may define.
+            const auto calls_later_overload = [&] {
+                auto first = std::lower_bound(identifiers.begin(), identifiers.end(),
+                    at(object->span.begin), [&](const auto* value, const auto& position) {
+                        return at(value->span.begin) < position;
+                    });
+                auto calls = false;
+                for (; first != identifiers.end() && at((*first)->span.begin) <= source_end(*object);
+                     ++first) {
+                    calls = calls || (at((*first)->span.begin) != at(object->span.begin) &&
+                                      (*first)->text == object->name);
+                }
+                const auto [other, last] = entries.objects.equal_range(object->name);
+                return calls && std::any_of(other, last, [&](const auto& item) {
+                    const auto* overload = item.second.object;
+                    const auto begin = position(overload->span.begin);
+                    return overload != object && begin >= position(user.span.begin) &&
+                        (begin < position(user.span.end) ||
+                         !(moved_objects.contains(overload) && !declared_ahead.contains(overload)));
+                });
+            };
             const auto declared_only = moves_defined(*object) &&
-                std::ranges::any_of(names_in(rendering.text), [&](const auto& name) {
+                (std::ranges::any_of(names_in(rendering.text), [&](const auto& name) {
                     const auto [first, last] = deduced_functions.equal_range(name);
                     return name != object->name && !std::all_of(first, last, defined_before_user);
-                });
+                }) || calls_later_overload());
             // Nor before a function it names that is declared in place after it.
             if (moves_defined(*object) &&
                 std::ranges::any_of(names_in(rendering.text), [&](const auto& name) {
