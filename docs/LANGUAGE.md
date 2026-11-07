@@ -568,6 +568,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `U`, `L`) cannot hold one: `u8"(x)$"` and `$u8R"((x)$)"` are errors.
   Nor can a literal with a suffix, which calls a literal operator:
   `"(x)$"sv` is an error.
+  A string literal in an interpolation interpolates and is checked as one
+  outside it, except that it may hold a `)$` with no `(`, as text:
+  `(std::string(\")$\"))$` is `)$`.
 
 ## Statements
 
