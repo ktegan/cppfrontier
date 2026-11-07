@@ -4233,8 +4233,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         });
     // The operator functions that the source of `declaration` may call: one
     // for each operator token, `operator[]` for a `[`, `operator()` for a `(`
-    // after an operand, `operator==` also for `!=`, and `operator<=>` also for
-    // each relation. With `declared`, the `==` or `:=` that declares a
+    // after an operand, `operator==` also for `!=`, `operator<=>` also for
+    // each relation, and for a range `for` the `begin`, `end` and iterator
+    // operators it calls. With `declared`, the `==` or `:=` that declares a
     // constant or constexpr function, its first outside brackets, is not one.
     const auto called_operators = [&](const ir_declaration& declaration, bool declared = false) {
         const auto ends_operand = [](const token& value) {
@@ -4261,7 +4262,11 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 declared = false;
                 continue;
             }
-            if (value.text == "(") {
+            if (value.kind == token_kind::keyword && value.text == "for") {
+                result.insert({"begin", "end", "operator*", "operator++", "operator!=",
+                               "operator=="});
+            }
+            else if (value.text == "(") {
                 if (current != first && ends_operand(**(current - 1))) result.insert("operator()");
             }
             else if (value.text == "[") result.insert("operator[]");

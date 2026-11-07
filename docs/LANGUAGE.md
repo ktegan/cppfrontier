@@ -69,7 +69,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   declared before that use, with the later constants and constexpr functions
   it names. A constexpr function named there, or an operator function whose
   operator token is used there (`*` for `operator*`, also `!=` for
-  `operator==` and each relation for `operator<=>`), is defined before that
+  `operator==` and each relation for `operator<=>`, and a range `for` for
+  `begin`, `end` and the iterator's `*`, `++` and `!=`), is defined before that
   use, with the later constants and constexpr functions it names, whether it
   is declared before or after it, unless it calls a function whose return
   type is deduced and that is not defined before that use. A constexpr
