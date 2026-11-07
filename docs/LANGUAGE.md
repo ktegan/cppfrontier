@@ -316,7 +316,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`unnamed-out-parameter`) or be a pack (`out-parameter-pack`).
 - **Typed `forward` parameters** add the constraint
   `std::is_convertible_v<CPP2_TYPEOF(x), std::add_const_t<T>&>`, combined with
-  any written `requires` clause.
+  any written `requires` clause. In a type template's constructor, one whose
+  type names the type's template parameters deduces them, as an `in`
+  parameter does, through a deduction guide for each number of arguments,
+  unless a parameter's type names a member of the type or, without a
+  default, is deduced.
 - **`forward` arguments.** `forward x` and `forward x.member` forward a
   `forward` parameter, of a function or a statement or loop, before its last
   use. An argument that does not begin with the name of one is

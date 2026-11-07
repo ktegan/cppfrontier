@@ -103,6 +103,12 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `forward s: std::string = "c"`, with its declared type as the default. Upstream
   emits `auto const& y = 2` and `auto&& s = "c"`, from which Cpp1 cannot deduce
   when the argument is omitted.
+- A type template's constructor with a typed `forward` parameter naming the
+  type's template parameters, `operator=: (out this, forward x: T)`, lowers to
+  a constrained `auto&& x` and gets the deduction guide
+  `template<typename T> explicit box(T const& x) -> box<T>;`, so
+  `b: box = (s);` deduces `T` from an lvalue or an rvalue. Upstream emits
+  `T&& x`, which deduces only from an rvalue and binds no lvalue.
 
 ### Declaration order
 
