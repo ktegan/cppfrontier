@@ -277,7 +277,8 @@ auto token_cursor::source_at(source_position begin, source_position end) const -
         }
         result += text;
     };
-    // Replacements are ordered by start; each one taken covers those nested in it.
+    // Replacements are ordered by start; each one taken covers those nested in it,
+    // and is followed by the line breaks it covers, so the text keeps its lines.
     const auto first = std::lower_bound(replacements_->begin(), replacements_->end(), begin,
         [&](const auto& replacement, source_position value) {
             return key(replacement.span.begin) < key(value);
@@ -290,6 +291,7 @@ auto token_cursor::source_at(source_position begin, source_position end) const -
         }
         append(source_->text_between(position, replacement.span.begin));
         append(replacement.text);
+        result.append(replacement.span.end.line - replacement.span.begin.line, '\n');
         position = replacement.span.end;
     }
     append(source_->text_between(position, end));

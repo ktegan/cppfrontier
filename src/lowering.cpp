@@ -3286,6 +3286,17 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 }
                 prefix += "    " + prolog + (prolog.empty() ? "" : " ");
             }
+            // A body on a later line than the signature's end begins on its line.
+            else if (const auto begin = declaration.body.position_of(0);
+                     !declaration.is_generated && begin && begin->column < generated_column) {
+                const auto header = result + member_initializers;
+                const auto end = declaration.span.begin.line +
+                    static_cast<std::uint32_t>(std::count(header.begin(), header.end(), '\n'));
+                if (begin->line > end) {
+                    prefix = line_text{std::string(begin->line - end, '\n') + "    " +
+                                       std::string{prefix.pieces().front().text}};
+                }
+            }
             auto body_options = expression_options_with_out;
             if (body_options.plan != nullptr) {
                 body_options.last_uses = body_options.plan->last_uses_in(
@@ -3849,16 +3860,23 @@ auto render_function_expression(const ir_declaration& declaration,
     return render_declaration(declaration, expression_options);
 }
 
+// A function expression's lambda, and the number of line breaks in its source.
+struct rendered_lambda final {
+    line_text text;
+    std::uint32_t lines = 0;
+};
+
 // Replaces each identifier in `text` that names a function expression with
 // its lambda, whose own function expressions are substituted in turn; `render`
 // is called after the text around the name has been rendered. Literals and
 // comments are copied unchanged, and each lambda is scanned once. The text
-// pads the lines a lambda spans with blank lines after the line it ends, which
-// its own lines, including its `#line` directives, replace. A line after a
-// lambda that the padding does not bring back to the line it had in `text`
+// follows the name with the line breaks the function expression spans, or
+// pads them with blank lines after the line it ends, which the lambda's own
+// lines, including its `#line` directives, replace. A line after a lambda, and
+// the text after it on its line, that does not have the line it had in `text`
 // begins with a `#line`. `text` begins on source line `line`, or 0 if unknown.
 auto substitute_function_expressions(const line_text& text,
-    const std::function<std::optional<line_text>(const std::string&)>& render,
+    const std::function<std::optional<rendered_lambda>(const std::string&)>& render,
     std::uint32_t line = 0) -> line_text {
     auto result = line_text{};
     auto padding = std::size_t{0};
@@ -3915,20 +3933,31 @@ auto substitute_function_expressions(const line_text& text,
                     const auto& tail = result.tail();
                     const auto previous = tail.find_last_not_of(" \t\n");
                     const auto subscript = previous != std::string::npos && tail[previous] == '[';
-                    auto lambda = substitute_function_expressions(*found, render,
+                    auto lambda = substitute_function_expressions(found->text, render,
                                                                   known ? actual : 0);
                     for (const auto& lambda_piece : lambda.pieces()) {
-                        padding += newlines(lambda_piece.text);
-                        if (lambda_piece.line != 0) {
-                            ++padding;
-                            actual = lambda_piece.line;
-                        }
+                        if (lambda_piece.line != 0) actual = lambda_piece.line;
                         actual += newlines(lambda_piece.text);
                     }
                     if (subscript) result += "(";
                     result.append(std::move(lambda));
                     if (subscript) result += ")";
                     position = end;
+                    auto covered = found->lines;
+                    for (; covered > 0 && position < source.size() && source[position] == '\n';
+                         --covered) {
+                        ++position;
+                        ++expected;
+                    }
+                    padding += covered;
+                    // The text after the lambda on its line keeps its line.
+                    const auto line_end = source.find('\n', position);
+                    if (known && actual != expected &&
+                        source.find_first_not_of(" \t", position) < line_end) {
+                        result += "\n";
+                        result.begin_line(expected);
+                        actual = expected;
+                    }
                     continue;
                 }
             }
@@ -6021,7 +6050,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     // The first lambda of each name.
     auto lambdas_named = std::unordered_map<std::string_view, const ir_declaration*>{};
     for (const auto* lambda : lambda_declarations) lambdas_named.emplace(lambda->name, lambda);
-    const auto render_lambda = [&](const std::string& name) -> std::optional<line_text> {
+    const auto render_lambda = [&](const std::string& name) -> std::optional<rendered_lambda> {
         if (!is_function_expression_name(name)) return std::nullopt;
         const auto declaration = lambdas_named.find(name);
         const auto* expression = find_function_expression(input.function_expressions, name);
@@ -6040,8 +6069,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         // Captures outside any function body, or in a default argument, are nonlocal.
         lambda_options.nonlocal = enclosing_function(lambda) == nullptr ||
             in_default_argument(lambda);
-        return render_function_expression(lambda, *expression, lambda_options,
-                                          in_member_with_this(lambda));
+        return rendered_lambda{render_function_expression(lambda, *expression, lambda_options,
+                                                          in_member_with_this(lambda)),
+                               lambda.span.end.line - lambda.span.begin.line};
     };
     // The concepts in source order, each after the later ones it names, in its
     // namespaces.
