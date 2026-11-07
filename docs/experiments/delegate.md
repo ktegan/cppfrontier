@@ -141,7 +141,8 @@ Any others name functions of the member's type.
 - Forwarded: each public function of the member's type whose `this` is `in`
   or `inout`, except operators and special member functions. The forwarding
   function has the same template parameters, parameters, `this` passing and
-  return form, and calls `this.member.f<Ts>(args...)`. An expression body
+  return form, and calls `this.member.f<Ts>(args...)`, naming an unnamed
+  parameter or template parameter (`_`) as Cpp1 names it. An expression body
   forwards as an expression body, so a deduced return type is deduced the
   same way.
 - A name in a parameter type, the return type or a default value that
@@ -149,7 +150,8 @@ Any others name functions of the member's type.
   qualified from the global namespace, as in `::lib::Counter::Kind`. A
   function with a named return list returns the member type's `f_ret`:
   `minmax: (this, v: std::vector<int>) -> (lo: int, hi: int)` forwards as
-  `auto Wrapper::minmax(...) const& -> ::Stats::minmax_ret`.
+  `auto Wrapper::minmax(...) const& -> ::Stats::minmax_ret`, and a function
+  template's takes its template arguments, `::Stats::pick_ret<T>`.
 - Not forwarded: a name the type already declares. The check is by name,
   so one declaration hides every overload of that name.
 - The member's type is found by name lookup from the type: a nested type,

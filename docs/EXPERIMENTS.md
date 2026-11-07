@@ -289,7 +289,7 @@ entry here is the reference for its exact rules and implementation.
   parameter types, return type and default values that name a type,
   namespace or alias declared in the member type's scopes are qualified from
   the global namespace (`::lib::Counter::Kind`), and named return values
-  return the member type's `f_ret`. A function the type has is kept,
+  return the member type's `f_ret`, `f_ret<Ts>` for a function template. A function the type has is kept,
   `@delegate<member, f, g>` forwards only those (one it cannot forward is
   `delegate-not-forwardable`), and a name two `@delegate`s would forward is
   `delegate-ambiguous`. The member's type must be a non-template type of this
