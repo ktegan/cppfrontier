@@ -1,0 +1,45 @@
+// Source: namespaces.md: a namespace may be reopened, and a metafunction or
+// generated member finds a type declared in another declaration of the same
+// namespace: @delegate the type of its member, @sealed the types that derive
+// from it, and a non-member `++` the type of its operand, which cannot be
+// copied, so it gets no postfix form.
+// flags: -experiment=delegate -experiment=sealed
+#include <iostream>
+#include <string>
+
+lib: namespace = {
+    Counter: type = {
+        count: int = 0;
+        operator=: (out this) = { }
+        add: (inout this, n: int) = { count += n; }
+        get: (this) -> int = count;
+    }
+    Shape: @sealed @polymorphic_base type = {
+        area: (virtual this) -> double;
+    }
+    ticket: type = { public n: int = 0; }
+}
+lib: namespace = {
+    Service: @delegate<counter> type = {
+        counter: Counter = ();
+        operator=: (out this) = { }
+    }
+    Square: type = {
+        this: Shape = ();
+        s: double;
+        operator=: (out this, s_: double) = { s = s_; }
+        area: (override this) -> double = s * s;
+    }
+    name: (s: Shape) -> std::string = inspect s -> std::string {
+        is Square = "square";
+    };
+    operator++: (inout t: ticket) -> forward ticket = { t.n += 2; return t; }
+}
+main: () = {
+    s: lib::Service = ();
+    s.add(3);
+    q: lib::Square = (2.0);
+    t: lib::ticket = ();
+    t++;
+    std::cout << s.get() << " " << lib::name(q) << " " << t.n << "\n";
+}
