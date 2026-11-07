@@ -699,6 +699,12 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 cppfrontier follows upstream's backward scan for definite last uses, with
 these differences.
 
+- A definite last use passed to a function of this file whose every
+  candidate takes it in an `inout` parameter other than `this` is `inout-last-use`, since the moved argument
+  does not bind and the value the call leaves would be discarded. Upstream
+  reports this only for a UFCS call, as a static assertion in the Cpp1
+  compile, and otherwise leaves a Cpp1 binding error.
+
 - A definite last use must be the only use of the name in its statement
   (functions.md: "a single use of that name"), so `f(x, x)`,
   `x.substr(x.size())` and `v[v[0]]` move nothing. Upstream moves the

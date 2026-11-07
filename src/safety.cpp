@@ -93,6 +93,17 @@ public:
             });
     }
 
+    // Whether every candidate of the call that `value` is a whole argument
+    // of, and at least one, takes it `inout`, other than as `this`, which a
+    // virtual function takes without a ref-qualifier.
+    [[nodiscard]] auto passes_inout(const mention& value, scope_point point) const -> bool {
+        if (value.call == nullptr || value.spread) return false;
+        return types_.callees(*value.text, *value.call, point).all_bind(value.argument,
+            [](const parameter& found) {
+                return found.passing == passing_style::inout && found.name != "this";
+            });
+    }
+
 private:
     const known_types& types_;
 };
@@ -2285,6 +2296,8 @@ struct use_site final {
     bool unmoved_argument = false;
     // The inspect alternatives whose value holds the mention; see `mention`.
     std::vector<std::pair<const expression*, const expression*>> alternatives;
+    // A whole argument every candidate callee takes `inout`: where.
+    std::optional<source_span> inout_argument;
 };
 
 // Whether at most one of two mentions is evaluated: they are in the values of
@@ -2422,8 +2435,9 @@ class last_use_finder final {
 public:
     last_use_finder(const ir_program& program, const scope_model& scopes,
                     const known_callees& callees, initialization_plan& plan,
-                    const experiment_set& experiments)
+                    const experiment_set& experiments, std::vector<diagnostic>& diagnostics)
         : program_{program}, scopes_{scopes}, callees_{callees}, plan_{plan},
+          diagnostics_{diagnostics},
           move_only_to_known_callees_{experiments.enabled("move-only-to-known-callees")} {
         for (const auto& declaration : program.declarations) {
             function_expressions_.emplace(declaration.name, declaration.symbol);
@@ -2464,6 +2478,9 @@ private:
     const scope_model& scopes_;
     const known_callees& callees_;
     initialization_plan& plan_;
+    std::vector<diagnostic>& diagnostics_;
+    // The `inout` last uses reported, each once.
+    std::set<std::pair<std::uint32_t, std::uint32_t>> reported_;
     last_use_map* output_ = &plan_.last_uses;
     bool move_only_to_known_callees_;
     std::unordered_map<std::string, symbol_id> function_expressions_;
@@ -2485,9 +2502,9 @@ private:
     std::vector<const scope_entry*>* collecting_ = nullptr;
 
     // The mentions in a text at `point`, each with the declaration it names.
-    auto collect(const expression_text& parsed, const text_key& key, scope_point point,
+    auto collect(const parsed_expression& text, const text_key& key, scope_point point,
                  std::vector<use_site>& output) -> void {
-        for_each_mention(parsed, [&](const mention& value) {
+        for_each_mention(text.tree(), [&](const mention& value) {
             const auto first = output.size();
             if (is_function_expression_name(value.name())) {
                 add_captures(value.name(), output);
@@ -2499,6 +2516,11 @@ private:
                                   value.subject ||
                                       (move_only_to_known_callees_ && unmoved(value, point)),
                                   value.alternatives});
+                if (callees_.passes_inout(value, point)) {
+                    if (const auto at = text.position_of(value.path.front())) {
+                        output.back().inout_argument = source_span{*at, *at};
+                    }
+                }
                 if (output.back().target != nullptr) {
                     auto seen = std::vector<const scope_entry*>{};
                     add_referents(*output.back().target, key, output, seen);
@@ -2583,16 +2605,16 @@ private:
         for (auto index = std::size_t{0}; index < found->captures.size(); ++index) {
             const auto& captured = sites({symbol->second, text_key::part::capture,
                                           static_cast<std::uint32_t>(index)},
-                                         found->captures[index].expression.tree(), point);
+                                         found->captures[index].expression, point);
             output.insert(output.end(), captured.begin(), captured.end());
         }
     }
 
-    auto sites(const text_key& key, const expression_text& parsed, scope_point point)
+    auto sites(const text_key& key, const parsed_expression& text, scope_point point)
         -> const std::vector<use_site>& {
         if (const auto found = sites_.find(key); found != sites_.end()) return found->second;
         auto& result = sites_[key];
-        collect(parsed, key, point, result);
+        collect(text, key, point, result);
         return result;
     }
 
@@ -2642,6 +2664,20 @@ private:
             const auto kind = candidate_->kind == last_use_kind::this_member &&
                     use->target == candidate_->target
                 ? last_use_kind::move : candidate_->kind;
+            // An rvalue does not bind to an `inout` parameter, and the value
+            // the callee leaves would be discarded. A member of a `move this`
+            // receiver may be a reference, which stays an lvalue.
+            if (use->inout_argument && candidate_->kind == last_use_kind::move) {
+                const auto at = use->inout_argument->begin;
+                if (reported_.insert({at.line, at.column}).second) {
+                    diagnostics_.push_back({"inout-last-use", diagnostic_severity::error,
+                        *use->inout_argument,
+                        "'" + use->name + "' is passed 'inout' at its last use, so the value "
+                        "the call leaves in it is never used - to discard it, add '_ = " +
+                        use->name + ";' after the call"});
+                }
+                continue;
+            }
             (*output_)[use->text].push_back({use->path, use->name, kind});
         }
         return true;
@@ -2649,7 +2685,7 @@ private:
 
     auto scan_text(const text_key& key, const parsed_expression& text, scope_point point,
                    bool live, bool returned = false) -> bool {
-        return scan_sites(sites(key, text.tree(), point), live, returned);
+        return scan_sites(sites(key, text, point), live, returned);
     }
 
     // Scans a returned `text`: a name, grouped or not, is returned after the
@@ -2659,7 +2695,7 @@ private:
         const auto* value = whole_expression(text.tree());
         const auto checked_before = candidate_->checked_before_return && value != nullptr &&
             is_single_name(*value) && text.tree().tokens[value->first].text == candidate_->target->name;
-        return scan_sites(sites(key, text.tree(), point), live_at_exit_,
+        return scan_sites(sites(key, text, point), live_at_exit_,
                           returns_candidate(text), checked_before);
     }
 
@@ -3100,8 +3136,9 @@ auto keep_generated_reads(const ir_declaration& function,
 
 auto find_last_uses(const ir_program& program, const scope_model& scopes,
                     const known_callees& callees, initialization_plan& plan,
-                    const experiment_set& experiments) -> void {
-    auto finder = last_use_finder{program, scopes, callees, plan, experiments};
+                    const experiment_set& experiments, std::vector<diagnostic>& diagnostics)
+    -> void {
+    auto finder = last_use_finder{program, scopes, callees, plan, experiments, diagnostics};
     auto visited = std::set<const function_body*>{};
     const auto visit = [&](const auto& self, const ir_declaration& declaration) -> void {
         for (const auto& member : declaration.members) self(self, member);
@@ -4067,7 +4104,7 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
     // The definite last uses come first: the translator moves a linear value there.
     const auto types = known_types{program, scopes};
     const auto callees = known_callees{types};
-    find_last_uses(program, scopes, callees, output.plan, experiments);
+    find_last_uses(program, scopes, callees, output.plan, experiments, diagnostics);
     // A generated member may share its source member's body, which is analyzed once.
     auto analyzed = std::set<const function_body*>{};
     check_own_initializers(program, scopes, diagnostics);

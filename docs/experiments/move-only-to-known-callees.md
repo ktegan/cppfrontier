@@ -11,7 +11,9 @@ use. By default the translator moves every such use, including a whole call
 argument, without knowing what the callee does with it. When the callee
 takes a non-const lvalue reference, as `std::exchange(x, 0)` or a Cpp2
 `inout` parameter does, the moved argument cannot bind and the Cpp1 does not
-compile. The workaround is a later mention, `_ = x;`.
+compile, or, for a function of this file whose every candidate takes it
+in an `inout` parameter other than `this`, the translator reports `inout-last-use`. The workaround is a later
+mention, `_ = x;`.
 
 With the experiment, a last use that is a whole call argument, `f(x)`, is
 moved only when the callee is known to take it by value or rvalue
