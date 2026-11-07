@@ -635,7 +635,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   outside one, belongs to a function expression or a
   postcondition (its condition or message), and elsewhere is
   `unsupported-capture`. A `$` follows the expression it captures
-  (`invalid-capture`) and appears at most once in a postfix expression, so
+  (`invalid-capture`), which the type-id after `is` or `as` is not, so
+  `x is k$` is an error and `x is (k$)` captures `k`, and appears at most once in a postfix expression, so
   `x$.show$()` and `v$[0]$` are `repeated-capture`, and a capture's
   expression holds no capture, also in an interpolation, so `(n$)$` and
   `("(n$)$")$` are `nested-capture`: every capture is evaluated where its
