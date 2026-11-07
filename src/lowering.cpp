@@ -4733,11 +4733,13 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             if (holds_unmoved) return false;
             // A constexpr function cannot call a function whose result type is
             // deduced before that function's definition: one moved already, or
-            // defined where it appears, before `user`.
+            // defined where it appears, before `user`, outside a namespace `user`.
             const auto defined_before_user = [&](const auto& entry) {
                 const auto& [function, in_place] = entry.second;
+                const auto at = position(function->span.begin);
+                if (position(user.span.begin) <= at && at < position(user.span.end)) return false;
                 return moved_objects.contains(function) ||
-                    (in_place && position(function->span.begin) < position(user.span.begin));
+                    (in_place && at < position(user.span.begin));
             };
             if (moves_defined(*object) &&
                 std::ranges::any_of(names_in(rendering.text), [&](const auto& name) {
