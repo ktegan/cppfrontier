@@ -2490,9 +2490,12 @@ auto has_type_or_member_function(const ir_declaration& type, std::string_view na
 // defined after all type definitions, as upstream. So is a typed one whose
 // value names one of these types or a member function of one, which the
 // class cannot evaluate before it is complete.
-auto is_alias_defined_out_of_line(const ir_declaration& type, const ir_declaration& member)
-    -> bool {
+// A typed alias whose value names another that is, is too; `seen` holds the
+// aliases being decided.
+auto is_alias_defined_out_of_line(const ir_declaration& type, const ir_declaration& member,
+                                  std::set<const ir_declaration*> seen = {}) -> bool {
     if (member.kind != declaration_kind::object || member.alias.empty()) return false;
+    if (!seen.insert(&member).second) return false;
     if (mentions_name(member.type, type.name) ||
         std::ranges::any_of(type.members, [&](const ir_declaration& nested) {
             return is_nested_type(nested) && mentions_name(member.type, nested.name);
@@ -2506,11 +2509,46 @@ auto is_alias_defined_out_of_line(const ir_declaration& type, const ir_declarati
         const auto text = std::string_view{token.text};
         for (std::size_t begin = 0; begin < text.size();) {
             const auto end = std::min(text.find("::", begin), text.size());
-            if (has_type_or_member_function(type, text.substr(begin, end - begin))) return true;
+            const auto name = text.substr(begin, end - begin);
+            if (has_type_or_member_function(type, name)) return true;
+            if (std::ranges::any_of(type.members, [&](const ir_declaration& other) {
+                    return other.name == name && is_alias_defined_out_of_line(type, other, seen);
+                })) {
+                return true;
+            }
             begin = end + 2;
         }
         return false;
     });
+}
+
+// The members of `type` in order, but each alias defined out of line after
+// those its value names.
+auto out_of_line_order(const ir_declaration& type) -> std::vector<const ir_declaration*> {
+    auto result = std::vector<const ir_declaration*>{};
+    auto placed = std::set<const ir_declaration*>{};
+    const auto place = [&](const auto& self, const ir_declaration& member) -> void {
+        if (!placed.insert(&member).second) return;
+        if (is_alias_defined_out_of_line(type, member)) {
+            for (const auto& token : parse_expression_text(member.alias).tokens) {
+                if (token.kind != expression_token_kind::identifier) continue;
+                const auto text = std::string_view{token.text};
+                for (std::size_t begin = 0; begin < text.size();) {
+                    const auto end = std::min(text.find("::", begin), text.size());
+                    for (const auto& other : type.members) {
+                        if (other.name == text.substr(begin, end - begin) &&
+                            is_alias_defined_out_of_line(type, other)) {
+                            self(self, other);
+                        }
+                    }
+                    begin = end + 2;
+                }
+            }
+        }
+        result.push_back(&member);
+    };
+    for (const auto& member : type.members) place(place, member);
+    return result;
 }
 
 auto render_declaration(const ir_declaration& declaration,
@@ -3219,7 +3257,8 @@ auto render_out_of_line_members(const ir_declaration& type,
     heads += render_template_prefix(type, false) + render_constraint(type, scopes);
     const auto outer = qualifier;
     qualifier += render_name(type.name) + render_template_arguments(type) + "::";
-    for (const auto& member : type.members) {
+    for (const auto* entry : out_of_line_order(type)) {
+        const auto& member = *entry;
         const auto defined_early = expression_options.aliases_defined_early != nullptr &&
             expression_options.aliases_defined_early->contains(&member);
         if (member.kind == declaration_kind::type && member.alias.empty()) {
