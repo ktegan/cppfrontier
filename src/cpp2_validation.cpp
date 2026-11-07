@@ -931,6 +931,11 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
                     "inspect expression");
                 valid = false;
             }
+            else if (parser_detail::ends_pattern(text(pattern))) {
+                add(tokens[pattern], "expected a pattern after 'is', not '" +
+                                         std::string{text(pattern)} + "'");
+                valid = false;
+            }
             else if (!patterns) {
                 // A value pattern and a `decltype` operand are parenthesized;
                 // a type pattern continues only with the experiment's forms.

@@ -1431,3 +1431,14 @@ TEST_CASE("a function expression body with a '(' left open ends at its ';'",
     CHECK(rejects_once("main: () = {\n    v := 1;\n    g := :() = v.size(1;\n    h := 2;\n}\n",
                        "unmatched-open-parenthesis", 3, 22));
 }
+
+TEST_CASE("an inspect pattern that begins with 'is' is reported there",
+          "[validation][recovery][inspect][hunt]") {
+    for (const auto* alternatives : {"is 1 = 10; is is _ = 0;", "is is 1 = 10; is _ = 0;"}) {
+        INFO(alternatives);
+        const auto source = std::string{"main: () = {\n    n := 2;\n    x := inspect n -> int {\n"
+                                        "        "} + alternatives + "\n    };\n}\n";
+        const auto column = std::string_view{alternatives}.find("is is") + 12;
+        CHECK(rejects_once(source, "invalid-inspect", 4, static_cast<std::uint32_t>(column)));
+    }
+}

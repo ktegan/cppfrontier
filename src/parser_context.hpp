@@ -76,6 +76,12 @@ auto token_text(const Tokens& tokens) {
     };
 }
 
+// Whether no inspect alternative's pattern begins with `word`, as in `is is 1`.
+inline auto ends_pattern(std::string_view word) noexcept -> bool {
+    return word == "is" || word == "as" || word == "if" || word == "else" || word == "return" ||
+        word == "while" || word == "for" || word == "do" || word == "break" || word == "continue";
+}
+
 // Whether the token at an index of `tokens` is an operand.
 template<class Tokens>
 auto token_operand(const Tokens& tokens) {
