@@ -1172,16 +1172,25 @@ private:
     }
 
     // A type or namespace is defined by its `= { ... }` body; there are no
-    // forward declarations to write.
+    // forward declarations to write. One whose `=` has another value, at
+    // `at`, may be meant as an alias.
     auto diagnose_missing_body(const declaration& output, std::size_t at) -> bool {
         if (output.kind != declaration_kind::type &&
             output.kind != declaration_kind::namespace_node) {
             return false;
         }
-        const auto kind = output.kind == declaration_kind::type ? "type" : "namespace";
+        const auto kind = std::string{output.kind == declaration_kind::type ? "type" : "namespace"};
+        auto hint = std::string{" = { }' for an empty one"};
+        if (token_at(at).text != ";") {
+            const auto end = parser_detail::find_top_level(tokens_, at, context_.token_count() - 1,
+                parser_detail::angle_rule::expression, [&](std::size_t position) {
+                    return token_at(position).text == ";" || token_at(position).text == "}";
+                });
+            hint = " == " + syntax_text(at, end) + ";' for an alias";
+        }
         add_diagnostic("missing-body", token_at(at).span,
-                       std::string{"a "} + kind + " must have a '= { ... }' body - write '" +
-                           output.name + ": " + kind + " = { }' for an empty one");
+                       "a " + kind + " must have a '= { ... }' body - write '" + output.name +
+                           ": " + kind + hint);
         return true;
     }
 
@@ -1196,7 +1205,10 @@ private:
             });
         if (index_ == begin) {
             add_diagnostic("missing-alias-value", token_at(index_).span,
-                           "expected a type or namespace after '=='");
+                           output.kind == declaration_kind::type ? "expected a type after '=='"
+                           : output.kind == declaration_kind::namespace_node
+                               ? "expected a namespace after '=='"
+                               : "expected a value after '=='");
             return false;
         }
         expect_semicolon();
@@ -1246,6 +1258,7 @@ private:
             // An object's braced list is an expression, reported as Cpp1.
             if (output.kind != declaration_kind::object) return consume_block_body(output, open);
         }
+        if (diagnose_missing_body(output, index_)) return false;
         if (skip_misplaced_statement()) return true;
         if (consume_expression_body(output)) return true;
         add_diagnostic("expected-function-body", token_at(index_).span,

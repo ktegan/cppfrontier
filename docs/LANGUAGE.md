@@ -143,7 +143,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   non-pack, and an unexpanded pack are left to the Cpp1 compiler.
 - **Type and namespace bodies.** A type or namespace is defined by its
   `= { ... }` body, and every type is forward-declared for the Cpp1 output,
-  so one declared without a body, `n: type;`, is `missing-body`.
+  so one declared without a body, `n: type;`, is `missing-body`, as is one
+  whose `=` has another value, `T: type = int;`, which suggests the alias
+  `T: type == int;`.
 - **Local declarations.** A function body declares objects and aliases: a
   function there is `local-function`, which suggests a local initialized
   with a function expression, `f := :(x) = x + 1;`, a type is `local-type`

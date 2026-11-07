@@ -1,0 +1,19 @@
+// Source: types.md and namespaces.md: a type or namespace is defined by its
+// `= { ... }` body, and an alias is written with `==`, so a type or namespace
+// whose `=` has another value is diagnosed at that value, with the alias it
+// may mean. An alias without a value is diagnosed by its kind.
+// expect-error: (11,11): error: a type must have a '= { ... }' body - write 'T: type == std::vector<int>;' for an alias
+// expect-error: (12,16): error: a namespace must have a '= { ... }' body - write 'N: namespace == std::chrono;' for an alias
+// expect-error: (14,19): error: a type must have a '= { ... }' body - write 'inner: type == int;' for an alias
+// expect-error: (16,12): error: expected a type after '=='
+// expect-error: (17,11): error: expected a value after '=='
+// expect-error: (18,17): error: expected a namespace after '=='
+T: type = std::vector<int>;
+N: namespace = std::chrono;
+o: type = {
+    inner: type = int;
+}
+U: type == ;
+x: int == ;
+M: namespace == ;
+main: () = { }
