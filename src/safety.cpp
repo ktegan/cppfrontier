@@ -3607,7 +3607,7 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
                 const auto& inner = value.text->tokens;
                 const auto through_this = value.name() == "this";
                 const auto* entry = through_this ? nullptr
-                                                 : scopes.lookup(value.name(), point);
+                                                 : named_at(scopes, value.name(), point);
                 const auto read = std::find_if(members.begin(), members.end(),
                     [&](const ir_declaration* member) {
                         return through_this
@@ -3626,7 +3626,7 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
                 }
                 if (through_this && value.token + 2 < inner.size() &&
                     inner[value.token + 1].text == ".") {
-                    entry = scopes.lookup(inner[value.token + 2].text, point);
+                    entry = named_at(scopes, inner[value.token + 2].text, point);
                 }
                 if (entry == nullptr) return;
                 for (const auto* base : objects) {
