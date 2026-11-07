@@ -179,7 +179,7 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   complete statement, including nested `if` and loop statements; upstream
   parses it as a flat expression (#1426).
 - In a `requires` clause, `x.f()` is a member call and a function expression
-  is an error (`requires-member-calls` and `requires-function-expression-error`
+  or an inspect expression is an error (`requires-member-calls` and `requires-function-expression-error`
   ports); upstream emits UFCS lambdas, which do not compile there.
 - A constructor's leading statement may initialize a deduced `out`
   parameter, `operator=: (out this, out y) = { y = 5; a = y; }`, which is
