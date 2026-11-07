@@ -88,10 +88,14 @@ auto begins_function_expression(const Tokens& tokens, std::size_t position) -> b
     }
     // A loop's `next` clause and a comprehension's `yield` value are
     // expressions, but `next: (...)` that begins a declaration or a parameter
-    // declares `next`.
+    // declares `next`. A `do` body's `}` is followed by its next clause.
     if ((previous.text == "next" || previous.text == "yield") && position >= 2) {
         const auto& before = tokens[position - 2].text;
-        return before != ";" && before != "{" && before != "}" && before != "(" &&
+        if (before == "}") {
+            const auto open = detail::bracket_open(tokens, 0, position - 2);
+            return open && *open > 0 && tokens[*open - 1].text == "do";
+        }
+        return before != ";" && before != "{" && before != "(" &&
             before != "," && before != "public" && before != "protected" &&
             before != "private" && !is_passing_word(before);
     }
