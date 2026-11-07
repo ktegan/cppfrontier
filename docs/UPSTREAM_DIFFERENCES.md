@@ -919,6 +919,12 @@ these differences.
 
 ## Metafunctions
 
+- A written `operator<=>` with a body in an `@ordered` type, or one of its
+  variants or `@value` forms, gets
+  `operator==: (this, that) -> bool = (this <=> that) == 0;` unless an
+  `operator==` is written, so `==` and `!=` work, as metafunctions.md says
+  every comparison does. Upstream generates none, and Cpp1 derives no `==`
+  from a `<=>` that is not defaulted.
 - The default constructor `@value` generates is not `explicit`, so an array of
   values can be list-initialized; upstream's is `explicit`.
 - In a type that applies a metafunction, a member that shares a name a
