@@ -566,6 +566,13 @@ auto token_cursor::check_type_parts(const type_id& type, bool placeholder, bool 
         }
         return;
     }
+    // `(x: int)` without `-> R` is not a function type.
+    if (type.kind == type_kind::cpp1 && type.text.starts_with('(') && type.text.ends_with(')')) {
+        add_diagnostic("function-type-return", diagnostic_severity::error, type.span,
+                       "a function type needs '-> R' after its parameters, as in '" +
+                           type.text + " -> void'");
+        return;
+    }
     // A generated `-> forward_ref _` return is a reference not written `&`.
     if (type.kind == type_kind::reference && type.text.ends_with('&')) {
         add_diagnostic("cpp1-reference-type", diagnostic_severity::error, type.span,

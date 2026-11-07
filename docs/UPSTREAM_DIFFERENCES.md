@@ -463,7 +463,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `int` and takes no `return` (`void-main-return`); upstream accepts `return;`
   there.
 - A function type's parameter that is `*(int)`, `*(x)`, `this`, has a default
-  or is a pack is diagnosed, where upstream emits invalid Cpp1.
+  or is a pack is diagnosed, as is a function type without `-> R`,
+  `*(x: int)`, where upstream emits invalid Cpp1.
 - A pack of function pointers, `fs...: *(x: int) -> int`, deduces its
   elements as any typed pack does; upstream drops the pack's name.
 - Every prefix `*` is rejected, including `2 * *p`, since common.md lists only
