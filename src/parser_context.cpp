@@ -962,10 +962,16 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
         }
         return found;
     };
+    // A statement keyword outside every parsed expression is never an operand,
+    // though one inside a `{ ... }` that does not parse follows from that.
+    const auto unparsed = find_unparsed_tokens(tree);
+    const auto brace = std::find_if(unparsed.begin(), unparsed.end(),
+                                    [&](auto index) { return tree.tokens[index].text == "{"; });
     // With the `comprehension` experiment, a `for` that does not begin one is
     // missing its `yield`, or, when one follows, has a malformed head.
     if (comprehension) {
-        if (const auto stray = find_stray_for(tree)) {
+        if (const auto stray = find_stray_for(tree);
+            stray && (brace == unparsed.end() || *stray < *brace)) {
             auto found = problem("comprehension-yield", *stray);
             const auto yield = std::find_if(tree.tokens.begin() + *stray, tree.tokens.end(),
                                             [](const auto& value) { return value.text == "yield"; });
@@ -973,11 +979,6 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
             return found;
         }
     }
-    // A statement keyword outside every parsed expression is never an operand,
-    // though one inside a `{ ... }` that does not parse follows from that.
-    const auto unparsed = find_unparsed_tokens(tree);
-    const auto brace = std::find_if(unparsed.begin(), unparsed.end(),
-                                    [&](auto index) { return tree.tokens[index].text == "{"; });
     const auto keyword = std::find_if(unparsed.begin(), brace, [&](auto index) {
         const auto& text = tree.tokens[index].text;
         return tree.tokens[index].kind == expression_token_kind::identifier &&
