@@ -987,6 +987,14 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
             (text == "if" || text == "while" || text == "do" || text == "for");
     });
     if (keyword != brace) return problem("statement-as-initializer", *keyword);
+    // A `throw` after the first token is where an operand goes, as is one in
+    // the alternative of an inspect that does not parse.
+    const auto thrown = std::find_if(unparsed.begin(), unparsed.end(), [&](auto index) {
+        return index > 0 && tree.tokens[index].text == "throw" &&
+            tree.tokens[index].kind == expression_token_kind::identifier &&
+            tree.tokens[index].spelling.empty();
+    });
+    if (thrown != unparsed.end()) return problem("statement-as-initializer", *thrown);
     if (const auto postfix = find_misleading_postfix(tree)) {
         auto found = problem("misleading-postfix-spacing", *postfix);
         found.after = tree.tokens[*postfix + 1].text;
