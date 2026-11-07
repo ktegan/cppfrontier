@@ -253,7 +253,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - In a string interpolation, a character literal is spelled as in Cpp1,
   without the string's escapes, so `('\\')$` works, and a string literal in
   it may hold an escaped quote, so `(std::string(\"say \\\"hi\\\"\"))$` is
-  `std::string("say \"hi\"")`; upstream rejects both. The format specification follows the
+  `std::string("say \"hi\"")`, and interpolations and function expressions of
+  its own, so `(\"(:(y) = y * 3;(2))$\")$` is `6`; upstream rejects these. The format specification follows the
   first top-level single `:` that does not begin an operand, as the `:` of a
   typed value or function expression after an operator does, where upstream
   takes the last single `:` anywhere, so `(:() = 42;():>4)$`,
@@ -262,14 +263,19 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - An interpolated string literal is parenthesized where it is an operand of
   an operator that binds tighter than `+`, of a `+` or `-` on its left, or of
   a fold expression, so `"a(x)$" * 2` and `(std::cout << ... << "(xs)$")`
-  work; upstream emits the `+` concatenation bare. A comment in an
+  work; upstream emits the `+` concatenation bare. Adjacent string literals
+  are one operand, also when a raw one interpolates, so
+  `"m" $R"((x)$)" "n"` works; upstream rejects it. A comment in an
   interpolation is not emitted, so `(x // note)$` works; upstream emits it,
   and the rest of the Cpp1 line is commented out.
 - A line comment ending with a backslash that is kept in the Cpp1 code, as in
   an expression split over lines, drops the backslash; upstream emits it, and
   the Cpp1 compiler splices the next line into the comment.
 - An interpolation ends at the `)` that matches its `(`, so `(f()$)$`
-  captures `f()`; upstream ends one at the first `)$` and rejects it.
+  captures `f()`; upstream ends one at the first `)$` and rejects it. A
+  format specification ends at the first `)`, and its quotes begin no
+  literal, so `(x:'^9)$` and `(x:\"^9)$` work, where upstream rejects them;
+  upstream reads `(x:)^9)$` with the fill `)`, which is an error here.
 - In a raw interpolated string `$R"(...)"`, `(expr:spec)$` adds `"{:spec}"`
   as in ordinary strings; upstream emits Cpp1 that does not parse.
 - A function expression's capture is named `_N` with a number that gives a
@@ -278,8 +284,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   first capture `_0`, so `_0` in the body reads the capture, not the
   namespace-scope `_0`, and a parameter `_0` does not compile.
 - A capture of an unexpanded parameter pack, `xs$...` or `(xs + 1)$...`, in a
-  function expression or a postcondition is a pack init-capture
-  `..._0 = xs`; upstream emits `_0 = xs`, which does not compile.
+  function expression or a postcondition, also in an interpolation
+  `"((xs$ + ...))$"`, is a pack init-capture `..._0 = xs`; upstream emits
+  `_0 = xs`, which does not compile.
 - A qualified UFCS call is a direct call: `x.N::f(args)` is `N::f(x, args)`,
   or the member call `x.N::f(args)` when `N::f` is a function with a
   `this` parameter of a type declared here or `N` is a base of the enclosing

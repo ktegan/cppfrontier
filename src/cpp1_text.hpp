@@ -227,10 +227,23 @@ struct string_interpolations final {
 template<class Visit>
 auto read_interpolation(std::string_view text, std::size_t begin, std::size_t end, bool raw,
                         Visit visit) -> std::size_t {
-    enum class context : std::uint8_t { code, string, character };
+    enum class context : std::uint8_t { code, string, character, raw_string };
     auto in = context::code;
     // The previous character in a literal is a backslash that escapes this one.
     auto escaped = false;
+    // The `)d"` that ends the raw string literal the expression is in, and
+    // the characters of it read so far.
+    auto terminator = std::string{};
+    auto read = std::string{};
+    // Whether the `"` spelled at `quote` begins a raw string literal, as `R`,
+    // with an encoding prefix or `$`, before it does.
+    const auto begins_raw = [&](std::size_t quote) {
+        if (quote == begin || text[quote - 1] != 'R') return false;
+        auto word = quote - 1;
+        while (word > begin && is_identifier_continue(text[word - 1])) --word;
+        const auto prefix = text.substr(word, quote - 1 - word);
+        return prefix.empty() || prefix == "u8" || prefix == "u" || prefix == "U" || prefix == "L";
+    };
     // Whether the `'` spelled at `quote` begins a character literal that closes
     // before `end`, rather than being a digit separator, as in `1'000`.
     const auto begins_character = [&](std::size_t quote, std::size_t after) {
@@ -250,8 +263,19 @@ auto read_interpolation(std::string_view text, std::size_t begin, std::size_t en
         if (in != context::character && !raw && value == '\\' && position < end) {
             value = text[position++];
         }
-        if (in == context::code) {
-            if (value == '"') in = context::string;
+        if (in == context::raw_string) {
+            read += value;
+            if (read.size() > terminator.size()) read.erase(0, 1);
+            if (read == terminator) in = context::code;
+        }
+        else if (in == context::code) {
+            const auto open = value == '"' ? text.find('(', position) : std::string_view::npos;
+            if (open < end && begins_raw(spelling)) {
+                in = context::raw_string;
+                terminator = ")" + std::string{text.substr(position, open - position)} + "\"";
+                read.clear();
+            }
+            else if (value == '"') in = context::string;
             else if (value == '\'' && begins_character(spelling, position)) in = context::character;
         }
         else if (escaped) {
@@ -278,6 +302,114 @@ inline auto interpolation_close(std::string_view text, std::size_t open, std::si
         if (value == '(') ++depth;
         return value == ')' && --depth == 0;
     });
+}
+
+struct delimiter_depths final {
+    std::size_t angle = 0;
+    std::size_t parenthesis = 0;
+    std::size_t bracket = 0;
+    std::size_t brace = 0;
+
+    [[nodiscard]] auto at_top_level() const noexcept -> bool {
+        return angle == 0 && parenthesis == 0 && bracket == 0 && brace == 0;
+    }
+};
+
+inline auto update_forward_depths(char value, delimiter_depths& depths) -> void {
+    switch (value) {
+    case '<': ++depths.angle; break;
+    case '>': if (depths.angle != 0) --depths.angle; break;
+    case '(': ++depths.parenthesis; break;
+    case ')': if (depths.parenthesis != 0) --depths.parenthesis; break;
+    case '[': ++depths.bracket; break;
+    case ']': if (depths.bracket != 0) --depths.bracket; break;
+    case '{': ++depths.brace; break;
+    case '}': if (depths.brace != 0) --depths.brace; break;
+    default: break;
+    }
+}
+
+// The colon of `expression:format`, or npos: the first top-level single colon
+// outside literals, before an unmatched `)`, that does not begin an operand: a
+// typed value or function expression, as the `:` of `v == :T = (1, 2)` follows
+// a character that no operand ends with. The `:` of a function expression `1 * :() = 2;()` or
+// `1 * :<T> (v: T) = v;(2)` may also follow a postfix `*`, `&`, `~` or `$`;
+// a format that begins with `<`, as `(p*:<3)$`, has no template parameter.
+// Only a function expression's template parameter list `:<T: type>` holds a
+// `:` inside `<...>`, so another `<`, as in `(a < b:>5)$`, is an operator. A
+// `>` ends an operand, as in `(v<T>:x)$`, only when it closes a `<`, so the `:`
+// of `(a > :int = 3)$` begins one.
+inline auto format_colon(std::string_view expression) -> std::size_t {
+    // The `<` that a later `>` may close, and whether the last `>` closed one.
+    auto open_angles = std::size_t{0};
+    auto closed_angle = false;
+    const auto template_parameter_list = [&](std::size_t open) {
+        auto at = expression.find_first_not_of(" \t", open + 1);
+        if (at == std::string_view::npos || std::isdigit(static_cast<unsigned char>(expression[at])) ||
+            !is_identifier_continue(expression[at])) {
+            return false;
+        }
+        while (at < expression.size() && is_identifier_continue(expression[at])) ++at;
+        at = expression.find_first_not_of(" \t", at);
+        return at != std::string_view::npos &&
+            std::string_view{">:,.="}.find(expression[at]) != std::string_view::npos;
+    };
+    const auto begins_operand = [&](std::size_t colon) {
+        const auto next = expression.find_first_not_of(" \t", colon + 1);
+        const auto previous = expression.find_last_not_of(" \t", colon - 1);
+        if (next == std::string_view::npos || previous == std::string_view::npos) {
+            return false;
+        }
+        const auto before = expression[previous];
+        if (is_identifier_continue(before) || before == ')' || before == ']' ||
+            before == '\'' || before == '"') {
+            return false;
+        }
+        const auto postfix = std::string_view{"*&~$}."}.find(before) != std::string_view::npos ||
+            (before == '>' && closed_angle) ||
+            ((before == '+' || before == '-') && previous > 0 &&
+             expression[previous - 1] == before);
+        return !postfix ||
+            expression[next] == '(' || (expression[next] == '<' && template_parameter_list(next));
+    };
+    auto depths = delimiter_depths{};
+    for (auto position = std::size_t{0}; position < expression.size(); ++position) {
+        if (const auto found = lexeme_at(expression, position);
+            found.kind != lexeme_kind::none && found.end > position) {
+            position = found.end - 1;
+            continue;
+        }
+        const auto value = expression[position];
+        if (value == ':' && position + 1 < expression.size() && expression[position + 1] == ':') {
+            ++position;
+            continue;
+        }
+        if (value == ':' && depths.at_top_level() && position != 0 &&
+            !begins_operand(position)) {
+            return position;
+        }
+        if (depths.at_top_level() && (value == ')' || value == ']' || value == '}')) break;
+        if ((value == '<' || value == '>') && depths.angle == 0) {
+            const auto previous = position == 0 ? std::string_view::npos
+                                                : expression.find_last_not_of(" \t", position - 1);
+            if (value == '>' || previous == std::string_view::npos || expression[previous] != ':') {
+                closed_angle = value == '>' && open_angles != 0;
+                if (value == '<') ++open_angles;
+                else if (closed_angle) --open_angles;
+                continue;
+            }
+        }
+        update_forward_depths(value, depths);
+    }
+    return std::string_view::npos;
+}
+
+// Splits `expression:format` at its format colon.
+inline auto split_interpolation(std::string_view expression)
+    -> std::pair<std::string_view, std::optional<std::string_view>> {
+    const auto colon = format_colon(expression);
+    if (colon == std::string_view::npos) return {expression, std::nullopt};
+    return {expression.substr(0, colon), expression.substr(colon + 1)};
 }
 
 inline auto scan_interpolations(std::string_view literal) -> string_interpolations {
@@ -307,7 +439,27 @@ inline auto scan_interpolations(std::string_view literal) -> string_interpolatio
             continue;
         }
         if (value == '(') {
-            const auto close = interpolation_close(literal, position, end, raw);
+            auto close = interpolation_close(literal, position, end, raw);
+            // A format specification is not code: it ends at the first `)`, and
+            // holds no `(`, which begins an interpolation in it, as in
+            // `(Name: (x)$)`.
+            auto expression = std::string{};
+            auto spelling = std::vector<std::size_t>{};
+            read_interpolation(literal, position + 1, std::min(close, end), raw,
+                [&](char character, std::size_t at, bool) {
+                    expression += character;
+                    spelling.push_back(at);
+                    return false;
+                });
+            if (const auto colon = format_colon(expression); colon != std::string_view::npos) {
+                for (auto at = spelling[colon] + 1; at < end && literal[at] != '('; ++at) {
+                    if (!raw && literal[at] == '\\') ++at;
+                    else if (literal[at] == ')') {
+                        close = at;
+                        break;
+                    }
+                }
+            }
             if (close != std::string_view::npos && close + 1 < end && literal[close + 1] == '$') {
                 result.parts.emplace_back(position, close);
                 position = close + 2;
@@ -323,86 +475,5 @@ inline auto scan_interpolations(std::string_view literal) -> string_interpolatio
     return result;
 }
 
-struct delimiter_depths final {
-    std::size_t angle = 0;
-    std::size_t parenthesis = 0;
-    std::size_t bracket = 0;
-    std::size_t brace = 0;
-
-    [[nodiscard]] auto at_top_level() const noexcept -> bool {
-        return angle == 0 && parenthesis == 0 && bracket == 0 && brace == 0;
-    }
-};
-
-inline auto update_forward_depths(char value, delimiter_depths& depths) -> void {
-    switch (value) {
-    case '<': ++depths.angle; break;
-    case '>': if (depths.angle != 0) --depths.angle; break;
-    case '(': ++depths.parenthesis; break;
-    case ')': if (depths.parenthesis != 0) --depths.parenthesis; break;
-    case '[': ++depths.bracket; break;
-    case ']': if (depths.bracket != 0) --depths.bracket; break;
-    case '{': ++depths.brace; break;
-    case '}': if (depths.brace != 0) --depths.brace; break;
-    default: break;
-    }
-}
-
-// Splits `expression:format` at the first top-level single colon outside
-// literals that does not begin an operand: a typed value or function
-// expression, as the `:` of `v == :T = (1, 2)` follows a character that no
-// operand ends with. The `:` of a function expression `1 * :() = 2;()` or
-// `1 * :<T> (v: T) = v;(2)` may also follow a postfix `*`, `&`, `~` or `$`;
-// a format that begins with `<`, as `(p*:<3)$`, has no template parameter.
-inline auto split_interpolation(std::string_view expression)
-    -> std::pair<std::string_view, std::optional<std::string_view>> {
-    const auto template_parameter_list = [&](std::size_t open) {
-        auto at = expression.find_first_not_of(" \t", open + 1);
-        if (at == std::string_view::npos || std::isdigit(static_cast<unsigned char>(expression[at])) ||
-            !is_identifier_continue(expression[at])) {
-            return false;
-        }
-        while (at < expression.size() && is_identifier_continue(expression[at])) ++at;
-        at = expression.find_first_not_of(" \t", at);
-        return at != std::string_view::npos &&
-            std::string_view{">:,.="}.find(expression[at]) != std::string_view::npos;
-    };
-    const auto begins_operand = [&](std::size_t colon) {
-        const auto next = expression.find_first_not_of(" \t", colon + 1);
-        const auto previous = expression.find_last_not_of(" \t", colon - 1);
-        if (next == std::string_view::npos || previous == std::string_view::npos) {
-            return false;
-        }
-        const auto before = expression[previous];
-        if (is_identifier_continue(before) || before == ')' || before == ']' ||
-            before == '\'' || before == '"') {
-            return false;
-        }
-        const auto postfix = std::string_view{"*&~$>}."}.find(before) != std::string_view::npos ||
-            ((before == '+' || before == '-') && previous > 0 &&
-             expression[previous - 1] == before);
-        return !postfix ||
-            expression[next] == '(' || (expression[next] == '<' && template_parameter_list(next));
-    };
-    auto depths = delimiter_depths{};
-    for (auto position = std::size_t{0}; position < expression.size(); ++position) {
-        if (const auto found = lexeme_at(expression, position);
-            found.kind != lexeme_kind::none && found.end > position) {
-            position = found.end - 1;
-            continue;
-        }
-        const auto value = expression[position];
-        if (value == ':' && position + 1 < expression.size() && expression[position + 1] == ':') {
-            ++position;
-            continue;
-        }
-        if (value == ':' && depths.at_top_level() && position != 0 &&
-            !begins_operand(position)) {
-            return {expression.substr(0, position), expression.substr(position + 1)};
-        }
-        update_forward_depths(value, depths);
-    }
-    return {expression, std::nullopt};
-}
 
 }

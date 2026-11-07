@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -485,6 +486,97 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
             directive ? "a preprocessor directive cannot appear inside a Cpp2 declaration"
                       : unlexable_message(text.substr(position, end - position))});
     };
+    // Checks the string literal `literal`, followed by `after`, whose offset
+    // `at` is at the offset `source_of(at)` in the source, and the string
+    // literals in its interpolations, which may hold a `)$` with no `(`.
+    std::function<void(std::string_view, std::string_view,
+                       const std::function<std::size_t(std::size_t)>&, bool)> check_string;
+    check_string = [&](std::string_view literal, std::string_view after,
+                       const std::function<std::size_t(std::size_t)>& source_of, bool nested) {
+        const auto span = source_span{position_after(line_starts, source_of(0)),
+                                      position_after(line_starts, source_of(literal.size()))};
+        // An interpolation is a std::string, which a prefixed literal cannot join.
+        const auto dollar = literal.starts_with('$');
+        const auto prefix = detail::encoding_prefix_size(literal.substr(dollar), 0);
+        const auto interpolates = dollar || !detail::scan_interpolations(literal).parts.empty();
+        if (prefix != 0 && interpolates) {
+            diagnostics->push_back({"lexer", diagnostic_severity::error, span,
+                "a string interpolation '(...)$' is not allowed in a '" +
+                std::string{literal.substr(dollar, prefix)} + "' string literal - an "
+                "interpolation is a std::string; use an unprefixed literal"});
+            return;
+        }
+        // A literal operator, as in `"(x)$"sv`, takes a literal, not a std::string.
+        if (interpolates && !after.empty() && detail::is_identifier_continue(after[0])) {
+            auto suffix = std::size_t{0};
+            while (suffix < after.size() && detail::is_identifier_continue(after[suffix])) ++suffix;
+            diagnostics->push_back({"lexer", diagnostic_severity::error, span,
+                "a string literal with an interpolation '(...)$' cannot have the suffix '" +
+                std::string{after.substr(0, suffix)} + "' - an interpolation is a "
+                "std::string, not a literal"});
+            return;
+        }
+        const auto interpolations = detail::scan_interpolations(literal);
+        if (!nested && interpolations.unmatched != std::string_view::npos) {
+            const auto at = position_after(line_starts, source_of(interpolations.unmatched));
+            diagnostics->push_back({"lexer", diagnostic_severity::error, {at, at},
+                "no matching ( for string interpolation ending in )$"});
+        }
+        // The escapes, numbers, character and string literals in each
+        // interpolation, as its expression spells them.
+        for (const auto& [open, close] : interpolations.parts) {
+            auto expression = std::string{};
+            auto origin = std::vector<std::size_t>{};
+            detail::read_interpolation(literal, open + 1, close, literal.starts_with("$R"),
+                [&](char value, std::size_t at, bool in_code) {
+                    if (in_code && literal[at] == '\\' && value != '"' && value != '\\') {
+                        const auto where = position_after(line_starts, source_of(at));
+                        diagnostics->push_back({"lexer", diagnostic_severity::error,
+                            {where, position_after(line_starts, source_of(at + 2))},
+                            std::string{"'\\"} + value + "' in a string interpolation's "
+                            "expression is not an escape - outside its literals, a backslash "
+                            "escapes only '\"' and '\\'"});
+                    }
+                    expression += value;
+                    origin.push_back(at);
+                    return false;
+                });
+            origin.push_back(close);
+            // The format specification is not code.
+            const auto code = detail::split_interpolation(expression).first.size();
+            for (auto at = std::size_t{0}; at < code;) {
+                const auto found = detail::lexeme_at(expression, at);
+                auto next = std::max(found.end, at + 1);
+                if (found.kind == detail::lexeme_kind::none &&
+                    detail::is_identifier_continue(expression[at])) {
+                    while (next < code && detail::is_identifier_continue(expression[next])) {
+                        ++next;
+                    }
+                }
+                else if ((found.kind == detail::lexeme_kind::string ||
+                          found.kind == detail::lexeme_kind::raw_string) && found.terminated) {
+                    check_string(std::string_view{expression}.substr(at, next - at),
+                                 std::string_view{expression}.substr(next, code - next),
+                                 [&](std::size_t inner) { return source_of(origin[at + inner]); },
+                                 true);
+                }
+                else if ((found.kind == detail::lexeme_kind::character && found.terminated) ||
+                         found.kind == detail::lexeme_kind::number) {
+                    const auto lexeme = expression.substr(at, next - at);
+                    if (auto problem = found.kind == detail::lexeme_kind::number
+                                           ? number_problem(lexeme)
+                                           : character_literal_problem(lexeme);
+                        !problem.empty()) {
+                        diagnostics->push_back({"lexer", diagnostic_severity::error,
+                            {position_after(line_starts, source_of(origin[at])),
+                             position_after(line_starts, source_of(origin[next]))},
+                            std::move(problem)});
+                    }
+                }
+                at = next;
+            }
+        }
+    };
     const auto push = [&](std::size_t end) {
         tokens.push_back(make_token(text.substr(position, end - position), offset + position,
                                     line_starts));
@@ -504,78 +596,8 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
             return;
         }
         if (tokens.back().kind != token_kind::string_literal) return;
-        // An interpolation is a std::string, which a prefixed literal cannot join.
-        const auto literal = std::string_view{tokens.back().text};
-        const auto dollar = literal.starts_with('$');
-        const auto prefix = detail::encoding_prefix_size(literal.substr(dollar), 0);
-        const auto interpolates = dollar || !detail::scan_interpolations(literal).parts.empty();
-        if (prefix != 0 && interpolates) {
-            diagnostics->push_back({"lexer", diagnostic_severity::error, tokens.back().span,
-                "a string interpolation '(...)$' is not allowed in a '" +
-                std::string{literal.substr(dollar, prefix)} + "' string literal - an "
-                "interpolation is a std::string; use an unprefixed literal"});
-            return;
-        }
-        // A literal operator, as in `"(x)$"sv`, takes a literal, not a std::string.
-        if (interpolates && end < text.size() && detail::is_identifier_continue(text[end])) {
-            auto suffix = end;
-            while (suffix < text.size() && detail::is_identifier_continue(text[suffix])) ++suffix;
-            diagnostics->push_back({"lexer", diagnostic_severity::error, tokens.back().span,
-                "a string literal with an interpolation '(...)$' cannot have the suffix '" +
-                std::string{text.substr(end, suffix - end)} + "' - an interpolation is a "
-                "std::string, not a literal"});
-            return;
-        }
-        const auto interpolations = detail::scan_interpolations(literal);
-        if (interpolations.unmatched != std::string_view::npos) {
-            const auto at = position_after(line_starts, offset + position + interpolations.unmatched);
-            diagnostics->push_back({"lexer", diagnostic_severity::error, {at, at},
-                "no matching ( for string interpolation ending in )$"});
-        }
-        // The escapes, numbers and character literals in each interpolation, as
-        // its expression spells them.
-        for (const auto& [open, close] : interpolations.parts) {
-            auto expression = std::string{};
-            auto origin = std::vector<std::size_t>{};
-            detail::read_interpolation(literal, open + 1, close, literal.starts_with("$R"),
-                [&](char value, std::size_t at, bool in_code) {
-                    if (in_code && literal[at] == '\\' && value != '"' && value != '\\') {
-                        const auto where = position_after(line_starts, offset + position + at);
-                        diagnostics->push_back({"lexer", diagnostic_severity::error,
-                            {where, position_after(line_starts, offset + position + at + 2)},
-                            std::string{"'\\"} + value + "' in a string interpolation's "
-                            "expression is not an escape - outside its literals, a backslash "
-                            "escapes only '\"' and '\\'"});
-                    }
-                    expression += value;
-                    origin.push_back(at);
-                    return false;
-                });
-            origin.push_back(close);
-            for (auto at = std::size_t{0}; at < expression.size();) {
-                const auto found = detail::lexeme_at(expression, at);
-                auto next = std::max(found.end, at + 1);
-                if (found.kind == detail::lexeme_kind::none) {
-                    while (next < expression.size() && detail::is_identifier_continue(expression[next])) {
-                        ++next;
-                    }
-                }
-                else if ((found.kind == detail::lexeme_kind::character && found.terminated) ||
-                         found.kind == detail::lexeme_kind::number) {
-                    const auto lexeme = expression.substr(at, next - at);
-                    if (auto problem = found.kind == detail::lexeme_kind::number
-                                           ? number_problem(lexeme)
-                                           : character_literal_problem(lexeme);
-                        !problem.empty()) {
-                        diagnostics->push_back({"lexer", diagnostic_severity::error,
-                            {position_after(line_starts, offset + position + origin[at]),
-                             position_after(line_starts, offset + position + origin[next])},
-                            std::move(problem)});
-                    }
-                }
-                at = next;
-            }
-        }
+        check_string(tokens.back().text, text.substr(end),
+                     [&](std::size_t at) { return offset + position + at; }, false);
     };
     // The end of the token `rule` matches at `position`, or `position`.
     const auto match = [&](auto rule) {

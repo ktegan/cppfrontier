@@ -684,8 +684,7 @@ private:
         }
         // After a name, `:` begins a declaration rather than a typed value.
         if (at(":") && (start == 0 || !(is_operand_token(start - 1) ||
-                                        text(start - 1) == ")" || text(start - 1) == "]" ||
-                                        text(start - 1) == ">"))) {
+                                        text(start - 1) == ")" || text(start - 1) == "]"))) {
             return typed_value();
         }
         return std::nullopt;

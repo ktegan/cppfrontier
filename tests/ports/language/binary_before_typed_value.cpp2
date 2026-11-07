@@ -1,7 +1,8 @@
 // Source: common.md "unary operators": `*` and `&` after an operand are binary
 // when an operand follows, and a typed value `:T = v` or a function expression
 // `:() = v;` is one, so these multiply and take a bitwise and. Upstream reads
-// the `*` and `&` as postfix and rejects them.
+// the `*` and `&` as postfix and rejects them. A typed value also follows `>`
+// and `>>`, as upstream reads them.
 main: () = {
     a := 3;
     x := 2;
@@ -9,4 +10,5 @@ main: () = {
     p := a&;
     std::cout << (a * :int = 4) << " " << (a & :int = 6) << " " << (a * :() -> int = 5;())
               << " " << (p* * :int = 2) << " " << x << "\n";
+    std::cout << (a > :int = 2) << " " << (a >> :int = 1) << " " << "(a > :int = 4)$\n";
 }

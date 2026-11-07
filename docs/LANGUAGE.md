@@ -562,7 +562,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Interpolation.** An interpolation `(...)$` ends at the `)` that matches
   its `(`, so `(f()$)$` captures `f()`. A `)$` with no matching `(` is an
   error; the adjacent literals `")" "$"` write it literally. A capture in an
-  interpolation, as outside one, belongs to a function expression or a
+  interpolation, also in a string literal there as in `("[(x$)$]")$`, as
+  outside one, belongs to a function expression or a
   postcondition (its condition or message), and elsewhere is
   `unsupported-capture`. A `$` follows the expression it captures
   (`invalid-capture`) and appears at most once in a postfix expression, so
@@ -573,14 +574,22 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   An ordinary string's interpolation is read with the string's escapes
   removed (`\"` is `"`, `\\` is `\`), except inside a character literal,
   which is spelled as in Cpp1 (`('\n')$`, `('\\')$`); its `)` and format
-  specification are found outside its string and character literals.
+  specification are found outside its string and character literals, and a
+  raw string literal in it ends at its own `)d"`, as in
+  `(std::string(R\"d(q\")d\"))$`.
   Outside those literals a backslash escapes only `"` and `\`, so
-  `(\n)$` is an error.
+  `(\n)$` is an error. A format specification `(expr:spec)$` is not
+  code: it ends at the first `)`, so its fill may be a quote, as in
+  `(x:'^9)$`, but not `)`, and a `(` before that `)` begins an
+  interpolation in it, so `(Name: (x)$)` is text around `(x)$`.
   An empty interpolation, `()$` or `( )$`, is `empty-interpolation`.
   An interpolation is a `std::string`, so a prefixed literal (`u8`, `u`,
   `U`, `L`) cannot hold one: `u8"(x)$"` and `$u8R"((x)$)"` are errors.
   Nor can a literal with a suffix, which calls a literal operator:
   `"(x)$"sv` is an error.
+  A string literal in an interpolation interpolates and is checked as one
+  outside it, except that it may hold a `)$` with no `(`, as text:
+  `(std::string(\")$\"))$` is `)$`.
 
 ## Statements
 

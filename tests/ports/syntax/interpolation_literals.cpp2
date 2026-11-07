@@ -3,7 +3,8 @@
 // escapes removed, except inside a character literal, which is spelled as in
 // Cpp1; string and character literals in it may hold `(`, `)`, `)$`, `'` and
 // escaped quotes and `$`, a format specification may use `\` as its fill,
-// a comment is not emitted, and a capture follows the literals before it.
+// a comment is not emitted, a capture follows the literals before it, and a
+// raw string literal in it ends at its own delimiter.
 // Upstream rejects most of these lines.
 #include <iostream>
 #include <string>
@@ -24,4 +25,5 @@ main: () = {
         * 2)$ end)" << "\n";
     f := :() -> std::string = "10 (std::string(\"$\") + s$)$ (\"'\" + s$)$ ('$')$ (std::string(\"a\")$)$";
     std::cout << f() << "\n";
+    std::cout << "11 (std::string(R\"(a\\)\"))$ (std::string(R\"d(q\")d\"))$ (std::wstring(LR\"(\")\").size())$\n";
 }

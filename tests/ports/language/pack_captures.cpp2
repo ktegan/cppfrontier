@@ -4,6 +4,7 @@
 // Upstream emits a single capture `_0 = xs`, which does not compile. A function
 // expression that does not expand its capture is one element of an expansion
 // around it, `(:() = xs$ * 2;() + ...)`, and captures one element, as upstream.
+// An expansion inside an interpolation, `"((xs$ + ...))$"`, expands the capture.
 sum: (xs...: int) -> int = (0 + ... + xs);
 counts: (xs...: int) -> int = {
     l := :() -> int = sum(xs$...) * 100 + sum((xs + 1)$...) * 10 + sizeof...(xs)$;
@@ -22,6 +23,10 @@ each: (xs...: int) = {
     (:() = { std::cout << xs$ << "(xs$)$"; }(), ...);
     std::cout << "\n";
 }
+folded: (xs...: int) -> std::string = {
+    l := :() -> std::string = "((xs$ + ...))$ ((... * xs$):>3)$";
+    return l();
+}
 listed: (xs...: int) -> std::vector<int> = (:() = xs$ + 1;()...);
 main: () = {
     std::cout << doubled(1, 2, 3) << "\n";
@@ -32,4 +37,5 @@ main: () = {
     v: std::vector<int> = ();
     push(v, 3, 4);
     std::cout << v.ssize() << "\n";
+    std::cout << folded(2, 3) << "\n";
 }
