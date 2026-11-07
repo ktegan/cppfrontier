@@ -873,17 +873,6 @@ auto has_postconditions(const ir_declaration& declaration) -> bool {
         [](const auto& contract) { return contract.is_post && contract.group != "unevaluated"; });
 }
 
-// Experiment `defer`: whether `statements` hold a defer statement.
-auto has_defer(const statement_list& statements) -> bool {
-    return std::any_of(statements.begin(), statements.end(), [](const auto& value) {
-        auto found = value->kind == statement_kind::defer_statement;
-        for_each_nested_list(*value, [&](const statement_list& nested) {
-            found = found || has_defer(nested);
-        });
-        return found;
-    });
-}
-
 auto add_mentioned_names(const expression_text& text, std::vector<std::string>& names) -> void {
     for (const auto& token : text.tokens) {
         if (token.kind == expression_token_kind::identifier) names.push_back(token.text);
@@ -2757,7 +2746,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             // checks the postconditions after the defers have run, on every exit
             // path, while the named return values exist. An assignment, which has
             // no named return values, takes the captures before it assigns the members.
-            const auto defers = has_defer(statements);
+            const auto defers = ir_detail::has_defer(statements);
             if (!defers || checks_before_assignments) body += postcondition_guard(declaration);
             auto anchor = line_anchor{&body, {declaration.span.begin.line},
                                       declaration.span.begin};

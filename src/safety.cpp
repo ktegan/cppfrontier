@@ -2231,6 +2231,9 @@ struct last_use_candidate final {
     // Mentioned by a postcondition, a use after every exit (checked after the
     // returned value is computed), so the name is live throughout the body.
     bool in_postcondition = false;
+    // The postconditions are checked before a returned name is moved, unless
+    // a defer holds them until the defers have run.
+    bool checked_before_return = false;
 };
 
 // Finds the definite last uses of one candidate at a time, scanning backward
@@ -2477,8 +2480,8 @@ private:
     auto scan_returned(const text_key& key, const parsed_expression& text, scope_point point)
         -> bool {
         const auto* value = whole_expression(text.tree());
-        const auto checked_before = value != nullptr && is_single_name(*value) &&
-            text.tree().tokens[value->first].text == candidate_->target->name;
+        const auto checked_before = candidate_->checked_before_return && value != nullptr &&
+            is_single_name(*value) && text.tree().tokens[value->first].text == candidate_->target->name;
         return scan_sites(sites(key, text.tree(), point), live_at_exit_,
                           returns_candidate(text), checked_before);
     }
@@ -2927,6 +2930,7 @@ auto find_last_uses(const ir_program& program, const scope_model& scopes,
         // A returned name is left to Cpp1's implicit move; where the return type is
         // `decltype(auto)`, the result of `cpp2::move(x)` would be a reference to `x`.
         auto candidates = std::vector<last_use_candidate>{};
+        const auto checked_before_return = body == nullptr || !ir_detail::has_defer(body->statements);
         for (const auto& parameter : declaration.parameters) {
             const auto kind = movable_kind(parameter, scopes);
             const auto* entry = scopes.declared_as(parameter);
@@ -2935,7 +2939,7 @@ auto find_last_uses(const ir_program& program, const scope_model& scopes,
                                       nullptr, in_postcondition(declaration,
                                           [&](const mention& value) {
                                               return value.name() == parameter.name;
-                                          })});
+                                          }), checked_before_return});
             }
         }
         const auto inside = scopes.inside(declaration.symbol);
