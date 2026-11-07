@@ -1392,6 +1392,11 @@ TEST_CASE("after a brace without its match only the unmatched braces and the fir
           list{"1:34 unmatched-open-parenthesis"});
 }
 
+TEST_CASE("a function without a body that has contracts reports only its missing body",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("f: (x: int) -> int pre(x > 0);\n", "missing-function-body", 1, 1));
+}
+
 TEST_CASE("an alias or an object without an initializer reports its missing ';' at the end of "
           "its scope", "[validation][recovery][hunt]") {
     CHECK(rejects_once("t: type = {\n    u: type == int\n}\n", "missing-semicolon", 2, 16));
