@@ -2,7 +2,7 @@
 // string interpolation, in its condition and its message. Upstream ends an
 // interpolation at the first `)$`, so it rejects `(v.ssize()$)$`. A capture's
 // name is none that the contract mentions, so the message of `pick` reads the
-// parameter `_0`.
+// parameter `_0`. A capture may be in a string literal in an interpolation.
 #include <source_location>
 
 sizes: cpp2::contract_group = ();
@@ -17,7 +17,7 @@ grow: (inout v: std::vector<int>, x: int)
     v.push_back(x);
 }
 
-pick: (_0: int, inout x: int) post<sizes>(x == x$, "_0 is (_0)$, x was (x$)$") = {
+pick: (_0: int, inout x: int) post<sizes>(x == x$, "_0 is (_0)$, x was (x$)$ (\"[(x$:>2)$]\")$") = {
     x = _0;
 }
 

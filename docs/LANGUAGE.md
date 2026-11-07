@@ -547,7 +547,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Interpolation.** An interpolation `(...)$` ends at the `)` that matches
   its `(`, so `(f()$)$` captures `f()`. A `)$` with no matching `(` is an
   error; the adjacent literals `")" "$"` write it literally. A capture in an
-  interpolation, as outside one, belongs to a function expression or a
+  interpolation, also in a string literal there as in `("[(x$)$]")$`, as
+  outside one, belongs to a function expression or a
   postcondition (its condition or message), and elsewhere is
   `unsupported-capture`. A `$` follows the expression it captures
   (`invalid-capture`) and appears at most once in a postfix expression, so

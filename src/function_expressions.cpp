@@ -430,6 +430,13 @@ auto parser_detail::replace_interpolated_captures(
         origin.push_back(close);
         const auto whole = source_text{expression};
         const auto all = tokenize(whole, 1, static_cast<std::uint32_t>(whole.line_starts().size() + 1));
+        // The replacements of [begin, end) of `expression`, from the back.
+        struct edit final {
+            std::size_t begin;
+            std::size_t end;
+            std::string text;
+        };
+        auto edits = std::vector<edit>{};
         for (auto dollar = expression.size(); dollar-- > 0;) {
             if (expression[dollar] != '$' || !in_code[dollar]) continue;
             const auto before = source_text{expression.substr(0, dollar)};
@@ -454,10 +461,36 @@ auto parser_detail::replace_interpolated_captures(
                 in_expansion(all, static_cast<std::size_t>(first - all.begin()),
                              static_cast<std::size_t>(last - all.begin()) + 1);
             const auto replacement = capture(captured_text, expanded);
-            if (replacement != captured_text + "$") {
-                text.replace(origin[begin], origin[dollar + 1] - origin[begin], replacement);
-            }
+            if (replacement != captured_text + "$") edits.push_back({begin, dollar + 1, replacement});
             dollar = begin;
+        }
+        // The captures in the interpolations of a string literal in this one.
+        for (auto literal = all.rbegin(); literal != all.rend(); ++literal) {
+            if (literal->kind != token_kind::string_literal) continue;
+            const auto offset = [&](source_position at) {
+                return whole.line_starts()[at.line - 1] + at.column - 1;
+            };
+            const auto begin = offset(literal->span.begin);
+            const auto end = offset(literal->span.end);
+            const auto covered = std::ranges::any_of(edits, [&](const edit& captured) {
+                return captured.begin <= begin && end <= captured.end;
+            });
+            if (covered) continue;
+            auto replaced = replace_interpolated_captures(literal->text, capture);
+            if (replaced == literal->text) continue;
+            if (!raw) {
+                auto spelled = std::string{};
+                for (const auto value : replaced) {
+                    if (value == '"' || value == '\\') spelled += '\\';
+                    spelled += value;
+                }
+                replaced = std::move(spelled);
+            }
+            edits.push_back({begin, end, std::move(replaced)});
+        }
+        std::ranges::sort(edits, std::greater<>{}, &edit::begin);
+        for (const auto& [begin, end, replacement] : edits) {
+            text.replace(origin[begin], origin[end] - origin[begin], replacement);
         }
     }
     return text;
@@ -468,7 +501,6 @@ namespace {
 auto extract(token_list& tokens, token_list& declarations, function_expression_result& result,
              std::size_t first_index) -> void;
 
-// The source position of `offset` in the text of `value`.
 // `text` as an ordinary string's interpolation spells it `levels` deep, with
 // each `"` and `\` escaped at each level.
 auto spelled(std::string text, int levels) -> std::string {
