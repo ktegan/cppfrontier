@@ -1,0 +1,31 @@
+// Source: types.md "Type aliases and object aliases" and hello-world.md
+// "Order-independent by default": a type-scope constant may name a constant
+// of its own type or of a nested type, qualified (`outer::w`,
+// `inner::j`, `outer::mid::deep::v`), before or after it, and a member's
+// type can then use it, as it uses an unqualified one. A constant that
+// names a nested `@enum`'s enumerator is defined after the type, after that
+// enumerator, also when it precedes the `@enum`.
+outer: type = {
+    public total: int == outer::mid::deep::v + inner::j + outer::w;
+    public red_ok: bool == (shade::red == shade::red);
+    shade: @enum type = { red; green; }
+    public first: shade == shade::green;
+    inner: type = { public j: int == 2; }
+    mid: type = { deep: type = { public v: int == 10; } }
+    public w: int == 100;
+    public arr: std::array<int, total> = ();
+    public arr2: std::array<int, inner::j> = ();
+}
+buf: <T> type = {
+    public k: int == inner::j * sizeof(T);
+    inner: type = { public j: int == 2; public deeper: int == buf<T>::inner::j; }
+    public arr: std::array<T, k> = ();
+    holder: type = { public hk: int == holder::self_k; public self_k: int == 5; }
+}
+main: () = {
+    o: outer = ();
+    b: buf<short> = ();
+    std::cout << o.arr.ssize() << " " << o.arr2.ssize() << " " << outer::red_ok << " ";
+    std::cout << (outer::first == outer::shade::green) << " " << b.arr.ssize() << " ";
+    std::cout << buf<int>::inner::deeper << " " << buf<int>::holder::hk << "\n";
+}

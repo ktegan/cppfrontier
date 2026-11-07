@@ -2499,14 +2499,46 @@ auto has_type_or_member_function(const ir_declaration& type, std::string_view na
     });
 }
 
+auto alias_defined_out_of_line(const ir_declaration& type, const ir_declaration& member,
+                               std::vector<const ir_declaration*>& visiting) -> bool;
+
+// Whether `parts`, a qualified name `T::m` in the value of an alias of `type`,
+// names a constant `m` defined in `T`, which is `type` or a nested type that
+// is complete in it.
+auto names_constant_defined_in_class(const ir_declaration& type,
+                                     const std::vector<std::string_view>& parts,
+                                     std::vector<const ir_declaration*>& visiting) -> bool {
+    const auto nested_in = [](const ir_declaration& outer, std::string_view name)
+        -> const ir_declaration* {
+        const auto after = nested_types_defined_after(outer);
+        for (const auto& member : outer.members) {
+            if (is_nested_type(member) && member.name == name &&
+                std::ranges::find(after, &member) == after.end()) {
+                return &member;
+            }
+        }
+        return nullptr;
+    };
+    const auto* scope = parts.front() == type.name ? &type : nested_in(type, parts.front());
+    for (std::size_t index = 1; scope != nullptr && index + 1 < parts.size(); ++index) {
+        scope = nested_in(*scope, parts[index]);
+    }
+    if (scope == nullptr) return false;
+    return std::ranges::any_of(scope->members, [&](const ir_declaration& constant) {
+        return constant.kind == declaration_kind::object && !constant.alias.empty() &&
+            constant.name == parts.back() && !alias_defined_out_of_line(*scope, constant, visiting);
+    });
+}
+
 // A type-scope object alias whose type names its enclosing type, which is
 // incomplete in the class, or one of its nested types, whose constructors and
 // enumerators cannot be evaluated there, is declared `static const` there and
 // defined after all type definitions, as upstream. So is a typed one whose
 // value names one of these types or a member function of one, which the
-// class cannot evaluate before it is complete.
-auto is_alias_defined_out_of_line(const ir_declaration& type, const ir_declaration& member)
-    -> bool {
+// class cannot evaluate before it is complete, other than as the qualifier of
+// a constant defined in the class.
+auto alias_defined_out_of_line(const ir_declaration& type, const ir_declaration& member,
+                               std::vector<const ir_declaration*>& visiting) -> bool {
     if (member.kind != declaration_kind::object || member.alias.empty()) return false;
     if (mentions_name(member.type, type.name) ||
         std::ranges::any_of(type.members, [&](const ir_declaration& nested) {
@@ -2515,17 +2547,46 @@ auto is_alias_defined_out_of_line(const ir_declaration& type, const ir_declarati
         return true;
     }
     if (member.type.is_wildcard()) return false;
-    const auto value = parse_expression_text(member.alias);
-    return std::ranges::any_of(value.tokens, [&](const expression_token& token) {
-        if (token.kind != expression_token_kind::identifier) return false;
-        const auto text = std::string_view{token.text};
-        for (std::size_t begin = 0; begin < text.size();) {
-            const auto end = std::min(text.find("::", begin), text.size());
-            if (has_type_or_member_function(type, text.substr(begin, end - begin))) return true;
-            begin = end + 2;
+    if (std::ranges::find(visiting, &member) != visiting.end()) return true;
+    visiting.push_back(&member);
+    const auto& tokens = parse_expression_text(member.alias).tokens;
+    auto result = false;
+    for (std::size_t index = 0; index < tokens.size() && !result;) {
+        // The parts of the qualified name that begins here.
+        auto parts = std::vector<std::string_view>{};
+        auto end = index;
+        if (tokens[index].kind == expression_token_kind::identifier &&
+            (index == 0 || tokens[index - 1].text != "::")) {
+            parts.push_back(tokens[index].text);
+            for (end = index + 1; end + 1 < tokens.size() && tokens[end].text == "::" &&
+                     tokens[end + 1].kind == expression_token_kind::identifier &&
+                     (end + 2 == tokens.size() || tokens[end + 2].text != "<");
+                 end += 2) {
+                parts.push_back(tokens[end + 1].text);
+            }
         }
-        return false;
-    });
+        if (parts.size() > 1 && names_constant_defined_in_class(type, parts, visiting)) {
+            index = end;
+            continue;
+        }
+        if (tokens[index].kind == expression_token_kind::identifier) {
+            const auto text = std::string_view{tokens[index].text};
+            for (std::size_t begin = 0; begin < text.size() && !result;) {
+                const auto part_end = std::min(text.find("::", begin), text.size());
+                result = has_type_or_member_function(type, text.substr(begin, part_end - begin));
+                begin = part_end + 2;
+            }
+        }
+        ++index;
+    }
+    visiting.pop_back();
+    return result;
+}
+
+auto is_alias_defined_out_of_line(const ir_declaration& type, const ir_declaration& member)
+    -> bool {
+    auto visiting = std::vector<const ir_declaration*>{};
+    return alias_defined_out_of_line(type, member, visiting);
 }
 
 auto render_declaration(const ir_declaration& declaration,
@@ -3029,6 +3090,10 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             }
             auto complete = complete_type_names(member);
             if (member.kind == declaration_kind::type) complete.merge(template_head_names(member));
+            // A constant's value may name a nested type's constant, `Inner::k`.
+            if (member.kind == declaration_kind::object && !member.alias.empty()) {
+                complete.insert(declared.begin(), declared.end());
+            }
             for (const auto& name : complete) {
                 for (auto [entry, last] = nested_types.equal_range(name); entry != last; ++entry) {
                     self(self, *entry->second);
@@ -4907,11 +4972,20 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                                               member_mode::declaration, result);
             auto aliases = std::vector<line_chunk>{};
             render_out_of_line_members(declaration, expression_options, aliases, true);
-            for (auto& alias : aliases) {
+            // Each follows the constants it names, in source order otherwise.
+            auto emitted = std::vector<bool>(aliases.size(), false);
+            const auto emit = [&](const auto& inner, std::size_t index) -> void {
+                if (emitted[index]) return;
+                emitted[index] = true;
+                const auto names = names_in(aliases[index].text);
+                for (std::size_t other = 0; other < aliases.size(); ++other) {
+                    if (names.contains(aliases[other].declaration->name)) inner(inner, other);
+                }
                 result += "\n";
-                result.begin_line(alias.line, alias.end_line);
-                result.append(std::move(alias.text));
-            }
+                result.begin_line(aliases[index].line, aliases[index].end_line);
+                result.append(std::move(aliases[index].text));
+            };
+            for (std::size_t index = 0; index < aliases.size(); ++index) emit(emit, index);
         }
         return result;
     };

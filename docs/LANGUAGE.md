@@ -110,7 +110,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   names no function and nothing declared later, so a constant after the type
   can evaluate it; otherwise it is defined after all type definitions. So is
   a typed one whose value names its type, one of its nested types or a member
-  function of either, which the class cannot evaluate before it is complete. A
+  function of either, which the class cannot evaluate before it is complete,
+  other than as the qualifier of a constant defined in the class
+  (`outer::k`, `inner::j` of a complete nested type), which it follows there.
+  One defined after the type follows the constants it names. A
   constexpr member function is defined in its type unless it names a type
   outside its outermost type, a nested type that derives from or holds its
   enclosing type (which is defined after it), something declared later, or a
