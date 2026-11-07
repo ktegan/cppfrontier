@@ -685,6 +685,22 @@ auto scope_model::enclosing_type(scope_point point) const -> const entry* {
     return nullptr;
 }
 
+auto scope_model::in_template(scope_point point) const -> bool {
+    for (auto scope = point.scope; scope != none; scope = scopes_[scope].parent) {
+        for (const auto& [name, found] : scopes_[scope].names) {
+            for (const auto index : found) {
+                const auto& value = entries_[index];
+                if (value.kind == entry_kind::template_parameter ||
+                    (value.kind == entry_kind::parameter && value.type.is_wildcard() &&
+                     value.name != "this" && value.name != "that")) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
 auto scope_model::under_initialization(const entry& value, scope_point point) const -> bool {
     if (value.kind != entry_kind::object && value.kind != entry_kind::statement_parameter) {
         return false;
@@ -700,7 +716,8 @@ auto scope_model::outside_function_expression(const entry& value, scope_point po
     -> bool {
     if ((value.kind != entry_kind::object && value.kind != entry_kind::parameter &&
          value.kind != entry_kind::statement_parameter) ||
-        value.is_static_or_alias) {
+        value.is_static_or_alias || scopes_[value.scope].kind == scope_kind::namespace_scope ||
+        scopes_[value.scope].kind == scope_kind::type) {
         return false;
     }
     auto crossed = false;
@@ -709,6 +726,17 @@ auto scope_model::outside_function_expression(const entry& value, scope_point po
         crossed = crossed || scopes_[scope].kind == scope_kind::function_expression;
     }
     return false;
+}
+
+auto scope_model::overloads(const entry& value) const -> std::vector<const entry*> {
+    auto result = std::vector<const entry*>{};
+    if (value.scope == none) return {&value};
+    const auto& names = scopes_[value.scope].names;
+    if (const auto found = names.find(value.name); found != names.end()) {
+        for (const auto index : found->second) result.push_back(&entries_[index]);
+    }
+    if (result.empty()) result.push_back(&value);
+    return result;
 }
 
 auto scope_model::declared_in(const entry& value, const entry& owner) const -> bool {

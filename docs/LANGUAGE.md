@@ -80,7 +80,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   directive that may declare it: one holding a word it names other than
   `std` and Cpp1 keywords, or an `#include` or import when it names anything
   not declared in Cpp2, as for a function declaration (see "Mixed Cpp1/Cpp2
-  files" in UPSTREAM_AUDIT.md). A constant
+  files" in UPSTREAM_AUDIT.md), a `#pragma`, which may change how what follows
+  it is compiled, or a conditional directive (`#if`, `#elif`, `#else`,
+  `#endif`) whose branch holds only one of the two. A constant
   that evaluates what is defined after the types (a constexpr member function
   defined after them, a type-scope constant defined after all type
   definitions, or a constexpr function or constant that names one) is
@@ -92,7 +94,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `==` constant, which is then defined before every type, with the aliases
   and constants it names, unless it names another object, a function, a
   type declared after it or (for a constant) any type, or follows a Cpp1
-  line or directive that may declare what it names. A type template whose template parameter types or `requires` clause
+  line or directive that may declare what it names. A concept that names
+  one that is not, or such a concept, is defined in source order, and a type
+  whose template head, `requires` clause or template parameter defaults name
+  one is declared with its definition. A type template whose template parameter types or `requires` clause
   name a Cpp2 type, as `<P: Point>` does, is declared with its definition,
   which follows that type's.
 - **Using and namespace aliases.** `using M::_;` may precede the definition of `M`: a
@@ -117,7 +122,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `use-before-initialization`; its address `b&`, a compile-time context and
   a function expression's body are not reads, and its capture `b$` is. A function that calls its own name
   also follows that name's other overloads. Of definitions that wait for
-  each other, the earliest that waits only through member calls, `x.f()`,
+  each other, those of a cycle that waits for no other are defined first,
+  and of them the earliest that waits only through member calls, `x.f()`,
   which may call a member rather than `f`, and calls of functions whose
   result type is declared, which need only their declarations, is defined
   first, else the
@@ -138,13 +144,17 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`outer::k`, `inner::j` of a complete nested type), which it follows there,
   or as the operand of `sizeof` or `alignof` naming a complete nested type
   (`sizeof(inner)`).
-  One defined after the type follows the constants it names. A
+  One defined after the type follows the constants its type and value name
+  and the aliases of the nested types they name, as `pick: color ==
+  color::green;` follows a later nested `@enum` `color`'s enumerators; a
+  nested type's aliases follow the enclosing type's aliases they name. A
   constexpr member function is defined in its type unless it names a type
   outside its outermost type that is declared after it or needs it complete
   (holding it whole, deriving from it or naming it in its template head,
   directly or through another type), a nested type that derives from or
   holds its enclosing type (which is defined after it), something declared
-  later, a function whose return type is deduced and that is not constexpr,
+  later (also a word that first appears in a later Cpp1 line or directive,
+  other than its parameters, its locals and members after `.`), a function whose return type is deduced and that is not constexpr,
   or a later constexpr member function in its outermost type whose return
   type is deduced or one that is defined after the types.
 - **Templates.** Metafunctions come before template parameters, and a
@@ -230,7 +240,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Dependent names.** `type T::x` marks a type wherever a type-id may
   appear, and an alias of a dependent type carries the dependence. In a type
   position, a qualified name whose first component is an enclosing template
-  type parameter or a nested type of an enclosing template, or whose scope
+  type parameter or a nested type of an enclosing template (`nest<int>`
+  for a nested template), or whose scope
   has template arguments that mention one, is dependent and lowers with `typename` (and `template` before a later
   templated component). Template arguments are not marked, since Cpp2 does
   not say whether `T::x` there is a type or a value; the `type` marker
@@ -242,7 +253,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   data member or function of a base declared in this translation unit is
   `this->name` (`Base::name` in a
   function without `this`, a default argument or a `requires` clause), since
-  Cpp1 does not look into a dependent base. A name in a type, as `k` in
+  Cpp1 does not look into a dependent base. A base is named where its type
+  is declared, so a local or parameter with the base's name does not hide
+  it. A name in a type, as `k` in
   `std::array<int, k>`, and a dependent base's nested type or type alias are
   named qualified, `b<T>::k`, `b<T>::vt`.
 - **Pack bases.** `this: Ts...` declares one base per pack element, and
@@ -559,8 +572,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   its line. A line comment ends with its line too; one kept in the Cpp1 code
   drops a trailing backslash.
 - **Numbers** are Cpp1 literals, user-defined literals included. A `.`
-  before a name or another `.` ends one, so `1.f()` is a UFCS call and
-  `0..<n` a range. A sign continues a number only after its exponent, `e`
+  before a name, `::` or another `.` ends one, so `1.f()` and `1.::f()` are
+  UFCS calls and `0..<n` a range. A sign continues a number only after its exponent, `e`
   in a decimal literal and `p` in a hexadecimal one, so `0x1e+2` is
   `0x1e + 2`, as upstream reads it. A `0x` or `0b` prefix must be followed
   by a digit of its base: `0x;` and `0b2` are errors.
@@ -580,12 +593,15 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   enclosing function, which the function expression cannot name.
 - **Qualified UFCS.** When `N::f` resolves to a function with a `this`
   parameter of a type this translation unit declares (`N` may be an alias
-  of one), or `N` is a base the enclosing type declares with `this: N`, Cpp1
-  types included, `x.N::f(args)` is the member call `x.N::f(args)`, a
+  of one, and the name may begin with `::`), or `N` is a base the
+  enclosing type declares with `this: N`, Cpp1 types included, `x.N::f(args)` is the member call `x.N::f(args)`, a
   non-virtual call of that class's function, as `this.Base::f()` in an
   override.
   Otherwise, as for a namespace or a static function, it is the free call
-  `N::f(x, args)` (`vec.std::ranges::sort(...)` in the docs).
+  `N::f(x, args)` (`vec.std::ranges::sort(...)` in the docs). When the
+  type declares `f` both with and without `this`, the call is
+  `CPP2_UFCS(N::f)(x, args)`, which tries the member call first, as
+  upstream.
 - **Casts.** `unchecked_cast` is the one spelling for every type-unsafe cast:
   it reinterprets when no `static_cast` exists (expressions.md "Casts").
   `reinterpret_cast`, `const_cast`, prefix `*` and the other Cpp1-only forms
@@ -898,6 +914,10 @@ leaves open.
   declaration when it begins with a name, or `operator` and its symbol,
   followed by `:`, with spaces, tabs or block comments between them, as in
   `g /* c */ : () = ...` and `operator == : (a: X, b: X) -> bool = ...`.
+  A line `enum : int { ... };` or `struct : B { ... } b;`, where the name is
+  `enum`, `struct`, `class` or `union` and a `{` follows the `:` before any
+  `=` or `;`, is an unnamed Cpp1 enum or class, and `module :private;`
+  begins a private module fragment.
 - **Declaration ends.** A Cpp2 declaration ends at the end of a line that
   closes its brackets with `;`, or with a `}` that does not close a
   requires-expression of its `requires` clause (a `{` that does not follow

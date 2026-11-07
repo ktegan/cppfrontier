@@ -99,21 +99,27 @@ public:
     [[nodiscard]] auto lookup(std::string_view name, scope_point point) const -> const entry*;
     // A member of the namespace or type `owner` names.
     [[nodiscard]] auto member(const entry& owner, std::string_view name) const -> const entry*;
-    // The data member or function `name` of the base `base`, found at `point`,
-    // or of its bases: a base declared here, its template arguments ignored,
-    // since a member of a template base is named through `this` in Cpp1.
+    // The data member or function `name` of the base `base`, which the type
+    // at `point` declares, or of its bases: a base declared here, its template
+    // arguments ignored, since a member of a template base is named through
+    // `this` in Cpp1.
     [[nodiscard]] auto base_member(const type_id& base, std::string_view name,
                                    scope_point point) const -> const entry*;
     // The declaration a using-declaration or namespace alias names, else `value`.
     [[nodiscard]] auto resolve(const entry& value) const -> const entry*;
     // The type whose members are visible at `point` through `this`.
     [[nodiscard]] auto enclosing_type(scope_point point) const -> const entry*;
+    // Whether `point` is in a template: in the scope of a template parameter
+    // or of a parameter other than `this` and `that` whose type is deduced.
+    [[nodiscard]] auto in_template(scope_point point) const -> bool;
     // Whether `point` is in the initializer of the object `value` declares.
     [[nodiscard]] auto under_initialization(const entry& value, scope_point point) const -> bool;
     // Whether `value` is an automatic local of a function that a function
     // expression enclosing `point` is nested in, which it cannot name.
     [[nodiscard]] auto outside_function_expression(const entry& value, scope_point point) const
         -> bool;
+    // The entries declared with `value`'s name in its scope, `value` included.
+    [[nodiscard]] auto overloads(const entry& value) const -> std::vector<const entry*>;
     // Whether `value` is declared directly in the scope `owner` opens.
     [[nodiscard]] auto declared_in(const entry& value, const entry& owner) const -> bool;
     // Whether the function `value` or an overload of it in its scope has `this`.

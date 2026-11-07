@@ -1,0 +1,18 @@
+// A type whose bases are set to `()` gets a defaulted default constructor, so
+// it can be constructed in a constant expression.
+#include <array>
+Base: type = { public extra: int = 100; }
+Helper: type = {
+    this: Base = ();
+    public own: int = 5;
+}
+Zeroed: type = {
+    this: std::array<int, 2> = ();
+}
+sum: () -> int == Helper().extra + Helper().own;
+total :== sum();
+main: () = {
+    local :== Helper().extra;
+    z: Zeroed = ();
+    std::cout << total << " " << local << " " << z[0] << z[1] << "\n";
+}

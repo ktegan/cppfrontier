@@ -1074,6 +1074,18 @@ TEST_CASE("a problem in a parenthesized operand is reported inside it",
     CHECK(rejects_once(in_body("y := x + [1];"), "incomplete-expression", 3, 12));
 }
 
+TEST_CASE("a globally qualified name after an operand is juxtaposed",
+          "[validation][expressions][ufcs][hunt]") {
+    const auto in_body = [](const std::string& statement) {
+        return "f: (x: int) -> int = x;\nmain: () = {\n    x := 1;\n    " + statement + "\n}\n";
+    };
+    CHECK(rejects_once(in_body("y := (x) ::f();"), "juxtaposed-operands", 4, 14));
+    CHECK(rejects_once(in_body("y := 5 ::f();"), "juxtaposed-operands", 4, 12));
+    CHECK(rejects_once(in_body("y := 5. ::f();"), "juxtaposed-operands", 4, 13));
+    // `.` before `::` ends a number, so `5.::f()` is a UFCS call.
+    CHECK_FALSE(translates(in_body("y := 5.::f() + x.::f();")).has_errors());
+}
+
 TEST_CASE("a problem in an interpolation is reported at its token",
           "[validation][interpolation][hunt]") {
     const auto in_body = [](const std::string& statement) {

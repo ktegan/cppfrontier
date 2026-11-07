@@ -3,8 +3,8 @@
 // type declares with `this: Base` but which Cpp1 code declares, in this file
 // or a header: the call is the non-virtual member call `(*this).Base::f()`,
 // not the free call `Base::f(*this)`, also for a template base, in a type
-// template and in a function expression. A qualified namespace function
-// stays a free call.
+// template, in a function expression and written `this.::Base::f()`. A
+// qualified namespace function stays a free call.
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -38,7 +38,7 @@ circle: type = {
 failure: type = {
     this: std::runtime_error = ("bad");
     operator=: (out this) = { }
-    message: (this) -> std::string = this.std::runtime_error::what();
+    message: (this) -> std::string = this.::std::runtime_error::what();
 }
 
 numbers: type = {

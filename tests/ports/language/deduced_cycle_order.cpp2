@@ -1,0 +1,19 @@
+// Source: hello-world.md "Order-independent by default": mutually recursive
+// functions where one declares its return type are ordered with the deduced
+// one first, also when an earlier definition that waits for a separate
+// cycle, here of the `operator<=>` overloads, which the `<=>` in each other
+// overload's body seems to call, is emitted before them.
+even: (n: int) -> bool = { if n == 0 { return true; } return odd(n - 1); }
+operator<=>: (a: W<int>, b: W<int>) -> _ = a.x <=> b.x;
+extra: () = 100;
+W: @struct <Unused_W: type> type = { x: int; }
+operator-: (a: V<int>, b: V<int>) -> _ = a.x - b.x + extra();
+odd: (n: int) -> _ = { if n == 0 { return false; } return even(n - 1); }
+V: <Unused_V: type> type = {
+    operator<=>: (this, o: V<int>) -> _ = x <=> o.x;
+    public x: int = 0;
+}
+main: () = {
+    a: V<int> = ();
+    std::cout << even(7) << odd(7) << " " << (a - a) << " " << (W<int>(1) < W<int>(2)) << (a < a) << "\n";
+}

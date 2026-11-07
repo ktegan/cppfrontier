@@ -638,11 +638,12 @@ private:
                     std::move(callee), sequence(open + 1, *close));
     }
 
-    // `decltype(e)`, which `::` may follow.
+    // `decltype(e)` or `type_of(e)`, which `::` may follow.
     [[nodiscard]] auto is_decltype(const expression& node) const -> bool {
         return node.kind == expression_kind::call &&
             node.children.front().kind == expression_kind::name &&
-            node.children.front().last == node.first + 1 && text(node.first) == "decltype";
+            node.children.front().last == node.first + 1 &&
+            (text(node.first) == "decltype" || text(node.first) == "type_of");
     }
 
     // `*` and `&` are binary when followed by an operand; `p*()` calls `*p`.
@@ -980,6 +981,7 @@ auto juxtaposed_operand(const expression_text& text, const expression& node)
         const auto& first = text.tokens[child.first];
         return child.kind != expression_kind::sequence &&
             (first.kind != expression_token_kind::punctuation || first.text == "(" ||
+             first.text == "::" ||
              child.kind == expression_kind::typed_value || child.kind == expression_kind::prefix) &&
             (!detail::is_statement_word(first.text) || contains(contextual_names, first.text));
     };

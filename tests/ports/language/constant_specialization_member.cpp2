@@ -1,0 +1,25 @@
+// Source: hello-world.md "Order-independent by default": a constant that
+// evaluates a member of a type template's specialization, `M::u<int>::f()`,
+// names that member, not the namespace function `f`, so it is defined after
+// the member, which is defined after the types since it names a later type.
+// Upstream emits the constant before the type definition.
+N: namespace = {
+    a :== M::u<int>::f() + 1;
+    b :== M::u<int>::Inner::g() * 2;
+}
+f: () -> int == 3;
+g: () -> int == 4;
+M: namespace = {
+    u: <X: type> type = {
+        f: () -> int == other().v;
+        Inner: type = {
+            g: () -> int == other().v + 1;
+        }
+    }
+}
+other: type = {
+    public v: int = 7;
+}
+main: () = {
+    std::cout << N::a << " " << N::b << " " << f() << g() << "\n";
+}

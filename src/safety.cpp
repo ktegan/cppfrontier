@@ -47,11 +47,11 @@ struct local_state final {
     bool reported = false;
     // An `out` argument that may not be evaluated was passed it uninitialized.
     bool conditional_out = false;
-    // Initialized on a path that left by a jump or a `return`.
-    bool initialized_on_exit = false;
     // An `out` parameter or named return value, which every return must initialize.
     bool returned = false;
     bool named_return = false;
+    // Initialized on a path that left the scope, as by `return`.
+    bool initialized_before_leaving = false;
     // The number of loops enclosing the declaration.
     int loop_depth = 0;
     // A local or parameter whose explicit moves are followed (experiment
@@ -533,8 +533,8 @@ auto join(const analysis_state& before, const std::vector<const analysis_state*>
             const auto found = path->locals.find(symbol);
             if (found == path->locals.end()) continue;
             local.reported = local.reported || found->second.reported;
-            local.initialized_on_exit = local.initialized_on_exit ||
-                found->second.initialized_on_exit ||
+            local.initialized_before_leaving = local.initialized_before_leaving ||
+                found->second.initialized_before_leaving ||
                 (path->leaves && found->second.initialization != initialization_state::uninitialized);
         }
         if (path->leaves && !all_leave) continue;
@@ -895,7 +895,8 @@ auto report_uninitialized(const local_state& local, std::vector<diagnostic>& dia
     diagnostics.push_back({
         "use-before-initialization", diagnostic_severity::error, local.declaration,
         described(local) +
-            (local.initialization == initialization_state::partial || local.initialized_on_exit
+            (local.initialization == initialization_state::partial ||
+                     local.initialized_before_leaving
                 ? " must be initialized on every path" : " is never initialized") +
             out_hint(local)});
 }
@@ -2376,7 +2377,9 @@ auto named_at(const scope_model& scopes, std::string_view name, scope_point poin
         return found;
     }
     for (const auto& base : type->bases) {
-        if (const auto* member = scopes.base_member(base, name, point)) return member;
+        if (const auto* member = scopes.base_member(base, name, {type->scope, type->ordinal})) {
+            return member;
+        }
     }
     return found;
 }
@@ -3750,11 +3753,15 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
                 if (member.name != "this") members.push_back(&member);
             }
         }
-        // The base that `object` declares holds the data member `entry`.
+        // The base that `object` declares holds the data member `entry`; a
+        // base is named where its type is declared.
         const auto holds = [&](const ir_declaration& object, const scope_entry& entry,
                                scope_point point) {
+            const auto* owner = scopes.enclosing_type(point);
             return object.name == "this" && entry.kind == scope_model::entry_kind::object &&
-                scopes.base_member(object.type, entry.name, point) == &entry;
+                owner != nullptr &&
+                scopes.base_member(object.type, entry.name, {owner->scope, owner->ordinal}) ==
+                    &entry;
         };
         auto initialized = std::set<const ir_declaration*>{};
         auto reported = std::set<const ir_declaration*>{};

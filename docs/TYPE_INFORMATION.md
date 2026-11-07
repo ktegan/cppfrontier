@@ -113,7 +113,8 @@ states the rules in full.
   member call.
 - **Qualified UFCS.** `x.N::f(args)` is the free call `N::f(x, args)`,
   unless `N::f` is a function with a `this` parameter of a type declared
-  here, or `N` is a base of the enclosing type. Another type from Cpp1 code
+  here, or `N` is a base of the enclosing type (overloads with and without
+  `this` give `CPP2_UFCS(N::f)`, which tries both). Another type from Cpp1 code
   gets the free call. GCC and Clang each
   reject one of the two spellings before choosing, so both cannot be
   emitted.
@@ -139,7 +140,7 @@ states the rules in full.
   reference.
 - **`typename`** is added to a qualified name whose first component is an
   enclosing template type parameter or a nested type of an enclosing
-  template, or whose scope has template arguments
+  template, with or without template arguments, or whose scope has template arguments
   naming one. A member of a dependent base, or a name dependent only through
   a Cpp1 alias, needs `type T::member`.
 - **Members of a dependent base** are found by their name in a base declared
@@ -222,7 +223,8 @@ states the rules in full.
   Cpp2, is kept in source order, since that line may declare it; so is a
   type whose template head, `requires` clause or template parameter
   defaults name such a word, and a concept that names one or such a
-  concept. `std` counts only after an `#include` or import. A name that a
+  concept. A Cpp1 keyword, such as `sizeof`, never counts, and `std`
+  counts only after an `#include` or import. A name that a
   macro declares without spelling it, or a Cpp1 declaration in a Cpp2
   namespace, is not seen.
 - **Type definitions** are ordered by bases and data members held whole, not
