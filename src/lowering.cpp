@@ -2108,9 +2108,10 @@ auto render_template_prefix(const declaration_signature& declaration, bool with_
 // A constructor's typed `forward` parameter naming the type's template
 // parameters is a constrained `auto&&`, from which class template argument
 // deduction deduces nothing, so deduction guides, in the scope that declares
-// the type, read it as `in`. A default argument may name the type's members,
-// so there is one guide for each number of arguments instead, and none for a
-// constructor whose parameter types name a member or are deduced.
+// the type, read it as `in`, and keep the type's template parameter defaults.
+// A default argument may name the type's members, so there is one guide for
+// each number of arguments instead, and none for a constructor whose
+// parameter types name a member or are deduced.
 auto render_deduction_guides(const ir_declaration& type) -> std::string {
     if (type.template_parameters.empty()) return {};
     auto result = std::string{};
@@ -2154,7 +2155,7 @@ auto render_deduction_guides(const ir_declaration& type) -> std::string {
         while (!all[required - 1].default_value.empty()) --required;
         for (auto count = required; count <= all.size(); ++count) {
             guide.parameters.assign(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(count));
-            auto parameters = cpp1_template_parameters(type, false);
+            auto parameters = cpp1_template_parameters(type, true);
             for (auto& own : cpp1_template_parameters(guide, false)) {
                 parameters.push_back(std::move(own));
             }
