@@ -1,0 +1,11 @@
+t=100: (1.00, 8.95) (8.00, 0.05) (9.00, 0.00) bounces 1
+t=200: (2.00, 1.73) (11.00, 0.00) (9.00, 0.00) bounces 3
+t=300: (3.00, 8.61) (14.00, 0.00) (9.00, 0.00) bounces 11
+energy lost: 1
+rubber (tracked) e=0.9 k>=0 1
+steel (charged, tracked) e=0.5 k>=0 1
+glass (fixed) e=0.1 k>=0 1
+mean 3
+sum 15
+(-3.00, -4.00) 5
+3 bodies
