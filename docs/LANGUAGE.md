@@ -93,7 +93,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `==` constant, which is then defined before every type, with the aliases
   and constants it names, unless it names another object, a function, a
   type declared after it or (for a constant) any type, or follows a Cpp1
-  line or directive that may declare what it names. A type template whose template parameter types or `requires` clause
+  line or directive that may declare what it names. A concept that names
+  one that is not, or such a concept, is defined in source order. A type template whose template parameter types or `requires` clause
   name a Cpp2 type, as `<P: Point>` does, is declared with its definition,
   which follows that type's.
 - **Using and namespace aliases.** `using M::_;` may precede the definition of `M`: a

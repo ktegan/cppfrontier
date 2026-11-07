@@ -5843,7 +5843,27 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         output.add_raw(render_type_declarations(render_type_declarations, declaration,
                                                 type_stage::defaults));
     }
+    // A concept that names a type alias or constant not defined early, or such
+    // a concept, is defined in source order after it.
+    for (auto changed = true; changed;) {
+        changed = false;
+        for (const auto& [concept_declaration, path] : concepts) {
+            if (late_concepts.contains(concept_declaration->name)) continue;
+            const auto names = names_in(render_declaration(*concept_declaration, expression_options));
+            if (std::ranges::any_of(names, [&](const auto& name) {
+                    const auto [first, last] = early_candidates.equal_range(name);
+                    return late_concepts.contains(name) ||
+                        (first != last && std::none_of(first, last, [&](const auto& entry) {
+                            return early_objects.contains(entry.second.declaration);
+                        }));
+                })) {
+                late_concepts.insert(concept_declaration->name);
+                changed = true;
+            }
+        }
+    }
     for (const auto& [concept_declaration, path] : concepts) {
+        if (late_concepts.contains(concept_declaration->name)) continue;
         emit_concept(emit_concept, *concept_declaration, path);
     }
     for (const auto& declaration : program.declarations) {
