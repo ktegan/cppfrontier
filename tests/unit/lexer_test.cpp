@@ -403,6 +403,9 @@ TEST_CASE("lexer says an unescaped quote in an interpolation ends the literal",
         "literal - write a string literal there with escaped quotes, as \\\"dime\\\""};
     CHECK(lexer_messages("s := \"a (f(\"dime\"))$\";\n") == strings{message});
     CHECK(lexer_messages("s := \"(x)$ (f(\"dime\"))$\";\n") == strings{message});
+    CHECK(lexer_messages("s := \"a (f(\"1.5\"))$\";\n") ==
+          strings{"a '\"' in an interpolation '(...)$' ends the string literal - write a "
+                  "string literal there with escaped quotes, as \\\"1.5\\\""});
     CHECK(lexer_messages("s := \"a (f(\\\"dime\\\"))$\";\n").empty());
 }
 

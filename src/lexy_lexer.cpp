@@ -510,7 +510,7 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
             return;
         }
         // `"(f("a"))$"` ends the literal at the second `"`, and the next
-        // begins after `a`, which is reported once.
+        // begins after the word or number `a`, which is reported once.
         const auto unescaped = [](std::string_view word) {
             return "a '\"' in an interpolation '(...)$' ends the string literal - write a "
                 "string literal there with escaped quotes, as \\\"" + std::string{word} + "\\\"";
@@ -531,7 +531,10 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
         const auto interpolations = detail::scan_interpolations(literal);
         const auto begin = source_of(0);
         auto word = begin;
-        while (word > 0 && detail::is_identifier_continue(data[word - 1])) --word;
+        while (word > 0 && (detail::is_identifier_continue(data[word - 1]) ||
+                            data[word - 1] == '.')) {
+            --word;
+        }
         if (!nested && interpolations.unmatched != std::string_view::npos &&
             word != unescaped_word) {
             const auto at = position_after(line_starts, source_of(interpolations.unmatched));
