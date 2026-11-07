@@ -486,18 +486,21 @@ auto block_parser::parse_statement(const token& current) -> step {
     }
     if (current.text == "return") return parse_return(current);
     if (current.kind == token_kind::keyword && current.text == "try") return parse_try(current);
+    // A contextual word that may begin a statement; an escaped name is none.
+    const auto statement_word =
+        current.kind == token_kind::identifier && !current.escaped_identifier;
     if (current.text == "{") return parse_compound(current);
-    if (current.text == "defer" && current.kind == token_kind::identifier &&
+    if (current.text == "defer" && statement_word &&
         statement_begin == index && !saw_expression_start &&
         context.experiment_enabled("defer")) {
         return parse_defer(current);
     }
-    if (current.text == "unsafe" && current.kind == token_kind::identifier &&
+    if (current.text == "unsafe" && statement_word &&
         statement_begin == index && !saw_expression_start &&
         context.token_at(index + 1).text == "{" && context.experiment_enabled("unsafe")) {
         return parse_unsafe(current);
     }
-    if (current.text == "assert" && current.kind == token_kind::identifier &&
+    if (current.text == "assert" && statement_word &&
         statement_begin == index && !saw_expression_start) {
         if (context.token_at(index + 1).text == "(" || context.token_at(index + 1).text == "<") {
             return parse_contract(current);
