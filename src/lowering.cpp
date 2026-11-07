@@ -2394,22 +2394,31 @@ auto render_member_initializers(const ir_declaration& declaration,
         const auto prefix = (output.checked || checks.empty() ? std::string{}
                                                               : std::string{checks} + ", ") +
             out_initializations;
+        // A helper base, an aggregate, is given its member constructed as
+        // `m{value}` would be, `H{T{value}}`, which may call an explicit
+        // constructor and take a list.
+        const auto held = from_that || !initializer.is_base || initializer.type.empty()
+            ? std::string{}
+            : braced_value_type(initializer.type, options.scopes, options.point);
+        const auto close = std::string{held.empty() ? "}" : "}}"};
         if (!prefix.empty() && (from_that || !is_empty_initializer(value.source()))) {
             auto items = from_that ? std::vector{render_base_from_that(initializer)}
                 : is_expression_list(value) ? render_cpp1_expression_items(value, options)
                 : std::vector{render_cpp1_expression(value, options)};
             items.front() = "(" + prefix + items.front() + ")";
-            result += name + "{";
+            result += name + "{" + (held.empty() ? "" : held + "{");
             for (auto index = std::size_t{0}; index < items.size(); ++index) {
                 result += (index == 0 ? "" : ", ") + items[index];
             }
-            result += std::string{"}"} + expansion;
+            result += close + expansion;
             output.checked = !checks.empty();
             out_initializations.clear();
             continue;
         }
         result += from_that
             ? name + "{" + render_base_from_that(initializer) + "}"
+            : !held.empty()
+            ? name + "{" + held + render_object_initializer(value, options) + "}"
             : initializer.is_base || is_braced_initializer(value)
             ? name + render_object_initializer(value, options)
             : name + "{" + render_cpp1_expression(value, options) + "}";
@@ -3047,6 +3056,8 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             earlier_names.merge(member_declaration_names(*member));
         }
         const auto defined_after = nested_types_defined_after(declaration);
+        const auto has_constructor = std::any_of(declaration.members.begin(),
+            declaration.members.end(), [](const auto& member) { return is_constructor(member); });
         for (const auto* placed_member : order) {
             const auto& member = *placed_member;
             const auto is_defined_after = std::ranges::find(defined_after, &member) !=
@@ -3058,11 +3069,14 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 continue;
             }
             // A helper base compares as its member does, for the type's
-            // defaulted comparisons.
+            // defaulted comparisons. Each constructor of the type gives the
+            // helper its member's default initializer, which may name the
+            // type's members; without one, Cpp1's default constructor uses
+            // the helper's own.
             if (!member.base_helper.empty()) {
                 helpers += "struct " + member.base_helper + " { " +
                     render_cpp1_type_declaration(member.type, render_name(member.name)) +
-                    (member.body.empty() ? "" : " " +
+                    (member.body.empty() || has_constructor ? "" : " " +
                         render_object_initializer(member.body, expression_options)) +
                     "; auto operator<=>(" + member.base_helper +
                     " const&) const = default; };\n";

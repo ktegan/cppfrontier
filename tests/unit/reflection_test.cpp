@@ -941,11 +941,11 @@ TEST_CASE("data members before a base live in helper bases",
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
-    CHECK(result.cpp1.find("struct y_a_as_base { int a {0}; auto operator<=>(y_a_as_base "
+    CHECK(result.cpp1.find("struct y_a_as_base { int a; auto operator<=>(y_a_as_base "
                            "const&) const = default; };\n"
                            "struct y : public y_a_as_base, public x {") != std::string::npos);
     CHECK(result.cpp1.find("{ using y_a_as_base::a;") != std::string::npos);
-    CHECK(result.cpp1.find("y(cpp2::impl::in<int> v) : y_a_as_base{v}, x{} {") !=
+    CHECK(result.cpp1.find("y(cpp2::impl::in<int> v) : y_a_as_base{int{v}}, x{} {") !=
           std::string::npos);
     CHECK(result.cpp1.find("operator=(cpp2::impl::in<int> v)") == std::string::npos);
     CHECK(compile_check(result.cpp1));

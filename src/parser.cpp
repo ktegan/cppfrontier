@@ -267,6 +267,23 @@ private:
         return text == "throws" ? 1 : text == "->" ? 2 : is_contract_start(position) ? 3 : 0;
     }
 
+    // As upstream, a destructor, move or swap function is noexcept, so it
+    // cannot be declared `throws`.
+    auto consume_throws(const declaration& output) -> void {
+        const auto& parameters = output.parameters;
+        const auto that_second = parameters.size() == 2 && parameters[1].name == "that";
+        if ((output.name == "operator=" && parameters.size() == 1 &&
+             parameters[0].name == "this" && parameters[0].passing == passing_style::move) ||
+            (output.name == "operator=" && that_second &&
+             parameters[1].passing == passing_style::move) ||
+            (output.name == "swap" && that_second)) {
+            add_diagnostic("throws-noexcept-function", token_at(index_).span,
+                "a destructor, move or swap function is noexcept, so it cannot be declared "
+                "'throws'");
+        }
+        ++index_;
+    }
+
     auto consume_requires(declaration& output) -> bool {
         if (at_eof() || !is_keyword(token_at(index_), "requires")) return false;
         ++index_;
@@ -819,7 +836,7 @@ private:
                     part != 0 && !in_signature_order(*member, stage, part)) {
                     complete = false;
                 }
-                else if (token_at(index_).text == "throws") ++index_;
+                else if (token_at(index_).text == "throws") consume_throws(*member);
                 else if (is_contract_start(index_)) complete = consume_contract(*member);
                 else if (token_at(index_).text == "@") complete = consume_metaclass(*member);
                 else if (token_at(index_).text == "(" &&
@@ -1282,7 +1299,7 @@ private:
                 part != 0 && !in_signature_order(*output, stage, part)) {
                 complete = false;
             }
-            else if (token_at(index_).text == "throws") ++index_;
+            else if (token_at(index_).text == "throws") consume_throws(*output);
             else if (is_contract_start(index_)) complete = consume_contract(*output);
             else if (token_at(index_).text == "@") complete = consume_metaclass(*output);
             else if (token_at(index_).text == "(" &&

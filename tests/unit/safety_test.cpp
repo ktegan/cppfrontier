@@ -506,7 +506,7 @@ TEST_CASE("named return values and out parameters are initialized before return"
     CHECK(message("f: (c: bool, out x: int) = { if c { return; } x = 1; }\n") ==
           "x must be initialized before 'return'");
     CHECK(message("f: () -> (x: int, y: int) = { x = 1; }\n") ==
-          "local variable y is never initialized");
+          "named return value y is never initialized");
     CHECK(message("f: (c: bool) -> (x: int) = { if c { x = 1; return; } x = 2; }\n").empty());
     CHECK(message("f: (c: bool) = { x: int; if c { x = 1; return; } x = 2; _ = x; }\n").empty());
 }
@@ -927,15 +927,15 @@ TEST_CASE("contracts evaluated on entry cannot read out parameters or named retu
                 result.diagnostics.front().message;
     };
     CHECK(first("f: (out x: int) pre(x > 0) = { x = 1; }\n") ==
-          "21: local variable x is used before it was initialized");
+          "21: out parameter x is used before it was initialized");
     CHECK(first("f: (out x: int) post(x$ > 0) = { x = 1; }\n") ==
-          "22: local variable x is used before it was initialized");
+          "22: out parameter x is used before it was initialized");
     CHECK(first("f: (n: int) -> (r: int) pre(r == n) = { r = n; }\n") ==
-          "29: local variable r is used before it was initialized");
+          "29: named return value r is used before it was initialized");
     CHECK(first("f: (n: int) -> (r: int) post(r$ == n) = { r = n; }\n") ==
-          "30: local variable r is used before it was initialized");
+          "30: named return value r is used before it was initialized");
     CHECK(first("f: (out x: int) pre(x > 0) = x = 1;\n") ==
-          "21: local variable x is used before it was initialized");
+          "21: out parameter x is used before it was initialized");
     // A postcondition is checked on exit, and a capture of an initialized value is not a read.
     CHECK(first("f: (out x: int) post(x > 0) = { x = 1; }\n").empty());
     CHECK(first("f: (n: int) -> (r: int = 1) pre(r == 1) post(r$ == r) = { }\n").empty());
@@ -970,15 +970,15 @@ TEST_CASE("an expression body must initialize its out parameters before reading 
         return result.diagnostics.empty() ? std::string{} : result.diagnostics.front().message;
     };
     CHECK(first("f: (out x: int) = std::cout << x;\n") ==
-          "local variable x is used before it was initialized");
-    CHECK(first("f: (out x: int, y: int) = y + 1;\n") == "local variable x is never initialized");
+          "out parameter x is used before it was initialized");
+    CHECK(first("f: (out x: int, y: int) = y + 1;\n") == "out parameter x is never initialized");
     CHECK(first("g: (out v: int) -> bool = { v = 2; return true; }\n"
                 "f: (out x: int, c: bool) = c && g(out x);\n")
-              .starts_with("local variable x must be initialized on every path (an 'out' "
+              .starts_with("out parameter x must be initialized on every path (an 'out' "
                            "argument"));
     CHECK(first("g: (out v: int) -> bool = { v = 2; return true; }\n"
                 "f: (out x: int, c: bool) = { _ = c && g(out x); }\n")
-              .starts_with("local variable x must be initialized on every path (an 'out' "
+              .starts_with("out parameter x must be initialized on every path (an 'out' "
                            "argument"));
     CHECK(first("f: (out x: int) = x = 1;\n").empty());
     CHECK(first("g: (out v: int) = v = 2;\nf: (out x: int) = g(out x);\n").empty());

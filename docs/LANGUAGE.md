@@ -652,7 +652,7 @@ leaves open.
   returned name is not moved, since `cpp2::move(x)` would return a reference;
   elsewhere `return x;` is left to Cpp1's implicit move.
 - **`move this`.** In a `move this` member function, a mention of a member,
-  an inherited one included, is a use of `this`, and the last one moves the
+  an inherited one included, a template base's too, is a use of `this`, and the last one moves the
   object, `cpp2::move(*this).m`. A nested type, a type alias, an `==` member
   and a function without `this` are not part of the object: a mention of one
   is not a use, so `x := inner();` is not moved. A
@@ -726,13 +726,15 @@ leaves open.
 - **Captures.** A capture `x$` of an uninitialized local is reported at the
   capture.
 - **Members in a constructor.** An `operator=: (out this, ...)` checks its
-  preconditions, then initializes the data members in declaration order: by
-  its leading `member = value;` statements, or by their default
-  initializers. A read of a member not yet initialized at that point, `y` or
-  `this.y`, in a precondition, in a leading statement, as in
-  `x = y; y = 2;`, or in a default initializer, as in `x: int = y;` before
-  `y`, is `use-before-initialization`; a mention in a compile-time context
-  is not a read.
+  preconditions, then initializes the bases and data members in declaration
+  order: by its leading `member = value;` and `Base = value;` statements
+  (`this.member` and `this.Base` too), or by their default initializers. A
+  read of a member not yet initialized at that point, `y` or `this.y`, or
+  of a member of a base declared here that is not yet initialized, in a
+  precondition, in a leading statement, as in `x = y; y = 2;`, or in a
+  default initializer, as in `x: int = y;` before `y` or
+  `this: B = (b_member);`, is `use-before-initialization`; a mention in a
+  compile-time context and a member function call are not reads.
 - **`unevaluated` contracts** are never evaluated and emit nothing, so only
   their grammar is checked: nothing they mention is a read or a use, as in
   `pre<unevaluated>(x > 0)` on an `out` parameter `x`, or

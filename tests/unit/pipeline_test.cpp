@@ -3186,7 +3186,7 @@ TEST_CASE("deferred locals are initialized in declaration order", "[audit-gaps][
           "local variable a must be initialized before b (local variables must be initialized "
           "in the order they are declared)");
     CHECK(message("f: (out x: int, out y: int) = { y = 1; x = 2; }\n") ==
-          "local variable x must be initialized before y (local variables must be initialized "
+          "out parameter x must be initialized before y (local variables must be initialized "
           "in the order they are declared)");
     CHECK(message("main: () = { a: int; b: int; if true { b = 1; a = 2; } "
                   "else { a = 1; b = 2; } _ = a + b; }\n").find("a must be initialized before b") !=
