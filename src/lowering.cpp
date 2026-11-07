@@ -2769,8 +2769,39 @@ auto alias_defined_out_of_line(const ir_declaration& type, const ir_declaration&
     return result;
 }
 
+// The decisions for the members of the types of the program being lowered on
+// this thread, which do not change while it is.
+thread_local const alias_decisions* program_alias_decisions = nullptr;
+
+// Decides the aliases of each type of `program` once, while it is lowered.
+class program_aliases_scope final {
+public:
+    explicit program_aliases_scope(const ir_program& program) : previous_{program_alias_decisions} {
+        ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& type) {
+            if (!is_nested_type(type)) return;
+            for (const auto& member : type.members) {
+                alias_defined_out_of_line(type, member, decided_);
+            }
+        });
+        program_alias_decisions = &decided_;
+    }
+    ~program_aliases_scope() { program_alias_decisions = previous_; }
+    program_aliases_scope(const program_aliases_scope&) = delete;
+    auto operator=(const program_aliases_scope&) -> program_aliases_scope& = delete;
+
+private:
+    alias_decisions decided_;
+    const alias_decisions* previous_;
+};
+
 auto is_alias_defined_out_of_line(const ir_declaration& type, const ir_declaration& member)
     -> bool {
+    if (program_alias_decisions != nullptr) {
+        if (const auto found = program_alias_decisions->find(&member);
+            found != program_alias_decisions->end()) {
+            return found->second.value_or(false);
+        }
+    }
     auto decided = alias_decisions{};
     return alias_defined_out_of_line(type, member, decided);
 }
@@ -3968,6 +3999,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             program.declarations.push_back(declaration);
         }
     }
+    const auto aliases_scope = program_aliases_scope{program};
     auto expression_options = lowering_options{};
     expression_options.check_division_by_zero = options.check_division_by_zero;
     expression_options.check_subscripts = options.check_subscripts;
