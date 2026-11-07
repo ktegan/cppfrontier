@@ -3042,7 +3042,7 @@ TEST_CASE("pure2-last-use lowering details", "[misc-remaining][last-use]") {
           std::string::npos);
     CHECK(cpp1.find("while (while") == std::string::npos);
     CHECK(cpp1.find(": { cpp2::move(i) + 1, 2 })") != std::string::npos);
-    CHECK(cpp1.find("[_0 = std::array<int,[](auto const& x) -> decltype(auto) { return x; }(1)>()]") !=
+    CHECK(cpp1.find("[_0 = std::array<int, [](auto const& x) -> decltype(auto) { return x; }(1)>()]") !=
           std::string::npos);
 }
 
