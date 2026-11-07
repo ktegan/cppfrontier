@@ -4711,14 +4711,19 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     [&](const auto& other) { return blocks(other) && !movable(other); })) {
                 return false;
             }
-            // A type that holds it whole is defined after it.
+            // A type that holds it whole is defined after it, and stays when
+            // that one cannot move.
             holders.push_back(object);
+            auto holds_unmoved = false;
             for (const auto* other : rendering.objects) {
-                if (not_yet_defined(*other->object) && !names_holder(other->object)) {
-                    self(self, *other);
+                if (not_yet_defined(*other->object) && !names_holder(other->object) &&
+                    !self(self, *other) && is_type(*other->object) &&
+                    names.contains(other->object->name)) {
+                    holds_unmoved = true;
                 }
             }
             holders.pop_back();
+            if (holds_unmoved) return false;
             // A constexpr function cannot call a function whose result type is
             // deduced before that function's definition: one moved already, or
             // defined where it appears, before `user`.
