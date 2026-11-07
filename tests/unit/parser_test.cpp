@@ -348,6 +348,16 @@ TEST_CASE("static is rejected on local aliases", "[parser][locals][static][diagn
     CHECK(has_diagnostic(parsed, "static-alias"));
 }
 
+TEST_CASE("static is rejected at type and namespace scope", "[parser][static][diagnostics][hunt]") {
+    for (const auto* source : {"t: type = { static x: int = 1; }\n",
+                               "t: type = { public static f: () = {} }\n",
+                               "N: namespace = { static y: int = 2; }\n"}) {
+        const auto parsed = parse_source(source);
+        CHECK(has_diagnostic(parsed, "static-scope"));
+        CHECK(parsed.diagnostics.size() == 1);
+    }
+}
+
 TEST_CASE("declaration spans cover their own closing brace", "[parser][spans]") {
     const auto parsed = parse_source(R"cpp2(
 main: () -> int = {

@@ -731,6 +731,22 @@ private:
                 continue;
             }
             if (using_result == parser_detail::using_parse_result::invalid) return false;
+            // `static` declares only a function-local object; the declaration
+            // after it is read on.
+            const auto skip_static = [&] {
+                if (at_eof() || token_at(index_).text != "static" ||
+                    !is_declaration_name(token_at(index_ + 1))) {
+                    return;
+                }
+                add_diagnostic("static-scope", token_at(index_).span,
+                               output.kind == declaration_kind::namespace_node
+                                   ? "'static' is only allowed on a function-local object"
+                                   : "'static' is only allowed on a function-local object - "
+                                     "a member function without 'this' is static, as is an "
+                                     "object alias such as 'x: int == 0;'");
+                ++index_;
+            };
+            skip_static();
             if (output.kind == declaration_kind::namespace_node &&
                 context_.diagnose_misplaced_access(index_)) {
                 ++index_;
@@ -742,6 +758,7 @@ private:
                     (token_at(index_).text == "protected" ? access_kind::protected_access :
                      access_kind::private_access);
                 ++index_;
+                skip_static();
                 if (skip_unsupported_operator()) continue;
                 if (!at_eof() && token_at(index_).text == ":") {
                     add_diagnostic("invalid-member-start", token_at(index_).span,
