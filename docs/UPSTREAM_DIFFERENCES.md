@@ -1093,8 +1093,9 @@ these differences.
   if it were taken. Upstream counts every branch, and counts once when every
   branch, `#else` included, opens the same number.
 - A leading UTF-8 byte order mark is skipped; upstream reads the file as Cpp1.
-- `#include "x.h2"` followed by a comment or spaces includes `x.h`;
-  upstream changes the line only when it ends with `.h2"`.
+- `#include "x.h2"` followed by a comment, spaces or the carriage return of
+  a CRLF line includes `x.h`; upstream changes the line only when it ends
+  with `.h2"`.
 - A backslash at the end of a directive, a Cpp1 line or a comment outside Cpp2
   splices the next line onto it, so that line keeps its category. Upstream
   splices only directives, so a declaration after a splice inside a Cpp1

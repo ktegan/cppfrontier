@@ -535,13 +535,15 @@ TEST_CASE("an #include with spaces after # is an include", "[emitter][hunt]") {
     CHECK(cpp1.find("#  include \"other.h\"") != std::string::npos);
 }
 
-TEST_CASE("an include of a .h2 file may end with a comment", "[emitter][hunt]") {
+TEST_CASE("an include of a .h2 file may end with a comment or a carriage return", "[emitter][hunt]") {
     const auto cpp1 = translated(
         "#include \"a.h2\" // first\n"
         "f: () = { }\n"
-        "#include \"b.h2\"  /* second */\n");
+        "#include \"b.h2\"  /* second */\n"
+        "#include \"c.h2\"\r\n");
     CHECK(cpp1.find("#include \"a.h\" // first") != std::string::npos);
     CHECK(cpp1.find("#include \"b.h\"  /* second */") != std::string::npos);
+    CHECK(cpp1.find("#include \"c.h\"") != std::string::npos);
     auto options = cppfrontier::translation_options{};
     options.pure_cpp2 = true;
     CHECK_FALSE(cppfrontier::translator{}.translate_source(
