@@ -1073,6 +1073,8 @@ these differences.
   (`d1/x.cpp2 d2/x.cpp2`) is an error; upstream overwrites the file.
 - `-pure-cpp2` rejects a `.h2` input, which upstream splits into `.h` and
   `.hpp` files.
+- The header guard of an output name that begins with a digit (`3d.h`)
+  begins with `_` (`_3D_H_CPP2`); upstream's is not an identifier.
 - A deferred local that is never initialized reports
   `local variable x is never initialized`, and one initialized on only some
   paths reports `must be initialized on every path`; upstream reports a use
