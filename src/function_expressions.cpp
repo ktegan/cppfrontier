@@ -70,9 +70,9 @@ auto is_passing_word(std::string_view text) -> bool {
 // A `:` begins an unnamed function where an expression can begin: after an
 // operator other than a member access `.` or `..`, a bracket other than `)` or
 // `]`, a keyword that an expression follows (`return`, `for`, `if`, `while`,
-// `throw`, `is`, `inspect`, `requires`, a loop's `next` or a comprehension's
-// `yield`), or the `)` of a `for` statement's `do (e)`. After a name it
-// declares that name.
+// `throw`, `is`, `inspect`, `requires`, `if constexpr`, a loop's `next` or a
+// comprehension's `yield`), or the `)` of a `for` statement's `do (e)` or of
+// statement parameters. After a name it declares that name.
 template<class Tokens>
 auto begins_function_expression(const Tokens& tokens, std::size_t position) -> bool {
     if (position == 0 || position + 1 >= tokens.size() || tokens[position].text != ":") {
@@ -83,7 +83,8 @@ auto begins_function_expression(const Tokens& tokens, std::size_t position) -> b
     const auto& previous = tokens[position - 1];
     if (previous.text == "return" || previous.text == "for" || previous.text == "if" ||
         previous.text == "while" || previous.text == "throw" || previous.text == "is" ||
-        previous.text == "inspect" || previous.text == "requires") {
+        previous.text == "inspect" || previous.text == "requires" ||
+        (previous.text == "constexpr" && position >= 2 && tokens[position - 2].text == "if")) {
         return true;
     }
     // A loop's `next` clause and a comprehension's `yield` value are
