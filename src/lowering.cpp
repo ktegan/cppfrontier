@@ -3609,6 +3609,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     expression_options.check_arithmetic = options.experiments.enabled("checked-arithmetic");
     expression_options.plan = &plan;
     expression_options.scopes = &scopes;
+    auto capture_free_lambdas = std::set<std::string, std::less<>>{};
+    expression_options.capture_free_lambdas = &capture_free_lambdas;
     auto output = lowering_detail::output_builder{options.source_path};
     const auto prologue = find_module_prologue(source);
     if (prologue) output.add_raw("module;\n");
@@ -5042,6 +5044,14 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         return innermost != nullptr && !in_default_argument(*inner) &&
             innermost->scope == declaration_scope::type_scope && receiver(*innermost) != nullptr;
     };
+    for (const auto& expression : input.function_expressions) {
+        const auto declaration = std::find_if(lambda_declarations.begin(),
+            lambda_declarations.end(), [&](const auto* value) { return value->name == expression.name; });
+        if (expression.captures.empty() && declaration != lambda_declarations.end() &&
+            !in_member_with_this(**declaration)) {
+            capture_free_lambdas.insert(expression.name);
+        }
+    }
     const auto unsafe_blocks = options.experiments.enabled("unsafe")
         ? ir_detail::unsafe_spans(program.declarations) : std::vector<source_span>{};
     const auto render_lambda = [&](const std::string& name) -> std::optional<line_text> {

@@ -1289,9 +1289,9 @@ private:
             }
             // The value is used when it initializes the result as `return` does,
             // as a parameter of the result type. A requires-expression cannot
-            // hold a lambda that captures, so a value holding a function or
-            // inspect expression is only checked for convertibility.
-            const auto returns = "if constexpr( " + (holds_lambda(*parts.value)
+            // hold a lambda that captures, so a value holding one is only
+            // checked for convertibility.
+            const auto returns = "if constexpr( " + (holds_capture(*parts.value)
                 ? "std::is_convertible_v<CPP2_TYPEOF((" + checked + "))," + type + ">"
                 : "requires (void (&__cpp2_result)(" + type + ")) { __cpp2_result(" + checked +
                       "); }") + " ) return " + value + ";";
@@ -1326,12 +1326,15 @@ private:
         return result + leading(node.last - 1) + "}()";
     }
 
-    // Whether `node` holds a function expression or an inspect expression,
-    // which render as lambdas.
-    [[nodiscard]] auto holds_lambda(const expression& node) const -> bool {
+    // Whether `node` holds an inspect expression or a function expression
+    // that may capture, which render as capturing lambdas.
+    [[nodiscard]] auto holds_capture(const expression& node) const -> bool {
         for (auto index = node.first; index < node.last; ++index) {
-            if (token(index) == "inspect" ||
-                token(index).starts_with("__cpp2_function_expression_")) {
+            const auto& text = token(index);
+            if (text == "inspect") return true;
+            if (text.starts_with("__cpp2_function_expression_") &&
+                (options_.capture_free_lambdas == nullptr ||
+                 !options_.capture_free_lambdas->contains(text))) {
                 return true;
             }
         }

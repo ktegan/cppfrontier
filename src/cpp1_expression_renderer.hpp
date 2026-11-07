@@ -7,6 +7,7 @@
 #include "scope_model.hpp"
 
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -61,6 +62,9 @@ struct cpp1_expression_options {
     const std::vector<construction>* constructions = nullptr;
     // The `try-operator` experiment: where `?` operands are hoisted.
     try_hoisting* try_hoists = nullptr;
+    // The function expressions whose lambdas capture nothing; any other may
+    // capture.
+    const std::set<std::string, std::less<>>* capture_free_lambdas = nullptr;
 };
 
 // Experiment `lazy`: a lazy object, which every rendered expression reads
