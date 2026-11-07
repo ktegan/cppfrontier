@@ -326,6 +326,11 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   operands, `(cmp_less(a,b) && cmp_less_eq(b,c))`. Upstream holds them in a
   lambda there too, which differs in each declaration of a template, so a
   call to a template with such a signature is ambiguous.
+- A data member declared before a base is constructed as any member is, so
+  it may be set from a list, `w = (x, 2);`, or by an explicit constructor,
+  `c = (x);`, in a constructor or its default initializer. Upstream
+  initializes its helper base as an aggregate from the value, which is too
+  many initializers or no conversion.
 
 ## Rejected where upstream accepts
 

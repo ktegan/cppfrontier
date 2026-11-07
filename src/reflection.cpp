@@ -1321,7 +1321,7 @@ auto initializes_members(const ir_declaration& function) -> bool {
     return is_constructor(function) &&
         function.special_member != ir_declaration::special_member_kind::deleted_copy_constructor;
 }
-
+// The base set by a leading `Base = value;` or `this.Base = value;` statement, or nullopt.
 // The base initialized by a leading `Base = value;` statement, or nullopt.
 auto base_initializer(const statement& statement, const std::string& base_type)
     -> std::optional<std::string> {
@@ -1342,9 +1342,9 @@ auto base_initializer(const statement& statement, const std::string& base_type)
         }
         return result;
     };
-    if (without_spaces(source.substr(0, equals)) != without_spaces(base_type)) {
-        return std::nullopt;
-    }
+    auto target = without_spaces(source.substr(0, equals));
+    if (target.starts_with("this.")) target.erase(0, 5);
+    if (target != without_spaces(base_type)) return std::nullopt;
     auto value = source.substr(std::min(source.find_first_not_of(" \t\n", equals + 1), source.size()));
     while (!value.empty() && (std::isspace(static_cast<unsigned char>(value.back())) ||
                               value.back() == ';')) {
@@ -1379,15 +1379,17 @@ auto apply_base_initializers(ir_declaration& type) -> void {
                                                   is_helper ? base->name : base->type.text)) {
                     initializers.push_back({is_assignment && is_helper ? base->name
                                                                        : base_type(*base),
-                                            std::move(*value), !(is_assignment && is_helper)});
+                                            std::move(*value), !(is_assignment && is_helper),
+                                            {}, false, is_helper ? base->type : type_id{}});
                     ++next;
                     continue;
                 }
             }
             if (is_assignment && is_helper) continue;
             if (has_that) initializers.push_back({base_type(*base), "that", true});
-            else if (!is_assignment && !is_helper && !base->body.empty()) {
-                initializers.push_back({base->type.text, base->body.source(), true});
+            else if (!is_assignment && !base->body.empty()) {
+                initializers.push_back({base_type(*base), base->body.source(), true, {}, false,
+                                        is_helper ? base->type : type_id{}});
             }
         }
         function.initializer_statements = next;
@@ -1486,7 +1488,7 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
                 if (*value != "_") {
                     initializers.push_back({as_base ? base_type(*object) : object->name,
                                             *value, as_base, statement->id, false,
-                                            as_base ? type_id{} : object->type});
+                                            is_base_member(*object) ? type_id{} : object->type});
                 }
             }
             else if (has_that) {
@@ -1507,6 +1509,10 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
                 }
                 else if (is_base_member(*object)) {
                     initializers.push_back({object->type.text, object->body.source(), true});
+                }
+                else if (is_helper) {
+                    initializers.push_back({object->base_helper, object->body.source(), true, {},
+                                            false, object->type});
                 }
             }
             else if (statements != nullptr && !function.is_generated && !object->is_generated &&
