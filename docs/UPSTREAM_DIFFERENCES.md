@@ -262,7 +262,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - An interpolated string literal is parenthesized where it is an operand of
   an operator that binds tighter than `+`, of a `+` or `-` on its left, or of
   a fold expression, so `"a(x)$" * 2` and `(std::cout << ... << "(xs)$")`
-  work; upstream emits the `+` concatenation bare. A comment in an
+  work; upstream emits the `+` concatenation bare. Adjacent string literals
+  are one operand, also when a raw one interpolates, so
+  `"m" $R"((x)$)" "n"` works; upstream rejects it. A comment in an
   interpolation is not emitted, so `(x // note)$` works; upstream emits it,
   and the rest of the Cpp1 line is commented out.
 - A line comment ending with a backslash that is kept in the Cpp1 code, as in

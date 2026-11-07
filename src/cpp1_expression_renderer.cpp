@@ -469,10 +469,11 @@ private:
         return nullptr;
     }
 
-    // Whether the interpolated string literal `index`, rendered as a `+`
-    // concatenation, is the operand of an operator that binds tighter than
-    // `+`, of a `+` or `-` on its left, or of a fold expression.
-    [[nodiscard]] auto concatenation_needs_parentheses(std::size_t index) const -> bool {
+    // Whether the interpolated string literals [index, last], rendered as a `+`
+    // concatenation, are the operand of an operator that binds tighter than
+    // `+`, of a `+` or `-` on their left, or of a fold expression.
+    [[nodiscard]] auto concatenation_needs_parentheses(std::size_t index, std::size_t last) const
+        -> bool {
         static constexpr auto tighter = std::array<std::string_view, 9>{
             "*", "/", "%", ".", "[", "->", ".*", "->*", "("};
         const auto binary = [&](std::size_t at) {
@@ -480,23 +481,51 @@ private:
                 token(at) != "(" && token(at) != ")" && token(at) != "," && token(at) != "...";
         };
         const auto before = index > 0 ? token(index - 1) : std::string_view{};
-        const auto after = token(index + 1);
+        const auto after = token(last + 1);
         return std::find(tighter.begin(), tighter.end(), after) != tighter.end() ||
             before == "*" || before == "/" || before == "%" || before == "+" || before == "-" ||
             before == "!" || before == "~" || before == "&" || before == "..." ||
             (index > 1 && binary(index - 1) && token(index - 2) == "...") ||
-            (binary(index + 1) && token(index + 2) == "...");
+            (binary(last + 1) && token(last + 2) == "...");
+    }
+
+    [[nodiscard]] auto is_string(std::size_t index) const -> bool {
+        return index < tokens_->size() && (*tokens_)[index].kind == expression_token_kind::string;
+    }
+
+    [[nodiscard]] auto interpolates(std::size_t index) const -> bool {
+        const auto& text = (*tokens_)[index].text;
+        return text.starts_with("$R\"") || !detail::scan_interpolations(text).parts.empty();
+    }
+
+    // Adjacent string literals are one operand: when one interpolates, the
+    // first renders them all, joined by `+` where a piece is no literal.
+    auto string_text(std::size_t index) -> std::string {
+        auto first = index;
+        while (first > 0 && is_string(first - 1)) --first;
+        auto last = index;
+        while (is_string(last + 1)) ++last;
+        auto any = false;
+        for (auto at = first; at <= last; ++at) any = any || interpolates(at);
+        if (!any) return (*tokens_)[index].text;
+        if (index != first) return {};
+        auto text = std::string{};
+        for (auto at = first; at <= last; ++at) {
+            path_.push_back(at);
+            auto piece = render_string((*tokens_)[at].text);
+            path_.pop_back();
+            if (at != first) {
+                text += text.ends_with('"') && (piece.starts_with('"') || piece.starts_with("R\""))
+                    ? " " : " + ";
+            }
+            text += piece;
+        }
+        return concatenation_needs_parentheses(first, last) ? "(" + text + ")" : text;
     }
 
     auto token_text(std::size_t index) -> std::string {
         const auto& value = (*tokens_)[index];
-        if (value.kind == expression_token_kind::string) {
-            path_.push_back(index);
-            auto text = render_string(value.text);
-            path_.pop_back();
-            return text != value.text && concatenation_needs_parentheses(index)
-                ? "(" + text + ")" : text;
-        }
+        if (value.kind == expression_token_kind::string) return string_text(index);
         if (value.kind != expression_token_kind::identifier) return value.text;
         auto text = identifier_text(index);
         // A member name's last use applies only to a UFCS call; see `render_ufcs`.
@@ -737,15 +766,19 @@ private:
         auto child = std::size_t{0};
         for (auto index = first; index < last;) {
             while (child < children.size() && children[child].last <= index) ++child;
-            if (index != first) result += leading(index);
             if (child < children.size() && children[child].first == index) {
+                if (index != first) result += leading(index);
                 append(texts[child]);
                 index = children[child].last;
                 ++child;
             }
             else {
+                // A string literal that the run before it renders is empty.
+                auto text = token_text(index);
+                if (index != first && !(text.empty() && is_string(index))) result += leading(index);
                 if (std::ranges::find(templated, index) != templated.end()) result += "template ";
-                append(token_text(index++));
+                append(text);
+                ++index;
             }
         }
         return result;
