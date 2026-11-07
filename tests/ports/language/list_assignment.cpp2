@@ -1,0 +1,69 @@
+// Source: types.md "implicit" and LANGUAGE.md "Constructors are explicit".
+// Exercises: a list assigned to a local, parameter or member of a Cpp2 type
+// `T` that is assigned from itself names it, also through an alias, so
+// `v = (a, b)` may call an explicit constructor and `v = ()` assigns the
+// default value, not the `0` that `{}` gives a converting assignment from
+// `int`; `v = (x)`, and a list for a type with no assignment from itself or a
+// Cpp1 type, is braced for a converting assignment. Upstream writes
+// `v = { a, b }` and `v = {}`.
+#include <iostream>
+#include <map>
+#include <vector>
+point: type = {
+    public x: int = 0;
+    public y: int = 0;
+    operator=: (out this) = { x = -1; }
+    operator=: (out this, a: int, b: int) = { x = a; y = b; }
+    operator=: (out this, that) = { }
+    operator=: (inout this, n: int) = { x = n; y = n; }
+}
+show: (p: point) = std::cout << p.x << "," << p.y << " ";
+holder: type = {
+    public m: point = ();
+    public all: std::vector<point> = ();
+    reset: (inout this) = { m = (); this.all = (); }
+    set: (inout this, v: point) = { this.m = (v); all = (v, v); }
+}
+fill: <T> (inout v: std::vector<T>, x: T) = { v = (x, x, x); }
+move_to: (inout p: point) = { p = (7, 8); }
+pair_t: type == std::pair<int, int>;
+point_t: type == point;
+listed: type = {
+    public v: std::vector<int> = ();
+    operator=: (out this, l: std::initializer_list<int>) = { v = l; }
+}
+main: () = {
+    p: point = (1, 2);
+    p = (3, 4);
+    show(p);
+    p = ();
+    show(p);
+    p = (5);
+    show(p);
+    move_to(p);
+    show(p);
+    std::cout << "\n";
+    h: holder = ();
+    h.set(point(2, 3));
+    show(h.m);
+    std::cout << h.all.size() << " ";
+    h.reset();
+    show(h.m);
+    std::cout << h.all.size() << "\n";
+    names: std::vector<std::string> = ();
+    fill(names, std::string("z"));
+    q: pair_t = (1, 2);
+    q = (3, 4);
+    m: std::map<int, int> = ();
+    m = ((5, 6), (7, 8));
+    l: listed = (1, 2);
+    l = (3, 4, 5);
+    pt: point_t = ();
+    pt = (8, 9);
+    std::cout << names.size() << q.first << m.size() << l.v.size() << pt.y << "\n";
+    later: point;
+    later = (6, 7);
+    later = ();
+    show(later);
+    std::cout << "\n";
+}

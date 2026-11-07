@@ -143,6 +143,19 @@ auto classify_special_member(const ir_declaration& type, ir_declaration& member,
                 "operator-assignment-this", diagnostic_severity::error, self->name_span,
                 "an 'operator=' function's 'this' parameter must be inout, out, or move"});
         }
+        // types.md: the parameter after `this` of the type's own type is `that`.
+        if (const auto* self = receiver(member); self != nullptr && member.parameters.size() >= 2) {
+            const auto& second = member.parameters[1];
+            const auto& components = second.type.components;
+            if (second.name != "that" && second.type.kind == type_kind::name &&
+                !second.type.is_global && components.size() == 1 &&
+                !components[0].has_arguments && components[0].identifier == type.name) {
+                diagnostics.push_back({
+                    "operator-assignment-that", diagnostic_severity::error, second.name_span,
+                    "an 'operator=' parameter of its own type '" + type.name +
+                    "' after 'this' must be named 'that'"});
+            }
+        }
         if (member.body.source() == "default") {
             diagnostics.push_back({
                 "operator-assignment-default", diagnostic_severity::error, member.span,
@@ -210,6 +223,64 @@ auto add_member(ir_program& program, ir_declaration& type, ir_declaration member
         invalid_symbol, member.name, member.kind, type.symbol, 0,
         member.type, member.span, true});
     type.members.push_back(std::move(member));
+}
+
+// What the generated `member` is, for a diagnostic.
+auto generated_member_description(const ir_declaration& member) -> std::string {
+    using kind = ir_declaration::special_member_kind;
+    switch (member.special_member) {
+    case kind::default_constructor:
+    case kind::defaulted_default_constructor:
+    case kind::user_default_constructor: return "a default constructor";
+    case kind::copy_constructor: return "a copy constructor";
+    case kind::move_constructor: return "a move constructor";
+    case kind::converting_constructor: return "a constructor";
+    case kind::copy_assignment: return "a copy assignment";
+    case kind::move_assignment: return "a move assignment";
+    case kind::converting_assignment: return "an assignment";
+    case kind::destructor: return "a destructor";
+    case kind::deleted_copy_constructor: return "a deleted copy constructor";
+    case kind::deleted_copy_assignment: return "a deleted copy assignment";
+    case kind::none: break;
+    }
+    return "'" + member.name + "'";
+}
+
+// Reports that the metafunction `metafunction` cannot apply to `member` of
+// `type`, which an earlier metafunction generated, at the type, once for the
+// two metafunctions.
+auto combination_error(std::vector<diagnostic>& diagnostics, const ir_declaration& type,
+                       std::string_view metafunction, const ir_declaration& member) -> void {
+    const auto combination = "'@" + std::string{metafunction} + "' cannot follow '@" +
+        member.generated_by + "', which generates ";
+    if (std::any_of(diagnostics.begin(), diagnostics.end(), [&](const diagnostic& value) {
+            return value.code == "metafunction-combination" &&
+                value.span.begin.line == type.span.begin.line &&
+                value.span.begin.column == type.span.begin.column &&
+                value.message.starts_with(combination);
+        })) {
+        return;
+    }
+    diagnostics.push_back({"metafunction-combination", diagnostic_severity::error, type.span,
+                           combination + generated_member_description(member)});
+}
+
+// Reports the error `message` of the metafunction `metafunction` about
+// `member` of `type`; a member an earlier metafunction generated was not
+// written, so it is a `combination_error`.
+auto member_error(std::vector<diagnostic>& diagnostics, const ir_declaration& type,
+                  std::string_view metafunction, const ir_declaration& member, std::string code,
+                  std::string message) -> void {
+    if (!member.generated_by.empty()) {
+        combination_error(diagnostics, type, metafunction, member);
+        return;
+    }
+    diagnostics.push_back({std::move(code), diagnostic_severity::error, member.span,
+                           std::move(message)});
+}
+
+auto is_copy_or_move(const ir_declaration& member) -> bool {
+    return (is_constructor(member) || is_assignment(member)) && that_parameter(member) != nullptr;
 }
 
 auto is_assignment_with_that(const ir_declaration& declaration) -> bool {
@@ -600,15 +671,25 @@ auto validate_singleton(const ir_declaration& declaration, std::vector<diagnosti
     }
     for (const auto& member : declaration.members) {
         if (is_cpp2_constructor(member)) {
-            diagnostics.push_back({
-                "singleton-constructor", diagnostic_severity::error, member.span,
-                "a '@singleton' type must not have a user-written constructor"});
+            member_error(diagnostics, declaration, "singleton", member, "singleton-constructor",
+                         "a '@singleton' type must not have a user-written constructor");
+            valid = false;
+        }
+        // As upstream, a singleton is also `@noncopyable` and `@encapsulated`.
+        if (is_copy_or_move(member) && !is_constructor(member)) {
+            member_error(diagnostics, declaration, "singleton", member, "singleton-copy-or-move",
+                         "a '@singleton' type must not have a copy or move assignment");
+            valid = false;
+        }
+        if (is_data_member(member) && member.access == access_kind::public_access) {
+            member_error(diagnostics, declaration, "singleton", member, "singleton-public-data",
+                         "a '@singleton' type must not have public data members");
             valid = false;
         }
         if (is_data_member(member) && member.body.empty()) {
-            diagnostics.push_back({
-                "singleton-member-initializer", diagnostic_severity::error, member.span,
-                "a '@singleton' data member must have a default initializer"});
+            member_error(diagnostics, declaration, "singleton", member,
+                         "singleton-member-initializer",
+                         "a '@singleton' data member must have a default initializer");
             valid = false;
         }
     }
@@ -694,19 +775,16 @@ auto apply_struct(ir_program& program, ir_declaration& declaration,
     for (auto& member : declaration.members) {
         if (member.access == access_kind::private_access ||
             member.access == access_kind::protected_access) {
-            diagnostics.push_back({
-                "struct-member-access", diagnostic_severity::error, member.span,
-                "all struct members must be public"});
+            member_error(diagnostics, declaration, "struct", member, "struct-member-access",
+                         "all struct members must be public");
         }
         if (member.special_member != ir_declaration::special_member_kind::none) {
-            diagnostics.push_back({
-                "struct-operator-assign", diagnostic_severity::error, member.span,
-                "a struct may not have a user-defined operator="});
+            member_error(diagnostics, declaration, "struct", member, "struct-operator-assign",
+                         "a struct may not have a user-defined operator=");
         }
         if (is_virtual_function(member)) {
-            diagnostics.push_back({
-                "struct-virtual-function", diagnostic_severity::error, member.span,
-                "a struct may not have a virtual function"});
+            member_error(diagnostics, declaration, "struct", member, "struct-virtual-function",
+                         "a struct may not have a virtual function");
         }
         member.access = access_kind::public_access;
     }
@@ -758,8 +836,17 @@ auto add_memberwise_constructor(ir_program& program, ir_declaration& declaration
 // `@copyable`: a missing `(out this, that)` constructor is generated and
 // expanded by `generate_value_set`. Returns false if the type declares only
 // more specific copy or move functions.
-auto apply_copyable(ir_program& program, ir_declaration& declaration,
+auto apply_copyable(ir_program& program, ir_declaration& declaration, std::string_view name,
                     std::vector<diagnostic>& diagnostics) -> bool {
+    // Only a metafunction, `@singleton`, deletes the copy functions.
+    for (const auto& member : declaration.members) {
+        if (member.special_member == ir_declaration::special_member_kind::deleted_copy_constructor ||
+            member.special_member == ir_declaration::special_member_kind::deleted_copy_assignment) {
+            member_error(diagnostics, declaration, name, member, "value-deleted-copy",
+                         "a copyable type cannot delete its copy functions");
+            return false;
+        }
+    }
     const auto declared = declared_value_set_of(declaration);
     if (declared.copy_constructor) return true;
     if (declared.move_constructor || declared.copy_assignment || declared.move_assignment) {
@@ -781,24 +868,22 @@ auto apply_copyable(ir_program& program, ir_declaration& declaration,
 
 // `@value`, `@basic_value`: `@copyable` with a default constructor, and no
 // protected or virtual functions or non-public destructor.
-auto apply_basic_value(ir_program& program, ir_declaration& declaration,
+auto apply_basic_value(ir_program& program, ir_declaration& declaration, std::string_view name,
                        std::vector<diagnostic>& diagnostics) -> void {
     for (const auto& member : declaration.members) {
         if (member.kind != declaration_kind::function) continue;
         if (member.access == access_kind::protected_access || is_virtual_function(member)) {
-            diagnostics.push_back({
-                "value-protected-or-virtual", diagnostic_severity::error, member.span,
-                "a value type may not have a protected or virtual function"});
+            member_error(diagnostics, declaration, name, member, "value-protected-or-virtual",
+                         "a value type may not have a protected or virtual function");
         }
         if (member.special_member == ir_declaration::special_member_kind::destructor &&
             (member.access == access_kind::protected_access ||
              member.access == access_kind::private_access)) {
-            diagnostics.push_back({
-                "value-non-public-destructor", diagnostic_severity::error, member.span,
-                "a value type may not have a non-public destructor"});
+            member_error(diagnostics, declaration, name, member, "value-non-public-destructor",
+                         "a value type may not have a non-public destructor");
         }
     }
-    if (!apply_copyable(program, declaration, diagnostics)) return;
+    if (!apply_copyable(program, declaration, name, diagnostics)) return;
     if (!has_default_constructor(declaration)) {
         // Not `explicit`, so an array of values can be list-initialized. Its
         // empty body must initialize every member, as a user-written one must.
@@ -1086,15 +1171,26 @@ auto apply_enum(ir_program& program, ir_declaration& declaration,
     auto max_value = enum_value{};
     auto found_non_numeric = false;
     auto enumerators = std::vector<enumerator>{};
+    const auto first_diagnostic = diagnostics.size();
     std::erase_if(declaration.members, [&](const ir_declaration& member) {
         const auto special = member.special_member != ir_declaration::special_member_kind::none;
         if (special || (member.kind == declaration_kind::function &&
                         member.name == "operator<=>")) {
-            error("enum-reserved-name", member.span, "an enum may not have a user-defined " +
-                  (special ? std::string{"operator="} : member.name));
+            member_error(diagnostics, declaration, metaclass, member, "enum-reserved-name",
+                         "an enum may not have a user-defined " +
+                             (special ? std::string{"operator="} : member.name));
             return false;
         }
         if (!is_instance_object(member)) return false;
+        if (!member.generated_by.empty()) {
+            combination_error(diagnostics, declaration, metaclass, member);
+            return false;
+        }
+        if (is_base_member(member)) {
+            error("enum-base", member.span,
+                  "an @" + metaclass + " cannot have a base type, since its value is its only data");
+            return false;
+        }
         if (member.symbol != invalid_symbol && program.symbols[member.symbol - 1].name == "_") {
             error("enum-anonymous-enumerator", member.span,
                   "an enumerator must have a name, which its value is spelled with");
@@ -1111,8 +1207,10 @@ auto apply_enum(ir_program& program, ir_declaration& declaration,
         }
         if (!member.type.is_wildcard()) {
             error("enum-enumerator-type", member.span,
-                  "an explicit underlying type should be specified as a compile-time argument "
-                  "to the metafunction - try 'enum<u16>'");
+                  "an enumerator is declared without a type, since its type is the enum" +
+                      (underlying.empty() ? "; an underlying type is the metafunction's "
+                                            "argument, as in '@" + metaclass + "<u16>'"
+                                          : std::string{}));
         }
         const auto& init = member.body.source();
         if (init.empty() || integer_literal(init)) {
@@ -1140,8 +1238,10 @@ auto apply_enum(ir_program& program, ir_declaration& declaration,
         return true;
     });
     if (enumerators.empty()) {
-        error("enum-empty", declaration.span,
-              "an enumeration must contain at least one enumerator value");
+        if (diagnostics.size() == first_diagnostic) {
+            error("enum-empty", declaration.span,
+                  "an enumeration must contain at least one enumerator value");
+        }
         return;
     }
     if (flags) enumerators.push_back({"none", "0", std::nullopt});
@@ -1214,6 +1314,7 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
         std::string type;
     };
     auto alternatives = std::vector<alternative>{};
+    const auto first_diagnostic = diagnostics.size();
     std::erase_if(declaration.members, [&](const ir_declaration& member) {
         if (member.name.starts_with("is_") || member.name.starts_with("set_")) {
             error("union-alternative-name", member.span,
@@ -1224,11 +1325,15 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
         using kind = ir_declaration::special_member_kind;
         if (member.special_member != kind::none && member.special_member != kind::converting_constructor &&
             member.special_member != kind::converting_assignment) {
-            error("union-special-member", member.span,
-                  "a union generates its default, copy and move constructors and assignments and "
-                  "its destructor, so it may not declare them");
+            member_error(diagnostics, declaration, "union", member, "union-special-member",
+                         "a union generates its default, copy and move constructors and "
+                         "assignments and its destructor, so it may not declare them");
         }
         if (!is_data_member(member)) return false;
+        if (!member.generated_by.empty()) {
+            combination_error(diagnostics, declaration, "union", member);
+            return false;
+        }
         if (member.access == access_kind::private_access ||
             member.access == access_kind::protected_access) {
             error("union-alternative-access", member.span,
@@ -1242,6 +1347,17 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
             error("union-alternative-initializer", member.span,
                   "a union alternative cannot have an initializer");
         }
+        // An untyped object reaches a union only from a later `@enum`. Neither
+        // is an alternative.
+        if (member.type.is_wildcard()) {
+            error("union-alternative-type", member.span, "a union alternative must have a type");
+            return false;
+        }
+        if (member.type.kind == type_kind::constant) {
+            error("union-alternative-type", member.span,
+                  "a union alternative cannot be const, since setting it assigns it");
+            return false;
+        }
         if (std::any_of(alternatives.begin(), alternatives.end(),
                         [&](const alternative& other) { return other.name == member.name; })) {
             error("union-duplicate-alternative", member.span,
@@ -1251,7 +1367,9 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
         return true;
     });
     if (alternatives.empty()) {
-        error("union-empty", declaration.span, "a union must contain at least one alternative");
+        if (diagnostics.size() == first_diagnostic) {
+            error("union-empty", declaration.span, "a union must contain at least one alternative");
+        }
         return;
     }
     auto sizes = std::string{};
@@ -1737,10 +1855,6 @@ auto make_virtual_destructor(const ir_declaration& type) -> ir_declaration {
     return destructor;
 }
 
-auto is_copy_or_move(const ir_declaration& member) -> bool {
-    return (is_constructor(member) || is_assignment(member)) && that_parameter(member) != nullptr;
-}
-
 // `@interface`: public pure virtual functions only, a default constructor,
 // protected copy and move, and a virtual destructor. With `default_bodies`
 // (experiment `interface-defaults`), a function with a body is virtual with
@@ -1749,8 +1863,8 @@ auto is_copy_or_move(const ir_declaration& member) -> bool {
 auto apply_interface(ir_program& program, ir_declaration& declaration,
                      std::vector<diagnostic>& diagnostics, bool default_bodies) -> void {
     const auto error = [&](const ir_declaration& member, std::string code, std::string message) {
-        diagnostics.push_back({std::move(code), diagnostic_severity::error, member.span,
-                               std::move(message)});
+        member_error(diagnostics, declaration, "interface", member, std::move(code),
+                     std::move(message));
     };
     auto has_destructor = false;
     auto has_pure_function = false;
@@ -1817,20 +1931,20 @@ auto apply_polymorphic_base(ir_program& program, ir_declaration& declaration,
             member.access = access_kind::public_access;
         }
         if (is_copy_or_move(member)) {
-            diagnostics.push_back({
-                "polymorphic-base-copy-or-move", diagnostic_severity::error, member.span,
-                "polymorphic base types may not copy or move; consider a virtual clone() "
-                "instead"});
+            member_error(diagnostics, declaration, "polymorphic_base", member,
+                         "polymorphic-base-copy-or-move",
+                         "polymorphic base types may not copy or move; consider a virtual "
+                         "clone() instead");
         }
         if (member.special_member != ir_declaration::special_member_kind::destructor) continue;
         has_destructor = true;
         const auto is_protected = member.access == access_kind::protected_access;
         if (member.access == access_kind::private_access ||
             is_virtual_function(member) == is_protected) {
-            diagnostics.push_back({
-                "polymorphic-base-destructor", diagnostic_severity::error, member.span,
-                "a polymorphic base type destructor must be public and virtual, or protected "
-                "and nonvirtual"});
+            member_error(diagnostics, declaration, "polymorphic_base", member,
+                         "polymorphic-base-destructor",
+                         "a polymorphic base type destructor must be public and virtual, or "
+                         "protected and nonvirtual");
         }
     }
     if (!has_destructor) add_member(program, declaration, make_virtual_destructor(declaration));
@@ -1871,17 +1985,17 @@ auto ordering_of(std::string_view metaclass) -> std::string_view {
 
 // `@ordered` and its variants: a user-written `operator<=>` must return the
 // category; otherwise a defaulted memberwise one is generated.
-auto apply_ordered(ir_program& program, ir_declaration& declaration, std::string_view ordering,
+auto apply_ordered(ir_program& program, ir_declaration& declaration, std::string_view name,
                    std::vector<diagnostic>& diagnostics) -> void {
+    const auto ordering = ordering_of(name);
     auto has_spaceship = false;
     for (const auto& member : declaration.members) {
         if (member.kind != declaration_kind::function || member.name != "operator<=>") continue;
         has_spaceship = true;
         // As upstream, any return type spelled with the category is accepted.
         if (member.type.text.find(ordering) == std::string::npos) {
-            diagnostics.push_back({
-                "ordered-return-type", diagnostic_severity::error, member.span,
-                "operator<=> must return std::" + std::string{ordering}});
+            member_error(diagnostics, declaration, name, member, "ordered-return-type",
+                         "operator<=> must return std::" + std::string{ordering});
         }
     }
     if (has_spaceship) return;
@@ -1925,6 +2039,13 @@ auto apply_hashable(ir_program& program, ir_declaration& declaration,
     body->statements.push_back(std::move(result));
     for (const auto& member : declaration.members) {
         if (!is_instance_object(member)) continue;
+        // An untyped object reaches `@hashable` only before an `@enum` or `@regex` types it.
+        if (member.type.is_wildcard()) {
+            diagnostics.push_back({
+                "hashable-untyped-member", diagnostic_severity::error, member.span,
+                "'@hashable' cannot hash '" + member.name + "', which has no type"});
+            return;
+        }
         // A pack of bases combines each base's hash.
         if (is_base_member(member) && member.type.kind == type_kind::pack) {
             add_statement(statement_kind::expression, "(cpp2::hash_combine(ret, " +
@@ -1990,9 +2111,9 @@ auto apply_cpp1_rule_of_zero(const ir_declaration& declaration,
     for (const auto& member : declaration.members) {
         if (is_copy_or_move(member) ||
             member.special_member == ir_declaration::special_member_kind::destructor) {
-            diagnostics.push_back({
-                "rule-of-zero-special-member", diagnostic_severity::error, member.span,
-                "the rule of zero requires no copy/move/destructor functions"});
+            member_error(diagnostics, declaration, "cpp1_rule_of_zero", member,
+                         "rule-of-zero-special-member",
+                         "the rule of zero requires no copy/move/destructor functions");
         }
     }
     // Without a constructor, Cpp1's default constructor value-initializes each base.
@@ -2045,9 +2166,10 @@ auto apply_noncopyable(const ir_declaration& declaration, std::vector<diagnostic
     -> void {
     for (const auto& member : declaration.members) {
         if (is_copy_or_move(member)) {
-            diagnostics.push_back({
-                "noncopyable-copy-or-move", diagnostic_severity::error, member.span,
-                "a @noncopyable type must not have operator= with this and that parameters"});
+            member_error(diagnostics, declaration, "noncopyable", member,
+                         "noncopyable-copy-or-move",
+                         "a @noncopyable type must not have operator= with this and that "
+                         "parameters");
         }
     }
 }
@@ -2072,8 +2194,9 @@ struct metafunction_context final {
     ir_declaration* parent;
     std::string_view name;
     std::vector<diagnostic>& diagnostics;
-    // Lowered by a metafunction that leaves members to Cpp1.
+    // Lowered by a metafunction that leaves members to Cpp1, `lowered_by`.
     member_generation generation = member_generation::all;
+    std::string_view lowered_by;
     // Members to add to an enclosing namespace once every type is reflected.
     std::vector<std::pair<ir_declaration*, ir_declaration>>& namespace_members;
     // Declarations to insert after the declaration with the given symbol, in
@@ -2092,7 +2215,11 @@ struct metafunction_context final {
                                                        : std::vector<std::string>{};
     }
 
-    auto lower(member_generation value) -> void { generation = std::max(generation, value); }
+    auto lower(member_generation value) -> void {
+        if (value <= generation) return;
+        generation = value;
+        lowered_by = name;
+    }
 };
 
 // The underlying type of a `@newtype<U>`, `@quantity<U>` or `@unit<U, ...>`
@@ -2493,9 +2620,9 @@ auto apply_adt(metafunction_context& context) -> void {
 }
 
 auto apply_ordered_value(metafunction_context& context) -> void {
-    apply_ordered(context.program, context.type, ordering_of(context.name), context.diagnostics);
+    apply_ordered(context.program, context.type, context.name, context.diagnostics);
     if (context.name.ends_with("value")) {
-        apply_basic_value(context.program, context.type, context.diagnostics);
+        apply_basic_value(context.program, context.type, context.name, context.diagnostics);
     }
 }
 
@@ -2929,10 +3056,11 @@ constexpr auto metafunctions = std::to_array<metafunction>({
     {"weakly_ordered_value", apply_ordered_value},
     {"partially_ordered_value", apply_ordered_value},
     {"basic_value", [](metafunction_context& context) {
-        apply_basic_value(context.program, context.type, context.diagnostics);
+        apply_basic_value(context.program, context.type, context.name, context.diagnostics);
     }},
     {"copyable", [](metafunction_context& context) {
-        static_cast<void>(apply_copyable(context.program, context.type, context.diagnostics));
+        static_cast<void>(apply_copyable(context.program, context.type, context.name,
+                                         context.diagnostics));
     }},
     {"copy_constructible", [](metafunction_context& context) {
         apply_copy_constructible(context.program, context.type, context.diagnostics);
@@ -2945,6 +3073,15 @@ constexpr auto metafunctions = std::to_array<metafunction>({
                         context.experiments.enabled("interface-defaults"));
     }},
     {"polymorphic_base", [](metafunction_context& context) {
+        // Cpp1 copies a type whose special members an earlier metafunction left to it.
+        if (context.generation == member_generation::initialization ||
+            context.generation == member_generation::bases) {
+            context.diagnostics.push_back({
+                "metafunction-combination", diagnostic_severity::error, context.type.span,
+                "'@polymorphic_base' cannot follow '@" + std::string{context.lowered_by} +
+                    "', which leaves the type copyable"});
+            return;
+        }
         apply_polymorphic_base(context.program, context.type, context.diagnostics);
     }},
     {"singleton", [](metafunction_context& context) {
@@ -3034,7 +3171,7 @@ auto find_metafunction(std::string_view name, const experiment_set& experiments)
 // A name a metafunction generated (in `generated_by`, with that metafunction)
 // is reserved for it: another member may have the name only when both are
 // functions that overload, as two generated functions, operators and
-// constructors do. The type's own name is its constructors'.
+// constructors do.
 auto check_generated_names(const ir_declaration& type,
                            const std::map<std::string, std::string, std::less<>>& generated_by,
                            std::vector<diagnostic>& diagnostics) -> void {
@@ -3059,11 +3196,8 @@ auto check_generated_names(const ir_declaration& type,
             return !member.is_generated || member.span.begin.line != type.span.begin.line ||
                 member.span.begin.column != type.span.begin.column;
         };
-        const auto constructor_clash = std::find_if(named.begin(), named.end(),
-            [&](const ir_declaration* member) { return !overloads(*member); });
         const ir_declaration* user = nullptr;
-        auto found = name == type.name && constructor_clash != named.end();
-        if (found) user = *constructor_clash;
+        auto found = false;
         for (std::size_t i = 0; i < named.size(); ++i) {
             for (std::size_t j = i + 1; j < named.size(); ++j) {
                 // Two written members are a redeclaration, left to Cpp1.
@@ -3095,7 +3229,7 @@ auto reflect_type(ir_program& program, ir_declaration& declaration, ir_declarati
                   std::vector<diagnostic>& diagnostics) -> void {
     classify_special_members(declaration, diagnostics);
     auto context = metafunction_context{program, declaration, parent, {}, diagnostics,
-                                        member_generation::all, namespace_members,
+                                        member_generation::all, {}, namespace_members,
                                         surrounding, traits, experiments};
     // Each name a metafunction generated, with the first metafunction that did.
     auto generated_by = std::map<std::string, std::string, std::less<>>{};
@@ -3121,9 +3255,32 @@ auto reflect_type(ir_program& program, ir_declaration& declaration, ir_declarati
                           std::string{all_experiments[known->experiment->index()].name} + "'")});
             continue;
         }
+        // Applied again with the same arguments, it would generate its members twice.
+        const auto arguments_at = [&](std::size_t index) {
+            return index < declaration.metaclass_arguments.size()
+                ? declaration.metaclass_arguments[index] : std::vector<std::string>{};
+        };
+        auto repeated = false;
+        for (std::size_t other = 0; other < context.index; ++other) {
+            repeated |= declaration.metaclasses[other] == name &&
+                arguments_at(other) == arguments_at(context.index);
+        }
+        if (repeated) {
+            diagnostics.push_back({
+                "metafunction-repeated", diagnostic_severity::error, declaration.span,
+                "'@" + name + "' is applied twice"});
+            continue;
+        }
         context.name = name;
         if (found->apply == nullptr) continue;
+        auto present = std::set<symbol_id>{};
+        for (const auto& member : declaration.members) present.insert(member.symbol);
         found->apply(context);
+        for (auto& member : declaration.members) {
+            if (member.symbol != invalid_symbol && !present.contains(member.symbol)) {
+                member.generated_by = name;
+            }
+        }
         for (const auto& member : declaration.members) {
             if (member.is_generated && !earlier.contains(member.name)) {
                 generated_by.try_emplace(member.name, name);

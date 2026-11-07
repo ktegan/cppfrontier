@@ -1,0 +1,36 @@
+// A value template parameter of a class type defined later, with a default
+// that constructs or names a value of it, value packs of a written, earlier
+// or deduced type, and alias and variable templates with constraints and
+// defaults.
+
+holder: <P: geo::pt = geo::pt(1, 2)> type = { val: () -> int = P.x * 10 + P.y; }
+fh: <P: geo::pt = :geo::pt = (3, 4)> () -> int = P.x - P.y;
+geo: namespace = {
+    pt: @struct type = { x: int = 0; y: int = 0; }
+    origin: pt == pt(5, 0);
+}
+other: <P: geo::pt = geo::origin> () -> int = P.x;
+
+sum: <Ns...: int> () -> int = (0 + ... + Ns);
+seq: <T, Ns...: T> type = {
+    count: () -> int == sizeof...(Ns);
+    total: () -> T = (T() + ... + Ns);
+}
+anyv: <Vs...: _> () -> int = sizeof...(Vs);
+
+ivec: <T: std::integral> type == std::vector<T>;
+pr: <T, U = T> type == std::pair<T, U>;
+twice: <T: std::integral, N: T = 3> T == N * 2;
+fn: <T> type == *(x: T) -> T;
+id: (x: int) -> int = x;
+
+main: () = {
+    std::cout << holder<>::val() << " " << holder<geo::origin>::val() << " ";
+    std::cout << fh() << " " << other() << " " << other<:geo::pt = (8, 9)>() << "\n";
+    std::cout << sum<1, 2, 3>() << " " << sum<>() << " " << seq<long, 4, 5>::count() << " ";
+    std::cout << seq<long, 4, 5>::total() << " " << anyv<1, 'c', true>() << "\n";
+    v: ivec<int> = (1, 2);
+    p: pr<int> = (1, 2);
+    f: fn<int> = id&;
+    std::cout << v.size() << " " << p.second << " " << twice<int> << " " << twice<long, 5> << " " << f(7) << "\n";
+}

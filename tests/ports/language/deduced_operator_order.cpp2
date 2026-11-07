@@ -4,7 +4,8 @@
 // source: `-` in `n - 1`, but not in a `->` return arrow, so a deduced
 // function with a declared return type is not taken to use `operator-`; `<`
 // and the other relations use `<=>`, `!=` uses `==`, and a call or
-// subscript uses `()` or `[]`. Mutually recursive functions where one
+// subscript uses `()` or `[]`, and a range `for` uses `begin`, `end` and
+// the iterator's `*`, `++` and `!=`. Mutually recursive functions where one
 // declares its return type, and an operator that calls a later deduced
 // function, are ordered too. Upstream emits the definitions in source
 // order, which does not compile.
@@ -25,11 +26,29 @@ operator-: (a: V, b: V) -> _ = a.x - b.x + extra();
 operator*: (a: V, k: int) = a.x * k;
 use_free: (a: V, b: V) = (a - b) + (a * 3);
 extra: () = 100;
+total: (r: Range) -> int = {
+    s := 0;
+    for r do (x) { s += x; }
+    return s;
+}
+Range: type = {
+    public n: int = 0;
+    operator=: (out this, k: int) = { n = k; }
+    begin: (this) -> _ = It(0);
+    end: (this) -> _ = It(n);
+}
+It: type = {
+    public i: int = 0;
+    operator=: (out this, k: int) = { i = k; }
+    operator*: (this) -> _ = i * 2;
+    operator++: (inout this) -> forward It = { i++; return this; }
+    operator==: (this, o: It) -> bool = i == o.i;
+}
 even: (n: int) -> bool = { if n == 0 { return true; } return odd(n - 1); }
 odd: (n: int) -> _ = { if n == 0 { return false; } return even(n - 1); }
 main: () = {
     a: V = 5;
     b: V = 2;
     std::cout << use(a, b) << " " << use_free(a, b) << " " << less(W(1), W(2))
-              << even(7) << odd(7) << "\n";
+              << even(7) << odd(7) << " " << total(Range(4)) << "\n";
 }

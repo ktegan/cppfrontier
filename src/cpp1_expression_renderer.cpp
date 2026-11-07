@@ -865,7 +865,8 @@ private:
                 token(index - 1) != "operator") {
                 return true;
             }
-            // `operator()<T>` and `operator[]<T>`.
+            // `operator+<T>`, `operator()<T>` and `operator[]<T>`.
+            if (index >= node.first + 2 && token(index - 2) == "operator") return true;
             if (index >= node.first + 3 && token(index - 3) == "operator" &&
                 (token(index - 1) == ")" || token(index - 1) == "]")) {
                 return true;
@@ -1827,8 +1828,8 @@ private:
     // `a < b` is `cpp2::impl::cmp_less(a,b)`, which rejects mixed-sign integers (safety.md).
     // A comparison with an `either_sign_literal` is `cmp_less_literal(a,b)`, which
     // rejects only `bool` operands.
-    // `a < b <= c` evaluates each operand once, as upstream:
-    // `[_0 = a, _1 = b, _2 = c]{ return cmp_less(_0,_1) && cmp_less_eq(_1,_2); }()`,
+    // `a < b <= c` evaluates each operand once, and copies none:
+    // `[](auto&& _0, auto&& _1, auto&& _2){ return cmp_less(_0,_1) && cmp_less_eq(_1,_2); }(a, b, c)`,
     // or with `constant`, `(cmp_less(a,b) && cmp_less_eq(b,c))`.
     // Chains mixing `<` with `>`, or containing `!=`, are rendered unchanged.
     auto render_comparison_chain(const expression& node, const std::vector<std::string>& texts)
@@ -1883,11 +1884,14 @@ private:
             return zero(node.children[index], texts[index]) ||
                 either_sign_literal(node.children[index]);
         };
-        auto captures = std::string{};
+        auto parameters = std::string{};
+        auto arguments = std::string{};
         for (auto index = std::size_t{0}; index < node.children.size(); ++index) {
             if (literal(index)) continue;
-            if (!captures.empty()) captures += ", ";
-            captures += "_" + std::to_string(index) + " = " + texts[index];
+            if (!parameters.empty()) parameters += ", ";
+            if (!arguments.empty()) arguments += ", ";
+            parameters += "auto&& _" + std::to_string(index);
+            arguments += texts[index];
         }
         const auto operand = [&](std::size_t index) {
             return literal(index) ? texts[index] : "_" + std::to_string(index);
@@ -1897,7 +1901,7 @@ private:
             if (!body.empty()) body += " && ";
             body += checked(index, operand(index - 1), operand(index));
         }
-        return "[" + captures + "]{ return " + body + "; }()";
+        return "[](" + parameters + "){ return " + body + "; }(" + arguments + ")";
     }
 
     [[nodiscard]] auto known_integer(const expression& node) const -> bool {
@@ -2021,13 +2025,81 @@ private:
         if (options_.check_division_by_zero && (op == "/=" || op == "%=")) {
             texts[1] = checked_denominator(texts[0], value, texts[1]);
         }
-        // `v = (1, 2)` assigns a braced initializer list; `v: T = (1, 2)` is a declaration.
-        if (op == "=" && value.kind == expression_kind::group && !value.children.empty() &&
-            (target.first == 0 || token(target.first - 1) != ":") &&
-            texts[1].size() >= 2 && texts[1].front() == '(' && texts[1].back() == ')') {
-            texts[1] = "{ " + texts[1].substr(1, texts[1].size() - 2) + " }";
+        // `v = (1, 2)` assigns a braced initializer list, or `T{1, 2}` to an
+        // object declared `v: T` of a Cpp2 type assigned from itself, whose
+        // constructor may be explicit; `v = ()` is `T{}` too, not a `{}` that a
+        // converting assignment takes, and `v = (x)` is `{ x }`, which one
+        // does. `v: T = (1, 2)` is a declaration.
+        if (op == "=" && value.kind == expression_kind::group &&
+            (target.first == 0 || token(target.first - 1) != ":")) {
+            if (const auto* type = value.children.size() != 1 ? list_target_type(target)
+                                                                : nullptr) {
+                texts[1] = value_initialized(*type, inner(value));
+            }
+            else if (!value.children.empty() && texts[1].size() >= 2 &&
+                     texts[1].front() == '(' && texts[1].back() == ')') {
+                texts[1] = "{ " + texts[1].substr(1, texts[1].size() - 2) + " }";
+            }
         }
         return verbatim(node, texts);
+    }
+
+    // The declared type of the object a list assigned to `target`, a name or
+    // `this.name`, initializes, when it names a Cpp2 type, directly or by an
+    // alias, that has an assignment from itself: an `operator=` with `that`,
+    // or none written, which leaves Cpp1's.
+    [[nodiscard]] auto list_target_type(const expression& target) const -> const type_id* {
+        if (options_.scopes == nullptr || !options_.point.valid()) return nullptr;
+        const auto& scopes = *options_.scopes;
+        const auto single = [](const expression& node) {
+            return node.kind == expression_kind::name && node.last == node.first + 1;
+        };
+        const auto* found = static_cast<const scope_model::entry*>(nullptr);
+        if (single(target)) {
+            found = scopes.lookup(std::string{token(target.first)}, options_.point);
+        }
+        else if (target.kind == expression_kind::member && token(target.op) == "." &&
+                 target.children.size() == 2 && single(target.children[0]) &&
+                 token(target.children[0].first) == "this" && single(target.children[1])) {
+            if (const auto* type = scopes.enclosing_type(options_.point)) {
+                found = scopes.member(*type, token(target.children[1].first));
+            }
+        }
+        if (found != nullptr) found = scopes.resolve(*found);
+        if (found == nullptr || (found->kind != scope_model::entry_kind::object &&
+                                 found->kind != scope_model::entry_kind::parameter) ||
+            (found->declared_parameter != nullptr &&
+             found->declared_parameter->passing == passing_style::forward)) {
+            return nullptr;
+        }
+        auto type = found->type;
+        auto point = scope_point{found->scope, found->ordinal};
+        for (auto depth = 0; depth < 8; ++depth) {
+            if (type.kind != type_kind::name || type.components.empty()) return nullptr;
+            auto name = std::string{type.is_global ? "::" : ""};
+            for (auto index = std::size_t{0}; index < type.components.size(); ++index) {
+                if (index + 1 < type.components.size() && type.components[index].has_arguments) {
+                    return nullptr;
+                }
+                if (index != 0) name += "::";
+                name += type.components[index].identifier;
+            }
+            const auto* named = scopes.lookup(name, point);
+            if (named != nullptr) named = scopes.resolve(*named);
+            if (named == nullptr || named->kind != scope_model::entry_kind::type) return nullptr;
+            if (!named->alias.empty()) {
+                type = parse_type(named->alias);
+                point = {named->scope, named->ordinal};
+                continue;
+            }
+            const auto* assignment = scopes.member(*named, "operator=");
+            if (assignment == nullptr) return &found->type;
+            for (const auto* overload : scopes.overloads(*assignment)) {
+                if (scopes.parameter_of(overload->symbol, "that") != nullptr) return &found->type;
+            }
+            return nullptr;
+        }
+        return nullptr;
     }
 };
 

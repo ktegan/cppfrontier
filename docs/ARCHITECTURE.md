@@ -540,7 +540,7 @@ translation test alone does not establish compatibility.
   also in a requires clause and an `if constexpr` condition), the `type T::m`
   disambiguator, constexpr
   constructors (`operator=: (out this, x: T) == ...`), variable templates
-  (`v: <T> constexpr bool = ...`), C++26 pack indexing (`xs...[I]`) and
+  (`v: <T> bool == ...`), C++26 pack indexing (`xs...[I]`) and
   `import std;`. Class template specialization is not supported.
 - Standard-header inference for a fixed set of library names.
 - Cpp2 input always includes `"cpp2util.h"`, the runtime in `runtime/`

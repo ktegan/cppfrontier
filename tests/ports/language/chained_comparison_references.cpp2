@@ -1,0 +1,36 @@
+// Source: types.md "Comparisons": a chain `a < b <= c` evaluates each term
+// once. It compares the terms through references, so a type that cannot be
+// copied may be chained, and a chain copies no container; upstream captures
+// a copy of each term, which does not compile for such a type.
+#include <iostream>
+#include <memory>
+#include <vector>
+ticket: type = {
+    public n: int = 0;
+    operator=: (out this, x: int) = { n = x; }
+    operator<=>: (this, o: ticket) -> std::strong_ordering = n <=> o.n;
+    operator==: (this, o: ticket) -> bool = n == o.n;
+    operator<=>: (this, o: int) -> std::strong_ordering = n <=> o;
+    operator==: (this, o: int) -> bool = n == o;
+}
+copies: int = 0;
+counted: type = {
+    public v: std::vector<int> = ();
+    operator=: (out this, x: int) = { v.push_back(x); }
+    operator=: (out this, that) = { v = that.v; copies++; }
+    operator<=>: (this, o: counted) -> std::weak_ordering = v <=> o.v;
+    operator==: (this, o: counted) -> bool = v == o.v;
+}
+in_range: <Ts...: type> (lo: int, hi: int, xs...: Ts) -> bool = (true && ... && (lo <= xs < hi));
+main: () = {
+    a: ticket = 1;
+    b: ticket = 2;
+    c: ticket = 3;
+    std::cout << (a < b < c) << (c >= b > a) << (b == b == 2) << (1 < b < 3) << "\n";
+    x: counted = 1;
+    y: counted = 2;
+    std::cout << (x < y <= y) << (y > x > x) << " copies " << copies << "\n";
+    std::cout << in_range(0, 4, a, b, c) << in_range(2, 4, c, b, a) << "\n";
+    p: std::unique_ptr<int> = ();
+    std::cout << (nullptr == p == nullptr) << "\n";
+}

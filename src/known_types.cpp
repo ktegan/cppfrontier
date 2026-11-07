@@ -215,10 +215,10 @@ auto known_types::callee_functions(const expression_text& text, const expression
         return {overloads(scopes_.lookup(name_spelling(text, callee), point)), false};
     }
     if (callee.kind != expression_kind::member || tokens[callee.op].text != "." ||
-        callee.children.size() != 2 || !is_single_name(callee.children[1])) {
+        callee.children.size() != 2 || !is_member_name(text, callee.children[1])) {
         return {};
     }
-    const auto& name = tokens[callee.children[1].first].text;
+    const auto name = name_spelling(text, callee.children[1]);
     const auto object = type_of(text, callee.children[0], point, depth);
     const auto* type = object ? declared_type(*object) : nullptr;
     auto members = overloads(type != nullptr ? scopes_.member(*type, name) : nullptr);

@@ -1,0 +1,12 @@
+// Source: metafunctions.md "singleton" and upstream's reflect.h2 `singleton`,
+// "an encapsulated noncopyable type with a single instance": a singleton
+// generates its deleted copy functions and has no public data members.
+// Upstream's messages name @noncopyable and @encapsulated; a written copy
+// assignment would redefine the deleted one.
+// expect-error: (9,41): error: a '@singleton' type must not have a copy or move assignment
+// expect-error: (10,30): error: a '@singleton' type must not have public data members
+// expect-error: (11,41): error: a '@singleton' type must not have a copy or move assignment
+config: @singleton type = { x: int = 1; operator=: (inout this, that) = { } }
+counter: @singleton type = { public n: int = 0; }
+moving: @singleton type = { x: int = 1; operator=: (inout this, move that) = { } }
+main: () = { }
