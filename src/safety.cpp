@@ -3592,18 +3592,8 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
         // The base that `object` declares holds the data member `entry`.
         const auto holds = [&](const ir_declaration& object, const scope_entry& entry,
                                scope_point point) {
-            if (object.name != "this" || entry.kind != scope_model::entry_kind::object ||
-                object.type.kind != type_kind::name) {
-                return false;
-            }
-            auto name = std::string{object.type.is_global ? "::" : ""};
-            for (const auto& component : object.type.components) {
-                if (&component != &object.type.components.front()) name += "::";
-                name += component.identifier;
-            }
-            const auto* base = scopes.lookup(name, point);
-            return base != nullptr && base->kind == scope_model::entry_kind::type &&
-                scopes.member(*base, entry.name) == &entry;
+            return object.name == "this" && entry.kind == scope_model::entry_kind::object &&
+                scopes.base_member(object.type, entry.name, point) == &entry;
         };
         auto initialized = std::set<const ir_declaration*>{};
         auto reported = std::set<const ir_declaration*>{};
