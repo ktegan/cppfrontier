@@ -1355,8 +1355,7 @@ auto block_parser::parse_return(const token& current) -> step {
     ++index;
     // `return :T = value;` returns a typed temporary.
     const auto typed_temporary = context.token_at(index).text == ":" &&
-        (context.token_at(index + 1).kind == token_kind::identifier ||
-         context.token_at(index + 1).text == "::");
+        is_type_start(tokens, index + 1);
     // A function expression that extraction left in place is incomplete.
     const auto function_expression = context.token_at(index).text == ":" &&
         (context.token_at(index + 1).text == "(" || context.token_at(index + 1).text == "<");
