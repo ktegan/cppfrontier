@@ -1456,3 +1456,10 @@ TEST_CASE("a repeated ':' or '=' is reported once, at the second",
     CHECK(rejects_once("N: namespace = = { }\n", "repeated-token", 1, 16));
     CHECK(rejects_once("x: int = = 1;\n", "repeated-token", 1, 10));
 }
+
+TEST_CASE("a '::' without a name after it is reported at the '::'",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    std:: << 1;\n}\n", "incomplete-expression", 2, 8));
+    CHECK(rejects_once("main: () = {\n    std::;\n}\n", "incomplete-expression", 2, 8));
+    CHECK(rejects_once("main: () = {\n    x;\n}\n", "unused-expression-statement", 2, 5));
+}

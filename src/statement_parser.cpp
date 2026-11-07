@@ -69,7 +69,6 @@ auto is_single_operand_expression(const token_list& tokens, std::size_t begin, s
     ++position;
     if (position == end) return true;
     if (tokens[position].kind != token_kind::punctuation) return false;
-    if (tokens[position].text == "::") return true;
     if (tokens[position].text == "." || tokens[position].text == "->") {
         ++position;
         return position + 1 == end && is_operand_token(tokens[position]);
