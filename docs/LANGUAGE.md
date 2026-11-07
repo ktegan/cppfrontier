@@ -34,8 +34,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   Cpp1 code names; a namespace at file scope reopens it, and an object or
   function does not hide a namespace before `::`.
 - **Fundamental aliases.** Exactly the aliases of common.md "Fundamental data
-  types" are keywords, `uint` included, so none can be declared as a name;
-  `f32` and `f64` are ordinary names.
+  types" are keywords, `uint` included, so none can be declared as a name
+  (`fundamental-type-name` before `:` or `:=`); `f32` and `f64` are ordinary
+  names.
 - **Anonymous objects.** An object can have an anonymous name or an
   anonymous type, not both: `_ := f();` and `_: _ = f();` are
   `anonymous-object` in every scope. `_ := f()` is one character from

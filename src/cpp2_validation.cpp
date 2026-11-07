@@ -994,7 +994,8 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
 
 }
 
-// A name before `:` or `:=` is declared, so is not qualified; a conversion
+// A name before `:` or `:=` is declared, so is not qualified, a Cpp1
+// keyword or a fundamental alias such as `i32`; a conversion
 // function `operator std::string:` names its type, and a name after `:` is a
 // type, as in `x: int := 1`, which the type's check reports.
 auto validate_declaration_names(const token_list& tokens,
@@ -1011,6 +1012,14 @@ auto validate_declaration_names(const token_list& tokens,
             diagnostics.push_back({
                 "cpp1-keyword-name", diagnostic_severity::error, name.span,
                 "'" + name.text + "' is a Cpp1 keyword, so it cannot be declared as a name"});
+            continue;
+        }
+        if ((next == ":" || next == ":=") && !name.escaped_identifier &&
+            is_fundamental_type_keyword(name.text)) {
+            diagnostics.push_back({
+                "fundamental-type-name", diagnostic_severity::error, name.span,
+                "'" + name.text + "' is a Cpp2 fundamental type, so it cannot be declared as a "
+                "name"});
             continue;
         }
         if (name.kind != token_kind::identifier || name.text.find("::") == std::string::npos ||

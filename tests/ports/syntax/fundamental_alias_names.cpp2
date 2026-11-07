@@ -1,10 +1,18 @@
 // Source: common.md "Fundamental data types": `u8`, `i32` and the other
 // fundamental aliases are keywords, so they cannot be declared as names, as a
-// template parameter `<u8>` that `x: u8` would not mean.
+// template parameter `<u8>` that `x: u8` would not mean, a parameter, a
+// member, an object or a statement parameter.
 // expect-error: expected a template parameter name
-// expect-error: expected a parameter name with an optional type
-// expect-error: member declaration must begin with a name
+// expect-error: fundamental_alias_names.cpp2(12,5): error: 'i32' is a Cpp2 fundamental type, so it cannot be declared as a name
+// expect-error: fundamental_alias_names.cpp2(13,13): error: 'uint' is a Cpp2 fundamental type, so it cannot be declared as a name
+// expect-error: fundamental_alias_names.cpp2(14,1): error: 'i16' is a Cpp2 fundamental type, so it cannot be declared as a name
+// expect-error: fundamental_alias_names.cpp2(16,11): error: 'i64' is a Cpp2 fundamental type, so it cannot be declared as a name
+// expect-error: fundamental_alias_names.cpp2(17,5): error: 'u8' is a Cpp2 fundamental type, so it cannot be declared as a name
 f: <u8> (x: u8) -> int = x;
 g: (i32: int) -> int = 1;
 S: type = { uint: int = 1; }
-main: () = { }
+i16: int = 3;
+main: () = {
+    (copy i64 := 0) while i64 < 2 next i64++ { }
+    u8 := 1;
+}
