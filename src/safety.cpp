@@ -3838,9 +3838,8 @@ auto check_namespace_object_reads(const ir_program& program, const scope_model& 
         const auto point = scopes.inside((*reader)->symbol);
         if (!point.valid()) continue;
         auto reported = false;
-        // A read of `name`, at token `at` of the initializer, which ends before
-        // token `after` of `in`.
-        const auto read = [&](const expression_text& in, std::size_t at, std::size_t after,
+        // A read of `name`, at `at`, which ends before token `after` of `in`.
+        const auto read = [&](const expression_text& in, source_span at, std::size_t after,
                               const std::string& name) {
             if (reported || address_taken(in, after)) return;
             const auto* entry = scopes.lookup(name, point);
@@ -3849,22 +3848,36 @@ auto check_namespace_object_reads(const ir_program& program, const scope_model& 
                 [&](const ir_declaration* object) { return object->symbol == entry->symbol; });
             if (later == objects.end()) return;
             reported = true;
-            diagnostics.push_back({"use-before-initialization", diagnostic_severity::error,
-                token_span(text, at, (*reader)->span),
+            diagnostics.push_back({"use-before-initialization", diagnostic_severity::error, at,
                 "'" + name + "' is used before it was initialized (namespace-scope "
                 "objects are initialized in the order they are declared)"});
         };
         for_each_mention(text.tree(), [&](const mention& value) {
             if (value.compile_time || value.function_name) return;
-            read(*value.text, value.path.front(), value.token + 1, value.name());
+            const auto at = value.capture != nullptr
+                ? token_span(*value.capture, value.token, (*reader)->span)
+                : token_span(text, value.path.front(), (*reader)->span);
+            read(*value.text, at, value.token + 1, value.name());
         }, &program.function_expressions);
-        // A qualified name, `N::x`, is no mention; `at` is the token of the
-        // initializer that holds an interpolation's.
-        const auto qualified = [&](const auto& self, const expression_text& in,
-                                   const expression& node, std::optional<std::size_t> at) -> void {
+        // A qualified name, `N::x`, is no mention, also in a capture. `located`
+        // is the text that holds `in`'s tokens, or null in an interpolation,
+        // which `at` locates.
+        const auto qualified = [&](const auto& self, const parsed_expression* located,
+                                   const expression_text& in, const expression& node,
+                                   source_span at) -> void {
             if (node.kind == expression_kind::name) {
-                if (const auto name = name_spelling(in, node); name.find("::") != name.npos) {
-                    read(in, at.value_or(node.first), node.last, name);
+                const auto name = name_spelling(in, node);
+                if (name.find("::") != name.npos) {
+                    read(in, located != nullptr ? token_span(*located, node.first, at) : at,
+                         node.last, name);
+                }
+                else if (const auto* found = is_function_expression_name(name)
+                             ? find_function_expression(program.function_expressions, name)
+                             : nullptr) {
+                    for (const auto& capture : found->captures) {
+                        self(self, &capture.expression, capture.expression.tree(),
+                             capture.expression.tree().root, at);
+                    }
                 }
                 return;
             }
@@ -3873,7 +3886,8 @@ auto check_namespace_object_reads(const ir_program& program, const scope_model& 
                     if (in.tokens[index].kind != expression_token_kind::string) continue;
                     for (const auto& nested : interpolated_expressions(in.tokens[index].text)) {
                         const auto parsed = parse_expression_text(nested);
-                        self(self, parsed, parsed.root, at.value_or(index));
+                        self(self, nullptr, parsed, parsed.root,
+                             located != nullptr ? token_span(*located, index, at) : at);
                     }
                 }
                 return;
@@ -3881,10 +3895,12 @@ auto check_namespace_object_reads(const ir_program& program, const scope_model& 
             const auto children = node.kind == expression_kind::member ? std::size_t{1}
                                                                         : node.children.size();
             for (auto index = std::size_t{0}; index < children; ++index) {
-                if (!compile_time_child(in, node, index)) self(self, in, node.children[index], at);
+                if (!compile_time_child(in, node, index)) {
+                    self(self, located, in, node.children[index], at);
+                }
             }
         };
-        qualified(qualified, text.tree(), text.tree().root, std::nullopt);
+        qualified(qualified, &text, text.tree(), text.tree().root, (*reader)->span);
     }
 }
 
