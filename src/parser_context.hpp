@@ -123,13 +123,29 @@ auto token_operand(const Tokens& tokens) {
     };
 }
 
+// Whether the `<` at `open` follows a name that a `:` begins, as in
+// `:std::array<` or `x: *const N::box<`, which is a type.
+template<class Tokens>
+auto follows_typed_name(const Tokens& tokens, std::size_t open) -> bool {
+    if (open == 0 || tokens[open - 1].kind != token_kind::identifier) return false;
+    auto at = open - 1;
+    while (at > 1 && tokens[at - 1].text == "::" &&
+           tokens[at - 2].kind == token_kind::identifier) {
+        at -= 2;
+    }
+    while (at != 0 && (tokens[at - 1].text == "*" || tokens[at - 1].text == "const")) --at;
+    return at != 0 && tokens[at - 1].text == ":";
+}
+
 // The `>` in [open, end) closing the template list that the `<` at `open`
-// begins, read as in a type when `type`, or nullopt when it begins none.
-// `tokens` is a sequence of tokens such as a `token_list`.
+// begins, read as in a type when `type` or after a `:` and a name, or nullopt
+// when it begins none. `tokens` is a sequence of tokens such as a `token_list`.
 template<class Tokens>
 auto template_list_close(const Tokens& tokens, std::size_t open, std::size_t end, bool type)
     -> std::optional<std::size_t> {
-    if (type || (open != 0 && tokens[open - 1].text == ":")) return angle_close(tokens, open, end);
+    if (type || (open != 0 && tokens[open - 1].text == ":") || follows_typed_name(tokens, open)) {
+        return angle_close(tokens, open, end);
+    }
     if (open == 0 || tokens[open - 1].kind != token_kind::identifier) return std::nullopt;
     const auto close = detail::template_argument_close(token_text(tokens), token_operand(tokens),
                                                        open, tokens.size());

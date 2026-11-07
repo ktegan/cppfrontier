@@ -101,7 +101,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   value, so `std::integral_constant<int, :int = 0>` parses (#790), and so does
   a `,` in the typed value's type, `f<:std::array<int, 3> = (1, 2, 3)>()`.
 - In a type, a template argument may hold a shift, as in
-  `x: std::array<int, 1 << 3> = ();`; upstream rejects it.
+  `x: std::array<int, 1 << 3> = ();` and the unnamed object
+  `u := :std::array<int, 1 << 3> = ();`; upstream rejects both.
 - A parameter with a deduced default, `y := 2`, gets a defaulted template
   parameter (`template<typename __cpp2_default_y = std::remove_cvref_t<decltype(2)>>`)
   so the argument can be omitted, and so does a typed `forward` parameter,
