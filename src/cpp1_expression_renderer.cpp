@@ -2030,16 +2030,25 @@ private:
         return verbatim(node, texts);
     }
 
-    // The declared type of the object a list assigned to `target`, a name,
-    // initializes: not a deduced type, a `decltype` type, a reference, or a
-    // `forward` parameter's type, which may deduce a reference.
+    // The declared type of the object a list assigned to `target`, a name or
+    // `this.name`, initializes: not a deduced type, a `decltype` type, a
+    // reference, or a `forward` parameter's type, which may deduce a reference.
     [[nodiscard]] auto list_target_type(const expression& target) const -> const type_id* {
-        if (options_.scopes == nullptr || !options_.point.valid() ||
-            target.kind != expression_kind::name || target.last != target.first + 1) {
-            return nullptr;
+        if (options_.scopes == nullptr || !options_.point.valid()) return nullptr;
+        const auto single = [](const expression& node) {
+            return node.kind == expression_kind::name && node.last == node.first + 1;
+        };
+        const auto* found = static_cast<const scope_model::entry*>(nullptr);
+        if (single(target)) {
+            found = options_.scopes->lookup(std::string{token(target.first)}, options_.point);
         }
-        const auto* found = options_.scopes->lookup(std::string{token(target.first)},
-                                                    options_.point);
+        else if (target.kind == expression_kind::member && token(target.op) == "." &&
+                 target.children.size() == 2 && single(target.children[0]) &&
+                 token(target.children[0].first) == "this" && single(target.children[1])) {
+            if (const auto* type = options_.scopes->enclosing_type(options_.point)) {
+                found = options_.scopes->member(*type, token(target.children[1].first));
+            }
+        }
         if (found != nullptr) found = options_.scopes->resolve(*found);
         if (found == nullptr || (found->kind != scope_model::entry_kind::object &&
                                  found->kind != scope_model::entry_kind::parameter)) {

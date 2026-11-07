@@ -19,8 +19,8 @@ show: (p: point) = std::cout << p.x << "," << p.y << " ";
 holder: <T> type = {
     public m: T = ();
     public all: std::vector<T> = ();
-    reset: (inout this) = { m = (); all = (); }
-    set: (inout this, v: T) = { m = (v); all = (v, v); }
+    reset: (inout this) = { m = (); this.all = (); }
+    set: (inout this, v: T) = { this.m = (v); all = (v, v); }
 }
 fill: <T> (inout v: std::vector<T>, x: T) = { v = (x, x, x); }
 move_to: (inout p: point) = { p = (7, 8); }

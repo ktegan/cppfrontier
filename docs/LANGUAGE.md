@@ -292,7 +292,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `= ()` is `T{a, b}` or `T{}`, in an `operator=` a member or base set from
   a list, by its declared initializer or a leading `m = (a, b);`, is assigned
   `M{a, b}`, and elsewhere an assignment `v = (a, b)` or `v = ()` to a local,
-  parameter or member `v: T` is `v = T{a, b}` or `v = T{}`, so `()` assigns
+  parameter or member `v: T`, also as `this.v`, is `v = T{a, b}` or `v = T{}`, so `()` assigns
   the default value rather than what `{}` converts to; an assignment `v = (x)`
   is `v = {x}`, which a converting assignment takes, and the type is not named
   for a deduced, `decltype` or reference type or a `forward` parameter.
