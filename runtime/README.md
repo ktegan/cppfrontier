@@ -140,5 +140,8 @@ generated Cpp1 calls one.
 `cpp2comprehension.h` is this project's own: the `cpp2::comprehend` overloads
 of experiment `comprehension`, included when the generated Cpp1 calls one.
 
+This project's headers include no standard header after `cpp2util.h`'s
+`import std.compat;` (`-import-std`), which GCC cannot compile.
+
 To update, copy upstream's `include/*.h` here and run `patch -p2 < upstream.patch`,
 `patch -p2 < experiments.patch` and `patch -p2 < regex.patch` in this directory.

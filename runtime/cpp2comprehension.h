@@ -12,11 +12,14 @@
 #ifndef CPP2COMPREHENSION_H_INCLUDED
 #define CPP2COMPREHENSION_H_INCLUDED
 
+//  After cpp2util.h's `import std.compat;`, the standard headers are not included.
+#if !defined(CPP2_IMPORT_STD) || !defined(__cpp_lib_modules)
 #include <concepts>
 #include <optional>
 #include <ranges>
 #include <type_traits>
 #include <utility>
+#endif
 
 namespace cpp2 {
 

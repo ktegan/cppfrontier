@@ -137,7 +137,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   is list-initialized, `k: P == 4;` as `P k {4}`, as a typed object is.
   One whose type names its enclosing type, as an `@enum`'s enumerators do,
   or one of that type's nested types, whose constructors and enumerators
-  cannot be evaluated in it, is defined right after its outermost type when
+  cannot be evaluated in it, or a type enclosing that type or a nested type
+  of one, also through a type alias (`inner: type = { k: point == 5; }`
+  beside a nested `point`), is defined right after its outermost type when
   that type defines its constexpr functions in it (they name no type outside it) and the alias
   names no function and nothing declared later, so a constant after the type
   can evaluate it; otherwise it is defined after all type definitions. So is
@@ -150,7 +152,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   One defined after the type follows the constants its type and value name
   and the aliases of the nested types they name, as `pick: color ==
   color::green;` follows a later nested `@enum` `color`'s enumerators; a
-  nested type's aliases follow the enclosing type's aliases they name. A
+  nested type's aliases follow the enclosing type's aliases they name, and a
+  nested type is defined after a later nested type whose constant a constant
+  defined in it names, at any depth (`first: type = { k: int == second::k; }`). A
   constexpr member function is defined in its type unless it names a type
   outside its outermost type that is declared after it or needs it complete
   (holding it whole, deriving from it or naming it in its template head,
@@ -160,6 +164,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   other than its parameters, its locals and members after `.`), a function whose return type is deduced and that is not constexpr,
   or a later constexpr member function in its outermost type whose return
   type is deduced or one that is defined after the types.
+- **Member names.** A member of a type cannot have the type's name
+  (`member-named-type`), which in Cpp1 names its constructors; a function,
+  nested type or data member with it does not compile there.
 - **Templates.** Metafunctions come before template parameters, and a
   trailing comma in `<...>` is dropped, as in every list; any other empty
   template parameter or argument is diagnosed, as is a `=` without a
@@ -298,7 +305,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   a list, by its declared initializer or a leading `m = (a, b);`, is assigned
   `M{a, b}`. Elsewhere an assignment `v = (a, b)` or `v = ()` to a local,
   parameter or member `v: T`, also as `this.v`, where `T` is a Cpp2 type, or
-  an alias of one, with an `operator=` that takes `that` or none, is
+  an alias of one, with an `operator=` that takes `that` other than a move
+  constructor `(out this, move that)`, or with no `operator=`, is
   `v = T{a, b}` or `v = T{}`, so `()` assigns the default value rather than
   what `{}` converts to; otherwise, and for `v = (x)`, the list is braced,
   `v = {x}`, which a converting assignment takes.
@@ -336,7 +344,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   type names the type's template parameters deduces them, as an `in`
   parameter does, through a deduction guide for each number of arguments,
   unless a parameter's type names a member of the type or, without a
-  default, is deduced.
+  default, is deduced, or a Cpp1 line declares a deduction guide for the
+  type (`box(T) -> box<T>;`).
 - **`forward` arguments.** `forward x` and `forward x.member` forward a
   `forward` parameter, of a function or a statement or loop, before its last
   use. An argument that does not begin with the name of one is
@@ -865,7 +874,7 @@ leaves open.
   The literal `0` is passed as `cpp2::impl::zero`, which a comparison
   category, such as the result of `<=>`, compares with as the literal, so
   `(a <=> b) < 0` works; any other operand is compared with `0`.
-  A chain `a < b <= c` evaluates each operand once and copies none; in a `requires` clause
+  A chain `a < b <= c` evaluates each operand once, in order, and copies none; in a `requires` clause
   or a type, which is a constant or unevaluated, it repeats `b` instead, as
   `cmp_less(a,b) && cmp_less_eq(b,c)`, so that each declaration of a
   template has the same signature.
@@ -882,6 +891,17 @@ leaves open.
 
 ## Metafunctions
 
+- **Repeated metafunctions.** A metafunction written twice on one type with
+  the same arguments is `metafunction-repeated`, since it would generate its
+  members twice; `@autodiff<"suffix=_d2">` after `@autodiff` is another use.
+- **Combinations.** A metafunction whose check rejects a member that an
+  earlier metafunction generated reports `metafunction-combination` at the
+  type, once for the two, naming both: `@value @enum` is "'@enum' cannot
+  follow '@value', which generates 'operator<=>'". `@polymorphic_base`, which
+  is not copyable, cannot follow `@enum`, `@flag_enum`, `@struct` or
+  `@cpp1_rule_of_zero`, which leave the type's copy to Cpp1. `@hashable`
+  before `@enum` or `@regex` cannot hash the member they give a type
+  (`hashable-untyped-member`).
 - **Reserved members.** A metafunction reserves exactly the names it
   generates, such as `_value`, `_storage`, `_discriminator` and `@union`'s
   `is_`/`set_` accessors; a member declared with one is
@@ -892,6 +912,8 @@ leaves open.
   accessors cannot name, is `union-anonymous-alternative`. A union generates
   its default, copy and move constructors and assignments and its destructor,
   so declaring one is `union-special-member`; converting ones are allowed.
+  An alternative has a type and is not `const`, since `set_` assigns it
+  (`union-alternative-type`).
   Any Cpp2 type can be an alternative, a pointer or function pointer
   included. A move-only alternative keeps the generated copy members, since
   constraining them without types would work only in
@@ -905,7 +927,8 @@ leaves open.
   a name followed by anything but `:` or `;` is
   `missing-declaration-separator`, so `b = 5;` and `c == 6;` are rejected.
   An enum named `type` is `enum-named-type`, since its enumerators,
-  `a: type == 0`, would be type aliases.
+  `a: type == 0`, would be type aliases. An enum has no base type
+  (`enum-base`), since its value is its only data.
 - **`@regex`** follows Perl's documented rules and diagnoses what Perl
   rejects. Where Perl's result depends on its optimizer, a group in a loop
   keeps its last successful match, as PCRE and Python do; a result perlre

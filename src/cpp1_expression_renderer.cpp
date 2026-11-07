@@ -1739,11 +1739,24 @@ private:
         return verbatim(node, texts);
     }
 
+    // A subscript that is not checked; a first index that begins with a
+    // lambda, as a UFCS call's macro expands to, is parenthesized, since `[[`
+    // begins an attribute.
+    auto unchecked_subscript(const expression& node) -> std::string {
+        auto texts = render_children(node, receiver(node.children.front()));
+        if (texts.size() > 1 && (texts[1].starts_with('[') || texts[1].starts_with("CPP2_UFCS"))) {
+            texts[1] = "(" + texts[1] + ")";
+        }
+        return verbatim(node, texts);
+    }
+
     // A single-index subscript is bounds checked, as upstream.
     auto render_subscript(const expression& node) -> std::string {
-        if (!options_.check_subscripts || node.children.size() != 2) return postfix_chain(node);
+        if (!options_.check_subscripts || node.children.size() != 2) {
+            return unchecked_subscript(node);
+        }
         // `xs...[0]` indexes a pack (C++26), which is not a subscript.
-        if (token(node.op - 1) == "...") return postfix_chain(node);
+        if (token(node.op - 1) == "...") return unchecked_subscript(node);
         const auto& index = node.children[1];
         const auto literal = index.kind == expression_kind::literal &&
             index.last == index.first + 1 && is_integer_literal(token(index.first));
@@ -1815,8 +1828,9 @@ private:
     // `a < b` is `cpp2::impl::cmp_less(a,b)`, which rejects mixed-sign integers (safety.md).
     // A comparison with an `either_sign_literal` is `cmp_less_literal(a,b)`, which
     // rejects only `bool` operands.
-    // `a < b <= c` evaluates each operand once, and copies none:
-    // `[](auto&& _0, auto&& _1, auto&& _2){ return cmp_less(_0,_1) && cmp_less_eq(_1,_2); }(a, b, c)`,
+    // `a < b <= c` evaluates each operand once, in order, and copies none:
+    // `[](auto&& _0){ return [&](auto&& _1){ return [&](auto&& _2){ return
+    // cmp_less(_0,_1) && cmp_less_eq(_1,_2); }; }; }(a)(b)(c)`,
     // or with `constant`, `(cmp_less(a,b) && cmp_less_eq(b,c))`.
     // Chains mixing `<` with `>`, or containing `!=`, are rendered unchanged.
     auto render_comparison_chain(const expression& node, const std::vector<std::string>& texts)
@@ -1871,14 +1885,22 @@ private:
             return zero(node.children[index], texts[index]) ||
                 either_sign_literal(node.children[index]);
         };
-        auto parameters = std::string{};
-        auto arguments = std::string{};
+        // Each operand is the argument of a call that the call before it, which
+        // returns the next lambda, is sequenced before.
+        auto lambdas = std::string{};
+        auto calls = std::string{};
+        auto ends = std::string{};
         for (auto index = std::size_t{0}; index < node.children.size(); ++index) {
             if (literal(index)) continue;
-            if (!parameters.empty()) parameters += ", ";
-            if (!arguments.empty()) arguments += ", ";
-            parameters += "auto&& _" + std::to_string(index);
-            arguments += texts[index];
+            lambdas += std::string{calls.empty() ? "[]" : "[&]"} + "(auto&& _" +
+                std::to_string(index) + "){ return ";
+            calls += "(" + texts[index] + ")";
+            ends += "; }";
+        }
+        if (calls.empty()) {
+            lambdas = "[]{ return ";
+            calls = "()";
+            ends = "; }";
         }
         const auto operand = [&](std::size_t index) {
             return literal(index) ? texts[index] : "_" + std::to_string(index);
@@ -1888,7 +1910,7 @@ private:
             if (!body.empty()) body += " && ";
             body += checked(index, operand(index - 1), operand(index));
         }
-        return "[](" + parameters + "){ return " + body + "; }(" + arguments + ")";
+        return lambdas + body + ends + calls;
     }
 
     [[nodiscard]] auto known_integer(const expression& node) const -> bool {
@@ -2081,8 +2103,19 @@ private:
             }
             const auto* assignment = scopes.member(*named, "operator=");
             if (assignment == nullptr) return &found->type;
+            const auto passing = [&](const auto* overload, std::string_view name) {
+                const auto* parameter = scopes.parameter_of(overload->symbol, name);
+                return parameter == nullptr || parameter->declared_parameter == nullptr
+                    ? std::optional<passing_style>{}
+                    : parameter->declared_parameter->passing;
+            };
             for (const auto* overload : scopes.overloads(*assignment)) {
-                if (scopes.parameter_of(overload->symbol, "that") != nullptr) return &found->type;
+                // `(out this, move that)` is only a move constructor.
+                const auto that = passing(overload, "that");
+                if (that && (that != passing_style::move ||
+                             passing(overload, "this") != passing_style::out)) {
+                    return &found->type;
+                }
             }
             return nullptr;
         }

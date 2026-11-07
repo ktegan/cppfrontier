@@ -109,6 +109,8 @@ struct ir_declaration final : declaration_signature {
     special_member_kind special_member = special_member_kind::none;
     bool is_static_function = false;
     bool is_generated = false;
+    // The metafunction that added this member to its type, if one did.
+    std::string generated_by;
     // A converting constructor that generates no converting assignment, as
     // `@newtype`'s from its underlying type.
     bool generates_no_assignment = false;

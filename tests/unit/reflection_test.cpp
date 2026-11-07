@@ -1203,7 +1203,6 @@ TEST_CASE("A metafunction reserves the names it generates",
               "in a '@adt' type, the name 'as_A'"},
              {"V: @adt type = { A: (x: int); cpp2_adt_value: (y: int); }\n",
               "in a '@adt' type, the name 'cpp2_adt_value'"},
-             {"X: @adt type = { X: (x: int); }\n", "in a '@adt' type, the name 'X'"},
              {"E: @enum type = { a; _value; }\n", "in a '@enum' type, the name '_value'"},
              {"U: @union type = { i: int; _storage: int == 1; }\n",
               "in a '@union' type, the name '_storage'"},
@@ -1233,11 +1232,33 @@ TEST_CASE("A generated name is reserved at the member that reuses it", "[reflect
     // @singleton always generates instance().
     CHECK(reserved_at("S: @singleton type = { instance: int = 0; }\n") == 24u);
     CHECK(reserved_at("S: @singleton type = { instance: (x: int) -> int = x; }\n") == 24u);
-    // A function named after its type clashes with the generated constructors.
-    CHECK(reserved_at("V: @value type = { x: int = 0; V: (this) = { } }\n") == 32u);
     // Two written enumerators are a redeclaration, which Cpp1 reports.
     CHECK_FALSE(reserved_at("E: @enum type = { a; b := 1; a := 2; }\n"));
     CHECK_FALSE(reserved_at("E: @flag_enum type = { a; a; }\n"));
+}
+
+TEST_CASE("A member cannot have its type's name", "[reflection][hunt]") {
+    const auto named_type_at = [](const std::string& source) {
+        const auto result = cppfrontier::translator{}.translate_source(source);
+        auto columns = std::vector<std::uint32_t>{};
+        for (const auto& issue : result.diagnostics) {
+            CHECK(issue.code == "member-named-type");
+            columns.push_back(issue.span.begin.column);
+        }
+        return columns;
+    };
+    CHECK(named_type_at("V: @value type = { x: int = 0; V: (this) = { } }\n") ==
+          std::vector<std::uint32_t>{32});
+    CHECK(named_type_at("E: @enum type = { a; E; }\n") == std::vector<std::uint32_t>{22});
+    CHECK(named_type_at("T: type = { T: int = 0; }\n") == std::vector<std::uint32_t>{13});
+    CHECK(named_type_at("B: <X> type = { B: type = { } }\n") == std::vector<std::uint32_t>{17});
+    CHECK(named_type_at("N: namespace = { N: int = 0; }\n").empty());
+    auto options = cppfrontier::translation_options{};
+    REQUIRE(options.experiments.enable("adt"));
+    const auto adt = cppfrontier::translator{}.translate_source("X: @adt type = { X: (x: int); }\n",
+                                                                options);
+    REQUIRE(adt.diagnostics.size() == 1);
+    CHECK(adt.diagnostics.front().code == "member-named-type");
 }
 
 TEST_CASE("A misplaced this-specifier is reported once at the specifier", "[reflection][hunt]") {

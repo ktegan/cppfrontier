@@ -1,0 +1,16 @@
+// Source: UPSTREAM_AUDIT.md "Out-of-line member functions": a nested type that
+// holds a member through a type alias of a later nested type follows that type.
+#include <iostream>
+O: type = {
+    inner: type = { public p: inner_alias = (); }
+    inner_alias: type == point;
+    point: type = { public x: int = 7; }
+}
+pa: type == pt;
+H: type = { public p: pa = (); }
+pt: type = { public x: int = 8; }
+main: () = {
+    i: O::inner = ();
+    h: H = ();
+    std::cout << i.p.x << h.p.x << "\n";
+}

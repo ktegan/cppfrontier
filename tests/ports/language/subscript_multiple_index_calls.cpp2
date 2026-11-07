@@ -1,0 +1,19 @@
+// Source: cppreference "Subscript operator" (C++23 multidimensional
+// subscript): a subscript with several indexes is not bounds checked, and its
+// first index may begin with a UFCS call or a function expression, which
+// lower to lambdas that cannot follow `[` directly, since `[[` begins an
+// attribute. Upstream's output does not compile.
+#include <iostream>
+#include <vector>
+
+grid: type = {
+    operator[]: (this, i: int, j: int) -> int = i * 10 + j;
+}
+
+main: () = {
+    v: std::vector<int> = (1, 2, 3);
+    g: grid = ();
+    std::cout << g[v.front(), v.back()] << "\n";
+    std::cout << g[:() -> int = 4;(), v.front()] << "\n";
+    std::cout << g[v[1], v.ssize()] << "\n";
+}

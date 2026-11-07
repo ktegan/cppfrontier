@@ -388,3 +388,14 @@ TEST_CASE("@autodiff diagnoses a function template", "[autodiff][hunt]") {
         CHECK_FALSE(has_message(result, "Generated code is not valid"));
     }
 }
+
+TEST_CASE("@autodiff on a function is reported once", "[autodiff][hunt]") {
+    for (const auto* options : {"", "<\"bogus\">"}) {
+        const auto result = cppfrontier::translator{}.translate_source(
+            std::string{"f: @autodiff"} + options + " (x: double) -> double = x;\n");
+        INFO(options);
+        REQUIRE(result.diagnostics.size() == 1);
+        CHECK(result.diagnostics.front().message ==
+              "'@autodiff' can only be applied to a type declaration");
+    }
+}
