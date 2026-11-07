@@ -1164,9 +1164,10 @@ auto block_parser::parse_loop_or_branch(const token& current, bool is_labeled_lo
             ++index;
             if (context.token_at(index).text != "{") {
                 auto body_index = index;
+                const auto reported = context.diagnostic_count();
                 parse_block(body, body_index, terminating_token,
                             depth + 1, true);
-                if (body_index == index) {
+                if (body_index == index && context.diagnostic_count() == reported) {
                     context.add_diagnostic(
                         "expected-body", diagnostic_severity::error,
                         context.token_at(index).span,
@@ -2071,7 +2072,7 @@ auto statement_parser::parse_block(std::vector<std::unique_ptr<statement>>& stat
     if (depth > max_nesting_depth) {
         context.add_diagnostic(
             "statement-depth-limit-exceeded", diagnostic_severity::error,
-            terminating_token.span,
+            context.token_at(index).span,
             "statements are nested more than " + std::to_string(max_nesting_depth) +
                 " levels deep");
         return;
