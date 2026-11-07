@@ -106,7 +106,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   token, is defined after it, in its namespaces, and namespace-scope objects
   keep their order of initialization. A function that calls its own name
   also follows that name's other overloads. Of definitions that wait for
-  each other, the earliest that waits only through member calls, `x.f()`,
+  each other, those of a cycle that waits for no other are defined first,
+  and of them the earliest that waits only through member calls, `x.f()`,
   which may call a member rather than `f`, and calls of functions whose
   result type is declared, which need only their declarations, is defined
   first, else the

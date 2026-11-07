@@ -5838,20 +5838,29 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 emit_definition(*next);
             }
         };
-        // Whether a waiting definition waits for itself through others.
-        const auto in_cycle = [&](std::size_t start) {
+        // The waiting definitions that `start` waits for, directly or through others.
+        const auto reached = [&](std::size_t start) {
             auto seen = std::set<std::size_t>{};
             auto pending = std::vector<std::size_t>{start};
             while (!pending.empty()) {
                 const auto current = pending.back();
                 pending.pop_back();
                 for (const auto other : waiting) {
-                    if (!waits_for(current, other)) continue;
-                    if (other == start) return true;
-                    if (seen.insert(other).second) pending.push_back(other);
+                    if (waits_for(current, other) && seen.insert(other).second) {
+                        pending.push_back(other);
+                    }
                 }
             }
-            return false;
+            return seen;
+        };
+        // Whether a waiting definition waits for itself through others.
+        const auto in_cycle = [&](std::size_t start) { return reached(start).contains(start); };
+        // Whether it is in a cycle that waits for nothing outside it.
+        const auto in_last_cycle = [&](std::size_t start) {
+            const auto others = reached(start);
+            return others.contains(start) && std::ranges::all_of(others, [&](std::size_t other) {
+                return reached(other).contains(start);
+            });
         };
         auto depth = std::size_t{0};
         for (std::size_t index = 0; index < definitions.size(); ++index) {
@@ -5875,9 +5884,10 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         }
         // Definitions that wait for each other, as through a name that only
         // seems to call a function, follow in source order, each with those
-        // that wait only for it, first one whose calls need only declarations:
-        // member calls, `x.f()`, which may call a member rather than `f`, and
-        // calls of a function whose result type is declared.
+        // that wait only for it, a cycle that waits for no other first, and in
+        // it first one whose calls need only declarations: member calls,
+        // `x.f()`, which may call a member rather than `f`, and calls of a
+        // function whose result type is declared.
         const auto waits_only_for_declarations = [&](std::size_t index) {
             return std::ranges::all_of(waiting, [&](std::size_t other) {
                 const auto& defined = *definitions[other].declaration;
@@ -5889,8 +5899,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         };
         while (!waiting.empty()) {
             auto first = std::ranges::find_if(waiting, [&](std::size_t index) {
-                return in_cycle(index) && waits_only_for_declarations(index);
+                return in_last_cycle(index) && waits_only_for_declarations(index);
             });
+            if (first == waiting.end()) first = std::ranges::find_if(waiting, in_last_cycle);
             if (first == waiting.end()) first = std::ranges::find_if(waiting, in_cycle);
             emit_waiting(first == waiting.end() ? *waiting.begin() : *first);
         }
