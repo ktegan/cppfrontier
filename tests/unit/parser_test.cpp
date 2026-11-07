@@ -348,6 +348,12 @@ TEST_CASE("static is rejected on local aliases", "[parser][locals][static][diagn
     CHECK(has_diagnostic(parsed, "static-alias"));
 }
 
+TEST_CASE("static is rejected on local deduced aliases", "[parser][locals][static][diagnostics][hunt]") {
+    const auto parsed = parse_source("f: () -> int = { static value :== 42; return value; }\n");
+    CHECK(has_diagnostic(parsed, "static-alias"));
+    CHECK(parsed.diagnostics.size() == 1);
+}
+
 TEST_CASE("static is rejected at type and namespace scope", "[parser][static][diagnostics][hunt]") {
     for (const auto* source : {"t: type = { static x: int = 1; }\n",
                                "t: type = { public static f: () = {} }\n",

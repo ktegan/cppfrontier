@@ -635,6 +635,11 @@ auto block_parser::flush() -> void {
             // `name :== value` lexes as `:=` `=` and declares a deduced alias.
             const auto is_deduced_alias = inferred && prefix.name + 3 < index &&
                 tokens[prefix.name + 2].text == "=";
+            if (is_deduced_alias && prefix.is_static) {
+                context.add_diagnostic(
+                    "static-alias", diagnostic_severity::error, span,
+                    "'static' is only allowed on function-local objects, not aliases");
+            }
             const auto initializer_begin = inferred
                 ? prefix.name + (is_deduced_alias ? 3 : 2) : prefix.name + 3;
             // `x := i32 = 300` assigns to a type; `x: i32 = 300` was meant.
