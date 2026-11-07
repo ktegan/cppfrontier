@@ -1220,6 +1220,9 @@ auto validate_expression(const token_list& tokens, const experiment_set& experim
     validate_pointer_to_member(tokens, diagnostics);
     validate_cpp1_words(tokens, diagnostics);
     validate_legacy_types(tokens, diagnostics);
+    validate_template_arguments(tokens, roles.template_close, diagnostics);
+    validate_function_type_colon(tokens, diagnostics);
+    validate_typed_value_initializer(tokens, diagnostics);
     validate_inspect(tokens, experiments, diagnostics, true);
     validate_interpolations(tokens, experiments, diagnostics);
 }
