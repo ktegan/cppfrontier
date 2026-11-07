@@ -1,0 +1,26 @@
+// Source: hello-world.md "Order-independent by default": a type alias defined
+// after a type that holds its user whole moves ahead of that user, past the
+// holder, since it only names the holder, which is declared ahead; here
+// through a @union's member and a plain member, in a namespace and as a
+// template alias.
+D: @union type = {
+    num: double;
+    arr: std::shared_ptr<A>;
+}
+N: namespace = {
+    E: type = { public items: Many<J> = (); }
+}
+J: type = {
+    public d: D = ();
+    public e: N::E = ();
+}
+A: type == std::vector<J>;
+N: namespace = {
+    Many: <T> type == std::vector<std::shared_ptr<T>>;
+}
+main: () = {
+    j: J = ();
+    j.d.set_arr(std::make_shared<A>(2));
+    j.e.items.push_back(std::make_shared<J>());
+    std::cout << j.d.arr()*.size() << " " << j.e.items.size() << "\n";
+}
