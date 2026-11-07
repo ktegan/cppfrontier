@@ -285,7 +285,8 @@ remove exception or RTTI syntax from user source.
   namespace-scope object, `==` constant, function, type or namespace alias
   named by the Cpp1 text of an earlier member of its namespace is declared (a constexpr function
   or a type defined) before that member, with the later constants and constexpr
-  functions it names, when nothing it names is declared between them; a
+  functions it names, when nothing it names is declared between them (a
+  namespace between them is declared ahead with its members that are); a
   constexpr function defined with the other functions moves its definition
   there, unless it calls a function with a deduced return type that is not
   yet defined. Namespace-scope objects need a declared type unless

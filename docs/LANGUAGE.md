@@ -61,7 +61,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   member function is defined in its type, where the types enclosing it are
   complete, unless it names another type, a later function or one whose
   return type is deduced and that is not constexpr. Either stays in place
-  when something it names, or a Cpp1 line, comes between the two. A constant
+  when something it names, or a Cpp1 line, comes between the two; a
+  namespace it names there does not, as `N` in `N::f()`. A constant
   that evaluates what is defined after the types (a constexpr member function
   defined after them, a type-scope constant defined after all type
   definitions, or a constexpr function or constant that names one) is

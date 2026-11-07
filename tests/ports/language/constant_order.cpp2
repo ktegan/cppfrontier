@@ -4,7 +4,8 @@
 // another; a constant moves before its first use together with the later
 // constants and constexpr functions it names. A namespace-scope object needs
 // a declared type unless it is a `==` constant (as upstream). A typed list
-// constant is list-initialized.
+// constant is list-initialized. A constant also moves past a namespace
+// whose member it names, which moves too (`S::k`, `M::base`, `Q::g`).
 holder: type = {
     public first: int = base;
     public second: int = derived;
@@ -25,9 +26,13 @@ counter: int = 40;
 sizes: std::array<int, 3> == (base, 5, 6);
 empty: std::array<int, 2> == ();
 
+S: type = { k: int == M::base + 1; }
+Q: namespace = { g: () -> int == 2; }
+M: namespace = { base: int == Q::g() + 1; }
+
 main: () = {
     h: holder = ();
     std::cout << h.first << " " << h.second << " " << h.third << " " << pick() << " "
-              << N::twice() << "\n";
+              << N::twice() << " " << S::k << "\n";
     std::cout << sizes[0] << sizes[2] << empty[1] << "\n";
 }
