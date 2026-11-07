@@ -1,6 +1,8 @@
 #include <cppfrontier/expression.hpp>
 #include <cppfrontier/pipeline.hpp>
 
+#include "cpp1_text.hpp"
+
 #include <algorithm>
 #include <functional>
 #include <limits>
@@ -21,6 +23,7 @@
 #include "ir_walk.hpp"
 #include "known_types.hpp"
 #include "mentions.hpp"
+#include "parser_context.hpp"
 #include "scope_model.hpp"
 
 namespace cppfrontier {
@@ -483,6 +486,13 @@ auto out_hint(const local_state& local) -> std::string {
         : "";
 }
 
+// How a diagnostic names a local, an `out` parameter or a named return value.
+auto described(const local_state& local) -> std::string {
+    return (local.named_return ? "named return value "
+            : local.returned   ? "out parameter "
+                               : "local variable ") + local.name;
+}
+
 auto merge_initialization(initialization_state first, initialization_state second)
     -> initialization_state {
     if (first == initialization_state::initialized &&
@@ -554,7 +564,7 @@ auto check_branch_initialization(analysis_state& before, const analysis_state& f
             second_state->second.initialization != initialization_state::partial) {
             diagnostics.push_back({
                 "initialization-branch-mismatch", diagnostic_severity::error, local.declaration,
-                "local variable " + local.name +
+                described(local) +
                     " must be initialized on both branches or neither branch"});
             diagnostics.push_back({
                 "initialization-branch-mismatch", diagnostic_severity::error, span,
@@ -868,7 +878,7 @@ auto report_uninitialized(const local_state& local, std::vector<diagnostic>& dia
     }
     diagnostics.push_back({
         "use-before-initialization", diagnostic_severity::error, local.declaration,
-        "local variable " + local.name +
+        described(local) +
             (local.initialization == initialization_state::partial
                 ? " must be initialized on every path" : " is never initialized") +
             out_hint(local)});
@@ -977,7 +987,7 @@ auto analyze_expression(const statement& statement, const parsed_expression& tex
         // An assignment that constructs `local` on some paths only.
         const auto report_mixed = [&](std::size_t token) {
             report_once(local, context.diagnostics, "use-before-initialization", at(token),
-                "local variable " + local.name + " cannot be initialized here, where it is "
+                described(local) + " cannot be initialized here, where it is "
                     "initialized on some paths only");
         };
         // A defer body is analyzed on each path that leaves its block, and an
@@ -1022,7 +1032,7 @@ auto analyze_expression(const statement& statement, const parsed_expression& tex
         if (access.assignment || access.out_argument) {
             if (loop_depth > local.loop_depth) {
                 report_once(local, context.diagnostics, "initialization-in-loop", at(access.position),
-                    "local variable " + local.name + " cannot be initialized inside a loop");
+                    described(local) + " cannot be initialized inside a loop");
             }
             else if (local.initialization == initialization_state::uninitialized) {
                 initialized.push_back(&local);
@@ -1044,12 +1054,12 @@ auto analyze_expression(const statement& statement, const parsed_expression& tex
         }
         if (access.read && reinitialized) {
             report_once(local, context.diagnostics, "use-before-initialization",
-                read_at, "local variable " + local.name +
+                read_at, described(local) +
                     " cannot be initialized here, where it is initialized on some paths only");
         }
         else if (access.read) {
             report_once(local, context.diagnostics, "use-before-initialization",
-                read_at, "local variable " + local.name + " is used " +
+                read_at, described(local) + " is used " +
                     (condition ? "in a condition " : "") + "before it was initialized" +
                     out_hint(local));
         }
@@ -1057,7 +1067,7 @@ auto analyze_expression(const statement& statement, const parsed_expression& tex
             if (loop_depth > local.loop_depth) {
                 report_once(local, context.diagnostics, "initialization-in-loop",
                     at(access.position),
-                    "local variable " + local.name + " cannot be initialized inside a loop");
+                    described(local) + " cannot be initialized inside a loop");
             }
             else if (local.initialization == initialization_state::uninitialized) {
                 local.initialization = initialization_state::partial;
@@ -1078,7 +1088,7 @@ auto analyze_expression(const statement& statement, const parsed_expression& tex
             }
             report_once(local, context.diagnostics, "initialization-order",
                 token_span(text, positions[index], statement.span),
-                "local variable " + local.name + " must be initialized before " + later->name +
+                described(local) + " must be initialized before " + later->name +
                 " (local variables must be initialized in the order they are declared)");
         }
     }
@@ -1098,7 +1108,7 @@ auto analyze_expression(const statement& statement, const parsed_expression& tex
             }
             report_once(*initialized[earlier], context.diagnostics, "initialization-order",
                 token_span(text, positions[later], statement.span),
-                "local variable " + initialized[earlier]->name +
+                described(*initialized[earlier]) +
                 " must be initialized before " + initialized[later]->name +
                 " (local variables must be initialized in the order they are declared)");
         }
@@ -1159,7 +1169,7 @@ auto check_reads(const statement& statement, const std::vector<const parsed_expr
         auto& local = state.locals.at(entry);
         if (is_pending(local)) {
             report_once(local, context.diagnostics, "use-before-initialization", at,
-                "local variable " + local.name + " is used before it was initialized" +
+                described(local) + " is used before it was initialized" +
                     out_hint(local));
         }
     }
@@ -1544,7 +1554,7 @@ auto analyze_expression_body(const ir_declaration& declaration, analysis_state& 
             report_once(local, context.diagnostics, "use-before-initialization",
                         access.read_span.value_or(
                             token_span(declaration.body, access.read_position, declaration.span)),
-                        "local variable " + local.name + " is used before it was initialized" +
+                        described(local) + " is used before it was initialized" +
                             out_hint(local));
         }
         else if (access.assignment || access.out_argument) {
@@ -1628,7 +1638,7 @@ auto check_entry_contracts(const ir_declaration& declaration, analysis_state& st
                     report_once(local, context.diagnostics, "use-before-initialization",
                                 access.read_span.value_or(
                                     token_span(*text, access.read_position, declaration.span)),
-                                "local variable " + local.name +
+                                described(local) +
                                     " is used before it was initialized");
                 }
             }
@@ -1792,7 +1802,7 @@ auto integer_signedness(const type_id& type) -> std::optional<bool>;
 class pointer_checker final {
 public:
     pointer_checker(const ir_program& program, const token_list& tokens)
-        : program_{program}, tokens_{tokens} {
+        : program_{program}, tokens_{&tokens} {
         for (auto index = std::size_t{0}; index < tokens.size(); ++index) {
             token_index_[key(tokens[index].span.begin)] = index;
         }
@@ -1810,13 +1820,24 @@ public:
         ir_detail::visit_declarations(program_.declarations, [&](const ir_declaration& value) {
             check_null_defaults(value.template_parameters);
         });
-        for (auto index = std::size_t{0}; index < tokens_.size(); ++index) {
-            check_use(index);
-        }
+        check_uses(*tokens_);
         return std::move(diagnostics_);
     }
 
 private:
+    // Checks the uses in `tokens`, and in the interpolations of its string literals.
+    auto check_uses(const token_list& tokens) -> void {
+        const auto* section = std::exchange(tokens_, &tokens);
+        for (auto index = std::size_t{0}; index < tokens.size(); ++index) {
+            check_use(index);
+        }
+        for (const auto& value : tokens) {
+            if (value.kind != token_kind::string_literal) continue;
+            for (const auto& part : parser_detail::interpolation_tokens(value)) check_uses(part);
+        }
+        tokens_ = section;
+    }
+
     struct shape final {
         int stars = 0;
         // A deduced type: the initializer's leading name and how it is used.
@@ -1830,13 +1851,13 @@ private:
     }
 
     auto text(std::size_t index) const -> std::string_view {
-        return index < tokens_.size() ? std::string_view{tokens_[index].text} : "";
+        return index < (*tokens_).size() ? std::string_view{(*tokens_)[index].text} : "";
     }
 
     // The name token `index` spells, without the `*` of `p*`.
     auto name_text(std::size_t index) const -> std::string_view {
         auto result = text(index);
-        if (tokens_[index].kind == token_kind::pointer_dereference) result.remove_suffix(1);
+        if ((*tokens_)[index].kind == token_kind::pointer_dereference) result.remove_suffix(1);
         return result;
     }
 
@@ -1846,7 +1867,7 @@ private:
         auto depth = std::size_t{0};
         while (text(index + depth) == "(") ++depth;
         if (depth > 0 && text(index + depth) == ")") return true;
-        if (index + depth >= tokens_.size() || !is_null_or_integer(tokens_[index + depth])) {
+        if (index + depth >= (*tokens_).size() || !is_null_or_integer((*tokens_)[index + depth])) {
             return false;
         }
         for (auto close = std::size_t{1}; close <= depth; ++close) {
@@ -1858,16 +1879,16 @@ private:
     auto name_token(const symbol& value) const -> std::optional<std::size_t> {
         const auto found = token_index_.find(key(value.span.begin));
         if (found == token_index_.end()) return std::nullopt;
-        for (auto index = found->second; index < tokens_.size() && index < found->second + 4;
+        for (auto index = found->second; index < (*tokens_).size() && index < found->second + 4;
              ++index) {
-            if (tokens_[index].text == value.name) return index;
+            if ((*tokens_)[index].text == value.name) return index;
         }
         return std::nullopt;
     }
 
     // The object, function or parameter token `index` names.
     auto referenced(std::size_t index) const -> const symbol* {
-        const auto found = references_.find(key(tokens_[index].span.begin));
+        const auto found = references_.find(key((*tokens_)[index].span.begin));
         if (found == references_.end()) return nullptr;
         const auto* value = find_symbol(program_, found->second);
         if (value == nullptr || (value->kind != declaration_kind::object &&
@@ -1916,9 +1937,9 @@ private:
             if (text(index) != ":" || text(index + 1) != "=") return result;
             index += 2;
         }
-        if (index >= tokens_.size()) return result;
+        if (index >= (*tokens_).size()) return result;
         // The initializer is a name, a call, or either dereferenced or with its address taken.
-        const auto& first = tokens_[index];
+        const auto& first = (*tokens_)[index];
         if (first.kind != token_kind::pointer_dereference &&
             first.kind != token_kind::identifier) {
             return result;
@@ -1928,7 +1949,7 @@ private:
         if (text(next) == "$") ++next;
         if (first.kind == token_kind::pointer_dereference) result.dereferences = 1;
         const auto called = first.kind == token_kind::identifier && text(next) == "(";
-        if (called) next = detail::bracket_end(tokens_, next, tokens_.size()) + 1;
+        if (called) next = detail::bracket_end(*tokens_, next, (*tokens_).size()) + 1;
         for (; is_star_run(text(next)); ++next) {
             result.dereferences += static_cast<int>(text(next).size());
         }
@@ -1936,7 +1957,7 @@ private:
             result.addresses = 1;
             ++next;
         }
-        if (next < tokens_.size() && text(next) != ";" && text(next) != ")" &&
+        if (next < (*tokens_).size() && text(next) != ";" && text(next) != ")" &&
             text(next) != ",") {
             return shape{};
         }
@@ -1977,7 +1998,7 @@ private:
     // Whether token `index` is a whole operand naming an object of class type,
     // whose `+` or `-` with a pointer is an operator call, as for `std::string`.
     auto is_class_object(std::size_t index) const -> bool {
-        if (index >= tokens_.size() || tokens_[index].kind != token_kind::identifier) return false;
+        if (index >= (*tokens_).size() || (*tokens_)[index].kind != token_kind::identifier) return false;
         if (index > 0 && (text(index - 1) == "." || text(index - 1) == ".." ||
                           text(index - 1) == "::")) {
             return false;
@@ -1995,7 +2016,7 @@ private:
 
     auto add(std::size_t index, std::string code, std::string message) -> void {
         diagnostics_.push_back({std::move(code), diagnostic_severity::error,
-                                tokens_[index].span, std::move(message)});
+                                (*tokens_)[index].span, std::move(message)});
     }
 
     auto check_null_initializer(const symbol& value) -> void {
@@ -2017,7 +2038,7 @@ private:
 
     // The initializer after the type beginning at token `index`.
     auto check_null_initializer(std::size_t index) -> void {
-        for (auto depth = 0; index < tokens_.size(); ++index) {
+        for (auto depth = 0; index < (*tokens_).size(); ++index) {
             if (text(index) == "(" || text(index) == "[" || text(index) == "{") ++depth;
             else if (text(index) == ")" || text(index) == "]" || text(index) == "}") {
                 if (--depth < 0) return;
@@ -2026,7 +2047,7 @@ private:
             else if (depth == 0 && (text(index) == "=" || text(index) == "==")) break;
         }
         ++index;
-        if (index >= tokens_.size()) return;
+        if (index >= (*tokens_).size()) return;
         if (is_null_value(index)) {
             add(index, "pointer-null-initialization",
                 "pointer cannot be initialized to null or int - leave it uninitialized and "
@@ -2039,8 +2060,8 @@ private:
     auto postfix_star(std::size_t index) const -> bool {
         const auto next = index + 1;
         if (text(next) == "(") return text(next + 1) == ")";
-        if (next >= tokens_.size()) return true;
-        const auto kind = tokens_[next].kind;
+        if (next >= (*tokens_).size()) return true;
+        const auto kind = (*tokens_)[next].kind;
         if (kind == token_kind::punctuation || kind == token_kind::pointer_suffix) {
             return text(next) != "::" && text(next) != "!" && text(next) != ":";
         }
@@ -2050,7 +2071,7 @@ private:
     // Whether the `(` at `index` groups rather than calls or begins a list.
     auto grouping(std::size_t index) const -> bool {
         if (index == 0) return true;
-        const auto& previous = tokens_[index - 1];
+        const auto& previous = (*tokens_)[index - 1];
         if (previous.kind == token_kind::identifier) {
             return detail::is_statement_word(previous.text);
         }
@@ -2059,7 +2080,7 @@ private:
     }
 
     auto check_use(std::size_t index) -> void {
-        const auto& value = tokens_[index];
+        const auto& value = (*tokens_)[index];
         const auto star = value.kind == token_kind::pointer_dereference;
         if (value.kind != token_kind::identifier && !star) return;
         // A member named through `this.` is checked like the bare name, and
@@ -2101,10 +2122,10 @@ private:
             next != "->" && next != "*" && next != "&" && next != "$" && next != "::" &&
             next != "++" && next != "--";
         if (const auto left = start - 2; whole && start > 1 && text(start - 1) == "+" &&
-            (tokens_[left].kind == token_kind::integer_literal ||
-             (tokens_[left].kind == token_kind::identifier && text(left - 1) != "." &&
+            ((*tokens_)[left].kind == token_kind::integer_literal ||
+             ((*tokens_)[left].kind == token_kind::identifier && text(left - 1) != "." &&
               text(left - 1) != ".."))) {
-            const auto* named = tokens_[left].kind == token_kind::identifier
+            const auto* named = (*tokens_)[left].kind == token_kind::identifier
                 ? referenced(left) : nullptr;
             if ((named == nullptr || !is_pointer(named, 0, 0)) && !is_class_object(left)) {
                 add(start - 1, "pointer-arithmetic",
@@ -2113,7 +2134,7 @@ private:
         }
         auto op = last + 1;
         const auto called = !grouped && dereferences == 0 && text(op) == "(";
-        if (called) op = detail::bracket_end(tokens_, op, tokens_.size()) + 1;
+        if (called) op = detail::bracket_end(*tokens_, op, (*tokens_).size()) + 1;
         const auto operation = text(op);
         if (called && found->kind != declaration_kind::function &&
             call_pointer_depth(*found) == 0) {
@@ -2140,7 +2161,7 @@ private:
     }
 
     const ir_program& program_;
-    const token_list& tokens_;
+    const token_list* tokens_;
     std::unordered_map<std::uint64_t, std::size_t> token_index_;
     std::unordered_map<std::uint64_t, symbol_id> references_;
     std::unordered_map<const symbol*, shape> shapes_;
@@ -2246,7 +2267,37 @@ auto object_member(const scope_model& scopes, const scope_entry& entry, const sc
     return entry.kind != template_parameter && entry.kind != type &&
         entry.kind != concept_declaration && !(entry.kind == object && entry.is_static_or_alias) &&
         !(entry.kind == function && !entry.has_this) &&
-        (scopes.declared_in(entry, owner) || scopes.member(owner, entry.name) == &entry);
+        (scopes.declared_in(entry, owner) || scopes.member(owner, entry.name) == &entry ||
+         std::ranges::any_of(owner.bases, [&](const type_id& base) {
+             return scopes.base_member(base, entry.name, {owner.scope, owner.ordinal}) == &entry;
+         }));
+}
+
+// What an unqualified `name` at `point` names: as lookup finds it, but a data
+// member or function of a base of the enclosing type, a template base
+// included, where no lookup finds the name or finds it outside the type.
+auto named_at(const scope_model& scopes, std::string_view name, scope_point point)
+    -> const scope_entry* {
+    const auto* found = scopes.lookup(name, point);
+    const auto* type = scopes.enclosing_type(point);
+    if (type == nullptr || type->bases.empty() ||
+        (found != nullptr && found != scopes.lookup(name, {type->scope, type->ordinal}))) {
+        return found;
+    }
+    for (const auto& base : type->bases) {
+        if (const auto* member = scopes.base_member(base, name, point)) return member;
+    }
+    return found;
+}
+
+// The name a returned expression consists of, which Cpp1 moves implicitly, or
+// empty. A grouped `(x)` initializes a declared return type as `T{x}`, which it does not move.
+auto implicitly_moved_name(const parsed_expression& text) -> std::string_view {
+    const auto& tree = text.tree();
+    const auto* value = whole_expression(tree);
+    return value != nullptr && value == &tree.root.children.front() && is_single_name(*value)
+        ? tree.tokens[value->first].text
+        : std::string_view{};
 }
 
 struct last_use_candidate final {
@@ -2260,6 +2311,9 @@ struct last_use_candidate final {
     // Mentioned by a postcondition, a use after every exit (checked after the
     // returned value is computed), so the name is live throughout the body.
     bool in_postcondition = false;
+    // The postconditions are checked before a returned name is moved, unless
+    // a defer holds them until the defers have run.
+    bool checked_before_return = false;
 };
 
 // Finds the definite last uses of one candidate at a time, scanning backward
@@ -2297,7 +2351,7 @@ public:
     auto find(const last_use_candidate& candidate, const text_key& key,
               const parsed_expression& text, scope_point point) -> void {
         candidate_ = &candidate;
-        static_cast<void>(scan_text(key, text, point, false));
+        static_cast<void>(scan_returned(key, text, point));
     }
 
     // Whether the body of `function` mentions the candidate.
@@ -2344,7 +2398,7 @@ private:
             }
             else {
                 output.push_back({key, value.path, value.name(),
-                                  scopes_.lookup(value.name(), point), value.expanded,
+                                  named_at(scopes_, value.name(), point), value.expanded,
                                   value.function_name, false,
                                   value.subject ||
                                       (move_only_to_known_callees_ && unmoved(value, point)),
@@ -2454,8 +2508,10 @@ private:
     }
 
     // Records the last mention in `sites` unless `live`, `returned` or it is not
-    // safe to move. Returns whether the name is live before `sites`.
-    auto scan_sites(const std::vector<use_site>& sites, bool live, bool returned) -> bool {
+    // safe to move. Returns whether the name is live before `sites`. A
+    // postcondition does not use a returned name later, since it is checked first.
+    auto scan_sites(const std::vector<use_site>& sites, bool live, bool returned,
+                    bool checked_before = false) -> bool {
         if (collecting_ != nullptr) {
             for (const auto& site : sites) {
                 if (site.target != nullptr) collecting_->push_back(site.target);
@@ -2468,7 +2524,7 @@ private:
         }
         if (uses.empty()) return live;
         ++mentions_found_;
-        if (live || returned || candidate_->in_postcondition) return true;
+        if (live || returned || (candidate_->in_postcondition && !checked_before)) return true;
         // A definite last use is the only use of the name in its statement,
         // except for uses in other alternatives of an inspect, which are not
         // evaluated with it, so each alternative may hold one.
@@ -2496,6 +2552,17 @@ private:
         return scan_sites(sites(key, text.tree(), point), live, returned);
     }
 
+    // Scans a returned `text`: a name, grouped or not, is returned after the
+    // postconditions are checked, and one not grouped is left to Cpp1's implicit move.
+    auto scan_returned(const text_key& key, const parsed_expression& text, scope_point point)
+        -> bool {
+        const auto* value = whole_expression(text.tree());
+        const auto checked_before = candidate_->checked_before_return && value != nullptr &&
+            is_single_name(*value) && text.tree().tokens[value->first].text == candidate_->target->name;
+        return scan_sites(sites(key, text.tree(), point), live_at_exit_,
+                          returns_candidate(text), checked_before);
+    }
+
     // Whether `statements` mention the name, recording no last use there.
     auto probe(const statement_list& statements) -> bool {
         const auto saved = live_at_exit_;
@@ -2513,9 +2580,8 @@ private:
     }
 
     [[nodiscard]] auto returns_candidate(const parsed_expression& text) const -> bool {
-        const auto* value = whole_expression(text.tree());
-        return candidate_->initialized_local && value != nullptr && is_single_name(*value) &&
-            text.tree().tokens[value->first].text == candidate_->target->name;
+        return candidate_->initialized_local &&
+            implicitly_moved_name(text) == candidate_->target->name;
     }
 
     // Returns whether the name is live before `statements`, given `live` after
@@ -2649,9 +2715,7 @@ private:
                              is_exit(value) ? live_at_exit_ : live);
         }
         case statement_kind::return_statement: {
-            const auto& form = value.as<statement::expression_form>();
-            return scan_text(key(text), form.text, point, live_at_exit_,
-                             returns_candidate(form.text));
+            return scan_returned(key(text), value.as<statement::expression_form>().text, point);
         }
         case statement_kind::block:
         case statement_kind::unsafe_block: {
@@ -2934,13 +2998,6 @@ auto keep_generated_reads(const ir_declaration& function,
     }
 }
 
-// The name an expression consists of, or empty.
-auto returned_parameter(const parsed_expression& text) -> std::string_view {
-    const auto* value = whole_expression(text.tree());
-    return value != nullptr && is_single_name(*value) ? text.tree().tokens[value->first].text
-                                                      : std::string_view{};
-}
-
 auto find_last_uses(const ir_program& program, const scope_model& scopes,
                     const known_callees& callees, initialization_plan& plan,
                     const experiment_set& experiments) -> void {
@@ -2958,6 +3015,7 @@ auto find_last_uses(const ir_program& program, const scope_model& scopes,
         // A returned name is left to Cpp1's implicit move; where the return type is
         // `decltype(auto)`, the result of `cpp2::move(x)` would be a reference to `x`.
         auto candidates = std::vector<last_use_candidate>{};
+        const auto checked_before_return = body == nullptr || !ir_detail::has_defer(body->statements);
         for (const auto& parameter : declaration.parameters) {
             const auto kind = movable_kind(parameter, scopes);
             const auto* entry = scopes.declared_as(parameter);
@@ -2966,7 +3024,7 @@ auto find_last_uses(const ir_program& program, const scope_model& scopes,
                                       nullptr, in_postcondition(declaration,
                                           [&](const mention& value) {
                                               return value.name() == parameter.name;
-                                          })});
+                                          }), checked_before_return});
             }
         }
         const auto inside = scopes.inside(declaration.symbol);
@@ -2980,7 +3038,7 @@ auto find_last_uses(const ir_program& program, const scope_model& scopes,
             // A postcondition that mentions a member uses the object after every exit.
             const auto candidate = last_use_candidate{self, last_use_kind::this_member, false, type,
                 in_postcondition(declaration, [&](const mention& value) {
-                    const auto* target = scopes.lookup(value.name(), inside);
+                    const auto* target = named_at(scopes, value.name(), inside);
                     return target != nullptr &&
                         (target == self || object_member(scopes, *target, *type));
                 })};
@@ -3013,11 +3071,7 @@ auto find_last_uses(const ir_program& program, const scope_model& scopes,
         }
         const auto text = expression_body_text(declaration.body);
         const auto key = text_key{declaration.symbol, text_key::part::body};
-        const auto returned = returned_parameter(text);
-        for (const auto& candidate : candidates) {
-            if (candidate.initialized_local && candidate.target->name == returned) continue;
-            finder.find(candidate, key, text, inside);
-        }
+        for (const auto& candidate : candidates) finder.find(candidate, key, text, inside);
     };
     for (const auto& declaration : program.declarations) visit(visit, declaration);
     for (auto& [function, texts] : plan.that_last_uses) {
@@ -3272,8 +3326,10 @@ private:
         const auto& value = text.tokens[node.first];
         if (node.kind == expression_kind::literal && value.kind == expression_token_kind::number) {
             const auto& digits = value.text;
-            if (digits.find_first_of(".eEpP") != std::string::npos) return std::nullopt;
-            if (digits.find_first_of("uU") != std::string::npos) return false;
+            // A floating or user-defined literal is not an integer literal.
+            const auto suffix = detail::integer_literal_suffix(digits);
+            if (!suffix) return std::nullopt;
+            if (suffix->find_first_of("uU") != std::string_view::npos) return false;
             // An unsuffixed decimal literal is signed; a hexadecimal, octal or
             // binary one may be unsigned.
             if (digits.size() > 1 && digits.front() == '0') return std::nullopt;
@@ -3580,20 +3636,31 @@ auto check_forward_arguments(const ir_program& program, const scope_model& scope
 // A constructor initializes its bases and data members in declaration order,
 // a member with a default initializer included, after checking its
 // preconditions. A read of a data member that is not yet initialized, as `y`
-// or `this.y`, in a precondition, a leading `member = value;` statement or a
-// default initializer is `use-before-initialization`.
+// or `this.y`, or of a data member of a base declared here that is not yet
+// initialized, in a precondition, a leading `member = value;` or
+// `Base = value;` statement or a default initializer is
+// `use-before-initialization`.
 auto check_member_reads(const ir_program& program, const scope_model& scopes,
                         std::vector<diagnostic>& diagnostics) -> void {
     auto analyzed = std::set<const function_body*>{};
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& type) {
         if (type.kind != declaration_kind::type) return;
+        // The data members, and with the bases, in declaration order.
         auto members = std::vector<const ir_declaration*>{};
+        auto objects = std::vector<const ir_declaration*>{};
         for (const auto& member : type.members) {
             if (member.kind == declaration_kind::object && member.alias.empty() &&
-                !member.is_lazy && member.name != "this") {
-                members.push_back(&member);
+                !member.is_lazy) {
+                objects.push_back(&member);
+                if (member.name != "this") members.push_back(&member);
             }
         }
+        // The base that `object` declares holds the data member `entry`.
+        const auto holds = [&](const ir_declaration& object, const scope_entry& entry,
+                               scope_point point) {
+            return object.name == "this" && entry.kind == scope_model::entry_kind::object &&
+                scopes.base_member(object.type, entry.name, point) == &entry;
+        };
         auto initialized = std::set<const ir_declaration*>{};
         auto reported = std::set<const ir_declaration*>{};
         // The reads in `text` after its token `from`.
@@ -3606,7 +3673,7 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
                 const auto& inner = value.text->tokens;
                 const auto through_this = value.name() == "this";
                 const auto* entry = through_this ? nullptr
-                                                 : scopes.lookup(value.name(), point);
+                                                 : named_at(scopes, value.name(), point);
                 const auto read = std::find_if(members.begin(), members.end(),
                     [&](const ir_declaration* member) {
                         return through_this
@@ -3615,23 +3682,43 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
                                 inner[value.token + 2].text == member->name
                             : entry != nullptr && entry->symbol == member->symbol;
                     });
-                if (read == members.end() || initialized.contains(*read) ||
-                    !reported.insert(*read).second) {
+                if (read != members.end()) {
+                    if (initialized.contains(*read) || !reported.insert(*read).second) return;
+                    diagnostics.push_back({"use-before-initialization",
+                        diagnostic_severity::error, token_span(text, token, span),
+                        "member " + (*read)->name + " is used before it was initialized "
+                        "(members are initialized in the order they are declared)"});
                     return;
                 }
-                diagnostics.push_back({"use-before-initialization",
-                    diagnostic_severity::error, token_span(text, token, span),
-                    "member " + (*read)->name + " is used before it was initialized "
-                    "(members are initialized in the order they are declared)"});
+                if (through_this && value.token + 2 < inner.size() &&
+                    inner[value.token + 1].text == ".") {
+                    entry = named_at(scopes, inner[value.token + 2].text, point);
+                }
+                if (entry == nullptr) return;
+                for (const auto* base : objects) {
+                    if (initialized.contains(base) || !holds(*base, *entry, point)) continue;
+                    if (!reported.insert(base).second) return;
+                    diagnostics.push_back({"use-before-initialization",
+                        diagnostic_severity::error, token_span(text, token, span),
+                        "member " + entry->name + " of base '" + base->type.text + "'" +
+                        " is used before the base was initialized (bases and members are "
+                        "initialized in the order they are declared)"});
+                    return;
+                }
             }, &program.function_expressions);
         };
         // A default initializer runs after the members declared before it; a
         // read of its own member is `own-initializer`.
-        for (const auto* member : members) {
-            initialized.insert(member);
+        for (const auto* member : objects) {
+            // A base's initializer cannot read the base's own members.
+            if (member->name != "this") initialized.insert(member);
             if (!member->function_statements) {
-                check(member->body, 0, scopes.inside(member->symbol), member->span);
+                // A base is no declaration of its own.
+                const auto point = scopes.inside(member->symbol);
+                check(member->body, 0, point.valid() ? point : scopes.inside(type.symbol),
+                      member->span);
             }
+            initialized.insert(member);
         }
         for (const auto& function : type.members) {
             if (!is_constructor(function)) continue;
@@ -3648,11 +3735,14 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
                 !analyzed.insert(function.function_statements.get()).second) {
                 continue;
             }
-            for (const auto* member : members) {
+            for (const auto* member : objects) {
                 const auto initializer = std::find_if(function.member_initializers.begin(),
                     function.member_initializers.end(), [&](const auto& value) {
-                        return value.member == member->name ||
-                            (!member->base_helper.empty() && value.member == member->base_helper);
+                        return member->name == "this"
+                            ? value.is_base && value.member == member->type.text
+                            : value.member == member->name ||
+                                (!member->base_helper.empty() &&
+                                 value.member == member->base_helper);
                     });
                 const auto* source = initializer == function.member_initializers.end()
                     ? nullptr : initializer_statement(function, *initializer);

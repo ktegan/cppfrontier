@@ -49,21 +49,21 @@ auto line_counter::at_end(const line_text& text) -> std::uint32_t {
 output_builder::output_builder(std::string source_path)
     : source_path_{std::move(source_path)} {}
 
-auto output_builder::try_mark_include(const std::string& header) -> bool {
-    return includes_.insert(header).second;
+auto output_builder::has_include(const std::string& header) const -> bool {
+    return includes_.contains(header);
 }
 
-auto output_builder::add_include(const std::string& header) -> bool {
-    if (!try_mark_include(header)) return false;
+auto output_builder::add_include(const std::string& header) -> void {
+    if (!includes_.insert(header).second) return;
     output_ += "#include " + header + "\n";
-    return true;
 }
 
 auto cpp1_include_line(std::string_view line) -> std::string {
-    if (include_header(line).empty() || !line.ends_with(".h2\"")) {
-        return std::string{line};
-    }
-    return std::string{line.substr(0, line.size() - 2)} + "\"";
+    const auto header = include_header(line);
+    if (!header.ends_with(".h2\"")) return std::string{line};
+    const auto at = line.find(header);
+    return std::string{line.substr(0, at)} + header.substr(0, header.size() - 2) + "\"" +
+        std::string{line.substr(at + header.size())};
 }
 
 auto output_builder::add_line(std::uint32_t line_number, line_text text,

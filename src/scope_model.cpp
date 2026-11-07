@@ -649,6 +649,32 @@ auto scope_model::member(const entry& owner, std::string_view name) const -> con
     return find_member(resolved->inner, name);
 }
 
+auto scope_model::base_member(const type_id& base, std::string_view name,
+                              scope_point point) const -> const entry* {
+    // Each base with the point its names are found at.
+    auto searched = std::vector<std::pair<const type_id*, scope_point>>{{&base, point}};
+    for (auto index = std::size_t{0}; index < searched.size() && index < 16; ++index) {
+        const auto& [type, at] = searched[index];
+        if (type->kind != type_kind::name || type->components.empty()) continue;
+        auto qualified = std::string{type->is_global ? "::" : ""};
+        for (const auto& component : type->components) {
+            if (&component != &type->components.front()) qualified += "::";
+            qualified += component.identifier;
+        }
+        const auto* found = lookup(qualified, at);
+        if (found != nullptr) found = resolve(*found);
+        if (found == nullptr || found->kind != entry_kind::type) continue;
+        if (const auto* value = member(*found, name); value != nullptr) {
+            return value->kind == entry_kind::object || value->kind == entry_kind::function
+                ? value : nullptr;
+        }
+        for (const auto& next : found->bases) {
+            searched.emplace_back(&next, scope_point{found->scope, found->ordinal});
+        }
+    }
+    return nullptr;
+}
+
 auto scope_model::enclosing_type(scope_point point) const -> const entry* {
     for (auto scope = point.scope; scope != none; scope = scopes_[scope].parent) {
         if (scopes_[scope].kind == scope_kind::type) {

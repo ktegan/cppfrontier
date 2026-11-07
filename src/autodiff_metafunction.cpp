@@ -1315,9 +1315,9 @@ public:
         }
     }
 
-    // A block's primal pass saves the variables the block overwrites; its
-    // backprop pass restores them, reruns the block to record what the block's
-    // backprop needs, and runs that backprop.
+    // A block's primal pass saves the variables declared before it that the
+    // block overwrites; its backprop pass restores them, reruns the block to
+    // record what the block's backprop needs, and runs that backprop.
     auto compound(const statement_list& statements) -> void {
         auto handler = statement_handler{ctx, *function_};
         handler.plain = true;
@@ -1328,6 +1328,12 @@ public:
             handler.traverse(*value);
             rerun.traverse(*value);
         }
+        ir_detail::visit_statements(statements, [&](const statement& value) {
+            if (value.kind != statement_kind::declaration_statement) return;
+            const auto& declaration = value.as<statement::declaration_form>().declaration;
+            if (!declaration) return;
+            std::erase(handler.overwritten, declaration->name);
+        });
         add_overwritten(handler.overwritten);
         diff.add_forward("{\n" + handler.diff.fwd + "}\n");
         if (plain) {

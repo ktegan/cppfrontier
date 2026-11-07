@@ -1,0 +1,59 @@
+// Source: LANGUAGE.md "(x) is grouping": in a function that deduces its return
+// type, `return (x);` and an expression body `= (x);` return what `return x;`
+// does, so the parentheses never make a `-> forward _` return a reference, as
+// upstream drops them. A list and a fold keep theirs, and a declared return
+// type is initialized from `(x)` as `T{x}`, so it may call an explicit constructor,
+// and moves a local or parameter `x` there; a `decltype` type or a type
+// parameter, which may be a reference, is initialized as `{x}`, which binds one.
+// Function expressions and member functions follow the same rule.
+#include <iostream>
+#include <memory>
+#include <string>
+#include <type_traits>
+
+g: int = 5;
+named: () -> forward _ = { return g; }
+grouped: () -> forward _ = { return (g); }
+twice: () -> forward _ = ((g));
+body: () = (g);
+local: () -> forward _ = { x := 1; return (x); }
+copied: (copy s: std::string) -> forward _ = (s);
+member: (s: std::string) -> forward _ = (s);
+sum: <Ts...: type> (xs...: Ts) -> _ = { return (xs + ...); }
+pair: () -> std::pair<int, int> = { return (1, 2); }
+boxed: type = { public v: int; operator=: (out this, x: int) = { v = x; } }
+make: () -> boxed = (3);
+make_block: () -> boxed = { return (4); }
+moved: () -> std::unique_ptr<int> = { p := std::make_unique<int>(8); return (p); }
+moved_param: (move p: std::unique_ptr<int>) -> std::unique_ptr<int> = (p);
+deref: (p: *int) -> decltype(p*) = { return (p*); }
+same: <T> (forward x: T) -> T = { return (x); }
+holder: type = {
+    public v: int = 1;
+    get: (this) -> forward _ = (v);
+    get_block: (inout this) -> forward _ = { return (v); }
+}
+
+main: () = {
+    static_assert(std::is_same_v<decltype(named()), int>);
+    static_assert(std::is_same_v<decltype(grouped()), int>);
+    static_assert(std::is_same_v<decltype(twice()), int>);
+    static_assert(std::is_same_v<decltype(body()), int>);
+    static_assert(std::is_same_v<decltype(local()), int>);
+    static_assert(std::is_same_v<decltype(copied("")), std::string>);
+    static_assert(std::is_lvalue_reference_v<decltype(member(""))>);
+    h: holder = ();
+    static_assert(std::is_same_v<decltype(h.get()), int>);
+    static_assert(std::is_same_v<decltype(h.get_block()), int>);
+    x := 7;
+    f := :() -> forward _ = (x$);
+    k := :() -> _ = { return (x$); };
+    static_assert(std::is_same_v<decltype(f()), int>);
+    static_assert(std::is_same_v<decltype(k()), int>);
+    std::cout << h.get() << f() << k() << moved()* << moved_param(new<int>(9))* << " ";
+    std::cout << grouped() << " " << local() << " " << copied("ab") << " " << sum(1, 2, 3)
+              << " " << pair().second << " " << make().v << make_block().v << " ";
+    deref(g&) = 0;
+    same(g) += 2;
+    std::cout << g << "\n";
+}

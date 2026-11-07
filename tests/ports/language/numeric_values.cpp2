@@ -1,0 +1,49 @@
+// Source: common.md "Fundamental data types" and "Literals", safety.md
+// division checks, expressions.md `inspect` and `as`: numeric literals of
+// every base and suffix as inspect values, checked division in types,
+// constraints, contracts and function expressions, `as` on prefixed character
+// literals, and the fundamental aliases as template parameter, function type
+// and UFCS spellings.
+classify: (x: i64) -> std::string = inspect x -> std::string {
+    is -1 = "minus one";
+    is 0x10 = "sixteen";
+    is 1'000 = "thousand";
+    is 0b11 = "three";
+    is 5u = "five";
+    is (7) = "seven";
+    is _ = "other";
+};
+letter: (c: char) -> int = inspect c -> int { is 'a' = 1; is '\x62' = 2; is _ = 0; };
+real: (d: double) -> int = inspect d -> int { is 1.5 = 1; is 2 = 2; is _ = 0; };
+
+N: int == 10;
+halves: <M: int> () -> std::array<int, M / 2> requires (M % 2 == 0) = { return (); }
+quotient: (x: int, y: int) -> decltype(x / y) = x / y;
+holder: <K: int> type = { public a: std::array<int, K / N + 1> = (); }
+rest: (x: int) -> int pre(x / 2 > 0) = x % N;
+
+pick: <V: u8, T: type = i16> () -> T = V;
+apply: (f: *(x: i64) -> u32, v: i64) -> u32 = f(v);
+twice: (x: i64) -> u32 = unchecked_narrow<u32>(x * 2);
+
+main: () = {
+    std::cout << classify(-1) << ", " << classify(16) << ", " << classify(1000) << ", "
+              << classify(3) << ", " << classify(5) << ", " << classify(7) << ", "
+              << classify(9) << "\n";
+    std::cout << letter('a') << letter('b') << letter('c') << real(1.5) << real(2.0) << real(3) << "\n";
+
+    h: holder<20> = ();
+    half := :(x) = x / 2;
+    std::cout << halves<6>().size() << " " << quotient(9, 2) << " " << rest(13) << " "
+              << h.a.size() << " " << half(8) << " " << "(9 / 2)$ (9 % 4)$\n";
+
+    std::cout << (('a') as int) << " " << ((u8'a') as int) << " " << ((L'a') as int) << " "
+              << ((U'\U0001F600') as u32) << " " << ('b' as u8 as int) << " "
+              << (u'\x41' as int) << " " << (-128 as i8 as int) << " " << (65 as char) << "\n";
+
+    b := 123.u8();
+    v: std::vector<u8> = (1, 2, 3);
+    std::cout << (b as int) << " " << (v[1] as int) << " " << pick<200>() << " "
+              << apply(twice&, 21) << " " << sizeof(i8) << sizeof(u16) << sizeof(i32)
+              << sizeof(u64) << sizeof(_schar) << " " << std::is_same_v<uint, std::uint32_t> << "\n";
+}

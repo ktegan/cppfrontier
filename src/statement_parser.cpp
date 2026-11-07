@@ -140,7 +140,8 @@ auto declares_function_type_or_namespace(const token_list& tokens, std::size_t n
     const auto& kind = tokens[name + 2];
     return kind.text == "(" || kind.text == "<" || kind.text == "@" ||
         (kind.kind == token_kind::keyword && kind.text == "namespace") ||
-        (kind.text == "type" && !is_type_marker(tokens, name + 2));
+        (kind.kind == token_kind::keyword && kind.text == "type" &&
+         !is_type_marker(tokens, name + 2));
 }
 
 auto source_text_between(const token_list& tokens, std::size_t begin, std::size_t end,
@@ -489,18 +490,21 @@ auto block_parser::parse_statement(const token& current) -> step {
     }
     if (current.text == "return") return parse_return(current);
     if (current.kind == token_kind::keyword && current.text == "try") return parse_try(current);
+    // A contextual word that may begin a statement; an escaped name is none.
+    const auto statement_word =
+        current.kind == token_kind::identifier && !current.escaped_identifier;
     if (current.text == "{") return parse_compound(current);
-    if (current.text == "defer" && current.kind == token_kind::identifier &&
+    if (current.text == "defer" && statement_word &&
         statement_begin == index && !saw_expression_start &&
         context.experiment_enabled("defer")) {
         return parse_defer(current);
     }
-    if (current.text == "unsafe" && current.kind == token_kind::identifier &&
+    if (current.text == "unsafe" && statement_word &&
         statement_begin == index && !saw_expression_start &&
         context.token_at(index + 1).text == "{" && context.experiment_enabled("unsafe")) {
         return parse_unsafe(current);
     }
-    if (current.text == "assert" && current.kind == token_kind::identifier &&
+    if (current.text == "assert" && statement_word &&
         statement_begin == index && !saw_expression_start) {
         if (context.token_at(index + 1).text == "(" || context.token_at(index + 1).text == "<") {
             return parse_contract(current);
@@ -660,7 +664,7 @@ auto block_parser::flush() -> void {
             }
             auto initializer_text =
                 statement_text_between(tokens, initializer_begin, index, context);
-            text = context.expression(tokens[prefix.name].text + " = " + initializer_text + ";");
+            text = context.initialization(tokens[prefix.name].text, initializer_text);
             declaration.emplace();
             declaration->name = tokens[prefix.name].text;
             declaration->type = parse_type("auto");
@@ -691,7 +695,8 @@ auto block_parser::flush() -> void {
             return;
         }
         else if (tokens[prefix.name + 2].text == "@" ||
-                 (tokens[prefix.name + 2].text == "type" &&
+                 (tokens[prefix.name + 2].kind == token_kind::keyword &&
+                  tokens[prefix.name + 2].text == "type" &&
                   tokens[prefix.name + 3].text != "==" &&
                   !is_type_marker(tokens, prefix.name + 2))) {
             context.add_diagnostic(
@@ -734,7 +739,7 @@ auto block_parser::flush() -> void {
                 index - 1 : index;
             auto value =
                 statement_text_between(tokens, alias->value_begin, statement_end, context);
-            text = context.expression(tokens[prefix.name].text + " = " + value + ";");
+            text = context.initialization(tokens[prefix.name].text, value);
             declaration->name = tokens[prefix.name].text;
             declaration->kind = alias->is_type_alias ? declaration_kind::type
                 : alias->is_namespace_alias ? declaration_kind::namespace_node
@@ -793,7 +798,7 @@ auto block_parser::flush() -> void {
                         std::isspace(static_cast<unsigned char>(initializer.back())))) {
                     initializer.pop_back();
                 }
-                text = context.expression(tokens[prefix.name].text + " = " + initializer + ";");
+                text = context.initialization(tokens[prefix.name].text, initializer);
                 declaration->name = tokens[prefix.name].text;
                 declaration->initializer = context.expression(
                     std::move(initializer), tokens[declaration_type_end + 1].span.begin);
@@ -1365,16 +1370,19 @@ auto block_parser::parse_return(const token& current) -> step {
         saw_expression_start = false;
         return step::next;
     }
-    const auto return_end = index;
+    auto return_begin = statement_begin + 1;
+    auto return_end = index;
     expect_semicolon("'return' statement");
-    if (return_end > statement_begin + 1) {
-        return_text = context.source_at(tokens[statement_begin + 1].span.begin,
+    // A deduced `return (x);` returns `x`: the parentheses do not make it a reference.
+    if (context.deduced_return()) context.strip_grouping(return_begin, return_end);
+    if (return_end > return_begin) {
+        return_text = context.source_at(tokens[return_begin].span.begin,
                                         tokens[return_end - 1].span.end);
     }
     current_statement->as<statement::expression_form>().text = context.expression(
-        std::move(return_text), tokens[std::min(statement_begin + 1, tokens.size() - 1)].span.begin);
+        std::move(return_text), tokens[std::min(return_begin, tokens.size() - 1)].span.begin);
     context.diagnose_juxtaposition(current_statement->as<statement::expression_form>().text,
-                                   statement_begin + 1, return_end, false, true);
+                                   return_begin, return_end, false, true);
     statements.push_back(std::move(current_statement));
     statement_begin = index;
     saw_expression_start = false;
@@ -1783,6 +1791,9 @@ auto diverges(const statement_list& body) -> bool {
         const auto& form = last.as<statement::if_form>();
         return form.has_else && diverges(form.body) && diverges(form.else_body);
     }
+    case statement_kind::block:
+    case statement_kind::unsafe_block:
+        return diverges(last.as<statement::block_form>().body);
     case statement_kind::expression: {
         const auto& tree = last.as<statement::expression_form>().text.tree();
         if (!tree.tokens.empty() && tree.tokens.front().text == "throw") return true;

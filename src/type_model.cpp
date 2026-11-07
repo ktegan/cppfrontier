@@ -79,7 +79,8 @@ public:
         for (const auto& token : tokens) {
             position = advance(position, std::string_view{token.leading});
             starts_.push_back(position);
-            position = advance(position, std::string_view{token.text});
+            position = advance(position, std::string_view{
+                token.spelling.empty() ? token.text : token.spelling});
         }
     }
 

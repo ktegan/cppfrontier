@@ -1,0 +1,42 @@
+// Source: functions.md "Move/forward from definite last use" and types.md
+// `this` members: in a `move this` member function, the last mention of a
+// data member moves the object, `cpp2::move(*this).m`, a member of a
+// template base included, dependent (`holder<T>`) or not (`holder<int>`).
+// A base's member hides a namespace object with its name. Upstream moves
+// neither, which a `move` parameter cannot take.
+#include <iostream>
+#include <string>
+
+name: std::string = "global";
+
+take: (move s: std::string) -> std::string = s + "!";
+
+holder: <T: type> type = {
+    public name: std::string = "held";
+    public count: T = ();
+    operator=: (out this) = { }
+}
+
+wrapper: <T: type> type = {
+    this: holder<T> = ();
+    public tag: std::string = "tag";
+    operator=: (out this) = { }
+    release: (move this) -> std::string = take(name);
+    release_last: (move this) -> std::string = {
+        t := tag + "/";
+        return t + take(name);
+    }
+}
+
+fixed: type = {
+    this: holder<int> = ();
+    operator=: (out this) = { }
+    release: (move this) -> std::string = take(name);
+}
+
+main: () = {
+    std::cout << wrapper<int>().release() << "\n";
+    std::cout << wrapper<long>().release_last() << "\n";
+    std::cout << fixed().release() << "\n";
+    std::cout << name << "\n";
+}

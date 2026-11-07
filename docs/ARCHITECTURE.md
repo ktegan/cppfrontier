@@ -279,12 +279,15 @@ remove exception or RTTI syntax from user source.
   function whose signature, or object whose type, names one or a constexpr
   member defined after the types is first declared there, at its definition,
   which a definition that uses it waits for. Of definitions that
-  wait for each other, the earliest is emitted first, then those that waited
+  wait for each other, the earliest that waits only through member calls,
+  `x.f()`, and calls of functions whose result type is declared is emitted
+  first, else the earliest, then those that waited
   only for it. A
   namespace-scope object, `==` constant, function, type or namespace alias
   named by the Cpp1 text of an earlier member of its namespace is declared (a constexpr function
   or a type defined) before that member, with the later constants and constexpr
-  functions it names, when nothing it names is declared between them; a
+  functions it names, when nothing it names is declared between them (for
+  `N::x`, the member `x`, not the namespace `N`); a
   constexpr function defined with the other functions moves its definition
   there, unless it calls a function with a deduced return type that is not
   yet defined. Namespace-scope objects need a declared type unless
@@ -591,10 +594,14 @@ absence of Cpp1 type information.
   from `that`, else from their declared initializers.
 - Basic namespace bodies support the same declaration forms as other scopes. Full qualified/out-of-order lookup and complete access semantics
   remain only partially modeled.
-- Bases (`this: X = ...`) are public Cpp1 bases. A leading `X = value;`
-  statement initializes or assigns a base; otherwise constructors use the
-  declared initializer. A data member declared before a base lives in a
-  `T_name_as_base` helper base, with a using-declaration carrying its access.
+- Bases (`this: X = ...`) are public Cpp1 bases. A leading `X = value;` or
+  `this.X = value;` statement initializes or assigns a base; otherwise
+  constructors use the declared initializer. A data member declared before a
+  base lives in a `T_name_as_base` helper base, with a using-declaration
+  carrying its access. Each constructor gives the helper its member as
+  `H{M{value}}`, from a leading statement or the default initializer; the
+  helper keeps the default initializer itself only when the type declares no
+  constructor.
   Templated types cannot declare data members before a base, and a base
   cannot name a member type of its own type.
 - `virtual`, `override`, and `final this` lower to Cpp1 virtual functions

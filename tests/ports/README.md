@@ -10,6 +10,9 @@ that the documentation is enough to write correct code.
   `// exit: N` line gives.
 - `<topic>/<name>.cpp2` with `// expect-error: text` lines: must be rejected,
   with each text in the diagnostic lines (not the status line).
+- A `.h2` header beside a port that it includes (`#include "x.h2"`), or
+  that such a header includes, is translated with the port's flags before
+  the port is compiled.
 - `// flags: ...` adds translator flags. Each of `flags`, `cxx-std` and `exit`
   may appear once. `experiments/` holds the ports of
   opt-in experiments, each with `// flags: -experiment=name`

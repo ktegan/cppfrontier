@@ -85,12 +85,13 @@ TEST_CASE("a let-else initializer is a cast and its else block leaves",
         "        h := o as int else { continue; }\n"
         "    }\n"
         "    i := o as int else { { return 0; } }\n"
-        "    return a + b + c + d + e + i;\n"
+        "    j := o as int else { { if k { return 1; } } }\n"
+        "    return a + b + c + d + e + i + j;\n"
         "}\n");
     CHECK(has_diagnostic(result, "let-else-initializer", 2, 7));
     CHECK(has_diagnostic(result, "let-else-falls-through", 3, 19));
     CHECK(has_diagnostic(result, "let-else-falls-through", 4, 26));
-    CHECK(has_diagnostic(result, "let-else-falls-through", 11, 26));
+    CHECK(has_diagnostic(result, "let-else-falls-through", 12, 26));
     CHECK(std::count_if(result.diagnostics.begin(), result.diagnostics.end(),
                         [](const auto& value) { return value.code == "let-else-falls-through"; })
           == 3);

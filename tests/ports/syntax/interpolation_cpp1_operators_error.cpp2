@@ -1,0 +1,26 @@
+// Source: expressions.md "Capture in string interpolation": an interpolation
+// holds an expression, which is Cpp2 as any other, so the Cpp1 operators and
+// words in cpp1_operators_error are errors there too, at their token, also
+// in a raw string and a string inside an interpolation.
+// expect-error: (17,18): error: prefix '*ptr' dereference is not valid Cpp2; use postfix 'ptr*' instead
+// expect-error: (18,18): error: prefix '&var' address-of is not valid Cpp2; use postfix 'var&' instead
+// expect-error: (19,26): error: the conditional operator 'c ? a : b' is not valid Cpp2
+// expect-error: (20,15): error: 'reinterpret_cast' is not supported in Cpp2
+// expect-error: (21,30): error: repeated 'is' are not allowed
+// expect-error: (22,17): error: 'NULL' is not supported in Cpp2
+// expect-error: (23,27): error: prefix '++var' is not valid Cpp2; use postfix 'var++' instead
+// expect-error: (25,5): error: prefix '*ptr' dereference is not valid Cpp2; use postfix 'ptr*' instead
+main: () = {
+    mask: u32 = 0xF0;
+    p: *u32 = mask&;
+    n := 0;
+    a := "value (*p:>4)$";
+    b := "where (&mask)$";
+    c := "max (mask > 4u ? mask : 4u)$";
+    d := "as (reinterpret_cast<std::uintptr_t>(p))$";
+    e := "twice (mask is u32 is u32)$";
+    f := "null (NULL)$";
+    g := "outer (\"inner (++n)$\")$";
+    h := $R"(raw (mask +
+    *p)$)";
+}

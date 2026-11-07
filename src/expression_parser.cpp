@@ -78,9 +78,14 @@ auto tokenize(std::string_view text, expression_text& result) -> void {
         }
         token.text = std::string{text.substr(position, end - position)};
         token.leading = std::exchange(leading, {});
-        // `not` followed by whitespace is the operator `!`.
-        if (token.text == "not" && end < text.size() &&
-            std::isspace(static_cast<unsigned char>(text[end]))) {
+        // `__identifier__name` is the name `name`.
+        if (token.kind == expression_token_kind::identifier &&
+            token.text.starts_with("__identifier__") && token.text.size() > 14) {
+            token.spelling = token.text;
+            token.text.erase(0, 14);
+        }
+        if (token.text == "not" && token.spelling.empty() &&
+            detail::is_not_operator(text.substr(end))) {
             token.spelling = std::exchange(token.text, "!");
             token.kind = expression_token_kind::punctuation;
         }
@@ -191,7 +196,7 @@ private:
     std::vector<std::optional<std::size_t>> template_closes_;
 
     [[nodiscard]] auto text(std::size_t index) const -> std::string_view {
-        return index < end_ ? std::string_view{tokens_[index].text} : std::string_view{};
+        return index < end_ ? keyword_text(tokens_[index]) : std::string_view{};
     }
     [[nodiscard]] auto at(std::string_view value) const -> bool { return text(position_) == value; }
     [[nodiscard]] auto joined(std::size_t index) const -> bool {
@@ -665,10 +670,6 @@ private:
                 !contains(contextual_names, text(start))) {
                 return std::nullopt;
             }
-            if (kind(start + 1) == expression_token_kind::string && joined(start + 1)) {
-                position_ += 2;
-                return literal(start);
-            }
             return name();
         }
         if (*value == expression_token_kind::string) {
@@ -688,8 +689,7 @@ private:
         }
         // After a name, `:` begins a declaration rather than a typed value.
         if (at(":") && (start == 0 || !(is_operand_token(start - 1) ||
-                                        text(start - 1) == ")" || text(start - 1) == "]" ||
-                                        text(start - 1) == ">"))) {
+                                        text(start - 1) == ")" || text(start - 1) == "]"))) {
             return typed_value();
         }
         return std::nullopt;
@@ -1121,6 +1121,14 @@ auto type_operand(const expression_text& text, const expression& node)
         }
         return std::nullopt;
     }
+    // A parenthesized one, `(int)`, is a type too.
+    if (node.kind == expression_kind::group && node.children.size() == 1) {
+        const auto& child = node.children.front();
+        if (child.kind == expression_kind::name && child.last == child.first + 1 &&
+            is_fundamental_type_name(keyword_text(text.tokens[child.first]))) {
+            return type_operand_use{child.first, false};
+        }
+    }
     const auto cpp2_prefix = node.kind == expression_kind::prefix &&
         (text.tokens[node.op].text == "!" || text.tokens[node.op].text == "+" ||
          text.tokens[node.op].text == "-");
@@ -1128,7 +1136,7 @@ auto type_operand(const expression_text& text, const expression& node)
         for (auto index = std::size_t{0}; index < node.children.size(); ++index) {
             const auto& child = node.children[index];
             if (child.kind == expression_kind::name && child.last == child.first + 1 &&
-                is_fundamental_type_name(text.tokens[child.first].text)) {
+                is_fundamental_type_name(keyword_text(text.tokens[child.first]))) {
                 const auto& before = node.children[index == 0 ? 0 : index - 1];
                 return type_operand_use{child.first, index != 0 &&
                     before.kind == expression_kind::is_as && text.tokens[before.op].text == "is"};

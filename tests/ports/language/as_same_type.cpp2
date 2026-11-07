@@ -1,9 +1,11 @@
 // Source: written for cppfrontier.
-// Exercises: `x as T` where `x` already has type `T` for the library types
-// that `as` looks into (std::variant, std::any, std::optional), directly and
-// through a template whose argument is that type, next to `as` an
-// alternative. Upstream's runtime finds the general `as` and the library
-// overload ambiguous, so none of these casts compiles there.
+// Exercises: `x as T` and `x is T` where `x` already has type `T` for the
+// library types that `as` and `is` look into (std::variant, std::any,
+// std::optional), directly and through a template whose argument is that
+// type, next to `as` an alternative; `x is T` is true also for an empty
+// optional, and `T is T` for an alias of one. Upstream's runtime finds the
+// general `as` and the library overload ambiguous, so none of these casts
+// compiles there, and its `is` is false for an optional or any.
 #include <any>
 #include <iostream>
 #include <optional>
@@ -11,8 +13,11 @@
 #include <variant>
 
 shape: type == std::variant<int, std::string>;
+maybe: type == std::optional<int>;
 
 unwrap: <T> (s: shape) -> T = s as T;
+
+holds: <T> (x) -> bool = x is T;
 
 main: () = {
     v: shape = "circle";
@@ -27,4 +32,7 @@ main: () = {
     o: std::optional<int> = ();
     p := o as std::optional<int>;
     std::cout << p.has_value() << " " << ((:std::optional<int> = 7) as std::optional<int>).value() << "\n";
+
+    std::cout << (v is shape) << (a is std::any) << (o is std::optional<int>) << holds<maybe>(p)
+              << holds<std::any>(b) << (maybe is maybe) << (o is void) << (a is void) << "\n";
 }

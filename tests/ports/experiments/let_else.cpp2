@@ -31,7 +31,8 @@ total: (values: std::vector<std::optional<int>>) -> int = {
     sum := 0;
     for values do (o) {
         n := o as int else { continue; }
-        sum += n;
+        m := o as int else { { continue; } }
+        sum += n + m;
     }
     return sum;
 }

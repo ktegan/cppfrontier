@@ -1,0 +1,14 @@
+// flags: -experiment=all
+// Source: EXPERIMENTS.md `defer` and `unsafe`, and LANGUAGE.md "Names": an
+// escaped name is no statement word, so `__identifier__defer` and
+// `__identifier__unsafe` are locals and `__identifier__assert(x)` calls a
+// function while the experiments make `defer` and `unsafe` statements.
+__identifier__assert: (x: int) -> int = x + 1;
+main: () = {
+    __identifier__defer := 1;
+    __identifier__defer += 1;
+    __identifier__unsafe := 3;
+    __identifier__unsafe++;
+    defer std::cout << "deferred\n";
+    std::cout << __identifier__defer << __identifier__unsafe << __identifier__assert(5) << "\n";
+}

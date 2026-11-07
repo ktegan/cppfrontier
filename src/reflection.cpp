@@ -1023,10 +1023,14 @@ auto enum_members(const std::string& name, const std::string& underlying,
 }
 
 // The enumerator value `value` as the `i64` the generated constructor takes; a
-// `u64` value above the `i64` range wraps and converts back.
+// `u64` value above the `i64` range wraps and converts back. The `i64` minimum
+// is a difference, since its magnitude is no `i64` literal.
 auto enumerator_argument(const enum_value& value) -> std::string {
     if (!value.negative && value.magnitude > range_of<std::int64_t>().max.magnitude) {
         return "cpp2::unchecked_narrow<i64>(" + to_string(value) + "u)";
+    }
+    if (value.negative && value.magnitude > range_of<std::int64_t>().max.magnitude) {
+        return "(-" + std::to_string(range_of<std::int64_t>().max.magnitude) + " - 1)";
     }
     return to_string(value);
 }
@@ -1321,7 +1325,7 @@ auto initializes_members(const ir_declaration& function) -> bool {
     return is_constructor(function) &&
         function.special_member != ir_declaration::special_member_kind::deleted_copy_constructor;
 }
-
+// The base set by a leading `Base = value;` or `this.Base = value;` statement, or nullopt.
 // The base initialized by a leading `Base = value;` statement, or nullopt.
 auto base_initializer(const statement& statement, const std::string& base_type)
     -> std::optional<std::string> {
@@ -1342,9 +1346,9 @@ auto base_initializer(const statement& statement, const std::string& base_type)
         }
         return result;
     };
-    if (without_spaces(source.substr(0, equals)) != without_spaces(base_type)) {
-        return std::nullopt;
-    }
+    auto target = without_spaces(source.substr(0, equals));
+    if (target.starts_with("this.")) target.erase(0, 5);
+    if (target != without_spaces(base_type)) return std::nullopt;
     auto value = source.substr(std::min(source.find_first_not_of(" \t\n", equals + 1), source.size()));
     while (!value.empty() && (std::isspace(static_cast<unsigned char>(value.back())) ||
                               value.back() == ';')) {
@@ -1379,15 +1383,17 @@ auto apply_base_initializers(ir_declaration& type) -> void {
                                                   is_helper ? base->name : base->type.text)) {
                     initializers.push_back({is_assignment && is_helper ? base->name
                                                                        : base_type(*base),
-                                            std::move(*value), !(is_assignment && is_helper)});
+                                            std::move(*value), !(is_assignment && is_helper),
+                                            {}, false, is_helper ? base->type : type_id{}});
                     ++next;
                     continue;
                 }
             }
             if (is_assignment && is_helper) continue;
             if (has_that) initializers.push_back({base_type(*base), "that", true});
-            else if (!is_assignment && !is_helper && !base->body.empty()) {
-                initializers.push_back({base->type.text, base->body.source(), true});
+            else if (!is_assignment && !base->body.empty()) {
+                initializers.push_back({base_type(*base), base->body.source(), true, {}, false,
+                                        is_helper ? base->type : type_id{}});
             }
         }
         function.initializer_statements = next;
@@ -1499,7 +1505,7 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
                 if (*value != "_") {
                     initializers.push_back({as_base ? base_type(*object) : object->name,
                                             *value, as_base, statement->id, false,
-                                            as_base ? type_id{} : object->type});
+                                            is_base_member(*object) ? type_id{} : object->type});
                 }
             }
             else if (has_that) {
@@ -1521,18 +1527,34 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
                 else if (is_base_member(*object)) {
                     initializers.push_back({object->type.text, object->body.source(), true});
                 }
+                else if (is_helper) {
+                    initializers.push_back({object->base_helper, object->body.source(), true, {},
+                                            false, object->type});
+                }
                 else if (checks_preconditions && !is_empty_list(object->body)) {
                     initializers.push_back({object->name, object->body.source()});
                 }
             }
-            else if (statements != nullptr && !function.is_generated && !object->is_generated &&
-                     !is_helper) {
+            else if (statements != nullptr && !function.is_generated && !object->is_generated) {
                 // A base is initialized by its type name; a metafunction
                 // initializes the members it generates.
                 const auto& base_or_name =
                     is_base_member(*object) ? object->type.text : object->name;
                 const auto position = std::to_string(object->span.begin.line) + ":" +
                     std::to_string(object->span.begin.column);
+                // The statement here may set a member declared earlier, too late.
+                auto late = std::string{};
+                for (const auto* earlier : objects) {
+                    if (earlier == object) break;
+                    const auto& earlier_name =
+                        is_base_member(*earlier) ? earlier->type.text : earlier->name;
+                    if (statement != nullptr &&
+                        (is_base_member(*earlier) ? base_initializer(*statement, earlier_name)
+                                                  : member_initializer(*statement, earlier_name))) {
+                        late = " - '" + earlier_name + " = ...' comes too late, since the "
+                            "statements that begin the body set the members in declaration order";
+                    }
+                }
                 diagnostics.push_back({
                     "member-not-initialized", diagnostic_severity::error,
                     statement != nullptr ? statement->span : function.span,
@@ -1548,7 +1570,7 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
                             " needs a default initializer, since no statement can name it"
                         : "in operator=, expected '" + base_or_name + " = ...' initialization "
                           "statement (because type scope object '" + base_or_name +
-                          "' does not have a default initializer)"});
+                          "' does not have a default initializer)" + late});
             }
         }
         const auto initialized = next;
@@ -1973,6 +1995,24 @@ auto apply_cpp1_rule_of_zero(const ir_declaration& declaration,
                 "the rule of zero requires no copy/move/destructor functions"});
         }
     }
+    // Without a constructor, Cpp1's default constructor value-initializes each base.
+    if (std::any_of(declaration.members.begin(), declaration.members.end(),
+                    [](const auto& member) { return is_constructor(member); })) {
+        return;
+    }
+    for (const auto& member : declaration.members) {
+        auto value = std::string{};
+        for (const auto character : member.body.source()) {
+            if (!std::isspace(static_cast<unsigned char>(character))) value += character;
+        }
+        if (is_base_member(member) && !value.empty() && value != "()") {
+            diagnostics.push_back({
+                "rule-of-zero-base-initializer", diagnostic_severity::error, member.span,
+                "a @cpp1_rule_of_zero type without a constructor leaves its bases to Cpp1's "
+                "default constructor, which ignores the initializer of 'this: " +
+                    member.type.text + "' - write 'operator=: (out this)' to use it"});
+        }
+    }
 }
 
 // `@linear`: a move-only type whose values a function must consume exactly
@@ -2281,11 +2321,16 @@ auto apply_unit(metafunction_context& context) -> void {
     auto exponents = std::vector<std::string>{};
     const auto& arguments = *metaclass_arguments_of(declaration, "unit");
     for (auto index = std::size_t{1}; index < arguments.size(); ++index) {
-        const auto& exponent = arguments[index];
+        // An integer literal, as an enumerator's value.
+        const auto literal = integer_literal(arguments[index]);
         auto value = 0;
-        const auto end = exponent.data() + exponent.size();
-        const auto [parsed, error] = std::from_chars(exponent.data(), end, value);
-        if (exponents.size() == dimension_count || error != std::errc{} || parsed != end) {
+        auto parsed = std::from_chars_result{};
+        if (literal) {
+            const auto& [digits, base] = *literal;
+            parsed = std::from_chars(digits.data(), digits.data() + digits.size(), value, base);
+            if (arguments[index].starts_with('-')) value = -value;
+        }
+        if (exponents.size() == dimension_count || !literal || parsed.ec != std::errc{}) {
             diagnostics.push_back({
                 "unit-dimension", diagnostic_severity::error, declaration.span,
                 "'@unit' takes the underlying type and up to " + std::to_string(dimension_count) +
@@ -2479,41 +2524,59 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
                            const ir_declaration* parent, const type_id& type)
     -> const ir_declaration* {
     if (type.kind != type_kind::name || type.components.empty()) return nullptr;
-    const auto find_in = [](const std::vector<ir_declaration>& declarations,
-                            std::string_view name) -> const ir_declaration* {
-        for (const auto& candidate : declarations) {
-            if (candidate.name == name &&
-                (candidate.kind == declaration_kind::type ||
-                 candidate.kind == declaration_kind::namespace_node)) {
-                return &candidate;
+    // A type, or every declaration of a namespace, since a namespace may be reopened.
+    using scope = std::vector<const ir_declaration*>;
+    const auto find_in = [](const scope& within, std::string_view name) -> scope {
+        auto result = scope{};
+        for (const auto* declaration : within) {
+            for (const auto& candidate : declaration->members) {
+                if (candidate.name != name) continue;
+                if (candidate.kind == declaration_kind::type) return {&candidate};
+                if (candidate.kind == declaration_kind::namespace_node) result.push_back(&candidate);
             }
         }
-        return nullptr;
+        return result;
     };
-    // The declarations enclosing `parent`, outermost first, and `parent`.
-    auto enclosing = std::vector<const ir_declaration*>{};
+    // The scopes enclosing `parent`, outermost first, and `parent`'s.
+    auto path = std::vector<const ir_declaration*>{};
     const auto find_path = [&](const auto& self, const std::vector<ir_declaration>& declarations)
         -> bool {
         for (const auto& candidate : declarations) {
-            enclosing.push_back(&candidate);
+            path.push_back(&candidate);
             if (&candidate == parent || self(self, candidate.members)) return true;
-            enclosing.pop_back();
+            path.pop_back();
         }
         return false;
     };
-    if (parent != nullptr && !find_path(find_path, program.declarations)) enclosing = {parent};
+    if (parent != nullptr && !find_path(find_path, program.declarations)) path = {parent};
+    const auto at_file_scope = [&](std::string_view name) {
+        auto result = scope{};
+        for (const auto& candidate : program.declarations) {
+            if (candidate.name != name) continue;
+            if (candidate.kind == declaration_kind::type) return scope{&candidate};
+            if (candidate.kind == declaration_kind::namespace_node) result.push_back(&candidate);
+        }
+        return result;
+    };
+    auto enclosing = std::vector<scope>{};
+    for (const auto* step : path) {
+        auto within = step->kind != declaration_kind::namespace_node ? scope{step}
+            : enclosing.empty() ? at_file_scope(step->name) : find_in(enclosing.back(), step->name);
+        enclosing.push_back(within.empty() ? scope{step} : std::move(within));
+    }
     const auto& first = type.components.front().identifier;
-    const auto* found = type.is_global ? nullptr : find_in(type_scope.members, first);
-    for (auto scope = enclosing.rbegin(); found == nullptr && !type.is_global &&
-         scope != enclosing.rend(); ++scope) {
-        found = find_in((*scope)->members, first);
+    auto found = type.is_global ? scope{} : find_in({&type_scope}, first);
+    for (auto within = enclosing.rbegin(); found.empty() && !type.is_global &&
+         within != enclosing.rend(); ++within) {
+        found = find_in(*within, first);
     }
-    if (found == nullptr) found = find_in(program.declarations, first);
-    for (auto position = std::size_t{1}; found != nullptr && position < type.components.size();
+    if (found.empty()) found = at_file_scope(first);
+    for (auto position = std::size_t{1}; !found.empty() && position < type.components.size();
          ++position) {
-        found = find_in(found->members, type.components[position].identifier);
+        found = find_in(found, type.components[position].identifier);
     }
-    return found != nullptr && found->kind == declaration_kind::type ? found : nullptr;
+    return found.size() == 1 && found.front()->kind == declaration_kind::type ? found.front()
+                                                                              : nullptr;
 }
 
 // Likewise a non-member `++` or `--` whose operand is a type declared here
@@ -2532,7 +2595,7 @@ auto mark_free_postfix_counterparts(ir_program& program) -> void {
                 declaration.parameters.size() != 1) {
                 continue;
             }
-            const auto* type = find_type_declaration(program, scope, nullptr,
+            const auto* type = find_type_declaration(program, scope, &scope,
                                                      declaration.parameters.front().type);
             declaration.omits_postfix = type != nullptr && is_noncopyable(*type);
         }
@@ -3112,27 +3175,35 @@ auto locate(std::vector<ir_declaration>& declarations, symbol_id id)
 auto sealed_derived_types(const ir_program& program, const ir_declaration& base,
                           std::vector<const ir_declaration*>* elsewhere)
     -> std::vector<const ir_declaration*> {
-    // Every type with the declaration it is declared in (null at file scope).
-    auto types = std::vector<std::pair<const ir_declaration*, const ir_declaration*>>{};
+    // Every type with the declaration it is declared in (null at file scope)
+    // and the qualified name of that scope, which a reopened namespace shares.
+    struct declared_type final {
+        const ir_declaration* type = nullptr;
+        const ir_declaration* parent = nullptr;
+        std::string scope;
+    };
+    auto types = std::vector<declared_type>{};
     const auto collect = [&](const auto& self, const std::vector<ir_declaration>& declarations,
-                             const ir_declaration* parent) -> void {
+                             const ir_declaration* parent, const std::string& scope) -> void {
         for (const auto& declaration : declarations) {
-            if (declaration.kind == declaration_kind::type) types.emplace_back(&declaration, parent);
-            self(self, declaration.members, &declaration);
+            if (declaration.kind == declaration_kind::type) {
+                types.push_back({&declaration, parent, scope});
+            }
+            self(self, declaration.members, &declaration, scope + "::" + declaration.name);
         }
     };
-    collect(collect, program.declarations, nullptr);
+    collect(collect, program.declarations, nullptr, "");
     const auto base_entry = std::find_if(types.begin(), types.end(),
-                                         [&](const auto& entry) { return entry.first == &base; });
+                                         [&](const auto& entry) { return entry.type == &base; });
     if (base_entry == types.end()) return {};
     auto result = std::vector<const ir_declaration*>{};
-    for (const auto& [type, parent] : types) {
+    for (const auto& [type, parent, scope] : types) {
         for (const auto& member : type->members) {
             if (!is_base_member(member) ||
                 find_type_declaration(program, *type, parent, member.type) != &base) {
                 continue;
             }
-            if (parent == base_entry->second) result.push_back(type);
+            if (scope == base_entry->scope) result.push_back(type);
             else if (elsewhere != nullptr) elsewhere->push_back(type);
         }
     }

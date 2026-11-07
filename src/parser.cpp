@@ -277,6 +277,23 @@ private:
         return text == "throws" ? 1 : text == "->" ? 2 : is_contract_start(position) ? 3 : 0;
     }
 
+    // As upstream, a destructor, move or swap function is noexcept, so it
+    // cannot be declared `throws`.
+    auto consume_throws(const declaration& output) -> void {
+        const auto& parameters = output.parameters;
+        const auto that_second = parameters.size() == 2 && parameters[1].name == "that";
+        if ((output.name == "operator=" && parameters.size() == 1 &&
+             parameters[0].name == "this" && parameters[0].passing == passing_style::move) ||
+            (output.name == "operator=" && that_second &&
+             parameters[1].passing == passing_style::move) ||
+            (output.name == "swap" && that_second)) {
+            add_diagnostic("throws-noexcept-function", token_at(index_).span,
+                "a destructor, move or swap function is noexcept, so it cannot be declared "
+                "'throws'");
+        }
+        ++index_;
+    }
+
     auto consume_requires(declaration& output) -> bool {
         if (at_eof() || !is_keyword(token_at(index_), "requires")) return false;
         ++index_;
@@ -852,7 +869,7 @@ private:
                     part != 0 && !in_signature_order(*member, stage, part)) {
                     complete = false;
                 }
-                else if (token_at(index_).text == "throws") ++index_;
+                else if (token_at(index_).text == "throws") consume_throws(*member);
                 else if (is_contract_start(index_)) complete = consume_contract(*member);
                 else if (token_at(index_).text == "@") complete = consume_metaclass(*member);
                 else if (token_at(index_).text == "(" &&
@@ -977,8 +994,10 @@ private:
         output.span.end = token_at(*close).span.end;
         index_ = open + 1;
         const auto reported = context_.diagnostic_count();
+        const auto enclosing = context_.set_deduced_return(deduces_return(output));
         parser_detail::statement_parser{context_, tokens_}.parse_block(
             output.block_body->statements, index_, token_at(*close), 0);
+        context_.set_deduced_return(enclosing);
         if (index_ != *close && context_.diagnostic_count() == reported) {
             add_diagnostic("statement-recovery-failed", token_at(open).span,
                            "statement parser did not reach the closing brace");
@@ -1037,6 +1056,15 @@ private:
         }
     }
 
+    // Whether the function `output` deduces its single return value's type,
+    // where `(x)` is grouping; a declared type `-> T` is initialized from `(x)` as `T{x}`.
+    static auto deduces_return(const declaration& output) -> bool {
+        return output.kind == declaration_kind::function && output.named_returns.empty() &&
+            (output.type.empty() || output.deduction == return_deduction::by_value ||
+             output.deduction == return_deduction::by_forwarding ||
+             output.deduction == return_deduction::by_forwarding_ref);
+    }
+
     auto consume_expression_body(declaration& output) -> bool {
         if (at_eof()) return false;
         const auto begin = index_;
@@ -1061,12 +1089,17 @@ private:
             if (!at_eof() && token_at(index_).text == ";") ++index_;
             return true;
         }
+        // A deduced `= (x);` returns `x`, as `return (x);` does.
+        auto body_begin = begin;
+        auto body_end = index_;
+        if (deduces_return(output)) context_.strip_grouping(body_begin, body_end);
         output.body = std::make_unique<expression_statement>();
-        output.body->span.begin = token_at(begin).span.begin;
-        output.body->span.end = token_at(index_ - 1).span.end;
-        output.body->text = context_.expression(syntax_text(begin, index_), output.body->span.begin);
+        output.body->span.begin = token_at(body_begin).span.begin;
+        output.body->span.end = token_at(body_end - 1).span.end;
+        output.body->text = context_.expression(syntax_text(body_begin, body_end),
+                                                output.body->span.begin);
         // A body that does not parse is reported in place of a missing ';'.
-        if (!context_.diagnose_juxtaposition(output.body->text, begin, index_,
+        if (!context_.diagnose_juxtaposition(output.body->text, body_begin, body_end,
                                              output.kind == declaration_kind::function, true) &&
             !diagnose_declaration_start(index_)) {
             expect_semicolon();
@@ -1113,8 +1146,7 @@ private:
             data.initializer = named.initializer;
             data.is_named_return = true;
             local->as<statement::declaration_form>() = {
-                context_.expression(named.initializer.empty() ? data.name + " ;"
-                                      : data.name + " = " + named.initializer.source() + ";"),
+                context_.initialization(data.name, named.initializer.source()),
                 std::move(data)};
             locals.push_back(std::move(local));
         }
@@ -1319,7 +1351,7 @@ private:
                 part != 0 && !in_signature_order(*output, stage, part)) {
                 complete = false;
             }
-            else if (token_at(index_).text == "throws") ++index_;
+            else if (token_at(index_).text == "throws") consume_throws(*output);
             else if (is_contract_start(index_)) complete = consume_contract(*output);
             else if (token_at(index_).text == "@") complete = consume_metaclass(*output);
             else if (token_at(index_).text == "(" &&

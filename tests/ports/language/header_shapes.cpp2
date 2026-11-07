@@ -1,0 +1,26 @@
+// Source: cppfront options.md "-output" (a `.h2` header is translated to a
+// `.h`, which a `.cpp2` file includes as `#include "x.h2"`): types,
+// templates, constants and functions declared in headers, one of which
+// includes the other after its own Cpp2 code. A constant and a function
+// whose signature names it are defined with the function definitions of
+// their header. An include of the same file twice is copied twice, here an
+// X-macro list, and an include of a header may end with a comment.
+#include "header_shapes.h2" // shapes and utilities
+#include <iostream>
+
+#define ENTRY(x) inline int x = util::twice(3);
+#include "header_shapes.inc"
+#undef ENTRY
+#define ENTRY(x) void print_##x() { std::cout << #x << " " << x << "\n"; }
+#include "header_shapes.inc"
+#undef ENTRY
+
+main: () = {
+    s: geo::square = (12);
+    h: geo::holder = ();
+    a: std::array<int, util::factor> = ();
+    std::cout << geo::describe(s) << " " << geo::describe(h.item) << "\n";
+    std::cout << util::scaled(2) << " " << util::sized(a) << " " << util::twice(1.5) << "\n";
+    print_alpha();
+    print_beta();
+}

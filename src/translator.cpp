@@ -126,8 +126,9 @@ auto pure_cpp2_diagnostics(const source_text& source) -> std::vector<diagnostic>
     for (std::size_t index = 0; index < source.lines().size(); ++index) {
         const auto& line = source.lines()[index];
         const auto position = source_position{static_cast<std::uint32_t>(index + 1), 1};
-        const auto include = !include_header(line.text).empty();
-        const auto h2_include = include && line.text.ends_with(".h2\"");
+        const auto header = include_header(line.text);
+        const auto include = !header.empty();
+        const auto h2_include = header.ends_with(".h2\"");
         if (line.category == source_category::preprocessor && leading && include && !h2_include) {
             return {{"pure-cpp2", diagnostic_severity::error, {position, position},
                      "pure-cpp2 switch disables Cpp1 syntax"}};

@@ -1,10 +1,16 @@
 // Source: common.md "Fundamental data types": `u8`, `i32` and the other
 // fundamental aliases are keywords, so they cannot be declared as names, as a
-// template parameter `<u8>` that `x: u8` would not mean.
+// template parameter `<u8>` that `x: u8` would not mean. An escaped one,
+// `__identifier__u32`, is a name.
 // expect-error: expected a template parameter name
-// expect-error: expected a parameter name with an optional type
-// expect-error: member declaration must begin with a name
+// expect-error: 'i32' is a fundamental type, so it cannot be declared as a name
+// expect-error: 'uint' is a fundamental type, so it cannot be declared as a name
+// expect-error: 'u16' is a fundamental type, so it cannot be declared as a name
 f: <u8> (x: u8) -> int = x;
 g: (i32: int) -> int = 1;
 S: type = { uint: int = 1; }
-main: () = { }
+main: () = {
+    u16 := 1;
+    __identifier__u32: int = 2;
+    _ = __identifier__u32 + 1;
+}

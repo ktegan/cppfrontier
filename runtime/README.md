@@ -7,7 +7,7 @@ change the runtime too; the others are this project's own. `cpp2try.h` holds
 the `try-operator` experiment's `cpp2::try_hold` and `cpp2::try_failure`
 (docs/EXPERIMENTS.md), included when lowering hoists a `?` operand.
 
-Differences from upstream in `cpp2util.h`. The first seven are collected in
+Differences from upstream in `cpp2util.h`. The first eleven are collected in
 `upstream.patch` for submission upstream, the rest in `experiments.patch`;
 `tools/runtime-patches.sh` checks that the patches reproduce the headers:
 
@@ -33,12 +33,28 @@ Differences from upstream in `cpp2util.h`. The first seven are collected in
 - `as` for `std::variant`, `std::any` and `std::optional` does not apply when
   the target is the operand's own type, so `v as V` is the general `as`,
   which returns `v`; upstream finds both overloads and the call is ambiguous.
+  Nor does `is` for `std::any` and `std::optional`, so `o is O` is the
+  general `is`, statically true as for `std::variant` and every other type,
+  also for an empty optional; upstream's is false.
 - `cmp_less` and its siblings take `zero`, which lowering emits for a literal
   `0` operand: a comparison category, such as the result of `<=>`, is
   compared with the literal `0`, and any other operand with `0` as usual, so
   `(a <=> b) < 0` compiles; upstream passes the `0` as an `int`, which a
   comparison category does not compare with. `experiments.patch` adds the
   same overloads for `cmp_less_literal` and its siblings.
+- An integer or character literal `as` a type other than an arithmetic type
+  or `std::string` converts as an object of its type does, so `5 as S`
+  constructs `S` as `x as S` does for an `int x`; upstream has no such
+  overload, so the cast does not compile.
+- `as_<C>(x)` reports "No safe 'as' cast available" when no `as` overload
+  takes `x`, as for a class without a conversion to `C`, where upstream's
+  first error is the failed call inside `as_`.
+- `as_<C>(x)` passes its caller's location to an `as` that checks at run
+  time, so a lossy `x as u32` reports the line of the cast; upstream's
+  names the line inside `as_`.
+- `as` a type with a `value_type` that the operand narrows to, such as
+  `x as std::optional<u8>` for an `int x`, is "No safe 'as' cast available";
+  upstream's returns two types from one function, an unclear error.
 - `as<C, literal>()` constructs a type `C` that declares `cpp2_newtype_rep`
   (a `@newtype`, `@quantity` or `@unit` type of experiment `newtype`) from a
   literal when `C{literal}` is valid, so `7 as Count` works. No other type
@@ -57,8 +73,9 @@ Differences from upstream in `cpp2util.h`. The first seven are collected in
 - `is` and `as` for an `@adt` type (experiment `adt`), a type with a
   `cpp2_adt_value()` returning a `std::variant`, look through it to that
   variant; `as` only to one of the variant's alternatives, so any other
-  conversion is the general `as`. They must be declared before `as_` for
-  `x as T` to find them.
+  conversion is the general `as`, and `is` the type itself or a base is
+  statically true. They must be declared before `as_` for `x as T` to find
+  them.
 - `destructurable<T>`, which experiment `patterns` tests before a tuple
   pattern `is (a, b)` takes the subject apart: `T` is tuple-like, an array
   or an aggregate.

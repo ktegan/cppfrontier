@@ -1,6 +1,7 @@
 #include "parser_context.hpp"
 
 #include "cpp1_expression_renderer.hpp"
+#include "cpp1_text.hpp"
 
 #include <algorithm>
 #include <array>
@@ -267,6 +268,15 @@ auto token_cursor::source_at(source_position begin, source_position end) const -
     const auto key = [](source_position value) { return std::pair{value.line, value.column}; };
     auto result = std::string{};
     auto position = begin;
+    // Appends `text`, apart from a word it would otherwise join, as in `}x`
+    // after a function expression's replacement by its name.
+    const auto append = [&](std::string_view text) {
+        if (!result.empty() && !text.empty() && detail::is_identifier_continue(result.back()) &&
+            detail::is_identifier_continue(text.front())) {
+            result += ' ';
+        }
+        result += text;
+    };
     // Replacements are ordered by start; each one taken covers those nested in it.
     const auto first = std::lower_bound(replacements_->begin(), replacements_->end(), begin,
         [&](const auto& replacement, source_position value) {
@@ -278,10 +288,12 @@ auto token_cursor::source_at(source_position begin, source_position end) const -
             if (key(replacement.span.begin) >= key(end)) break;
             continue;
         }
-        result += source_->text_between(position, replacement.span.begin) + replacement.text;
+        append(source_->text_between(position, replacement.span.begin));
+        append(replacement.text);
         position = replacement.span.end;
     }
-    return result + source_->text_between(position, end);
+    append(source_->text_between(position, end));
+    return result;
 }
 
 auto token_cursor::quoted(const token& written) const -> std::string {
@@ -636,8 +648,12 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
     if (begin >= end) return false;
 
     auto position = begin;
+    // The word at `at`; an escaped name is no word.
+    const auto word = [&](std::size_t at) -> std::string_view {
+        return token_at(at).escaped_identifier ? std::string_view{} : token_at(at).text;
+    };
     // `implicit out this` keeps a default or converting constructor from being `explicit`.
-    if (token_at(position).text == "implicit") {
+    if (word(position) == "implicit") {
         if (position + 2 >= end || token_at(position + 1).text != "out" ||
             token_at(position + 2).text != "this") {
             add_diagnostic("invalid-implicit-parameter", diagnostic_severity::error,
@@ -648,7 +664,7 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
         output.is_implicit = true;
         ++position;
     }
-    else if (const auto& text = token_at(position).text;
+    else if (const auto text = std::string{word(position)};
              text == "virtual" || text == "override" || text == "final") {
         if (const auto& next = token_at(position + 1).text; position + 1 < end &&
             (next == "virtual" || next == "override" || next == "final")) {
@@ -672,13 +688,13 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
                                  : virtual_specifier::final_function;
         ++position;
     }
-    if (const auto passing = parameter_passing_style(token_at(position).text)) {
+    if (const auto passing = parameter_passing_style(word(position))) {
         output.passing = *passing;
         ++position;
     }
     if (position >= end) return false;
 
-    if (token_at(position).text == "forward_ref") {
+    if (word(position) == "forward_ref") {
         add_diagnostic("invalid-forward-ref-parameter", diagnostic_severity::error,
                        token_at(position).span,
                        "'forward_ref' is only valid for a deduced return type");
@@ -759,6 +775,22 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
         }
     }
     return true;
+}
+
+auto token_cursor::strip_grouping(std::size_t& begin, std::size_t& end) const -> void {
+    const auto keeps = [&] {
+        return token_at(begin + 1).text == ":" ||
+            (end > begin + 3 && parameter_passing_style(token_at(begin + 1).text).has_value());
+    };
+    while (end > begin + 2 && token_at(begin).text == "(" && !keeps() &&
+           bracket_close(*tokens_, begin, end) == end - 1 &&
+           find_top_level(*tokens_, begin + 1, end - 1, angle_rule::expression,
+               [&](std::size_t position) {
+                   return token_at(position).text == "," || token_at(position).text == "...";
+               }) == end - 1) {
+        ++begin;
+        --end;
+    }
 }
 
 auto token_cursor::diagnose_top_level_comma(std::size_t begin, std::size_t end, angle_rule rule)
@@ -1045,11 +1077,20 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
         for (std::size_t ordinal = 0; ordinal < interpolations.size(); ++ordinal) {
             const auto& nested = interpolations[ordinal];
             if (nested.find_first_not_of(" \t\r\n") == std::string::npos) {
-                return problem("empty-interpolation", index);
+                auto found = problem("empty-interpolation", index);
+                found.offset = interpolated_offset(literal, ordinal, 0) - 1;
+                return found;
             }
             const auto parsed = parse_expression_text(nested, try_operator, comprehension);
-            if (auto inner = find_expression_problem(parsed, false, false, try_operator,
-                                                     comprehension)) {
+            auto inner = find_expression_problem(parsed, false, false, try_operator,
+                                                 comprehension);
+            // An interpolation is an expression, which no `;` ends.
+            if (!inner && !parsed.root.children.empty() &&
+                parsed.root.children.back().last < parsed.tokens.size()) {
+                const auto at = parsed.root.children.back().last;
+                inner = expression_problem{"incomplete-expression", at, parsed.tokens[at].text};
+            }
+            if (inner) {
                 auto at = inner->offset.value_or(0);
                 for (std::size_t token = 0; token <= inner->token; ++token) {
                     const auto& value = parsed.tokens[token];
@@ -1488,7 +1529,8 @@ auto token_cursor::template_parameters(std::size_t& index,
         if (parsed.name.empty()) return;
         const auto kind_end = default_token.value_or(position);
         if (kind_begin && kind_end > *kind_begin &&
-            !(kind_end == *kind_begin + 1 && token_at(*kind_begin).text == "type")) {
+            !(kind_end == *kind_begin + 1 && token_at(*kind_begin).kind == token_kind::keyword &&
+              token_at(*kind_begin).text == "type")) {
             check_type_tokens(*kind_begin, kind_end);
             parsed.type = parameter_type(*kind_begin, kind_end);
             // `T: A & B` or `T: A | B` (experiment `type-operators`) constrains
@@ -1670,7 +1712,7 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
             const auto& value = token_at(position);
             if (value.kind == token_kind::string_literal) {
                 auto literal = replace_interpolated_captures(value.text,
-                    [&](const std::string& expression) {
+                    [&](const std::string& expression, bool) {
                         return add(expression, value.span.begin);
                     });
                 if (literal == value.text) continue;

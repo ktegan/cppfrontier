@@ -66,8 +66,10 @@ struct line_counter final {
 class output_builder final {
 public:
     explicit output_builder(std::string source_path);
-    auto try_mark_include(const std::string& header) -> bool;
-    auto add_include(const std::string& header) -> bool;
+    // Whether `add_include` included `header`. A source line that includes it
+    // again is not copied; the source's own repeated includes are.
+    [[nodiscard]] auto has_include(const std::string& header) const -> bool;
+    auto add_include(const std::string& header) -> void;
     // Appends `#line line_number` and `text`, which renders source lines
     // `line_number` through `end_line` (`line_number` when 0).
     auto add_line(std::uint32_t line_number, line_text text, std::uint32_t end_line = 0) -> void;

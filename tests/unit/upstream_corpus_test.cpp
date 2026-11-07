@@ -380,7 +380,8 @@ TEST_CASE("escaped identifiers render in declarations and uses", "[corpus][upstr
     CHECK(result.cpp1.find("auto cpp2_class(cpp2::impl::in<int> cpp2_class) -> int") !=
           std::string::npos);
     CHECK(result.cpp1.find("auto cpp2_class {4};") != std::string::npos);
-    CHECK(result.cpp1.find("return cpp2_class - 4;") != std::string::npos);
+    // An escaped local is moved at its last use as any other.
+    CHECK(result.cpp1.find("return cpp2::move(cpp2_class) - 4;") != std::string::npos);
     CHECK(result.cpp1.find("{ return cpp2_class; }") != std::string::npos);
     CHECK(result.cpp1.find("__identifier__") == std::string::npos);
 }

@@ -46,10 +46,15 @@ enum class angle_rule : std::uint8_t { expression, type, declaration };
 [[nodiscard]] auto follows_capture(const token_list& tokens, std::size_t position) -> bool;
 
 // `text` with each capture `x$` inside a string interpolation `(...)$`
-// replaced by the name `capture` gives it.
+// replaced by the name `capture` gives it, which is also told whether the
+// interpolation expands the capture in a pack expansion.
 [[nodiscard]] auto replace_interpolated_captures(
-    std::string text, const std::function<std::string(const std::string&)>& capture)
+    std::string text, const std::function<std::string(const std::string&, bool)>& capture)
     -> std::string;
+
+// The tokens of each interpolation's expression in the string literal `value`,
+// without its format specification, at their source positions.
+[[nodiscard]] auto interpolation_tokens(const token& value) -> std::vector<token_list>;
 
 // The `>` closing the template argument list opened at `open`, when the tokens
 // read as one.
@@ -180,6 +185,15 @@ public:
                                  experiment_enabled("comprehension"),
                                  experiment_enabled("condition-bindings"), begin};
     }
+    // The expression `name = value;`, or `name;` when `value` is empty. A
+    // declared `not`, `is` or other word that an expression reads as an
+    // operator or statement is written escaped, so that it is a name there.
+    [[nodiscard]] auto initialization(std::string_view name, std::string_view value) const
+        -> parsed_expression {
+        const auto written = name == "not" || detail::is_statement_word(name)
+            ? "__identifier__" + std::string{name} : std::string{name};
+        return expression(value.empty() ? written + ";" : written + " = " + std::string{value} + ";");
+    }
     [[nodiscard]] auto token_count() const noexcept -> std::size_t;
     [[nodiscard]] auto trace_enabled() const noexcept -> bool;
     auto trace_event(std::string_view message) const -> void;
@@ -236,6 +250,11 @@ public:
     // the index of its `}`. A braced list such as `{1, 2}` holds no `;`.
     auto diagnose_block_initializer(std::size_t open, source_span name)
         -> std::optional<std::size_t>;
+    // Narrows [begin, end) to the expression inside grouping parentheses that
+    // enclose all of it, as in `(x)` or `((x))`; a list, a fold, a pack
+    // expansion `(xs...)`, a function expression and an argument such as
+    // `(move x)` keep their parentheses.
+    auto strip_grouping(std::size_t& begin, std::size_t& end) const -> void;
     // Reports a `,` in [begin, end) outside brackets and template argument
     // lists; returns whether there was one.
     auto diagnose_top_level_comma(std::size_t begin, std::size_t end,
@@ -288,6 +307,12 @@ public:
     }
     auto add_diagnostic(std::string_view code, diagnostic_severity severity,
                         source_span span, std::string_view message) -> void;
+    // Whether the function body being parsed deduces its return type, so that
+    // its `return (x);` drops the grouping parentheses; returns the previous value.
+    auto set_deduced_return(bool value) noexcept -> bool {
+        return std::exchange(deduced_return_, value);
+    }
+    [[nodiscard]] auto deduced_return() const noexcept -> bool { return deduced_return_; }
 
 private:
     const source_text* source_;
@@ -297,6 +322,7 @@ private:
     const std::vector<source_replacement>* replacements_;
     const experiment_set* experiments_;
     std::vector<source_span> binding_operators_;
+    bool deduced_return_ = false;
 
     auto check_pattern_tests(const parsed_expression& value, std::size_t begin, std::size_t end,
                              std::vector<statement::binding>* bindings) -> void;

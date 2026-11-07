@@ -22,6 +22,15 @@ auto visit_statements(Statements& statements, Visitor&& visitor) -> void {
     }
 }
 
+// Experiment `defer`: whether `statements` hold a defer statement.
+inline auto has_defer(const statement_list& statements) -> bool {
+    auto found = false;
+    visit_statements(statements, [&](const statement& value) {
+        found = found || value.kind == statement_kind::defer_statement;
+    });
+    return found;
+}
+
 template <typename Declarations, typename DeclarationVisitor, typename StatementVisitor>
 auto visit_declarations(Declarations& declarations, DeclarationVisitor&& on_declaration,
                         StatementVisitor&& on_statement) -> void {
