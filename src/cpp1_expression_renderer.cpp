@@ -1214,13 +1214,17 @@ private:
         if (options_.scopes == nullptr || !options_.point.valid()) return false;
         const auto* type = options_.scopes->enclosing_type(options_.point);
         if (type == nullptr || type->bases.empty()) return false;
-        const auto qualifier = render_cpp1_expression_type(with_declared_types(
+        // `::B` names the base `B` too.
+        const auto unqualified = [](std::string text) {
+            return text.starts_with("::") ? text.substr(2) : text;
+        };
+        const auto qualifier = unqualified(render_cpp1_expression_type(with_declared_types(
             parse_dependent_type(*tokens_, node.first, separator, options_.scopes,
                                  options_.point, {}, type_options()),
-            options_));
+            options_)));
         return std::ranges::any_of(type->bases, [&](const type_id& base) {
-            return render_cpp1_expression_type(
-                       base.kind == type_kind::pack ? base.children.front() : base) == qualifier;
+            return unqualified(render_cpp1_expression_type(
+                       base.kind == type_kind::pack ? base.children.front() : base)) == qualifier;
         });
     }
 
