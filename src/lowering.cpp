@@ -1077,6 +1077,19 @@ auto generated_suffix(const statement& statement) -> std::string {
         std::to_string(statement.span.begin.column);
 }
 
+// Whether a condition holds a pattern test (experiment `condition-bindings`),
+// which may bind no names, as in `v is T(_)`.
+auto has_pattern_test(const expression& node) -> bool {
+    return node.kind == expression_kind::pattern_test ||
+        std::ranges::any_of(node.children, [](const expression& child) {
+            return has_pattern_test(child);
+        });
+}
+
+auto has_pattern_test(const parsed_expression& condition) -> bool {
+    return !condition.empty() && has_pattern_test(condition.tree().root);
+}
+
 // An `if` whose condition binds (experiment `condition-bindings`): a nested
 // `if` for each pattern test and each run of other operands, and with an
 // `else`, a flag that the body sets. A body that ends with `return`, `break` or
@@ -1422,7 +1435,7 @@ auto render_statement_text(const statement& statement, line_text& output, int de
     }
     case statement_kind::if_statement: {
         const auto& form = statement.as<statement::if_form>();
-        if (!form.bindings.empty()) {
+        if (has_pattern_test(form.condition)) {
             render_bound_if(statement, text_options_for(text_key::part::condition), output,
                             depth, expression_options, loop);
             break;
@@ -1481,7 +1494,7 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         const auto next = next_expression(
             render_next_items(form.next, text_options_for(text_key::part::next)));
         auto loop_options = expression_options;
-        if (!form.bindings.empty()) {
+        if (has_pattern_test(form.condition)) {
             render_bound_while(statement, text_options_for(text_key::part::condition), next,
                                output, depth, expression_options);
         }
