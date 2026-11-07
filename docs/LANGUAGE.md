@@ -112,8 +112,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   function of either, which the class cannot evaluate before it is complete. A
   constexpr member function is defined in its type unless it names a type
   outside its outermost type, a nested type that derives from or holds its
-  enclosing type (which is defined after it), something declared later, or a
-  function whose return type is deduced and that is not constexpr.
+  enclosing type (which is defined after it), something declared later, a
+  function whose return type is deduced and that is not constexpr, or a
+  later constexpr member function of its type whose return type is deduced
+  or one that is defined after the types.
 - **Templates.** Metafunctions come before template parameters, and a
   trailing comma in `<...>` is dropped, as in every list. A template
   parameter declared twice, and a pack that is not the last parameter of a

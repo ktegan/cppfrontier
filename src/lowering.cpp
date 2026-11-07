@@ -4105,16 +4105,41 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     };
     // Likewise a constexpr member function that names nothing declared later is
     // defined in its type. Its body sees the types in its outermost enclosing
-    // type complete, but those defined after their enclosing type.
+    // type complete, but those defined after their enclosing type. A member
+    // whose result type is deduced cannot be called in its type before its
+    // definition, so one naming a later such member, or one defined late, is
+    // defined late too.
     auto members_defined_late = std::set<const ir_declaration*>{};
     const auto find_late_members = [&](const auto& self, const ir_declaration& declaration,
                                        const std::set<std::string>& complete) -> void {
-        for (const auto& member : declaration.members) {
-            if (member.kind == declaration_kind::function && member.is_constexpr &&
-                member.scope == declaration_scope::type_scope && names_late(member, complete)) {
-                members_defined_late.insert(&member);
-            }
+        const auto& members = declaration.members;
+        const auto in_type = [](const ir_declaration& member) {
+            return member.kind == declaration_kind::function && member.is_constexpr &&
+                member.scope == declaration_scope::type_scope;
+        };
+        for (const auto& member : members) {
+            if (in_type(member) && names_late(member, complete)) members_defined_late.insert(&member);
             if (is_type(member)) self(self, member, complete);
+        }
+        for (auto changed = true; changed;) {
+            changed = false;
+            for (std::size_t i = 0; i < members.size(); ++i) {
+                if (!in_type(members[i]) || members_defined_late.contains(&members[i])) continue;
+                const auto names_later = names_any(members[i], [&](const std::string& part) {
+                    for (std::size_t j = 0; j < members.size(); ++j) {
+                        if (j != i && members[j].name == part && in_type(members[j]) &&
+                            deduces_result_type(members[j]) &&
+                            (j > i || members_defined_late.contains(&members[j]))) {
+                            return true;
+                        }
+                    }
+                    return false;
+                });
+                if (names_later) {
+                    members_defined_late.insert(&members[i]);
+                    changed = true;
+                }
+            }
         }
     };
     const auto find_types = [&](const auto& self, const ir_declaration& declaration) -> void {
