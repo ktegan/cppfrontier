@@ -301,9 +301,32 @@ auto member_declaration_names(const ir_declaration& member) -> std::set<std::str
     return names;
 }
 
+// The first name of each qualified name in the template arguments of `type`,
+// as `A` in `std::array<int, A::k>`, and each name in an expression argument,
+// which may need that type complete.
+auto add_argument_qualifiers(const type_id& type, std::set<std::string>& names) -> void {
+    if (type.kind == type_kind::name) {
+        for (const auto& component : type.components) {
+            for (const auto& argument : component.arguments) {
+                if (argument.kind == type_kind::name && argument.components.size() > 1 &&
+                    !argument.is_global) {
+                    names.insert(argument.components.front().identifier);
+                }
+                if (argument.kind == type_kind::expression) {
+                    add_identifiers(parse_expression_text(argument.text).tokens, names, true);
+                }
+                add_argument_qualifiers(argument, names);
+            }
+        }
+    }
+    for (const auto& child : type.children) add_argument_qualifiers(child, names);
+}
+
 // The first name of each type that an object of `type` holds whole: not
-// through a pointer or a template argument, so a type that needs it complete.
+// through a pointer or a template argument, so a type that needs it complete,
+// and of each qualified name in its template arguments.
 auto add_held_type_names(const type_id& type, std::set<std::string>& names) -> void {
+    add_argument_qualifiers(type, names);
     if (type.kind == type_kind::name) names.insert(type.components.front().identifier);
     if (type.kind == type_kind::constant || type.kind == type_kind::union_type) {
         for (const auto& child : type.children) add_held_type_names(child, names);
