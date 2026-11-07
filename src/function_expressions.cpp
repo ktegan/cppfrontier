@@ -409,7 +409,7 @@ auto parser_detail::follows_capture(const token_list& tokens, std::size_t positi
 // A capture is the postfix expression before its `$`, as outside a string, in
 // the expression that the interpolation spells.
 auto parser_detail::replace_interpolated_captures(
-    std::string text, const std::function<std::string(const std::string&)>& capture)
+    std::string text, const std::function<std::string(const std::string&, bool)>& capture)
     -> std::string {
     const auto raw = text.starts_with("$R");
     const auto parts = detail::scan_interpolations(text).parts;
@@ -428,6 +428,8 @@ auto parser_detail::replace_interpolated_captures(
                 return false;
             });
         origin.push_back(close);
+        const auto whole = source_text{expression};
+        const auto all = tokenize(whole, 1, static_cast<std::uint32_t>(whole.line_starts().size() + 1));
         for (auto dollar = expression.size(); dollar-- > 0;) {
             if (expression[dollar] != '$' || !in_code[dollar]) continue;
             const auto before = source_text{expression.substr(0, dollar)};
@@ -438,7 +440,20 @@ auto parser_detail::replace_interpolated_captures(
             const auto position = tokens[*captured].span.begin;
             const auto begin = before.line_starts()[position.line - 1] + position.column - 1;
             const auto captured_text = expression.substr(begin, dollar - begin);
-            const auto replacement = capture(captured_text);
+            // Whether the interpolation expands the capture, as in `(xs$ + ...)`.
+            const auto offset_of = [&](const token& value) {
+                return whole.line_starts()[value.span.begin.line - 1] + value.span.begin.column - 1;
+            };
+            const auto first = std::ranges::find_if(all, [&](const token& value) {
+                return offset_of(value) == begin;
+            });
+            const auto last = std::ranges::find_if(all, [&](const token& value) {
+                return offset_of(value) == dollar;
+            });
+            const auto expanded = first != all.end() && last != all.end() &&
+                in_expansion(all, static_cast<std::size_t>(first - all.begin()),
+                             static_cast<std::size_t>(last - all.begin()) + 1);
+            const auto replacement = capture(captured_text, expanded);
             if (replacement != captured_text + "$") {
                 text.replace(origin[begin], origin[dollar + 1] - origin[begin], replacement);
             }
@@ -672,7 +687,7 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
             if (body[dollar].kind == token_kind::string_literal) {
                 const auto in_postcondition = on_entry.literals.contains(dollar);
                 auto text = parser_detail::replace_interpolated_captures(body[dollar].text,
-                    [&](const std::string& captured) {
+                    [&](const std::string& captured, bool expanded) {
                         if (in_postcondition) {
                             const auto source = source_text{captured};
                             const auto tokens = tokenize(source, 1,
@@ -681,7 +696,8 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
                                 return captured + "$";
                             }
                         }
-                        return capture_name(captured, in_expansion(body, dollar, dollar + 1));
+                        return capture_name(captured,
+                                            expanded || in_expansion(body, dollar, dollar + 1));
                     });
                 if (text != body[dollar].text) {
                     check_outside_parameters(dollar);
@@ -720,7 +736,7 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
                 auto nested = body[inner].text == "$";
                 if (body[inner].kind == token_kind::string_literal) {
                     static_cast<void>(parser_detail::replace_interpolated_captures(body[inner].text,
-                        [&](const std::string& text) {
+                        [&](const std::string& text, bool) {
                             nested = true;
                             return text;
                         }));

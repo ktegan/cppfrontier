@@ -1618,7 +1618,7 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
             const auto& value = token_at(position);
             if (value.kind == token_kind::string_literal) {
                 auto literal = replace_interpolated_captures(value.text,
-                    [&](const std::string& expression) {
+                    [&](const std::string& expression, bool) {
                         return add(expression, value.span.begin);
                     });
                 if (literal == value.text) continue;

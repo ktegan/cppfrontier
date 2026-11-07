@@ -283,8 +283,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   first capture `_0`, so `_0` in the body reads the capture, not the
   namespace-scope `_0`, and a parameter `_0` does not compile.
 - A capture of an unexpanded parameter pack, `xs$...` or `(xs + 1)$...`, in a
-  function expression or a postcondition is a pack init-capture
-  `..._0 = xs`; upstream emits `_0 = xs`, which does not compile.
+  function expression or a postcondition, also in an interpolation
+  `"((xs$ + ...))$"`, is a pack init-capture `..._0 = xs`; upstream emits
+  `_0 = xs`, which does not compile.
 - A qualified UFCS call is a direct call: `x.N::f(args)` is `N::f(x, args)`,
   or the member call `x.N::f(args)` when `N::f` is a function with a
   `this` parameter of a type declared here or `N` is a base of the enclosing

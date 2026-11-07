@@ -46,9 +46,10 @@ enum class angle_rule : std::uint8_t { expression, type, declaration };
 [[nodiscard]] auto follows_capture(const token_list& tokens, std::size_t position) -> bool;
 
 // `text` with each capture `x$` inside a string interpolation `(...)$`
-// replaced by the name `capture` gives it.
+// replaced by the name `capture` gives it, which is also told whether the
+// interpolation expands the capture in a pack expansion.
 [[nodiscard]] auto replace_interpolated_captures(
-    std::string text, const std::function<std::string(const std::string&)>& capture)
+    std::string text, const std::function<std::string(const std::string&, bool)>& capture)
     -> std::string;
 
 // The tokens of each interpolation's expression in the string literal `value`,
