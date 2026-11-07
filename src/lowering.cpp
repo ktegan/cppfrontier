@@ -4855,13 +4855,13 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             auto wrapped = line_text{};
             // A function's named return struct is declared with it, unless that
             // declaration is emitted already.
+            for (const auto* space : entry.path) {
+                wrapped += namespace_head(space->name) + " { ";
+            }
             if (moves_defined(*object) && !declared_only &&
                 object->scope != declaration_scope::type_scope &&
                 position(object->span.begin) >= position(user.span.begin)) {
                 wrapped += render_named_return_struct(*object);
-            }
-            for (const auto* space : entry.path) {
-                wrapped += namespace_head(space->name) + " { ";
             }
             wrapped.append(declared_only ? render(*object) : line_text{rendering.text});
             for (std::size_t level = 0; level < entry.path.size(); ++level) wrapped += " }";

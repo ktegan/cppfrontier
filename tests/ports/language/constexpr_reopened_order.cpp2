@@ -6,7 +6,8 @@
 // whose result type is deduced, comes before the `fall` it calls. A default
 // argument `start()` that calls a later function whose result type is deduced
 // needs it only declared, so `start` is declared ahead and defined after it.
-// An overload that calls an earlier one in a later namespace declaration
+// A named return struct moves into its namespace with its function (`pair`),
+// and an overload that calls an earlier one in a later namespace declaration
 // (`span`) is defined after it.
 Z: namespace = { zero: int == 0; }
 using Z::_;
@@ -16,7 +17,7 @@ N: namespace = { base: int == 2; }
 M: namespace = { rise: (n: int) -> _ == { if n <= zero { return 1; } return fall(n - 1) + 1; } }
 M: namespace = { fall: (n: int) -> int == { if n <= zero { return 3; } return rise(n - 1) * 10; } }
 main: () = {
-    std::cout << from() << " " << O::span(4, 5, 6).hi << " ";
+    std::cout << from() << " " << pairs() << " " << O::span(4, 5, 6).hi << " ";
     static_assert(N::up(3) == 31);
     static_assert(M::rise(3) == 41);
     std::cout << N::up(3) << " " << N::down(3) << " " << M::rise(3) << " " << M::fall(3) << "\n";
@@ -24,6 +25,9 @@ main: () = {
 from: (x: int = start()) -> int = x;
 start: () -> int == zero + offset();
 offset: () = 5;
+pairs: (x: int = A::pair().b + B::pair().a) -> int = x;
+A: namespace = { pair: () -> (a: int, b: int) == { a = 1; b = 2; } }
+B: namespace = { pair: () -> (a: int, b: int) == { a = 3; b = 4; } }
 O: namespace = { span: (a: int, b: int) -> (lo: int, hi: int) == { lo = a; hi = b; } }
 O: namespace = { span: (a: int, b: int, c: int) -> (lo: int, hi: int) == {
     lo = span(a, b).lo;
