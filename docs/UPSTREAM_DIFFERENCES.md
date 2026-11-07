@@ -473,10 +473,11 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   result types, `f_ret` and then `f_ret_2`, `f_ret_3`, ...
   (`named_return_overloads` port). Upstream declares `f_ret` for each, which
   does not compile.
-- A capture in a function expression's parameters, `:(a: int = k$)`, is
-  `capture-in-parameters`, since a default argument cannot read the lambda's
-  captures. Upstream emits a default argument that names the capture, which
-  does not compile.
+- A capture in a function expression's signature outside its contracts, in
+  its parameters `:(a: int = k$)`, its return type or its `requires` clause,
+  is `capture-in-signature`, since the lambda's signature cannot read its
+  captures. Upstream emits a signature that names the capture, which does
+  not compile.
 - Contracts on a function without a body (a pure virtual or `@interface`
   function, a defaulted `operator==`) are `contract-without-body`, since
   they are checked in the body; upstream drops them silently.

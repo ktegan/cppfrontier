@@ -378,8 +378,11 @@ struct entry_capture_set final {
     std::set<std::size_t> captures;
     std::set<std::size_t> literals;
     std::set<std::string> parameters;
-    // The `)` that closes the parameter list.
+    // The `)` that closes the parameter list, and the body's `=` or `==`.
     std::size_t parameters_close = 0;
+    std::size_t signature_end = 0;
+    // The contracts' [begin, end) between them.
+    std::vector<std::pair<std::size_t, std::size_t>> contracts;
 };
 
 auto entry_captures(const token_list& body) -> entry_capture_set {
@@ -399,9 +402,17 @@ auto entry_captures(const token_list& body) -> entry_capture_set {
         if (at + 1 < end && is_passing_word(body[at].text)) ++at;
         if (body[at].kind == token_kind::identifier) names.insert(body[at].text);
     }
-    for (auto at = *parameters_close + 1;
-         at < body.size() && body[at].text != "=" && body[at].text != "=="; ++at) {
-        if (body[at].text != "post") continue;
+    // The signature ends at the body's `=` or `==`, outside its brackets and
+    // contracts.
+    auto at = *parameters_close + 1;
+    for (; at < body.size() && body[at].text != "=" && body[at].text != "=="; ++at) {
+        if (body[at].text == "(" || body[at].text == "[") {
+            const auto close = detail::bracket_close(body, at, body.size());
+            if (!close) break;
+            at = *close;
+            continue;
+        }
+        if (body[at].text != "pre" && body[at].text != "post") continue;
         auto condition = at + 1;
         if (condition < body.size() && body[condition].text == "<") {
             const auto close = detail::angle_close(body, condition, body.size());
@@ -411,7 +422,7 @@ auto entry_captures(const token_list& body) -> entry_capture_set {
         if (condition >= body.size() || body[condition].text != "(") continue;
         const auto close = detail::bracket_close(body, condition, body.size());
         if (!close) break;
-        for (auto dollar = at + 1; dollar < *close; ++dollar) {
+        for (auto dollar = at + 1; body[at].text == "post" && dollar < *close; ++dollar) {
             if (body[dollar].kind == token_kind::string_literal) result.literals.insert(dollar);
             if (body[dollar].text != "$") continue;
             const auto captured = capture_begin(body, at + 1, dollar);
@@ -419,8 +430,14 @@ auto entry_captures(const token_list& body) -> entry_capture_set {
                 result.captures.insert(dollar);
             }
         }
+        result.contracts.emplace_back(at, *close + 1);
         at = *close;
     }
+    // Without a body, as in `:() x$`, the declaration parser reports the
+    // missing `=`.
+    result.signature_end =
+        at < body.size() && (body[at].text == "=" || body[at].text == "==") ? at
+                                                                             : *parameters_close;
     return result;
 }
 
@@ -877,12 +894,18 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
             return name;
         };
         const auto on_entry = entry_captures(body);
-        // A capture is a member of the lambda, which its default arguments cannot name.
-        const auto check_outside_parameters = [&](std::size_t at) {
-            if (at >= on_entry.parameters_close) return;
-            result.diagnostics.push_back({"capture-in-parameters", diagnostic_severity::error,
+        // A capture is a member of the lambda, which its signature cannot name
+        // outside its contracts, which the body checks.
+        const auto check_outside_signature = [&](std::size_t at) {
+            if (at >= on_entry.signature_end ||
+                std::ranges::any_of(on_entry.contracts, [&](const auto& contract) {
+                    return contract.first <= at && at < contract.second;
+                })) {
+                return;
+            }
+            result.diagnostics.push_back({"capture-in-signature", diagnostic_severity::error,
                 body[at].span, "a '$' capture cannot appear in its function expression's "
-                "parameters - a default argument cannot read a capture"});
+                "parameters, return type or 'requires' clause, which cannot read a capture"});
         };
         for (auto dollar = body.size(); dollar-- > 0;) {
             if (on_entry.captures.contains(dollar)) continue;
@@ -902,7 +925,7 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
                                             expanded || in_expansion(body, dollar, dollar + 1));
                     });
                 if (text != body[dollar].text) {
-                    check_outside_parameters(dollar);
+                    check_outside_signature(dollar);
                     // The literal may already read as the names of its function expressions.
                     const auto span = body[dollar].span;
                     const auto existing = std::find_if(result.replacements.begin(),
@@ -950,7 +973,7 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
                     "local of the enclosing function first"});
                 break;
             }
-            check_outside_parameters(*captured);
+            check_outside_signature(*captured);
             const auto spelled = spaced_text(body, *captured, dollar);
             const auto name = capture_name(joined_text(body, *captured, dollar),
                                            in_expansion(body, *captured, dollar + 1),
