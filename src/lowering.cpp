@@ -490,9 +490,10 @@ auto names_cpp1_reference(const type_id& type) -> bool {
 }
 
 // The type that a braced value initializing `type` names, or empty for a
-// deduced type or a reference.
+// deduced type, a reference or a `decltype` type, which may be one.
 auto braced_value_type(const type_id& type) -> std::string {
-    return type.core().is_wildcard() || names_cpp1_reference(type)
+    return type.core().is_wildcard() || names_cpp1_reference(type) ||
+            type.kind == type_kind::decltype_of
         ? std::string{} : value_initialized_type(type);
 }
 

@@ -3,7 +3,8 @@
 // does, so the parentheses never make a `-> forward _` return a reference, as
 // upstream drops them. A list and a fold keep theirs, and a declared return
 // type is initialized from `(x)` as `T{x}`, so it may call an explicit constructor,
-// and moves a local or parameter `x` there.
+// and moves a local or parameter `x` there; a `decltype` type, which may be a
+// reference, is initialized as `{x}`, which binds one.
 // Function expressions and member functions follow the same rule.
 #include <iostream>
 #include <memory>
@@ -25,6 +26,7 @@ make: () -> boxed = (3);
 make_block: () -> boxed = { return (4); }
 moved: () -> std::unique_ptr<int> = { p := std::make_unique<int>(8); return (p); }
 moved_param: (move p: std::unique_ptr<int>) -> std::unique_ptr<int> = (p);
+deref: (p: *int) -> decltype(p*) = { return (p*); }
 holder: type = {
     public v: int = 1;
     get: (this) -> forward _ = (v);
@@ -49,5 +51,7 @@ main: () = {
     static_assert(std::is_same_v<decltype(k()), int>);
     std::cout << h.get() << f() << k() << moved()* << moved_param(new<int>(9))* << " ";
     std::cout << grouped() << " " << local() << " " << copied("ab") << " " << sum(1, 2, 3)
-              << " " << pair().second << " " << make().v << make_block().v << "\n";
+              << " " << pair().second << " " << make().v << make_block().v << " ";
+    deref(g&) = 0;
+    std::cout << g << "\n";
 }
