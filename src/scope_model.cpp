@@ -712,6 +712,17 @@ auto scope_model::outside_function_expression(const entry& value, scope_point po
     return false;
 }
 
+auto scope_model::overloads(const entry& value) const -> std::vector<const entry*> {
+    auto result = std::vector<const entry*>{};
+    if (value.scope == none) return {&value};
+    const auto& names = scopes_[value.scope].names;
+    if (const auto found = names.find(value.name); found != names.end()) {
+        for (const auto index : found->second) result.push_back(&entries_[index]);
+    }
+    if (result.empty()) result.push_back(&value);
+    return result;
+}
+
 auto scope_model::declared_in(const entry& value, const entry& owner) const -> bool {
     const auto* resolved = resolve(owner);
     return resolved != nullptr && resolved->inner != none && value.scope == resolved->inner;

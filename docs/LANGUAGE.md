@@ -578,12 +578,15 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   enclosing function, which the function expression cannot name.
 - **Qualified UFCS.** When `N::f` resolves to a function with a `this`
   parameter of a type this translation unit declares (`N` may be an alias
-  of one, and the name may begin with `::`), or `N` is a base the enclosing type declares with `this: N`, Cpp1
-  types included, `x.N::f(args)` is the member call `x.N::f(args)`, a
+  of one, and the name may begin with `::`), or `N` is a base the
+  enclosing type declares with `this: N`, Cpp1 types included, `x.N::f(args)` is the member call `x.N::f(args)`, a
   non-virtual call of that class's function, as `this.Base::f()` in an
   override.
   Otherwise, as for a namespace or a static function, it is the free call
-  `N::f(x, args)` (`vec.std::ranges::sort(...)` in the docs).
+  `N::f(x, args)` (`vec.std::ranges::sort(...)` in the docs). When the
+  type declares `f` both with and without `this`, the call is
+  `CPP2_UFCS(N::f)(x, args)`, which tries the member call first, as
+  upstream.
 - **Casts.** `unchecked_cast` is the one spelling for every type-unsafe cast:
   it reinterprets when no `static_cast` exists (expressions.md "Casts").
   `reinterpret_cast`, `const_cast`, prefix `*` and the other Cpp1-only forms

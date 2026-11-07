@@ -114,6 +114,8 @@ public:
     // expression enclosing `point` is nested in, which it cannot name.
     [[nodiscard]] auto outside_function_expression(const entry& value, scope_point point) const
         -> bool;
+    // The entries declared with `value`'s name in its scope, `value` included.
+    [[nodiscard]] auto overloads(const entry& value) const -> std::vector<const entry*>;
     // Whether `value` is declared directly in the scope `owner` opens.
     [[nodiscard]] auto declared_in(const entry& value, const entry& owner) const -> bool;
     // The local a declaration statement declares.
