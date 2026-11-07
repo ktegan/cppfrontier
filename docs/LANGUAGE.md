@@ -99,7 +99,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   evaluated, before its definition: a function or object definition that
   names a later one, or uses a later operator's
   token, is defined after it, in its namespaces, and namespace-scope objects
-  keep their order of initialization. A function that calls its own name
+  keep their order of initialization, so an initializer that reads one
+  declared later, `a: int = b + 1;` before `b`, is
+  `use-before-initialization`; its address `b&`, a compile-time context and
+  a function expression are not reads. A function that calls its own name
   also follows that name's other overloads. Of definitions that wait for
   each other, the earliest is defined first, then each that waited only for
   it. A default argument or a data member's initializer is part of a declaration,

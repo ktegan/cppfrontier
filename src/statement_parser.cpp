@@ -1613,11 +1613,14 @@ auto block_parser::parse_statement_parameters(const token& current) -> step {
                 else if (value == ")" || value == "]") --groups;
                 else if (value == "<") ++angles;
                 else if (value == ">") --angles;
-                else if (groups == 0 && angles == 0 && (value == "=" || value == ",")) break;
+                else if (groups == 0 && angles == 0 &&
+                         (value == "=" || value == "==" || value == ",")) {
+                    break;
+                }
             }
             // `name: type` cannot begin an expression, so this is a statement
             // parameter missing its initializer.
-            if (equals >= close || tokens[equals].text != "=") {
+            if (equals >= close || (tokens[equals].text != "=" && tokens[equals].text != "==")) {
                 auto value = parameter{};
                 if (!context.parse_parameter_range(head, equals, value)) return step::unhandled;
                 context.add_diagnostic("statement-parameter-initializer",
@@ -1627,6 +1630,14 @@ auto block_parser::parse_statement_parameters(const token& current) -> step {
                 position = equals < close ? equals + 1 : equals;
                 continue;
             }
+        }
+        // `name :== value` lexes as `:=` `=`.
+        if (separator == ":=" && equals + 1 < close && tokens[equals + 1].text == "=") ++equals;
+        if (tokens[equals].text == "==" || (separator == ":=" && equals != position + 1)) {
+            context.add_diagnostic("statement-parameter-declaration",
+                                   diagnostic_severity::error, tokens[position + 1].span,
+                                   "a statement parameter is an object, declared 'name := value' "
+                                   "or 'name: type = value', not an alias with '=='");
         }
         auto end = equals + 1;
         for (auto groups = 0; end < close; ++end) {

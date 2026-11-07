@@ -885,6 +885,13 @@ TEST_CASE("an invalid parameter is reported at it", "[validation][recovery][hunt
     CHECK(rejects_once("f: (a, , b) = { }\n", "invalid-parameter-declaration", 1, 8));
 }
 
+TEST_CASE("a statement parameter is not an alias", "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    (n :== 3) { std::cout << n; }\n}\n",
+                       "statement-parameter-declaration", 2, 8));
+    CHECK(rejects_once("main: () = {\n    (n: int == 3) { std::cout << n; }\n}\n",
+                       "statement-parameter-declaration", 2, 7));
+}
+
 TEST_CASE("a declared name is not qualified", "[validation][recovery][hunt]") {
     CHECK(rejects_once("main: () = {\n    std::x := 1;\n}\n", "qualified-declaration-name", 2, 5));
     CHECK(rejects_once("T: type = {\n    a::b: int = 0;\n}\n", "qualified-declaration-name", 2, 5));
