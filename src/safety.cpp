@@ -81,13 +81,15 @@ public:
 
     // Whether the call that `value` is a whole argument of passes it by
     // `copy`, `move` or `forward`: every candidate of the call, and at least
-    // one, has such a parameter there.
+    // one, has such a parameter there, a parameter pack for `xs...`.
     [[nodiscard]] auto passes_by_value(const mention& value, scope_point point) const -> bool {
         if (value.call == nullptr) return false;
         return types_.callees(*value.text, *value.call, point).all_bind(value.argument,
-            [](const parameter& found) {
-                return found.passing == passing_style::copy ||
-                    found.passing == passing_style::move || found.passing == passing_style::forward;
+            [&](const parameter& found) {
+                return (found.is_variadic || !value.spread) &&
+                    (found.passing == passing_style::copy ||
+                     found.passing == passing_style::move ||
+                     found.passing == passing_style::forward);
             });
     }
 

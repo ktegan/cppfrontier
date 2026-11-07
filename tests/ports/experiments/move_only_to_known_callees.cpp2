@@ -21,6 +21,13 @@ take: (copy n: noisy) = { _ = n; }
 // `take` is known to take `n` by value, so its last use moves.
 known: (copy n: noisy) = take(n);
 
+// `take_all` takes a pack by value, so the last use of `ns...` moves each element.
+take_all: <T...: type> (copy ns...: T) = { }
+known_all: <T...: type> (copy ns...: T) = take_all(ns...);
+
+// `std::swap` takes each element of `xs...` by lvalue reference, so it compiles only with the experiment.
+swapped: <T...: type> (copy xs...: T) = std::swap(xs...);
+
 // `consume` takes `move this`, so the receiver's last use moves.
 finish: (copy n: noisy) = n.consume();
 
@@ -40,6 +47,9 @@ main: () = {
     std::cout << v.size() << "\n";
     replaced("a");
     std::cout << "\n";
+    known_all(n, n);
+    std::cout << "\n";
+    swapped(1, 2);
     m: noisy = ();
     finish(m);
     std::cout << "\n";
