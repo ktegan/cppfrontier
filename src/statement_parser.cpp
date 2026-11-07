@@ -724,6 +724,9 @@ auto block_parser::flush() -> void {
                 saw_expression_start = false;
                 return;
             }
+            if (alias->is_type_alias && tokens[prefix.name].text == "_") {
+                context.add_wildcard_name_diagnostic(tokens[prefix.name].span);
+            }
             const auto statement_end = index > 0 && tokens[index - 1].text == ";" ?
                 index - 1 : index;
             auto value =

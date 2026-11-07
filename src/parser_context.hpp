@@ -209,6 +209,8 @@ public:
                          std::string_view replacement) -> void;
     // An `in` parameter is always const, so its type cannot be `const`.
     auto check_parameter_constness(const parameter& value) -> void;
+    // Reports a function, type or concept named `_`.
+    auto add_wildcard_name_diagnostic(source_span name_span) -> void;
     // Reports an object named `_` whose type is deduced, as `_ := f();`.
     auto check_anonymous_object(std::string_view name, const type_id& type,
                                 source_span name_span) -> void;

@@ -1019,6 +1019,11 @@ private:
             (output.body || output.block_body)) {
             context_.check_anonymous_object(output.name, output.type, token_at(name).span);
         }
+        if (output.name == "_" && (output.kind == declaration_kind::function ||
+                                   output.kind == declaration_kind::type ||
+                                   output.kind == declaration_kind::concept_declaration)) {
+            context_.add_wildcard_name_diagnostic(token_at(name).span);
+        }
     }
 
     auto diagnose_uninitialized_deduced(const declaration& output) -> void {

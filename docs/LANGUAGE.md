@@ -43,6 +43,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   would silently unlock with the other. `_: T = f();` declares an unnamed
   object; an unnamed data member is copied, moved, compared and hashed by
   the members metafunctions and `operator=` generate, as a named one is.
+  `_` names only an object, an object alias or a namespace, which is
+  anonymous: a function, type, type alias or concept named `_` is
+  `wildcard-name`.
 - **Own initializer.** An object, local or statement parameter whose
   initializer names itself, `g: int = g + 1;`, is `own-initializer` in every
   scope.
