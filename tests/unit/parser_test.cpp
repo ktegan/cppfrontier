@@ -139,6 +139,16 @@ TEST_CASE("nesting deeper than the limit is diagnosed before parsing", "[parser]
     CHECK(has_diagnostic(parse_source(loops + "g(x); }"), "statement-depth-limit-exceeded"));
 }
 
+TEST_CASE("unbraced bodies nested too deep are reported once, where they begin",
+          "[parser][limits][hunt]") {
+    auto loops = std::string{"f: (r: std::vector<int>) = { "};
+    for (auto index = 0; index < 300; ++index) loops += "for r do (x) ";
+    const auto parsed = parse_source(loops + "g(x); }");
+    REQUIRE(parsed.diagnostics.size() == 1);
+    CHECK(parsed.diagnostics.front().code == "statement-depth-limit-exceeded");
+    CHECK(parsed.diagnostics.front().span.begin.column == 30 + 13 * 257);
+}
+
 TEST_CASE("function bodies preserve loop control statements", "[parser][statements]") {
     const auto parsed = parse_source(R"cpp2(
         count: () -> int = {

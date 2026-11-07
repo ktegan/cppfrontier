@@ -3038,7 +3038,8 @@ TEST_CASE("pure2-last-use lowering details", "[misc-remaining][last-use]") {
     CHECK(cpp1.find("S([[maybe_unused]] S&& that) noexcept") != std::string::npos);
     CHECK(cpp1.find("operator=") == std::string::npos);
     CHECK(cpp1.find("cpp2::impl::is<decltype(f)>(cpp2::move(f))") != std::string::npos);
-    CHECK(cpp1.find("} while (cpp2::impl::cmp_greater(i,cpp2::impl::zero));\n") != std::string::npos);
+    CHECK(cpp1.find("}\n#line 12\n    while (cpp2::impl::cmp_greater(i,cpp2::impl::zero));\n") !=
+          std::string::npos);
     CHECK(cpp1.find("while (while") == std::string::npos);
     CHECK(cpp1.find(": { cpp2::move(i) + 1, 2 })") != std::string::npos);
     CHECK(cpp1.find("[_0 = std::array<int,[](auto const& x) -> decltype(auto) { return x; }(1)>()]") !=
@@ -3675,7 +3676,7 @@ TEST_CASE("last uses in loop conditions, next clauses and loop parameters", "[la
     INFO(cpp1);
     CHECK(cpp1.find("while (CPP2_UFCS(empty)(x))") != std::string::npos);
     CHECK(cpp1.find("g(x);\n    }") != std::string::npos);
-    CHECK(cpp1.find("} while (cpp2::impl::cmp_less(i,x));") != std::string::npos);
+    CHECK(cpp1.find("    }\n#line 4\n    while (cpp2::impl::cmp_less(i,x));") != std::string::npos);
     CHECK(cpp1.find("while (cpp2::impl::cmp_less(i,x)) {\n#line 6\n        ++i;\n    }\n"
                     "#line 6\n    g(cpp2::move(x));") !=
           std::string::npos);

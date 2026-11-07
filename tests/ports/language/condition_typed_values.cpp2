@@ -1,0 +1,19 @@
+// Source: declarations.md "Unnamed declaration expressions": `:T = v` is an
+// expression, so it may be an operand of an `if`, `else if`, `while` or `do`
+// condition without parentheses, and its `=` is its initializer, not an
+// assignment. Upstream rejects it unparenthesized.
+#include <iostream>
+#include <string>
+
+main: () = {
+    b := 1;
+    if b > :int = 0 { std::cout << "positive\n"; }
+    if :bool = b == 2 { std::cout << "two\n"; } else if b == :int = 1 { std::cout << "one\n"; }
+    n := 3;
+    while n > :int = 1 next n-- { std::cout << n; }
+    std::cout << "\n";
+    do { n++; } while n < :int = 4;
+    std::cout << n << "\n";
+    s: std::string = "ab";
+    if s == :std::string = "ab" { std::cout << "equal\n"; }
+}

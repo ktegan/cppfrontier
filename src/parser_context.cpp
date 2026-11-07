@@ -1284,8 +1284,8 @@ auto token_cursor::check_pattern_tests(const parsed_expression& value, std::size
     walk(walk, tree.root);
 }
 
-// The type of a typed value `:T = v`, and an inspect's result type `-> T {`,
-// take the checks of a declared type. The tree's text may differ from the
+// The type of a typed value `:T = v`, which is not deduced, and an inspect's
+// result type `-> T {`, take the checks of a declared type. The tree's text may differ from the
 // source's around the expression, so each type is found as the next `: T =`
 // or `-> T {` in the source with its spelling.
 auto token_cursor::check_typed_values(const parsed_expression& value, std::size_t begin,
@@ -1303,7 +1303,16 @@ auto token_cursor::check_typed_values(const parsed_expression& value, std::size_
             auto at = opener + 1;
             while (at < end && written.size() < spelling.size()) written += token_at(at++).text;
             if (written != spelling || at >= end || token_at(at).text != close) continue;
-            static_cast<void>(syntax_type(opener + 1, at));
+            auto checked = syntax_type(opener + 1, at);
+            while (checked.kind == type_kind::constant && !checked.children.empty()) {
+                checked = std::move(checked.children.front());
+            }
+            if (open == ":" && checked.kind == type_kind::deduced) {
+                add_diagnostic("deduced-typed-value", diagnostic_severity::error,
+                               token_at(opener + 1).span,
+                               "an unnamed object cannot have a deduced type - write its type, "
+                               "as in ':int = 1', or name the object");
+            }
             from = at;
             break;
         }
@@ -1594,6 +1603,13 @@ auto token_cursor::template_parameters(std::size_t& index,
         }
         // Before its `:` or `=`, a parameter is a name and an optional `...`.
         if (!kind_begin && !default_begin) {
+            if (parsed.name.empty() && current.kind == token_kind::identifier &&
+                !current.escaped_identifier && is_fundamental_type_keyword(current.text)) {
+                add_diagnostic("cpp1-keyword-name", diagnostic_severity::error, current.span,
+                               "'" + current.text +
+                                   "' is a fundamental type, so it cannot be declared as a name");
+                return false;
+            }
             if (!parsed.name.empty() || !is_declaration_name(current)) {
                 add_diagnostic("invalid-template-parameter", diagnostic_severity::error,
                                current.span, parsed.name.empty()

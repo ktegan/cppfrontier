@@ -41,7 +41,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   function does not hide a namespace before `::`.
 - **Fundamental aliases.** Exactly the aliases of common.md "Fundamental data
   types" are keywords, `uint` included, so none can be declared as a name
-  unless escaped (`cpp1-keyword-name`);
+  unless escaped (`cpp1-keyword-name`, as a template parameter too);
   `f32` and `f64` are ordinary names.
 - **Anonymous objects.** An object can have an anonymous name or an
   anonymous type, not both: `_ := f();` and `_: _ = f();` are
@@ -50,6 +50,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   would silently unlock with the other. `_: T = f();` declares an unnamed
   object; an unnamed data member is copied, moved, compared and hashed by
   the members metafunctions and `operator=` generate, as a named one is.
+  An unnamed object expression `:T = v` names its type, so `:_ = v` and
+  `:const _ = v` are `deduced-typed-value`, as in upstream; `return :T = v;`
+  takes any type, `:*int = p` and `:type T::x = v` included.
   `_` names only an object, an object alias or a namespace, which is
   anonymous: a function, type, type alias or concept named `_` is
   `wildcard-name`.
@@ -332,9 +335,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   for the members and member functions they name; a local or parameter of
   the member function needs `$`, as in any other function.
 - **Function expressions.** A function expression begins where an
-  expression can begin, also after `is`, `inspect`, a loop's `next`, a
-  comprehension's `yield` and the `do (e)` of a braceless `for` body, but not
-  after a member access `.` or `..`. After an expression
+  expression can begin, also after `is`, `inspect`, `if constexpr`, a loop's
+  `next`, a comprehension's `yield`, the `do (e)` of a braceless `for` body
+  and statement parameters, `(copy k := 4) :(y) = f(y);(k);`, but not after
+  a member access `.` or `..`. After an expression
   body, `:(x) = f(x);(a)` invokes the function when the parenthesized text is an
   expression list. Before `)`, `]`, `,`, `.`, `is`, `as`, a template argument
   list's `>` or a braced initializer's `}`, the `;` ends only the function
@@ -633,12 +637,27 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`std::views::as_rvalue` gives rvalue elements), and a typed `forward` one
   takes an lvalue or an rvalue convertible to its type, as function
   parameters do.
+- **Statement parameter lists.** A parenthesized list that a block or loop
+  follows is statement parameters, since it cannot be an expression: `()`
+  declares none, and a name without an initializer, as in `(x) { }`, is
+  `statement-parameter-initializer`.
+- **Conditions.** An `if`, `while` or `do` condition is not an assignment
+  (`assignment-condition`); the `=` of an unnamed object `:T = v` in it is
+  the object's initializer, so `if b > :int = 0 { }` compares.
 - **`for (x) do`** iterates `x`, since `(x)` is grouping, so `for (1) do` is
   not a range. A one-element range is `std::views::single(x)`.
 - **A `next` clause is one expression**: `next (a += 1, b++)` is
   `next-clause-list`. A range `for`'s `next` clause precedes `do (e)`, so it
   is outside the parameter's scope: in `for v next i++ do (i)` it names the
-  enclosing `i`.
+  enclosing `i`. `next` right after `for` is the range when `do`, `next` or
+  an operator follows it, so `for next do (x)` iterates an object named
+  `next`; otherwise it is `unexpected-for-next-clause`. A `next` clause
+  written after a `while` or `for` body is `invalid-statement-expression`,
+  with the clause's place in the message.
+- **Loop names.** Only a `while`, `do` or `for` loop can be named; a name
+  before an `if` is `labeled-if`. A loop's statement parameters precede its
+  name, `(copy i := 0) lp: while ...`; after it they are
+  `labeled-statement-parameters`.
 - **Jumps.** A labeled `break` or `continue` names the innermost enclosing
   loop with that name (`unknown-loop-label`), so a nested loop's name hides
   an enclosing loop's, and loops anywhere in a function may share a name. A
@@ -880,7 +899,9 @@ leaves open.
 - **Declaration ends.** A Cpp2 declaration ends at the end of a line that
   closes its brackets with `;`, or with a `}` that does not close a
   requires-expression of its `requires` clause (a `{` that does not follow
-  `=`), so its body may begin on the next line.
+  `=`), so its body may begin on the next line. Cpp1 code after it on the
+  same line, as in `f: () = { } int g();`, is reported as Cpp1 that must
+  begin a line of its own.
 - **Directives in Cpp2.** A line inside a Cpp2 declaration is Cpp2, so a
   preprocessor directive or an `import` there is diagnosed at that line.
 - **Nested Cpp2.** A Cpp2 declaration nested in a Cpp1 body is left to the

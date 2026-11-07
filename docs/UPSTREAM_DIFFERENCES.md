@@ -189,6 +189,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   (`if_consteval` port), and an `else if` after one is braced, since their
   else must be a compound statement; upstream emits `if (consteval)`, which
   does not compile.
+- An unnamed object `:T = v` may be an operand of an `if`, `while` or `do`
+  condition without parentheses, `if b > :int = 0 { }`, as declarations.md
+  allows in any expression; its `=` is its initializer
+  (`condition_typed_values` port). Upstream rejects it.
 - `return;` is accepted in a function declared `-> void`, as functions.md
   allows; upstream rejects it.
 - A `-> forward const T` member of an `in this` receiver returns

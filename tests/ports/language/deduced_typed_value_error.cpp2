@@ -1,0 +1,11 @@
+// Source: declarations.md "Unnamed declaration expressions": an unnamed
+// object is a temporary of a named type, and the type of `:_ = v` is not
+// named. Upstream gives the same rule ("an unnamed object at expression scope
+// currently cannot have a deduced type").
+// expect-error: deduced_typed_value_error.cpp2(9,11): error: an unnamed object cannot have a deduced type - write its type, as in ':int = 1', or name the object
+// expect-error: deduced_typed_value_error.cpp2(10,12): error: an unnamed object cannot have a deduced type
+f: (x: int) -> int = x;
+main: () = {
+    x := :_ = 1;
+    _ = f(:const _ = x);
+}

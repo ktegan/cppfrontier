@@ -70,10 +70,11 @@ auto is_passing_word(std::string_view text) -> bool {
 // A `:` begins an unnamed function where an expression can begin: after an
 // operator other than a member access `.` or `..`, a bracket other than `)` or
 // `]`, a keyword that an expression follows (`return`, `for`, `if`, `while`,
-// `throw`, `is`, `inspect`, `requires`, a loop's `next` or a comprehension's
-// `yield`), or the `)` of a `for` statement's `do (e)`. After a name it
-// declares that name, also `is`, `inspect`, `next` or `yield` where a
-// declaration or parameter begins, and after a declaration's `:` it is an error.
+// `throw`, `is`, `inspect`, `requires`, `if constexpr`, a loop's `next` or a
+// comprehension's `yield`), or the `)` of a `for` statement's `do (e)` or of
+// statement parameters. After a name, escaped ones included, it declares that
+// name, also `is`, `inspect`, `next` or `yield` where a declaration or
+// parameter begins, and after a declaration's `:` it is an error.
 template<class Tokens>
 auto begins_function_expression(const Tokens& tokens, std::size_t position) -> bool {
     if (position == 0 || position + 1 >= tokens.size() || tokens[position].text != ":") {
@@ -82,22 +83,36 @@ auto begins_function_expression(const Tokens& tokens, std::size_t position) -> b
     const auto& next = tokens[position + 1].text;
     if (next != "(" && next != "<") return false;
     const auto& previous = tokens[position - 1];
+    if (previous.escaped_identifier) return false;
     if (previous.text == "return" || previous.text == "for" || previous.text == "if" ||
-        previous.text == "while" || previous.text == "throw" || previous.text == "requires") {
+        previous.text == "while" || previous.text == "throw" || previous.text == "requires" ||
+        (previous.text == "constexpr" && position >= 2 && tokens[position - 2].text == "if" &&
+         !tokens[position - 2].escaped_identifier)) {
         return true;
     }
+    // A loop's `next` clause and a comprehension's `yield` value are
+    // expressions, but `next: (...)` that begins a declaration or a parameter
+    // declares `next`. A `do` body's `}` is followed by its next clause.
     if (previous.text == "is" || previous.text == "inspect" || previous.text == "next" ||
         previous.text == "yield") {
         if (position < 2) return false;
         const auto& before = tokens[position - 2].text;
-        return before != ";" && before != "{" && before != "}" && before != "(" &&
+        if (before == "}") {
+            const auto open = detail::bracket_open(tokens, 0, position - 2);
+            return previous.text == "next" && open && *open > 0 &&
+                tokens[*open - 1].text == "do";
+        }
+        return before != ";" && before != "{" && before != "(" &&
             before != "," && before != "public" && before != "protected" &&
             before != "private" && !is_passing_word(before);
     }
-    // A `for` body after `do (e)` may be a statement without braces.
+    // A `for` body after `do (e)`, and the statement after statement
+    // parameters, may be a statement without braces.
     if (previous.text == ")") {
         const auto open = detail::bracket_open(tokens, 0, position - 1);
-        return open && *open > 0 && tokens[*open - 1].text == "do";
+        if (!open || *open == 0) return false;
+        const auto& before = tokens[*open - 1].text;
+        return before == "do" || before == ";" || before == "{" || before == "}";
     }
     // The lexer reads `*` and `*=` as `pointer_suffix`, and `p*` as one token. A `*`
     // multiplies after an operand; elsewhere it begins a pointer type, as in `p: * :(...)`.
