@@ -342,7 +342,8 @@ private:
             break;
         }
         // `requires a == b = body` ends the constraint at `==`, leaving the
-        // body `b = body`; a typed value or function expression begins at `:`.
+        // body `b = body`, and `requires a == b == { ... }` the body
+        // `b == { ... }`; a typed value or function expression begins at `:`.
         if (token_at(index_).text == "==") {
             const auto end = context_.token_count() - 1;
             const auto after = parser_detail::find_top_level(tokens_, index_ + 1, end,
@@ -351,7 +352,9 @@ private:
                     return text == "=" || text == ":" || text == ";" || text == "{" ||
                         text == "}";
                 });
-            if (after < end && token_at(after).text == "=") {
+            const auto braced_body = after > index_ + 1 && token_at(after).text == "{" &&
+                token_at(after - 1).text == "==";
+            if (after < end && (token_at(after).text == "=" || braced_body)) {
                 add_diagnostic("requires-comparison", token_at(index_).span,
                                "this '==' ends the 'requires' constraint and begins the "
                                "body - parenthesize a comparison in a constraint, as "

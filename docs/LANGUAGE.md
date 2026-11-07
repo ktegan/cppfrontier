@@ -157,7 +157,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`local-template`), which Cpp1 does not allow. A `requires` clause follows
   a function's declarator and precedes a type, object or alias. It ends at
   the first top-level `=` or `==`, so a comparison in it is parenthesized:
-  `requires T::value == 3 = 6` would leave the body `3 = 6`, and is
+  `requires T::value == 3 = 6` would leave the body `3 = 6`, and
+  `requires R == C == { ... }` the body `C == { ... }`; each is
   `requires-comparison`. In it,
   `x.f()` is the member call `x.f()`, as in `decltype`, since the template is
   declared and defined separately and a UFCS call is a lambda, which would
