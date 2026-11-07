@@ -1,0 +1,144 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: an exact rational type: a @value type with an implicit
+// converting constructor and a hand-written operator<=> by cross
+// multiplication, which also gives ==, arithmetic operators returning lists,
+// a Cpp1 std::formatter specialization in the same file used by
+// std::format, parsing with std::from_chars in a function expression
+// returning std::optional, continued fractions, and Cramer's rule over a
+// nested std::array. Upstream: '==' does not compile, since a written
+// operator<=> gives no operator==.
+#include <format>
+#include <numeric>
+#include <iostream>
+#include <compare>
+#include <vector>
+#include <algorithm>
+#include <stdexcept>
+#include <optional>
+#include <string_view>
+#include <charconv>
+#include <array>
+
+rational: @value type = {
+    num: i64 = 0;
+    den: i64 = 1;
+
+    operator=: (out this, n: i64, d: i64) = {
+        if d == 0 { throw(std::domain_error("zero denominator")); }
+        g := std::gcd(n, d);
+        sign: i64 = 1;
+        if d < 0 { sign = -1; }
+        num = sign * n / g;
+        den = sign * d / g;
+    }
+    operator=: (implicit out this, n: i64) = { num = n; den = 1; }
+
+    numerator: (this) -> i64 = num;
+    denominator: (this) -> i64 = den;
+
+    operator+: (this, o: rational) -> rational = (num * o.den + o.num * den, den * o.den);
+    operator-: (this, o: rational) -> rational = (num * o.den - o.num * den, den * o.den);
+    operator*: (this, o: rational) -> rational = (num * o.num, den * o.den);
+    operator/: (this, o: rational) -> rational = (num * o.den, den * o.num);
+    operator-: (this) -> rational = (-num, den);
+
+    // Cross-multiplied, so 1/3 < 1/2; the members are kept in lowest terms.
+    operator<=>: (this, that) -> std::strong_ordering = (num * that.den) <=> (that.num * den);
+
+    to_double: (this) -> double = unchecked_narrow<double>(num) / unchecked_narrow<double>(den);
+}
+
+template <>
+struct std::formatter<rational> : std::formatter<std::string> {
+    auto format(rational const& r, std::format_context& ctx) const {
+        auto s = std::to_string(r.numerator());
+        if (r.denominator() != 1) s += "/" + std::to_string(r.denominator());
+        return std::formatter<std::string>::format(s, ctx);
+    }
+};
+
+harmonic: (n: int) -> rational = {
+    sum: rational = 0;
+    (copy k := 1) while k <= n next k++ {
+        sum = sum + rational(1, k);
+    }
+    return sum;
+}
+
+// "a/b" or "a", or none.
+parse: (text: std::string_view) -> std::optional<rational> = {
+    slash := text.find('/');
+    read := :(part: std::string_view) -> std::optional<i64> = {
+        n: i64 = 0;
+        r := std::from_chars(part.data(), part.data() + part.size(), n);
+        if r.ec != std::errc() || r.ptr != part.data() + part.size() { return std::nullopt; }
+        return n;
+    };
+    if slash == std::string_view::npos {
+        n := read(text);
+        if !n { return std::nullopt; }
+        return rational(n*);
+    }
+    n := read(text.substr(0, slash));
+    d := read(text.substr(slash + 1));
+    if !n || !d || d* == 0 { return std::nullopt; }
+    return rational(n*, d*);
+}
+
+// The continued fraction [a0; a1, a2, ...] of a positive rational.
+continued_fraction: (copy r: rational) -> std::vector<i64> = {
+    terms: std::vector<i64> = ();
+    while true {
+        whole := r.numerator() / r.denominator();
+        terms.push_back(whole);
+        rest := r - rational(whole);
+        if rest.numerator() == 0 { break; }
+        r = rational(rest.denominator(), rest.numerator());
+    }
+    return terms;
+}
+
+matrix2: type == std::array<std::array<rational, 2>, 2>;
+
+// Solves m * x = b by Cramer's rule, or none for a singular m.
+solve: (m: matrix2, b: std::array<rational, 2>) -> std::optional<std::array<rational, 2>> = {
+    det := m[0][0] * m[1][1] - m[0][1] * m[1][0];
+    if det == 0 { return std::nullopt; }
+    x0 := (b[0] * m[1][1] - m[0][1] * b[1]) / det;
+    x1 := (m[0][0] * b[1] - b[0] * m[1][0]) / det;
+    return :std::array<rational, 2> = (x0, x1);
+}
+
+main: () -> int = {
+    a: rational = (1, 2);
+    b: rational = (-2, 6);
+    std::cout << std::format("{} + {} = {}\n", a, b, a + b);
+    std::cout << std::format("{} * {} = {}, {} / {} = {}\n", a, b, a * b, a, b, a / b);
+    std::cout << std::format("[{:>8}] [{:<8}]\n", a, -b);
+    std::cout << std::format("H(10) = {} ~ {:.4f}\n", harmonic(10), harmonic(10).to_double());
+    v: std::vector<rational> = (rational(3, 4), rational(1, 3), rational(5, 8), 1, rational(-1, 2));
+    std::ranges::sort(v);
+    for v do (r) { std::cout << std::format("{} ", r); }
+    std::cout << "\n";
+    std::cout << (rational(2, 4) == rational(1, 2)) << (rational(1, 3) < rational(1, 2)) << "\n";
+    for ("3/4", "-6/8", "5", "1/0", "x/2", "7/") do (t) {
+        p := parse(t);
+        if p { std::cout << std::format("{}->{} ", t, p*); }
+        else { std::cout << t << "->none "; }
+    }
+    std::cout << "\n";
+    std::cout << "cf(415/93):";
+    for continued_fraction(rational(415, 93)) do (t) { std::cout << " " << t; }
+    std::cout << "\n";
+    m: matrix2 = (((rational(2), rational(1)), (rational(1), rational(3))));
+    sol := solve(m, :std::array<rational, 2> = (rational(1), rational(2)));
+    if sol { std::cout << std::format("x = {}, y = {}\n", sol*[0], sol*[1]); }
+    singular: matrix2 = (((rational(1), rational(2)), (rational(2), rational(4))));
+    std::cout << "singular solved: " << solve(singular, :std::array<rational, 2> = (rational(1), rational(1))).has_value() << "\n";
+    try {
+        _ = rational(1, 0);
+    } catch (e: std::domain_error) {
+        std::cout << "error: " << e.what() << "\n";
+    }
+    return 0;
+}
