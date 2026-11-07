@@ -1061,7 +1061,7 @@ these differences.
   produces, so a type with no copy or move constructor can be initialized from
   a list without narrowing.
 - Generated code includes the headers in `runtime/`, which are upstream's
-  `include/` headers with six patches to `cpp2util.h`: a bounds-checked
+  `include/` headers with patches to `cpp2util.h`, among them: a bounds-checked
   subscript builds its message only on failure, so it works in a constant
   expression; `unchecked_cast` falls back to `reinterpret_cast` when
   `static_cast` does not apply; `deferred_init` and `out` have
@@ -1072,7 +1072,10 @@ these differences.
   return value, a local initialized later or an `out` argument is a constant
   expression (`constexpr-deferred` port); and `x as T` where `x` is a
   `std::variant`, `std::any` or `std::optional` of type `T` is `x`, where
-  upstream's overloads are ambiguous (`as_same_type` port). See
+  upstream's overloads are ambiguous, and `x is T` is statically true, where
+  upstream's is false for an optional or any (`as_same_type` port); and an integer
+  or character literal `as` a class type converts as an object of its type
+  does, so `5 as S` compiles as `x as S` does (`as_literal_class` port). See
   [runtime/README.md](../runtime/README.md).
 - The runtime also carries additions and headers used only by experiments,
   listed in [runtime/README.md](../runtime/README.md). They do not change

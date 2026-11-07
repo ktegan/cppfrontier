@@ -1285,6 +1285,15 @@ private:
             const auto parts = inspect_alternative_of(*tokens_, alternative);
             const auto names = patterns ? bound_names(parts) : std::vector<std::string>{};
             bound_names_.insert(bound_names_.end(), names.begin(), names.end());
+            result += leading(alternative.first);
+            // A wildcard's value is not checked, so its `as` reports why a cast fails.
+            if (pattern.kind == expression_kind::sequence && raw(pattern) == "_" &&
+                (!patterns || (parts.matches_anything() && names.empty()))) {
+                result += "return " + alternative_value(*parts.value, result_type) + ";";
+                bound_names_.resize(bound_names_.size() - names.size());
+                wildcard = true;
+                break;
+            }
             ++inspect_values_;
             const auto value = alternative_value(*parts.value, result_type);
             // The checks of the value are unevaluated, where a UFCS call cannot capture.
@@ -1294,13 +1303,6 @@ private:
             --inspect_values_;
             const auto guard = parts.guard != nullptr ? render(*parts.guard) : std::string{};
             bound_names_.resize(bound_names_.size() - names.size());
-            result += leading(alternative.first);
-            if (pattern.kind == expression_kind::sequence && raw(pattern) == "_" &&
-                (!patterns || (parts.matches_anything() && names.empty()))) {
-                result += "return " + value + ";";
-                wildcard = true;
-                break;
-            }
             // The value is used when it initializes the result as `return` does,
             // as a parameter of the result type. A requires-expression cannot
             // hold a lambda that captures, so a value holding one is only

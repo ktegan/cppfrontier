@@ -1832,6 +1832,18 @@ TEST_CASE("string interpolations capture and expand raw strings", "[pipeline][in
     CHECK(result.cpp1.find("{ return cpp2::to_string(_0) + R\"(!)\"; }") != std::string::npos);
 }
 
+TEST_CASE("an inspect's wildcard value casts with the checking as", "[pipeline][inspect][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "f: (x) -> i32 = inspect x -> i32 { is int = x as i32; is _ = x as i32; };\n");
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    // An alternative that is tested is skipped when its value does not convert;
+    // the wildcard's is not, so its `as` says why a cast fails.
+    CHECK(result.cpp1.find("__cpp2_result(cpp2::impl::as<cpp2::i32>(x)); } ) return "
+                           "cpp2::impl::as<cpp2::i32>(x); } return cpp2::impl::as_<cpp2::i32>(x); }") !=
+          std::string::npos);
+}
+
 TEST_CASE("inspect expressions lower to immediately invoked lambdas", "[pipeline][inspect]") {
     const auto result = cppfrontier::translator{}.translate_source(
         "f: (x: _) -> std::string = {\n"
@@ -2466,6 +2478,21 @@ TEST_CASE("mixed programs keep source lines, chained comparisons, and contracts"
     CHECK(output.starts_with("42abc411"));
     // The bounds violation reports the source line of `v[3]`.
     CHECK(output.find("(23) int main(): Bounds safety violation") != std::string::npos);
+}
+
+TEST_CASE("a lossy as reports the source line of the cast", "[mixed][as][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "main: () = {\n"
+        "    x := -1;\n"
+        "    std::cout << \"start\" << std::endl;\n"
+        "    std::cout << (x as u32);\n"
+        "}\n");
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    const auto output = run_mixed_program(result.cpp1, "lossy-as");
+    INFO(output);
+    CHECK(output.find("(4) int main(): Type safety violation: dynamic lossy narrowing") !=
+          std::string::npos);
 }
 
 TEST_CASE("forward arguments, member calls, out parameters, and increments lower as upstream",
