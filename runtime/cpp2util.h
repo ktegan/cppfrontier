@@ -2116,9 +2116,9 @@ concept adt = requires (X const& x) {
 };
 
 template< typename C, adt X >
-constexpr auto is( X const& x ) -> bool {
+constexpr auto is( X const& x ) -> auto {
     if constexpr (std::is_same_v<C, X> || std::is_base_of_v<C, X>) {
-        return true;
+        return std::true_type{};
     }
     else {
         return bool{is<C>(x.cpp2_adt_value())};

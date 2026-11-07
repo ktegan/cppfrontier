@@ -67,8 +67,9 @@ Differences from upstream in `cpp2util.h`. The first nine are collected in
 - `is` and `as` for an `@adt` type (experiment `adt`), a type with a
   `cpp2_adt_value()` returning a `std::variant`, look through it to that
   variant; `as` only to one of the variant's alternatives, so any other
-  conversion is the general `as`. They must be declared before `as_` for
-  `x as T` to find them.
+  conversion is the general `as`, and `is` the type itself or a base is
+  statically true. They must be declared before `as_` for `x as T` to find
+  them.
 - `destructurable<T>`, which experiment `patterns` tests before a tuple
   pattern `is (a, b)` takes the subject apart: `T` is tuple-like, an array
   or an aggregate.

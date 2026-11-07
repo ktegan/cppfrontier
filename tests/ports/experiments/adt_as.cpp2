@@ -1,7 +1,8 @@
 // Experiment adt (docs/EXPERIMENTS.md): `is` and `as` see an @adt value's
 // case outside `inspect` too. `as` a type other than a case is the general
 // conversion, here a converting constructor, and `as` a case of an rvalue
-// moves the case out.
+// moves the case out. `x is T` for the @adt type `T` itself is statically
+// true, so the type query `T is T` is too.
 // flags: -experiment=adt
 #include <memory>
 
@@ -20,6 +21,8 @@ Box: @adt type = {
     Empty: ();
 }
 
+holds: <T> (x) -> bool = x is T;
+
 main: () = {
     e: Event = Event::Key(7);
     if e is Event::Key { std::cout << (e as Event::Key).code << "\n"; }
@@ -30,4 +33,5 @@ main: () = {
     b: Box = Box::Full(std::make_unique<int>(5));
     f := (move b) as Box::Full;
     std::cout << f.p* << "\n";
+    std::cout << (q is Event) << holds<Event>(q) << (Event is Event) << (Event is Event::Key) << "\n";
 }
