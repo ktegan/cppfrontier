@@ -1009,6 +1009,22 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
     if (const auto assignment = find_value_assignment(tree, statement)) {
         auto found = problem("chained-assignment", *assignment);
         if (in_fold(tree, *assignment)) found.after = "...";
+        // `() = x` or `(a: int) = a` lacks the `:` of a function expression.
+        if (*assignment >= 2 && tree.tokens[*assignment - 1].text == ")") {
+            auto open = *assignment - 1;
+            for (auto depth = 0; open > 0;) {
+                const auto& text = tree.tokens[open].text;
+                depth += text == ")" ? 1 : text == "(" ? -1 : 0;
+                if (depth == 0) break;
+                --open;
+            }
+            if (tree.tokens[open].text == "(" &&
+                (open + 2 == *assignment ||
+                 (tree.tokens[open + 1].kind == expression_token_kind::identifier &&
+                  tree.tokens[open + 2].text == ":"))) {
+                found.after = ":";
+            }
+        }
         return found;
     }
     if (const auto group = find_comma_list(tree, list)) {
@@ -1344,7 +1360,10 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                                     ", write the right operand with postfix operators, as 'a " +
                                     word + " p*'")
                    : code == "chained-assignment"
-                       ? problem->after.empty()
+                       ? problem->after == ":"
+                           ? std::string{"a function expression begins with ':', as "
+                                         "':(parameters) = body' - is its ':' missing?"}
+                           : problem->after.empty()
                            ? std::string{"an assignment is not a value - write it as its own "
                                          "statement, before the expression that uses it"}
                            : std::string{"an assignment is not a value, also in a fold - fold "
@@ -1364,6 +1383,9 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                            : "Cpp2 has no comma operator, and a list '(a, b)' is not one value "
                              "here - '" + problem->after + "' before '(' is binary; to call 'p" +
                              problem->after + "', write '(p" + problem->after + ")(a, b)'"
+                   : word == "next"
+                       ? std::string{"'next' follows the condition of a 'while' or 'for' loop - "
+                                     "is 'while' missing before the condition?"}
                        : "unexpected text '" + word + "' after an expression - is an operator "
                          "or ';' missing?");
     return true;

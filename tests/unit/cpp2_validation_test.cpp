@@ -1588,3 +1588,13 @@ TEST_CASE("a requires clause with a '(' left open is reported there, and the bod
     CHECK(rejects_once("box: <T> type requires (T().size( == 0) = {\n    public v: T = ();\n}\n"
                        "main: () = { }\n", "unmatched-open-parenthesis", 1, 24));
 }
+
+TEST_CASE("a function expression without its ':' and a stray 'next' say what is missing",
+          "[validation][recovery][hunt]") {
+    const auto lambda = translates("main: () = {\n    x := 1;\n    f := () = x$;\n}\n");
+    REQUIRE(lambda.diagnostics.size() == 1);
+    CHECK(lambda.diagnostics.front().message.starts_with("a function expression begins with ':'"));
+    const auto loop = translates("main: () = {\n    i := 0;\n    i < 4 next i++;\n}\n");
+    REQUIRE(loop.diagnostics.size() == 1);
+    CHECK(loop.diagnostics.front().message.starts_with("'next' follows the condition"));
+}
