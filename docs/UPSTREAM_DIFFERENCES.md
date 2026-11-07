@@ -76,6 +76,11 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `f: <T> (x: T, xs...: T)`, is `auto const& ...xs` constrained by
   conversion to `T`, as for `xs...: int`. Upstream emits `T const& ...xs`,
   which Cpp1 rejects.
+- In a function template, a function type's `in` parameter that names a
+  template parameter is `T const&` in every type written there, a local's,
+  an unnamed object's, a local alias or a template argument, as the
+  template's own parameters are, so `g: *(y: T) -> T = id<T>&` converts.
+  Upstream emits `cpp2::impl::in<T>`, which `id<T>&` does not convert to.
 - A pack of bases, `this: Ts...`, is a Cpp1 base pack expansion. Its
   initializer `= ()` is `Ts{}...`, `Ts... = ts...;` in a constructor is
   `Ts{ts}...`, and an assignment, written or generated, is the fold

@@ -701,6 +701,12 @@ auto scope_model::in_template(scope_point point) const -> bool {
     return false;
 }
 
+auto scope_model::is_function_template_parameter(const entry& value) const -> bool {
+    return value.kind == entry_kind::template_parameter && value.scope != none &&
+        (scopes_[value.scope].kind == scope_kind::function ||
+         scopes_[value.scope].kind == scope_kind::function_expression);
+}
+
 auto scope_model::under_initialization(const entry& value, scope_point point) const -> bool {
     if (value.kind != entry_kind::object && value.kind != entry_kind::statement_parameter) {
         return false;

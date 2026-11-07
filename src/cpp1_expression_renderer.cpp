@@ -2193,6 +2193,9 @@ auto parse_dependent_type(const std::vector<expression_token>& tokens, std::size
                           std::vector<std::string> parameters, type_parse_options type_options)
     -> type_id {
     auto type = parse_type(tokens, first, last, type_options);
+    // The function template parameters named, which make a function type's
+    // parameter `T const&`, as in the function's own declarations.
+    auto function_parameters = std::vector<std::string>{};
     for (auto index = first; scopes != nullptr && index < last; ++index) {
         const auto& value = tokens[index];
         if (value.kind != expression_token_kind::identifier) continue;
@@ -2200,8 +2203,12 @@ auto parse_dependent_type(const std::vector<expression_token>& tokens, std::size
         if (is_dependent_scope(found, *scopes, 0) || is_nested_in_template(found, *scopes)) {
             parameters.push_back(value.text);
         }
+        if (found != nullptr && scopes->is_function_template_parameter(*found)) {
+            function_parameters.push_back(value.text);
+        }
     }
     mark_dependent_names(type, parameters);
+    mark_dependent_function_parameters(type, function_parameters);
     return type;
 }
 
