@@ -1003,7 +1003,9 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
         for (std::size_t ordinal = 0; ordinal < interpolations.size(); ++ordinal) {
             const auto& nested = interpolations[ordinal];
             if (nested.find_first_not_of(" \t\r\n") == std::string::npos) {
-                return problem("empty-interpolation", index);
+                auto found = problem("empty-interpolation", index);
+                found.offset = interpolated_offset(literal, ordinal, 0) - 1;
+                return found;
             }
             const auto parsed = parse_expression_text(nested, try_operator, comprehension);
             if (auto inner = find_expression_problem(parsed, false, false, try_operator,
