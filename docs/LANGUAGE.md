@@ -861,6 +861,9 @@ leaves open.
 
 ## Metafunctions
 
+- **Repeated metafunctions.** A metafunction written twice on one type with
+  the same arguments is `metafunction-repeated`, since it would generate its
+  members twice; `@autodiff<"suffix=_d2">` after `@autodiff` is another use.
 - **Reserved members.** A metafunction reserves exactly the names it
   generates, such as `_value`, `_storage`, `_discriminator` and `@union`'s
   `is_`/`set_` accessors; a member declared with one is

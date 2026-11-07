@@ -106,15 +106,18 @@ auto parse_autodiff_options(const std::vector<std::string>& arguments) -> autodi
     return result;
 }
 
-// The `@autodiff` arguments of each use of the metaclass on `declaration`.
+// The distinct `@autodiff` arguments of the uses of the metaclass on `declaration`.
 auto autodiff_arguments(const ir_declaration& declaration)
     -> std::vector<std::vector<std::string>> {
     auto result = std::vector<std::vector<std::string>>{};
     for (std::size_t index = 0; index < declaration.metaclasses.size(); ++index) {
         if (declaration.metaclasses[index] != "autodiff") continue;
-        result.push_back(index < declaration.metaclass_arguments.size()
-                             ? declaration.metaclass_arguments[index]
-                             : std::vector<std::string>{});
+        auto arguments = index < declaration.metaclass_arguments.size()
+            ? declaration.metaclass_arguments[index] : std::vector<std::string>{};
+        // A repeated use is reported by reflection and differentiates nothing again.
+        if (std::find(result.begin(), result.end(), arguments) == result.end()) {
+            result.push_back(std::move(arguments));
+        }
     }
     return result;
 }

@@ -901,6 +901,9 @@ these differences.
 
 ## Metafunctions
 
+- A metafunction written twice on one type with the same arguments is
+  `metafunction-repeated`; upstream applies it twice, which redefines what it
+  generates.
 - The default constructor `@value` generates is not `explicit`, so an array of
   values can be list-initialized; upstream's is `explicit`.
 - In a type that applies a metafunction, a member that shares a name a

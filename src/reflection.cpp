@@ -3121,6 +3121,22 @@ auto reflect_type(ir_program& program, ir_declaration& declaration, ir_declarati
                           std::string{all_experiments[known->experiment->index()].name} + "'")});
             continue;
         }
+        // Applied again with the same arguments, it would generate its members twice.
+        const auto arguments_at = [&](std::size_t index) {
+            return index < declaration.metaclass_arguments.size()
+                ? declaration.metaclass_arguments[index] : std::vector<std::string>{};
+        };
+        auto repeated = false;
+        for (std::size_t other = 0; other < context.index; ++other) {
+            repeated |= declaration.metaclasses[other] == name &&
+                arguments_at(other) == arguments_at(context.index);
+        }
+        if (repeated) {
+            diagnostics.push_back({
+                "metafunction-repeated", diagnostic_severity::error, declaration.span,
+                "'@" + name + "' is applied twice"});
+            continue;
+        }
         context.name = name;
         if (found->apply == nullptr) continue;
         found->apply(context);
