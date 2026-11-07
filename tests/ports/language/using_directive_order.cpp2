@@ -3,7 +3,9 @@
 // precede the namespace's definition. A namespace that a using-directive
 // names is declared before the directive, so its members are found where
 // they are declared, as for a Cpp1 `using namespace M;` line. Upstream emits
-// a namespace-scope `using M::_;` as written, which does not compile.
+// a namespace-scope `using M::_;` as written, which does not compile. A
+// declaration after a directive that moves ahead of an earlier use moves the
+// directive ahead first, so `P::twice` still finds `Q::base` as `base`.
 using M::_;
 using A::B::_;
 using N::f;
@@ -20,4 +22,8 @@ A: namespace = {
         h: () -> int = 4000;
     }
 }
-main: () = std::cout << caller() << "\n";
+sized: (x: std::array<int, P::twice()> = ()) -> int = x.ssize();
+using Q::_;
+P: namespace = { twice: () -> int == base * 2; }
+Q: namespace = { base: int == 3; }
+main: () = std::cout << caller() << " " << sized() << "\n";

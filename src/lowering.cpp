@@ -4854,6 +4854,17 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             if (file_scope && has_cpp1_line(user.span.begin.line, object->span.begin.line)) {
                 return false;
             }
+            // A using-directive between the two moves ahead first, since the
+            // names it may find are looked up after it.
+            for (const auto& member : members) {
+                const auto at = position(member.span.begin);
+                if (member.kind == declaration_kind::using_declaration &&
+                    using_declared_name(member) == "_" && !moved_objects.contains(&member) &&
+                    position(user.span.begin) < at && at < position(object->span.begin)) {
+                    emit(member, render(member));
+                    moved_objects.insert(&member);
+                }
+            }
             auto wrapped = line_text{};
             // A function's named return struct is declared with it, unless that
             // declaration is emitted already.
