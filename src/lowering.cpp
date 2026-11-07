@@ -4982,7 +4982,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 continue;
             }
             const auto header = include_header(line.text);
-            if (!header.empty() && !output.try_mark_include(header)) continue;
+            if (!header.empty() && output.has_include(header)) continue;
             emit_line(line_number_at(index), lowering_detail::cpp1_include_line(line.text));
         }
     };
@@ -4999,7 +4999,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 continue;
             }
             const auto header = include_header(line.text);
-            if (!header.empty() && !output.try_mark_include(header)) continue;
+            if (!header.empty() && output.has_include(header)) continue;
             emit_line(line_number_at(index), line.text);
         }
     }
@@ -5311,7 +5311,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         if (line.category == source_category::preprocessor ||
             line.category == source_category::import) {
             const auto header = include_header(line.text);
-            if (!header.empty() && !output.try_mark_include(header)) {
+            if (!header.empty() && output.has_include(header)) {
                 copied_through = 0;
                 continue;
             }
