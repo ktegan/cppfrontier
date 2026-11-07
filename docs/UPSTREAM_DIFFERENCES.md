@@ -1065,8 +1065,9 @@ these differences.
 - Every error is reported, where upstream reports some only once and stops at
   the first lex or parse error: the first syntax error of each statement, and
   no metafunction or flow-analysis diagnostic on a declaration that has one,
-  since those see what recovery left. Upstream reports an unmatched `#else`
-  one line late.
+  since those see what recovery left, nor on any declaration once an error
+  outside every declaration header, function and object may have dropped a
+  declaration. Upstream reports an unmatched `#else` one line late.
 - Upstream's summary lines, such as `null initialization detected` and
   `==> program violates lifetime safety guarantee`, are not printed.
 - An input whose output path an earlier input already writes
