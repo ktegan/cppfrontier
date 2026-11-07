@@ -1496,3 +1496,10 @@ TEST_CASE("a declared type with a bracket left open is reported there and ends a
     CHECK(rejects_once("S: type = {\n    b: *(x: int) -> -> void;\n    g: int = 1;\n}\n",
                        "unexpected-type-token", 2, 21));
 }
+
+TEST_CASE("a value with a '{' left open ends at the ';' after the blocks it holds",
+          "[validation][recovery][hunt]") {
+    const auto result =
+        translates("sized: <T> (x: T) -> bool = requires { { x.size(); };\nmain: () = { }\n");
+    CHECK(result.diagnostics.size() == 1);
+}

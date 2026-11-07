@@ -123,6 +123,19 @@ auto find_top_level(const Tokens& tokens, std::size_t begin, std::size_t end,
         unclosed);
 }
 
+// The `;` that ends a statement or value whose bracket at `open` is left open
+// before `end`: the first `;` after it outside the brackets it holds, else the
+// first `;` after it, else `end`.
+template<class Tokens>
+auto unclosed_end(const Tokens& tokens, std::size_t open, std::size_t end) -> std::size_t {
+    const auto semicolon = find_top_level(tokens, open + 1, end, angle_rule::expression,
+        [&](std::size_t at) { return std::string_view{tokens[at].text} == ";"; });
+    if (semicolon < end && std::string_view{tokens[semicolon].text} == ";") return semicolon;
+    auto first = open;
+    while (first < end && std::string_view{tokens[first].text} != ";") ++first;
+    return first;
+}
+
 // The `)` of the name list `(a, b)` at `begin` when `:=` or `:` follows it:
 // the start of a destructuring declaration. Each name is a declaration name
 // or `_`.

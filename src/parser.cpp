@@ -981,10 +981,7 @@ private:
                 return token_at(position).text == ";" || (position != begin && stop(position));
             },
             [&](std::size_t open) { if (!unclosed) unclosed = open; });
-        if (!unclosed) return end;
-        auto semicolon = *unclosed;
-        while (semicolon < end && token_at(semicolon).text != ";") ++semicolon;
-        return semicolon;
+        return unclosed ? parser_detail::unclosed_end(tokens_, *unclosed, end) : end;
     }
 
     // `name:` or `name :=` begins a declaration, so ends a preceding

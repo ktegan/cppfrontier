@@ -1968,10 +1968,8 @@ auto block_parser::parse_expression_statement(const token& current) -> step {
                 : open == "[" ? "unmatched-open-bracket" : "unmatched-open-brace",
             diagnostic_severity::error, tokens[*unclosed].span,
             open == "(" ? "expected ')'" : open == "[" ? "expected ']'" : "expected '}'");
-        // The statement ends at the first `;` after the open bracket.
-        auto end = *unclosed;
-        while (end < index && tokens[end].text != ";") ++end;
-        if (end < index) index = end + 1;
+        // The statement ends at the `;` after the open bracket.
+        if (const auto end = unclosed_end(tokens, *unclosed, index); end < index) index = end + 1;
         statement_begin = index;
         saw_expression_start = false;
         return step::next;

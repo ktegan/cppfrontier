@@ -166,17 +166,13 @@ auto function_expression_extent(const Tokens& tokens, std::size_t begin)
         if (!close) return std::nullopt;
         return extent{*close + 1, false};
     }
-    // A body with a bracket left open ends at the first `;` after it.
+    // A body with a bracket left open ends at the `;` after it.
     auto unclosed = std::optional<std::size_t>{};
     position = parser_detail::find_top_level(tokens, position, end,
         parser_detail::angle_rule::expression,
         [&](std::size_t at) { return tokens[at].text == "," || tokens[at].text == ";"; },
         [&](std::size_t open) { if (!unclosed) unclosed = open; });
-    if (unclosed) {
-        auto semicolon = *unclosed;
-        while (semicolon < position && tokens[semicolon].text != ";") ++semicolon;
-        return extent{semicolon, true};
-    }
+    if (unclosed) return extent{parser_detail::unclosed_end(tokens, *unclosed, position), true};
     if (position < end && tokens[position].text == ";") {
         // The `;` ends the body inside a larger expression, as in
         // `f(:() = 0;)`, `T{:() = 0;}` and the invocation `:() = x;(a)`;
