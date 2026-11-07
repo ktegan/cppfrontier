@@ -143,6 +143,19 @@ auto classify_special_member(const ir_declaration& type, ir_declaration& member,
                 "operator-assignment-this", diagnostic_severity::error, self->name_span,
                 "an 'operator=' function's 'this' parameter must be inout, out, or move"});
         }
+        // types.md: the parameter after `this` of the type's own type is `that`.
+        if (const auto* self = receiver(member); self != nullptr && member.parameters.size() >= 2) {
+            const auto& second = member.parameters[1];
+            const auto& components = second.type.components;
+            if (second.name != "that" && second.type.kind == type_kind::name &&
+                !second.type.is_global && components.size() == 1 &&
+                !components[0].has_arguments && components[0].identifier == type.name) {
+                diagnostics.push_back({
+                    "operator-assignment-that", diagnostic_severity::error, second.name_span,
+                    "an 'operator=' parameter of its own type '" + type.name +
+                    "' after 'this' must be named 'that'"});
+            }
+        }
         if (member.body.source() == "default") {
             diagnostics.push_back({
                 "operator-assignment-default", diagnostic_severity::error, member.span,

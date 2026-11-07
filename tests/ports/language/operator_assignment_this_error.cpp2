@@ -1,13 +1,15 @@
 // Source: types.md "operator=": `operator=` sets the value of `this`, so
 // `this` can be passed as anything but `in`, which would imply `const`; a
 // destructor, `operator=: (move this)`, takes no other parameters, template
-// parameters included; and the Cpp1 `= default` is the body `= { }`, which is
-// memberwise.
-// expect-error: (13,17): error: an 'operator=' function's 'this' parameter must be inout, out, or move
-// expect-error: (14,20): error: an 'operator=' function's 'this' parameter must be inout, out, or move
-// expect-error: (15,5): error: a destructor may not have template parameters
-// expect-error: (19,5): error: Cpp2 has no '= default' - an 'operator=' with the body '= { }' is memberwise by default
-// expect-error: (20,5): error: Cpp2 has no '= default' - an 'operator=' with the body '= { }' is memberwise by default
+// parameters included; the Cpp1 `= default` is the body `= { }`, which is
+// memberwise; and a second parameter of the type's own type is `that`.
+// expect-error: (15,17): error: an 'operator=' function's 'this' parameter must be inout, out, or move
+// expect-error: (16,20): error: an 'operator=' function's 'this' parameter must be inout, out, or move
+// expect-error: (17,5): error: a destructor may not have template parameters
+// expect-error: (21,5): error: Cpp2 has no '= default' - an 'operator=' with the body '= { }' is memberwise by default
+// expect-error: (22,5): error: Cpp2 has no '= default' - an 'operator=' with the body '= { }' is memberwise by default
+// expect-error: (25,27): error: an 'operator=' parameter of its own type 'Gizmo' after 'this' must be named 'that'
+// expect-error: (26,34): error: an 'operator=' parameter of its own type 'Gizmo' after 'this' must be named 'that'
 Widget: type = {
     public n: int = 0;
     operator=: (this, that) = { }
@@ -18,5 +20,10 @@ Gadget: type = {
     public n: int = 0;
     operator=: (out this) = default;
     operator=: (out this, that) = default;
+}
+Gizmo: type = {
+    operator=: (out this, other: Gizmo) = { }
+    operator=: (inout this, move m: Gizmo) = { }
+    operator=: (out this, x: int) = { _ = x; }
 }
 main: () = { }
