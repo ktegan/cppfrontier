@@ -1347,10 +1347,24 @@ auto block_parser::parse_return(const token& current) -> step {
             context.token_at(index).span, "expected an expression after 'return'");
     }
     // Brackets within the value, as in `return inspect x -> T { ... };`, are nested.
+    auto unclosed = std::optional<std::size_t>{};
     index = find_top_level(tokens, index, tokens.size() - 1, angle_rule::expression,
         [&](std::size_t position) {
             return is_terminator(tokens[position]) || tokens[position].text == ";";
-        });
+        },
+        [&](std::size_t open) { if (!unclosed) unclosed = open; });
+    if (unclosed && tokens[*unclosed].text != "{") {
+        const auto parenthesis = tokens[*unclosed].text == "(";
+        context.add_diagnostic(
+            parenthesis ? "unmatched-open-parenthesis" : "unmatched-open-bracket",
+            diagnostic_severity::error, tokens[*unclosed].span,
+            parenthesis ? "expected ')'" : "expected ']'");
+        index = unclosed_end(tokens, *unclosed, index);
+        if (context.token_at(index).text == ";") ++index;
+        statement_begin = index;
+        saw_expression_start = false;
+        return step::next;
+    }
     const auto return_end = index;
     expect_semicolon("'return' statement");
     if (return_end > statement_begin + 1) {

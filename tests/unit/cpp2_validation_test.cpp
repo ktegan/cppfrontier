@@ -1558,3 +1558,11 @@ TEST_CASE("a Cpp2 declaration ends at its body's '}' though a '(' is left open i
     CHECK(rejects_once("main: () = {\n    x := f(1;\n}\n\n#define TWICE(x) ((x) * 2)\n",
                        "unmatched-open-parenthesis", 2, 11));
 }
+
+TEST_CASE("a return value with a bracket left open is reported at the bracket",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("f: (n: int) -> int = {\n    return n + (1 + n;\n}\n",
+                       "unmatched-open-parenthesis", 2, 16));
+    CHECK(rejects_once("f: (v: std::vector<int>) -> int = {\n    return v[0;\n}\n",
+                       "unmatched-open-bracket", 2, 13));
+}
