@@ -1,5 +1,7 @@
 // Function expressions inside an ordinary string's interpolation read its
-// escapes, and literals in an interpolation hold colons and parentheses.
+// escapes, and literals in an interpolation hold colons and parentheses. A
+// string literal in an interpolation holds interpolations and function
+// expressions of its own, spelled with its escapes escaped again.
 #include <iostream>
 #include <string>
 
@@ -9,4 +11,6 @@ main: () = {
     std::cout << "2 (:(t: std::string) -> std::string = t + \"\\\\\" + s$;(\"in\"))$\n";
     std::cout << "3 (:() -> std::string = std::string(\"x\") + \"\\\"y\\\"\";():>8)$\n";
     std::cout << "4 (\"a:b\")$ (std::string(\")$\") + \"!\")$ (':')$\n";
+    std::cout << "5 (\"(:(y) = y * 3;(2))$\")$ (\"ab\" + \"(:(y) = y + \\\"!\\\";(s))$\")$\n";
+    std::cout << "6 (:() -> std::string = \"(:(y) = y + 1;(5):>3)$\";())$\n";
 }

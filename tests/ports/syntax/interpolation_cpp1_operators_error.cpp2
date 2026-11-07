@@ -8,7 +8,7 @@
 // expect-error: (20,15): error: 'reinterpret_cast' is not supported in Cpp2
 // expect-error: (21,30): error: repeated 'is' are not allowed
 // expect-error: (22,17): error: 'NULL' is not supported in Cpp2
-// expect-error: prefix '++var' is not valid Cpp2; use postfix 'var++' instead
+// expect-error: (23,27): error: prefix '++var' is not valid Cpp2; use postfix 'var++' instead
 // expect-error: (25,5): error: prefix '*ptr' dereference is not valid Cpp2; use postfix 'ptr*' instead
 main: () = {
     mask: u32 = 0xF0;
