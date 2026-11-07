@@ -2,9 +2,10 @@
 // return type is deduced, such as an expression body, may be called before
 // its definition, from a function, a member function, a namespace-scope
 // object's initializer or a function expression in it, another namespace or
-// an operator expression. Cpp1 cannot call it before its definition, so the
+// an operator expression, or a constexpr member function from another. Cpp1 cannot call it before its definition, so the
 // definitions that name it, or its operator symbol, follow it; objects keep
-// their order of initialization. Upstream emits the definitions in source
+// their order of initialization; a constexpr member function that names a
+// later one, even of a nested type, is defined after its type. Upstream emits the definitions in source
 // order, which does not compile.
 total: () -> int = base() + twice(2) + first;
 first: int = base();
@@ -29,12 +30,15 @@ P: namespace = {
         public x: int = 0;
         operator=: (out this, v: int) = { x = v; }
         operator-: (this) -> _ = V(-x);
+        next: () -> _ == last() + inner::step();
+        last: () -> _ == 2;
+        inner: type = { step: () -> _ == 1; }
     }
     operator<<: (inout os: std::ostream, v: V) -> forward _ = os << "V" << v.x;
 }
 main: () = {
     c: N::Counter<int> = ();
-    std::cout << total() << " " << first << second << " " << N::use() << " " << c.get() << " ";
+    std::cout << total() << " " << first << second << " " << N::use() << " " << c.get() << P::V::next() << " ";
     show(P::V(5));
     std::cout << table.size() << table[1] << "\n";
 }

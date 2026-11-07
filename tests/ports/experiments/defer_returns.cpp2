@@ -1,8 +1,8 @@
 // Experiment defer (docs/EXPERIMENTS.md) with returns: postconditions are
 // checked after the defers have run, on every exit path; a return of a name
 // a defer in scope or a postcondition mentions, and of named return values,
-// copies, so the defer and the postcondition see the value and the result is
-// the value at the return.
+// copies, grouped `return (s);` or not, so the defer and the postcondition see
+// the value and the result is the value at the return.
 // flags: -experiment=defer -experiment=try-operator
 #include <iostream>
 #include <optional>
@@ -51,6 +51,10 @@ checked: (copy s: std::string) -> std::string post(!s.empty()) = {
     defer std::cout << "defer before the postcondition\n";
     return s;
 }
+checked_grouped: (copy s: std::string) -> std::string post(!s.empty()) = {
+    defer std::cout << "defer before the grouped postcondition\n";
+    return (s);
+}
 
 main: () = {
     falls_off();
@@ -65,4 +69,5 @@ main: () = {
         std::cout << "violation: " << msg << "\n";
     });
     std::cout << checked("a third string long enough to live on the heap") << "\n";
+    std::cout << checked_grouped("a fourth string long enough to live on the heap") << "\n";
 }

@@ -279,12 +279,15 @@ remove exception or RTTI syntax from user source.
   function whose signature, or object whose type, names one or a constexpr
   member defined after the types is first declared there, at its definition,
   which a definition that uses it waits for. Of definitions that
-  wait for each other, the earliest is emitted first, then those that waited
+  wait for each other, the earliest that waits only through member calls,
+  `x.f()`, and calls of functions whose result type is declared is emitted
+  first, else the earliest, then those that waited
   only for it. A
   namespace-scope object, `==` constant, function, type or namespace alias
   named by the Cpp1 text of an earlier member of its namespace is declared (a constexpr function
   or a type defined) before that member, with the later constants and constexpr
-  functions it names, when nothing it names is declared between them; a
+  functions it names, when nothing it names is declared between them (for
+  `N::x`, the member `x`, not the namespace `N`); a
   constexpr function defined with the other functions moves its definition
   there, unless it calls a function with a deduced return type that is not
   yet defined. Namespace-scope objects need a declared type unless

@@ -469,10 +469,11 @@ private:
         return nullptr;
     }
 
-    // Whether the interpolated string literal `index`, rendered as a `+`
-    // concatenation, is the operand of an operator that binds tighter than
-    // `+`, of a `+` or `-` on its left, or of a fold expression.
-    [[nodiscard]] auto concatenation_needs_parentheses(std::size_t index) const -> bool {
+    // Whether the interpolated string literals [index, last], rendered as a `+`
+    // concatenation, are the operand of an operator that binds tighter than
+    // `+`, of a `+` or `-` on their left, or of a fold expression.
+    [[nodiscard]] auto concatenation_needs_parentheses(std::size_t index, std::size_t last) const
+        -> bool {
         static constexpr auto tighter = std::array<std::string_view, 9>{
             "*", "/", "%", ".", "[", "->", ".*", "->*", "("};
         const auto binary = [&](std::size_t at) {
@@ -480,23 +481,51 @@ private:
                 token(at) != "(" && token(at) != ")" && token(at) != "," && token(at) != "...";
         };
         const auto before = index > 0 ? token(index - 1) : std::string_view{};
-        const auto after = token(index + 1);
+        const auto after = token(last + 1);
         return std::find(tighter.begin(), tighter.end(), after) != tighter.end() ||
             before == "*" || before == "/" || before == "%" || before == "+" || before == "-" ||
             before == "!" || before == "~" || before == "&" || before == "..." ||
             (index > 1 && binary(index - 1) && token(index - 2) == "...") ||
-            (binary(index + 1) && token(index + 2) == "...");
+            (binary(last + 1) && token(last + 2) == "...");
+    }
+
+    [[nodiscard]] auto is_string(std::size_t index) const -> bool {
+        return index < tokens_->size() && (*tokens_)[index].kind == expression_token_kind::string;
+    }
+
+    [[nodiscard]] auto interpolates(std::size_t index) const -> bool {
+        const auto& text = (*tokens_)[index].text;
+        return text.starts_with("$R\"") || !detail::scan_interpolations(text).parts.empty();
+    }
+
+    // Adjacent string literals are one operand: when one interpolates, the
+    // first renders them all, joined by `+` where a piece is no literal.
+    auto string_text(std::size_t index) -> std::string {
+        auto first = index;
+        while (first > 0 && is_string(first - 1)) --first;
+        auto last = index;
+        while (is_string(last + 1)) ++last;
+        auto any = false;
+        for (auto at = first; at <= last; ++at) any = any || interpolates(at);
+        if (!any) return (*tokens_)[index].text;
+        if (index != first) return {};
+        auto text = std::string{};
+        for (auto at = first; at <= last; ++at) {
+            path_.push_back(at);
+            auto piece = render_string((*tokens_)[at].text);
+            path_.pop_back();
+            if (at != first) {
+                text += text.ends_with('"') && (piece.starts_with('"') || piece.starts_with("R\""))
+                    ? " " : " + ";
+            }
+            text += piece;
+        }
+        return concatenation_needs_parentheses(first, last) ? "(" + text + ")" : text;
     }
 
     auto token_text(std::size_t index) -> std::string {
         const auto& value = (*tokens_)[index];
-        if (value.kind == expression_token_kind::string) {
-            path_.push_back(index);
-            auto text = render_string(value.text);
-            path_.pop_back();
-            return text != value.text && concatenation_needs_parentheses(index)
-                ? "(" + text + ")" : text;
-        }
+        if (value.kind == expression_token_kind::string) return string_text(index);
         if (value.kind != expression_token_kind::identifier) return value.text;
         auto text = identifier_text(index);
         // A member name's last use applies only to a UFCS call; see `render_ufcs`.
@@ -564,21 +593,18 @@ private:
 
     auto identifier_text(std::size_t index) -> std::string {
         const auto& value = (*tokens_)[index];
-        // `__identifier__name` is an ordinary identifier spelled like a keyword.
-        constexpr auto escape = std::string_view{"__identifier__"};
-        if (value.text.starts_with(escape) && value.text.size() > escape.size()) {
-            return cpp1_identifier(std::string_view{value.text}.substr(escape.size()));
-        }
+        // `__identifier__name` is a name that no keyword rule applies to.
+        const auto keyword = keyword_text(value) == value.text;
         const auto previous = index > 0 ? token(index - 1) : std::string_view{};
         const auto next = token(index + 1);
         const auto member = previous == "." || previous == ".." || previous == "->";
         // `type T::member` marks a dependent type.
-        if (value.text == "type" && !member && previous != "::" &&
+        if (keyword && value.text == "type" && !member && previous != "::" &&
             (next == "::" || (index + 1 < tokens_->size() &&
                               (*tokens_)[index + 1].kind == expression_token_kind::identifier))) {
             return "typename";
         }
-        if (value.text == "this" && !member) return "(*this)";
+        if (keyword && value.text == "this" && !member) return "(*this)";
         // A name bound by an enclosing for-comprehension is the lambda's parameter.
         if (!member && previous != "::" && std::find(bound_names_.begin(), bound_names_.end(),
                                                      value.text) != bound_names_.end()) {
@@ -589,16 +615,16 @@ private:
             next != "=") {
             return cpp1_identifier(value.text) + ".value()";
         }
-        if (!member && previous != "::" && next != "::" && is_support_name(value.text)) {
+        if (keyword && !member && previous != "::" && next != "::" && is_support_name(value.text)) {
             return "cpp2::" + value.text;
         }
         // A fundamental alias in an expression is the runtime's alias, which
         // is one name, so `u8(5)` and `u8{5}` are functional casts.
-        if (!member && previous != "::" && is_fundamental_type_keyword(value.text)) {
+        if (keyword && !member && previous != "::" && is_fundamental_type_keyword(value.text)) {
             return "cpp2::" + value.text;
         }
         // Unqualified `type_of(x)` is `CPP2_TYPEOF(x)`, as in a type.
-        if (!member && previous != "::" && value.text == "type_of" && next == "(") {
+        if (keyword && !member && previous != "::" && value.text == "type_of" && next == "(") {
             return "CPP2_TYPEOF";
         }
         if (!member && previous != "::" && next != "::") {
@@ -737,15 +763,19 @@ private:
         auto child = std::size_t{0};
         for (auto index = first; index < last;) {
             while (child < children.size() && children[child].last <= index) ++child;
-            if (index != first) result += leading(index);
             if (child < children.size() && children[child].first == index) {
+                if (index != first) result += leading(index);
                 append(texts[child]);
                 index = children[child].last;
                 ++child;
             }
             else {
+                // A string literal that the run before it renders is empty.
+                auto text = token_text(index);
+                if (index != first && !(text.empty() && is_string(index))) result += leading(index);
                 if (std::ranges::find(templated, index) != templated.end()) result += "template ";
-                append(token_text(index++));
+                append(text);
+                ++index;
             }
         }
         return result;
@@ -1255,6 +1285,15 @@ private:
             const auto parts = inspect_alternative_of(*tokens_, alternative);
             const auto names = patterns ? bound_names(parts) : std::vector<std::string>{};
             bound_names_.insert(bound_names_.end(), names.begin(), names.end());
+            result += leading(alternative.first);
+            // A wildcard's value is not checked, so its `as` reports why a cast fails.
+            if (pattern.kind == expression_kind::sequence && raw(pattern) == "_" &&
+                (!patterns || (parts.matches_anything() && names.empty()))) {
+                result += "return " + alternative_value(*parts.value, result_type) + ";";
+                bound_names_.resize(bound_names_.size() - names.size());
+                wildcard = true;
+                break;
+            }
             ++inspect_values_;
             const auto value = alternative_value(*parts.value, result_type);
             // The checks of the value are unevaluated, where a UFCS call cannot capture.
@@ -1264,18 +1303,11 @@ private:
             --inspect_values_;
             const auto guard = parts.guard != nullptr ? render(*parts.guard) : std::string{};
             bound_names_.resize(bound_names_.size() - names.size());
-            result += leading(alternative.first);
-            if (pattern.kind == expression_kind::sequence && raw(pattern) == "_" &&
-                (!patterns || (parts.matches_anything() && names.empty()))) {
-                result += "return " + value + ";";
-                wildcard = true;
-                break;
-            }
             // The value is used when it initializes the result as `return` does,
             // as a parameter of the result type. A requires-expression cannot
-            // hold a lambda that captures, so a value holding a function or
-            // inspect expression is only checked for convertibility.
-            const auto returns = "if constexpr( " + (holds_lambda(*parts.value)
+            // hold a lambda that captures, so a value holding one is only
+            // checked for convertibility.
+            const auto returns = "if constexpr( " + (holds_capture(*parts.value)
                 ? "std::is_convertible_v<CPP2_TYPEOF((" + checked + "))," + type + ">"
                 : "requires (void (&__cpp2_result)(" + type + ")) { __cpp2_result(" + checked +
                       "); }") + " ) return " + value + ";";
@@ -1310,12 +1342,15 @@ private:
         return result + leading(node.last - 1) + "}()";
     }
 
-    // Whether `node` holds a function expression or an inspect expression,
-    // which render as lambdas.
-    [[nodiscard]] auto holds_lambda(const expression& node) const -> bool {
+    // Whether `node` holds an inspect expression or a function expression
+    // that may capture, which render as capturing lambdas.
+    [[nodiscard]] auto holds_capture(const expression& node) const -> bool {
         for (auto index = node.first; index < node.last; ++index) {
-            if (token(index) == "inspect" ||
-                token(index).starts_with("__cpp2_function_expression_")) {
+            const auto& text = token(index);
+            if (text == "inspect") return true;
+            if (text.starts_with("__cpp2_function_expression_") &&
+                (options_.capture_free_lambdas == nullptr ||
+                 !options_.capture_free_lambdas->contains(text))) {
                 return true;
             }
         }

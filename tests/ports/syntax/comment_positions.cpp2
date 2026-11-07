@@ -1,0 +1,39 @@
+// Source: common.md "Comments": a comment is whitespace between any two
+// tokens: between the parts of a qualified name, in template argument and
+// parameter lists (also holding `>` or `>>`), between `operator` and its
+// symbol, after `@`, before a `$` capture, a postfix `*` or a pack's `...`,
+// and between `:` and `=`. `operator ( )` and `operator [ ]` name the call
+// and subscript operators, as in Cpp1.
+N: namespace = {
+    M: namespace = { v: int = 7; f: () -> int = 8; }
+    t: <T /*x*/ : type /*y*/> type = { public m: T = 3; }
+}
+P: type = {
+    public x: int = 0;
+    operator /*c*/ ==: (this, that) -> bool = x == that.x;
+    operator//c
+    <=>: (this, that) -> std::strong_ordering = x <=> that.x;
+    operator ( ): (this, a: int) -> int = a + x;
+    operator [ ]: (this, a: int) -> int = a * 2;
+}
+V: @ /*m*/ value type = { public x: int = 1; }
+size_of: <T> () -> int = sizeof(T);
+sum: <Ts...> (args /*p*/ ...: Ts) -> int = (0 + ... + args);
+main: () = {
+    std::cout << N:: /*a*/ M ::v << N//x
+    ::M::f() << N::t</**/int>().m << "\n";
+    p: P = ();
+    q: P = ();
+    std::cout << (p == q) << (p < q) << p(3) << p[4] << "\n";
+    b: std::vector<std::vector<int> /**/ > = ();
+    std::cout << size_of</* > */int>() << size_of<int /* >> */>() << b.size() << "\n";
+    o: std::unique_ptr<int> = new<int>(5);
+    r := o.get();
+    std::cout << r /*d*/ * << r*/**/+1 << "\n";
+    n := 3;
+    l := :() -> int = n /*c*/ $ + 1;
+    v: V = ();
+    x: int /**/ = /**/ 5;
+    y: /**/ = 6;
+    std::cout << l() << sum(1, 2, 3) << v.x << x << y << "\n";
+}

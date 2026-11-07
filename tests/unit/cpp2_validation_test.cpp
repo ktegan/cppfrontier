@@ -925,6 +925,11 @@ TEST_CASE("a Cpp1 local declaration is named as one", "[validation][recovery][hu
     CHECK(message("auto y = 3;") ==
           "to define a variable y with deduced type, write 'y := /* initializer */'");
     CHECK(message("retrun y;") == "invalid statement expression");
+    // A call, a member access or a following operator is not a Cpp1 declaration.
+    CHECK(message("std::cout f() << 1;") == "invalid statement expression");
+    CHECK(message("v.size size();") == "invalid statement expression");
+    CHECK(message("f(1)\n    g(2);") == "invalid statement expression");
+    CHECK(message("f(1)\n    x = 2;") == "invalid statement expression");
     CHECK(message("std::string s;") ==
           "to define a variable s of type std::string, write 's: std::string = /* initializer */'");
 }
@@ -1085,6 +1090,10 @@ TEST_CASE("a problem in an interpolation is reported at its token",
     CHECK(rejects_once(in_body("s := \"(not x y)$\";"), "juxtaposed-operands", 4, 18));
     CHECK(rejects_once(in_body("s := \"(-y x)$\";"), "juxtaposed-operands", 4, 15));
     CHECK_FALSE(translates(in_body("s := \"(not x)$ (-y)$ (!x)$\";")).has_errors());
+    // No `;` ends an interpolation, except a function expression's body.
+    CHECK(rejects_once(in_body("s := \"(y;)$\";"), "incomplete-expression", 4, 13));
+    CHECK(rejects_once(in_body("s := $R\"((:int = 4;)$)\";"), "incomplete-expression", 4, 23));
+    CHECK_FALSE(translates(in_body("s := \"(:() -> int = 5;())$\";")).has_errors());
     // A literal whose capture a function expression renames is reported at its start.
     CHECK(rejects_once(in_body("f := :() -> std::string = \"(y$ y)$ (y y)$\";"),
                        "juxtaposed-operands", 4, 31));
@@ -1423,4 +1432,207 @@ TEST_CASE("a statement that does not parse is not also reported as missing its '
     CHECK(rejects_once("main: () = {\n    x := 1;\n    elif x == 2 { }\n}\n",
                        "invalid-statement-expression", 3, 5));
     CHECK(rejects_once("main: () = {\n    x := 1;\n    x = 2\n}\n", "missing-semicolon", 3, 9));
+}
+
+TEST_CASE("a member's '(' without its ')' is reported at the '(', not as the type's '{'",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("S: type = {\n    f: (this, s: std::string -> int = 2;\n"
+                       "    g: (this) -> int = 1;\n}\nmain: () = { }\n",
+                       "unterminated-parameters", 2, 8));
+    CHECK(rejects_once("N: namespace = {\n    v: std::vector<int> = (1, 2;\n    w: int = 3;\n}\n",
+                       "unmatched-open-parenthesis", 2, 27));
+}
+
+TEST_CASE("a function expression body with a '(' left open ends at its ';'",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    v := 1;\n    g := :() = v.size(1;\n    h := 2;\n}\n",
+                       "unmatched-open-parenthesis", 3, 22));
+}
+
+TEST_CASE("an inspect pattern that begins with 'is' is reported there",
+          "[validation][recovery][inspect][hunt]") {
+    for (const auto* alternatives : {"is 1 = 10; is is _ = 0;", "is is 1 = 10; is _ = 0;"}) {
+        INFO(alternatives);
+        const auto source = std::string{"main: () = {\n    n := 2;\n    x := inspect n -> int {\n"
+                                        "        "} + alternatives + "\n    };\n}\n";
+        const auto column = std::string_view{alternatives}.find("is is") + 12;
+        CHECK(rejects_once(source, "invalid-inspect", 4, static_cast<std::uint32_t>(column)));
+    }
+}
+
+TEST_CASE("a repeated ':' or '=' is reported once, at the second",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("f: : () = { }\nmain: () = { }\n", "repeated-token", 1, 4));
+    CHECK(rejects_once("x: : int = 10;\nmain: () = { }\n", "repeated-token", 1, 4));
+    CHECK(rejects_once("S: type = {\n    operator=: : (out this, s: int) = { }\n"
+                       "    area: (this) -> int = 1;\n}\n", "repeated-token", 2, 16));
+    CHECK(rejects_once("main: () = {\n    x: : int = 1;\n    std::cout << x;\n}\n",
+                       "repeated-token", 2, 8));
+    CHECK(rejects_once("Cell: type = = {\n    public v: int = 1;\n}\n", "repeated-token", 1, 14));
+    CHECK(rejects_once("f: () = = { }\nmain: () = { }\n", "repeated-token", 1, 9));
+    CHECK(rejects_once("N: namespace = = { }\n", "repeated-token", 1, 16));
+    CHECK(rejects_once("main: () = {\n    f := :() -> int = = {\n        return 1;\n    };\n}\n",
+                       "repeated-token", 2, 23));
+    CHECK(rejects_once("x: int = = 1;\n", "repeated-token", 1, 10));
+}
+
+TEST_CASE("a '::' without a name after it is reported at the '::'",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    std:: << 1;\n}\n", "incomplete-expression", 2, 8));
+    CHECK(rejects_once("main: () = {\n    std::;\n}\n", "incomplete-expression", 2, 8));
+    CHECK(rejects_once("main: () = {\n    x;\n}\n", "unused-expression-statement", 2, 5));
+}
+
+TEST_CASE("a statement before a declaration is reported as missing its ';'",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    a::print()\n    x := 1;\n}\n", "missing-semicolon", 2, 14));
+    CHECK(rejects_once("f: (n: int) = { }\nmain: () = {\n    f(1)\n    y: int = 1;\n}\n",
+                       "missing-semicolon", 3, 8));
+}
+
+TEST_CASE("a token that cannot begin a declaration's type is reported after its ':'",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: ) = {\n    x := 1;\n}\n", "unexpected-type-token", 1, 7));
+    CHECK(rejects_once("T: catch = {\n    x: int = 1;\n}\nmain: () = { }\n",
+                       "unexpected-type-token", 1, 4));
+    CHECK(rejects_once("S: type = {\n    f: ) = { }\n}\n", "unexpected-type-token", 2, 8));
+    CHECK(rejects_once("main: () = {\n    f: catch = 1;\n}\n", "unexpected-type-token", 2, 8));
+    CHECK(translates("f: (x: , inout _:) = { }\nmain: () = { }\n").diagnostics.empty());
+}
+
+TEST_CASE("a file-scope declaration with a stray token is skipped through its body",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: final) = {\n    x := 1;\n}\n", "unexpected-token", 1, 12));
+    CHECK(rejects_once("x: int, y: int = 1;\n", "top-level-comma", 1, 7));
+}
+
+TEST_CASE("a declared type with a bracket left open is reported there and ends at its ';'",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("S: type = {\n    count: decltype(f() = 5;\n    g: int = 1;\n}\n",
+                       "unmatched-open-parenthesis", 2, 20));
+    CHECK(rejects_once("S: type = {\n    call: *(x: int -> int;\n    g: int = 1;\n}\n",
+                       "unmatched-open-parenthesis", 2, 12));
+    CHECK(rejects_once("S: type = {\n    b: *(x: int) -> -> void;\n    g: int = 1;\n}\n",
+                       "unexpected-type-token", 2, 21));
+}
+
+TEST_CASE("a value with a '{' left open ends at the ';' after the blocks it holds",
+          "[validation][recovery][hunt]") {
+    const auto result =
+        translates("sized: <T> (x: T) -> bool = requires { { x.size(); };\nmain: () = { }\n");
+    CHECK(result.diagnostics.size() == 1);
+}
+
+TEST_CASE("a '$' in a broken postcondition or function expression yields to its error",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("check: (inout s: std::string) post(s.size(while == s.size()$ + 1) = "
+                       "{ s += \"!\"; }\nmain: () = { }\n",
+                       "unmatched-open-parenthesis", 1, 35));
+    CHECK(rejects_once("main: () = {\n    y := 2;\n    f continue :() = y$ * 10;\n}\n",
+                       "unused-expression-statement", 3, 5));
+    const auto body = translates("main: () = {\n    s := 1;\n    f(:)( = { _ = s$; });\n}\n");
+    REQUIRE(body.diagnostics.size() == 1);
+    CHECK(body.diagnostics.front().code != "unsupported-capture");
+}
+
+TEST_CASE("a declaration a syntax error may have dropped hides the flow analyses' errors",
+          "[validation][recovery][hunt]") {
+    const auto with = [](std::string_view experiment, const std::string& source) {
+        auto options = cppfrontier::translation_options{};
+        REQUIRE(options.experiments.enable(experiment));
+        return cppfrontier::translator{}.translate_source(source, options);
+    };
+    // A member that does not parse is skipped, and its type kept.
+    const auto delegate = with("delegate",
+        "Counter: type = {\n    count: i32 = 0;\n    =: (out this) = { }\n"
+        "    add: (inout this) = { count++; }\n}\n"
+        "Service: @delegate<counter> type = {\n    counter: Counter = ();\n"
+        "    operator=: (out this) = { }\n}\nmain: () = { }\n");
+    REQUIRE(delegate.diagnostics.size() == 1);
+    CHECK(delegate.diagnostics.front().code == "invalid-member-start");
+    const auto linear = with("linear",
+        "Handle: @linear type = {\n    public id: int;\n"
+        "    operator=: (out this, id_: int) = { id = id_; }\n}\n"
+        "close: (move h h: Handle) = { }\n"
+        "main: () = {\n    c := Handle(1);\n    close(c);\n}\n");
+    REQUIRE(linear.diagnostics.size() == 1);
+    CHECK(linear.diagnostics.front().span.begin.line == 5);
+}
+
+TEST_CASE("a block after an expression is reported at the block, before the next statement",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("f: (n: int) = {\n    e := n;\n    e < 0 { return; }\n"
+                       "    if n == 1 { return; }\n}\n", "braced-list", 3, 11));
+    CHECK(rejects_once("f: (n: int) = {\n    move { std::cout << n; }\n"
+                       "    for (1, 2) do (i) { }\n}\n", "braced-list", 2, 10));
+    const auto block = translates("f: (n: int) = {\n    e := n;\n    e < 0 { return; }\n}\n");
+    REQUIRE(block.diagnostics.size() == 1);
+    CHECK(block.diagnostics.front().message.starts_with("a block '{ ... }' cannot follow"));
+}
+
+TEST_CASE("a Cpp2 declaration ends at its body's '}' though a '(' is left open in it",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    x := f(1;\n}\n\n#define TWICE(x) ((x) * 2)\n",
+                       "unmatched-open-parenthesis", 2, 11));
+}
+
+TEST_CASE("a return value with a bracket left open is reported at the bracket",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("f: (n: int) -> int = {\n    return n + (1 + n;\n}\n",
+                       "unmatched-open-parenthesis", 2, 16));
+    CHECK(rejects_once("f: (v: std::vector<int>) -> int = {\n    return v[0;\n}\n",
+                       "unmatched-open-bracket", 2, 13));
+}
+
+TEST_CASE("a mixed 'is' and 'as' or a missing 'is _' is not reported after a dropped declaration",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("total: <> (xs: std::vector<int>) -> int = {\n    i := 0;\n"
+                       "    while i < xs.ssize() && xs[i] is int as o next i++ { }\n"
+                       "    return 0;\n}\n", "empty-template-parameter-list", 1, 8));
+    auto options = cppfrontier::translation_options{};
+    REQUIRE(options.experiments.enable("adt"));
+    REQUIRE(options.experiments.enable("patterns"));
+    const auto result = cppfrontier::translator{}.translate_source(
+        "Tree: requiresadt type = {\n    Leaf: (v: int);\n    Node: (n: int);\n}\n"
+        "sum: (t: Tree) -> int = inspect t -> int {\n    is Tree::Leaf(v) = v;\n"
+        "    is Tree::Node(n) = n;\n};\n", options);
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics.front().span.begin.line == 1);
+}
+
+TEST_CASE("a requires clause with a '(' left open is reported there, and the body still read",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("box: <T> type requires (T().size( == 0) = {\n    public v: T = ();\n}\n"
+                       "main: () = { }\n", "unmatched-open-parenthesis", 1, 24));
+}
+
+TEST_CASE("a function expression without its ':' and a stray 'next' say what is missing",
+          "[validation][recovery][hunt]") {
+    const auto lambda = translates("main: () = {\n    x := 1;\n    f := () = x$;\n}\n");
+    REQUIRE(lambda.diagnostics.size() == 1);
+    CHECK(lambda.diagnostics.front().message.starts_with("a function expression begins with ':'"));
+    const auto loop = translates("main: () = {\n    i := 0;\n    i < 4 next i++;\n}\n");
+    REQUIRE(loop.diagnostics.size() == 1);
+    CHECK(loop.diagnostics.front().message.starts_with("'next' follows the condition"));
+}
+
+TEST_CASE("a ':(' after a file-scope '}' begins a declaration without a name",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("f: () -> int = {\n    return 4;\n}: (x: int) -> int = {\n"
+                       "    return 0;\n}\nmain: () = { }\n", "unexpected-token", 3, 2));
+}
+
+TEST_CASE("a statement keyword inside a '{ ... }' that does not parse is not the error",
+          "[validation][recovery][hunt]") {
+    const auto result = translates("d: (s: int) -> int = s -> int {\n    is 1 if s > 0 = 2;\n"
+                                   "    is _ = 0;\n};\nmain: () = { }\n");
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics.front().span.begin.line == 1);
+    CHECK(result.diagnostics.front().span.begin.column == 24);
+}
+
+TEST_CASE("a Cpp2 declaration ends at a '}' that closes no '{' of it",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("Speed: type = using }\n\nmain: () -> int = {\n    c := 7;\n    return c;\n}\n",
+                       "incomplete-expression", 1, 15));
 }

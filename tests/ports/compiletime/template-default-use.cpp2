@@ -1,0 +1,14 @@
+// Source: hello-world.md "Order-independent by default": a function that
+// names a type template uses its default template arguments, so it is
+// defined after a `==` function that a default calls, even when it comes first.
+main: () = {
+    g: grid<int> = ();
+    std::cout << g.cells.ssize() << " " << g.count() << "\n";
+}
+grid: <T: type, W: int = width() + extra> type = {
+    public cells: std::array<T, W> = ();
+    count: (this) -> int = W;
+}
+width: () -> int == base * 2;
+extra: int == 1;
+base: int == 2;

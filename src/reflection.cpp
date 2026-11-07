@@ -2524,41 +2524,59 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
                            const ir_declaration* parent, const type_id& type)
     -> const ir_declaration* {
     if (type.kind != type_kind::name || type.components.empty()) return nullptr;
-    const auto find_in = [](const std::vector<ir_declaration>& declarations,
-                            std::string_view name) -> const ir_declaration* {
-        for (const auto& candidate : declarations) {
-            if (candidate.name == name &&
-                (candidate.kind == declaration_kind::type ||
-                 candidate.kind == declaration_kind::namespace_node)) {
-                return &candidate;
+    // A type, or every declaration of a namespace, since a namespace may be reopened.
+    using scope = std::vector<const ir_declaration*>;
+    const auto find_in = [](const scope& within, std::string_view name) -> scope {
+        auto result = scope{};
+        for (const auto* declaration : within) {
+            for (const auto& candidate : declaration->members) {
+                if (candidate.name != name) continue;
+                if (candidate.kind == declaration_kind::type) return {&candidate};
+                if (candidate.kind == declaration_kind::namespace_node) result.push_back(&candidate);
             }
         }
-        return nullptr;
+        return result;
     };
-    // The declarations enclosing `parent`, outermost first, and `parent`.
-    auto enclosing = std::vector<const ir_declaration*>{};
+    // The scopes enclosing `parent`, outermost first, and `parent`'s.
+    auto path = std::vector<const ir_declaration*>{};
     const auto find_path = [&](const auto& self, const std::vector<ir_declaration>& declarations)
         -> bool {
         for (const auto& candidate : declarations) {
-            enclosing.push_back(&candidate);
+            path.push_back(&candidate);
             if (&candidate == parent || self(self, candidate.members)) return true;
-            enclosing.pop_back();
+            path.pop_back();
         }
         return false;
     };
-    if (parent != nullptr && !find_path(find_path, program.declarations)) enclosing = {parent};
+    if (parent != nullptr && !find_path(find_path, program.declarations)) path = {parent};
+    const auto at_file_scope = [&](std::string_view name) {
+        auto result = scope{};
+        for (const auto& candidate : program.declarations) {
+            if (candidate.name != name) continue;
+            if (candidate.kind == declaration_kind::type) return scope{&candidate};
+            if (candidate.kind == declaration_kind::namespace_node) result.push_back(&candidate);
+        }
+        return result;
+    };
+    auto enclosing = std::vector<scope>{};
+    for (const auto* step : path) {
+        auto within = step->kind != declaration_kind::namespace_node ? scope{step}
+            : enclosing.empty() ? at_file_scope(step->name) : find_in(enclosing.back(), step->name);
+        enclosing.push_back(within.empty() ? scope{step} : std::move(within));
+    }
     const auto& first = type.components.front().identifier;
-    const auto* found = type.is_global ? nullptr : find_in(type_scope.members, first);
-    for (auto scope = enclosing.rbegin(); found == nullptr && !type.is_global &&
-         scope != enclosing.rend(); ++scope) {
-        found = find_in((*scope)->members, first);
+    auto found = type.is_global ? scope{} : find_in({&type_scope}, first);
+    for (auto within = enclosing.rbegin(); found.empty() && !type.is_global &&
+         within != enclosing.rend(); ++within) {
+        found = find_in(*within, first);
     }
-    if (found == nullptr) found = find_in(program.declarations, first);
-    for (auto position = std::size_t{1}; found != nullptr && position < type.components.size();
+    if (found.empty()) found = at_file_scope(first);
+    for (auto position = std::size_t{1}; !found.empty() && position < type.components.size();
          ++position) {
-        found = find_in(found->members, type.components[position].identifier);
+        found = find_in(found, type.components[position].identifier);
     }
-    return found != nullptr && found->kind == declaration_kind::type ? found : nullptr;
+    return found.size() == 1 && found.front()->kind == declaration_kind::type ? found.front()
+                                                                              : nullptr;
 }
 
 // Likewise a non-member `++` or `--` whose operand is a type declared here
@@ -2577,7 +2595,7 @@ auto mark_free_postfix_counterparts(ir_program& program) -> void {
                 declaration.parameters.size() != 1) {
                 continue;
             }
-            const auto* type = find_type_declaration(program, scope, nullptr,
+            const auto* type = find_type_declaration(program, scope, &scope,
                                                      declaration.parameters.front().type);
             declaration.omits_postfix = type != nullptr && is_noncopyable(*type);
         }
@@ -3157,27 +3175,35 @@ auto locate(std::vector<ir_declaration>& declarations, symbol_id id)
 auto sealed_derived_types(const ir_program& program, const ir_declaration& base,
                           std::vector<const ir_declaration*>* elsewhere)
     -> std::vector<const ir_declaration*> {
-    // Every type with the declaration it is declared in (null at file scope).
-    auto types = std::vector<std::pair<const ir_declaration*, const ir_declaration*>>{};
+    // Every type with the declaration it is declared in (null at file scope)
+    // and the qualified name of that scope, which a reopened namespace shares.
+    struct declared_type final {
+        const ir_declaration* type = nullptr;
+        const ir_declaration* parent = nullptr;
+        std::string scope;
+    };
+    auto types = std::vector<declared_type>{};
     const auto collect = [&](const auto& self, const std::vector<ir_declaration>& declarations,
-                             const ir_declaration* parent) -> void {
+                             const ir_declaration* parent, const std::string& scope) -> void {
         for (const auto& declaration : declarations) {
-            if (declaration.kind == declaration_kind::type) types.emplace_back(&declaration, parent);
-            self(self, declaration.members, &declaration);
+            if (declaration.kind == declaration_kind::type) {
+                types.push_back({&declaration, parent, scope});
+            }
+            self(self, declaration.members, &declaration, scope + "::" + declaration.name);
         }
     };
-    collect(collect, program.declarations, nullptr);
+    collect(collect, program.declarations, nullptr, "");
     const auto base_entry = std::find_if(types.begin(), types.end(),
-                                         [&](const auto& entry) { return entry.first == &base; });
+                                         [&](const auto& entry) { return entry.type == &base; });
     if (base_entry == types.end()) return {};
     auto result = std::vector<const ir_declaration*>{};
-    for (const auto& [type, parent] : types) {
+    for (const auto& [type, parent, scope] : types) {
         for (const auto& member : type->members) {
             if (!is_base_member(member) ||
                 find_type_declaration(program, *type, parent, member.type) != &base) {
                 continue;
             }
-            if (parent == base_entry->second) result.push_back(type);
+            if (scope == base_entry->scope) result.push_back(type);
             else if (elsewhere != nullptr) elsewhere->push_back(type);
         }
     }

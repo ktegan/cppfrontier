@@ -4,7 +4,8 @@
 // is computed, `return take(v);` as `= take(v);`, and a return whose value
 // throws does not check them, though a later return does. A parameter that a postcondition mentions is
 // not moved by the returned value, and a returned parameter is checked before
-// it is moved into the result. Upstream checks a `return`'s postconditions
+// it is moved into the result, grouped or not: `return (p);` initializes the
+// declared type as `T{p}`, which moves `p` after the check. Upstream checks a `return`'s postconditions
 // before its value is computed, so `pop` reports a violation and `thrower`'s
 // postcondition runs, `recovers` checks its postcondition before `handled`
 // changes and not at `return 0;`, and `= s;` reads the moved-from `s`.
@@ -55,6 +56,10 @@ returned_expression: (copy s: std::string) -> std::string post(!s.empty(), "expr
 owned: (move p: std::unique_ptr<int>) -> std::unique_ptr<int> post(p != nullptr, "owned") = {
     return p;
 }
+owned_grouped: (move p: std::unique_ptr<int>) -> std::unique_ptr<int> post(p != nullptr, "grouped") = {
+    return (p);
+}
+owned_body: (move p: std::unique_ptr<int>) -> std::unique_ptr<int> post(p != nullptr, "body") = (p);
 
 main: () = {
     cpp2::default.set_handler(report&);
@@ -72,4 +77,5 @@ main: () = {
     std::cout << returned(long_text) << "\n";
     std::cout << returned_expression(long_text) << "\n";
     std::cout << owned(std::make_unique<int>(7))* << "\n";
+    std::cout << owned_grouped(std::make_unique<int>(8))* << owned_body(std::make_unique<int>(9))* << "\n";
 }

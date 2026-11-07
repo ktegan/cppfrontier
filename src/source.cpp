@@ -98,14 +98,29 @@ auto begins_cpp2_declaration(std::string_view text, const experiment_set& experi
     if (name == "public" || name == "protected" || name == "private" || name == "default") {
         return false;
     }
+    // Skips spaces, tabs and block comments that end on the line.
+    const auto skip_blanks = [&] {
+        for (;;) {
+            while (position < text.size() && (text[position] == ' ' || text[position] == '\t')) {
+                ++position;
+            }
+            if (text.substr(position, 2) != "/*") return;
+            const auto close = text.find("*/", position + 2);
+            if (close == std::string_view::npos) return;
+            position = close + 2;
+        }
+    };
     if (name == "operator") {
+        skip_blanks();
+        const auto symbol = position;
         while (position < text.size() &&
-               std::string_view{"=!<>+-*/%^&|~()[]"}.find(text[position]) != std::string_view::npos) {
+               std::string_view{"=!<>+-*/%^&|~()[] \t"}.find(text[position]) != std::string_view::npos &&
+               text.substr(position, 2) != "/*") {
             ++position;
         }
         // `operator T:` is a Cpp2-style conversion function, and `operator "" _x:` a
         // literal operator, which the parser diagnoses.
-        if (position == name.size()) {
+        if (position == symbol) {
             const auto is_name = [&](char c) {
                 return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == ' ' ||
                     c == '\t';
@@ -129,18 +144,17 @@ auto begins_cpp2_declaration(std::string_view text, const experiment_set& experi
            (std::isalpha(static_cast<unsigned char>(text[position + 2])) || text[position + 2] == '_')) {
         qualified = true;
         position += 2;
-        while (position < text.size() &&
-               (std::isalnum(static_cast<unsigned char>(text[position])) || text[position] == '_')) {
-            ++position;
-        }
+        while (position < text.size() && is_identifier_character(text[position])) ++position;
     }
-    while (position < text.size() && (text[position] == ' ' || text[position] == '\t')) ++position;
+    skip_blanks();
     if (position >= text.size() || text[position] != ':' ||
         (position + 1 < text.size() && text[position + 1] == ':')) {
         return false;
     }
     if (!qualified) return true;
-    const auto rest = trimmed(text.substr(position + 1));
+    ++position;
+    skip_blanks();
+    const auto rest = text.substr(position);
     const auto starts_word = [&](std::string_view word) {
         return rest.starts_with(word) &&
             (rest.size() == word.size() || !is_identifier_character(rest[word.size()]));
@@ -327,9 +341,13 @@ auto categorize_lines(std::string_view text, const experiment_set& experiments)
             braces = line_braces;
             cpp2_depth += scanned.depth_delta;
             cpp2_braces += scanned.brace_delta;
-            // A `}` that closes a requires-expression does not end it.
-            if (cpp2_depth <= 0 && cpp2_braces <= 0 &&
-                (scanned.last_code == ';' || (scanned.last_code == '}' && braces.initializer))) {
+            // A `}` that closes a requires-expression does not end it; one that
+            // closes its body does, though a `(` or `[` is left open in it, and
+            // so does one that closes no `{` of it.
+            if (cpp2_braces < 0 ||
+                (cpp2_braces == 0 &&
+                 ((cpp2_depth <= 0 && scanned.last_code == ';') ||
+                  (scanned.last_code == '}' && braces.initializer)))) {
                 in_cpp2 = false;
                 cpp2_depth = 0;
                 cpp2_braces = 0;

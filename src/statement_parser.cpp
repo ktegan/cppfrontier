@@ -35,7 +35,11 @@ auto is_statement_keyword(const token& word, bool comprehension) -> bool {
 auto begins_statement_after_operand(const token_list& tokens, std::size_t position,
                                     bool comprehension) -> bool {
     const auto& word = tokens[position];
-    if (position == 0 || word.text == "do" || !is_statement_keyword(word, comprehension)) {
+    // A declaration `name: ...` or `name := ...` also begins a statement.
+    const auto declares = is_declaration_name(word) && position + 1 < tokens.size() &&
+        (tokens[position + 1].text == ":" || tokens[position + 1].text == ":=");
+    if (position == 0 || word.text == "do" ||
+        (!declares && !is_statement_keyword(word, comprehension))) {
         return false;
     }
     const auto& previous = tokens[position - 1];
@@ -44,7 +48,7 @@ auto begins_statement_after_operand(const token_list& tokens, std::size_t positi
         previous.kind == token_kind::string_literal ||
         previous.kind == token_kind::character_literal ||
         previous.kind == token_kind::pointer_dereference || previous.text == ")" ||
-        previous.text == "]" || previous.text == "++" || previous.text == "--" ||
+        previous.text == "]" || previous.text == "}" || previous.text == "++" || previous.text == "--" ||
         previous.text == "this" || previous.text == "true" || previous.text == "false" ||
         previous.text == "nullptr";
 }
@@ -69,7 +73,6 @@ auto is_single_operand_expression(const token_list& tokens, std::size_t begin, s
     ++position;
     if (position == end) return true;
     if (tokens[position].kind != token_kind::punctuation) return false;
-    if (tokens[position].text == "::") return true;
     if (tokens[position].text == "." || tokens[position].text == "->") {
         ++position;
         return position + 1 == end && is_operand_token(tokens[position]);
@@ -137,7 +140,8 @@ auto declares_function_type_or_namespace(const token_list& tokens, std::size_t n
     const auto& kind = tokens[name + 2];
     return kind.text == "(" || kind.text == "<" || kind.text == "@" ||
         (kind.kind == token_kind::keyword && kind.text == "namespace") ||
-        (kind.text == "type" && !is_type_marker(tokens, name + 2));
+        (kind.kind == token_kind::keyword && kind.text == "type" &&
+         !is_type_marker(tokens, name + 2));
 }
 
 auto source_text_between(const token_list& tokens, std::size_t begin, std::size_t end,
@@ -486,18 +490,21 @@ auto block_parser::parse_statement(const token& current) -> step {
     }
     if (current.text == "return") return parse_return(current);
     if (current.kind == token_kind::keyword && current.text == "try") return parse_try(current);
+    // A contextual word that may begin a statement; an escaped name is none.
+    const auto statement_word =
+        current.kind == token_kind::identifier && !current.escaped_identifier;
     if (current.text == "{") return parse_compound(current);
-    if (current.text == "defer" && current.kind == token_kind::identifier &&
+    if (current.text == "defer" && statement_word &&
         statement_begin == index && !saw_expression_start &&
         context.experiment_enabled("defer")) {
         return parse_defer(current);
     }
-    if (current.text == "unsafe" && current.kind == token_kind::identifier &&
+    if (current.text == "unsafe" && statement_word &&
         statement_begin == index && !saw_expression_start &&
         context.token_at(index + 1).text == "{" && context.experiment_enabled("unsafe")) {
         return parse_unsafe(current);
     }
-    if (current.text == "assert" && current.kind == token_kind::identifier &&
+    if (current.text == "assert" && statement_word &&
         statement_begin == index && !saw_expression_start) {
         if (context.token_at(index + 1).text == "(" || context.token_at(index + 1).text == "<") {
             return parse_contract(current);
@@ -555,8 +562,16 @@ auto block_parser::flush() -> void {
         const auto& name = tokens[*operand];
         const auto& next = context.token_at(*operand + 1).text;
         const auto type = context.syntax_text(statement_begin, *operand);
-        const auto cpp1_declaration = is_declaration_name(name) &&
-            (next == "=" || next == "{" || next == "(" ||
+        // The type is a name, as `T` or `N::T`, not a call or member access.
+        const auto type_is_name = std::all_of(tokens.begin() + statement_begin,
+            tokens.begin() + *operand, [](const token& value) {
+                return value.kind == token_kind::identifier || value.kind == token_kind::keyword;
+            });
+        const auto arguments_close = next == "("
+            ? bracket_close(tokens, *operand + 1, index) : std::nullopt;
+        const auto cpp1_declaration = type_is_name && is_declaration_name(name) &&
+            (next == "=" || next == "{" ||
+             (arguments_close && context.token_at(*arguments_close + 1).text == ";") ||
              (next == ";" && (is_builtin_type_name(type) ||
                               type.find("::") != std::string::npos)));
         context.add_diagnostic(
@@ -654,7 +669,7 @@ auto block_parser::flush() -> void {
             }
             auto initializer_text =
                 statement_text_between(tokens, initializer_begin, index, context);
-            text = context.expression(tokens[prefix.name].text + " = " + initializer_text + ";");
+            text = context.initialization(tokens[prefix.name].text, initializer_text);
             declaration.emplace();
             declaration->name = tokens[prefix.name].text;
             declaration->type = parse_type("auto");
@@ -685,7 +700,8 @@ auto block_parser::flush() -> void {
             return;
         }
         else if (tokens[prefix.name + 2].text == "@" ||
-                 (tokens[prefix.name + 2].text == "type" &&
+                 (tokens[prefix.name + 2].kind == token_kind::keyword &&
+                  tokens[prefix.name + 2].text == "type" &&
                   tokens[prefix.name + 3].text != "==" &&
                   !is_type_marker(tokens, prefix.name + 2))) {
             context.add_diagnostic(
@@ -731,7 +747,7 @@ auto block_parser::flush() -> void {
                 index - 1 : index;
             auto value =
                 statement_text_between(tokens, alias->value_begin, statement_end, context);
-            text = context.expression(tokens[prefix.name].text + " = " + value + ";");
+            text = context.initialization(tokens[prefix.name].text, value);
             declaration->name = tokens[prefix.name].text;
             declaration->kind = alias->is_type_alias ? declaration_kind::type
                 : alias->is_namespace_alias ? declaration_kind::namespace_node
@@ -790,7 +806,7 @@ auto block_parser::flush() -> void {
                         std::isspace(static_cast<unsigned char>(initializer.back())))) {
                     initializer.pop_back();
                 }
-                text = context.expression(tokens[prefix.name].text + " = " + initializer + ";");
+                text = context.initialization(tokens[prefix.name].text, initializer);
                 declaration->name = tokens[prefix.name].text;
                 declaration->initializer = context.expression(
                     std::move(initializer), tokens[declaration_type_end + 1].span.begin);
@@ -1344,20 +1360,37 @@ auto block_parser::parse_return(const token& current) -> step {
             context.token_at(index).span, "expected an expression after 'return'");
     }
     // Brackets within the value, as in `return inspect x -> T { ... };`, are nested.
+    auto unclosed = std::optional<std::size_t>{};
     index = find_top_level(tokens, index, tokens.size() - 1, angle_rule::expression,
         [&](std::size_t position) {
             return is_terminator(tokens[position]) || tokens[position].text == ";";
-        });
-    const auto return_end = index;
+        },
+        [&](std::size_t open) { if (!unclosed) unclosed = open; });
+    if (unclosed && tokens[*unclosed].text != "{") {
+        const auto parenthesis = tokens[*unclosed].text == "(";
+        context.add_diagnostic(
+            parenthesis ? "unmatched-open-parenthesis" : "unmatched-open-bracket",
+            diagnostic_severity::error, tokens[*unclosed].span,
+            parenthesis ? "expected ')'" : "expected ']'");
+        index = unclosed_end(tokens, *unclosed, index);
+        if (context.token_at(index).text == ";") ++index;
+        statement_begin = index;
+        saw_expression_start = false;
+        return step::next;
+    }
+    auto return_begin = statement_begin + 1;
+    auto return_end = index;
     expect_semicolon("'return' statement");
-    if (return_end > statement_begin + 1) {
-        return_text = context.source_at(tokens[statement_begin + 1].span.begin,
+    // A deduced `return (x);` returns `x`: the parentheses do not make it a reference.
+    if (context.deduced_return()) context.strip_grouping(return_begin, return_end);
+    if (return_end > return_begin) {
+        return_text = context.source_at(tokens[return_begin].span.begin,
                                         tokens[return_end - 1].span.end);
     }
     current_statement->as<statement::expression_form>().text = context.expression(
-        std::move(return_text), tokens[std::min(statement_begin + 1, tokens.size() - 1)].span.begin);
+        std::move(return_text), tokens[std::min(return_begin, tokens.size() - 1)].span.begin);
     context.diagnose_juxtaposition(current_statement->as<statement::expression_form>().text,
-                                   statement_begin + 1, return_end, false, true);
+                                   return_begin, return_end, false, true);
     statements.push_back(std::move(current_statement));
     statement_begin = index;
     saw_expression_start = false;
@@ -1777,6 +1810,9 @@ auto diverges(const statement_list& body) -> bool {
         const auto& form = last.as<statement::if_form>();
         return form.has_else && diverges(form.body) && diverges(form.else_body);
     }
+    case statement_kind::block:
+    case statement_kind::unsafe_block:
+        return diverges(last.as<statement::block_form>().body);
     case statement_kind::expression: {
         const auto& tree = last.as<statement::expression_form>().text.tree();
         if (!tree.tokens.empty() && tree.tokens.front().text == "throw") return true;
@@ -1976,10 +2012,8 @@ auto block_parser::parse_expression_statement(const token& current) -> step {
                 : open == "[" ? "unmatched-open-bracket" : "unmatched-open-brace",
             diagnostic_severity::error, tokens[*unclosed].span,
             open == "(" ? "expected ')'" : open == "[" ? "expected ']'" : "expected '}'");
-        // The statement ends at the first `;` after the open bracket.
-        auto end = *unclosed;
-        while (end < index && tokens[end].text != ";") ++end;
-        if (end < index) index = end + 1;
+        // The statement ends at the `;` after the open bracket.
+        if (const auto end = unclosed_end(tokens, *unclosed, index); end < index) index = end + 1;
         statement_begin = index;
         saw_expression_start = false;
         return step::next;
@@ -2016,7 +2050,8 @@ auto block_parser::parse_expression_statement(const token& current) -> step {
         else if (next.text == ";") {
             ++index;
         }
-        else if (next.kind == token_kind::keyword) {
+        else if (next.kind == token_kind::keyword ||
+                 begins_statement_after_operand(tokens, index, comprehension)) {
             missing_semicolon = true;
         }
     }

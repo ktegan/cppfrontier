@@ -1,11 +1,15 @@
-// Source: upstream's lexer: `not` followed by whitespace is the operator `!`,
-// and otherwise an ordinary name, as `not(b)`. Upstream's documentation does
-// not give this rule.
+// Source: upstream's lexer: `not` followed by whitespace or a comment is the
+// operator `!`, and otherwise an ordinary name, as `not(b)`. Upstream's
+// documentation does not give this rule, and upstream reads `not/**/b` as a
+// name before `b`.
 not: (b: bool) -> bool = b;
 main: () = {
     b := true;
     c := not b;
     d := not
         c;
-    std::cout << c << d << not(b) << "\n";
+    e := not/**/d;
+    f := not// a comment
+        e;
+    std::cout << c << d << not(b) << e << f << "\n";
 }

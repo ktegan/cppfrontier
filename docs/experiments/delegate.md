@@ -153,7 +153,8 @@ Any others name functions of the member's type.
 - Not forwarded: a name the type already declares. The check is by name,
   so one declaration hides every overload of that name.
 - The member's type is found by name lookup from the type: a nested type,
-  a namespaced type or one declared later in the file.
+  a namespaced type, in any declaration of a reopened namespace, or one
+  declared later in the file.
 - `delegate-unknown-member`: no member is named, or the type has no data
   member of that name.
 - `delegate-unknown-type`: the member's type is not declared in this

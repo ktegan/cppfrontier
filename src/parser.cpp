@@ -49,6 +49,11 @@ public:
                 else {
                     add_diagnostic("unexpected-token", token_at(index_).span,
                                    "token does not begin a declaration");
+                    // A bracketed group is skipped whole, so its closer is not stray.
+                    if (const auto close = detail::is_open_bracket(token_at(index_).text)
+                            ? matching_token(index_) : std::nullopt) {
+                        index_ = *close;
+                    }
                 }
                 ++index_;
             }
@@ -183,7 +188,12 @@ private:
     auto consume_type(declaration& output) -> void {
         if (at_eof() || !parser_detail::is_type_start(tokens_, index_)) return;
         const auto begin = index_;
-        index_ = parser_detail::type_end(tokens_, begin, context_.token_count() - 1,
+        // A type that does not parse ends with its declaration's `;` or `=`.
+        const auto limit = value_end(begin, [&](std::size_t position) {
+            const auto& text = token_at(position).text;
+            return text == "=" || text == "==" || text == "{" || text == "}";
+        });
+        index_ = parser_detail::type_end(tokens_, begin, limit,
                                          context_.experiment_enabled("type-operators"));
         output.type = context_.syntax_type(begin, index_);
     }
@@ -288,13 +298,24 @@ private:
         if (at_eof() || !is_keyword(token_at(index_), "requires")) return false;
         ++index_;
         const auto begin = index_;
+        const auto stop = [&](std::size_t position) {
+            const auto& text = token_at(position).text;
+            return text == "=" || text == "==" || text == ";" || text == "}" ||
+                (text == "{" && !parser_detail::is_requires_body(tokens_, position)) ||
+                signature_part_at(position) != 0;
+        };
+        auto unclosed = std::optional<std::size_t>{};
         index_ = parser_detail::find_top_level(tokens_, begin, context_.token_count() - 1,
-            parser_detail::angle_rule::expression, [&](std::size_t position) {
-                const auto& text = token_at(position).text;
-                return text == "=" || text == "==" || text == ";" || text == "}" ||
-                    (text == "{" && !parser_detail::is_requires_body(tokens_, position)) ||
-                    signature_part_at(position) != 0;
-            });
+            parser_detail::angle_rule::expression, stop,
+            [&](std::size_t open) { if (!unclosed) unclosed = open; });
+        // A constraint with a `(` left open ends where the declaration goes on.
+        if (unclosed && token_at(*unclosed).text == "(") {
+            add_diagnostic("unmatched-open-parenthesis", token_at(*unclosed).span, "expected ')'");
+            index_ = parser_detail::find_top_level(tokens_, *unclosed + 1,
+                context_.token_count() - 1, parser_detail::angle_rule::expression, stop);
+            output.requires_clause = parsed_expression{syntax_text(begin, index_)};
+            return true;
+        }
         if (index_ == begin) {
             add_diagnostic("missing-requires-clause", token_at(index_).span,
                            "expected a constraint after 'requires'");
@@ -690,12 +711,17 @@ private:
         while (!at_eof() && token_at(index_).text != "}") {
             const auto& text = token_at(index_).text;
             if (detail::is_open_bracket(text)) {
-                const auto close = matching_token(index_);
-                if (!close) {
+                // A bracket left open ends at the closer that ends its scan.
+                const auto close = detail::bracket_end(tokens_, index_, context_.token_count());
+                if (close == context_.token_count()) {
                     index_ = context_.token_count() - 1;
                     return;
                 }
-                index_ = *close + 1;
+                if (!detail::closes(text, token_at(close).text)) {
+                    index_ = close;
+                    continue;
+                }
+                index_ = close + 1;
                 if (text == "{") break;
                 continue;
             }
@@ -730,11 +756,15 @@ private:
                 output.members.push_back(std::move(member));
                 continue;
             }
-            if (using_result == parser_detail::using_parse_result::invalid) return false;
+            if (using_result == parser_detail::using_parse_result::invalid) {
+                skip_member(before);
+                continue;
+            }
             // `static` declares only a function-local object; the declaration
             // after it is read on.
             const auto skip_static = [&] {
                 if (at_eof() || token_at(index_).text != "static" ||
+                    token_at(index_).escaped_identifier ||
                     !is_declaration_name(token_at(index_ + 1))) {
                     return;
                 }
@@ -765,13 +795,15 @@ private:
                                    "':' is not allowed after an access-specifier, which "
                                    "begins one declaration, as in '" +
                                    std::string{token_at(index_ - 1).text} + " x: int = 0;'");
-                    return false;
+                    skip_member(before);
+                    continue;
                 }
                 if (at_eof() || (!is_declaration_name(token_at(index_)) &&
                                  token_at(index_).text != "this")) {
                     add_diagnostic("invalid-member-start", token_at(index_).span,
                                    "member declaration must begin with a name");
-                    return false;
+                    skip_member(before);
+                    continue;
                 }
             }
             if (skip_unsupported_operator()) continue;
@@ -787,7 +819,8 @@ private:
             if (!is_base && !is_declaration_name(token_at(index_))) {
                 add_diagnostic("invalid-member-start", token_at(index_).span,
                                "member declaration must begin with a name");
-                return false;
+                skip_member(before);
+                continue;
             }
             const auto name = index_;
             member->name = token_at(index_).text;
@@ -817,7 +850,8 @@ private:
                 ++index_;
                 if (!at_eof() && token_at(index_).text == "<" &&
                     !consume_template_parameters(*member)) {
-                    return false;
+                    skip_member(before);
+                    continue;
                 }
                 consume_final(*member);
                 consume_lazy(*member);
@@ -908,13 +942,9 @@ private:
                         }
                         ++index_;
                         const auto initializer_begin = index_;
-                        index_ = parser_detail::find_top_level(tokens_, index_,
-                            context_.token_count() - 1, parser_detail::angle_rule::expression,
-                            [&](std::size_t position) {
-                                return token_at(position).text == ";" ||
-                                    (position != initializer_begin &&
-                                     diagnose_declaration_start(position));
-                            });
+                        index_ = value_end(initializer_begin, [&](std::size_t position) {
+                            return diagnose_declaration_start(position);
+                        });
                         context_.diagnose_top_level_comma(initializer_begin, index_);
                         if (index_ != initializer_begin) expect_semicolon();
                         if (index_ != initializer_begin) {
@@ -983,8 +1013,10 @@ private:
         output.span.end = token_at(*close).span.end;
         index_ = open + 1;
         const auto reported = context_.diagnostic_count();
+        const auto enclosing = context_.set_deduced_return(deduces_return(output));
         parser_detail::statement_parser{context_, tokens_}.parse_block(
             output.block_body->statements, index_, token_at(*close), 0);
+        context_.set_deduced_return(enclosing);
         if (index_ != *close && context_.diagnostic_count() == reported) {
             add_diagnostic("statement-recovery-failed", token_at(open).span,
                            "statement parser did not reach the closing brace");
@@ -992,6 +1024,20 @@ private:
         if (index_ != *close) return false;
         index_ = *close + 1;
         return true;
+    }
+
+    // The end of the value at `begin`: its `;`, or a later position where
+    // `stop` holds. A value with a bracket left open ends at the first `;`
+    // after the bracket.
+    template<class Stop>
+    auto value_end(std::size_t begin, Stop stop) -> std::size_t {
+        auto unclosed = std::optional<std::size_t>{};
+        const auto end = parser_detail::find_top_level(tokens_, begin, context_.token_count() - 1,
+            parser_detail::angle_rule::expression, [&](std::size_t position) {
+                return token_at(position).text == ";" || (position != begin && stop(position));
+            },
+            [&](std::size_t open) { if (!unclosed) unclosed = open; });
+        return unclosed ? parser_detail::unclosed_end(tokens_, *unclosed, end) : end;
     }
 
     // `name:` or `name :=` begins a declaration, so ends a preceding
@@ -1034,14 +1080,19 @@ private:
         }
     }
 
+    // Whether the function `output` deduces its single return value's type,
+    // where `(x)` is grouping; a declared type `-> T` is initialized from `(x)` as `T{x}`.
+    static auto deduces_return(const declaration& output) -> bool {
+        return output.kind == declaration_kind::function && output.named_returns.empty() &&
+            (output.type.empty() || output.deduction == return_deduction::by_value ||
+             output.deduction == return_deduction::by_forwarding ||
+             output.deduction == return_deduction::by_forwarding_ref);
+    }
+
     auto consume_expression_body(declaration& output) -> bool {
         if (at_eof()) return false;
         const auto begin = index_;
-        index_ = parser_detail::find_top_level(tokens_, begin, context_.token_count() - 1,
-            parser_detail::angle_rule::expression, [&](std::size_t position) {
-                return token_at(position).text == ";" ||
-                    (position != begin && begins_declaration(position));
-            });
+        index_ = value_end(begin, [&](std::size_t position) { return begins_declaration(position); });
         if (const auto& stray = token_at(index_); stray.text == ")" || stray.text == "]") {
             add_diagnostic(stray.text == ")" ? "unmatched-close-parenthesis"
                                              : "unmatched-close-bracket",
@@ -1062,12 +1113,17 @@ private:
             if (!at_eof() && token_at(index_).text == ";") ++index_;
             return true;
         }
+        // A deduced `= (x);` returns `x`, as `return (x);` does.
+        auto body_begin = begin;
+        auto body_end = index_;
+        if (deduces_return(output)) context_.strip_grouping(body_begin, body_end);
         output.body = std::make_unique<expression_statement>();
-        output.body->span.begin = token_at(begin).span.begin;
-        output.body->span.end = token_at(index_ - 1).span.end;
-        output.body->text = context_.expression(syntax_text(begin, index_), output.body->span.begin);
+        output.body->span.begin = token_at(body_begin).span.begin;
+        output.body->span.end = token_at(body_end - 1).span.end;
+        output.body->text = context_.expression(syntax_text(body_begin, body_end),
+                                                output.body->span.begin);
         // A body that does not parse is reported in place of a missing ';'.
-        if (!context_.diagnose_juxtaposition(output.body->text, begin, index_,
+        if (!context_.diagnose_juxtaposition(output.body->text, body_begin, body_end,
                                              output.kind == declaration_kind::function, true) &&
             !diagnose_declaration_start(index_)) {
             expect_semicolon();
@@ -1114,8 +1170,7 @@ private:
             data.initializer = named.initializer;
             data.is_named_return = true;
             local->as<statement::declaration_form>() = {
-                context_.expression(named.initializer.empty() ? data.name + " ;"
-                                      : data.name + " = " + named.initializer.source() + ";"),
+                context_.initialization(data.name, named.initializer.source()),
                 std::move(data)};
             locals.push_back(std::move(local));
         }
@@ -1192,6 +1247,8 @@ private:
                 parser_detail::angle_rule::expression, [&](std::size_t position) {
                     return token_at(position).text == ";" || token_at(position).text == "}";
                 });
+            // A value not ended by `;` is left to the expression's diagnostics.
+            if (end >= context_.token_count() || token_at(end).text != ";") return false;
             hint = " == " + syntax_text(at, end) + ";' for an alias";
         }
         add_diagnostic("missing-body", token_at(at).span,
@@ -1215,11 +1272,9 @@ private:
     // one is missing.
     auto consume_alias(declaration& output) -> bool {
         const auto begin = index_;
-        index_ = parser_detail::find_top_level(tokens_, begin, context_.token_count() - 1,
-            parser_detail::angle_rule::expression, [&](std::size_t position) {
-                return token_at(position).text == ";" ||
-                    (position != begin && diagnose_declaration_start(position));
-            });
+        index_ = value_end(begin, [&](std::size_t position) {
+            return diagnose_declaration_start(position);
+        });
         if (index_ == begin) {
             add_diagnostic("missing-alias-value", token_at(index_).span,
                            output.kind == declaration_kind::type ? "expected a type after '=='"
@@ -1368,6 +1423,14 @@ private:
             else if (token_at(index_).text == "{" ||
                      output->kind == declaration_kind::function) {
                 diagnose_missing_equal();
+                complete = false;
+                break;
+            }
+            else if (const auto& stray = token_at(index_); stray.text != "}") {
+                if (!context_.diagnose_top_level_comma(index_ - 1, index_ + 2)) {
+                    add_diagnostic("unexpected-token", stray.span,
+                                   "'" + stray.text + "' is not part of the declaration");
+                }
                 complete = false;
                 break;
             }

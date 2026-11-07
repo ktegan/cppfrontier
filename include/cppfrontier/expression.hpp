@@ -16,11 +16,19 @@ enum class expression_token_kind { identifier, number, string, character, punctu
 struct expression_token final {
     expression_token_kind kind = expression_token_kind::punctuation;
     std::string text;
-    // The source text when it differs from `text`, as `not` for `!`.
+    // The source text when it differs from `text`, as `not` for `!` or
+    // `__identifier__is` for the name `is`.
     std::string spelling;
     // Whitespace and comments between the previous token and this one.
     std::string leading;
 };
+
+// The text that keyword and operator rules compare: an escaped name's
+// spelling, so `__identifier__is` is a name, not `is`.
+[[nodiscard]] inline auto keyword_text(const expression_token& value) -> std::string_view {
+    return value.kind == expression_token_kind::identifier && !value.spelling.empty()
+        ? std::string_view{value.spelling} : std::string_view{value.text};
+}
 
 enum class expression_kind {
     sequence,     // tokens that do not form one expression; parsed parts are children

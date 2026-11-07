@@ -148,8 +148,9 @@ other.cpp:38:8: error: ‘constexpr Payment::Payment()’ is private within this
 
 - `@sealed` applies to a non-template `@polymorphic_base` or `@interface`
   type at namespace or file scope.
-- Its cases are the types in the same scope with a base `this: Base`
-  naming it, written plainly or qualified. Only direct derivation counts;
+- Its cases are the types in the same scope, any declaration of a
+  reopened namespace included, with a base `this: Base` naming it, written
+  plainly or qualified. Only direct derivation counts;
   a type deriving from a case is matched by that case's `is`.
 - Every constructor of the base, generated or written, becomes private, and
   every case is a friend; a class template case through its template head,

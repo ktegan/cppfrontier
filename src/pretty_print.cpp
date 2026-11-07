@@ -53,8 +53,16 @@ auto expand_interpolation(const std::string& text) -> std::string {
     for (auto index = std::size_t{0}; index < parts.size(); ++index) {
         add_text(current, parts[index].first, index == 0);
         const auto& [expression, format] = interpolations[index];
-        pieces.push_back("cpp2::to_string(" + expression +
-                         (format ? ", \"{:" + *format + "}\"" : std::string{}) + ")");
+        auto piece = "cpp2::to_string(" + expression;
+        if (format) {
+            piece += ", \"{:";
+            for (const auto value : *format) {
+                if (value == '"' || value == '\\') piece += '\\';
+                piece += value;
+            }
+            piece += "}\"";
+        }
+        pieces.push_back(piece + ")");
         current = parts[index].second + 2;
     }
     add_text(current, end, true);

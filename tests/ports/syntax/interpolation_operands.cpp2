@@ -1,8 +1,10 @@
 // Source: expressions.md "Capture in string interpolation": a string literal
 // that interpolates is a std::string, so it is one operand wherever it
 // appears: of `*`, of a `+` after a literal, of a member call or subscript,
-// and of a fold expression. Upstream emits the concatenation unparenthesized,
-// so the fold does not compile and `*` and `-` apply to its last piece.
+// and of a fold expression. Adjacent string literals are one operand, also
+// when a raw one interpolates. Upstream emits the concatenation
+// unparenthesized, so the fold does not compile and `*` and `-` apply to its
+// last piece, and it rejects a raw interpolation beside another literal.
 #include <iostream>
 #include <string>
 
@@ -26,4 +28,6 @@ main: () = {
     std::cout << y + "(x)$" + y << " " << ("(x)$" == "4") << " " << "a(x)$b".size() << "\n";
     std::cout << joined(1, 2, 3) << " " << wrapped(5, 6) << "\n";
     print_all(1, "two", 3.5);
+    s: std::string = "m" $R"((x)$)" "n" $R"(-(x)$)";
+    std::cout << s << " " << "a(x)$" "bc".size() << " " << "q" "(x)$" * 2 << " " << $R"((x)$)" "z" + "w" << "\n";
 }

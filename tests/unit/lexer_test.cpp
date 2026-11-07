@@ -269,7 +269,8 @@ TEST_CASE("name predicates distinguish contextual and escaped names", "[lexer][l
 TEST_CASE("operator names are one declaration name token",
           "[lexer][lexy][names][upstream-1096][upstream-1214]") {
     const auto source = cppfrontier::source_text::from_bytes(
-        "operator(): operator[]: operator<=>: operator+=: std::operator\"\"sv; operator ( );\n");
+        "operator(): operator[]: operator<=>: operator+=: std::operator\"\"sv; operator ( ); "
+        "operator [ ]; operator;\n");
     const auto tokens = cppfrontier::tokenize(source, 1, 2);
     auto names = std::vector<std::string>{};
     for (const auto& token : tokens) {
@@ -280,7 +281,7 @@ TEST_CASE("operator names are one declaration name token",
     }
     CHECK(names == std::vector<std::string>{
         "operator()", "operator[]", "operator<=>", "operator+=", "std::operator\"\"sv",
-        "operator"});
+        "operator()", "operator[]", "operator"});
 }
 
 namespace {
