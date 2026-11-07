@@ -1807,7 +1807,7 @@ TEST_CASE("typed temporaries construct braced values", "[pipeline][typed-tempora
     INFO(result.cpp1);
     CHECK(result.cpp1.find("std::integral_constant<u, u{17, 29}>") != std::string::npos);
     CHECK(result.cpp1.find("return cpp2::i32{0};") != std::string::npos);
-    CHECK(result.cpp1.find("v = std::vector<int>{2, 3};") != std::string::npos);
+    CHECK(result.cpp1.find("v = { 2, 3 };") != std::string::npos);
     CHECK(result.cpp1.find("print(std::vector<int>{1, 2, 3}, std::string{\"s\"})") !=
           std::string::npos);
     CHECK(result.cpp1.find("CPP2_ASSERT_IN_BOUNDS(w, ([]() -> auto { return 0; }))") !=

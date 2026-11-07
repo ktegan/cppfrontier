@@ -2012,10 +2012,10 @@ private:
             texts[1] = checked_denominator(texts[0], value, texts[1]);
         }
         // `v = (1, 2)` assigns a braced initializer list, or `T{1, 2}` to an
-        // object declared `v: T`, so that it may call an explicit constructor;
-        // `v = ()` is `T{}` too, not a `{}` that a converting assignment takes,
-        // and `v = (x)` is `{ x }`, which one does. `v: T = (1, 2)` is a
-        // declaration.
+        // object declared `v: T` of a Cpp2 type assigned from itself, whose
+        // constructor may be explicit; `v = ()` is `T{}` too, not a `{}` that a
+        // converting assignment takes, and `v = (x)` is `{ x }`, which one
+        // does. `v: T = (1, 2)` is a declaration.
         if (op == "=" && value.kind == expression_kind::group &&
             (target.first == 0 || token(target.first - 1) != ":")) {
             if (const auto* type = value.children.size() != 1 ? list_target_type(target)
@@ -2031,38 +2031,61 @@ private:
     }
 
     // The declared type of the object a list assigned to `target`, a name or
-    // `this.name`, initializes: not a deduced type, a `decltype` type, a
-    // reference, or a `forward` parameter's type, which may deduce a reference.
+    // `this.name`, initializes, when it names a Cpp2 type, directly or by an
+    // alias, that has an assignment from itself: an `operator=` with `that`,
+    // or none written, which leaves Cpp1's.
     [[nodiscard]] auto list_target_type(const expression& target) const -> const type_id* {
         if (options_.scopes == nullptr || !options_.point.valid()) return nullptr;
+        const auto& scopes = *options_.scopes;
         const auto single = [](const expression& node) {
             return node.kind == expression_kind::name && node.last == node.first + 1;
         };
         const auto* found = static_cast<const scope_model::entry*>(nullptr);
         if (single(target)) {
-            found = options_.scopes->lookup(std::string{token(target.first)}, options_.point);
+            found = scopes.lookup(std::string{token(target.first)}, options_.point);
         }
         else if (target.kind == expression_kind::member && token(target.op) == "." &&
                  target.children.size() == 2 && single(target.children[0]) &&
                  token(target.children[0].first) == "this" && single(target.children[1])) {
-            if (const auto* type = options_.scopes->enclosing_type(options_.point)) {
-                found = options_.scopes->member(*type, token(target.children[1].first));
+            if (const auto* type = scopes.enclosing_type(options_.point)) {
+                found = scopes.member(*type, token(target.children[1].first));
             }
         }
-        if (found != nullptr) found = options_.scopes->resolve(*found);
+        if (found != nullptr) found = scopes.resolve(*found);
         if (found == nullptr || (found->kind != scope_model::entry_kind::object &&
-                                 found->kind != scope_model::entry_kind::parameter)) {
-            return nullptr;
-        }
-        const auto& type = found->type;
-        if (type.empty() || type.core().is_wildcard() || type.kind == type_kind::decltype_of ||
-            type.kind == type_kind::cpp1 ||
-            is_reference_type(type, *options_.scopes, {found->scope, found->ordinal}) ||
+                                 found->kind != scope_model::entry_kind::parameter) ||
             (found->declared_parameter != nullptr &&
              found->declared_parameter->passing == passing_style::forward)) {
             return nullptr;
         }
-        return &type;
+        auto type = found->type;
+        auto point = scope_point{found->scope, found->ordinal};
+        for (auto depth = 0; depth < 8; ++depth) {
+            if (type.kind != type_kind::name || type.components.empty()) return nullptr;
+            auto name = std::string{type.is_global ? "::" : ""};
+            for (auto index = std::size_t{0}; index < type.components.size(); ++index) {
+                if (index + 1 < type.components.size() && type.components[index].has_arguments) {
+                    return nullptr;
+                }
+                if (index != 0) name += "::";
+                name += type.components[index].identifier;
+            }
+            const auto* named = scopes.lookup(name, point);
+            if (named != nullptr) named = scopes.resolve(*named);
+            if (named == nullptr || named->kind != scope_model::entry_kind::type) return nullptr;
+            if (!named->alias.empty()) {
+                type = parse_type(named->alias);
+                point = {named->scope, named->ordinal};
+                continue;
+            }
+            const auto* assignment = scopes.member(*named, "operator=");
+            if (assignment == nullptr) return &found->type;
+            for (const auto* overload : scopes.overloads(*assignment)) {
+                if (scopes.parameter_of(overload->symbol, "that") != nullptr) return &found->type;
+            }
+            return nullptr;
+        }
+        return nullptr;
     }
 };
 

@@ -291,11 +291,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   from `-> T` is `return T{a, b};`, a default argument `x: T = (a, b)` or
   `= ()` is `T{a, b}` or `T{}`, in an `operator=` a member or base set from
   a list, by its declared initializer or a leading `m = (a, b);`, is assigned
-  `M{a, b}`, and elsewhere an assignment `v = (a, b)` or `v = ()` to a local,
-  parameter or member `v: T`, also as `this.v`, is `v = T{a, b}` or `v = T{}`, so `()` assigns
-  the default value rather than what `{}` converts to; an assignment `v = (x)`
-  is `v = {x}`, which a converting assignment takes, and the type is not named
-  for a deduced, `decltype` or reference type or a `forward` parameter.
+  `M{a, b}`. Elsewhere an assignment `v = (a, b)` or `v = ()` to a local,
+  parameter or member `v: T`, also as `this.v`, where `T` is a Cpp2 type, or
+  an alias of one, with an `operator=` that takes `that` or none, is
+  `v = T{a, b}` or `v = T{}`, so `()` assigns the default value rather than
+  what `{}` converts to; otherwise, and for `v = (x)`, the list is braced,
+  `v = {x}`, which a converting assignment takes.
   A returned or default `(x)` is `T{x}` too, but `{x}` for
   `cpp1_ref<T>`, `cpp1_rvalue_ref<T>` or an alias of one, a `decltype` type or
   a returned type parameter (which `forward x: T` deduces as a reference),
