@@ -645,10 +645,9 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
             }
             else {
                 push(end);
-                // `not` followed by whitespace is the operator `!`.
                 auto& last = tokens.back();
-                if (last.text == "not" && !last.escaped_identifier && end < text.size() &&
-                    std::isspace(static_cast<unsigned char>(text[end])) != 0) {
+                if (last.text == "not" && !last.escaped_identifier &&
+                    detail::is_not_operator(text.substr(end))) {
                     last.text = "!";
                     last.kind = token_kind::punctuation;
                 }

@@ -84,9 +84,8 @@ auto tokenize(std::string_view text, expression_text& result) -> void {
             token.spelling = token.text;
             token.text.erase(0, 14);
         }
-        // `not` followed by whitespace is the operator `!`.
-        if (token.text == "not" && token.spelling.empty() && end < text.size() &&
-            std::isspace(static_cast<unsigned char>(text[end]))) {
+        if (token.text == "not" && token.spelling.empty() &&
+            detail::is_not_operator(text.substr(end))) {
             token.spelling = std::exchange(token.text, "!");
             token.kind = expression_token_kind::punctuation;
         }

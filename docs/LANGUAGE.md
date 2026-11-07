@@ -544,8 +544,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   one UTF-8 code unit and a `u` literal one UTF-16 code unit, so `'é'`,
   `u8'é'` and `u'😀'` are errors too; `u'é'`, `U'😀'` and `L'é'` are not. Upstream rejects them, and also rejects octal escapes
   such as `'\101'`, which are accepted here.
-- **`not`.** `not` followed by whitespace is the operator `!`, so `not b` is
-  `!b`. Otherwise `not` is an ordinary name: `not(b)` calls a function `not`
+- **`not`.** `not` followed by whitespace or a comment is the operator `!`,
+  so `not b` and `not/**/b` are `!b`. Otherwise `not` is an ordinary name: `not(b)` calls a function `not`
   and `not: int = 1` declares one. Upstream lexes it this way; its
   documentation does not mention it.
 - **UFCS member-only calls.** `x.f(args)` is the member call `x.f(args)`

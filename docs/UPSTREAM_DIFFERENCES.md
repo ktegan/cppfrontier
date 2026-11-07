@@ -624,8 +624,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `requires` clause of a function expression, or of an `out` parameter in its
   own function's signature, is the declared type of `x`; upstream rejects the
   mention as a use before initialization.
-- `not` at the end of a line is the operator `!`, as `not` followed by any
-  other whitespace is. Upstream lexes it as a name there.
+- `not` at the end of a line or before a comment is the operator `!`, as
+  `not` followed by any other whitespace is. Upstream lexes it as a name
+  there.
 - `inspect: ...` at the start of a declaration declares `inspect`; upstream
   reports an `inspect` statement.
 - An escaped passing style is a parameter name, as `(__identifier__in: int)`;
