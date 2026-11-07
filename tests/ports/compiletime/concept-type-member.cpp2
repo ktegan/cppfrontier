@@ -1,0 +1,24 @@
+// Source: hello-world.md "Order-independent by default": a concept may name a
+// member of a type, `geo::limits::max` or `zs::square(N)`, which needs that
+// type complete, whether the type is declared before or after it, also from
+// a nested namespace; such a concept is defined with the type definitions,
+// after that type. A type and a function it constrains follow it. Upstream
+// emits concepts before every type definition.
+fits: <N: int> concept = requires { typename std::integral_constant<int, zs::square(N)>; };
+geo: namespace = {
+    inner: namespace = {
+        small: <T> concept = sizeof(T) <= geo::limits::max;
+        holder: <T: small> type = { public t: T = (); }
+        twice: <T: small> (x: T) -> T = x * 2;
+    }
+    limits: type = { public max: std::size_t == 8u; }
+}
+zs: type = { public square: (x: int) -> int == x * x; }
+narrow: <T> concept = sizeof(T) < geo::limits::max;
+main: () = {
+    static_assert(fits<3>);
+    static_assert(narrow<int> && !narrow<double>);
+    h: geo::inner::holder<int> = ();
+    h.t = geo::inner::twice(21);
+    std::cout << h.t << " " << zs::square(4) << "\n";
+}

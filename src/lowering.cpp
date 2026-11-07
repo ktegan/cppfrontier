@@ -399,6 +399,37 @@ auto template_head_names(const ir_declaration& declaration, bool roots = false)
     return names;
 }
 
+// Adds each qualifier in `tokens`, as `N` and `A` in `N::A::k`.
+auto add_qualifiers(const std::vector<expression_token>& tokens, std::set<std::string>& names)
+    -> void {
+    for (std::size_t index = 0; index + 1 < tokens.size(); ++index) {
+        if (tokens[index].kind == expression_token_kind::identifier &&
+            tokens[index + 1].text == "::") {
+            names.insert(tokens[index].text);
+        }
+    }
+}
+
+// The names in the template parameter defaults of `declaration` that may need
+// a type complete: each qualifier of a default type, as `A` in
+// `T: type = N::A::B`, the first part of each qualified name in its template
+// arguments, and each name in a default value, as `A` in `N: int = A::k` or
+// `sizeof(A)`.
+auto default_complete_names(const ir_declaration& declaration) -> std::set<std::string> {
+    auto names = std::set<std::string>{};
+    for (const auto& parameter : declaration.template_parameters) {
+        const auto& type = parameter.default_type;
+        if (type.kind == type_kind::name) {
+            for (std::size_t index = 0; index + 1 < type.components.size(); ++index) {
+                names.insert(type.components[index].identifier);
+            }
+        }
+        add_argument_qualifiers(type, names);
+        add_identifiers(parameter.default_value.tree().tokens, names, true);
+    }
+    return names;
+}
+
 auto mentions_template_parameter(const std::vector<template_parameter>& parameters,
                                  const type_id& type) -> bool {
     return std::any_of(parameters.begin(), parameters.end(), [&](const auto& parameter) {
@@ -4574,6 +4605,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             ? std::pair{UINT32_MAX, UINT32_MAX} : at(declaration.span.end));
         auto held = complete_type_names(declaration);
         held.merge(template_head_names(declaration));
+        held.merge(default_complete_names(declaration));
         for (auto& name : held) held_by.emplace(std::move(name), declaration.name);
     });
     // The names of the types that need `type` or one of its nested types
@@ -5079,9 +5111,15 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             add_identifiers(declaration.body.tree().tokens, names, true);
             auto own = std::set<std::string>{};
             for (const auto& parameter : declaration.template_parameters) own.insert(parameter.name);
+            // A member of a Cpp2 type, `Z::k`, needs that type complete.
+            auto qualifiers = default_complete_names(declaration);
+            add_qualifiers(declaration.body.tree().tokens, qualifiers);
             if (names_cpp1(declaration.span.begin.line, names, own) ||
                 std::ranges::any_of(names, [&](const auto& name) {
                     return unhoisted_functions.contains(name);
+                }) ||
+                std::ranges::any_of(qualifiers, [&](const auto& name) {
+                    return type_names.contains(name) && !own.contains(name);
                 })) {
                 late_concepts.insert(declaration.name);
             }
@@ -5114,7 +5152,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             })) {
             return true;
         }
-        const auto names = template_head_names(declaration);
+        auto names = template_head_names(declaration);
+        names.merge(default_complete_names(declaration));
         return !is_constrained_type(declaration) &&
             std::any_of(names.begin(), names.end(),
                         [&](const auto& name) { return type_names.contains(name); });
@@ -5511,7 +5550,10 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             // return struct.
             const auto needs_complete = [&](const auto& inner, const ir_declaration& type,
                                             const std::string& name) -> bool {
-                if (template_head_names(type, true).contains(name)) return true;
+                if (template_head_names(type, true).contains(name) ||
+                    default_complete_names(type).contains(name)) {
+                    return true;
+                }
                 return std::ranges::any_of(type.members, [&](const ir_declaration& member) {
                     if (member.kind == declaration_kind::function && member.named_returns.empty() &&
                         (!member.is_constexpr || members_defined_late.contains(&member))) {

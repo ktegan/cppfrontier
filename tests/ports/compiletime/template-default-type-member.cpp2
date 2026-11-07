@@ -1,0 +1,33 @@
+// Source: declarations.md "Template parameters" and hello-world.md
+// "Order-independent by default": a template parameter default may name a
+// member of a type declared later, `zs::w`, `zs::inner`, `zs::width()` or
+// `geo::cfg::n`, or apply `sizeof` to it, which needs that type complete. Such a type template
+// is declared with its definition, which follows that type's, also when an
+// earlier signature names it. Upstream emits the defaults before the type
+// is declared.
+use: (g: grid<>) -> int = g.cells.ssize();
+grid: <N: int = zs::w, T: type = zs::inner> type = { public cells: std::array<T, N> = (); }
+box: <T: type = zs::inner> type = { public t: T = (); }
+wide: <N: int = zs::width()> type = { public n: int = N; }
+sized: <N: std::size_t = sizeof(zs)> type = { public n: std::size_t = N; }
+deep: <T: type = geo::cfg::item> type = { public n: int = T().v + geo::cfg::n; }
+main: () = {
+    g: grid = ();
+    b: box = ();
+    w: wide = ();
+    s: sized = ();
+    d: deep = ();
+    std::cout << use(g) << " " << b.t.v << " " << w.n << " " << (s.n == sizeof(zs)) << " " << d.n << "\n";
+}
+zs: type = {
+    public w: int == 4;
+    public inner: @struct type = { v: int = 7; }
+    public width: () -> int == w * 2;
+    public pad: i64 = 0;
+}
+geo: namespace = {
+    cfg: type = {
+        public n: int == 10;
+        public item: @struct type = { v: int = 1; }
+    }
+}

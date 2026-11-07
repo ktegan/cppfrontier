@@ -117,11 +117,15 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - A type whose template parameter defaults name a Cpp2 type or function is
   forward-declared without them, then again with them after all type forward
   and function declarations, so `holder: <T, A: type = alloc<T>> type` works
-  before `alloc`, and `<W: int = width()>` before `width`. Upstream emits the defaults on the first forward declaration, where
+  before `alloc`, and `<W: int = width()>` before `width`. One whose
+  defaults need a Cpp2 type complete, `<N: int = Z::k>` or `sizeof(Z)`, is
+  declared with its definition, after that type's. Upstream emits the defaults on the first forward declaration, where
   `alloc` is not yet declared.
 - Concepts are declared before the type forward declarations, so
   `boxed: <T> type requires hashable<T>` compiles. Upstream forward-declares
-  the type with its constraint before the concept (#1388).
+  the type with its constraint before the concept (#1388). A concept that
+  names a member of a Cpp2 type, `Z::k`, is defined after that type, where
+  upstream emits it before every type definition.
 - A namespace-scope function whose signature names a type, concept or function
   declared later is declared after it, so a function constrained by a later
   concept compiles. Upstream declares every function among the type
