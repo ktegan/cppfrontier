@@ -4675,6 +4675,11 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                         names.insert(found->second.begin(), found->second.end());
                     }
                     else names.emplace(name);
+                    // `cpp2_class` renders the name `class`.
+                    if (constexpr auto escape = std::string_view{"cpp2_"};
+                        name.starts_with(escape) && is_escapable_cpp1_name(name.substr(escape.size()))) {
+                        names.emplace(name.substr(escape.size()));
+                    }
                 }
                 at = end;
             }
