@@ -2139,12 +2139,41 @@ auto as( X&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS ) -> decltype(auto) {
     return as<C>(CPP2_FORWARD(x).cpp2_adt_value() CPP2_SOURCE_LOCATION_ARG_AS);
 }
 
-//  A type that a tuple pattern `is (a, b)` takes apart with a structured
-//  binding (cppfrontier experiment `patterns`): tuple-like, an array or an
-//  aggregate
-template< typename T >
-concept destructurable = requires { std::tuple_size<T>::value; }
-    || std::is_array_v<T> || std::is_aggregate_v<T>;
+//  A type that a tuple pattern of N names `is (a, b)` takes apart with a
+//  structured binding (cppfrontier experiment `patterns`): tuple-like, an
+//  array or an aggregate of N elements. An aggregate has N elements when N
+//  values initialize it and N + 1 do not, each value given alone or, for an
+//  array member, in braces
+struct destructurable_element {
+    template< typename U >
+    operator U() const;
+};
+
+template< std::size_t >
+using destructurable_element_t = destructurable_element;
+
+template< typename T, std::size_t... I >
+constexpr bool aggregate_size(std::index_sequence<I...>) {
+    return (requires { T{ destructurable_element_t<I>{}... }; }
+            && !requires { T{ destructurable_element_t<I>{}..., destructurable_element{} }; })
+        || (requires { T{ {destructurable_element_t<I>{}}... }; }
+            && !requires { T{ {destructurable_element_t<I>{}}..., {destructurable_element{}} }; });
+}
+
+template< typename T, std::size_t N >
+constexpr bool destructurable_size = std::is_aggregate_v<T> && !std::is_union_v<T>
+    && aggregate_size<T>(std::make_index_sequence<N>{});
+
+template< typename T, std::size_t N >
+    requires requires { std::tuple_size<T>::value; }
+constexpr bool destructurable_size<T, N> = std::tuple_size<T>::value == N;
+
+template< typename T, std::size_t N >
+    requires std::is_array_v<T>
+constexpr bool destructurable_size<T, N> = std::extent_v<T> == N;
+
+template< typename T, std::size_t N >
+concept destructurable = destructurable_size<T, N>;
 
 //-------------------------------------------------------------------------------------------------------------
 //  std::any is and as

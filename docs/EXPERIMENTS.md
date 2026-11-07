@@ -196,8 +196,9 @@ entry here is the reference for its exact rules and implementation.
   independent `if`s so a failed guard falls through, in a template an
   alternative binding `s as T` is left out where that conversion is invalid
   or yields `nonesuch` (its test fails there), a tuple pattern is left out
-  where the subject is not tuple-like, an array or an aggregate
-  (`cpp2::impl::destructurable` in `runtime/cpp2util.h`), and a chain
+  where the subject is not a tuple-like type, an array or an aggregate with
+  one element per name (`cpp2::impl::destructurable` in
+  `runtime/cpp2util.h`), and a chain
   without an alternative matching anything, other than such a tuple
   pattern, ends in `std::terminate()`. Only an
   unguarded `_` or tuple pattern, with or without `as c`, matches anything;

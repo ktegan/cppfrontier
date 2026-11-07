@@ -92,15 +92,16 @@ or to the elements of a structured binding. Bindings of `as T` are made only
 where that conversion yields a value, so in a template whose subject does
 not convert to `T` the alternative, whose test fails, is left out. A tuple
 pattern is made only where the subject's type is tuple-like
-(`std::tuple_size<T>` is complete), an array or an aggregate
-(`cpp2::impl::destructurable`, in `runtime/cpp2util.h`), so in a template
-it is left out for any other subject:
+(`std::tuple_size<T>` is complete), an array or an aggregate with as many
+elements as the pattern has names (`cpp2::impl::destructurable`, in
+`runtime/cpp2util.h`), so in a template it is left out for any other
+subject:
 
 ```cpp
     if (cpp2::impl::is<int>(__cpp2_expr)) { if constexpr( requires{cpp2::impl::as<int>(__cpp2_expr);} ) if constexpr( !std::is_same_v<CPP2_TYPEOF((cpp2::impl::as<int>(__cpp2_expr))), cpp2::nonesuch_> ) { [[maybe_unused]] auto&& n = cpp2::impl::as<int>(__cpp2_expr); if (cpp2::impl::cmp_less(n,0)) { // ...
     if (cpp2::impl::is<int>(__cpp2_expr) || cpp2::impl::is<double>(__cpp2_expr)) { // ...
     // ...
-    { if constexpr( cpp2::impl::destructurable<CPP2_TYPEOF(__cpp2_expr)> ) { [[maybe_unused]] auto&& [x, y] = __cpp2_expr; if (x == y) { // ...
+    { if constexpr( cpp2::impl::destructurable<CPP2_TYPEOF(__cpp2_expr), 2> ) { [[maybe_unused]] auto&& [x, y] = __cpp2_expr; if (x == y) { // ...
 ```
 
 `next` has no `is _`, so its chain ends in `std::terminate()`, which the
@@ -190,7 +191,8 @@ read as the binding only after a pattern.
 - `is T(a, b)` binds a structured binding of `subject as T`; `is (a, b)`
   binds one of the subject. `_` skips an element. In a template, an
   alternative whose subject does not convert to `T`, or, for `is (a, b)`,
-  whose subject is not tuple-like, an array or an aggregate, is left out.
+  whose subject is not a tuple-like type, an array or an aggregate with
+  one element per name, is left out.
 - `is A | B` matches if either test does. Each part is a type or a value,
   read by the same rule as the first pattern, so `is (1) | (2) | 3` lists
   values. With `as c` it binds the subject itself, since there is no single
