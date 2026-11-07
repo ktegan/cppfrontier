@@ -2,8 +2,9 @@
 // formats with `{:spec}`. A `<` or `>` operator does not hide the format's
 // `:`; only a function expression's template parameter list `:<T: type>`
 // holds a `:` that is not one. A format is not code: its text, as `0x`, is
-// not a literal, and it ends at the first `)`, so its fill may be a quote or
-// `(`. Upstream ends a format at the first `)$`, so `"` cannot be its fill.
+// not a literal, and it ends at the first `)`, so its fill may be a quote; a
+// `(` in it begins an interpolation, as in `(Name: (x)$)`. Upstream ends a
+// format at the first `)$`, so `"` cannot be its fill.
 #include <iostream>
 
 seven: <T> T == 7;
@@ -14,7 +15,7 @@ main: () = {
     x := 5;
     std::cout << "[(1 << 3:>5)$] [(a < b:>6)$] [(a <= b:>6)$] [(a > b:<6)$] [(x >> 1:>3)$]\n";
     std::cout << "[(a<b)$] [(std::max<int>(x, 9):>3)$] [(x * 2:#0x)$] [(x:0b)$] [(x + 1:08b)$]\n";
-    std::cout << "[(x:'^5)$] isn't [(x:\"^5)$] \"q\" [(x:(<3)$] (12:30) [(x:)$]\n";
+    std::cout << "[(x:'^5)$] isn't [(x:\"^5)$] \"q\" (12:30) [(x:)$] (at: (x)$)\n";
     std::cout << $R"([(x:"^5)$] "q" [(x:'>3)$] it's)" << "\n";
     std::cout << "[(seven<int>:x)$] [(seven<int> + 1:>3)$]\n";
     std::cout << "[(:<T: type> (y: T) = y + 1;(3):>4)$] [(:<T> (y: T) -> T = y;(x):<3)$]\n";

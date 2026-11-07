@@ -440,7 +440,9 @@ inline auto scan_interpolations(std::string_view literal) -> string_interpolatio
         }
         if (value == '(') {
             auto close = interpolation_close(literal, position, end, raw);
-            // A format specification is not code: it ends at the first `)`.
+            // A format specification is not code: it ends at the first `)`, and
+            // holds no `(`, which begins an interpolation in it, as in
+            // `(Name: (x)$)`.
             auto expression = std::string{};
             auto spelling = std::vector<std::size_t>{};
             read_interpolation(literal, position + 1, std::min(close, end), raw,
@@ -450,8 +452,7 @@ inline auto scan_interpolations(std::string_view literal) -> string_interpolatio
                     return false;
                 });
             if (const auto colon = format_colon(expression); colon != std::string_view::npos) {
-                close = std::string_view::npos;
-                for (auto at = spelling[colon] + 1; at < end; ++at) {
+                for (auto at = spelling[colon] + 1; at < end && literal[at] != '('; ++at) {
                     if (!raw && literal[at] == '\\') ++at;
                     else if (literal[at] == ')') {
                         close = at;

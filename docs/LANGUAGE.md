@@ -564,8 +564,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `(std::string(R\"d(q\")d\"))$`.
   Outside those literals a backslash escapes only `"` and `\`, so
   `(\n)$` is an error. A format specification `(expr:spec)$` is not
-  code: it ends at the first `)`, so its fill may be a quote or `(`, as in
-  `(x:'^9)$`, but not `)`.
+  code: it ends at the first `)`, so its fill may be a quote, as in
+  `(x:'^9)$`, but not `)`, and a `(` before that `)` begins an
+  interpolation in it, so `(Name: (x)$)` is text around `(x)$`.
   An empty interpolation, `()$` or `( )$`, is `empty-interpolation`.
   An interpolation is a `std::string`, so a prefixed literal (`u8`, `u`,
   `U`, `L`) cannot hold one: `u8"(x)$"` and `$u8R"((x)$)"` are errors.
