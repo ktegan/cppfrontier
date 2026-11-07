@@ -1006,8 +1006,15 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
                 return problem("empty-interpolation", index);
             }
             const auto parsed = parse_expression_text(nested, try_operator, comprehension);
-            if (auto inner = find_expression_problem(parsed, false, false, try_operator,
-                                                     comprehension)) {
+            auto inner = find_expression_problem(parsed, false, false, try_operator,
+                                                 comprehension);
+            // An interpolation is an expression, which no `;` ends.
+            if (!inner && !parsed.root.children.empty() &&
+                parsed.root.children.back().last < parsed.tokens.size()) {
+                const auto at = parsed.root.children.back().last;
+                inner = expression_problem{"incomplete-expression", at, parsed.tokens[at].text};
+            }
+            if (inner) {
                 auto at = inner->offset.value_or(0);
                 for (std::size_t token = 0; token <= inner->token; ++token) {
                     const auto& value = parsed.tokens[token];
