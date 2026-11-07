@@ -1065,7 +1065,9 @@ these differences.
 - A deferred local that is never initialized reports
   `local variable x is never initialized`, and one initialized on only some
   paths reports `must be initialized on every path`; upstream reports a use
-  before initialization (#1288).
+  before initialization (#1288). Initialization messages name an `out`
+  parameter `out parameter x` and a named return `named return value r`,
+  where upstream says `local variable` for both.
 - The warning `member-copied-not-moved` names a read `p.m` of a `move`
   parameter `p` that copies because it is not `p`'s last use. Upstream has no
   such warning.

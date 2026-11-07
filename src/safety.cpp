@@ -483,6 +483,13 @@ auto out_hint(const local_state& local) -> std::string {
         : "";
 }
 
+// How a diagnostic names a local, an `out` parameter or a named return value.
+auto described(const local_state& local) -> std::string {
+    return (local.named_return ? "named return value "
+            : local.returned   ? "out parameter "
+                               : "local variable ") + local.name;
+}
+
 auto merge_initialization(initialization_state first, initialization_state second)
     -> initialization_state {
     if (first == initialization_state::initialized &&
@@ -554,7 +561,7 @@ auto check_branch_initialization(analysis_state& before, const analysis_state& f
             second_state->second.initialization != initialization_state::partial) {
             diagnostics.push_back({
                 "initialization-branch-mismatch", diagnostic_severity::error, local.declaration,
-                "local variable " + local.name +
+                described(local) +
                     " must be initialized on both branches or neither branch"});
             diagnostics.push_back({
                 "initialization-branch-mismatch", diagnostic_severity::error, span,
@@ -865,7 +872,7 @@ auto report_uninitialized(const local_state& local, std::vector<diagnostic>& dia
     }
     diagnostics.push_back({
         "use-before-initialization", diagnostic_severity::error, local.declaration,
-        "local variable " + local.name +
+        described(local) +
             (local.initialization == initialization_state::partial
                 ? " must be initialized on every path" : " is never initialized") +
             out_hint(local)});
@@ -974,7 +981,7 @@ auto analyze_expression(const statement& statement, const parsed_expression& tex
         // An assignment that constructs `local` on some paths only.
         const auto report_mixed = [&](std::size_t token) {
             report_once(local, context.diagnostics, "use-before-initialization", at(token),
-                "local variable " + local.name + " cannot be initialized here, where it is "
+                described(local) + " cannot be initialized here, where it is "
                     "initialized on some paths only");
         };
         // A defer body is analyzed on each path that leaves its block, and an
@@ -1019,7 +1026,7 @@ auto analyze_expression(const statement& statement, const parsed_expression& tex
         if (access.assignment || access.out_argument) {
             if (loop_depth > local.loop_depth) {
                 report_once(local, context.diagnostics, "initialization-in-loop", at(access.position),
-                    "local variable " + local.name + " cannot be initialized inside a loop");
+                    described(local) + " cannot be initialized inside a loop");
             }
             else if (local.initialization == initialization_state::uninitialized) {
                 initialized.push_back(&local);
@@ -1041,12 +1048,12 @@ auto analyze_expression(const statement& statement, const parsed_expression& tex
         }
         if (access.read && reinitialized) {
             report_once(local, context.diagnostics, "use-before-initialization",
-                read_at, "local variable " + local.name +
+                read_at, described(local) +
                     " cannot be initialized here, where it is initialized on some paths only");
         }
         else if (access.read) {
             report_once(local, context.diagnostics, "use-before-initialization",
-                read_at, "local variable " + local.name + " is used " +
+                read_at, described(local) + " is used " +
                     (condition ? "in a condition " : "") + "before it was initialized" +
                     out_hint(local));
         }
@@ -1054,7 +1061,7 @@ auto analyze_expression(const statement& statement, const parsed_expression& tex
             if (loop_depth > local.loop_depth) {
                 report_once(local, context.diagnostics, "initialization-in-loop",
                     at(access.position),
-                    "local variable " + local.name + " cannot be initialized inside a loop");
+                    described(local) + " cannot be initialized inside a loop");
             }
             else if (local.initialization == initialization_state::uninitialized) {
                 local.initialization = initialization_state::partial;
@@ -1075,7 +1082,7 @@ auto analyze_expression(const statement& statement, const parsed_expression& tex
             }
             report_once(local, context.diagnostics, "initialization-order",
                 token_span(text, positions[index], statement.span),
-                "local variable " + local.name + " must be initialized before " + later->name +
+                described(local) + " must be initialized before " + later->name +
                 " (local variables must be initialized in the order they are declared)");
         }
     }
@@ -1095,7 +1102,7 @@ auto analyze_expression(const statement& statement, const parsed_expression& tex
             }
             report_once(*initialized[earlier], context.diagnostics, "initialization-order",
                 token_span(text, positions[later], statement.span),
-                "local variable " + initialized[earlier]->name +
+                described(*initialized[earlier]) +
                 " must be initialized before " + initialized[later]->name +
                 " (local variables must be initialized in the order they are declared)");
         }
@@ -1156,7 +1163,7 @@ auto check_reads(const statement& statement, const std::vector<const parsed_expr
         auto& local = state.locals.at(entry);
         if (is_pending(local)) {
             report_once(local, context.diagnostics, "use-before-initialization", at,
-                "local variable " + local.name + " is used before it was initialized" +
+                described(local) + " is used before it was initialized" +
                     out_hint(local));
         }
     }
@@ -1533,7 +1540,7 @@ auto analyze_expression_body(const ir_declaration& declaration, analysis_state& 
             report_once(local, context.diagnostics, "use-before-initialization",
                         access.read_span.value_or(
                             token_span(declaration.body, access.read_position, declaration.span)),
-                        "local variable " + local.name + " is used before it was initialized" +
+                        described(local) + " is used before it was initialized" +
                             out_hint(local));
         }
         else if (access.assignment || access.out_argument) {
@@ -1591,7 +1598,7 @@ auto check_entry_contracts(const ir_declaration& declaration, analysis_state& st
                     report_once(local, context.diagnostics, "use-before-initialization",
                                 access.read_span.value_or(
                                     token_span(*text, access.read_position, declaration.span)),
-                                "local variable " + local.name +
+                                described(local) +
                                     " is used before it was initialized");
                 }
             }
