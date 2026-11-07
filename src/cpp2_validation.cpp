@@ -913,7 +913,9 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
                     "this alternative follows 'is _', which matches anything, so it can "
                     "never be chosen"});
             }
-            index = top_level_end(tokens, pattern, {"=", ";", "{", "}"});
+            index = top_level_end(tokens, pattern, {"=", ";", "{", "}", "if"});
+            // A guard may hold braces, as in `if n == T{1}`.
+            if (text(index) == "if") index = top_level_end(tokens, index + 1, {"=", ";", "}"});
             if (!is_word(keyword, "is") && !is_word(keyword, "as")) {
                 add(keyword, "invalid alternative in inspect");
                 valid = false;
