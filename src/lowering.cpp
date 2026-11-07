@@ -2138,6 +2138,8 @@ auto render_template_prefix(const declaration_signature& declaration, bool with_
 auto render_deduction_guides(const ir_declaration& type) -> std::string {
     if (type.template_parameters.empty()) return {};
     auto result = std::string{};
+    // A guide for the same parameters, from another constructor, is left out.
+    auto rendered = std::set<std::string>{};
     for (const auto& member : type.members) {
         if (member.special_member != ir_declaration::special_member_kind::converting_constructor) {
             continue;
@@ -2182,11 +2184,18 @@ auto render_deduction_guides(const ir_declaration& type) -> std::string {
             for (auto& own : cpp1_template_parameters(guide, false)) {
                 parameters.push_back(std::move(own));
             }
-            result += "\n" + render_template_parameters(parameters,
-                    type.scope == declaration_scope::type_scope ? "_" + type.name : "") +
-                (is_explicit_constructor(member) ? "explicit " : "") + render_name(type.name) +
-                "(" + render_function_parameters(guide, false) + ") -> " +
-                render_name(type.name) + render_template_arguments(type) + ";";
+            auto unnamed = guide;
+            for (auto& parsed_parameter : unnamed.parameters) {
+                if (!is_this_parameter(parsed_parameter)) parsed_parameter.name.clear();
+            }
+            const auto prefix = render_template_parameters(parameters,
+                type.scope == declaration_scope::type_scope ? "_" + type.name : "");
+            if (!rendered.insert(prefix + render_function_parameters(unnamed, false)).second) {
+                continue;
+            }
+            result += "\n" + prefix + (is_explicit_constructor(member) ? "explicit " : "") +
+                render_name(type.name) + "(" + render_function_parameters(guide, false) +
+                ") -> " + render_name(type.name) + render_template_arguments(type) + ";";
         }
     }
     return result;
