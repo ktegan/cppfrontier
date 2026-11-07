@@ -967,7 +967,7 @@ these differences.
 - `@autodiff` generates correct code where upstream's is invalid or different:
   a literal has no backprop statement, a copy `r = x` propagates `x_b += r_b`,
   an assignment that overwrites a value saves the old value for the backprop
-  pass, and in forward mode a `return` before the end of the function returns.
+  pass (a block saves only the variables declared before it), and in forward mode a `return` before the end of the function returns.
   An `@autodiff` type at file scope is differentiated as one in a namespace,
   with its data members and the file-scope functions it calls. A passive
   expression has a zero derivative and a passive parenthesized
