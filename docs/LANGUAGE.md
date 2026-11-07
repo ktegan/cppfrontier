@@ -114,8 +114,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   outside its outermost type, a nested type that derives from or holds its
   enclosing type (which is defined after it), something declared later, a
   function whose return type is deduced and that is not constexpr, or a
-  later constexpr member function of its type whose return type is deduced
-  or one that is defined after the types.
+  later constexpr member function in its outermost type whose return type
+  is deduced or one that is defined after the types.
 - **Templates.** Metafunctions come before template parameters, and a
   trailing comma in `<...>` is dropped, as in every list. A template
   parameter declared twice, and a pack that is not the last parameter of a
