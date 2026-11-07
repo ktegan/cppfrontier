@@ -593,21 +593,18 @@ private:
 
     auto identifier_text(std::size_t index) -> std::string {
         const auto& value = (*tokens_)[index];
-        // `__identifier__name` is an ordinary identifier spelled like a keyword.
-        constexpr auto escape = std::string_view{"__identifier__"};
-        if (value.text.starts_with(escape) && value.text.size() > escape.size()) {
-            return cpp1_identifier(std::string_view{value.text}.substr(escape.size()));
-        }
+        // `__identifier__name` is a name that no keyword rule applies to.
+        const auto keyword = keyword_text(value) == value.text;
         const auto previous = index > 0 ? token(index - 1) : std::string_view{};
         const auto next = token(index + 1);
         const auto member = previous == "." || previous == ".." || previous == "->";
         // `type T::member` marks a dependent type.
-        if (value.text == "type" && !member && previous != "::" &&
+        if (keyword && value.text == "type" && !member && previous != "::" &&
             (next == "::" || (index + 1 < tokens_->size() &&
                               (*tokens_)[index + 1].kind == expression_token_kind::identifier))) {
             return "typename";
         }
-        if (value.text == "this" && !member) return "(*this)";
+        if (keyword && value.text == "this" && !member) return "(*this)";
         // A name bound by an enclosing for-comprehension is the lambda's parameter.
         if (!member && previous != "::" && std::find(bound_names_.begin(), bound_names_.end(),
                                                      value.text) != bound_names_.end()) {
@@ -618,16 +615,16 @@ private:
             next != "=") {
             return cpp1_identifier(value.text) + ".value()";
         }
-        if (!member && previous != "::" && next != "::" && is_support_name(value.text)) {
+        if (keyword && !member && previous != "::" && next != "::" && is_support_name(value.text)) {
             return "cpp2::" + value.text;
         }
         // A fundamental alias in an expression is the runtime's alias, which
         // is one name, so `u8(5)` and `u8{5}` are functional casts.
-        if (!member && previous != "::" && is_fundamental_type_keyword(value.text)) {
+        if (keyword && !member && previous != "::" && is_fundamental_type_keyword(value.text)) {
             return "cpp2::" + value.text;
         }
         // Unqualified `type_of(x)` is `CPP2_TYPEOF(x)`, as in a type.
-        if (!member && previous != "::" && value.text == "type_of" && next == "(") {
+        if (keyword && !member && previous != "::" && value.text == "type_of" && next == "(") {
             return "CPP2_TYPEOF";
         }
         if (!member && previous != "::" && next != "::") {

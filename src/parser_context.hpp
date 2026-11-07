@@ -81,6 +81,12 @@ auto token_text(const Tokens& tokens) {
     };
 }
 
+// Whether no inspect alternative's pattern begins with `word`, as in `is is 1`.
+inline auto ends_pattern(std::string_view word) noexcept -> bool {
+    return word == "is" || word == "as" || word == "if" || word == "else" || word == "return" ||
+        word == "while" || word == "for" || word == "do" || word == "break" || word == "continue";
+}
+
 // Whether the token at an index of `tokens` is an operand.
 template<class Tokens>
 auto token_operand(const Tokens& tokens) {
@@ -120,6 +126,19 @@ auto find_top_level(const Tokens& tokens, std::size_t begin, std::size_t end,
             return stop(position);
         },
         unclosed);
+}
+
+// The `;` that ends a statement or value whose bracket at `open` is left open
+// before `end`: the first `;` after it outside the brackets it holds, else the
+// first `;` after it, else `end`.
+template<class Tokens>
+auto unclosed_end(const Tokens& tokens, std::size_t open, std::size_t end) -> std::size_t {
+    const auto semicolon = find_top_level(tokens, open + 1, end, angle_rule::expression,
+        [&](std::size_t at) { return std::string_view{tokens[at].text} == ";"; });
+    if (semicolon < end && std::string_view{tokens[semicolon].text} == ";") return semicolon;
+    auto first = open;
+    while (first < end && std::string_view{tokens[first].text} != ";") ++first;
+    return first;
 }
 
 // The `)` of the name list `(a, b)` at `begin` when `:=` or `:` follows it:
@@ -165,6 +184,15 @@ public:
         return parsed_expression{std::move(text), experiment_enabled("try-operator"),
                                  experiment_enabled("comprehension"),
                                  experiment_enabled("condition-bindings"), begin};
+    }
+    // The expression `name = value;`, or `name;` when `value` is empty. A
+    // declared `not`, `is` or other word that an expression reads as an
+    // operator or statement is written escaped, so that it is a name there.
+    [[nodiscard]] auto initialization(std::string_view name, std::string_view value) const
+        -> parsed_expression {
+        const auto written = name == "not" || detail::is_statement_word(name)
+            ? "__identifier__" + std::string{name} : std::string{name};
+        return expression(value.empty() ? written + ";" : written + " = " + std::string{value} + ";");
     }
     [[nodiscard]] auto token_count() const noexcept -> std::size_t;
     [[nodiscard]] auto trace_enabled() const noexcept -> bool;
@@ -214,6 +242,8 @@ public:
                          std::string_view replacement) -> void;
     // An `in` parameter is always const, so its type cannot be `const`.
     auto check_parameter_constness(const parameter& value) -> void;
+    // Reports a function, type or concept named `_`.
+    auto add_wildcard_name_diagnostic(source_span name_span) -> void;
     // Reports an object named `_` whose type is deduced, as `_ := f();`.
     auto check_anonymous_object(std::string_view name, const type_id& type,
                                 source_span name_span) -> void;

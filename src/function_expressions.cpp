@@ -72,7 +72,9 @@ auto is_passing_word(std::string_view text) -> bool {
 // `]`, a keyword that an expression follows (`return`, `for`, `if`, `while`,
 // `throw`, `is`, `inspect`, `requires`, `if constexpr`, a loop's `next` or a
 // comprehension's `yield`), or the `)` of a `for` statement's `do (e)` or of
-// statement parameters. After a name it declares that name.
+// statement parameters. After a name, escaped ones included, it declares that
+// name, also `is`, `inspect`, `next` or `yield` where a declaration or
+// parameter begins, and after a declaration's `:` it is an error.
 template<class Tokens>
 auto begins_function_expression(const Tokens& tokens, std::size_t position) -> bool {
     if (position == 0 || position + 1 >= tokens.size() || tokens[position].text != ":") {
@@ -81,20 +83,24 @@ auto begins_function_expression(const Tokens& tokens, std::size_t position) -> b
     const auto& next = tokens[position + 1].text;
     if (next != "(" && next != "<") return false;
     const auto& previous = tokens[position - 1];
+    if (previous.escaped_identifier) return false;
     if (previous.text == "return" || previous.text == "for" || previous.text == "if" ||
-        previous.text == "while" || previous.text == "throw" || previous.text == "is" ||
-        previous.text == "inspect" || previous.text == "requires" ||
-        (previous.text == "constexpr" && position >= 2 && tokens[position - 2].text == "if")) {
+        previous.text == "while" || previous.text == "throw" || previous.text == "requires" ||
+        (previous.text == "constexpr" && position >= 2 && tokens[position - 2].text == "if" &&
+         !tokens[position - 2].escaped_identifier)) {
         return true;
     }
     // A loop's `next` clause and a comprehension's `yield` value are
     // expressions, but `next: (...)` that begins a declaration or a parameter
     // declares `next`. A `do` body's `}` is followed by its next clause.
-    if ((previous.text == "next" || previous.text == "yield") && position >= 2) {
+    if (previous.text == "is" || previous.text == "inspect" || previous.text == "next" ||
+        previous.text == "yield") {
+        if (position < 2) return false;
         const auto& before = tokens[position - 2].text;
         if (before == "}") {
             const auto open = detail::bracket_open(tokens, 0, position - 2);
-            return open && *open > 0 && tokens[*open - 1].text == "do";
+            return previous.text == "next" && open && *open > 0 &&
+                tokens[*open - 1].text == "do";
         }
         return before != ";" && before != "{" && before != "(" &&
             before != "," && before != "public" && before != "protected" &&
@@ -119,8 +125,10 @@ auto begins_function_expression(const Tokens& tokens, std::size_t position) -> b
             left.kind == token_kind::character_literal ||
             left.kind == token_kind::pointer_dereference || left.text == ")" || left.text == "]";
     }
+    // A declaration's `:` is followed by a type.
     return previous.kind == token_kind::punctuation && previous.text != ")" &&
         previous.text != "]" && previous.text != "." && previous.text != ".." &&
+        previous.text != ":" &&
         !previous.text.starts_with("operator");
 }
 
@@ -172,9 +180,13 @@ auto function_expression_extent(const Tokens& tokens, std::size_t begin)
         if (!close) return std::nullopt;
         return extent{*close + 1, false};
     }
+    // A body with a bracket left open ends at the `;` after it.
+    auto unclosed = std::optional<std::size_t>{};
     position = parser_detail::find_top_level(tokens, position, end,
         parser_detail::angle_rule::expression,
-        [&](std::size_t at) { return tokens[at].text == "," || tokens[at].text == ";"; });
+        [&](std::size_t at) { return tokens[at].text == "," || tokens[at].text == ";"; },
+        [&](std::size_t open) { if (!unclosed) unclosed = open; });
+    if (unclosed) return extent{parser_detail::unclosed_end(tokens, *unclosed, position), true};
     if (position < end && tokens[position].text == ";") {
         // The `;` ends the body inside a larger expression, as in
         // `f(:() = 0;)`, `T{:() = 0;}` and the invocation `:() = x;(a)`;
@@ -702,6 +714,15 @@ struct rewritten_tokens final {
 
 auto extract(token_list& tokens, token_list& declarations, function_expression_result& result,
              std::size_t first_index) -> void {
+    // At file scope, a `:` after a `;` or `}` begins a declaration without
+    // its name, not a function expression.
+    auto file_scope = std::vector<bool>(tokens.size());
+    for (auto position = std::size_t{0}, depth = std::size_t{0}; position < tokens.size();
+         ++position) {
+        file_scope[position] = depth == 0;
+        if (tokens[position].text == "{") ++depth;
+        else if (tokens[position].text == "}" && depth > 0) --depth;
+    }
     auto rewritten = rewritten_tokens{tokens, tokens.size(), tokens.size()};
     // The last function expression contains no other, so extracting from the
     // back lowers nested expressions innermost first.
@@ -714,7 +735,11 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
             extract_interpolated(tokens[rewritten.start], declarations, result, first_index);
             continue;
         }
-        if (!begins_function_expression(rewritten, position)) continue;
+        if (!begins_function_expression(rewritten, position) ||
+            (file_scope[position] && position > 0 &&
+             (tokens[position - 1].text == ";" || tokens[position - 1].text == "}"))) {
+            continue;
+        }
         const auto found = function_expression_extent(rewritten, position);
         if (!found) continue;
         auto expression = function_expression{};

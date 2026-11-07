@@ -20,7 +20,7 @@ namespace cppfrontier {
 namespace {
 
 auto is_word(const token& value, std::string_view text) -> bool {
-    return value.text == text &&
+    return value.text == text && !value.escaped_identifier &&
         (value.kind == token_kind::identifier || value.kind == token_kind::keyword);
 }
 
@@ -869,6 +869,8 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
         if (!is_word(start, "inspect")) continue;
         const auto previous = position == 0 ? ";" : text(position - 1);
         if (previous == ";" || previous == "{" || previous == "}") {
+            // `inspect: ...` declares `inspect`.
+            if (text(position + 1) == ":" || text(position + 1) == ":=") continue;
             add(start, "(temporary alpha limitation) cppfront is still learning 'inspect' - "
                        "only inspect expressions are currently supported");
             continue;
@@ -929,6 +931,11 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
                 add(tokens[index + 1], "an inspect expression alternative must be just an "
                     "expression (not a braced block) that will be used as the value of the "
                     "inspect expression");
+                valid = false;
+            }
+            else if (parser_detail::ends_pattern(text(pattern))) {
+                add(tokens[pattern], "expected a pattern after 'is', not '" +
+                                         std::string{text(pattern)} + "'");
                 valid = false;
             }
             else if (!patterns) {
@@ -994,15 +1001,39 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
 
 }
 
-// A name before `:` or `:=` is declared, so is not qualified, a Cpp1
-// keyword or a fundamental alias such as `i32`; a conversion
+// A name before `:` or `:=` is declared, so is not qualified; a conversion
 // function `operator std::string:` names its type, and a name after `:` is a
 // type, as in `x: int := 1`, which the type's check reports.
+// Whether `value` cannot follow the `:` after a declared name.
+auto cannot_follow_declaration_colon(const token& value) -> bool {
+    static constexpr auto punctuation = std::array<std::string_view, 11>{
+        "(", "<", "@", "*", "&", "=", "==", "::", "{", "...", ";"};
+    static constexpr auto words = std::array<std::string_view, 18>{
+        "return", "throw", "else", "is", "as", "inspect", "break", "continue", "using",
+        "pre", "post", "assert", "catch", "try", "in", "out", "inout", "move"};
+    if (value.kind == token_kind::punctuation) {
+        return std::find(punctuation.begin(), punctuation.end(), value.text) == punctuation.end();
+    }
+    return std::find(words.begin(), words.end(), value.text) != words.end();
+}
+
 auto validate_declaration_names(const token_list& tokens,
                                 std::vector<diagnostic>& diagnostics) -> void {
+    auto parentheses = 0;
     for (auto position = std::size_t{0}; position + 1 < tokens.size(); ++position) {
         const auto& name = tokens[position];
         const auto& next = tokens[position + 1].text;
+        parentheses += name.text == "(" ? 1 : name.text == ")" ? -1 : 0;
+        // A declaration's type, signature or kind follows its `:`; a
+        // parameter's may be omitted, as in `(x:, y:)`.
+        const auto omitted = parentheses > 0 && position + 2 < tokens.size() &&
+            (tokens[position + 2].text == ")" || tokens[position + 2].text == ",");
+        if (next == ":" && name.kind == token_kind::identifier && !omitted &&
+            position + 2 < tokens.size() && cannot_follow_declaration_colon(tokens[position + 2])) {
+            diagnostics.push_back({
+                "unexpected-type-token", diagnostic_severity::error, tokens[position + 2].span,
+                "expected a type, not '" + tokens[position + 2].text + "'"});
+        }
         if (position != 0 && tokens[position - 1].text == ":") continue;
         // A Cpp1 keyword that is not a Cpp2 keyword and has no `cpp2_`
         // spelling cannot be declared.
@@ -1014,12 +1045,12 @@ auto validate_declaration_names(const token_list& tokens,
                 "'" + name.text + "' is a Cpp1 keyword, so it cannot be declared as a name"});
             continue;
         }
-        if ((next == ":" || next == ":=") && !name.escaped_identifier &&
-            is_fundamental_type_keyword(name.text)) {
+        // A fundamental type alias is a keyword, unless escaped.
+        if ((next == ":" || next == ":=") && name.kind == token_kind::identifier &&
+            !name.escaped_identifier && is_fundamental_type_keyword(name.text)) {
             diagnostics.push_back({
-                "fundamental-type-name", diagnostic_severity::error, name.span,
-                "'" + name.text + "' is a Cpp2 fundamental type, so it cannot be declared as a "
-                "name"});
+                "cpp1-keyword-name", diagnostic_severity::error, name.span,
+                "'" + name.text + "' is a fundamental type, so it cannot be declared as a name"});
             continue;
         }
         if (name.kind != token_kind::identifier || name.text.find("::") == std::string::npos ||

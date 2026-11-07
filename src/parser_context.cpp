@@ -371,6 +371,18 @@ auto token_cursor::check_type_tokens(std::size_t begin, std::size_t end) -> void
     // A type operator without its experiment is reported by `check_type_operators`.
     const auto used = type_grammar_end(*tokens_, begin, end, true);
     if (used >= end) return;
+    auto unclosed = std::optional<std::size_t>{};
+    find_top_level(*tokens_, begin, end, angle_rule::type, [](std::size_t) { return false; },
+                   [&](std::size_t open) {
+                       if (!unclosed) unclosed = open;
+                   });
+    if (unclosed && (token_at(*unclosed).text == "(" || token_at(*unclosed).text == "[")) {
+        const auto parenthesis = token_at(*unclosed).text == "(";
+        add_diagnostic(parenthesis ? "unmatched-open-parenthesis" : "unmatched-open-bracket",
+                       diagnostic_severity::error, token_at(*unclosed).span,
+                       parenthesis ? "expected ')'" : "expected ']'");
+        return;
+    }
     if (diagnose_unparenthesized_contract(used)) return;
     if (diagnose_cpp1_declarator(begin, end)) return;
     const auto& stray = token_at(used);
@@ -578,6 +590,13 @@ auto token_cursor::check_type_parts(const type_id& type, bool placeholder, bool 
         }
         return;
     }
+    // `(x: int)` without `-> R` is not a function type.
+    if (type.kind == type_kind::cpp1 && type.text.starts_with('(') && type.text.ends_with(')')) {
+        add_diagnostic("function-type-return", diagnostic_severity::error, type.span,
+                       "a function type needs '-> R' after its parameters, as in '" +
+                           type.text + " -> void'");
+        return;
+    }
     // A generated `-> forward_ref _` return is a reference not written `&`.
     if (type.kind == type_kind::reference && type.text.ends_with('&')) {
         add_diagnostic("cpp1-reference-type", diagnostic_severity::error, type.span,
@@ -636,8 +655,12 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
     if (begin >= end) return false;
 
     auto position = begin;
+    // The word at `at`; an escaped name is no word.
+    const auto word = [&](std::size_t at) -> std::string_view {
+        return token_at(at).escaped_identifier ? std::string_view{} : token_at(at).text;
+    };
     // `implicit out this` keeps a default or converting constructor from being `explicit`.
-    if (token_at(position).text == "implicit") {
+    if (word(position) == "implicit") {
         if (position + 2 >= end || token_at(position + 1).text != "out" ||
             token_at(position + 2).text != "this") {
             add_diagnostic("invalid-implicit-parameter", diagnostic_severity::error,
@@ -648,7 +671,7 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
         output.is_implicit = true;
         ++position;
     }
-    else if (const auto& text = token_at(position).text;
+    else if (const auto text = std::string{word(position)};
              text == "virtual" || text == "override" || text == "final") {
         if (const auto& next = token_at(position + 1).text; position + 1 < end &&
             (next == "virtual" || next == "override" || next == "final")) {
@@ -672,13 +695,13 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
                                  : virtual_specifier::final_function;
         ++position;
     }
-    if (const auto passing = parameter_passing_style(token_at(position).text)) {
+    if (const auto passing = parameter_passing_style(word(position))) {
         output.passing = *passing;
         ++position;
     }
     if (position >= end) return false;
 
-    if (token_at(position).text == "forward_ref") {
+    if (word(position) == "forward_ref") {
         add_diagnostic("invalid-forward-ref-parameter", diagnostic_severity::error,
                        token_at(position).span,
                        "'forward_ref' is only valid for a deduced return type");
@@ -899,6 +922,7 @@ auto find_inspect_fault(const expression_text& tree, std::size_t start, bool try
         const auto equals = find(at + 1, {"=", ";", "{", "}"});
         if (text(equals) != "=" || text(equals + 1) == "{") return {.validated = true};
         if (equals == at + 1) return {expression_problem{"incomplete-expression", equals, "="}};
+        if (ends_pattern(text(at + 1))) return {.validated = true};
         // A value pattern is parenthesized.
         if (text(at + 1) == "(" && find(at + 2, {")"}) == equals - 1) {
             if (auto found = piece(at + 2, equals - 1)) return {found};
@@ -917,7 +941,17 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
                              bool try_operator, bool comprehension)
     -> std::optional<expression_problem> {
     const auto problem = [&](std::string_view code, std::size_t token) {
-        return expression_problem{code, token, tree.tokens[token].text};
+        auto found = expression_problem{code, token, tree.tokens[token].text};
+        // A `{ ... }` that holds a `;` is a block.
+        if (code == "braced-list") {
+            const auto close = detail::bracket_close(tree.tokens, token, tree.tokens.size());
+            const auto end = close.value_or(tree.tokens.size());
+            const auto semicolon = detail::find_top_level(tree.tokens, token + 1, end,
+                [](std::size_t) { return std::optional<std::size_t>{}; },
+                [&](std::size_t at) { return tree.tokens[at].text == ";"; });
+            if (semicolon < end) found.after = ";";
+        }
+        return found;
     };
     // With the `comprehension` experiment, a `for` that does not begin one is
     // missing its `yield`, or, when one follows, has a malformed head.
@@ -930,14 +964,17 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
             return found;
         }
     }
-    // A statement keyword outside every parsed expression is never an operand.
+    // A statement keyword outside every parsed expression is never an operand,
+    // though one inside a `{ ... }` that does not parse follows from that.
     const auto unparsed = find_unparsed_tokens(tree);
-    const auto keyword = std::find_if(unparsed.begin(), unparsed.end(), [&](auto index) {
+    const auto brace = std::find_if(unparsed.begin(), unparsed.end(),
+                                    [&](auto index) { return tree.tokens[index].text == "{"; });
+    const auto keyword = std::find_if(unparsed.begin(), brace, [&](auto index) {
         const auto& text = tree.tokens[index].text;
         return tree.tokens[index].kind == expression_token_kind::identifier &&
             (text == "if" || text == "while" || text == "do" || text == "for");
     });
-    if (keyword != unparsed.end()) return problem("statement-as-initializer", *keyword);
+    if (keyword != brace) return problem("statement-as-initializer", *keyword);
     if (const auto postfix = find_misleading_postfix(tree)) {
         auto found = problem("misleading-postfix-spacing", *postfix);
         found.after = tree.tokens[*postfix + 1].text;
@@ -1014,6 +1051,22 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
     if (const auto assignment = find_value_assignment(tree, statement)) {
         auto found = problem("chained-assignment", *assignment);
         if (in_fold(tree, *assignment)) found.after = "...";
+        // `() = x` or `(a: int) = a` lacks the `:` of a function expression.
+        if (*assignment >= 2 && tree.tokens[*assignment - 1].text == ")") {
+            auto open = *assignment - 1;
+            for (auto depth = 0; open > 0;) {
+                const auto& text = tree.tokens[open].text;
+                depth += text == ")" ? 1 : text == "(" ? -1 : 0;
+                if (depth == 0) break;
+                --open;
+            }
+            if (tree.tokens[open].text == "(" &&
+                (open + 2 == *assignment ||
+                 (tree.tokens[open + 1].kind == expression_token_kind::identifier &&
+                  tree.tokens[open + 2].text == ":"))) {
+                found.after = ":";
+            }
+        }
         return found;
     }
     if (const auto group = find_comma_list(tree, list)) {
@@ -1367,14 +1420,21 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                                     ", write the right operand with postfix operators, as 'a " +
                                     word + " p*'")
                    : code == "chained-assignment"
-                       ? problem->after.empty()
+                       ? problem->after == ":"
+                           ? std::string{"a function expression begins with ':', as "
+                                         "':(parameters) = body' - is its ':' missing?"}
+                           : problem->after.empty()
                            ? std::string{"an assignment is not a value - write it as its own "
                                          "statement, before the expression that uses it"}
                            : std::string{"an assignment is not a value, also in a fold - fold "
                                          "a call instead, as '(v.push_back(xs), ...)'"}
                    : code == "braced-list"
-                       ? std::string{"a braced list '{...}' is not Cpp2; write '(...)' or a "
-                                     "typed value ':T = (...)'"}
+                       ? problem->after == ";"
+                           ? std::string{"a block '{ ... }' cannot follow an expression - is "
+                                         "an 'if' or 'while' missing before the expression, "
+                                         "or a ';' after it?"}
+                           : std::string{"a braced list '{...}' is not Cpp2; write '(...)' or a "
+                                         "typed value ':T = (...)'"}
                    : code == "comma-operator"
                        ? problem->after.empty()
                            ? std::string{"Cpp2 has no comma operator, and a list '(a, b)' is "
@@ -1383,6 +1443,9 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                            : "Cpp2 has no comma operator, and a list '(a, b)' is not one value "
                              "here - '" + problem->after + "' before '(' is binary; to call 'p" +
                              problem->after + "', write '(p" + problem->after + ")(a, b)'"
+                   : word == "next"
+                       ? std::string{"'next' follows the condition of a 'while' or 'for' loop - "
+                                     "is 'while' missing before the condition?"}
                        : "unexpected text '" + word + "' after an expression - is an operator "
                          "or ';' missing?");
     return true;
@@ -1394,6 +1457,12 @@ auto token_cursor::check_cpp1_auto(const type_id& type, std::string_view name,
     add_diagnostic("cpp1-auto-type", diagnostic_severity::error, type.span,
                    "Cpp2 writes deduced types as '" + std::string{replacement} +
                        "'; remove the explicit 'auto' on '" + std::string{name} + "'");
+}
+
+auto token_cursor::add_wildcard_name_diagnostic(source_span name_span) -> void {
+    add_diagnostic("wildcard-name", diagnostic_severity::error, name_span,
+                   "'_' (wildcard) may not be the name of a function or type - it may only be "
+                   "used as the name of an anonymous object, object alias, or namespace");
 }
 
 auto token_cursor::check_anonymous_object(std::string_view name, const type_id& type,
@@ -1482,7 +1551,8 @@ auto token_cursor::template_parameters(std::size_t& index,
         if (parsed.name.empty()) return;
         const auto kind_end = default_token.value_or(position);
         if (kind_begin && kind_end > *kind_begin &&
-            !(kind_end == *kind_begin + 1 && token_at(*kind_begin).text == "type")) {
+            !(kind_end == *kind_begin + 1 && token_at(*kind_begin).kind == token_kind::keyword &&
+              token_at(*kind_begin).text == "type")) {
             check_type_tokens(*kind_begin, kind_end);
             parsed.type = parameter_type(*kind_begin, kind_end);
             // `T: A & B` or `T: A | B` (experiment `type-operators`) constrains
@@ -1531,6 +1601,13 @@ auto token_cursor::template_parameters(std::size_t& index,
         }
         // Before its `:` or `=`, a parameter is a name and an optional `...`.
         if (!kind_begin && !default_begin) {
+            if (parsed.name.empty() && current.kind == token_kind::identifier &&
+                !current.escaped_identifier && is_fundamental_type_keyword(current.text)) {
+                add_diagnostic("cpp1-keyword-name", diagnostic_severity::error, current.span,
+                               "'" + current.text +
+                                   "' is a fundamental type, so it cannot be declared as a name");
+                return false;
+            }
             if (!parsed.name.empty() || !is_declaration_name(current)) {
                 add_diagnostic("invalid-template-parameter", diagnostic_severity::error,
                                current.span, parsed.name.empty()

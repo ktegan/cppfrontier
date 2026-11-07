@@ -15,6 +15,13 @@ inline auto is_identifier_continue(char value) -> bool {
     return std::isalnum(static_cast<unsigned char>(value)) || value == '_';
 }
 
+// Whether a `not` followed by `rest` is the operator `!`: whitespace or a
+// comment follows it.
+inline auto is_not_operator(std::string_view rest) -> bool {
+    return !rest.empty() && (std::isspace(static_cast<unsigned char>(rest[0])) != 0 ||
+                             rest.starts_with("//") || rest.starts_with("/*"));
+}
+
 // Whether `text` contains `word` as a whole identifier.
 inline auto names_word(std::string_view text, std::string_view word) -> bool {
     for (auto found = text.find(word); found != std::string_view::npos;

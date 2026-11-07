@@ -154,7 +154,7 @@ auto merge_operator_name(const token_list& tokens, std::size_t index, token& nam
     auto consumed = std::size_t{0};
     const auto* second = at(2);
     if ((first->text == "(" || first->text == "[") && second != nullptr &&
-        second->text == (first->text == "(" ? ")" : "]") && is_adjacent(*first, *second)) {
+        second->text == (first->text == "(" ? ")" : "]")) {
         consumed = 2;
     }
     else if (first->text == "->" && second != nullptr && second->text == "*" &&
@@ -438,6 +438,8 @@ auto is_escapable_cpp1_name(std::string_view value) noexcept -> bool {
 }
 
 auto cpp1_identifier(std::string_view value) -> std::string {
+    // `__identifier__name` spells the name `name`.
+    if (value.starts_with("__identifier__") && value.size() > 14) value.remove_prefix(14);
     if (std::find(escaped_cpp1_names.begin(), escaped_cpp1_names.end(), value) ==
         escaped_cpp1_names.end()) {
         return std::string{value};
@@ -581,6 +583,13 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
         tokens.push_back(make_token(text.substr(position, end - position), offset + position,
                                     line_starts));
         if (diagnostics == nullptr) return;
+        if (tokens.back().escaped_identifier &&
+            std::isdigit(static_cast<unsigned char>(tokens.back().text.front())) != 0) {
+            diagnostics->push_back({"lexer", diagnostic_severity::error, tokens.back().span,
+                "'__identifier__" + tokens.back().text + "' is not a name - '__identifier__' "
+                "escapes a name, which begins with a letter or '_'"});
+            return;
+        }
         if (tokens.back().kind == token_kind::integer_literal) {
             if (auto problem = number_problem(tokens.back().text); !problem.empty()) {
                 diagnostics->push_back({"lexer", diagnostic_severity::error, tokens.back().span,
@@ -636,10 +645,9 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
             }
             else {
                 push(end);
-                // `not` followed by whitespace is the operator `!`.
                 auto& last = tokens.back();
-                if (last.text == "not" && !last.escaped_identifier && end < text.size() &&
-                    std::isspace(static_cast<unsigned char>(text[end])) != 0) {
+                if (last.text == "not" && !last.escaped_identifier &&
+                    detail::is_not_operator(text.substr(end))) {
                     last.text = "!";
                     last.kind = token_kind::punctuation;
                 }
