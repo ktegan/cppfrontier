@@ -1513,6 +1513,9 @@ TEST_CASE("a '$' in a broken postcondition or function expression yields to its 
                        "unmatched-open-parenthesis", 1, 35));
     CHECK(rejects_once("main: () = {\n    y := 2;\n    f continue :() = y$ * 10;\n}\n",
                        "unused-expression-statement", 3, 5));
+    const auto body = translates("main: () = {\n    s := 1;\n    f(:)( = { _ = s$; });\n}\n");
+    REQUIRE(body.diagnostics.size() == 1);
+    CHECK(body.diagnostics.front().code != "unsupported-capture");
 }
 
 TEST_CASE("a declaration a syntax error may have dropped hides the flow analyses' errors",

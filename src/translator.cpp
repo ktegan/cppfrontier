@@ -179,21 +179,28 @@ auto keep_first_error_per_statement(const token_list& tokens,
                                     std::vector<diagnostic>& diagnostics, std::size_t first)
     -> void {
     const auto key = [](source_position at) { return std::pair{at.line, at.column}; };
-    auto delimiters = std::vector<std::pair<std::uint32_t, std::uint32_t>>{};
+    auto delimiters = std::vector<std::pair<std::pair<std::uint32_t, std::uint32_t>, char>>{};
     for (const auto& value : tokens) {
         if (value.text == ";" || value.text == "{" || value.text == "}") {
-            delimiters.push_back(key(value.span.begin));
+            delimiters.push_back({key(value.span.begin), value.text.front()});
         }
     }
     std::sort(delimiters.begin(), delimiters.end());
     const auto statement_of = [&](const diagnostic& value) {
         return static_cast<std::size_t>(std::lower_bound(
-            delimiters.begin(), delimiters.end(), key(value.span.begin)) - delimiters.begin());
+            delimiters.begin(), delimiters.end(), std::pair{key(value.span.begin), '\0'}) -
+            delimiters.begin());
     };
-    // A `$` outside a capture context yields to an earlier error in its
-    // statement, which may be the function expression or postcondition that
-    // failed to hold it.
     constexpr auto none = std::numeric_limits<std::size_t>::max();
+    // The statement whose `{` opens the block of each statement.
+    auto parent = std::vector<std::size_t>(delimiters.size() + 1, none);
+    auto open = std::vector<std::size_t>{};
+    for (auto index = std::size_t{0}; index < delimiters.size(); ++index) {
+        parent[index] = open.empty() ? none : open.back();
+        if (delimiters[index].second == '{') open.push_back(index);
+        else if (delimiters[index].second == '}' && !open.empty()) open.pop_back();
+    }
+    parent.back() = open.empty() ? none : open.back();
     auto kept = std::vector<std::size_t>(delimiters.size() + 1, none);
     for (auto at = first; at < diagnostics.size(); ++at) {
         if (diagnostics[at].severity != diagnostic_severity::error) continue;
@@ -202,6 +209,20 @@ auto keep_first_error_per_statement(const token_list& tokens,
                                key(diagnostics[at].span.begin) <
                                    key(diagnostics[chosen].span.begin))) {
             chosen = at;
+        }
+    }
+    // A `$` outside a capture context yields to an earlier error in its
+    // statement or in a statement whose block holds it, which may be the
+    // function expression or postcondition that failed to hold it.
+    for (auto statement = std::size_t{0}; statement < kept.size(); ++statement) {
+        if (kept[statement] == none || diagnostics[kept[statement]].code != "unsupported-capture") {
+            continue;
+        }
+        for (auto outer = parent[statement]; outer != none; outer = parent[outer]) {
+            if (kept[outer] != none) {
+                kept[statement] = none;
+                break;
+            }
         }
     }
     auto result = std::vector<diagnostic>(diagnostics.begin(),
