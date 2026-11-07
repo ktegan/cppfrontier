@@ -455,6 +455,14 @@ translation_result translator::translate_source(const std::string& source_data,
                  value.code == "invalid-inspect" && value.message == inspect_wildcard_message);
         });
     }
+    // The first error of the parse, which no unmatched brace after it caused.
+    auto first_error = std::optional<diagnostic>{};
+    for (const auto& value : result.diagnostics) {
+        if (value.severity == diagnostic_severity::error &&
+            (!first_error || compare_by_source(value, *first_error))) {
+            first_error = value;
+        }
+    }
     auto reflected = apply_reflection(std::move(program), result.options.experiments);
     ir_detail::visit_declarations(reflected.program.declarations,
                                   [&](const ir_declaration& declaration) {
@@ -508,8 +516,10 @@ translation_result translator::translate_source(const std::string& source_data,
     }
     // Text the lexer could not read leaves the tokens around it incomplete, so
     // after a lexical error only the lexical errors are reported. A brace
-    // without its match moves every declaration after it into or out of the
-    // wrong scope, so after one only the unmatched braces are reported.
+    // without its match moves the declarations between it and the missing
+    // brace into or out of the wrong scope, so after one only the unmatched
+    // braces and the first error are reported: that error is where the scopes
+    // may first have gone wrong.
     const auto keep_only = [&](auto&& kept) {
         if (std::none_of(result.diagnostics.begin(), result.diagnostics.end(), kept)) return;
         result.diagnostics.erase(
@@ -519,9 +529,16 @@ translation_result translator::translate_source(const std::string& source_data,
             result.diagnostics.end());
     };
     keep_only([](const diagnostic& value) { return value.code == "lexer"; });
-    keep_only([](const diagnostic& value) {
+    const auto unmatched_brace = [](const diagnostic& value) {
         return value.code == "unterminated-block" || value.code == "unterminated-do-body" ||
             value.code == "unmatched-open-brace" || value.code == "unmatched-close-brace";
+    };
+    if (std::none_of(result.diagnostics.begin(), result.diagnostics.end(), unmatched_brace)) {
+        first_error.reset();
+    }
+    keep_only([&](const diagnostic& value) {
+        return unmatched_brace(value) || (first_error && !compare_by_source(value, *first_error) &&
+                                          !compare_by_source(*first_error, value));
     });
     locate_generated_diagnostics(result.program, result.diagnostics);
     if (result.options.pure_cpp2 && !result.has_errors()) {

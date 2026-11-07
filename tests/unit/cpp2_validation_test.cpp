@@ -1359,14 +1359,31 @@ TEST_CASE("a value type's generated default constructor names itself when it can
                            "    x: int = 0;\n}\n").has_errors());
 }
 
-TEST_CASE("after a brace without its match only the unmatched braces are reported",
-          "[validation][recovery][hunt]") {
-    CHECK(rejects_once("main: () = {\n    x := 1;\n    }\n    y := 2;\n}\n",
-                       "unmatched-close-brace", 5, 1));
-    CHECK(rejects_once("t: type = {\n    f: (this) = { }\n    }\n    g: (this) = { }\n}\n",
-                       "unmatched-close-brace", 5, 1));
-    CHECK(rejects_once("t: type = {\n    f: (this) = {\n        x := 1;\n    g: (this) = { }\n}\n"
-                       "main: () = { }\n", "unterminated-block", 1, 11));
+TEST_CASE("after a brace without its match only the unmatched braces and the first error are "
+          "reported", "[validation][recovery][hunt]") {
+    const auto reported = [](const std::string& source) {
+        auto out = std::vector<std::string>{};
+        for (const auto& issue : translates(source).diagnostics) {
+            out.push_back(std::to_string(issue.span.begin.line) + ":" +
+                          std::to_string(issue.span.begin.column) + " " + issue.code);
+        }
+        return out;
+    };
+    using list = std::vector<std::string>;
+    CHECK(reported("main: () = {\n    x := 1;\n    }\n    y := 2;\n    z := 3;\n}\n") ==
+          list{"4:5 namespace-scope-object-requires-type", "6:1 unmatched-close-brace"});
+    CHECK(reported("t: type = {\n    f: (this) = { }\n    }\n    g: (this) = { }\n"
+                   "    h: (this) = { }\n}\n") ==
+          list{"4:9 this-parameter-scope", "6:1 unmatched-close-brace"});
+    CHECK(reported("t: type = {\n    f: (this) = {\n        x := 1;\n    g: (this) = { }\n"
+                   "    h: (this) = { }\n}\nmain: () = { }\n") ==
+          list{"1:11 unterminated-block"});
+    // A member whose `{` is missing reports its first statement.
+    CHECK(reported("t: type = {\n    f: (this) =\n        x := 1;\n        y := 2;\n    }\n}\n") ==
+          list{"3:11 incomplete-expression", "6:1 unmatched-close-brace"});
+    // Only the first error is reported with the unmatched brace.
+    CHECK(reported("a: int = 1 +;\nmain: () = {\n    x: int;\n    f(x);\n}\n}\n") ==
+          list{"1:12 incomplete-expression", "6:1 unmatched-close-brace"});
 }
 
 TEST_CASE("an alias or an object without an initializer reports its missing ';' at the end of "
