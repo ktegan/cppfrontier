@@ -460,6 +460,13 @@ auto token_span(const parsed_expression& text, std::size_t token, source_span fa
     return {*begin, end};
 }
 
+// The span of `value`, a mention in `text`: a capture's in the capture.
+auto mention_span(const parsed_expression& text, const mention& value, source_span fallback)
+    -> source_span {
+    return value.capture != nullptr ? token_span(*value.capture, value.token, fallback)
+                                    : token_span(text, value.path.front(), fallback);
+}
+
 // Joins the move state of another path into `result`.
 auto merge_moves(local_state& result, const local_state& other) -> void {
     if (result.moved == move_state::not_moved) result.moved_at = other.moved_at;
@@ -3726,7 +3733,7 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
                 if (read != members.end()) {
                     if (initialized.contains(*read) || !reported.insert(*read).second) return;
                     diagnostics.push_back({"use-before-initialization",
-                        diagnostic_severity::error, token_span(text, token, span),
+                        diagnostic_severity::error, mention_span(text, value, span),
                         "member " + (*read)->name + " is used before it was initialized "
                         "(members are initialized in the order they are declared)"});
                     return;
@@ -3740,7 +3747,7 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
                     if (initialized.contains(base) || !holds(*base, *entry, point)) continue;
                     if (!reported.insert(base).second) return;
                     diagnostics.push_back({"use-before-initialization",
-                        diagnostic_severity::error, token_span(text, token, span),
+                        diagnostic_severity::error, mention_span(text, value, span),
                         "member " + entry->name + " of base '" + base->type.text + "'" +
                         " is used before the base was initialized (bases and members are "
                         "initialized in the order they are declared)"});
@@ -3854,10 +3861,8 @@ auto check_namespace_object_reads(const ir_program& program, const scope_model& 
         };
         for_each_mention(text.tree(), [&](const mention& value) {
             if (value.compile_time || value.function_name) return;
-            const auto at = value.capture != nullptr
-                ? token_span(*value.capture, value.token, (*reader)->span)
-                : token_span(text, value.path.front(), (*reader)->span);
-            read(*value.text, at, value.token + 1, value.name());
+            read(*value.text, mention_span(text, value, (*reader)->span), value.token + 1,
+                 value.name());
         }, &program.function_expressions);
         // A qualified name, `N::x`, is no mention, also in a capture. `located`
         // is the text that holds `in`'s tokens, or null in an interpolation,
