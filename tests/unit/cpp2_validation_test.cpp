@@ -1411,3 +1411,18 @@ TEST_CASE("a statement that does not parse is not also reported as missing its '
                        "invalid-statement-expression", 3, 5));
     CHECK(rejects_once("main: () = {\n    x := 1;\n    x = 2\n}\n", "missing-semicolon", 3, 9));
 }
+
+TEST_CASE("a member's '(' without its ')' is reported at the '(', not as the type's '{'",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("S: type = {\n    f: (this, s: std::string -> int = 2;\n"
+                       "    g: (this) -> int = 1;\n}\nmain: () = { }\n",
+                       "unterminated-parameters", 2, 8));
+    CHECK(rejects_once("N: namespace = {\n    v: std::vector<int> = (1, 2;\n    w: int = 3;\n}\n",
+                       "unmatched-open-parenthesis", 2, 27));
+}
+
+TEST_CASE("a function expression body with a '(' left open ends at its ';'",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    v := 1;\n    g := :() = v.size(1;\n    h := 2;\n}\n",
+                       "unmatched-open-parenthesis", 3, 22));
+}

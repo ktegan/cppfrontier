@@ -673,12 +673,17 @@ private:
         while (!at_eof() && token_at(index_).text != "}") {
             const auto& text = token_at(index_).text;
             if (detail::is_open_bracket(text)) {
-                const auto close = matching_token(index_);
-                if (!close) {
+                // A bracket left open ends at the closer that ends its scan.
+                const auto close = detail::bracket_end(tokens_, index_, context_.token_count());
+                if (close == context_.token_count()) {
                     index_ = context_.token_count() - 1;
                     return;
                 }
-                index_ = *close + 1;
+                if (!detail::closes(text, token_at(close).text)) {
+                    index_ = close;
+                    continue;
+                }
+                index_ = close + 1;
                 if (text == "{") break;
                 continue;
             }
@@ -873,13 +878,9 @@ private:
                         }
                         ++index_;
                         const auto initializer_begin = index_;
-                        index_ = parser_detail::find_top_level(tokens_, index_,
-                            context_.token_count() - 1, parser_detail::angle_rule::expression,
-                            [&](std::size_t position) {
-                                return token_at(position).text == ";" ||
-                                    (position != initializer_begin &&
-                                     diagnose_declaration_start(position));
-                            });
+                        index_ = value_end(initializer_begin, [&](std::size_t position) {
+                            return diagnose_declaration_start(position);
+                        });
                         context_.diagnose_top_level_comma(initializer_begin, index_);
                         if (index_ != initializer_begin) expect_semicolon();
                         if (index_ != initializer_begin) {
@@ -959,6 +960,23 @@ private:
         return true;
     }
 
+    // The end of the value at `begin`: its `;`, or a later position where
+    // `stop` holds. A value with a bracket left open ends at the first `;`
+    // after the bracket.
+    template<class Stop>
+    auto value_end(std::size_t begin, Stop stop) -> std::size_t {
+        auto unclosed = std::optional<std::size_t>{};
+        const auto end = parser_detail::find_top_level(tokens_, begin, context_.token_count() - 1,
+            parser_detail::angle_rule::expression, [&](std::size_t position) {
+                return token_at(position).text == ";" || (position != begin && stop(position));
+            },
+            [&](std::size_t open) { if (!unclosed) unclosed = open; });
+        if (!unclosed) return end;
+        auto semicolon = *unclosed;
+        while (semicolon < end && token_at(semicolon).text != ";") ++semicolon;
+        return semicolon;
+    }
+
     // `name:` or `name :=` begins a declaration, so ends a preceding
     // initializer that is missing its `;`.
     auto begins_declaration(std::size_t position) const -> bool {
@@ -997,11 +1015,7 @@ private:
     auto consume_expression_body(declaration& output) -> bool {
         if (at_eof()) return false;
         const auto begin = index_;
-        index_ = parser_detail::find_top_level(tokens_, begin, context_.token_count() - 1,
-            parser_detail::angle_rule::expression, [&](std::size_t position) {
-                return token_at(position).text == ";" ||
-                    (position != begin && begins_declaration(position));
-            });
+        index_ = value_end(begin, [&](std::size_t position) { return begins_declaration(position); });
         if (const auto& stray = token_at(index_); stray.text == ")" || stray.text == "]") {
             add_diagnostic(stray.text == ")" ? "unmatched-close-parenthesis"
                                              : "unmatched-close-bracket",
@@ -1155,11 +1169,9 @@ private:
     // one is missing.
     auto consume_alias(declaration& output) -> bool {
         const auto begin = index_;
-        index_ = parser_detail::find_top_level(tokens_, begin, context_.token_count() - 1,
-            parser_detail::angle_rule::expression, [&](std::size_t position) {
-                return token_at(position).text == ";" ||
-                    (position != begin && diagnose_declaration_start(position));
-            });
+        index_ = value_end(begin, [&](std::size_t position) {
+            return diagnose_declaration_start(position);
+        });
         if (index_ == begin) {
             add_diagnostic("missing-alias-value", token_at(index_).span,
                            "expected a type or namespace after '=='");
