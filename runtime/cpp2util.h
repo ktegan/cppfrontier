@@ -2153,6 +2153,7 @@ concept destructurable = requires { std::tuple_size<T>::value; }
 //  is Type
 //
 template<typename T, std::same_as<std::any> X>
+    requires (!std::is_same_v<T, X>)
 constexpr auto is( X const& x ) -> bool{
     if (!x.has_value()) {
         return std::is_same_v<T,empty>;
@@ -2197,6 +2198,7 @@ constexpr auto as( X && x ) -> decltype(auto) {
 //  is Type
 //
 template<typename T, specialization_of_template<std::optional> X>
+    requires (!std::is_same_v<T, X> && !std::is_base_of_v<T, X>)
 constexpr auto is( X const& x ) -> bool { 
     if (!x.has_value()) {
         return std::same_as<T, empty>;

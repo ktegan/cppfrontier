@@ -1058,7 +1058,8 @@ these differences.
   return value, a local initialized later or an `out` argument is a constant
   expression (`constexpr-deferred` port); and `x as T` where `x` is a
   `std::variant`, `std::any` or `std::optional` of type `T` is `x`, where
-  upstream's overloads are ambiguous (`as_same_type` port); and an integer
+  upstream's overloads are ambiguous, and `x is T` is statically true, where
+  upstream's is false for an optional or any (`as_same_type` port); and an integer
   or character literal `as` a class type converts as an object of its type
   does, so `5 as S` compiles as `x as S` does (`as_literal_class` port). See
   [runtime/README.md](../runtime/README.md).

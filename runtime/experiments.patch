@@ -61,7 +61,7 @@
  //-------------------------------------------------------------------------------------------------------------
  //  std::any is and as
  //
-@@ -2387,9 +2434,14 @@
+@@ -2389,9 +2436,14 @@
          invoke = false;
      }
  
@@ -78,7 +78,7 @@
      }
  
      finally_presuccess(finally_presuccess const&) = delete;
-@@ -2972,6 +3024,28 @@
+@@ -2974,6 +3026,28 @@
  }
  
  
@@ -107,7 +107,7 @@
  
  //  The literal 0 as an operand of a checked comparison, which a comparison
  //  category, such as the result of <=>, compares with only as a literal; any
-@@ -3002,6 +3076,10 @@
+@@ -3004,6 +3078,10 @@
  CPP2_CMP_ZERO(cmp_less_eq, <=)
  CPP2_CMP_ZERO(cmp_greater, >)
  CPP2_CMP_ZERO(cmp_greater_eq, >=)
@@ -118,7 +118,7 @@
  #undef CPP2_CMP_ZERO
  
  
-@@ -3011,6 +3089,7 @@
+@@ -3013,6 +3091,7 @@
          !std::is_arithmetic_v<C> && !std::is_same_v<C, std::string>
          && requires { as<C>(x); }
          && !std::is_same_v<CPP2_TYPEOF(as<C>(x)), nonesuch_>

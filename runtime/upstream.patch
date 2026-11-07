@@ -153,7 +153,15 @@
  auto as(X&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS) -> decltype(auto)
  {
      constness_like_t<C, decltype(x)>* ptr = nullptr;
-@@ -2090,6 +2135,7 @@
+@@ -2061,6 +2106,7 @@
+ //  is Type
+ //
+ template<typename T, std::same_as<std::any> X>
++    requires (!std::is_same_v<T, X>)
+ constexpr auto is( X const& x ) -> bool{
+     if (!x.has_value()) {
+         return std::is_same_v<T,empty>;
+@@ -2090,6 +2136,7 @@
  //  as
  //
  template<typename T, same_type_as<std::any> X>
@@ -161,7 +169,15 @@
  constexpr auto as( X && x ) -> decltype(auto) {
      constness_like_t<T, X>* ptr = std::any_cast<T>( &x );
      if (!ptr) { Throw( std::bad_any_cast(), "'as' cast failed for 'std::any'"); }
-@@ -2133,6 +2179,7 @@
+@@ -2104,6 +2151,7 @@
+ //  is Type
+ //
+ template<typename T, specialization_of_template<std::optional> X>
++    requires (!std::is_same_v<T, X> && !std::is_base_of_v<T, X>)
+ constexpr auto is( X const& x ) -> bool { 
+     if (!x.has_value()) {
+         return std::same_as<T, empty>;
+@@ -2133,6 +2181,7 @@
  //  as
  //
  template<typename T, specialization_of_template<std::optional> X>
@@ -169,7 +185,7 @@
  constexpr auto as( X&& x ) -> decltype(auto) { 
      constness_like_t<T, X>* ptr = nullptr;
      if constexpr (requires { static_cast<constness_like_t<T, X>&>(*x); }) {
-@@ -2306,24 +2353,43 @@
+@@ -2306,24 +2355,43 @@
  
  class finally_presuccess
  {
@@ -220,7 +236,7 @@
      }
  
      finally_presuccess(finally_presuccess const&) = delete;
-@@ -2331,8 +2397,8 @@
+@@ -2331,8 +2399,8 @@
      void operator=    (finally_presuccess &&)     = delete;
  
  private:
@@ -231,7 +247,7 @@
      bool invoke = true;
  };
  
-@@ -2907,6 +2973,51 @@
+@@ -2907,6 +2975,51 @@
  
  
  
@@ -283,7 +299,7 @@
  //-----------------------------------------------------------------------
  //
  //  A static-asserting "as" for better diagnostics than raw 'nonesuch'
-@@ -2959,15 +3070,11 @@
+@@ -2959,15 +3072,11 @@
                  "'as' does not allow unsafe possibly-lossy narrowing conversions - if you're sure you want this, use `unchecked_narrow<T>()` to explicitly force the conversion and possibly lose information"
                  );
          }
