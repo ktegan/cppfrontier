@@ -37,9 +37,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   (`std::vector<T>::size_type`), and to a member of a `decltype(e)` scope.
   Upstream omits them. Template arguments still need the `type` marker.
 - In a template, an unqualified name of a data member or function of a
-  Cpp2 base is `this->name`, as Cpp1 does not look into a dependent base;
-  upstream emits the bare name, which does not compile
-  (`dependent_base_members` port).
+  Cpp2 base is `this->name`, as Cpp1 does not look into a dependent base, so
+  it hides a namespace's name as a base that is not dependent does;
+  upstream emits the bare name, which does not compile or names the
+  namespace's (`dependent_base_members` port).
 - The value of a type alias marks dependent names as other type positions do:
   `a: <H> type == H::rebind<int>;` is
   `using a = typename H::template rebind<int>;`, where upstream emits
@@ -212,8 +213,14 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - A contract's group is a value expression, as contracts.md's
   `assert<group_c*>(c)`, and a postcondition's group and flags may hold `$`
   captures taken on entry, `post<groups[i$], enabled$>(c)`
-  (`contract_group_expressions` port). Upstream accepts only a name, `g` or
-  `g<T>`, as the group and rejects a `$` in the group list.
+  (`contract_group_expressions` port). A group that is not a name is
+  evaluated once, after the flags (`contract_group_once` port). Upstream
+  accepts only a name, `g` or `g<T>`, as the group and rejects a `$` in the
+  group list.
+- A group named like a predefined group, `testing` or `bounds_safety`, is
+  the program's own declaration of that name where one is in scope, and the
+  `cpp2::` group elsewhere (`contract_group_names` port); upstream always
+  reports to the `cpp2::` group.
 - A function expression may have a single named return value,
   `:(x: int) -> (r: int) = { r = x; }`, as a named function may
   (`function_expression_returns` port); upstream rejects every named return
@@ -325,6 +332,11 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   operands, `(cmp_less(a,b) && cmp_less_eq(b,c))`. Upstream holds them in a
   lambda there too, which differs in each declaration of a template, so a
   call to a template with such a signature is ambiguous.
+- A data member declared before a base is constructed as any member is, so
+  it may be set from a list, `w = (x, 2);`, or by an explicit constructor,
+  `c = (x);`, in a constructor or its default initializer. Upstream
+  initializes its helper base as an aggregate from the value, which is too
+  many initializers or no conversion.
 
 ## Rejected where upstream accepts
 
@@ -373,17 +385,22 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - An `operator==` or `operator<=>` with the body `= default;` is
   `comparison-default`, since one without a body is memberwise. Upstream
   returns `cpp2_default`, which is not declared.
+- In a `@cpp1_rule_of_zero` type without a constructor, a base initializer
+  other than `()`, `this: B = (7);`, is `rule-of-zero-base-initializer`,
+  since Cpp1's default constructor never runs it. Upstream drops it.
 - In a constructor or assignment, a `Base = value;` statement after the
   leading statements that set the bases and data members in declaration
   order (types.md "memberwise operator=") is `base-initialization-order`.
   Upstream emits it as the statement `Base = value;`, which does not compile.
-- In a constructor's preconditions and leading `member = value;`
-  statements, and in a default member initializer, a read of a data member
-  not yet initialized there, as in `x = y; y = 2;`, `this.y` or
-  `x: int = y;` before `y`, is `use-before-initialization`, as for a
-  local. Members, those with a default initializer included, are
-  initialized in declaration order, after the preconditions. Upstream emits
-  the read of the uninitialized member.
+- In a constructor's preconditions and leading `member = value;` and
+  `Base = value;` statements, and in a default member or base initializer, a
+  read of a data member not yet initialized there, as in `x = y; y = 2;`,
+  `this.y` or `x: int = y;` before `y`, or of a data member of a base not
+  yet initialized, as in `x: int = b_member;` before `this: B`, is
+  `use-before-initialization`, as for a local. Bases and members, those
+  with a default initializer included, are initialized in declaration
+  order, after the preconditions. Upstream emits the read of the
+  uninitialized member.
 - A capture of `that` whole, `that$`, in a copy constructor
   (`operator=: (out this, that)`), in a function expression or a
   postcondition, is `copy-captures-that`: copying `that`
@@ -664,6 +681,10 @@ these differences.
   moves it in the body, so the postcondition sees a moved-from value, as it
   does for an expression body `= s;`, and a constructor's capture `s$` or
   `that.m$` copies the value its member initializers moved from.
+- An `unevaluated` contract is only parsed: what it mentions is not a read
+  or a use, so it may name an `out` parameter or an uninitialized local and
+  does not keep an earlier mention from being a last use; upstream reports
+  its uninitialized reads.
 - A mention in an `assert` statement is a use but is never moved, so whether an
   earlier statement moves does not depend on contract checking; upstream moves
   inside the assertion.
@@ -710,10 +731,12 @@ these differences.
 - Constructor member initializers lowered from leading `m = value;`
   statements, and generated `@struct`-style constructors, are not rewritten
   for last use; upstream forwards `a_` there.
-- In a `move this` member function, a nested type, a type alias or an `==`
-  member is not part of the object, so a mention of one is not a use of
-  `this` and is not moved; upstream emits `cpp2::move(*this).inner()`, which
-  does not compile. When a function expression there names a member, which
+- In a `move this` member function, a nested type, a type alias, an `==`
+  member or a function without `this` is not part of the object, so a
+  mention of one is not a use of `this` and is not moved; upstream emits
+  `cpp2::move(*this).inner()`, which does not compile. The last mention of
+  an inherited member moves it, a template base's member included,
+  which upstream does not. When a function expression there names a member, which
   it reads through the `this` it captures by reference, no member is moved;
   upstream moves the member at its last mention outside the function
   expression, which then reads a moved-from value.
@@ -727,7 +750,8 @@ these differences.
 ### Initialization
 
 - A constructor checks its preconditions before its member initializers
-  evaluate anything, and an assignment before it assigns the members, so
+  evaluate any value, a member's declared initializer included, and an
+  assignment before it assigns the members, so
   `pre(!n.empty())` reads the argument that `name = n;` then moves. Upstream
   checks them in the body, after the member initializers.
 - An assignment takes its postconditions' `$` captures before it assigns the
@@ -1050,6 +1074,9 @@ these differences.
   status lines and `@print` listings go to stderr, so stdout holds only the
   Cpp1; upstream writes them to stdout with it.
 - Messages do not end with upstream's `(at 'token')`.
+- When a constructor's statement where a member's `member = ...` is expected
+  sets an earlier member, `member-not-initialized` says that statement comes
+  too late, since the members are set in declaration order.
 - Every error is reported, where upstream reports some only once and stops at
   the first lex or parse error: the first syntax error of each statement, and
   no metafunction or flow-analysis diagnostic on a declaration that has one,
@@ -1061,10 +1088,14 @@ these differences.
   (`d1/x.cpp2 d2/x.cpp2`) is an error; upstream overwrites the file.
 - `-pure-cpp2` rejects a `.h2` input, which upstream splits into `.h` and
   `.hpp` files.
+- The header guard of an output name that begins with a digit (`3d.h`)
+  begins with `_` (`_3D_H_CPP2`); upstream's is not an identifier.
 - A deferred local that is never initialized reports
   `local variable x is never initialized`, and one initialized on only some
   paths reports `must be initialized on every path`; upstream reports a use
-  before initialization (#1288).
+  before initialization (#1288). Initialization messages name an `out`
+  parameter `out parameter x` and a named return `named return value r`,
+  where upstream says `local variable` for both.
 - The warning `member-copied-not-moved` names a read `p.m` of a `move`
   parameter `p` that copies because it is not `p`'s last use. Upstream has no
   such warning.
@@ -1079,6 +1110,9 @@ these differences.
   if it were taken. Upstream counts every branch, and counts once when every
   branch, `#else` included, opens the same number.
 - A leading UTF-8 byte order mark is skipped; upstream reads the file as Cpp1.
+- `#include "x.h2"` followed by a comment, spaces or the carriage return of
+  a CRLF line includes `x.h`; upstream changes the line only when it ends
+  with `.h2"`.
 - A backslash at the end of a directive, a Cpp1 line or a comment outside Cpp2
   splices the next line onto it, so that line keeps its category. Upstream
   splices only directives, so a declaration after a splice inside a Cpp1

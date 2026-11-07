@@ -21,7 +21,8 @@ using detail::is_close_bracket;
 // Whether the `}` at `close` ends a braced initializer such as `T{...}` rather
 // than a block. A `{` in a statement begun by a control keyword, as in
 // `if c {` or `do {`, opens a block.
-auto is_braced_initializer_close(const token_list& tokens, std::size_t close) -> bool {
+template<class Tokens>
+auto is_braced_initializer_close(const Tokens& tokens, std::size_t close) -> bool {
     const auto open = detail::bracket_open(tokens, 0, close);
     if (!open || *open == 0) return false;
     const auto& previous = tokens[*open - 1];
@@ -50,7 +51,8 @@ auto is_braced_initializer_close(const token_list& tokens, std::size_t close) ->
 // Whether the `(` at `open` begins an argument list: its contents read as an
 // expression list, not as statement parameters such as `(copy i := 0)` or the
 // names of a destructuring `(a, b) := value;`.
-auto is_argument_list(const token_list& tokens, std::size_t open, std::size_t end) -> bool {
+template<class Tokens>
+auto is_argument_list(const Tokens& tokens, std::size_t open, std::size_t end) -> bool {
     const auto close = parser_detail::find_top_level(tokens, open + 1, end,
         parser_detail::angle_rule::expression, [&](std::size_t at) {
             return tokens[at].text == ":=" ||
@@ -71,7 +73,8 @@ auto is_passing_word(std::string_view text) -> bool {
 // `throw`, `is`, `inspect`, `requires`, a loop's `next` or a comprehension's
 // `yield`), or the `)` of a `for` statement's `do (e)`. After a name it
 // declares that name.
-auto begins_function_expression(const token_list& tokens, std::size_t position) -> bool {
+template<class Tokens>
+auto begins_function_expression(const Tokens& tokens, std::size_t position) -> bool {
     if (position == 0 || position + 1 >= tokens.size() || tokens[position].text != ":") {
         return false;
     }
@@ -120,7 +123,8 @@ struct extent final {
 
 // The end of the function expression beginning at `begin`, or nullopt when the
 // signature is not followed by an `=` body, as in the type `std::function<:(int) -> int>`.
-auto function_expression_extent(const token_list& tokens, std::size_t begin)
+template<class Tokens>
+auto function_expression_extent(const Tokens& tokens, std::size_t begin)
     -> std::optional<extent> {
     const auto end = tokens.size();
     auto position = begin + 1;
@@ -532,23 +536,43 @@ auto extract_interpolated(token& value, token_list& declarations,
     value.text = std::move(text);
 }
 
+// The tokens as `extract` rewrites them back to front, in place: `tokens`
+// keeps the unread [0, split), and from `start` holds the rewritten rest, so
+// replacing a function expression moves none of the tokens after it.
+struct rewritten_tokens final {
+    token_list& tokens;
+    std::size_t split;
+    std::size_t start;
+
+    auto operator[](std::size_t index) const -> const token& {
+        return index < split ? tokens[index] : tokens[start + index - split];
+    }
+    auto size() const -> std::size_t { return split + tokens.size() - start; }
+};
+
 auto extract(token_list& tokens, token_list& declarations, function_expression_result& result,
              std::size_t first_index) -> void {
+    auto rewritten = rewritten_tokens{tokens, tokens.size(), tokens.size()};
     // The last function expression contains no other, so extracting from the
     // back lowers nested expressions innermost first.
     for (auto position = tokens.size(); position-- > 0;) {
-        if (tokens[position].kind == token_kind::string_literal) {
-            extract_interpolated(tokens[position], declarations, result, first_index);
+        if (--rewritten.start != position) {
+            tokens[rewritten.start] = std::move(tokens[position]);
+        }
+        rewritten.split = position;
+        if (tokens[rewritten.start].kind == token_kind::string_literal) {
+            extract_interpolated(tokens[rewritten.start], declarations, result, first_index);
             continue;
         }
-        if (!begins_function_expression(tokens, position)) continue;
-        const auto found = function_expression_extent(tokens, position);
+        if (!begins_function_expression(rewritten, position)) continue;
+        const auto found = function_expression_extent(rewritten, position);
         if (!found) continue;
         auto expression = function_expression{};
         expression.name = "__cpp2_function_expression_" +
             std::to_string(first_index + result.expressions.size());
-        auto body = token_list{tokens.begin() + static_cast<std::ptrdiff_t>(position),
-                               tokens.begin() + static_cast<std::ptrdiff_t>(found->end)};
+        auto body = token_list{};
+        body.reserve(found->end - position);
+        for (auto at = position; at < found->end; ++at) body.push_back(rewritten[at]);
         // A capture's name is none that the body mentions, in an interpolation
         // or a nested function expression included, so it hides no name the
         // body uses.
@@ -692,10 +716,10 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
         auto ordered = std::vector<function_expression::capture>{};
         for (const auto index : order) ordered.push_back(std::move(expression.captures[index]));
         expression.captures = std::move(ordered);
-        auto placeholder = tokens[position];
+        auto placeholder = rewritten[position];
         placeholder.kind = token_kind::identifier;
         placeholder.text = expression.name;
-        placeholder.span.end = tokens[found->end - 1].span.end;
+        placeholder.span.end = rewritten[found->end - 1].span.end;
         result.replacements.push_back({placeholder.span, expression.name});
         declarations.push_back(placeholder);
         declarations.insert(declarations.end(), body.begin(), body.end());
@@ -706,11 +730,11 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
             semicolon.span.begin = semicolon.span.end;
             declarations.push_back(semicolon);
         }
-        tokens.erase(tokens.begin() + static_cast<std::ptrdiff_t>(position),
-                     tokens.begin() + static_cast<std::ptrdiff_t>(found->end));
-        tokens.insert(tokens.begin() + static_cast<std::ptrdiff_t>(position), placeholder);
+        rewritten.start += found->end - position - 1;
+        tokens[rewritten.start] = std::move(placeholder);
         result.expressions.push_back(std::move(expression));
     }
+    tokens.erase(tokens.begin(), tokens.begin() + static_cast<std::ptrdiff_t>(rewritten.start));
 }
 
 }

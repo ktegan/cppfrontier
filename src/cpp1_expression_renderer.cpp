@@ -78,26 +78,21 @@ auto is_arithmetic_type(std::string_view type) -> bool {
     return words > 0;
 }
 
+// Whether `text` ends with a number, whose pp-number a following sign would
+// continue after an `e` or `p`.
+auto ends_with_number(std::string_view text) -> bool {
+    auto start = text.size();
+    while (start > 0 && (detail::is_identifier_continue(text[start - 1]) ||
+                         text[start - 1] == '.' || text[start - 1] == '\'')) {
+        --start;
+    }
+    return start < text.size() && std::isdigit(static_cast<unsigned char>(text[start])) != 0;
+}
+
+// Whether `text` is a decimal or octal integer literal, as upstream's DecimalLiteral.
 auto is_integer_literal(std::string_view text) -> bool {
-    if (text.empty() || !std::isdigit(static_cast<unsigned char>(text.front())) ||
-        text.find_first_of(".eE") != std::string_view::npos) {
-        return false;
-    }
-    const auto suffix = text.find_first_not_of("0123456789'");
-    if (suffix == std::string_view::npos) return true;
-    // An optional `u` with an optional `l`, `ll` or `z`, in either order.
-    auto rest = text.substr(suffix);
-    const auto take_unsigned = [&] {
-        if (!rest.empty() && (rest.front() == 'u' || rest.front() == 'U')) rest.remove_prefix(1);
-    };
-    take_unsigned();
-    const auto unsigned_first = rest.size() != text.size() - suffix;
-    if (rest.starts_with("ll") || rest.starts_with("LL")) rest.remove_prefix(2);
-    else if (!rest.empty() && std::string_view{"lLzZ"}.find(rest.front()) != std::string_view::npos) {
-        rest.remove_prefix(1);
-    }
-    if (!unsigned_first) take_unsigned();
-    return rest.empty();
+    return detail::integer_literal_suffix(text) &&
+        (text.size() < 2 || std::string_view{"xXbB"}.find(text[1]) == std::string_view::npos);
 }
 
 // Whether `type` is a known integer type: a Cpp2 or Cpp1 fundamental integer
@@ -138,10 +133,7 @@ auto is_integer_type(const type_id& type) -> bool {
 // Whether the number token `text` is an integer literal, including a hexadecimal
 // or binary one.
 auto is_integer_literal_token(std::string_view text) -> bool {
-    if (is_integer_literal(text)) return true;
-    return text.size() > 2 && text[0] == '0' &&
-        std::string_view{"xXbB"}.find(text[1]) != std::string_view::npos &&
-        text.find_first_of(".pP") == std::string_view::npos;
+    return detail::integer_literal_suffix(text).has_value();
 }
 
 // Decides which expressions of a statement are known to have an integer
@@ -512,7 +504,10 @@ private:
             switch (use->kind) {
             case last_use_kind::move: return "cpp2::move(" + text + ")";
             case last_use_kind::forward: return "CPP2_FORWARD(" + text + ")";
-            case last_use_kind::this_member: return "cpp2::move(*this)." + text;
+            // A dependent base's member is named through the moved object.
+            case last_use_kind::this_member:
+                return "cpp2::move(*this)." +
+                    (text.starts_with("this->") ? text.substr(6) : text);
             }
         }
         return text;
@@ -537,16 +532,19 @@ private:
             [&](const auto& object) { return named(object) && object.symbol == found->symbol; });
     }
 
-    // The qualifier of an unqualified `name` that no lookup finds and that is a
-    // data member or function of a base of the enclosing type, in a template,
+    // The qualifier of an unqualified `name` that no lookup finds, or finds
+    // outside the enclosing type, and that is a data member or function of a
+    // base of that type, which hides the outer name, in a template,
     // since Cpp1 does not look into a dependent base: `this->`, or the base's
-    // name where there is no `this`.
+    // name where there is no `this` or it cannot be used, as in a default
+    // argument or a `requires` clause.
     [[nodiscard]] auto base_member_qualifier(std::string_view name) const -> std::string {
         if (options_.scopes == nullptr || !options_.point.valid()) return {};
         const auto& scopes = *options_.scopes;
         const auto* type = scopes.enclosing_type(options_.point);
-        if (type == nullptr || type->bases.empty() ||
-            scopes.lookup(name, options_.point) != nullptr) {
+        if (type == nullptr || type->bases.empty()) return {};
+        if (const auto* found = scopes.lookup(name, options_.point);
+            found != nullptr && found != scopes.lookup(name, {type->scope, type->ordinal})) {
             return {};
         }
         auto in_template = false;
@@ -555,33 +553,10 @@ private:
             in_template = outer->is_template;
         }
         if (!in_template) return {};
-        // Whether a base of `owner`, whose names are found at `point`, has the member.
-        const auto has_member = [&](const auto& self, const scope_model::entry& owner,
-                                    scope_point point, int depth) -> bool {
-            if (depth > 16) return false;
-            for (const auto& base : owner.bases) {
-                if (base.kind != type_kind::name || base.components.empty()) continue;
-                auto qualified = std::string{};
-                for (const auto& component : base.components) {
-                    qualified += (qualified.empty() ? "" : "::") + component.identifier;
-                }
-                const auto* found = scopes.lookup(qualified, point);
-                if (found == nullptr) continue;
-                found = scopes.resolve(*found);
-                if (found == nullptr || found->kind != scope_model::entry_kind::type) continue;
-                if (const auto* member = scopes.member(*found, name); member != nullptr) {
-                    return member->kind == scope_model::entry_kind::object ||
-                        member->kind == scope_model::entry_kind::function;
-                }
-                if (self(self, *found, {found->scope, found->ordinal}, depth + 1)) return true;
-            }
-            return false;
-        };
         for (const auto& base : type->bases) {
-            auto single = *type;
-            single.bases = {base};
-            if (!has_member(has_member, single, options_.point, 0)) continue;
-            return scopes.lookup("this", options_.point) != nullptr
+            if (scopes.base_member(base, name, options_.point) == nullptr) continue;
+            return scopes.lookup("this", options_.point) != nullptr && !options_.nonlocal &&
+                    !options_.constant
                 ? std::string{"this->"} : render_cpp1_expression_type(base) + "::";
         }
         return {};
@@ -723,6 +698,18 @@ private:
         return result;
     }
 
+    // The rendered children with `front` as the first one's text, so that
+    // each child is rendered once.
+    auto render_children(const expression& node, std::string front) -> std::vector<std::string> {
+        auto result = std::vector<std::string>{};
+        result.reserve(node.children.size());
+        result.push_back(std::move(front));
+        for (auto index = std::size_t{1}; index < node.children.size(); ++index) {
+            result.push_back(render(node.children[index]));
+        }
+        return result;
+    }
+
     // The tokens of [first, last) with `children` substituted by `texts`.
     // `templated` lists the tokens that take a `template` keyword before them.
     auto splice(std::size_t first, std::size_t last, const std::vector<expression>& children,
@@ -730,15 +717,18 @@ private:
                 const std::vector<std::size_t>& templated = {}) -> std::string {
         auto result = std::string{};
         // A space keeps two pieces from joining into another token, as `-` and
-        // `--b` into `---b`, which Cpp1 reads as `-- -b`, or `%` and `::k` into
-        // the digraph `%:`.
+        // `--b` into `---b`, which Cpp1 reads as `-- -b`, `%` and `::k` into
+        // the digraph `%:`, or `0x1e` and `+2` into one pp-number.
         const auto append = [&](std::string_view piece) {
             if (!result.empty() && !piece.empty()) {
                 const auto left = result.back();
                 const auto right = piece.front();
                 if ((left == right && (left == '+' || left == '-' || left == '&')) ||
                     (left == '/' && (right == '*' || right == '/')) ||
-                    (left == '%' && right == ':')) {
+                    (left == '%' && right == ':') ||
+                    ((right == '+' || right == '-') &&
+                     std::string_view{"eEpP"}.find(left) != std::string_view::npos &&
+                     ends_with_number(result))) {
                     result += ' ';
                 }
             }
@@ -799,9 +789,7 @@ private:
     }
 
     auto postfix_chain(const expression& node) -> std::string {
-        auto texts = render_children(node);
-        texts.front() = receiver(node.children.front());
-        return verbatim(node, texts);
+        return verbatim(node, render_children(node, receiver(node.children.front())));
     }
 
     // The template arguments of `new<T>`, without whitespace.
@@ -869,11 +857,7 @@ private:
         const auto& value = (*tokens_)[index];
         if (value.kind == expression_token_kind::character) return true;
         if (value.kind != expression_token_kind::number) return false;
-        const auto text = std::string_view{value.text};
-        return is_integer_literal(text) ||
-            (text.size() > 2 && text[0] == '0' && std::string_view{"xXbB"}.find(text[1]) !=
-                std::string_view::npos && text.find('_') == std::string_view::npos &&
-             text.find('.') == std::string_view::npos);
+        return is_integer_literal_token(value.text);
     }
 
     // A name marked `type` is a type: `type T::y<int>` is `typename T::template y<int>`.
@@ -1612,7 +1596,7 @@ private:
 
     // The rendered arguments of call `node`, each after a comma if `leading`.
     auto call_arguments(const expression& node, bool leading) -> std::string {
-        auto texts = render_children(node);
+        auto texts = render_children(node, {});
         const auto end = has_trailing_comma(node) ? node.last - 2 : node.last - 1;
         if (node.children.size() <= 1) return {};
         return (leading ? ", " : "") + splice(node.op + 1, end, node.children, texts);
@@ -1636,30 +1620,30 @@ private:
                 }
             }
         }
-        auto texts = render_children(node);
-        texts.front() = receiver(node.children.front());
+        const auto& callee = node.children.front();
+        auto texts = render_children(node, [&] {
+            // `(type T::x)(args)` constructs a `T::x`, written `typename T::x(args)`.
+            if (callee.kind == expression_kind::group && callee.children.size() == 1 &&
+                callee.children.front().kind == expression_kind::name &&
+                token(callee.children.front().first) == "type") {
+                return render(callee.children.front());
+            }
+            // `x.template f<T>()`, since `x` may be dependent and `f` is a member.
+            if (kind == call_kind::member_template) {
+                return member_object(callee.children[0]) + ".template " +
+                    render(callee.children[1]);
+            }
+            return receiver(callee);
+        }());
         // The type-id of `sizeof(*int)`, `alignof(const T)` or `typeid(*T)`.
         if (node.children.size() == 2 && node.children[1].kind == expression_kind::sequence &&
             (token(node.first) == "sizeof" || token(node.first) == "alignof" ||
              token(node.first) == "typeid")) {
             texts[1] = render_cpp1_expression_type(type_of(node.children[1]));
         }
-        // `(type T::x)(args)` constructs a `T::x`, written `typename T::x(args)`.
-        if (const auto& callee = node.children.front();
-            callee.kind == expression_kind::group && callee.children.size() == 1 &&
-            callee.children.front().kind == expression_kind::name &&
-            token(callee.children.front().first) == "type") {
-            texts.front() = render(callee.children.front());
-        }
         // `type_of(x)` is the macro `CPP2_TYPEOF(x)`.
         if (texts.front() == "CPP2_TYPEOF" && texts.size() == 2) {
             texts[1] = macro_argument(texts[1]);
-        }
-        // `x.template f<T>()`, since `x` may be dependent and `f` is a member.
-        if (kind == call_kind::member_template) {
-            const auto& callee = node.children.front();
-            texts.front() = member_object(callee.children[0]) + ".template " +
-                render(callee.children[1]);
         }
         // Cpp1 calls do not allow a trailing comma.
         if (has_trailing_comma(node)) {

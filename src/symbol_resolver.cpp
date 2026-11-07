@@ -1,6 +1,7 @@
 #include <cppfrontier/expression.hpp>
 #include <cppfrontier/pipeline.hpp>
 
+#include <algorithm>
 #include <set>
 #include <utility>
 
@@ -87,6 +88,40 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
     const auto key = [](source_position position) {
         return std::pair{position.line, position.column};
     };
+    const auto contains = [&](const ir_declaration& declaration, const source_span& span) {
+        return key(declaration.span.begin) <= key(span.begin) &&
+            key(span.end) <= key(declaration.span.end);
+    };
+    // The function expressions in source order, each with the innermost one
+    // enclosing it, if any.
+    constexpr auto none = std::size_t(-1);
+    struct located final {
+        const ir_declaration* declaration;
+        std::size_t parent;
+    };
+    auto function_expressions = std::vector<located>{};
+    for (const auto& declaration : program.declarations) {
+        if (is_function_expression_name(declaration.name)) {
+            function_expressions.push_back({&declaration, none});
+        }
+    }
+    std::ranges::stable_sort(function_expressions, [&](const auto& left, const auto& right) {
+        return key(left.declaration->span.begin) != key(right.declaration->span.begin)
+            ? key(left.declaration->span.begin) < key(right.declaration->span.begin)
+            : key(right.declaration->span.end) < key(left.declaration->span.end);
+    });
+    {
+        auto open = std::vector<std::size_t>{};
+        for (auto index = std::size_t{0}; index < function_expressions.size(); ++index) {
+            auto& current = function_expressions[index];
+            while (!open.empty() &&
+                   !contains(*function_expressions[open.back()].declaration, current.declaration->span)) {
+                open.pop_back();
+            }
+            if (!open.empty()) current.parent = open.back();
+            open.push_back(index);
+        }
+    }
     // A capture `x$` reads as its name `_N` in the innermost function expression
     // containing it, and names what `x` names where that expression appears. A
     // capture of a longer expression, such as `p*$` or `v.size()$`, names nothing.
@@ -96,28 +131,33 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
             name.find_first_not_of("0123456789", 1) != std::string_view::npos) {
             return nullptr;
         }
+        // The last function expression beginning at or before `value`, then
+        // the ones enclosing it.
+        auto at = std::upper_bound(function_expressions.begin(), function_expressions.end(),
+            key(value.span.begin), [&](const auto& position, const auto& candidate) {
+                return position < key(candidate.declaration->span.begin);
+            });
+        if (at == function_expressions.begin()) return nullptr;
         const ir_declaration* innermost = nullptr;
-        for (const auto& declaration : program.declarations) {
-            if (is_function_expression_name(declaration.name) &&
-                key(declaration.span.begin) <= key(value.span.begin) &&
-                key(value.span.end) <= key(declaration.span.end) &&
-                (innermost == nullptr ||
-                 key(innermost->span.begin) < key(declaration.span.begin))) {
-                innermost = &declaration;
+        for (auto index = static_cast<std::size_t>(at - function_expressions.begin()) - 1;
+             index != none; index = function_expressions[index].parent) {
+            if (contains(*function_expressions[index].declaration, value.span)) {
+                innermost = function_expressions[index].declaration;
+                break;
             }
         }
         if (innermost == nullptr) return nullptr;
-        for (const auto& expression : program.function_expressions) {
-            if (expression.name != innermost->name) continue;
-            for (const auto& capture : expression.captures) {
-                if (capture.name != name) continue;
-                const auto& parsed = capture.expression.tree();
-                if (parsed.tokens.size() != 1 ||
-                    parsed.tokens.front().kind != expression_token_kind::identifier) {
-                    return nullptr;
-                }
-                return scopes.lookup(parsed.tokens.front().text, scopes.outside(innermost->symbol));
+        const auto* expression = find_function_expression(program.function_expressions,
+                                                          innermost->name);
+        if (expression == nullptr) return nullptr;
+        for (const auto& capture : expression->captures) {
+            if (capture.name != name) continue;
+            const auto& parsed = capture.expression.tree();
+            if (parsed.tokens.size() != 1 ||
+                parsed.tokens.front().kind != expression_token_kind::identifier) {
+                return nullptr;
             }
+            return scopes.lookup(parsed.tokens.front().text, scopes.outside(innermost->symbol));
         }
         return nullptr;
     };

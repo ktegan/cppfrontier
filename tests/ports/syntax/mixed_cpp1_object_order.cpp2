@@ -1,0 +1,20 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2, and declarations.md: Cpp2
+// declarations may be in any order. A constant, object or alias that an
+// earlier signature or member initializer names is declared before that use
+// across Cpp1 lines and an #include that cannot declare what it names, as a
+// function is: `k` and `alias_box` move past `struct Legacy`, and `N::m` past
+// `#include <vector>`. One that names a word of a Cpp1 line between, as
+// `from_cpp1` names `base`, stays after that line.
+#include <iostream>
+Box: type = { public n: int = k + N::m; }
+make: () -> alias_box = ();
+struct Legacy { int v = 4; };
+constexpr int base = 30;
+from_cpp1: int == base + 1;
+k: int == 2;
+alias_box: type == Box;
+#include <vector>
+N: namespace = { m: int == 10; }
+main: () = {
+    std::cout << Box().n << " " << make().n << " " << Legacy().v << " " << from_cpp1 << "\n";
+}

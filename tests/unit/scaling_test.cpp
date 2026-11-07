@@ -1,0 +1,209 @@
+#include <catch2/catch_all.hpp>
+#include <cppfrontier/translator.hpp>
+
+#include <ctime>
+#include <string>
+
+namespace {
+
+// The processor time translating `source(4 * size)` takes over the time
+// `source(size)` takes: about 4 for a linear pass, 16 for a quadratic one.
+template<class Source>
+auto growth(Source source, int size) -> double {
+    const auto seconds = [&](int count) {
+        const auto text = source(count);
+        const auto start = std::clock();
+        const auto result = cppfrontier::translator{}.translate_source(text);
+        const auto elapsed = static_cast<double>(std::clock() - start) / CLOCKS_PER_SEC;
+        CHECK_FALSE(result.has_errors());
+        return elapsed;
+    };
+    const auto small = seconds(size);
+    const auto large = seconds(4 * size);
+    UNSCOPED_INFO(small << " s for size " << size << ", " << large << " s for " << 4 * size);
+    return large / small;
+}
+
+auto repeat(std::string_view text, int count) -> std::string {
+    auto result = std::string{};
+    for (auto index = 0; index < count; ++index) result += text;
+    return result;
+}
+
+}
+
+TEST_CASE("a chain of postfix operators is parsed in linear time", "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        return "f: (p: _) -> int = p" + repeat("*", count) + ";\nmain: () = { }\n";
+    }, 1000) < 8);
+}
+
+TEST_CASE("a chain of UFCS calls is rendered in linear time", "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        return "g: (x: int) -> int = x + 1;\nmain: () = { x := 1; std::cout << x" +
+            repeat(".g()", count) + "; }\n";
+    }, 250) < 8);
+}
+
+TEST_CASE("an else-if chain is translated in linear time", "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{"f: (x: int) -> int = {\n"};
+        for (auto index = 0; index < count; ++index) {
+            text += (index == 0 ? "    if x == " : "    else if x == ") + std::to_string(index) +
+                " { return " + std::to_string(index) + "; }\n";
+        }
+        return text + "    return -1;\n}\nmain: () = { }\n";
+    }, 500) < 8);
+}
+
+TEST_CASE("a chain of bases is translated in linear time", "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{"B0: type = { }\n"};
+        for (auto index = 1; index < count; ++index) {
+            text += "B" + std::to_string(index) + ": type = { this: B" +
+                std::to_string(index - 1) + " = (); }\n";
+        }
+        return text + "main: () = { }\n";
+    }, 250) < 8);
+}
+
+TEST_CASE("a type of many bases is translated in linear time", "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{};
+        auto derived = std::string{"D: type = {\n"};
+        for (auto index = 0; index < count; ++index) {
+            text += "B" + std::to_string(index) + ": type = { }\n";
+            derived += "    this: B" + std::to_string(index) + " = ();\n";
+        }
+        return text + derived + "}\nmain: () = { }\n";
+    }, 150) < 8);
+}
+
+TEST_CASE("an inspect of many alternatives is translated in linear time", "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{"f: (x: int) -> int = inspect x -> int {\n"};
+        for (auto index = 0; index < count; ++index) {
+            text += "    is " + std::to_string(index) + " = " + std::to_string(index) + ";\n";
+        }
+        return text + "    is _ = -1;\n};\nmain: () = { }\n";
+    }, 250) < 8);
+}
+
+TEST_CASE("many function expressions are translated in linear time", "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{};
+        for (auto index = 0; index < count; ++index) {
+            const auto number = std::to_string(index);
+            text += "f" + number + ": () -> int = { g := :() -> int = " + number +
+                "; return g(); }\n";
+        }
+        return text + "main: () = { }\n";
+    }, 150) < 8);
+}
+
+TEST_CASE("a chain of deduced functions each calling the next is ordered in linear time",
+          "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{};
+        for (auto index = 0; index < count; ++index) {
+            text += "f" + std::to_string(index) + ": () -> _ = f" + std::to_string(index + 1) +
+                "() + 1;\n";
+        }
+        return text + "f" + std::to_string(count) + ": () -> _ = 0;\nmain: () = { }\n";
+    }, 250) < 8);
+}
+
+TEST_CASE("a chain of types each holding the next is ordered in linear time",
+          "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{};
+        for (auto index = 0; index < count; ++index) {
+            text += "T" + std::to_string(index) + ": type = { public t: T" +
+                std::to_string(index + 1) + " = (); }\n";
+        }
+        return text + "T" + std::to_string(count) + ": type = { }\nmain: () = { }\n";
+    }, 150) < 8);
+}
+
+TEST_CASE("a name of many qualifiers is resolved in linear time", "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        return "f: (x: A" + repeat("::A", count) + ") = { _ = A" + repeat("::A", count) +
+            "; }\nmain: () = { }\n";
+    }, 1000) < 8);
+}
+
+TEST_CASE("a type of many initialized members is translated in linear time",
+          "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto members = std::string{};
+        auto functions = std::string{};
+        for (auto index = 0; index < count; ++index) {
+            const auto number = std::to_string(index);
+            members += "    m" + number + ": int = " + number + ";\n";
+            functions += "    f" + number + ": (this) -> int = m" + number + ";\n";
+        }
+        return "S: type = {\n" + members + functions + "}\nmain: () = { }\n";
+    }, 250) < 8);
+}
+
+TEST_CASE("a template of many parameters is translated in linear time", "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{"f: <T0"};
+        for (auto index = 1; index < count; ++index) text += ", T" + std::to_string(index);
+        return text + "> () = { }\nmain: () = { }\n";
+    }, 1000) < 8);
+}
+
+TEST_CASE("many types with metafunctions are translated in linear time", "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{};
+        for (auto index = 0; index < count; ++index) {
+            text += "E" + std::to_string(index) + ": @enum type = { a; b; c; }\n";
+        }
+        return text + "main: () = { }\n";
+    }, 40) < 8);
+}
+
+TEST_CASE("many capturing function expressions in one function are translated in linear time",
+          "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{"main: () = {\n    x := 1;\n"};
+        for (auto index = 0; index < count; ++index) {
+            text += "    f" + std::to_string(index) + " := :() -> int = x$ + " +
+                std::to_string(index) + ";\n";
+        }
+        return text + "}\n";
+    }, 250) < 8);
+}
+
+TEST_CASE("a long else-if chain is translated in linear time", "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{"f: (s: std::string) -> int = {\n    x := s;\n"};
+        for (auto index = 0; index < count; ++index) {
+            text += std::string{index == 0 ? "    if" : "    else if"} + " x == \"" +
+                std::to_string(index) + "\" { return " + std::to_string(index) + "; }\n";
+        }
+        return text + "    return -1;\n}\n";
+    }, 150) < 8);
+}
+
+TEST_CASE("deeply nested parentheses are translated in quadratic time at most",
+          "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        return "main: () = { x := 1; y := " + std::string(count, '(') + "x" +
+            std::string(count, ')') + "; }\n";
+    }, 60) < 24);
+}
+
+TEST_CASE("a chain of constants each waiting for a later function is ordered in linear time",
+          "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{};
+        for (auto index = 0; index < count; ++index) {
+            text += "k" + std::to_string(index) + ": int == u::f() + k" +
+                std::to_string(index + 1) + ";\n";
+        }
+        return text + "k" + std::to_string(count) +
+            ": int == 0;\nu: namespace = { f: () -> int == 1; }\nmain: () = { }\n";
+    }, 250) < 8);
+}

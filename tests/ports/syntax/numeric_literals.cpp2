@@ -1,0 +1,19 @@
+// Source: common.md "Literals": Cpp2 has Cpp1's binary, integer and floating
+// point literals, with digit separators and suffixes, and UFCS calls on them.
+// A sign continues a number only after its exponent, `e` in a decimal literal
+// and `p` in a hexadecimal one, so `0x1e+2` is `0x1e + 2`, as upstream reads
+// it (Cpp1 reads one invalid pp-number).
+sq: (x: _) -> _ = x * x;
+N: i32 == 0x1e+2;
+pick: <V: int> () -> int = V;
+main: () = {
+    std::cout << 0x1F << " " << 0XabCdu << " " << 0b1010'0101 << " " << 0B11 << "\n";
+    std::cout << 1'000'000ull << " " << 0777 << " " << 123LL << " " << 5uz << " " << 7zu << "\n";
+    std::cout << 1.5e+3 << " " << 2.5E-1 << " " << 1e2f << " " << 1'0.0'1 << " " << 0x1.8p1 << " " << 0x10P-2 << "\n";
+    std::cout << N << " " << 0x1e-2 << " " << 0x1E+0x1e << " " << -0xAe-0xE << " " << pick<0x1e+4>() << "\n";
+    std::cout << "(0x1e+1)$ (1e+1:.1f)$\n";
+    std::cout << 5.sq() << " " << 1.5.sq() << " " << 0x10.sq() << " " << 0b11.sq() << " " << 1'000.sq() << " " << 3u.sq() << "\n";
+    for 0 ..< 3 do (i) std::cout << i;
+    for 1 ..= 0x3 do (i) std::cout << i;
+    std::cout << "\n";
+}

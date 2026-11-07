@@ -30,13 +30,15 @@ inline auto names_word(std::string_view text, std::string_view word) -> bool {
 
 // End of the pp-number starting at `position`. `..` is excluded because it
 // begins a Cpp2 range operator, and `.` before an identifier because `0.f()`
-// is a UFCS call.
+// is a UFCS call. A sign follows only an exponent, which is `e` in a decimal
+// literal and `p` in a hexadecimal one, so `0x1e+2` is `0x1e + 2`.
 inline auto pp_number_end(std::string_view text, std::size_t position) -> std::size_t {
+    const auto hexadecimal = text.substr(position, 2) == "0x" || text.substr(position, 2) == "0X";
     ++position;
     while (position < text.size()) {
         const auto value = text[position];
         const auto next = position + 1 < text.size() ? text[position + 1] : '\0';
-        if ((value == 'e' || value == 'E' || value == 'p' || value == 'P') &&
+        if ((hexadecimal ? value == 'p' || value == 'P' : value == 'e' || value == 'E') &&
             (next == '+' || next == '-')) {
             position += 2;
         }
@@ -55,6 +57,37 @@ inline auto pp_number_end(std::string_view text, std::size_t position) -> std::s
         }
     }
     return position;
+}
+
+// The suffix of the integer literal `text`, in any base: empty, or `u` with an
+// optional `l`, `ll` or `z`, in either order. Nullopt for any other number,
+// such as a floating or a user-defined literal.
+inline auto integer_literal_suffix(std::string_view text) -> std::optional<std::string_view> {
+    if (text.empty() || !std::isdigit(static_cast<unsigned char>(text.front()))) return std::nullopt;
+    auto digits = std::string_view{"0123456789'"};
+    auto start = std::size_t{0};
+    if (text.size() > 2 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X')) {
+        digits = "0123456789abcdefABCDEF'";
+        start = 2;
+    }
+    else if (text.size() > 2 && text[0] == '0' && (text[1] == 'b' || text[1] == 'B')) {
+        digits = "01'";
+        start = 2;
+    }
+    const auto suffix = text.substr(std::min(text.find_first_not_of(digits, start), text.size()));
+    auto rest = suffix;
+    const auto take_unsigned = [&] {
+        if (!rest.empty() && (rest.front() == 'u' || rest.front() == 'U')) rest.remove_prefix(1);
+    };
+    take_unsigned();
+    const auto unsigned_first = rest.size() != suffix.size();
+    if (rest.starts_with("ll") || rest.starts_with("LL")) rest.remove_prefix(2);
+    else if (!rest.empty() && std::string_view{"lLzZ"}.find(rest.front()) != std::string_view::npos) {
+        rest.remove_prefix(1);
+    }
+    if (!unsigned_first) take_unsigned();
+    if (!rest.empty()) return std::nullopt;
+    return suffix;
 }
 
 // Length of a string or character encoding prefix (`u8`, `u`, `U`, `L`) at
@@ -318,10 +351,22 @@ inline auto update_forward_depths(char value, delimiter_depths& depths) -> void 
 // Splits `expression:format` at the first top-level single colon outside
 // literals that does not begin an operand: a typed value or function
 // expression, as the `:` of `v == :T = (1, 2)` follows a character that no
-// operand ends with, and the `:` of `1 + :() = 2;()`, before `(` or `<`, may
-// also follow a postfix `*`, `&`, `~` or `$`.
+// operand ends with. The `:` of a function expression `1 * :() = 2;()` or
+// `1 * :<T> (v: T) = v;(2)` may also follow a postfix `*`, `&`, `~` or `$`;
+// a format that begins with `<`, as `(p*:<3)$`, has no template parameter.
 inline auto split_interpolation(std::string_view expression)
     -> std::pair<std::string_view, std::optional<std::string_view>> {
+    const auto template_parameter_list = [&](std::size_t open) {
+        auto at = expression.find_first_not_of(" \t", open + 1);
+        if (at == std::string_view::npos || std::isdigit(static_cast<unsigned char>(expression[at])) ||
+            !is_identifier_continue(expression[at])) {
+            return false;
+        }
+        while (at < expression.size() && is_identifier_continue(expression[at])) ++at;
+        at = expression.find_first_not_of(" \t", at);
+        return at != std::string_view::npos &&
+            std::string_view{">:,.="}.find(expression[at]) != std::string_view::npos;
+    };
     const auto begins_operand = [&](std::size_t colon) {
         const auto next = expression.find_first_not_of(" \t", colon + 1);
         const auto previous = expression.find_last_not_of(" \t", colon - 1);
@@ -336,7 +381,8 @@ inline auto split_interpolation(std::string_view expression)
         const auto postfix = std::string_view{"*&~$>}."}.find(before) != std::string_view::npos ||
             ((before == '+' || before == '-') && previous > 0 &&
              expression[previous - 1] == before);
-        return !postfix || expression[next] == '(' || expression[next] == '<';
+        return !postfix ||
+            expression[next] == '(' || (expression[next] == '<' && template_parameter_list(next));
     };
     auto depths = delimiter_depths{};
     for (auto position = std::size_t{0}; position < expression.size(); ++position) {

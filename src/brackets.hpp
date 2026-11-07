@@ -41,20 +41,30 @@ inline auto is_statement_word(std::string_view text) noexcept -> bool {
 // brackets left open inside its own.
 template<class Tokens>
 auto bracket_end(const Tokens& tokens, std::size_t open, std::size_t end) -> std::size_t {
-    // The closers expected, innermost last.
-    auto expected = std::string{};
+    // The depths of the open brackets of each kind, innermost last.
+    auto open_at = std::array<std::vector<std::size_t>, 3>{};
+    auto depth = std::size_t{0};
+    const auto kind = [](char bracket) {
+        return bracket == '(' || bracket == ')' ? 0 : bracket == '[' || bracket == ']' ? 1 : 2;
+    };
+    const auto last = [&](int which) {
+        return open_at[which].empty() ? std::string::npos : open_at[which].back();
+    };
     for (auto position = open; position < end; ++position) {
         const std::string_view text = tokens[position].text;
-        if (text == "(") expected += ')';
-        else if (text == "[") expected += ']';
-        else if (text == "{") expected += '}';
+        if (is_open_bracket(text)) {
+            open_at[kind(text.front())].push_back(depth++);
+        }
         else if (is_close_bracket(text)) {
-            const auto block = expected.rfind('}');
-            const auto match = expected.rfind(text.front());
+            const auto block = last(2);
+            const auto match = last(kind(text.front()));
             if (match != std::string::npos && (text == "}" || block == std::string::npos ||
                                                match > block)) {
-                expected.resize(match);
-                if (expected.empty()) return position;
+                depth = match;
+                for (auto& depths : open_at) {
+                    while (!depths.empty() && depths.back() >= depth) depths.pop_back();
+                }
+                if (depth == 0) return position;
             }
             else if (text == "}" || block == std::string::npos) {
                 return position;

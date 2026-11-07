@@ -319,12 +319,15 @@ auto with_thousands(std::uint64_t value) -> std::string {
     return result;
 }
 
+// As upstream, the output path in upper case with `_` for each other
+// character, then `_CPP2`, and `_` first when it would begin with a digit.
 auto header_guard(std::string_view output) -> std::string {
     auto result = std::string{output};
     for (auto& value : result) {
         value = std::isalnum(static_cast<unsigned char>(value))
             ? static_cast<char>(std::toupper(static_cast<unsigned char>(value))) : '_';
     }
+    if (std::isdigit(static_cast<unsigned char>(result.front()))) result.insert(0, "_");
     return result + "_CPP2";
 }
 

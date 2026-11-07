@@ -1,0 +1,39 @@
+// Source: contracts.md "Contract groups": a group is the object its name
+// names, at any scope. A program's own object named like a predefined group,
+// `testing` or `bounds_safety`, is that object; elsewhere the name is the
+// predefined `cpp2::` group, and a contract without a group reports to
+// `cpp2::cpp2_default`. Upstream reports to the predefined group by spelling.
+N: namespace = {
+    testing: cpp2::contract_group = ();
+    check: (x: int) pre<testing>(x > 0, "N::check") = { }
+}
+
+logger: (msg: * const char, copy _: std::source_location) = {
+    std::cout << "own group: " << msg << "\n";
+}
+predefined: (msg: * const char, copy _: std::source_location) = {
+    std::cout << "predefined group: " << msg << "\n";
+}
+
+checker: type = {
+    public null_safety: cpp2::contract_group = ();
+    run: (inout this, p: * int) post<null_safety>(p != nullptr, "member") = { }
+}
+
+main: () = {
+    cpp2::testing.set_handler(predefined&);
+    cpp2::bounds_safety.set_handler(predefined&);
+    cpp2::cpp2_default.set_handler(predefined&);
+    N::testing.set_handler(logger&);
+    N::check(-1);
+    assert<testing>(false, "testing");
+    assert<bounds_safety>(false, "bounds_safety before the local");
+    bounds_safety: cpp2::contract_group = ();
+    bounds_safety.set_handler(logger&);
+    assert<bounds_safety>(false, "local");
+    assert(false, "no group");
+    c: checker = ();
+    c.null_safety.set_handler(logger&);
+    c.run(nullptr);
+    std::cout << "active (c.null_safety.is_active())$\n";
+}

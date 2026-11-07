@@ -2590,12 +2590,13 @@ TEST_CASE("a typed value after an operator in an interpolation is not its format
         "    v: std::vector<int> = (1, 2);\n"
         "    std::cout << \"[(v == :std::vector<int> = (1, 2))$] [(x != :int = 5)$] \"\n"
         "        \"[(1 + :int = 2:3)$] [(p*:>3)$] [(x~:3)$] [(-x:3)$]\\n\";\n"
+        "    std::cout << \"[(p*:<3)$] [(p*:<x)$] [(p* * :<T> (v: T) = v;(2):<3)$]\\n\";\n"
         "}\n");
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
     CHECK(run_mixed_program(result.cpp1, "interpolated-typed-values") ==
-          "[true] [false] [  3] [  5] [ -6] [ -5]\n");
+          "[true] [false] [  3] [  5] [ -6] [ -5]\n[5  ] [5] [10 ]\n");
 }
 
 TEST_CASE("a labeled break or continue may skip a local's initialization",
@@ -3185,7 +3186,7 @@ TEST_CASE("deferred locals are initialized in declaration order", "[audit-gaps][
           "local variable a must be initialized before b (local variables must be initialized "
           "in the order they are declared)");
     CHECK(message("f: (out x: int, out y: int) = { y = 1; x = 2; }\n") ==
-          "local variable x must be initialized before y (local variables must be initialized "
+          "out parameter x must be initialized before y (local variables must be initialized "
           "in the order they are declared)");
     CHECK(message("main: () = { a: int; b: int; if true { b = 1; a = 2; } "
                   "else { a = 1; b = 2; } _ = a + b; }\n").find("a must be initialized before b") !=

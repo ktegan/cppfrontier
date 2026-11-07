@@ -1023,10 +1023,14 @@ auto enum_members(const std::string& name, const std::string& underlying,
 }
 
 // The enumerator value `value` as the `i64` the generated constructor takes; a
-// `u64` value above the `i64` range wraps and converts back.
+// `u64` value above the `i64` range wraps and converts back. The `i64` minimum
+// is a difference, since its magnitude is no `i64` literal.
 auto enumerator_argument(const enum_value& value) -> std::string {
     if (!value.negative && value.magnitude > range_of<std::int64_t>().max.magnitude) {
         return "cpp2::unchecked_narrow<i64>(" + to_string(value) + "u)";
+    }
+    if (value.negative && value.magnitude > range_of<std::int64_t>().max.magnitude) {
+        return "(-" + std::to_string(range_of<std::int64_t>().max.magnitude) + " - 1)";
     }
     return to_string(value);
 }
@@ -1321,7 +1325,7 @@ auto initializes_members(const ir_declaration& function) -> bool {
     return is_constructor(function) &&
         function.special_member != ir_declaration::special_member_kind::deleted_copy_constructor;
 }
-
+// The base set by a leading `Base = value;` or `this.Base = value;` statement, or nullopt.
 // The base initialized by a leading `Base = value;` statement, or nullopt.
 auto base_initializer(const statement& statement, const std::string& base_type)
     -> std::optional<std::string> {
@@ -1342,9 +1346,9 @@ auto base_initializer(const statement& statement, const std::string& base_type)
         }
         return result;
     };
-    if (without_spaces(source.substr(0, equals)) != without_spaces(base_type)) {
-        return std::nullopt;
-    }
+    auto target = without_spaces(source.substr(0, equals));
+    if (target.starts_with("this.")) target.erase(0, 5);
+    if (target != without_spaces(base_type)) return std::nullopt;
     auto value = source.substr(std::min(source.find_first_not_of(" \t\n", equals + 1), source.size()));
     while (!value.empty() && (std::isspace(static_cast<unsigned char>(value.back())) ||
                               value.back() == ';')) {
@@ -1379,15 +1383,17 @@ auto apply_base_initializers(ir_declaration& type) -> void {
                                                   is_helper ? base->name : base->type.text)) {
                     initializers.push_back({is_assignment && is_helper ? base->name
                                                                        : base_type(*base),
-                                            std::move(*value), !(is_assignment && is_helper)});
+                                            std::move(*value), !(is_assignment && is_helper),
+                                            {}, false, is_helper ? base->type : type_id{}});
                     ++next;
                     continue;
                 }
             }
             if (is_assignment && is_helper) continue;
             if (has_that) initializers.push_back({base_type(*base), "that", true});
-            else if (!is_assignment && !is_helper && !base->body.empty()) {
-                initializers.push_back({base->type.text, base->body.source(), true});
+            else if (!is_assignment && !base->body.empty()) {
+                initializers.push_back({base_type(*base), base->body.source(), true, {}, false,
+                                        is_helper ? base->type : type_id{}});
             }
         }
         function.initializer_statements = next;
@@ -1417,6 +1423,13 @@ auto member_initializer(const statement& statement, std::string_view name)
         value.remove_suffix(1);
     }
     return std::string{value};
+}
+
+// Whether an initializer is `()` or `{}`, which evaluates no value.
+auto is_empty_list(const parsed_expression& value) -> bool {
+    const auto& tokens = value.tree().tokens;
+    return tokens.size() == 2 && ((tokens[0].text == "(" && tokens[1].text == ")") ||
+                                  (tokens[0].text == "{" && tokens[1].text == "}"));
 }
 
 // As upstream, each constructor and `operator=` assignment sets the bases and
@@ -1452,6 +1465,12 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
         auto& target = is_assignment ? function.that_assignments : function.member_initializers;
         auto initializers = std::vector<ir_declaration::member_initializer>{};
         auto next = std::size_t{0};
+        // A constructor's preconditions precede the first value it initializes
+        // a member with, its declared initializer included.
+        const auto checks_preconditions = std::any_of(function.contracts.begin(),
+            function.contracts.end(), [](const function_contract& contract) {
+                return !contract.is_post && contract.group != "unevaluated";
+            });
         // Leading `out` parameter initializations are kept with the next member's.
         const auto out_initialization = [&]() -> const statement* {
             if (statements == nullptr || next >= statements->size()) return nullptr;
@@ -1486,7 +1505,7 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
                 if (*value != "_") {
                     initializers.push_back({as_base ? base_type(*object) : object->name,
                                             *value, as_base, statement->id, false,
-                                            as_base ? type_id{} : object->type});
+                                            is_base_member(*object) ? type_id{} : object->type});
                 }
             }
             else if (has_that) {
@@ -1508,15 +1527,34 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
                 else if (is_base_member(*object)) {
                     initializers.push_back({object->type.text, object->body.source(), true});
                 }
+                else if (is_helper) {
+                    initializers.push_back({object->base_helper, object->body.source(), true, {},
+                                            false, object->type});
+                }
+                else if (checks_preconditions && !is_empty_list(object->body)) {
+                    initializers.push_back({object->name, object->body.source()});
+                }
             }
-            else if (statements != nullptr && !function.is_generated && !object->is_generated &&
-                     !is_helper) {
+            else if (statements != nullptr && !function.is_generated && !object->is_generated) {
                 // A base is initialized by its type name; a metafunction
                 // initializes the members it generates.
                 const auto& base_or_name =
                     is_base_member(*object) ? object->type.text : object->name;
                 const auto position = std::to_string(object->span.begin.line) + ":" +
                     std::to_string(object->span.begin.column);
+                // The statement here may set a member declared earlier, too late.
+                auto late = std::string{};
+                for (const auto* earlier : objects) {
+                    if (earlier == object) break;
+                    const auto& earlier_name =
+                        is_base_member(*earlier) ? earlier->type.text : earlier->name;
+                    if (statement != nullptr &&
+                        (is_base_member(*earlier) ? base_initializer(*statement, earlier_name)
+                                                  : member_initializer(*statement, earlier_name))) {
+                        late = " - '" + earlier_name + " = ...' comes too late, since the "
+                            "statements that begin the body set the members in declaration order";
+                    }
+                }
                 diagnostics.push_back({
                     "member-not-initialized", diagnostic_severity::error,
                     statement != nullptr ? statement->span : function.span,
@@ -1532,7 +1570,7 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
                             " needs a default initializer, since no statement can name it"
                         : "in operator=, expected '" + base_or_name + " = ...' initialization "
                           "statement (because type scope object '" + base_or_name +
-                          "' does not have a default initializer)"});
+                          "' does not have a default initializer)" + late});
             }
         }
         const auto initialized = next;
@@ -1577,9 +1615,8 @@ auto add_that_mentions(const expression_text& parsed, that_mentions& output) -> 
             continue;
         }
         if (is_function_expression_name(text(index))) {
-            const auto found = std::find_if(output.expressions.begin(), output.expressions.end(),
-                [&](const auto& value) { return value.name == text(index); });
-            if (found == output.expressions.end()) continue;
+            const auto* found = find_function_expression(output.expressions, text(index));
+            if (found == nullptr) continue;
             for (const auto& capture : found->captures) {
                 add_that_mentions(capture.expression.tree(), output);
             }
@@ -1958,6 +1995,24 @@ auto apply_cpp1_rule_of_zero(const ir_declaration& declaration,
                 "the rule of zero requires no copy/move/destructor functions"});
         }
     }
+    // Without a constructor, Cpp1's default constructor value-initializes each base.
+    if (std::any_of(declaration.members.begin(), declaration.members.end(),
+                    [](const auto& member) { return is_constructor(member); })) {
+        return;
+    }
+    for (const auto& member : declaration.members) {
+        auto value = std::string{};
+        for (const auto character : member.body.source()) {
+            if (!std::isspace(static_cast<unsigned char>(character))) value += character;
+        }
+        if (is_base_member(member) && !value.empty() && value != "()") {
+            diagnostics.push_back({
+                "rule-of-zero-base-initializer", diagnostic_severity::error, member.span,
+                "a @cpp1_rule_of_zero type without a constructor leaves its bases to Cpp1's "
+                "default constructor, which ignores the initializer of 'this: " +
+                    member.type.text + "' - write 'operator=: (out this)' to use it"});
+        }
+    }
 }
 
 // `@linear`: a move-only type whose values a function must consume exactly
@@ -2266,11 +2321,16 @@ auto apply_unit(metafunction_context& context) -> void {
     auto exponents = std::vector<std::string>{};
     const auto& arguments = *metaclass_arguments_of(declaration, "unit");
     for (auto index = std::size_t{1}; index < arguments.size(); ++index) {
-        const auto& exponent = arguments[index];
+        // An integer literal, as an enumerator's value.
+        const auto literal = integer_literal(arguments[index]);
         auto value = 0;
-        const auto end = exponent.data() + exponent.size();
-        const auto [parsed, error] = std::from_chars(exponent.data(), end, value);
-        if (exponents.size() == dimension_count || error != std::errc{} || parsed != end) {
+        auto parsed = std::from_chars_result{};
+        if (literal) {
+            const auto& [digits, base] = *literal;
+            parsed = std::from_chars(digits.data(), digits.data() + digits.size(), value, base);
+            if (arguments[index].starts_with('-')) value = -value;
+        }
+        if (exponents.size() == dimension_count || !literal || parsed.ec != std::errc{}) {
             diagnostics.push_back({
                 "unit-dimension", diagnostic_severity::error, declaration.span,
                 "'@unit' takes the underlying type and up to " + std::to_string(dimension_count) +

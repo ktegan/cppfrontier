@@ -21,6 +21,16 @@ constexpr std::array<std::string_view, 26> punctuators{{
     "&&", "||", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "::", ".*", "..",
 }};
 
+// A node that takes `children` by move; a braced list would copy each subtree.
+template<class... Children>
+auto node(expression_kind kind, std::size_t first, std::size_t last, std::size_t op,
+          Children&&... children) -> expression {
+    auto result = expression{kind, first, last, op, {}};
+    result.children.reserve(sizeof...(children));
+    (result.children.push_back(std::forward<Children>(children)), ...);
+    return result;
+}
+
 auto is_identifier_start(char value) -> bool {
     return std::isalpha(static_cast<unsigned char>(value)) || value == '_';
 }
@@ -215,8 +225,8 @@ private:
             !detail::is_statement_word(text(start + 1))) {
             ++position_;
             if (auto operand = assignment()) {
-                return expression{expression_kind::argument, start, operand->last, start,
-                                  {*std::move(operand)}};
+                return node(expression_kind::argument, start, operand->last, start,
+                            *std::move(operand));
             }
             position_ = start;
         }
@@ -237,8 +247,8 @@ private:
         }
         const auto first = lhs->first;
         const auto last = rhs->last;
-        return expression{expression_kind::assignment, first, last, op_index,
-                          {*std::move(lhs), *std::move(rhs)}};
+        return node(expression_kind::assignment, first, last, op_index,
+                    *std::move(lhs), *std::move(rhs));
     }
 
     auto conditional() -> std::optional<expression> {
@@ -251,9 +261,9 @@ private:
             if (auto when_false = assignment()) {
                 const auto first = condition->first;
                 const auto last = when_false->last;
-                return expression{expression_kind::conditional, first, last, question,
-                                  {*std::move(condition), *std::move(when_true),
-                                   *std::move(when_false)}};
+                return node(expression_kind::conditional, first, last, question,
+                            *std::move(condition), *std::move(when_true),
+                            *std::move(when_false));
             }
         }
         position_ = question;
@@ -300,8 +310,8 @@ private:
             }
             const auto first = operand->first;
             const auto last = type->last;
-            operand = expression{expression_kind::is_as, first, last, op,
-                                 {*std::move(operand), *std::move(type)}};
+            operand = node(expression_kind::is_as, first, last, op,
+                           *std::move(operand), *std::move(type));
         }
         return operand;
     }
@@ -334,12 +344,12 @@ private:
             position_ += 2;
         }
         if (position_ == start && !is_tuple_pattern(matched)) return std::nullopt;
-        auto alternative = expression{expression_kind::alternative, op, position_, op,
-                                      {std::move(matched), std::move(destructuring),
-                                       std::move(alternatives), std::move(binding), empty(),
-                                       empty()}};
-        return expression{expression_kind::pattern_test, subject.first, position_, op,
-                          {std::move(subject), std::move(alternative)}};
+        auto alternative = node(expression_kind::alternative, op, position_, op,
+                                std::move(matched), std::move(destructuring),
+                                std::move(alternatives), std::move(binding), empty(),
+                                empty());
+        return node(expression_kind::pattern_test, subject.first, position_, op,
+                    std::move(subject), std::move(alternative));
     }
 
     // `is` takes a value when its operand is parenthesized, a literal
@@ -380,10 +390,10 @@ private:
             position_ = start;
             return std::nullopt;
         }
-        auto result = expression{expression_kind::comprehension, start, start, start,
-                                 {*std::move(range),
-                                  expression{expression_kind::name, do_index + 2, do_index + 3,
-                                             do_index + 2, {}}}};
+        auto result = node(expression_kind::comprehension, start, start, start,
+                           *std::move(range),
+                           expression{expression_kind::name, do_index + 2, do_index + 3,
+                                      do_index + 2, {}});
         position_ = do_index + 4;
         if (at("if")) {
             const auto body = top_level(position_ + 1, [&](std::size_t at) {
@@ -434,8 +444,8 @@ private:
             position_ = start;
             return std::nullopt;
         }
-        auto result = expression{expression_kind::inspect, start, *close + 1, start,
-                                 {*std::move(subject), sequence(arrow + 1, brace)}};
+        auto result = node(expression_kind::inspect, start, *close + 1, start,
+                           *std::move(subject), sequence(arrow + 1, brace));
         position_ = brace + 1;
         while (position_ < *close) {
             auto parsed = alternative(*close);
@@ -458,7 +468,7 @@ private:
         const auto op = position_++;
         auto matched = bounded(close, [&] { return pattern(text(op) == "is"); });
         if (!matched) return std::nullopt;
-        auto result = expression{expression_kind::alternative, op, op, op, {*std::move(matched)}};
+        auto result = node(expression_kind::alternative, op, op, op, *std::move(matched));
         if (text(op) == "is" && (at("(") || at("|") || at("as") || at("if"))) {
             const auto empty = [&] {
                 return expression{expression_kind::sequence, position_, position_, position_, {}};
@@ -546,14 +556,14 @@ private:
         }
         if (start != operand->first) {
             const auto last = operand->last;
-            operand = expression{expression_kind::prefix, start, last, start, {*std::move(operand)}};
+            operand = node(expression_kind::prefix, start, last, start, *std::move(operand));
         }
         if (at("..<") || at("..=")) {
             const auto op = position_++;
             if (auto rhs = assignment()) {
                 const auto last = rhs->last;
-                return expression{expression_kind::range, start, last, op,
-                                  {*std::move(operand), *std::move(rhs)}};
+                return node(expression_kind::range, start, last, op,
+                            *std::move(operand), *std::move(rhs));
             }
             position_ = op;
         }
@@ -587,16 +597,16 @@ private:
                 }
                 const auto first = operand->first;
                 const auto last = member->last;
-                operand = expression{expression_kind::member, first, last, op,
-                                     {*std::move(operand), *std::move(member)}};
+                operand = node(expression_kind::member, first, last, op,
+                               *std::move(operand), *std::move(member));
             }
             else if (value == "++" || value == "--" || value == "..." || value == "$" ||
                      (value == "?" && try_operator_) || value == "~" ||
                      ((value == "*" || value == "&") && is_postfix_dereference(op))) {
                 ++position_;
                 const auto first = operand->first;
-                operand = expression{expression_kind::postfix, first, position_, op,
-                                     {*std::move(operand)}};
+                operand = node(expression_kind::postfix, first, position_, op,
+                               *std::move(operand));
             }
             else {
                 break;
@@ -619,8 +629,8 @@ private:
         const auto close = matching_close(open);
         if (!close) return std::nullopt;
         position_ = *close + 1;
-        return expression{expression_kind::call, callee.first, position_, open,
-                          {std::move(callee), sequence(open + 1, *close)}};
+        return node(expression_kind::call, callee.first, position_, open,
+                    std::move(callee), sequence(open + 1, *close));
     }
 
     // `decltype(e)`, which `::` may follow.
@@ -772,8 +782,8 @@ private:
         const auto colon = text(name + 1) == "..." ? name + 2 : name + 1;
         if (kind(name) == expression_token_kind::identifier && text(colon) == ":" &&
             colon + 1 < end) {
-            return expression{expression_kind::parameter, begin, end, name,
-                              {sequence(colon + 1, end)}};
+            return node(expression_kind::parameter, begin, end, name,
+                        sequence(colon + 1, end));
         }
         return expression{expression_kind::sequence, begin, end, begin, {}};
     }
@@ -843,8 +853,8 @@ private:
             return std::nullopt;
         }
         const auto last = value->last;
-        return expression{expression_kind::typed_value, start, last, equals,
-                          {std::move(type), *std::move(value)}};
+        return node(expression_kind::typed_value, start, last, equals,
+                    std::move(type), *std::move(value));
     }
 
     // `type` before a name marks it a dependent type, `type T::x`.

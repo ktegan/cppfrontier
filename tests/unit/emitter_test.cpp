@@ -534,3 +534,37 @@ TEST_CASE("an #include with spaces after # is an include", "[emitter][hunt]") {
     CHECK(cpp1.find("auto f(cpp2::impl::in<Mine> m) -> void;") > cpp1.find("#  include \"mine.h\""));
     CHECK(cpp1.find("#  include \"other.h\"") != std::string::npos);
 }
+
+TEST_CASE("an include of a .h2 file may end with a comment or a carriage return", "[emitter][hunt]") {
+    const auto cpp1 = translated(
+        "#include \"a.h2\" // first\n"
+        "f: () = { }\n"
+        "#include \"b.h2\"  /* second */\n"
+        "#include \"c.h2\"\r\n");
+    CHECK(cpp1.find("#include \"a.h\" // first") != std::string::npos);
+    CHECK(cpp1.find("#include \"b.h\"  /* second */") != std::string::npos);
+    CHECK(cpp1.find("#include \"c.h\"") != std::string::npos);
+    auto options = cppfrontier::translation_options{};
+    options.pure_cpp2 = true;
+    CHECK_FALSE(cppfrontier::translator{}.translate_source(
+        "#include \"a.h2\" // first\nf: () = { }\n", options).has_errors());
+}
+
+TEST_CASE("a repeated #include of the source is copied each time", "[emitter][hunt]") {
+    const auto cpp1 = translated(
+        "#include \"list.inc\"\n"
+        "#include \"list.inc\"\n"
+        "f: () = { }\n"
+        "#define X 1\n"
+        "#include \"list.inc\"\n"
+        "#include <iostream>\n"
+        "g: () = { std::cout << 1; }\n");
+    auto count = 0;
+    for (auto at = cpp1.find("#include \"list.inc\""); at != std::string::npos;
+         at = cpp1.find("#include \"list.inc\"", at + 1)) {
+        ++count;
+    }
+    CHECK(count == 3);
+    CHECK(cpp1.find("#include <iostream>", cpp1.find("#include <iostream>") + 1) ==
+          std::string::npos);
+}

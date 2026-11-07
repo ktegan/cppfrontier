@@ -10,6 +10,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <unordered_map>
 #include <utility>
 #include "ir_walk.hpp"
 #include "lowering_detail.hpp"
@@ -483,25 +484,22 @@ auto value_initialized_type(const type_id& type) -> std::string {
     return is_simple_type_specifier(type) ? spelling : "std::type_identity_t<" + spelling + ">";
 }
 
-// Whether `type` is `cpp1_ref<T>` or `cpp1_rvalue_ref<T>`, which a braced
-// value binds and `T{x}` does not.
-auto names_cpp1_reference(const type_id& type) -> bool {
-    if (type.kind != type_kind::name || type.components.empty()) return false;
-    const auto& name = type.components.back().identifier;
-    return name == "cpp1_ref" || name == "cpp1_rvalue_ref";
-}
-
 // The type that a braced value initializing `type` names, or empty for a
-// deduced type or a reference.
-auto braced_value_type(const type_id& type) -> std::string {
-    return type.core().is_wildcard() || names_cpp1_reference(type)
-        ? std::string{} : value_initialized_type(type);
+// deduced type or a reference (`cpp1_ref<T>` or an alias of one), which a
+// braced value binds and `T{x}` does not.
+auto braced_value_type(const type_id& type, const scope_model* scopes, scope_point point)
+    -> std::string {
+    const auto reference = scopes != nullptr ? is_reference_type(type, *scopes, point)
+        : type.kind == type_kind::name && !type.components.empty() &&
+            (type.components.back().identifier == "cpp1_ref" ||
+             type.components.back().identifier == "cpp1_rvalue_ref");
+    return type.core().is_wildcard() || reference ? std::string{} : value_initialized_type(type);
 }
 
 // The type that a grouped `(x)` initializing `type` names, also empty for a
 // `decltype` type or one of `parameters`, which may be a reference that `{x}`
 // binds (`forward x: T` deduces one).
-auto grouped_value_type(const type_id& type,
+auto grouped_value_type(const type_id& type, const scope_model* scopes, scope_point point,
                         const std::vector<template_parameter>& parameters = {}) -> std::string {
     const auto names_parameter = type.kind == type_kind::name && type.components.size() == 1 &&
         !type.components.front().has_arguments &&
@@ -509,8 +507,8 @@ auto grouped_value_type(const type_id& type,
             return parameter.is_type_parameter() &&
                 parameter.name == type.components.front().identifier;
         });
-    return type.kind == type_kind::decltype_of || names_parameter ? std::string{}
-                                                                  : braced_value_type(type);
+    return type.kind == type_kind::decltype_of || names_parameter
+        ? std::string{} : braced_value_type(type, scopes, point);
 }
 
 // `= 5` stays an expression; `= (1, 2)`, `= (x)` and `= ()` initialize a
@@ -527,7 +525,9 @@ auto render_default_argument(const parsed_expression& text, const type_id& type,
         options.point = point;
     }
     if (is_braced_initializer(text)) {
-        return (is_list_initializer(text) ? braced_value_type(type) : grouped_value_type(type)) +
+        return (is_list_initializer(text)
+                    ? braced_value_type(type, options.scopes, options.point)
+                    : grouped_value_type(type, options.scopes, options.point)) +
             render_object_initializer(text, options);
     }
     auto result = render_cpp1_expression(text, options);
@@ -829,7 +829,8 @@ auto place_on_line(const lowering_options& options, line_text& output,
 }
 
 // `if (flags && group.is_active() && !(condition) ) { group.report_violation(message); }`,
-// with the last uses of the contract statement `source`, if any.
+// with the last uses of the contract statement `source`, if any. A group that
+// is not a name is evaluated once, after the flags, as `cpp2_group`.
 auto render_contract_check(const statement::contract_form& form,
                            const lowering_options& expression_options,
                            const statement* source = nullptr) -> std::string {
@@ -842,13 +843,20 @@ auto render_contract_check(const statement::contract_form& form,
     };
     auto group = form.group.empty() || form.group == "_" || form.group == "default"
         ? std::string{"cpp2_default"} : form.group;
+    auto bound_group = std::string{};
     static constexpr auto predefined = std::array<std::string_view, 5>{
         "cpp2_default", "bounds_safety", "null_safety", "type_safety", "testing"};
-    if (std::find(predefined.begin(), predefined.end(), group) != predefined.end()) {
+    // A predefined group's name, unless it names a declaration of the program.
+    if (std::find(predefined.begin(), predefined.end(), group) != predefined.end() &&
+        (form.group != group || expression_options.scopes == nullptr ||
+         expression_options.scopes->lookup(group, expression_options.point) == nullptr)) {
         group = "cpp2::" + group;
     }
     else {
         // A group may be an expression, such as `pre<this>` or `assert<group*>`.
+        constexpr auto name_characters = std::string_view{
+            "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_:"};
+        const auto is_name = group.find_first_not_of(name_characters) == std::string::npos;
         auto group_options = cpp1_expression_options{expression_options};
         group_options.last_uses = nullptr;
         group = render_cpp1_expression(group, group_options);
@@ -862,10 +870,12 @@ auto render_contract_check(const statement::contract_form& form,
             }
             return true;
         };
-        if (group.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
-                                    "0123456789_:") != std::string::npos &&
-            !parenthesized()) {
+        if (group.find_first_not_of(name_characters) != std::string::npos && !parenthesized()) {
             group = "(" + group + ")";
+        }
+        if (!is_name) {
+            bound_group = group;
+            group = "cpp2_group";
         }
     }
     auto condition = std::string{};
@@ -877,8 +887,14 @@ auto render_contract_check(const statement::contract_form& form,
         : "CPP2_CONTRACT_MSG(" + render_cpp1_expression(form.message,
               options(text_key::part::message)) + ")";
     const auto checked = render_cpp1_expression(form.condition, options(text_key::part::condition));
-    const auto check = "if (" + condition + group + ".is_active() && !(" + checked + ") ) { " +
-        group + ".report_violation(" + message + "); }";
+    auto check = "if (" + (bound_group.empty() ? condition : std::string{}) + group +
+        ".is_active() && !(" + checked + ") ) { " + group + ".report_violation(" + message + "); }";
+    if (!bound_group.empty()) {
+        check = "{ auto&& cpp2_group = " + bound_group + "; " + check + " }";
+        if (!condition.empty()) {
+            check = "if (" + condition.substr(0, condition.size() - 4) + ") " + check;
+        }
+    }
     // A constant evaluation cannot read the group, so it checks the condition
     // and fails to be a constant expression on a violation.
     if (!expression_options.constant_evaluable) return check;
@@ -2388,22 +2404,31 @@ auto render_member_initializers(const ir_declaration& declaration,
         const auto prefix = (output.checked || checks.empty() ? std::string{}
                                                               : std::string{checks} + ", ") +
             out_initializations;
+        // A helper base, an aggregate, is given its member constructed as
+        // `m{value}` would be, `H{T{value}}`, which may call an explicit
+        // constructor and take a list.
+        const auto held = from_that || !initializer.is_base || initializer.type.empty()
+            ? std::string{}
+            : braced_value_type(initializer.type, options.scopes, options.point);
+        const auto close = std::string{held.empty() ? "}" : "}}"};
         if (!prefix.empty() && (from_that || !is_empty_initializer(value.source()))) {
             auto items = from_that ? std::vector{render_base_from_that(initializer)}
                 : is_expression_list(value) ? render_cpp1_expression_items(value, options)
                 : std::vector{render_cpp1_expression(value, options)};
             items.front() = "(" + prefix + items.front() + ")";
-            result += name + "{";
+            result += name + "{" + (held.empty() ? "" : held + "{");
             for (auto index = std::size_t{0}; index < items.size(); ++index) {
                 result += (index == 0 ? "" : ", ") + items[index];
             }
-            result += std::string{"}"} + expansion;
+            result += close + expansion;
             output.checked = !checks.empty();
             out_initializations.clear();
             continue;
         }
         result += from_that
             ? name + "{" + render_base_from_that(initializer) + "}"
+            : !held.empty()
+            ? name + "{" + held + render_object_initializer(value, options) + "}"
             : initializer.is_base || is_braced_initializer(value)
             ? name + render_object_initializer(value, options)
             : name + "{" + render_cpp1_expression(value, options) + "}";
@@ -2790,9 +2815,13 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         expression_options_with_out.braced_return_list = has_typed_return(declaration);
         if (has_typed_return(declaration) &&
             return_form_of(declaration) == return_form::declared) {
-            expression_options_with_out.braced_return_type = braced_value_type(declaration.type);
+            expression_options_with_out.braced_return_type =
+                braced_value_type(declaration.type, expression_options_with_out.scopes,
+                                  expression_options_with_out.point);
             expression_options_with_out.grouped_return_type =
-                grouped_value_type(declaration.type, declaration.template_parameters);
+                grouped_value_type(declaration.type, expression_options_with_out.scopes,
+                                   expression_options_with_out.point,
+                                   declaration.template_parameters);
         }
         if (declaration.function_statements) {
             auto body = line_text{result + member_initializers + " {\n"};
@@ -3080,6 +3109,8 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             earlier_names.merge(member_declaration_names(*member));
         }
         const auto defined_after = nested_types_defined_after(declaration);
+        const auto has_constructor = std::any_of(declaration.members.begin(),
+            declaration.members.end(), [](const auto& member) { return is_constructor(member); });
         for (const auto* placed_member : order) {
             const auto& member = *placed_member;
             const auto is_defined_after = std::ranges::find(defined_after, &member) !=
@@ -3091,11 +3122,14 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 continue;
             }
             // A helper base compares as its member does, for the type's
-            // defaulted comparisons.
+            // defaulted comparisons. Each constructor of the type gives the
+            // helper its member's default initializer, which may name the
+            // type's members; without one, Cpp1's default constructor uses
+            // the helper's own.
             if (!member.base_helper.empty()) {
                 helpers += "struct " + member.base_helper + " { " +
                     render_cpp1_type_declaration(member.type, render_name(member.name)) +
-                    (member.body.empty() ? "" : " " +
+                    (member.body.empty() || has_constructor ? "" : " " +
                         render_object_initializer(member.body, expression_options)) +
                     "; auto operator<=>(" + member.base_helper +
                     " const&) const = default; };\n";
@@ -3830,8 +3864,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     // such a line before it other than `std`, which only a header may
     // declare, or after an `#include` or import there any name but its own
     // parameters' and those of Cpp2 and the runtime, stays in source order.
-    auto cpp1_words = std::map<std::string, std::uint32_t, std::less<>>{};
-    auto first_include = std::numeric_limits<std::uint32_t>::max();
+    // Each word with the lines that hold it, in order.
+    auto cpp1_words = std::map<std::string, std::vector<std::uint32_t>, std::less<>>{};
+    auto include_lines = std::vector<std::uint32_t>{};
     for (auto index = prologue ? prologue->end : code_begin_index(source);
          index < source.lines().size(); ++index) {
         const auto& line = source.lines()[index];
@@ -3842,7 +3877,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             continue;
         }
         if (line.category == source_category::import || !include_header(line.text).empty()) {
-            first_include = std::min(first_include, number);
+            include_lines.push_back(number);
         }
         const auto text = std::string_view{line.text};
         for (auto position = std::size_t{0}; position < text.size();) {
@@ -3850,7 +3885,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             while (end < text.size() && detail::is_identifier_continue(text[end])) ++end;
             if (end == position) ++end;
             else if (!std::isdigit(static_cast<unsigned char>(text[position]))) {
-                cpp1_words.emplace(text.substr(position, end - position), number);
+                auto& lines = cpp1_words[std::string{text.substr(position, end - position)}];
+                if (lines.empty() || lines.back() != number) lines.push_back(number);
             }
             position = end;
         }
@@ -3867,8 +3903,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         return std::any_of(names.begin(), names.end(), [&](const auto& name) {
             if (cpp2_names.contains(name) || own.contains(name)) return false;
             const auto word = cpp1_words.find(name);
-            return line > first_include ||
-                (name != "std" && word != cpp1_words.end() && word->second < line);
+            return (!include_lines.empty() && line > include_lines.front()) ||
+                (name != "std" && word != cpp1_words.end() && word->second.front() < line);
         });
     };
     const auto signature_names_cpp1 = [&](const ir_declaration& declaration) {
@@ -4126,24 +4162,38 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         }
     };
     const auto find_late_calls = [&](const std::vector<const ir_declaration*>& functions) {
-        const auto later = [&](const ir_declaration& user, const ir_declaration& callee) {
-            return members_defined_late.contains(&callee) ||
-                at(callee.span.begin) > at(user.span.begin);
-        };
-        for (auto changed = true; changed;) {
-            changed = false;
-            for (const auto* member : functions) {
-                if (members_defined_late.contains(member)) continue;
-                const auto names_later = names_any(*member, [&](const std::string& part) {
-                    return std::ranges::any_of(functions, [&](const auto* callee) {
-                        return callee != member && callee->name == part &&
-                            deduces_result_type(*callee) && later(*member, *callee);
-                    });
-                });
-                if (names_later) {
-                    members_defined_late.insert(member);
-                    changed = true;
+        auto deduced_members = std::multimap<std::string, std::size_t>{};
+        for (std::size_t index = 0; index < functions.size(); ++index) {
+            if (deduces_result_type(*functions[index])) {
+                deduced_members.emplace(functions[index]->name, index);
+            }
+        }
+        // The functions that name each deduced one, and those late at first:
+        // named late, or naming a later deduced one.
+        auto users = std::vector<std::vector<std::size_t>>(functions.size());
+        auto pending = std::vector<std::size_t>{};
+        for (std::size_t index = 0; index < functions.size(); ++index) {
+            const auto* member = functions[index];
+            auto late = members_defined_late.contains(member);
+            static_cast<void>(names_any(*member, [&](const std::string& part) {
+                for (auto [entry, last] = deduced_members.equal_range(part); entry != last; ++entry) {
+                    const auto* callee = functions[entry->second];
+                    if (callee == member) continue;
+                    users[entry->second].push_back(index);
+                    if (at(callee->span.begin) > at(member->span.begin)) late = true;
                 }
+                return false;
+            }));
+            if (late) {
+                members_defined_late.insert(member);
+                pending.push_back(index);
+            }
+        }
+        while (!pending.empty()) {
+            const auto callee = pending.back();
+            pending.pop_back();
+            for (const auto user : users[callee]) {
+                if (members_defined_late.insert(functions[user]).second) pending.push_back(user);
             }
         }
     };
@@ -4548,6 +4598,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     struct member_index final {
         std::multimap<std::string, named_object> objects;
         std::multimap<std::string, const ir_declaration*> declared;
+        // The using-directives, `using N::_;`, with their namespaces.
+        std::vector<named_object> directives;
     };
     // The Cpp1 text of each declaration that may move, and the declarations of
     // its member list that the text names.
@@ -4560,6 +4612,14 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     auto rendered_objects =
         std::map<std::pair<const ir_declaration*, const member_index*>, rendered_object>{};
     auto member_indexes = std::map<const std::vector<ir_declaration>*, member_index>{};
+    auto complete_names_of = std::map<const ir_declaration*, std::set<std::string>>{};
+    const auto complete_names = [&](const ir_declaration& value) -> const std::set<std::string>& {
+        auto found = complete_names_of.find(&value);
+        if (found == complete_names_of.end()) {
+            found = complete_names_of.emplace(&value, complete_type_names(value)).first;
+        }
+        return found->second;
+    };
     const auto position = [](source_position value) { return std::pair{value.line, value.column}; };
     // The names in a function expression's source, which its placeholder in
     // rendered text stands for until it is substituted.
@@ -4633,6 +4693,10 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     self(self, member.members);
                     path.pop_back();
                 }
+                else if (member.kind == declaration_kind::using_declaration &&
+                         using_declared_name(member) == "_") {
+                    found->second.directives.push_back(named_object{&member, path});
+                }
                 else if ((member.kind == declaration_kind::object && member.cpp1_text.empty() &&
                           !constants_defined_late.contains(&member) &&
                           !declared_at_definition.contains(&member)) ||
@@ -4649,15 +4713,24 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         add(add, members);
         return found->second;
     };
-    const auto has_cpp1_line = [&](std::uint32_t from, std::uint32_t to) {
-        for (auto line = from; line < to && line <= source.lines().size(); ++line) {
-            const auto category = source.lines()[line - 1].category;
-            if (category != source_category::cpp2 && category != source_category::empty &&
-                category != source_category::comment) {
-                return true;
+    // Whether a Cpp1 line or directive from line `from` to before `to` may
+    // declare or include what `declaration` names: a word of such a line other
+    // than `std` and Cpp1 keywords, or, after an `#include` or import there,
+    // any name not declared in Cpp2.
+    const auto cpp1_between = [&](std::uint32_t from, std::uint32_t to,
+                                  const ir_declaration& declaration) {
+        const auto within = [&](std::uint32_t line) { return line >= from && line < to; };
+        const auto included = std::ranges::any_of(include_lines, within);
+        return names_any(declaration, [&](const std::string& part) {
+            if (cpp2_names.contains(part) || is_cpp1_reserved_name(part) ||
+                is_fundamental_type_keyword(part)) {
+                return false;
             }
-        }
-        return false;
+            if (included) return true;
+            const auto word = cpp1_words.find(part);
+            return part != "std" && word != cpp1_words.end() &&
+                std::ranges::any_of(word->second, within);
+        });
     };
     // Calls `emit` with each object that `rendered`, the text of `members[index]`,
     // names and that moves before it, and returns whether any did.
@@ -4668,8 +4741,23 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         const auto& user = members[index];
         const auto& entries = index_of(members);
         auto visiting = std::set<const ir_declaration*>{};
-        // `user` and the types being moved before it for it.
-        auto holders = std::vector<const ir_declaration*>{&user};
+        // `user` and the types being moved before it for it, and how many of
+        // those that are types need each name complete.
+        auto holders = std::multiset<const ir_declaration*>{};
+        auto held_by_holders = std::map<std::string, std::size_t>{};
+        const auto push_holder = [&](const ir_declaration& holder) {
+            holders.insert(&holder);
+            if (!is_type(holder)) return;
+            for (const auto& name : complete_names(holder)) ++held_by_holders[name];
+        };
+        const auto pop_holder = [&](const ir_declaration& holder) {
+            holders.erase(holders.find(&holder));
+            if (!is_type(holder)) return;
+            for (const auto& name : complete_names(holder)) {
+                if (--held_by_holders[name] == 0) held_by_holders.erase(name);
+            }
+        };
+        push_holder(user);
         auto moved = false;
         const auto after_user = [&](const ir_declaration& value) {
             return position(value.span.begin) > position(user.span.end);
@@ -4729,14 +4817,18 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             // A type may name a type that holds it whole, or one of `user` and
             // the types moved for it when one of them does, unless it holds
             // that type whole too, since every type is declared ahead.
-            const auto names = complete_type_names(*object);
-            const auto held = [&](const ir_declaration* holder) {
-                if (!is_type(*holder)) return false;
-                const auto holds = complete_type_names(*holder);
+            const auto& names = complete_names(*object);
+            const auto holds_object = [&](const std::set<std::string>& holds) {
                 return holds.contains(object->name) || std::ranges::any_of(entry.path,
                     [&](const auto* space) { return holds.contains(space->name); });
             };
-            const auto chain_holds = std::ranges::any_of(holders, held);
+            const auto held = [&](const ir_declaration* holder) {
+                return is_type(*holder) && holds_object(complete_names(*holder));
+            };
+            const auto chain_holds = held_by_holders.contains(object->name) ||
+                std::ranges::any_of(entry.path, [&](const auto* space) {
+                    return held_by_holders.contains(space->name);
+                });
             // Whether the definition of `type` uses `name` where it needs that
             // type complete: anywhere but the signature, outside default
             // arguments, of a member function that is defined after the types
@@ -4793,12 +4885,12 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 }
                 return is_type(*object) && is_type(*other) && !names.contains(other->name) &&
                     (held(other) ||
-                     (chain_holds && std::ranges::find(holders, other) != holders.end()) ||
+                     (chain_holds && holders.contains(other)) ||
                      !needs_complete(needs_complete, *object, other->name));
             };
             // A declaration between the two that it names and that is not moved
-            // ahead. A namespace is declared ahead with what it holds that is
-            // declared or moved ahead, which its members named block otherwise.
+            // ahead. A namespace does not: what it names there is a member,
+            // which is a declaration of its own.
             const auto blocks = [&](const auto& other) {
                 if (names_holder(other.first) || is_namespace(*other.first)) return false;
                 return between(*other.first) && !moved_objects.contains(other.first) &&
@@ -4815,7 +4907,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             }
             // A type that holds it whole is defined after it, and stays when
             // that one cannot move.
-            holders.push_back(object);
+            push_holder(*object);
             auto holds_unmoved = false;
             for (const auto* other : rendering.objects) {
                 if (not_yet_defined(*other->object) && !names_holder(other->object) &&
@@ -4824,7 +4916,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     holds_unmoved = true;
                 }
             }
-            holders.pop_back();
+            pop_holder(*object);
             if (holds_unmoved) return false;
             // A constexpr function cannot call a function whose result type is
             // deduced before that function's definition: one moved already with
@@ -4883,36 +4975,29 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 return false;
             }
             if (std::any_of(rendering.declared.begin(), rendering.declared.end(), blocks)) return false;
-            if (file_scope && has_cpp1_line(user.span.begin.line, object->span.begin.line)) {
+            if (file_scope && cpp1_between(user.span.begin.line, object->span.begin.line, *object)) {
                 return false;
             }
             // A using-directive between the two, in a namespace enclosing the
             // object, moves ahead first, since the names it may find are looked
             // up after it.
-            auto path = std::vector<const ir_declaration*>{};
-            const auto move_directives = [&](const auto& inner,
-                                             const std::vector<ir_declaration>& list) -> void {
-                for (const auto& member : list) {
-                    const auto at = position(member.span.begin);
-                    if (is_namespace(member) && path.size() < entry.path.size() &&
-                        member.name == entry.path[path.size()]->name) {
-                        path.push_back(&member);
-                        inner(inner, member.members);
-                        path.pop_back();
+            for (const auto& directive : entries.directives) {
+                const auto at = position(directive.object->span.begin);
+                const auto encloses = directive.path.size() <= entry.path.size() &&
+                    std::equal(directive.path.begin(), directive.path.end(), entry.path.begin(),
+                        [](const auto* left, const auto* right) { return left->name == right->name; });
+                if (encloses && !moved_objects.contains(directive.object) &&
+                    position(user.span.begin) < at && at < position(object->span.begin)) {
+                    auto text = line_text{};
+                    for (const auto* space : directive.path) {
+                        text += namespace_head(space->name) + " { ";
                     }
-                    else if (member.kind == declaration_kind::using_declaration &&
-                        using_declared_name(member) == "_" && !moved_objects.contains(&member) &&
-                        position(user.span.begin) < at && at < position(object->span.begin)) {
-                        auto text = line_text{};
-                        for (const auto* space : path) text += namespace_head(space->name) + " { ";
-                        text.append(render(member));
-                        for (std::size_t level = 0; level < path.size(); ++level) text += " }";
-                        emit(member, std::move(text));
-                        moved_objects.insert(&member);
-                    }
+                    text.append(render(*directive.object));
+                    for (std::size_t level = 0; level < directive.path.size(); ++level) text += " }";
+                    emit(*directive.object, std::move(text));
+                    moved_objects.insert(directive.object);
                 }
-            };
-            move_directives(move_directives, members);
+            }
             auto wrapped = line_text{};
             // A function's named return struct is declared with it, unless that
             // declaration is emitted already.
@@ -5137,7 +5222,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 continue;
             }
             const auto header = include_header(line.text);
-            if (!header.empty() && !output.try_mark_include(header)) continue;
+            if (!header.empty() && output.has_include(header)) continue;
             emit_line(line_number_at(index), lowering_detail::cpp1_include_line(line.text));
         }
     };
@@ -5154,7 +5239,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 continue;
             }
             const auto header = include_header(line.text);
-            if (!header.empty() && !output.try_mark_include(header)) continue;
+            if (!header.empty() && output.has_include(header)) continue;
             emit_line(line_number_at(index), line.text);
         }
     }
@@ -5173,15 +5258,32 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         for (const auto& member : declaration.members) self(self, member);
     };
     for (const auto& declaration : program.declarations) collect_functions(collect_functions, declaration);
-    const auto enclosing_function = [&](const ir_declaration& lambda) {
-        const ir_declaration* innermost = nullptr;
-        for (const auto* candidate : functions) {
-            if (encloses(*candidate, lambda) &&
-                (innermost == nullptr || key(innermost->span.begin) < key(candidate->span.begin))) {
-                innermost = candidate;
+    // Spans nest, so a sweep in source order keeps on `open` the functions
+    // whose spans may enclose the next one, innermost last.
+    auto innermost_enclosing = std::unordered_map<const ir_declaration*, const ir_declaration*>{};
+    {
+        auto ordered = functions;
+        std::ranges::stable_sort(ordered, [&](const auto* left, const auto* right) {
+            return key(left->span.begin) != key(right->span.begin)
+                ? key(left->span.begin) < key(right->span.begin)
+                : key(right->span.end) < key(left->span.end);
+        });
+        auto open = std::vector<const ir_declaration*>{};
+        for (const auto* candidate : ordered) {
+            while (!open.empty() && key(open.back()->span.end) < key(candidate->span.begin)) {
+                open.pop_back();
             }
+            if (is_function_expression_name(candidate->name)) {
+                const auto outer = std::find_if(open.rbegin(), open.rend(),
+                    [&](const auto* value) { return encloses(*value, *candidate); });
+                innermost_enclosing.emplace(candidate, outer == open.rend() ? nullptr : *outer);
+            }
+            open.push_back(candidate);
         }
-        return innermost;
+    }
+    const auto enclosing_function = [&](const ir_declaration& lambda) {
+        const auto found = innermost_enclosing.find(&lambda);
+        return found == innermost_enclosing.end() ? nullptr : found->second;
     };
     const auto in_default_argument = [&](const ir_declaration& lambda) {
         const auto* innermost = enclosing_function(lambda);
@@ -5214,32 +5316,30 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     }
     const auto unsafe_blocks = options.experiments.enabled("unsafe")
         ? ir_detail::unsafe_spans(program.declarations) : std::vector<source_span>{};
+    // The first lambda of each name.
+    auto lambdas_named = std::unordered_map<std::string_view, const ir_declaration*>{};
+    for (const auto* lambda : lambda_declarations) lambdas_named.emplace(lambda->name, lambda);
     const auto render_lambda = [&](const std::string& name) -> std::optional<line_text> {
         if (!is_function_expression_name(name)) return std::nullopt;
-        const auto declaration = std::find_if(lambda_declarations.begin(),
-            lambda_declarations.end(), [&](const auto* value) { return value->name == name; });
-        const auto expression = std::find_if(input.function_expressions.begin(),
-            input.function_expressions.end(),
-            [&](const auto& candidate) { return candidate.name == name; });
-        if (declaration == lambda_declarations.end() ||
-            expression == input.function_expressions.end()) {
-            return std::nullopt;
-        }
+        const auto declaration = lambdas_named.find(name);
+        const auto* expression = find_function_expression(input.function_expressions, name);
+        if (declaration == lambdas_named.end() || expression == nullptr) return std::nullopt;
         // Everything lexically inside an `unsafe` block is unchecked.
         auto lambda_options = expression_options;
         // Captures of `that` move at its last uses in the enclosing function.
-        if (const auto* enclosing = enclosing_function(**declaration);
+        if (const auto* enclosing = enclosing_function(*declaration->second);
             enclosing != nullptr && lambda_options.plan != nullptr) {
             lambda_options.that_last_uses = lambda_options.plan->that_last_uses_in(enclosing->symbol);
         }
-        if (ir_detail::inside_any(unsafe_blocks, (*declaration)->span)) {
+        const auto& lambda = *declaration->second;
+        if (ir_detail::inside_any(unsafe_blocks, lambda.span)) {
             disable_runtime_checks(lambda_options);
         }
         // Captures outside any function body, or in a default argument, are nonlocal.
-        lambda_options.nonlocal = enclosing_function(**declaration) == nullptr ||
-            in_default_argument(**declaration);
-        return render_function_expression(**declaration, *expression, lambda_options,
-                                          in_member_with_this(**declaration));
+        lambda_options.nonlocal = enclosing_function(lambda) == nullptr ||
+            in_default_argument(lambda);
+        return render_function_expression(lambda, *expression, lambda_options,
+                                          in_member_with_this(lambda));
     };
     // The concepts in source order, each after the later ones it names, in its
     // namespaces.
@@ -5285,9 +5385,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     // A namespace-scope type alias or `==` constant that a concept or the
     // template head or `requires` clause of a type names is defined after the
     // type declarations, before those, with the aliases and constants it
-    // names, when no Cpp1 line precedes it and it names no other object,
-    // function or Cpp1 declaration, nor a type declared after it, and, if a
-    // constant, no type.
+    // names, when no Cpp1 line before it may declare what it names and it
+    // names no other object, function or Cpp1 declaration, nor a type
+    // declared after it, and, if a constant, no type.
     struct early_entry final {
         const ir_declaration* declaration = nullptr;
         std::vector<const ir_declaration*> path;
@@ -5321,8 +5421,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             return found->second;
         }
         early[&declaration] = false;
-        if (has_cpp1_line(static_cast<std::uint32_t>(code_begin_index(source) + 1),
-                          declaration.span.begin.line)) {
+        if (cpp1_between(static_cast<std::uint32_t>(code_begin_index(source) + 1),
+                         declaration.span.begin.line, declaration)) {
             return false;
         }
         const auto is_alias_type = declaration.kind == declaration_kind::type;
@@ -5459,7 +5559,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         if (line.category == source_category::preprocessor ||
             line.category == source_category::import) {
             const auto header = include_header(line.text);
-            if (!header.empty() && !output.try_mark_include(header)) {
+            if (!header.empty() && output.has_include(header)) {
                 copied_through = 0;
                 continue;
             }
@@ -5663,53 +5763,77 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                  definitions[index].declaration->kind == declaration_kind::object &&
                  text_names_of[index].contains(constructed_types.at(&defined)->name));
         };
+        // The constants and deduced functions not yet emitted that each
+        // definition waits for, counted, and the definitions that wait for each.
+        auto waited_count = std::vector<std::size_t>(definitions.size());
+        auto waiters = std::vector<std::vector<std::size_t>>(definitions.size());
+        for (std::size_t index = 0; index < definitions.size(); ++index) {
+            if (!defines_entity(index)) continue;
+            auto waited = std::set<std::size_t>{};
+            const auto wait = [&](const auto& found, const std::set<std::string>& names) {
+                for (const auto& name : names) {
+                    for (auto [entry, last] = found.equal_range(name); entry != last; ++entry) {
+                        if (waits_for(index, entry->second)) waited.insert(entry->second);
+                    }
+                }
+            };
+            wait(constants, text_names_of[index]);
+            wait(usings, names_of[index]);
+            wait(deduced, names_of[index]);
+            // A constant names a type whose constructors it calls.
+            wait(deduced, text_names_of[index]);
+            wait(deduced, operators_of[index]);
+            waited_count[index] = waited.size();
+            for (const auto other : waited) waiters[other].push_back(index);
+        }
+        // Whether each definition is an object that keeps its order.
+        auto ordered = std::vector<bool>(definitions.size(), false);
+        for (const auto index : objects) ordered[index] = true;
+        // The first ordered object not yet emitted, which the later ones wait for.
+        auto next_object = std::size_t{0};
         const auto ready = [&](std::size_t index) {
-            const auto waits = [&](std::size_t other) { return waits_for(index, other); };
-            if (std::any_of(objects.begin(), objects.end(), waits)) return false;
-            for (const auto& name : text_names_of[index]) {
-                for (auto [entry, last] = constants.equal_range(name); entry != last; ++entry) {
-                    if (waits(entry->second)) return false;
-                }
-            }
-            for (const auto& name : names_of[index]) {
-                for (auto [entry, last] = usings.equal_range(name); entry != last; ++entry) {
-                    if (waits(entry->second)) return false;
-                }
-            }
-            for (const auto* names : {&names_of[index], &text_names_of[index]}) {
-                for (const auto& name : *names) {
-                    for (auto [entry, last] = deduced.equal_range(name); entry != last; ++entry) {
-                        if (waits(entry->second)) return false;
-                    }
-                }
-            }
-            return std::none_of(deduced.lower_bound("operator"), deduced.end(),
-                [&](const auto& entry) { return waits(entry.second); });
+            return waited_count[index] == 0 && (!ordered[index] || objects[next_object] == index);
         };
-        auto waiting = std::vector<std::size_t>{};
-        // Emits the waiting definitions that are ready, after `forced`.
+        auto waiting = std::set<std::size_t>{};
+        // The waiting definitions that are ready.
+        auto ready_waiting = std::set<std::size_t>{};
+        const auto mark_emitted = [&](std::size_t index) {
+            emitted[index] = true;
+            waiting.erase(index);
+            ready_waiting.erase(index);
+            const auto now_ready = [&](std::size_t other) {
+                if (waiting.contains(other) && ready(other)) ready_waiting.insert(other);
+            };
+            for (const auto other : waiters[index]) {
+                if (--waited_count[other] == 0) now_ready(other);
+            }
+            while (next_object < objects.size() && emitted[objects[next_object]]) ++next_object;
+            if (next_object < objects.size()) now_ready(objects[next_object]);
+        };
+        const auto emit_definition = [&](std::size_t index) {
+            auto& chunk = definitions[index];
+            auto wrapped = line_text{};
+            for (const auto* space : paths[index]) wrapped += namespace_head(space->name) + " { ";
+            wrapped.append(std::move(chunk.text));
+            for (std::size_t level = 0; level < paths[index].size(); ++level) wrapped += " }";
+            output.add_raw("\n");
+            emit_line(chunk.line, std::move(wrapped), chunk.end_line);
+            mark_emitted(index);
+        };
+        // Emits the waiting definitions that are ready, in passes over them in
+        // source order, after `forced` when no ready one precedes it.
         const auto emit_waiting = [&](std::optional<std::size_t> forced) {
-            for (auto progress = true; progress;) {
-                progress = false;
-                for (auto entry = waiting.begin(); entry != waiting.end();) {
-                    if (*entry != forced && !ready(*entry)) {
-                        ++entry;
-                        continue;
-                    }
-                    forced.reset();
-                    auto& chunk = definitions[*entry];
-                    auto wrapped = line_text{};
-                    for (const auto* space : paths[*entry]) {
-                        wrapped += namespace_head(space->name) + " { ";
-                    }
-                    wrapped.append(std::move(chunk.text));
-                    for (std::size_t level = 0; level < paths[*entry].size(); ++level) wrapped += " }";
-                    output.add_raw("\n");
-                    emit_line(chunk.line, std::move(wrapped), chunk.end_line);
-                    emitted[*entry] = true;
-                    entry = waiting.erase(entry);
-                    progress = true;
-                }
+            auto last = std::optional<std::size_t>{};
+            if (forced && (ready_waiting.empty() || *forced <= *ready_waiting.begin())) {
+                emit_definition(*forced);
+                last = forced;
+            }
+            while (!ready_waiting.empty()) {
+                // The next ready one in this pass, else the first in the next.
+                auto next = last ? ready_waiting.upper_bound(*last) : ready_waiting.begin();
+                if (next == ready_waiting.end()) next = ready_waiting.begin();
+                last = *next;
+                emit_definition(*next);
             }
         };
         // Whether a waiting definition waits for itself through others.
@@ -5735,11 +5859,11 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 if (chunk.declaration != nullptr) ++depth;
             }
             else if (!ready(index)) {
-                waiting.push_back(index);
+                waiting.insert(index);
                 continue;
             }
             else {
-                emitted[index] = true;
+                mark_emitted(index);
             }
             if (!chunk.text.empty()) {
                 output.add_raw("\n");
@@ -5764,7 +5888,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 return in_cycle(index) && waits_through_members(index);
             });
             if (first == waiting.end()) first = std::ranges::find_if(waiting, in_cycle);
-            emit_waiting(first == waiting.end() ? waiting.front() : *first);
+            emit_waiting(first == waiting.end() ? *waiting.begin() : *first);
         }
     }
     emit_selected([](const ir_declaration& declaration) {

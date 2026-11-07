@@ -307,7 +307,7 @@ entry here is the reference for its exact rules and implementation.
   `move-in-loop`, and after the loop the name may have been moved. A path
   that leaves (`return`, `break`, `continue`, `throw`, and the early return
   of a hoisted `?`) does not reach the code after its statement; returning
-  reads the named return values. Inspect alternatives are separate paths,
+  reads the named return values and what the postconditions mention. Inspect alternatives are separate paths,
   and a `try` handler starts from the join of the states the try block may
   throw from. Touches `src/safety.cpp` and `src/known_types.cpp`.
 - [`linear`](experiments/linear.md) (none): `@linear` rejects a copy `operator=` (`linear-copy`),
