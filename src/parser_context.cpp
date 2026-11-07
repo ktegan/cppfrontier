@@ -1546,8 +1546,18 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
         const auto close = angle_close(*tokens_, open, token_count());
         // `>>` also closes the last item's own list, as in `pre<group<T>>`.
         const auto closer = close ? std::string_view{token_at(*close).text} : "";
-        if (closer != ">" && closer != ">>") {
-            add_diagnostic("invalid-contract", diagnostic_severity::error, keyword.span,
+        const auto closes_inner_list = [&] {
+            for (auto position = open + 1; position < *close; ++position) {
+                if (token_at(position).text == "<" &&
+                    angle_close(*tokens_, position, token_count()) == close) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        if (closer != ">" && (closer != ">>" || !closes_inner_list())) {
+            add_diagnostic("invalid-contract", diagnostic_severity::error,
+                           close ? token_at(*close).span : keyword.span,
                            "expected '>' after the contract group");
             return false;
         }
@@ -1681,6 +1691,14 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
         auto message = rewritten(items[1].first, items[1].second);
         if (!message) return false;
         output.message = *std::move(message);
+    }
+    // An `unevaluated` contract is never evaluated, so once parsed it keeps
+    // nothing for the analyses to read, use or move.
+    if (output.group == "unevaluated") {
+        output.flags.clear();
+        output.condition = {};
+        output.message = {};
+        if (captures != nullptr) captures->clear();
     }
     index = *close + 1;
     return true;

@@ -325,7 +325,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Contracts** are checked by the body, so a function without one (a pure
   virtual or `@interface` function, a defaulted `operator==`) cannot have
   them (`contract-without-body`). A constructor's preconditions are checked
-  on entry, before its member initializers evaluate anything, so
+  on entry, before its member initializers evaluate any value, a member's
+  declared initializer `count: int = f();` included (only a base or member
+  initialized by `()` before it may be constructed first), so
   `pre(!n.empty())` reads the argument that `name = n;` then moves; an
   assignment checks them, and takes its postconditions' `$` captures, before
   it assigns the members. A constructor takes the captures after its member
@@ -333,10 +335,15 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   initializers do not move a parameter, or a member of `that`, that a capture
   names. A `$` anywhere in a postcondition is a capture taken on entry, in
   its group and flags too: `post<groups[i$], enabled$>(...)` reports to the
-  group that `i` chose on entry, if `enabled` was then true. In a constant
+  group that `i` chose on entry, if `enabled` was then true. A group that
+  is not a name, `pre<pick()*>`, is evaluated once, after the flags and only
+  when they hold, for both asking whether it is active and reporting the
+  violation. In a constant
   evaluation of a `==` function, which cannot read the group, the checks
   test the flags and the condition, and a violation makes the evaluation not a
-  constant expression.
+  constant expression. A group named like a predefined group, `testing`, is
+  the program's own declaration of that name where one is in scope, and
+  `cpp2::testing` elsewhere.
 - **`operator++` and `operator--`** take a single `inout` parameter
   (`increment-parameters`), since they update their operand in place; the
   postfix form that Cpp1 callers use is generated, member or not, unless the
@@ -505,6 +512,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   a line is an error, also in a string or character literal, which ends with
   its line. A line comment ends with its line too; one kept in the Cpp1 code
   drops a trailing backslash.
+- **Numbers** are Cpp1 literals, user-defined literals included. A `.`
+  before a name or another `.` ends one, so `1.f()` is a UFCS call and
+  `0..<n` a range. A sign continues a number only after its exponent, `e`
+  in a decimal literal and `p` in a hexadecimal one, so `0x1e+2` is
+  `0x1e + 2`, as upstream reads it. A `0x` or `0b` prefix must be followed
+  by a digit of its base: `0x;` and `0b2` are errors.
 - **Character literals** hold exactly one character or escape sequence, so
   `'ab'`, `'\\n'` and `''` are errors; Cpp1 gives a multi-character literal
   an implementation-defined `int` value. An unprefixed or `u8` literal holds
@@ -722,8 +735,10 @@ leaves open.
   default initializer, as in `x: int = y;` before `y` or
   `this: B = (b_member);`, is `use-before-initialization`; a mention in a
   compile-time context and a member function call are not reads.
-- **`assert<unevaluated>`** conditions are checked for uninitialized reads,
-  since they are compiled.
+- **`unevaluated` contracts** are never evaluated and emit nothing, so only
+  their grammar is checked: nothing they mention is a read or a use, as in
+  `pre<unevaluated>(x > 0)` on an `out` parameter `x`, or
+  `assert<unevaluated>(s.empty())` after the last use `g(s)`.
 
 ## Safety checks
 

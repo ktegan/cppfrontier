@@ -240,6 +240,17 @@ TEST_CASE("@unit lowers to an alias of cpp2::quantity with padded exponents",
     CHECK_FALSE(has(result.cpp1, "class Length"));
 }
 
+TEST_CASE("@unit reads its exponents as integer literals in any base",
+          "[experiments][newtype][hunt]") {
+    const auto result = translate(
+        "Volume: @unit<double, 0x3> type = { }\n"
+        "Odd: @unit<double, 010, -0b1, 1'0> type = { }\n");
+    INFO(result.cpp1);
+    REQUIRE_FALSE(result.has_errors());
+    CHECK(has(result.cpp1, "using Volume = cpp2::quantity<double, cpp2::dims<3, 0, 0, 0, 0, 0, 0>>;"));
+    CHECK(has(result.cpp1, "using Odd = cpp2::quantity<double, cpp2::dims<8, -1, 10, 0, 0, 0, 0>>;"));
+}
+
 TEST_CASE("@newtype, @quantity and @unit need their underlying type", "[experiments][newtype]") {
     for (const auto* metaclass : {"newtype", "quantity", "unit"}) {
         const auto result = translate("Length: @" + std::string{metaclass} + " type = { }\n");

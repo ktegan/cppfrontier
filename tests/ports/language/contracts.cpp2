@@ -30,9 +30,7 @@ insert_at: (inout container: std::vector<int>, where: int, val: int)
     _ = container.insert(container.begin() + where, val);
 }
 
-// Postconditions are checked in a noexcept destructor, so a handler that
-// throws would terminate the program (contracts.md suggests a handler may
-// throw); this group's handler logs instead.
+// A postcondition's handler may also log and continue.
 post_log: cpp2::contract_group = ();
 log_violation: (msg: * const char, copy _: std::source_location) = {
     std::cout << "logged violation: " << msg << "\n";

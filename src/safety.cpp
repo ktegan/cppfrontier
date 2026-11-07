@@ -1,6 +1,8 @@
 #include <cppfrontier/expression.hpp>
 #include <cppfrontier/pipeline.hpp>
 
+#include "cpp1_text.hpp"
+
 #include <algorithm>
 #include <functional>
 #include <limits>
@@ -611,6 +613,9 @@ struct analysis_context final {
     // In a defer body, the names declared outside it, which have no definite
     // last use there, so passing one on does not move it.
     const std::set<const scope_entry*>* unmoved = nullptr;
+    // The locals the postconditions read where they are checked, after every
+    // return, each with its first mention there.
+    const std::vector<std::pair<const scope_entry*, source_span>>* postcondition_reads = nullptr;
 
     // Whether moves are followed: for every tracked name under experiment
     // `use-after-move`, and for values of `@linear` types under `linear`.
@@ -1219,6 +1224,14 @@ auto leave_function(analysis_state& state, source_span at, const analysis_contex
         }
     }
     run_defers(state, 0, context);
+    if (context.postcondition_reads != nullptr && context.follows_moves()) {
+        for (const auto& [entry, mention] : *context.postcondition_reads) {
+            const auto found = state.locals.find(entry);
+            if (found != state.locals.end() && found->second.tracks_moves) {
+                report_moved_use(*entry, found->second, mention, false, context);
+            }
+        }
+    }
     // The defers may initialize an `out` parameter, which is the caller's.
     report_pending(false);
     if (const auto found = state.locals.find(returned_name);
@@ -1551,6 +1564,32 @@ auto analyze_expression_body(const ir_declaration& declaration, analysis_state& 
             local.conditional_out = true;
         }
     }
+}
+
+// The locals of `state` that the checked postconditions of `declaration`
+// read, apart from their captures, each with its first mention.
+auto postcondition_reads(const ir_declaration& declaration, const analysis_state& state,
+                         const analysis_context& context)
+    -> std::vector<std::pair<const scope_entry*, source_span>> {
+    auto result = std::vector<std::pair<const scope_entry*, source_span>>{};
+    const auto point = context.scopes.inside(declaration.symbol);
+    for (const auto& contract : declaration.contracts) {
+        if (!contract.is_post || contract.group == "unevaluated") continue;
+        const auto group = contract_group_text(contract);
+        auto texts = std::vector<const parsed_expression*>{&contract.condition,
+                                                           &contract.message, &group};
+        for (const auto& flag : contract.flags) texts.push_back(&flag);
+        for (const auto* text : texts) {
+            for (const auto& [entry, uses] : uses_of_locals(*text, state, context, point, false)) {
+                if (std::none_of(result.begin(), result.end(),
+                                 [&](const auto& read) { return read.first == entry; })) {
+                    result.emplace_back(entry, uses.front().span.value_or(
+                        token_span(*text, uses.front().token, declaration.span)));
+                }
+            }
+        }
+    }
+    return result;
 }
 
 // Reports a read of an `out` parameter or named return value in what the
@@ -3262,8 +3301,10 @@ private:
         const auto& value = text.tokens[node.first];
         if (node.kind == expression_kind::literal && value.kind == expression_token_kind::number) {
             const auto& digits = value.text;
-            if (digits.find_first_of(".eEpP") != std::string::npos) return std::nullopt;
-            if (digits.find_first_of("uU") != std::string::npos) return false;
+            // A floating or user-defined literal is not an integer literal.
+            const auto suffix = detail::integer_literal_suffix(digits);
+            if (!suffix) return std::nullopt;
+            if (suffix->find_first_of("uU") != std::string_view::npos) return false;
             // An unsuffixed decimal literal is signed; a hexadecimal, octal or
             // binary one may be unsigned.
             if (digits.size() > 1 && digits.front() == '0') return std::nullopt;
@@ -3860,7 +3901,7 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
         const auto* that = that_parameter(declaration);
         const auto copies_that = has_receiver(declaration, passing_style::out) &&
             that != nullptr && that->passing == passing_style::in;
-        const auto context = analysis_context{diagnostics, output.plan, scopes,
+        auto context = analysis_context{diagnostics, output.plan, scopes,
             program.function_expressions, callees, use_after_move,
             experiments.enabled("try-operator"), &loops, &defers, &linear_types, &reported,
             &assignments, nullptr, copies_that ? scopes.declared_as(*that) : nullptr, declaration.span};
@@ -3878,6 +3919,8 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
             }
         }
         check_entry_contracts(declaration, state, context);
+        const auto reads = postcondition_reads(declaration, state, context);
+        context.postcondition_reads = &reads;
         if (expression_body) {
             analyze_expression_body(declaration, state, context);
             report_uninitialized(state, diagnostics);

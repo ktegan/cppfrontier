@@ -1023,10 +1023,14 @@ auto enum_members(const std::string& name, const std::string& underlying,
 }
 
 // The enumerator value `value` as the `i64` the generated constructor takes; a
-// `u64` value above the `i64` range wraps and converts back.
+// `u64` value above the `i64` range wraps and converts back. The `i64` minimum
+// is a difference, since its magnitude is no `i64` literal.
 auto enumerator_argument(const enum_value& value) -> std::string {
     if (!value.negative && value.magnitude > range_of<std::int64_t>().max.magnitude) {
         return "cpp2::unchecked_narrow<i64>(" + to_string(value) + "u)";
+    }
+    if (value.negative && value.magnitude > range_of<std::int64_t>().max.magnitude) {
+        return "(-" + std::to_string(range_of<std::int64_t>().max.magnitude) + " - 1)";
     }
     return to_string(value);
 }
@@ -1421,6 +1425,13 @@ auto member_initializer(const statement& statement, std::string_view name)
     return std::string{value};
 }
 
+// Whether an initializer is `()` or `{}`, which evaluates no value.
+auto is_empty_list(const parsed_expression& value) -> bool {
+    const auto& tokens = value.tree().tokens;
+    return tokens.size() == 2 && ((tokens[0].text == "(" && tokens[1].text == ")") ||
+                                  (tokens[0].text == "{" && tokens[1].text == "}"));
+}
+
 // As upstream, each constructor and `operator=` assignment sets the bases and
 // data members in declaration order: from a leading `name = value;` (or
 // `Base = value;`) statement, else from `that` in a copy or move, else from the
@@ -1454,6 +1465,12 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
         auto& target = is_assignment ? function.that_assignments : function.member_initializers;
         auto initializers = std::vector<ir_declaration::member_initializer>{};
         auto next = std::size_t{0};
+        // A constructor's preconditions precede the first value it initializes
+        // a member with, its declared initializer included.
+        const auto checks_preconditions = std::any_of(function.contracts.begin(),
+            function.contracts.end(), [](const function_contract& contract) {
+                return !contract.is_post && contract.group != "unevaluated";
+            });
         // Leading `out` parameter initializations are kept with the next member's.
         const auto out_initialization = [&]() -> const statement* {
             if (statements == nullptr || next >= statements->size()) return nullptr;
@@ -1513,6 +1530,9 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
                 else if (is_helper) {
                     initializers.push_back({object->base_helper, object->body.source(), true, {},
                                             false, object->type});
+                }
+                else if (checks_preconditions && !is_empty_list(object->body)) {
+                    initializers.push_back({object->name, object->body.source()});
                 }
             }
             else if (statements != nullptr && !function.is_generated && !object->is_generated) {
@@ -2301,11 +2321,16 @@ auto apply_unit(metafunction_context& context) -> void {
     auto exponents = std::vector<std::string>{};
     const auto& arguments = *metaclass_arguments_of(declaration, "unit");
     for (auto index = std::size_t{1}; index < arguments.size(); ++index) {
-        const auto& exponent = arguments[index];
+        // An integer literal, as an enumerator's value.
+        const auto literal = integer_literal(arguments[index]);
         auto value = 0;
-        const auto end = exponent.data() + exponent.size();
-        const auto [parsed, error] = std::from_chars(exponent.data(), end, value);
-        if (exponents.size() == dimension_count || error != std::errc{} || parsed != end) {
+        auto parsed = std::from_chars_result{};
+        if (literal) {
+            const auto& [digits, base] = *literal;
+            parsed = std::from_chars(digits.data(), digits.data() + digits.size(), value, base);
+            if (arguments[index].starts_with('-')) value = -value;
+        }
+        if (exponents.size() == dimension_count || !literal || parsed.ec != std::errc{}) {
             diagnostics.push_back({
                 "unit-dimension", diagnostic_severity::error, declaration.span,
                 "'@unit' takes the underlying type and up to " + std::to_string(dimension_count) +

@@ -657,6 +657,27 @@ TEST_CASE("mixed-sign relational comparisons of known integer types are rejected
     CHECK(unchecked.cpp1.find("return i < u;") != std::string::npos);
 }
 
+TEST_CASE("a literal's signedness is known only from an integer suffix",
+          "[safety][comparisons][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "f: (i: i64, u: u64) -> bool = {\n"
+        "    _ = u < 5_n;\n"
+        "    _ = i < 5_us;\n"
+        "    _ = i < 5z;\n"
+        "    _ = u < 5uz;\n"
+        "    _ = u < 0xFF;\n"
+        "    _ = i < 5ul;\n"
+        "    _ = i < 0x5LLU;\n"
+        "    return u < 1'0;\n"
+        "}\n");
+    auto lines = std::vector<std::uint32_t>{};
+    for (const auto& diagnostic : result.diagnostics) {
+        if (diagnostic.code == "mixed-sign-comparison") lines.push_back(diagnostic.span.begin.line);
+    }
+    CHECK(lines == std::vector<std::uint32_t>{7, 8, 9});
+    CHECK(result.diagnostics.size() == 3);
+}
+
 TEST_CASE("same-sign and unknown-sign relational comparisons are left to cmp_*",
           "[safety][comparisons]") {
     const auto result = cppfrontier::translator{}.translate_source(
@@ -921,6 +942,27 @@ TEST_CASE("contracts evaluated on entry cannot read out parameters or named retu
     CHECK(first("f: (out x: int) pre<unevaluated>(x > 0) = { x = 1; }\n").empty());
 }
 
+TEST_CASE("an unevaluated contract is not a read or a use", "[safety][initializers][hunt]") {
+    const auto translate = [](const std::string& source) {
+        return cppfrontier::translator{}.translate_source(source);
+    };
+    CHECK(translate("f: (out x: int) post<unevaluated>(x$ == 0) = { x = 1; }\n")
+              .diagnostics.empty());
+    CHECK(translate("f: () = { x: int; assert<unevaluated, x>(x > 0, \"(x)$\"); x = 1; }\n")
+              .diagnostics.empty());
+    const auto moved = translate(
+        "g: (copy s: std::string) = { }\n"
+        "f: (copy s: std::string) = { g(s); assert<unevaluated>(s.empty()); }\n"
+        "h: (copy s: std::string) post<unevaluated>(s.empty()) = { g(s); }\n");
+    REQUIRE(moved.diagnostics.empty());
+    auto count = 0;
+    for (auto at = moved.cpp1.find("g(CPP2_FORWARD(s));"); at != std::string::npos;
+         at = moved.cpp1.find("g(CPP2_FORWARD(s));", at + 1)) {
+        ++count;
+    }
+    CHECK(count == 2);
+}
+
 TEST_CASE("an expression body must initialize its out parameters before reading them",
           "[safety][initializers][hunt]") {
     const auto first = [](const std::string& source) {
@@ -1086,7 +1128,7 @@ TEST_CASE("a contract group is a use of the names it mentions", "[safety][contra
     INFO(result.cpp1);
     CHECK(result.diagnostics.empty());
     CHECK(result.cpp1.find("auto h {g};") != std::string::npos);
-    CHECK(result.cpp1.find("if ((*cpp2::impl::assert_not_null(g)).is_active()") !=
+    CHECK(result.cpp1.find("auto&& cpp2_group = (*cpp2::impl::assert_not_null(g));") !=
           std::string::npos);
     result = cppfrontier::translator{}.translate_source(
         "main: () = { g: cpp2::contract_group; assert<g>(true); g = (); }\n");
