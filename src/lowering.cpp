@@ -4032,7 +4032,10 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     const auto names_cpp1 = [&](std::uint32_t line, const std::set<std::string>& names,
                                 const std::set<std::string>& own) {
         return std::any_of(names.begin(), names.end(), [&](const auto& name) {
-            if (cpp2_names.contains(name) || own.contains(name)) return false;
+            if (cpp2_names.contains(name) || own.contains(name) || is_cpp1_reserved_name(name) ||
+                is_fundamental_type_keyword(name)) {
+                return false;
+            }
             const auto word = cpp1_words.find(name);
             return (!include_lines.empty() && line > include_lines.front()) ||
                 (name != "std" && word != cpp1_words.end() && word->second.front() < line);
