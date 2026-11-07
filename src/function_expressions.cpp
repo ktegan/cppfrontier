@@ -280,7 +280,7 @@ auto spaced_text(const token_list& tokens, std::size_t begin, std::size_t end) -
 }
 
 // The first token of the postfix expression ending just before the `$` at `position`.
-auto capture_begin(const token_list& tokens, std::size_t begin, std::size_t position)
+auto postfix_begin(const token_list& tokens, std::size_t begin, std::size_t position)
     -> std::optional<std::size_t> {
     // The `<` of the template argument list closed by the `>` at `close`, when
     // a name precedes it.
@@ -357,6 +357,18 @@ auto capture_begin(const token_list& tokens, std::size_t begin, std::size_t posi
         return std::nullopt;
     }
     return std::nullopt;
+}
+
+// The expression a `$` at `position` captures: the postfix expression before
+// it, which is not the type of an `as`.
+auto capture_begin(const token_list& tokens, std::size_t begin, std::size_t position)
+    -> std::optional<std::size_t> {
+    const auto found = postfix_begin(tokens, begin, position);
+    if (found && *found > begin && tokens[*found - 1].text == "as" &&
+        !tokens[*found - 1].escaped_identifier) {
+        return std::nullopt;
+    }
+    return found;
 }
 
 // Whether the tokens [begin, end) name one of `parameters`, not as a member name.

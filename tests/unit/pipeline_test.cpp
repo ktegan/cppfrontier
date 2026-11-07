@@ -2574,6 +2574,11 @@ TEST_CASE("a capture follows an expression and appears once in a postfix express
     CHECK(codes("f: (inout v: std::vector<int>) post(v$.size()$ == 1) = { }\n") ==
           codes_t{{"repeated-capture", 46}});
     CHECK(codes("f: () = :() = $ + 1;();\n") == codes_t{{"invalid-capture", 15}});
+    // The type of an `as` is not an expression.
+    CHECK(codes("f: (x: int) = :() = x as long$;();\n") == codes_t{{"invalid-capture", 30}});
+    CHECK(codes("f: (inout x: int) post(x as long$ > 0) = { }\n") ==
+          codes_t{{"invalid-capture", 33}});
+    CHECK(codes("f: (x: int) = :() = x$ as long;();\n").empty());
 }
 
 TEST_CASE("function expressions inside string interpolations become lambdas",
