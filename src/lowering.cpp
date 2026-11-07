@@ -58,8 +58,10 @@ struct lowering_options final : cpp1_expression_options {
     // as `(1, 2)` is list-initialized.
     bool braced_return_list = false;
     // The declared `-> T` return type as it begins `return T{1, 2};`, so that a
-    // list may call an explicit constructor.
+    // list may call an explicit constructor, and as it begins `return T{x};`
+    // for a grouped `(x)`.
     std::string braced_return_type;
+    std::string grouped_return_type;
     // `[captures]<T>(params) mutable -> R`, which replaces the signature of the
     // function declaration standing in for a function expression.
     std::string lambda_head;
@@ -490,11 +492,25 @@ auto names_cpp1_reference(const type_id& type) -> bool {
 }
 
 // The type that a braced value initializing `type` names, or empty for a
-// deduced type, a reference or a `decltype` type, which may be one.
+// deduced type or a reference.
 auto braced_value_type(const type_id& type) -> std::string {
-    return type.core().is_wildcard() || names_cpp1_reference(type) ||
-            type.kind == type_kind::decltype_of
+    return type.core().is_wildcard() || names_cpp1_reference(type)
         ? std::string{} : value_initialized_type(type);
+}
+
+// The type that a grouped `(x)` initializing `type` names, also empty for a
+// `decltype` type or one of `parameters`, which may be a reference that `{x}`
+// binds (`forward x: T` deduces one).
+auto grouped_value_type(const type_id& type,
+                        const std::vector<template_parameter>& parameters = {}) -> std::string {
+    const auto names_parameter = type.kind == type_kind::name && type.components.size() == 1 &&
+        !type.components.front().has_arguments &&
+        std::ranges::any_of(parameters, [&](const template_parameter& parameter) {
+            return parameter.is_type_parameter() &&
+                parameter.name == type.components.front().identifier;
+        });
+    return type.kind == type_kind::decltype_of || names_parameter ? std::string{}
+                                                                  : braced_value_type(type);
 }
 
 // `= 5` stays an expression; `= (1, 2)`, `= (x)` and `= ()` initialize a
@@ -511,7 +527,8 @@ auto render_default_argument(const parsed_expression& text, const type_id& type,
         options.point = point;
     }
     if (is_braced_initializer(text)) {
-        return braced_value_type(type) + render_object_initializer(text, options);
+        return (is_list_initializer(text) ? braced_value_type(type) : grouped_value_type(type)) +
+            render_object_initializer(text, options);
     }
     auto result = render_cpp1_expression(text, options);
     const auto holds = [&](std::string_view text) {
@@ -1599,7 +1616,9 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         }
         else if (is_list_expression(text) ||
                  (expression_options.braced_return_list && is_braced_initializer(text))) {
-            output += "return " + expression_options.braced_return_type +
+            output += "return " +
+                (is_list_initializer(text) ? expression_options.braced_return_type
+                                           : expression_options.grouped_return_type) +
                 render_object_initializer(text, options) + ";\n";
         }
         else if (!text.empty()) {
@@ -2733,8 +2752,9 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         expression_options_with_out.braced_return_list = has_typed_return(declaration);
         if (has_typed_return(declaration) &&
             return_form_of(declaration) == return_form::declared) {
-            expression_options_with_out.braced_return_type =
-                braced_value_type(declaration.type);
+            expression_options_with_out.braced_return_type = braced_value_type(declaration.type);
+            expression_options_with_out.grouped_return_type =
+                grouped_value_type(declaration.type, declaration.template_parameters);
         }
         if (declaration.function_statements) {
             auto body = line_text{result + member_initializers + " {\n"};
@@ -2868,7 +2888,8 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 ? render_cpp1_expression(declaration.body, body_options)
                 : is_list_expression(declaration.body) ||
                     (body_options.braced_return_list && is_braced_initializer(declaration.body))
-                ? body_options.braced_return_type +
+                ? (is_list_initializer(declaration.body) ? body_options.braced_return_type
+                                                         : body_options.grouped_return_type) +
                     render_object_initializer(declaration.body, body_options)
                 : render_cpp1_expression(declaration.body, body_options);
             auto output = line_text{result + member_initializers + "{ "};
