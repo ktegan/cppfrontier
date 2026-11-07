@@ -109,6 +109,9 @@ public:
     [[nodiscard]] auto resolve(const entry& value) const -> const entry*;
     // The type whose members are visible at `point` through `this`.
     [[nodiscard]] auto enclosing_type(scope_point point) const -> const entry*;
+    // Whether `point` is in a template: in the scope of a template parameter
+    // or of a parameter other than `this` and `that` whose type is deduced.
+    [[nodiscard]] auto in_template(scope_point point) const -> bool;
     // Whether `point` is in the initializer of the object `value` declares.
     [[nodiscard]] auto under_initialization(const entry& value, scope_point point) const -> bool;
     // Whether `value` is an automatic local of a function that a function
