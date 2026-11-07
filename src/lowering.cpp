@@ -2646,8 +2646,11 @@ auto has_type_or_member_function(const ir_declaration& type, std::string_view na
     });
 }
 
+// Whether each alias is defined out of line, or none while it is being decided.
+using alias_decisions = std::map<const ir_declaration*, std::optional<bool>>;
+
 auto alias_defined_out_of_line(const ir_declaration& type, const ir_declaration& member,
-                               std::vector<const ir_declaration*>& visiting) -> bool;
+                               alias_decisions& decided) -> bool;
 
 // The nested type `name` of `outer` that is defined in it, so complete there.
 auto nested_type_complete_in(const ir_declaration& outer, std::string_view name)
@@ -2679,12 +2682,12 @@ auto complete_scope_in(const ir_declaration& type, const std::vector<std::string
 // is complete in it.
 auto names_constant_defined_in_class(const ir_declaration& type,
                                      const std::vector<std::string_view>& parts,
-                                     std::vector<const ir_declaration*>& visiting) -> bool {
+                                     alias_decisions& decided) -> bool {
     const auto* scope = complete_scope_in(type, parts, parts.size() - 1);
     if (scope == nullptr) return false;
     return std::ranges::any_of(scope->members, [&](const ir_declaration& constant) {
         return constant.kind == declaration_kind::object && !constant.alias.empty() &&
-            constant.name == parts.back() && !alias_defined_out_of_line(*scope, constant, visiting);
+            constant.name == parts.back() && !alias_defined_out_of_line(*scope, constant, decided);
     });
 }
 
@@ -2695,11 +2698,13 @@ auto names_constant_defined_in_class(const ir_declaration& type,
 // value names one of these types or a member function of one, which the
 // class cannot evaluate before it is complete, other than as the qualifier of
 // a constant defined in the class. A typed alias whose value names another
-// that is, is too; `visiting` holds the aliases being decided.
+// that is, is too; `decided` holds the aliases decided or being decided.
 auto alias_defined_out_of_line(const ir_declaration& type, const ir_declaration& member,
-                               std::vector<const ir_declaration*>& visiting) -> bool {
+                               alias_decisions& decided) -> bool {
     if (member.kind != declaration_kind::object || member.alias.empty()) return false;
-    if (std::ranges::find(visiting, &member) != visiting.end()) return false;
+    if (const auto found = decided.find(&member); found != decided.end()) {
+        return found->second.value_or(false);
+    }
     if (mentions_name(member.type, type.name) ||
         std::ranges::any_of(type.members, [&](const ir_declaration& nested) {
             return is_nested_type(nested) && mentions_name(member.type, nested.name);
@@ -2707,7 +2712,7 @@ auto alias_defined_out_of_line(const ir_declaration& type, const ir_declaration&
         return true;
     }
     if (member.type.is_wildcard()) return false;
-    visiting.push_back(&member);
+    decided.emplace(&member, std::nullopt);
     const auto& tokens = parse_expression_text(member.alias).tokens;
     auto result = false;
     for (std::size_t index = 0; index < tokens.size() && !result;) {
@@ -2724,7 +2729,7 @@ auto alias_defined_out_of_line(const ir_declaration& type, const ir_declaration&
                 parts.push_back(tokens[end + 1].text);
             }
         }
-        if (parts.size() > 1 && names_constant_defined_in_class(type, parts, visiting)) {
+        if (parts.size() > 1 && names_constant_defined_in_class(type, parts, decided)) {
             index = end;
             continue;
         }
@@ -2753,21 +2758,21 @@ auto alias_defined_out_of_line(const ir_declaration& type, const ir_declaration&
                 result = has_type_or_member_function(type, name) ||
                     std::ranges::any_of(type.members, [&](const ir_declaration& other) {
                         return other.name == name &&
-                            alias_defined_out_of_line(type, other, visiting);
+                            alias_defined_out_of_line(type, other, decided);
                     });
                 begin = part_end + 2;
             }
         }
         ++index;
     }
-    visiting.pop_back();
+    decided[&member] = result;
     return result;
 }
 
 auto is_alias_defined_out_of_line(const ir_declaration& type, const ir_declaration& member)
     -> bool {
-    auto visiting = std::vector<const ir_declaration*>{};
-    return alias_defined_out_of_line(type, member, visiting);
+    auto decided = alias_decisions{};
+    return alias_defined_out_of_line(type, member, decided);
 }
 
 // The members of `type` in order, but each alias defined out of line after

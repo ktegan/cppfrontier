@@ -221,3 +221,15 @@ TEST_CASE("a chain of concepts each naming a later one is ordered in linear time
             "limit: std::size_t == size_of_int();\nmain: () = { }\n";
     }, 100) < 8);
 }
+
+TEST_CASE("type-scope constants each naming the two before are ordered in polynomial time",
+          "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{"t: type = {\n    k0: int == 1;\n    k1: int == 1;\n"};
+        for (auto index = 2; index < count; ++index) {
+            text += "    k" + std::to_string(index) + ": int == k" + std::to_string(index - 1) +
+                " + k" + std::to_string(index - 2) + ";\n";
+        }
+        return text + "}\nmain: () = { }\n";
+    }, 10) < 100);
+}
