@@ -1443,12 +1443,16 @@ TEST_CASE("an inspect pattern that begins with 'is' is reported there",
     }
 }
 
-TEST_CASE("a repeated ':' after a declaration's name is reported once, at the second",
+TEST_CASE("a repeated ':' or '=' is reported once, at the second",
           "[validation][recovery][hunt]") {
-    CHECK(rejects_once("f: : () = { }\nmain: () = { }\n", "repeated-colon", 1, 4));
-    CHECK(rejects_once("x: : int = 10;\nmain: () = { }\n", "repeated-colon", 1, 4));
+    CHECK(rejects_once("f: : () = { }\nmain: () = { }\n", "repeated-token", 1, 4));
+    CHECK(rejects_once("x: : int = 10;\nmain: () = { }\n", "repeated-token", 1, 4));
     CHECK(rejects_once("S: type = {\n    operator=: : (out this, s: int) = { }\n"
-                       "    area: (this) -> int = 1;\n}\n", "repeated-colon", 2, 16));
+                       "    area: (this) -> int = 1;\n}\n", "repeated-token", 2, 16));
     CHECK(rejects_once("main: () = {\n    x: : int = 1;\n    std::cout << x;\n}\n",
-                       "repeated-colon", 2, 8));
+                       "repeated-token", 2, 8));
+    CHECK(rejects_once("Cell: type = = {\n    public v: int = 1;\n}\n", "repeated-token", 1, 14));
+    CHECK(rejects_once("f: () = = { }\nmain: () = { }\n", "repeated-token", 1, 9));
+    CHECK(rejects_once("N: namespace = = { }\n", "repeated-token", 1, 16));
+    CHECK(rejects_once("x: int = = 1;\n", "repeated-token", 1, 10));
 }

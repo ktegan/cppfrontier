@@ -233,10 +233,10 @@ translation_result translator::translate_source(const std::string& source_data,
         auto validation_issues = validate_cpp2(section_tokens, result.options.experiments);
         result.diagnostics.insert(result.diagnostics.end(), validation_issues.begin(),
                                   validation_issues.end());
-        // A repeated ':', which validation reports, is read as one.
+        // A repeated ':' or '=', which validation reports, is read as one.
         section_tokens.erase(std::unique(section_tokens.begin(), section_tokens.end(),
             [](const token& left, const token& right) {
-                return left.text == ":" && right.text == ":";
+                return (left.text == ":" || left.text == "=") && right.text == left.text;
             }), section_tokens.end());
         all_tokens.insert(all_tokens.end(), section_tokens.begin(), section_tokens.end());
         auto parsed = parse_cpp2(source, section_tokens,
