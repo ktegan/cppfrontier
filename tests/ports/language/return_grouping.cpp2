@@ -2,9 +2,11 @@
 // type, `return (x);` and an expression body `= (x);` return what `return x;`
 // does, so the parentheses never make a `-> forward _` return a reference, as
 // upstream drops them. A list and a fold keep theirs, and a declared return
-// type is initialized from `(x)` as `T{x}`, so it may call an explicit constructor.
+// type is initialized from `(x)` as `T{x}`, so it may call an explicit constructor,
+// and moves a local or parameter `x` there.
 // Function expressions and member functions follow the same rule.
 #include <iostream>
+#include <memory>
 #include <string>
 #include <type_traits>
 
@@ -21,6 +23,8 @@ pair: () -> std::pair<int, int> = { return (1, 2); }
 boxed: type = { public v: int; operator=: (out this, x: int) = { v = x; } }
 make: () -> boxed = (3);
 make_block: () -> boxed = { return (4); }
+moved: () -> std::unique_ptr<int> = { p := std::make_unique<int>(8); return (p); }
+moved_param: (move p: std::unique_ptr<int>) -> std::unique_ptr<int> = (p);
 holder: type = {
     public v: int = 1;
     get: (this) -> forward _ = (v);
@@ -43,7 +47,7 @@ main: () = {
     k := :() -> _ = { return (x$); };
     static_assert(std::is_same_v<decltype(f()), int>);
     static_assert(std::is_same_v<decltype(k()), int>);
-    std::cout << h.get() << f() << k() << " ";
+    std::cout << h.get() << f() << k() << moved()* << moved_param(new<int>(9))* << " ";
     std::cout << grouped() << " " << local() << " " << copied("ab") << " " << sum(1, 2, 3)
               << " " << pair().second << " " << make().v << make_block().v << "\n";
 }

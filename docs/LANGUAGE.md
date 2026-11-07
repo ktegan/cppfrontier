@@ -634,7 +634,9 @@ leaves open.
   last use, in its own expansion: `g(CPP2_FORWARD(xs)...)`.
 - **Returned names.** Where the return type is deduced by `decltype`, a
   returned name is not moved, since `cpp2::move(x)` would return a reference;
-  elsewhere `return x;` is left to Cpp1's implicit move.
+  elsewhere `return x;` is left to Cpp1's implicit move. A grouped `(x)`
+  returned from a declared type is `T{x}`, which Cpp1 does not move, so `x`
+  is moved there at its last use.
 - **`move this`.** In a `move this` member function, a mention of a member
   is a use of `this`, and the last one moves the object, `cpp2::move(*this).m`.
   A nested type, a type alias and an `==` member are not part of the object:

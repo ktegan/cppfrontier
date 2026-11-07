@@ -2210,6 +2210,16 @@ auto object_member(const scope_model& scopes, const scope_entry& entry, const sc
         scopes.declared_in(entry, owner);
 }
 
+// The name a returned expression consists of, which Cpp1 moves implicitly, or
+// empty. A grouped `(x)` initializes a declared return type as `T{x}`, which it does not move.
+auto implicitly_moved_name(const parsed_expression& text) -> std::string_view {
+    const auto& tree = text.tree();
+    const auto* value = whole_expression(tree);
+    return value != nullptr && value == &tree.root.children.front() && is_single_name(*value)
+        ? tree.tokens[value->first].text
+        : std::string_view{};
+}
+
 struct last_use_candidate final {
     const scope_entry* target = nullptr;
     last_use_kind kind = last_use_kind::move;
@@ -2477,9 +2487,8 @@ private:
     }
 
     [[nodiscard]] auto returns_candidate(const parsed_expression& text) const -> bool {
-        const auto* value = whole_expression(text.tree());
-        return candidate_->initialized_local && value != nullptr && is_single_name(*value) &&
-            text.tree().tokens[value->first].text == candidate_->target->name;
+        return candidate_->initialized_local &&
+            implicitly_moved_name(text) == candidate_->target->name;
     }
 
     // Returns whether the name is live before `statements`, given `live` after
@@ -2890,13 +2899,6 @@ auto keep_generated_reads(const ir_declaration& function,
     }
 }
 
-// The name an expression consists of, or empty.
-auto returned_parameter(const parsed_expression& text) -> std::string_view {
-    const auto* value = whole_expression(text.tree());
-    return value != nullptr && is_single_name(*value) ? text.tree().tokens[value->first].text
-                                                      : std::string_view{};
-}
-
 auto find_last_uses(const ir_program& program, const scope_model& scopes,
                     const known_callees& callees, initialization_plan& plan,
                     const experiment_set& experiments) -> void {
@@ -2969,7 +2971,7 @@ auto find_last_uses(const ir_program& program, const scope_model& scopes,
         }
         const auto text = expression_body_text(declaration.body);
         const auto key = text_key{declaration.symbol, text_key::part::body};
-        const auto returned = returned_parameter(text);
+        const auto returned = implicitly_moved_name(text);
         for (const auto& candidate : candidates) {
             if (candidate.initialized_local && candidate.target->name == returned) continue;
             finder.find(candidate, key, text, inside);
