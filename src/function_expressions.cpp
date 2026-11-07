@@ -477,6 +477,44 @@ auto offset_at(const token& value, source_position position) -> std::size_t {
     return offset + position.column - line_begin;
 }
 
+}
+
+auto parser_detail::interpolation_tokens(const token& value) -> std::vector<token_list> {
+    auto result = std::vector<token_list>{};
+    const auto raw = value.text.starts_with("$R");
+    for (const auto& [open, close] : detail::scan_interpolations(value.text).parts) {
+        auto expression = std::string{};
+        auto origin = std::vector<std::size_t>{};
+        detail::read_interpolation(value.text, open + 1, close, raw,
+            [&](char character, std::size_t offset, bool) {
+                expression += character;
+                origin.push_back(offset);
+                return false;
+            });
+        origin.push_back(close);
+        expression.resize(detail::split_interpolation(expression).first.size());
+        origin.resize(expression.size() + 1);
+        const auto begin = position_at(value, open + 1);
+        const auto source = source_text{std::string(begin.column - 1, ' ') + expression};
+        const auto lines = static_cast<std::uint32_t>(
+            std::count(expression.begin(), expression.end(), '\n'));
+        auto& tokens = result.emplace_back(tokenize(source, 1, lines + 2));
+        for (auto& moved : tokens) {
+            moved.span.begin.line += begin.line - 1;
+            moved.span.end.line += begin.line - 1;
+            if (raw) continue;
+            const auto after = [&](std::uint32_t column) {
+                return begin.column + static_cast<std::uint32_t>(origin[column - begin.column] - open - 1);
+            };
+            moved.span.begin.column = after(moved.span.begin.column);
+            moved.span.end.column = after(moved.span.end.column);
+        }
+    }
+    return result;
+}
+
+namespace {
+
 // Extracts the function expressions in the interpolations of the string
 // literal `value`, which then names them.
 auto extract_interpolated(token& value, token_list& declarations,
