@@ -1125,7 +1125,7 @@ auto type_operand(const expression_text& text, const expression& node)
     if (node.kind == expression_kind::group && node.children.size() == 1) {
         const auto& child = node.children.front();
         if (child.kind == expression_kind::name && child.last == child.first + 1 &&
-            is_fundamental_type_name(text.tokens[child.first].text)) {
+            is_fundamental_type_name(keyword_text(text.tokens[child.first]))) {
             return type_operand_use{child.first, false};
         }
     }
@@ -1136,7 +1136,7 @@ auto type_operand(const expression_text& text, const expression& node)
         for (auto index = std::size_t{0}; index < node.children.size(); ++index) {
             const auto& child = node.children[index];
             if (child.kind == expression_kind::name && child.last == child.first + 1 &&
-                is_fundamental_type_name(text.tokens[child.first].text)) {
+                is_fundamental_type_name(keyword_text(text.tokens[child.first]))) {
                 const auto& before = node.children[index == 0 ? 0 : index - 1];
                 return type_operand_use{child.first, index != 0 &&
                     before.kind == expression_kind::is_as && text.tokens[before.op].text == "is"};

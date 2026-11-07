@@ -1015,6 +1015,14 @@ auto validate_declaration_names(const token_list& tokens,
                 "'" + name.text + "' is a Cpp1 keyword, so it cannot be declared as a name"});
             continue;
         }
+        // A fundamental type alias is a keyword, unless escaped.
+        if ((next == ":" || next == ":=") && name.kind == token_kind::identifier &&
+            !name.escaped_identifier && is_fundamental_type_keyword(name.text)) {
+            diagnostics.push_back({
+                "cpp1-keyword-name", diagnostic_severity::error, name.span,
+                "'" + name.text + "' is a fundamental type, so it cannot be declared as a name"});
+            continue;
+        }
         if (name.kind != token_kind::identifier || name.text.find("::") == std::string::npos ||
             name.text.ends_with("::") || (next != ":" && next != ":=") ||
             (position != 0 && tokens[position - 1].text == "operator")) {
