@@ -1006,8 +1006,13 @@ auto block_parser::parse_loop_or_branch(const token& current, bool is_labeled_lo
     }
     else {
         const auto condition_begin = index;
+        // `next` before the range is a misplaced next clause, unless what
+        // follows it continues an operand: `for next do (x)` iterates `next`.
+        const auto& after = context.token_at(index + 1);
         if (current_statement->kind == statement_kind::for_statement &&
-            context.token_at(index).text == "next") {
+            context.token_at(index).text == "next" && after.kind != token_kind::punctuation &&
+            after.text != "do" && after.text != "next" && after.text != "is" &&
+            after.text != "as") {
             context.add_diagnostic(
                 "unexpected-for-next-clause", diagnostic_severity::error,
                 context.token_at(index).span,
