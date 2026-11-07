@@ -78,8 +78,14 @@ auto tokenize(std::string_view text, expression_text& result) -> void {
         }
         token.text = std::string{text.substr(position, end - position)};
         token.leading = std::exchange(leading, {});
+        // `__identifier__name` is the name `name`.
+        if (token.kind == expression_token_kind::identifier &&
+            token.text.starts_with("__identifier__") && token.text.size() > 14) {
+            token.spelling = token.text;
+            token.text.erase(0, 14);
+        }
         // `not` followed by whitespace is the operator `!`.
-        if (token.text == "not" && end < text.size() &&
+        if (token.text == "not" && token.spelling.empty() && end < text.size() &&
             std::isspace(static_cast<unsigned char>(text[end]))) {
             token.spelling = std::exchange(token.text, "!");
             token.kind = expression_token_kind::punctuation;
@@ -191,7 +197,7 @@ private:
     std::vector<std::optional<std::size_t>> template_closes_;
 
     [[nodiscard]] auto text(std::size_t index) const -> std::string_view {
-        return index < end_ ? std::string_view{tokens_[index].text} : std::string_view{};
+        return index < end_ ? keyword_text(tokens_[index]) : std::string_view{};
     }
     [[nodiscard]] auto at(std::string_view value) const -> bool { return text(position_) == value; }
     [[nodiscard]] auto joined(std::size_t index) const -> bool {

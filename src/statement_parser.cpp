@@ -649,7 +649,7 @@ auto block_parser::flush() -> void {
             }
             auto initializer_text =
                 statement_text_between(tokens, initializer_begin, index, context);
-            text = context.expression(tokens[prefix.name].text + " = " + initializer_text + ";");
+            text = context.initialization(tokens[prefix.name].text, initializer_text);
             declaration.emplace();
             declaration->name = tokens[prefix.name].text;
             declaration->type = parse_type("auto");
@@ -723,7 +723,7 @@ auto block_parser::flush() -> void {
                 index - 1 : index;
             auto value =
                 statement_text_between(tokens, alias->value_begin, statement_end, context);
-            text = context.expression(tokens[prefix.name].text + " = " + value + ";");
+            text = context.initialization(tokens[prefix.name].text, value);
             declaration->name = tokens[prefix.name].text;
             declaration->kind = alias->is_type_alias ? declaration_kind::type
                 : alias->is_namespace_alias ? declaration_kind::namespace_node
@@ -782,7 +782,7 @@ auto block_parser::flush() -> void {
                         std::isspace(static_cast<unsigned char>(initializer.back())))) {
                     initializer.pop_back();
                 }
-                text = context.expression(tokens[prefix.name].text + " = " + initializer + ";");
+                text = context.initialization(tokens[prefix.name].text, initializer);
                 declaration->name = tokens[prefix.name].text;
                 declaration->initializer = context.expression(
                     std::move(initializer), tokens[declaration_type_end + 1].span.begin);

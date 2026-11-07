@@ -1,0 +1,60 @@
+// Source: common.md "Identifiers" (`__identifier__`): an escaped name is the
+// name without the prefix wherever it appears, in types, template arguments,
+// bases and expressions, and no keyword or operator rule applies to it, so
+// `__identifier__is` and `__identifier__not` are ordinary locals and an
+// escaped named return or `out` parameter is initialized by its assignment,
+// and a parameter may take an escaped passing style or `final` as its name.
+// `is`, `inspect` and `not` are names before a declaration's `:`. Upstream
+// leaves `__identifier__` in type positions and rejects several of these.
+N: namespace = {
+    __identifier__struct: @value type = {
+        public v: int = 1;
+        get: (this) -> int = v;
+    }
+}
+__identifier__union: @polymorphic_base type = {
+    public w: int = 2;
+}
+derived: type = {
+    this: __identifier__union = ();
+}
+S: type = {
+    public __identifier__is: int = 1;
+    public __identifier__as: int = 2;
+    __identifier__new: (this) -> int = 3;
+    inspect: (this) -> int = 4;
+}
+f: (x: N::__identifier__struct) -> N::__identifier__struct = x;
+g: <T> (x: T) -> int = x.v;
+r: () -> (__identifier__r: int) = { __identifier__r = 5; }
+o: (out __identifier__o: int) = { __identifier__o = 6; }
+is: (x: int) -> int = x + 10;
+h: (__identifier__in: int, copy __identifier__final: int) -> int = __identifier__in * __identifier__final;
+inspect: (x: int) -> int = x + 20;
+locals: () -> int = {
+    not: int = 8;
+    is := 9;
+    return __identifier__not + __identifier__is;
+}
+calls: () = std::cout << __identifier__is(1) << __identifier__inspect(1) << "\n";
+main: () = {
+    a: N::__identifier__struct = ();
+    b := f(a);
+    v: std::vector<N::__identifier__struct> = (b);
+    d := new<derived>();
+    p: * __identifier__union = d.get();
+    std::cout << v.size() << g<N::__identifier__struct>(a) << p*.w << (a is N::__identifier__struct) << "\n";
+    s: S = ();
+    __identifier__is := s.__identifier__is + s.__identifier__as;
+    __identifier__not: int = s.__identifier__new() + s.inspect();
+    __identifier__type := 0;
+    __identifier__type++;
+    y: int;
+    o(out y);
+    std::cout << __identifier__is << __identifier__not << __identifier__type << r() << y << "\n";
+    calls();
+    std::cout << h(6, 7) << locals() << "\n";
+    std::cout << "(__identifier__is)$\n";
+    l := :() -> int = __identifier__not$ * 2;
+    std::cout << l() << "\n";
+}

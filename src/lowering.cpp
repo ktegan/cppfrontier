@@ -90,7 +90,6 @@ auto render_name(std::string_view name) -> std::string {
 
 // A qualified name `a::b` as written, with each identifier spelled as in Cpp1.
 auto render_qualified_name(std::string_view name) -> std::string {
-    constexpr auto escape = std::string_view{"__identifier__"};
     const auto word = [](char value) {
         return value == '_' || std::isalnum(static_cast<unsigned char>(value)) != 0;
     };
@@ -102,10 +101,7 @@ auto render_qualified_name(std::string_view name) -> std::string {
         }
         auto end = position;
         while (end < name.size() && word(name[end])) ++end;
-        auto identifier = name.substr(position, end - position);
-        if (identifier.starts_with(escape) && identifier.size() > escape.size()) {
-            identifier.remove_prefix(escape.size());
-        }
+        const auto identifier = name.substr(position, end - position);
         result += std::isdigit(static_cast<unsigned char>(identifier.front())) != 0
             ? std::string{identifier} : render_name(identifier);
         position = end;

@@ -166,6 +166,15 @@ public:
                                  experiment_enabled("comprehension"),
                                  experiment_enabled("condition-bindings"), begin};
     }
+    // The expression `name = value;`, or `name;` when `value` is empty. A
+    // declared `not`, `is` or other word that an expression reads as an
+    // operator or statement is written escaped, so that it is a name there.
+    [[nodiscard]] auto initialization(std::string_view name, std::string_view value) const
+        -> parsed_expression {
+        const auto written = name == "not" || detail::is_statement_word(name)
+            ? "__identifier__" + std::string{name} : std::string{name};
+        return expression(value.empty() ? written + ";" : written + " = " + std::string{value} + ";");
+    }
     [[nodiscard]] auto token_count() const noexcept -> std::size_t;
     [[nodiscard]] auto trace_enabled() const noexcept -> bool;
     auto trace_event(std::string_view message) const -> void;

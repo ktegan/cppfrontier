@@ -72,7 +72,8 @@ auto is_passing_word(std::string_view text) -> bool {
 // `]`, a keyword that an expression follows (`return`, `for`, `if`, `while`,
 // `throw`, `is`, `inspect`, `requires`, a loop's `next` or a comprehension's
 // `yield`), or the `)` of a `for` statement's `do (e)`. After a name it
-// declares that name.
+// declares that name, also `is`, `inspect`, `next` or `yield` where a
+// declaration or parameter begins.
 template<class Tokens>
 auto begins_function_expression(const Tokens& tokens, std::size_t position) -> bool {
     if (position == 0 || position + 1 >= tokens.size() || tokens[position].text != ":") {
@@ -82,14 +83,12 @@ auto begins_function_expression(const Tokens& tokens, std::size_t position) -> b
     if (next != "(" && next != "<") return false;
     const auto& previous = tokens[position - 1];
     if (previous.text == "return" || previous.text == "for" || previous.text == "if" ||
-        previous.text == "while" || previous.text == "throw" || previous.text == "is" ||
-        previous.text == "inspect" || previous.text == "requires") {
+        previous.text == "while" || previous.text == "throw" || previous.text == "requires") {
         return true;
     }
-    // A loop's `next` clause and a comprehension's `yield` value are
-    // expressions, but `next: (...)` that begins a declaration or a parameter
-    // declares `next`.
-    if ((previous.text == "next" || previous.text == "yield") && position >= 2) {
+    if (previous.text == "is" || previous.text == "inspect" || previous.text == "next" ||
+        previous.text == "yield") {
+        if (position < 2) return false;
         const auto& before = tokens[position - 2].text;
         return before != ";" && before != "{" && before != "}" && before != "(" &&
             before != "," && before != "public" && before != "protected" &&

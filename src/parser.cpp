@@ -1107,8 +1107,7 @@ private:
             data.initializer = named.initializer;
             data.is_named_return = true;
             local->as<statement::declaration_form>() = {
-                context_.expression(named.initializer.empty() ? data.name + " ;"
-                                      : data.name + " = " + named.initializer.source() + ";"),
+                context_.initialization(data.name, named.initializer.source()),
                 std::move(data)};
             locals.push_back(std::move(local));
         }

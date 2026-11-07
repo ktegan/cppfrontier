@@ -20,7 +20,7 @@ namespace cppfrontier {
 namespace {
 
 auto is_word(const token& value, std::string_view text) -> bool {
-    return value.text == text &&
+    return value.text == text && !value.escaped_identifier &&
         (value.kind == token_kind::identifier || value.kind == token_kind::keyword);
 }
 
@@ -869,6 +869,8 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
         if (!is_word(start, "inspect")) continue;
         const auto previous = position == 0 ? ";" : text(position - 1);
         if (previous == ";" || previous == "{" || previous == "}") {
+            // `inspect: ...` declares `inspect`.
+            if (text(position + 1) == ":" || text(position + 1) == ":=") continue;
             add(start, "(temporary alpha limitation) cppfront is still learning 'inspect' - "
                        "only inspect expressions are currently supported");
             continue;

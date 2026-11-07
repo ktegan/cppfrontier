@@ -636,8 +636,12 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
     if (begin >= end) return false;
 
     auto position = begin;
+    // The word at `at`; an escaped name is no word.
+    const auto word = [&](std::size_t at) -> std::string_view {
+        return token_at(at).escaped_identifier ? std::string_view{} : token_at(at).text;
+    };
     // `implicit out this` keeps a default or converting constructor from being `explicit`.
-    if (token_at(position).text == "implicit") {
+    if (word(position) == "implicit") {
         if (position + 2 >= end || token_at(position + 1).text != "out" ||
             token_at(position + 2).text != "this") {
             add_diagnostic("invalid-implicit-parameter", diagnostic_severity::error,
@@ -648,7 +652,7 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
         output.is_implicit = true;
         ++position;
     }
-    else if (const auto& text = token_at(position).text;
+    else if (const auto text = std::string{word(position)};
              text == "virtual" || text == "override" || text == "final") {
         if (const auto& next = token_at(position + 1).text; position + 1 < end &&
             (next == "virtual" || next == "override" || next == "final")) {
@@ -672,13 +676,13 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
                                  : virtual_specifier::final_function;
         ++position;
     }
-    if (const auto passing = parameter_passing_style(token_at(position).text)) {
+    if (const auto passing = parameter_passing_style(word(position))) {
         output.passing = *passing;
         ++position;
     }
     if (position >= end) return false;
 
-    if (token_at(position).text == "forward_ref") {
+    if (word(position) == "forward_ref") {
         add_diagnostic("invalid-forward-ref-parameter", diagnostic_severity::error,
                        token_at(position).span,
                        "'forward_ref' is only valid for a deduced return type");
