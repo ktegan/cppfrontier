@@ -1,0 +1,21 @@
+[collecting] credit 25
+[collecting] need 25 more for chips
+[collecting] credit 50
+[dispensing] vend chips, change 0
+[idle] ready
+[collecting] credit 25
+[collecting] sold out chips
+[collecting] refund 25
+[collecting] credit 10
+[collecting] no slot Z9
+[collecting] refund 10
+[out_of_service] fault
+[idle] repaired
+[idle] refilled
+[collecting] credit 25
+[collecting] credit 50
+[collecting] credit 75
+[dispensing] vend chips, change 25
+[idle] ready
+rejected 4, sales 100, state idle
+codes 15 event_kind::fault dime
