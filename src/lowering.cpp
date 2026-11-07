@@ -4839,8 +4839,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 });
             // Whether the definition of `type` uses `name` where it needs that
             // type complete: anywhere but the signature, outside default
-            // arguments, of a member function that is defined after the types
-            // and has no named return struct.
+            // arguments and the types of parameters that have them, of a
+            // member function that is defined after the types and has no named
+            // return struct.
             const auto needs_complete = [&](const auto& inner, const ir_declaration& type,
                                             const std::string& name) -> bool {
                 if (template_head_names(type, true).contains(name)) return true;
@@ -4850,6 +4851,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                         auto defaults = std::set<std::string>{};
                         for (const auto& parameter : member.parameters) {
                             if (parameter.default_value.empty()) continue;
+                            add_held_type_names(parameter.type, defaults);
                             add_identifiers(
                                 parse_expression_text(parameter.default_value.source()).tokens,
                                 defaults);
