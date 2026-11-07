@@ -219,7 +219,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   data member or function of a base declared in this translation unit is
   `this->name` (`Base::name` in a
   function without `this`, a default argument or a `requires` clause), since
-  Cpp1 does not look into a dependent base. A name in a type, as `k` in
+  Cpp1 does not look into a dependent base. A base is named where its type
+  is declared, so a local or parameter with the base's name does not hide
+  it. A name in a type, as `k` in
   `std::array<int, k>`, and a dependent base's nested type or type alias are
   named qualified, `b<T>::k`, `b<T>::vt`.
 - **Pack bases.** `this: Ts...` declares one base per pack element, and

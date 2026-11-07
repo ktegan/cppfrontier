@@ -597,7 +597,7 @@ private:
         }
         if (!in_template) return {};
         for (const auto& base : type->bases) {
-            if (scopes.base_member(base, name, options_.point) == nullptr) continue;
+            if (scopes.base_member(base, name, {type->scope, type->ordinal}) == nullptr) continue;
             return scopes.lookup("this", options_.point) != nullptr && !options_.nonlocal &&
                     !options_.constant
                 ? std::string{"this->"} : render_cpp1_expression_type(base) + "::";

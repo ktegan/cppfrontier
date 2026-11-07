@@ -2285,7 +2285,9 @@ auto named_at(const scope_model& scopes, std::string_view name, scope_point poin
         return found;
     }
     for (const auto& base : type->bases) {
-        if (const auto* member = scopes.base_member(base, name, point)) return member;
+        if (const auto* member = scopes.base_member(base, name, {type->scope, type->ordinal})) {
+            return member;
+        }
     }
     return found;
 }
@@ -3655,11 +3657,15 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
                 if (member.name != "this") members.push_back(&member);
             }
         }
-        // The base that `object` declares holds the data member `entry`.
+        // The base that `object` declares holds the data member `entry`; a
+        // base is named where its type is declared.
         const auto holds = [&](const ir_declaration& object, const scope_entry& entry,
                                scope_point point) {
+            const auto* owner = scopes.enclosing_type(point);
             return object.name == "this" && entry.kind == scope_model::entry_kind::object &&
-                scopes.base_member(object.type, entry.name, point) == &entry;
+                owner != nullptr &&
+                scopes.base_member(object.type, entry.name, {owner->scope, owner->ordinal}) ==
+                    &entry;
         };
         auto initialized = std::set<const ir_declaration*>{};
         auto reported = std::set<const ir_declaration*>{};
