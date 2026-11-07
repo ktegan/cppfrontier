@@ -169,7 +169,9 @@ while in.good() {
   some path maybe moved.
 - `return`, `break`, `continue` and `throw` end a path, so a move followed
   by `return` does not affect code after the `if`. Returning, by `return`
-  or the end of the body, reads the named return values.
+  or the end of the body, reads the named return values and, after the
+  defers, what the postconditions mention apart from their `$` captures, so
+  `post(s.empty())` after `g(move s);` is `use-after-move` at `s` there.
 - The alternatives of an `inspect` are separate paths, like the branches
   of an `if`.
 - A `try` handler starts from the join of the state before the `try` and
