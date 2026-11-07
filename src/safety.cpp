@@ -47,6 +47,8 @@ struct local_state final {
     bool reported = false;
     // An `out` argument that may not be evaluated was passed it uninitialized.
     bool conditional_out = false;
+    // Initialized on a path that left by a jump or a `return`.
+    bool initialized_on_exit = false;
     // An `out` parameter or named return value, which every return must initialize.
     bool returned = false;
     bool named_return = false;
@@ -520,7 +522,11 @@ auto join(const analysis_state& before, const std::vector<const analysis_state*>
         // A local reported on any path is not reported again.
         for (auto& [symbol, local] : result.locals) {
             const auto found = path->locals.find(symbol);
-            if (found != path->locals.end()) local.reported = local.reported || found->second.reported;
+            if (found == path->locals.end()) continue;
+            local.reported = local.reported || found->second.reported;
+            local.initialized_on_exit = local.initialized_on_exit ||
+                found->second.initialized_on_exit ||
+                (path->leaves && found->second.initialization != initialization_state::uninitialized);
         }
         if (path->leaves && !all_leave) continue;
         for (auto& [symbol, local] : result.locals) {
@@ -879,7 +885,7 @@ auto report_uninitialized(const local_state& local, std::vector<diagnostic>& dia
     diagnostics.push_back({
         "use-before-initialization", diagnostic_severity::error, local.declaration,
         described(local) +
-            (local.initialization == initialization_state::partial
+            (local.initialization == initialization_state::partial || local.initialized_on_exit
                 ? " must be initialized on every path" : " is never initialized") +
             out_hint(local)});
 }
