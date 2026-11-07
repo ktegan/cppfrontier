@@ -92,6 +92,20 @@ TEST_CASE("the argument read while another is inout is reported", "[experiments]
     CHECK(found[2].span.begin.column == 9);
 }
 
+TEST_CASE("a call in a capture is checked where its function expression appears",
+          "[experiments][exclusivity][hunt]") {
+    const auto result = translate(std::string{callees} +
+        "inc: (inout a: int, b: int) -> int = { a += b; return a; }\n"
+        "main: () = {\n"
+        "    x := 1;\n"
+        "    l := :() -> int = { return (inc(x, x))$; };\n"
+        "    _ = l();\n"
+        "}\n");
+    const auto found = violations(result);
+    REQUIRE(found.size() == 1);
+    CHECK(at(result, 8, 40));
+}
+
 TEST_CASE("distinct objects, in parameters and unknown callees are not reported",
           "[experiments][exclusivity]") {
     const auto result = translate(std::string{callees} +

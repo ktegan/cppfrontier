@@ -1428,7 +1428,8 @@ private:
                     "!std::is_same_v<CPP2_TYPEOF((" + matched + ")), cpp2::nonesuch_>"};
         }
         if (parts.destructuring != nullptr) {
-            return {"cpp2::impl::destructurable<CPP2_TYPEOF(" + matched + ")>"};
+            return {"cpp2::impl::destructurable<CPP2_TYPEOF(" + matched + "), " +
+                    std::to_string(parts.destructuring->children.size()) + ">"};
         }
         return {};
     }

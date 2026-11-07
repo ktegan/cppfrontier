@@ -334,16 +334,20 @@ private:
             return false;
         }
         output.requires_clause = parsed_expression{syntax_text(begin, index_)};
-        context_.diagnose_juxtaposition(output.requires_clause, begin, index_);
         // Each declaration of the template would have its own lambda, so they
-        // would declare different templates.
+        // would declare different templates. An inspect lowers to a lambda.
+        auto has_lambda = false;
         for (auto position = begin; position < index_; ++position) {
-            if (!is_function_expression_name(token_at(position).text)) continue;
+            const auto inspect = token_at(position).text == "inspect";
+            if (!inspect && !is_function_expression_name(token_at(position).text)) continue;
+            has_lambda = true;
             add_diagnostic("requires-function-expression", token_at(position).span,
-                           "a 'requires' clause cannot contain a function expression - "
-                           "name a concept or a constexpr function instead");
+                           std::string{"a 'requires' clause cannot contain "} +
+                           (inspect ? "an inspect expression" : "a function expression") +
+                           " - name a concept or a constexpr function instead");
             break;
         }
+        if (!has_lambda) context_.diagnose_juxtaposition(output.requires_clause, begin, index_);
         // `requires a == b = body` ends the constraint at `==`, leaving the
         // body `b = body`, and `requires a == b == { ... }` the body
         // `b == { ... }`; a typed value or function expression begins at `:`.

@@ -11,6 +11,7 @@
 
 #include <cppfrontier/ast.hpp>
 #include <cppfrontier/diagnostic.hpp>
+#include <cppfrontier/expression.hpp>
 #include <cppfrontier/options.hpp>
 #include <cppfrontier/pipeline.hpp>
 #include <cppfrontier/source.hpp>
@@ -56,6 +57,10 @@ enum class angle_rule : std::uint8_t { expression, type, declaration };
 // without its format specification, at their source positions.
 [[nodiscard]] auto interpolation_tokens(const token& value) -> std::vector<token_list>;
 
+// The tokens of `text` at their source positions, or none when the text does
+// not know where it begins.
+[[nodiscard]] auto source_tokens(const parsed_expression& text) -> token_list;
+
 // The `>` closing the template argument list opened at `open`, when the tokens
 // read as one.
 [[nodiscard]] auto template_argument_close(const token_list& tokens, std::size_t open)
@@ -85,6 +90,25 @@ auto token_text(const Tokens& tokens) {
 inline auto ends_pattern(std::string_view word) noexcept -> bool {
     return word == "is" || word == "as" || word == "if" || word == "else" || word == "return" ||
         word == "while" || word == "for" || word == "do" || word == "break" || word == "continue";
+}
+
+// The end of the longest start of the pattern in [begin, end) after an
+// inspect alternative's `is` that parses as a pattern, as in `is pattern = 0;`:
+// `end` when all of it does and `begin` when none does.
+template<class Tokens>
+auto inspect_pattern_end(const Tokens& tokens, std::size_t begin, std::size_t end,
+                         bool try_operator, bool comprehension) -> std::size_t {
+    const auto parses = [&](std::size_t last) {
+        auto source = std::string{"is"};
+        for (auto at = begin; at < last; ++at) source += " " + tokens[at].text;
+        return parse_inspect_alternative(source + " = 0 ;", try_operator, comprehension)
+            .has_value();
+    };
+    if (parses(end)) return end;
+    for (auto last = end; --last > begin;) {
+        if (parses(last)) return last;
+    }
+    return begin;
 }
 
 // Whether the token at an index of `tokens` is an operand.

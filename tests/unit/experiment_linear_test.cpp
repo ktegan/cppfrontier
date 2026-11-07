@@ -356,6 +356,22 @@ TEST_CASE("a linear value may be consumed in each inspect alternative",
     CHECK(count_of(result, "linear") == 0);
 }
 
+TEST_CASE("each hoisted try operator returns early before the later operands consume",
+          "[experiments][linear][try-operator][hunt]") {
+    const auto result = translate(prelude +
+        "#include <optional>\n"                                                   // 8
+        "use: (move t: Token) -> std::optional<int> = { t.release(); return 1; }\n"  // 9
+        "f: () -> std::optional<int> = {\n"                                       // 10
+        "    a: Token = 1;\n"                                                     // 11
+        "    b: Token = 2;\n"                                                     // 12
+        "    return use(move a)? + use(move b)?;\n"                               // 13
+        "}\n", true, {"try-operator"});
+    const auto* early = diagnostic_at(result, "linear-not-consumed", 12);
+    REQUIRE(early != nullptr);
+    CHECK(early->message == "Token b is not consumed on every path");
+    CHECK(count_of(result, "linear") == 1);
+}
+
 TEST_CASE("the early return of a hoisted try operator must consume linear values",
           "[experiments][linear][try-operator][review]") {
     const auto result = translate(prelude +

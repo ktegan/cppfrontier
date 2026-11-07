@@ -1,0 +1,21 @@
+// Pointer arithmetic is checked in a capture as outside one, a pointer whose
+// type is deduced included, also when an interpolation names it.
+// expect-error: (11,27): error: + - pointer arithmetic is illegal - use std::span or gsl::span instead
+// expect-error: (12,24): error: [ - pointer arithmetic is illegal - use std::span or gsl::span instead
+// expect-error: (13,25): error: = - pointer assignment from null or integer is illegal
+// expect-error: (14,22): error: + - pointer arithmetic is illegal - use std::span or gsl::span instead
+main: () = {
+    i := 1;
+    p: *int = i&;
+    q := i&;
+    l := :() -> *int = (p + 1)$;
+    m := :() = { _ = (q[0])$; };
+    n := :() = { _ = (q = nullptr)$; };
+    std::cout << "(q + 1)$\n";
+    // The value a pointer points to is not a pointer.
+    k := :() -> int = p*$ + (q*)$ + (p* + 1)$;
+    _ = l;
+    _ = m;
+    _ = n;
+    _ = k;
+}

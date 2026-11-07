@@ -103,6 +103,12 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `forward s: std::string = "c"`, with its declared type as the default. Upstream
   emits `auto const& y = 2` and `auto&& s = "c"`, from which Cpp1 cannot deduce
   when the argument is omitted.
+- A type template's constructor with a typed `forward` parameter naming the
+  type's template parameters, `operator=: (out this, forward x: T)`, lowers to
+  a constrained `auto&& x` and gets the deduction guide
+  `template<typename T> explicit box(T const& x) -> box<T>;`, so
+  `b: box = (s);` deduces `T` from an lvalue or an rvalue. Upstream emits
+  `T&& x`, which deduces only from an rvalue and binds no lvalue.
 
 ### Declaration order
 
@@ -179,7 +185,7 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   complete statement, including nested `if` and loop statements; upstream
   parses it as a flat expression (#1426).
 - In a `requires` clause, `x.f()` is a member call and a function expression
-  is an error (`requires-member-calls` and `requires-function-expression-error`
+  or an inspect expression is an error (`requires-member-calls` and `requires-function-expression-error`
   ports); upstream emits UFCS lambdas, which do not compile there.
 - A constructor's leading statement may initialize a deduced `out`
   parameter, `operator=: (out this, out y) = { y = 5; a = y; }`, which is
@@ -241,6 +247,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   tested; upstream returns `T{}`, which needs a default constructor, and tests
   `std::is_convertible_v`, which rejects a prvalue of a type that cannot be
   moved.
+- In an `inspect` alternative whose value is a function expression with an
+  expression body, `is 1 = :(a) = a;`, the `;` ends the alternative too;
+  upstream reads the next alternative as part of the function expression.
 - Outside a template, an `inspect` alternative whose value holds a function
   expression that may capture, or another `inspect`, keeps only its
   convertibility check, since a requires-expression there cannot hold a

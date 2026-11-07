@@ -1,0 +1,34 @@
+// Experiment patterns (docs/EXPERIMENTS.md), with adt: an inspect that names
+// every case of an @adt needs no `is _` whatever the subject's passing style
+// or `const`, and also when the subject is parenthesized, a member
+// `this.m`, `(this)`, or the dereference `p*` of a pointer to the type.
+// flags: -experiment=patterns -experiment=adt
+Shape: @adt type = {
+    Circle: (r: double);
+    Rect: (w: double, h: double);
+}
+a1: (inout s: Shape) -> int = inspect s -> int { is Shape::Circle = 1; is Shape::Rect = 2; };
+a2: (move s: Shape) -> int = inspect s -> int { is Shape::Circle = 1; is Shape::Rect = 2; };
+a3: (forward s: Shape) -> int = inspect s -> int { is Shape::Circle = 1; is Shape::Rect = 2; };
+a4: (s: Shape) -> int = inspect (s) -> int { is Shape::Circle = 1; is Shape::Rect = 2; };
+a5: (p: *Shape) -> int = inspect p* -> int { is Shape::Circle = 1; is Shape::Rect = 2; };
+a6: (p: *const Shape) -> int = inspect p* -> int { is Shape::Circle = 1; is Shape::Rect = 2; };
+a7: () -> int = {
+    s: const Shape = Shape::Circle(1.0);
+    return inspect s -> int { is Shape::Circle = 1; is Shape::Rect = 2; };
+}
+H: type = {
+    s: Shape = Shape::Circle(1.0);
+    g: (this) -> int = inspect this.s -> int { is Shape::Circle = 1; is Shape::Rect = 2; };
+}
+K: @adt type = {
+    A: ();
+    B: ();
+    f: (this) -> int = inspect (this) -> int { is K::A = 1; is K::B = 2; };
+}
+main: () = {
+    c: Shape = Shape::Circle(1.0);
+    r: Shape = Shape::Rect(1.0, 2.0);
+    h: H = ();
+    std::cout << a1(c) << a2(Shape::Rect(1.0, 1.0)) << a3(r) << a4(r) << a5(c&) << a6(r&) << a7() << h.g() << K(K::B()).f() << "\n";
+}

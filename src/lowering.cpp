@@ -2128,6 +2128,70 @@ auto render_template_prefix(const declaration_signature& declaration, bool with_
         declaration.scope == declaration_scope::type_scope ? "_" + declaration.name : "");
 }
 
+// A constructor's typed `forward` parameter naming the type's template
+// parameters is a constrained `auto&&`, from which class template argument
+// deduction deduces nothing, so deduction guides, in the scope that declares
+// the type, read it as `in`, and keep the type's template parameter defaults.
+// A default argument may name the type's members, so there is one guide for
+// each number of arguments instead, and none for a constructor whose
+// parameter types name a member or are deduced.
+auto render_deduction_guides(const ir_declaration& type) -> std::string {
+    if (type.template_parameters.empty()) return {};
+    auto result = std::string{};
+    for (const auto& member : type.members) {
+        if (member.special_member != ir_declaration::special_member_kind::converting_constructor) {
+            continue;
+        }
+        auto guide = member;
+        guide.owner_template_parameters = type.template_parameters;
+        auto forwards = false;
+        for (auto& parsed_parameter : guide.parameters) {
+            if (parsed_parameter.passing != passing_style::forward ||
+                has_deduced_type(parsed_parameter.type) ||
+                !mentions_template_parameter(type.template_parameters, parsed_parameter.type)) {
+                continue;
+            }
+            parsed_parameter.passing = passing_style::in;
+            forwards = true;
+        }
+        // Outside the type, its members are not found.
+        const auto names_member = [&](const parameter& parsed_parameter) {
+            return !is_this_parameter(parsed_parameter) &&
+                std::ranges::any_of(type.members, [&](const ir_declaration& other) {
+                    return other.kind != declaration_kind::function &&
+                        mentions_name(parsed_parameter.type, other.name);
+                });
+        };
+        // A deduction guide's parameters cannot be placeholders such as `auto`.
+        const auto is_placeholder = [&](const parameter& parsed_parameter) {
+            return !is_this_parameter(parsed_parameter) &&
+                ((has_deduced_type(parsed_parameter.type) &&
+                  !has_defaulted_type(guide, parsed_parameter)) ||
+                 is_typed_pack(guide, parsed_parameter));
+        };
+        if (!forwards || std::ranges::any_of(guide.parameters, names_member) ||
+            std::ranges::any_of(guide.parameters, is_placeholder)) {
+            continue;
+        }
+        const auto all = guide.parameters;
+        auto required = all.size();
+        while (!all[required - 1].default_value.empty()) --required;
+        for (auto count = required; count <= all.size(); ++count) {
+            guide.parameters.assign(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(count));
+            auto parameters = cpp1_template_parameters(type, true);
+            for (auto& own : cpp1_template_parameters(guide, false)) {
+                parameters.push_back(std::move(own));
+            }
+            result += "\n" + render_template_parameters(parameters,
+                    type.scope == declaration_scope::type_scope ? "_" + type.name : "") +
+                (is_explicit_constructor(member) ? "explicit " : "") + render_name(type.name) +
+                "(" + render_function_parameters(guide, false) + ") -> " +
+                render_name(type.name) + render_template_arguments(type) + ";";
+        }
+    }
+    return result;
+}
+
 auto render_constraint(const ir_declaration& declaration, const scope_model* scopes)
     -> std::string {
     auto conditions = template_parameter_conditions(declaration);
@@ -3343,7 +3407,8 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 fields += separator();
                 if (is_defined_after) {
                     fields += render_template_prefix(member) + render_constraint(member, scopes) +
-                        "struct " + render_name(member.name) + ";";
+                        "struct " + render_name(member.name) + ";" +
+                        render_deduction_guides(member);
                 }
                 else if (declared_first.contains(&member)) {
                     auto definition = member;
@@ -3393,6 +3458,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             render_name(declaration.name) + (declaration.is_final ? " final" : "") + bases + " {"};
         result.append(std::move(fields));
         result += "\n};";
+        if (qualifier.empty()) result += render_deduction_guides(declaration);
         return result;
     }
     case declaration_kind::object:

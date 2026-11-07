@@ -405,6 +405,20 @@ auto validate_template_arguments(const token_list& tokens,
         }
         const auto close = closes[open];
         if (!close) continue;
+        // Only a trailing comma may end an empty item; a metafunction's
+        // arguments are checked where they are parsed.
+        for (auto item = open + 1; item < *close && (open < 2 || tokens[open - 2].text != "@");) {
+            const auto comma = parser_detail::find_top_level(tokens, item, *close,
+                parser_detail::angle_rule::type,
+                [&](std::size_t position) { return tokens[position].text == ","; });
+            if (comma >= *close || tokens[comma].text != ",") break;
+            if (comma == item) {
+                diagnostics.push_back({"empty-template-argument", diagnostic_severity::error,
+                                       tokens[comma].span,
+                                       "expected a template argument before ','"});
+            }
+            item = comma + 1;
+        }
         for (const auto& [begin, index] : parser_detail::top_level_items(
                  tokens, open + 1, *close, parser_detail::angle_rule::type)) {
             // In `std::vector<std::vector<int*>>` the inner list ends at the same
@@ -854,8 +868,9 @@ auto pattern_alternative(const token_list& tokens, std::size_t begin, std::size_
 // `check_inspect_patterns` removes the wildcard error from an inspect that
 // it proves exhaustive. An alternative after an unguarded `is _` can never be
 // chosen (`unreachable-alternative`).
+// `expression` tokens are one expression, which no statement precedes.
 auto validate_inspect(const token_list& tokens, const experiment_set& experiments,
-                      std::vector<diagnostic>& diagnostics) -> void {
+                      std::vector<diagnostic>& diagnostics, bool expression = false) -> void {
     const auto patterns = experiments.enabled("patterns");
     const auto add = [&](const token& at, std::string message) {
         diagnostics.push_back({
@@ -867,7 +882,7 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
     for (auto position = std::size_t{0}; position < tokens.size(); ++position) {
         const auto& start = tokens[position];
         if (!is_word(start, "inspect")) continue;
-        const auto previous = position == 0 ? ";" : text(position - 1);
+        const auto previous = position > 0 ? text(position - 1) : expression ? "(" : ";";
         if (previous == ";" || previous == "{" || previous == "}") {
             // `inspect: ...` declares `inspect`.
             if (text(position + 1) == ":" || text(position + 1) == ":=") continue;
@@ -913,7 +928,9 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
                     "this alternative follows 'is _', which matches anything, so it can "
                     "never be chosen"});
             }
-            index = top_level_end(tokens, pattern, {"=", ";", "{", "}"});
+            index = top_level_end(tokens, pattern, {"=", ";", "{", "}", "if"});
+            // A guard may hold braces, as in `if n == T{1}`.
+            if (text(index) == "if") index = top_level_end(tokens, index + 1, {"=", ";", "}"});
             if (!is_word(keyword, "is") && !is_word(keyword, "as")) {
                 add(keyword, "invalid alternative in inspect");
                 valid = false;
@@ -940,16 +957,46 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
             }
             else if (!patterns) {
                 // A value pattern and a `decltype` operand are parenthesized;
-                // a type pattern continues only with the experiment's forms.
+                // a type pattern continues only with the experiment's forms,
+                // and so does a value that begins with a literal or `-`,
+                // `+` or `!`, whose calls are its own.
                 const auto operand = text(pattern) == "(" ? pattern
                     : (text(pattern) == "decltype" || text(pattern) == "type_of") &&
                             text(pattern + 1) == "(" ? pattern + 1 : index;
+                const auto& first = tokens[pattern];
+                const auto value = first.kind == token_kind::integer_literal ||
+                    first.kind == token_kind::string_literal ||
+                    first.kind == token_kind::character_literal ||
+                    first.text == "-" || first.text == "+" || first.text == "!";
                 auto at = operand < index ? top_level_end(tokens, operand + 1, {")"}) + 1
                                           : pattern + 1;
-                at = top_level_end(tokens, at, {"(", "|", "as", "if"}, index);
+                at = value ? top_level_end(tokens, at, {"|", "as", "if"}, index)
+                           : top_level_end(tokens, at, {"(", "|", "as", "if"}, index);
                 if (at < index) {
                     add(tokens[at], "destructuring, alternatives, bindings and guards in an "
                         "inspect alternative require '-experiment=patterns'");
+                    valid = false;
+                }
+            }
+            // A pattern that does not parse, other than a parenthesized value,
+            // whose problem the expression's diagnostic reports, before or in
+            // the experiment's forms.
+            const auto group_end = text(pattern) == "(" ? top_level_end(tokens, pattern + 1, {")"}) + 1
+                                                        : pattern + 1;
+            if (valid && (text(pattern) != "(" || group_end != index)) {
+                const auto stop = parser_detail::inspect_pattern_end(tokens, pattern, index,
+                    experiments.enabled("try-operator"), experiments.enabled("comprehension"));
+                if (stop < index &&
+                    stop >= top_level_end(tokens, group_end, {"(", "|", "as", "if"}, index)) {
+                    add(keyword, "expected 'is pattern [(names)] [| pattern]... [as name] "
+                                 "[if guard] = value;' in an inspect alternative");
+                    valid = false;
+                }
+                else if (stop < index) {
+                    add(tokens[stop], "'" + tokens[stop].text + "' " +
+                        (stop == pattern ? "does not begin" : "cannot follow") + " a pattern - "
+                        "a pattern is a type-id or a value, and a value other than a literal is "
+                        "parenthesized, as 'is (x + 1)'");
                     valid = false;
                 }
             }
@@ -1194,25 +1241,40 @@ auto validate_cpp1_braces(const source_text& source) -> std::vector<diagnostic> 
     return diagnostics;
 }
 
+auto validate_expression(const token_list& tokens, const experiment_set& experiments,
+                         std::vector<diagnostic>& diagnostics) -> void;
+
 // An interpolation's expression is checked as an expression outside a string.
-auto validate_interpolations(const token_list& tokens, bool try_operator, bool type_operators,
+auto validate_interpolations(const token_list& tokens, const experiment_set& experiments,
                              std::vector<diagnostic>& diagnostics) -> void {
     for (const auto& value : tokens) {
         if (value.kind != token_kind::string_literal) continue;
         for (const auto& part : parser_detail::interpolation_tokens(value)) {
-            const auto roles = roles_of(part, try_operator, type_operators);
-            validate_prefix_operators(part, roles, diagnostics);
-            validate_is_as_chains(part, roles, diagnostics);
-            if (!try_operator) validate_conditional_operator(part, diagnostics);
-            validate_pointer_to_member(part, diagnostics);
-            validate_cpp1_words(part, diagnostics);
-            validate_legacy_types(part, diagnostics);
-            validate_interpolations(part, try_operator, type_operators, diagnostics);
+            validate_expression(part, experiments, diagnostics);
         }
     }
 }
 
-auto validate_cpp2(const token_list& tokens, const experiment_set& experiments)
+// The checks of an expression outside a declaration: an interpolation's or a capture's.
+auto validate_expression(const token_list& tokens, const experiment_set& experiments,
+                         std::vector<diagnostic>& diagnostics) -> void {
+    const auto try_operator = experiments.enabled("try-operator");
+    const auto roles = roles_of(tokens, try_operator, experiments.enabled("type-operators"));
+    validate_prefix_operators(tokens, roles, diagnostics);
+    validate_is_as_chains(tokens, roles, diagnostics);
+    if (!try_operator) validate_conditional_operator(tokens, diagnostics);
+    validate_pointer_to_member(tokens, diagnostics);
+    validate_cpp1_words(tokens, diagnostics);
+    validate_legacy_types(tokens, diagnostics);
+    validate_template_arguments(tokens, roles.template_close, diagnostics);
+    validate_function_type_colon(tokens, diagnostics);
+    validate_typed_value_initializer(tokens, diagnostics);
+    validate_inspect(tokens, experiments, diagnostics, true);
+    validate_interpolations(tokens, experiments, diagnostics);
+}
+
+auto validate_cpp2(const token_list& tokens, const experiment_set& experiments,
+                   const std::vector<function_expression>& expressions)
     -> std::vector<diagnostic> {
     auto diagnostics = std::vector<diagnostic>{};
     // The parser reports nesting that is too deep, and nothing else.
@@ -1236,8 +1298,13 @@ auto validate_cpp2(const token_list& tokens, const experiment_set& experiments)
     validate_function_type_colon(tokens, diagnostics);
     validate_typed_value_initializer(tokens, diagnostics);
     validate_inspect(tokens, experiments, diagnostics);
-    validate_interpolations(tokens, try_operator, experiments.enabled("type-operators"),
-                            diagnostics);
+    validate_interpolations(tokens, experiments, diagnostics);
+    for (const auto& expression : expressions) {
+        for (const auto& capture : expression.captures) {
+            validate_expression(parser_detail::source_tokens(capture.expression), experiments,
+                                diagnostics);
+        }
+    }
     std::sort(diagnostics.begin(), diagnostics.end(), compare_by_source);
     return diagnostics;
 }

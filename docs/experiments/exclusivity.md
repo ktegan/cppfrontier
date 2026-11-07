@@ -120,7 +120,9 @@ vector it is iterating over.
   deduced `q := P();` is a `P`.
 - The texts of a statement are checked once each: an expression, an
   initializer, including a named return value's and a destructuring
-  declaration's, a condition and a statement parameter's initializer.
+  declaration's, a condition and a statement parameter's initializer. A
+  call in a capture, `(add(x, x))$`, is checked with the statement that
+  holds its function expression, where the capture is evaluated.
 - Any mention in another argument counts, at any depth, including a
   capture `n$` in a lambda and a string interpolation: `add(x, x * 2)`,
   `add(v[0], size(v))` and `apply(n, :(v) -> int = v + n$)` all conflict.

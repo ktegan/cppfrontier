@@ -161,7 +161,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   or a later constexpr member function in its outermost type whose return
   type is deduced or one that is defined after the types.
 - **Templates.** Metafunctions come before template parameters, and a
-  trailing comma in `<...>` is dropped, as in every list. A template
+  trailing comma in `<...>` is dropped, as in every list; any other empty
+  template parameter or argument is diagnosed, as is a `=` without a
+  default. A pack is declared `Ts...: type`, never `Ts: type...`
+  (`parameter-pack-type`), and a deduced value parameter `N: _`, never
+  `N: auto` (`cpp1-auto-type`). A template
   parameter declared twice, and a pack that is not the last parameter of a
   template other than a function, are diagnosed, as are template parameters
   or a `requires` clause on a namespace (`namespace-template-parameters`),
@@ -176,8 +180,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `requires-comparison`. In it,
   `x.f()` is the member call `x.f()`, as in `decltype`, since the template is
   declared and defined separately and a UFCS call is a lambda, which would
-  differ between them; for the same reason a function expression there is
-  `requires-function-expression`. A template
+  differ between them; for the same reason a function expression or an
+  inspect expression there is `requires-function-expression`. A template
   parameter that shadows an enclosing one, a fold or `sizeof...` over a
   non-pack, and an unexpanded pack are left to the Cpp1 compiler.
 - **Type and namespace bodies.** A type or namespace is defined by its
@@ -328,7 +332,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`unnamed-out-parameter`) or be a pack (`out-parameter-pack`).
 - **Typed `forward` parameters** add the constraint
   `std::is_convertible_v<CPP2_TYPEOF(x), std::add_const_t<T>&>`, combined with
-  any written `requires` clause.
+  any written `requires` clause. In a type template's constructor, one whose
+  type names the type's template parameters deduces them, as an `in`
+  parameter does, through a deduction guide for each number of arguments,
+  unless a parameter's type names a member of the type or, without a
+  default, is deduced.
 - **`forward` arguments.** `forward x` and `forward x.member` forward a
   `forward` parameter, of a function or a statement or loop, before its last
   use. An argument that does not begin with the name of one is
@@ -365,7 +373,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   body, `:(x) = f(x);(a)` invokes the function when the parenthesized text is an
   expression list. Before `)`, `]`, `,`, `.`, `is`, `as`, a template argument
   list's `>` or a braced initializer's `}`, the `;` ends only the function
-  expression, as in `f(:() = 0;)`; otherwise it ends the statement. A capture
+  expression, as in `f(:() = 0;)`; otherwise it ends the statement. An
+  `is` that begins an inspect's next alternative does not keep it, so in
+  `is 1 = :(a) = a;` the `;` ends the alternative too. A capture
   in its parameters, `:(a: int = k$)`, is `capture-in-parameters`, since a
   default argument cannot read the lambda's captures.
 - **Virtual functions** may have an expression body. One that deduces its
@@ -754,7 +764,8 @@ leaves open.
   is moved there at its last use.
 - **`move this`.** In a `move this` member function, a mention of a member,
   an inherited one included, a template base's too, is a use of `this`, and the last one moves the
-  object, `cpp2::move(*this).m`. A nested type, a type alias, an `==` member
+  object, `cpp2::move(*this).m`, as does the last one in each alternative of
+  an inspect. A nested type, a type alias, an `==` member
   and a function with no overload that has `this` are not part of the
   object: a mention of one is not a use, so `x := inner();` is not moved. A
   function expression there captures `this` by reference, so when one names
