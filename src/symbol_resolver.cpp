@@ -2,6 +2,7 @@
 #include <cppfrontier/pipeline.hpp>
 
 #include <algorithm>
+#include <optional>
 #include <set>
 #include <utility>
 
@@ -117,7 +118,9 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
     };
 
     // The names in `tokens`, and in the interpolations of its string literals.
-    const auto resolve = [&](const auto& self, const token_list& tokens) -> void {
+    // `outside` is where a capture's tokens are looked up, when they are a capture's.
+    const auto resolve = [&](const auto& self, const token_list& tokens,
+                             std::optional<scope_point> outside = std::nullopt) -> void {
         const auto member_of = [&](std::size_t object, std::string_view name,
                                    scope_point point) -> const scope_model::entry* {
             if (tokens[object].text == "this" || tokens[object].text == "that") {
@@ -165,6 +168,35 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
                 type->bases.empty() && scopes.member(*type, name) == nullptr;
         };
 
+        // The member `name`, which may be qualified, of the template whose
+        // argument list closes before the `::` at `position - 1`, as `f` in
+        // `M::u<int>::f` (null when it is not found there), or nothing when no
+        // template argument list closes there.
+        const auto specialization_member = [&](std::size_t position, std::string_view name,
+                                               scope_point point)
+            -> std::optional<const scope_model::entry*> {
+            auto depth = std::size_t{0};
+            auto open = position - 1;
+            do {
+                const std::string_view text = tokens[--open].text;
+                if (text.find_first_not_of('>') == std::string_view::npos) depth += text.size();
+                else if (text.find_first_not_of('<') == std::string_view::npos) {
+                    if (text.size() > depth) return std::nullopt;
+                    depth -= text.size();
+                }
+            } while (depth != 0 && open != 0);
+            if (depth != 0 || open == 0 || tokens[open - 1].kind != token_kind::identifier) {
+                return std::nullopt;
+            }
+            const auto* found = scopes.lookup(tokens[open - 1].text, point);
+            for (std::size_t begin = 0; found != nullptr && begin < name.size();) {
+                const auto end = std::min(name.find("::", begin), name.size());
+                found = scopes.member(*scopes.resolve(*found), name.substr(begin, end - begin));
+                begin = end + 2;
+            }
+            return found;
+        };
+
         for (auto position = std::size_t{0}; position < tokens.size(); ++position) {
             const auto& value = tokens[position];
             const auto dereference = value.kind == token_kind::pointer_dereference;
@@ -179,10 +211,16 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
                 }
                 continue;
             }
-            const auto point = scopes.at(value.span.begin);
+            const auto point = outside ? *outside : scopes.at(value.span.begin);
             const auto member = position >= 2 &&
                 (tokens[position - 1].text == "." || tokens[position - 1].text == "..");
+            const auto specialized = !member && position >= 2 &&
+                    tokens[position - 1].text == "::" &&
+                    tokens[position - 2].text.find_first_not_of('>') == std::string::npos
+                ? specialization_member(position, name, point)
+                : std::nullopt;
             const auto* found = member ? member_of(position - 2, name, point)
+                : specialized          ? *specialized
                                        : scopes.lookup(name, point);
             // A UFCS call `x.f(args)` without a member `f` calls the function `f`.
             if (found == nullptr && member && tokens[position - 1].text == "." &&
@@ -202,7 +240,7 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
             }
             // Each qualifier of a name written without spaces, `a` and `a::b` in
             // `a::b::c`, names what it names alone; its reference follows the name's.
-            if (value.span.begin.line == value.span.end.line &&
+            if (!specialized && value.span.begin.line == value.span.end.line &&
                 value.span.end.column - value.span.begin.column == value.text.size()) {
                 const auto at = [&](std::size_t offset) {
                     return source_position{value.span.begin.line,
@@ -221,10 +259,20 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
         }
         for (const auto& value : tokens) {
             if (value.kind != token_kind::string_literal) continue;
-            for (const auto& part : parser_detail::interpolation_tokens(value)) self(self, part);
+            for (const auto& part : parser_detail::interpolation_tokens(value)) self(self, part, outside);
         }
     };
     resolve(resolve, section);
+    // A capture is evaluated where its function expression appears.
+    for (const auto& [declaration, parent] : function_expressions) {
+        const auto* expression = find_function_expression(program.function_expressions,
+                                                          declaration->name);
+        if (expression == nullptr) continue;
+        for (const auto& capture : expression->captures) {
+            resolve(resolve, parser_detail::source_tokens(capture.expression),
+                    scopes.outside(declaration->symbol));
+        }
+    }
     return references;
 }
 

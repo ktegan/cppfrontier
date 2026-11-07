@@ -122,7 +122,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `use-before-initialization`; its address `b&`, a compile-time context and
   a function expression's body are not reads, and its capture `b$` is. A function that calls its own name
   also follows that name's other overloads. Of definitions that wait for
-  each other, the earliest that waits only through member calls, `x.f()`,
+  each other, those of a cycle that waits for no other are defined first,
+  and of them the earliest that waits only through member calls, `x.f()`,
   which may call a member rather than `f`, and calls of functions whose
   result type is declared, which need only their declarations, is defined
   first, else the
@@ -143,7 +144,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`outer::k`, `inner::j` of a complete nested type), which it follows there,
   or as the operand of `sizeof` or `alignof` naming a complete nested type
   (`sizeof(inner)`).
-  One defined after the type follows the constants it names. A
+  One defined after the type follows the constants its type and value name
+  and the aliases of the nested types they name, as `pick: color ==
+  color::green;` follows a later nested `@enum` `color`'s enumerators; a
+  nested type's aliases follow the enclosing type's aliases they name. A
   constexpr member function is defined in its type unless it names a type
   outside its outermost type that is declared after it or needs it complete
   (holding it whole, deriving from it or naming it in its template head,
@@ -173,8 +177,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `requires-comparison`. In it,
   `x.f()` is the member call `x.f()`, as in `decltype`, since the template is
   declared and defined separately and a UFCS call is a lambda, which would
-  differ between them; for the same reason a function expression there is
-  `requires-function-expression`. A template
+  differ between them; for the same reason a function expression or an
+  inspect expression there is `requires-function-expression`. A template
   parameter that shadows an enclosing one, a fold or `sizeof...` over a
   non-pack, and an unexpanded pack are left to the Cpp1 compiler.
 - **Type and namespace bodies.** A type or namespace is defined by its
@@ -240,7 +244,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Dependent names.** `type T::x` marks a type wherever a type-id may
   appear, and an alias of a dependent type carries the dependence. In a type
   position, a qualified name whose first component is an enclosing template
-  type parameter or a nested type of an enclosing template, or whose scope
+  type parameter or a nested type of an enclosing template (`nest<int>`
+  for a nested template), or whose scope
   has template arguments that mention one, is dependent and lowers with `typename` (and `template` before a later
   templated component). Template arguments are not marked, since Cpp2 does
   not say whether `T::x` there is a type or a value; the `type` marker
@@ -252,7 +257,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   data member or function of a base declared in this translation unit is
   `this->name` (`Base::name` in a
   function without `this`, a default argument or a `requires` clause), since
-  Cpp1 does not look into a dependent base. A name in a type, as `k` in
+  Cpp1 does not look into a dependent base. A base is named where its type
+  is declared, so a local or parameter with the base's name does not hide
+  it. A name in a type, as `k` in
   `std::array<int, k>`, and a dependent base's nested type or type alias are
   named qualified, `b<T>::k`, `b<T>::vt`.
 - **Pack bases.** `this: Ts...` declares one base per pack element, and
@@ -357,7 +364,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   body, `:(x) = f(x);(a)` invokes the function when the parenthesized text is an
   expression list. Before `)`, `]`, `,`, `.`, `is`, `as`, a template argument
   list's `>` or a braced initializer's `}`, the `;` ends only the function
-  expression, as in `f(:() = 0;)`; otherwise it ends the statement. A capture
+  expression, as in `f(:() = 0;)`; otherwise it ends the statement. An
+  `is` that begins an inspect's next alternative does not keep it, so in
+  `is 1 = :(a) = a;` the `;` ends the alternative too. A capture
   in its parameters, `:(a: int = k$)`, is `capture-in-parameters`, since a
   default argument cannot read the lambda's captures.
 - **Virtual functions** may have an expression body. One that deduces its
@@ -744,7 +753,8 @@ leaves open.
   is moved there at its last use.
 - **`move this`.** In a `move this` member function, a mention of a member,
   an inherited one included, a template base's too, is a use of `this`, and the last one moves the
-  object, `cpp2::move(*this).m`. A nested type, a type alias, an `==` member
+  object, `cpp2::move(*this).m`, as does the last one in each alternative of
+  an inspect. A nested type, a type alias, an `==` member
   and a function with no overload that has `this` are not part of the
   object: a mention of one is not a use, so `x := inner();` is not moved. A
   function expression there captures `this` by reference, so when one names

@@ -81,9 +81,9 @@ Differences from upstream in `cpp2util.h`. The first twelve are collected in
   conversion is the general `as`, and `is` the type itself or a base is
   statically true. They must be declared before `as_` for `x as T` to find
   them.
-- `destructurable<T>`, which experiment `patterns` tests before a tuple
-  pattern `is (a, b)` takes the subject apart: `T` is tuple-like, an array
-  or an aggregate.
+- `destructurable<T, N>`, which experiment `patterns` tests before a tuple
+  pattern of `N` names `is (a, b)` takes the subject apart: `T` is
+  tuple-like, an array or an aggregate with `N` elements.
 
 Differences in `cpp2regex.h`, collected in `regex.patch`, which follow Perl's
 matching rules and go with the matchers that

@@ -921,13 +921,20 @@ auto find_inspect_fault(const expression_text& tree, std::size_t start, bool try
     if (text(at) != "{") return {};
     for (++at; at < tokens.size() && text(at) != "}";) {
         if (text(at) != "is") return {.validated = true};
-        const auto equals = find(at + 1, {"=", ";", "{", "}"});
+        auto equals = find(at + 1, {"=", ";", "{", "}", "if"});
+        // A guard may hold braces.
+        if (text(equals) == "if") equals = find(equals + 1, {"=", ";", "}"});
         if (text(equals) != "=" || text(equals + 1) == "{") return {.validated = true};
         if (equals == at + 1) return {expression_problem{"incomplete-expression", equals, "="}};
         if (ends_pattern(text(at + 1))) return {.validated = true};
-        // A value pattern is parenthesized.
+        // A value pattern is parenthesized; validation reports any other
+        // pattern that does not parse.
         if (text(at + 1) == "(" && find(at + 2, {")"}) == equals - 1) {
             if (auto found = piece(at + 2, equals - 1)) return {found};
+        }
+        else if (inspect_pattern_end(tokens, at + 1, equals, try_operator, comprehension) <
+                 equals) {
+            return {.validated = true};
         }
         const auto end = find(equals + 1, {";", "}"});
         if (text(end) != ";") return {.validated = true};
@@ -955,10 +962,16 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
         }
         return found;
     };
+    // A statement keyword outside every parsed expression is never an operand,
+    // though one inside a `{ ... }` that does not parse follows from that.
+    const auto unparsed = find_unparsed_tokens(tree);
+    const auto brace = std::find_if(unparsed.begin(), unparsed.end(),
+                                    [&](auto index) { return tree.tokens[index].text == "{"; });
     // With the `comprehension` experiment, a `for` that does not begin one is
     // missing its `yield`, or, when one follows, has a malformed head.
     if (comprehension) {
-        if (const auto stray = find_stray_for(tree)) {
+        if (const auto stray = find_stray_for(tree);
+            stray && (brace == unparsed.end() || *stray < *brace)) {
             auto found = problem("comprehension-yield", *stray);
             const auto yield = std::find_if(tree.tokens.begin() + *stray, tree.tokens.end(),
                                             [](const auto& value) { return value.text == "yield"; });
@@ -966,11 +979,6 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
             return found;
         }
     }
-    // A statement keyword outside every parsed expression is never an operand,
-    // though one inside a `{ ... }` that does not parse follows from that.
-    const auto unparsed = find_unparsed_tokens(tree);
-    const auto brace = std::find_if(unparsed.begin(), unparsed.end(),
-                                    [&](auto index) { return tree.tokens[index].text == "{"; });
     const auto keyword = std::find_if(unparsed.begin(), brace, [&](auto index) {
         const auto& text = tree.tokens[index].text;
         return tree.tokens[index].kind == expression_token_kind::identifier &&
@@ -1009,8 +1017,8 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
     if (found) return problem(code, *found);
     // Otherwise the first token outside every parsed expression. An
     // assignment whose right operand does not parse, or an operator whose
-    // parenthesized operand does not, leaves its operator unparsed; the
-    // operand's first token is the error.
+    // parenthesized or inspect operand does not, leaves its operator unparsed;
+    // the operand's first token is the error.
     if (!unparsed.empty()) {
         constexpr auto assignments = std::array<std::string_view, 9>{
             "=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^="};
@@ -1021,7 +1029,7 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
             return std::find(assignments.begin(), assignments.end(), text) != assignments.end() ||
                 (tree.tokens[at].kind == expression_token_kind::punctuation &&
                  !(text.size() == 1 && brackets.find(text[0]) != std::string_view::npos) &&
-                 next == "(");
+                 (next == "(" || next == "inspect"));
         };
         auto first = unparsed.begin();
         for (;;) {

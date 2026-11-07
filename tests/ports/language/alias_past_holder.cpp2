@@ -2,7 +2,8 @@
 // after a type that holds its user whole moves ahead of that user, past the
 // holder, since it only names the holder, which is declared ahead; here
 // through a @union's member and a plain member, in a namespace and as a
-// template alias, and from a later declaration of a reopened namespace.
+// template alias, from a later declaration of a reopened namespace, and past
+// a holder that holds the user through its base.
 D: @union type = {
     num: double;
     arr: std::shared_ptr<A>;
@@ -21,6 +22,13 @@ N: namespace = {
 M: namespace = { P: type = { public arr: std::shared_ptr<Q> = (); } }
 M: namespace = { H: type = { public p: P = (); } }
 M: namespace = { Q: type == std::vector<H>; }
+U: @union type = {
+    num: double;
+    arr: std::shared_ptr<V>;
+}
+K_base: type = { public u: U = (); }
+K: type = { this: K_base = (); }
+V: type == std::vector<K>;
 main: () = {
     j: J = ();
     j.d.set_arr(std::make_shared<A>(2));
@@ -28,4 +36,7 @@ main: () = {
     std::cout << j.d.arr()*.size() << " " << j.e.items.size() << "\n";
     h: M::H = ();
     std::cout << (h.p.arr == nullptr) << "\n";
+    k: K = ();
+    k.u.set_arr(std::make_shared<V>(3));
+    std::cout << k.u.arr()*.size() << "\n";
 }

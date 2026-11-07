@@ -206,6 +206,20 @@ TEST_CASE("a for-comprehension without yield is rejected", "[experiments][compre
           "missing");
 }
 
+TEST_CASE("a for statement in a braced block that is not an expression is not a comprehension",
+          "[experiments][comprehension][hunt]") {
+    const auto result = translate(
+        "f: (x: int, xs: std::vector<int>) -> int = inspect x -> int {\n"
+        "    is 1 = {\n"
+        "        for xs do (i) { _ = i; }\n"
+        "        1;\n"
+        "    };\n"
+        "    is _ = 0;\n"
+        "};\n");
+    CHECK(has_diagnostic(result, "invalid-inspect", 2));
+    CHECK_FALSE(has_diagnostic(result, "comprehension-yield", 3));
+}
+
 TEST_CASE("a for-comprehension with a typed name asks for an untyped name",
           "[experiments][comprehension][hunt]") {
     const auto result = translate(

@@ -1,0 +1,20 @@
+// A base is named where its type is declared, so a local or parameter of a
+// member function with the base's name does not hide it: a member of a
+// template base is still `this->name`.
+base: <T> type = {
+    public items: std::vector<T> = (1, 2, 3);
+    public n: T = 5;
+}
+derived: <T> type = {
+    this: base<T> = ();
+    sum: (this) -> T = {
+        base: T = 0;
+        for items do (v) base += v;
+        return base + n;
+    }
+    scaled: (this, base: T) -> T = n * base;
+}
+main: () = {
+    d: derived<int> = ();
+    std::cout << d.sum() << " " << d.scaled(3) << "\n";
+}

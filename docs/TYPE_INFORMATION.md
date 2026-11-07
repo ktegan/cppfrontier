@@ -140,7 +140,7 @@ states the rules in full.
   reference.
 - **`typename`** is added to a qualified name whose first component is an
   enclosing template type parameter or a nested type of an enclosing
-  template, or whose scope has template arguments
+  template, with or without template arguments, or whose scope has template arguments
   naming one. A member of a dependent base, or a name dependent only through
   a Cpp1 alias, needs `type T::member`.
 - **Members of a dependent base** are found by their name in a base declared

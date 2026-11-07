@@ -585,10 +585,11 @@ auto mark_dependent_names(type_id& type, const std::vector<std::string>& names) 
                 });
         };
         // The first component that is a dependent scope, such as `T` in
-        // `T::x` or `vector<T>` in `std::vector<T>::size_type`.
+        // `T::x`, `nest<int>` for a nested template `nest`, or `vector<T>` in
+        // `std::vector<T>::size_type`.
         auto scope = type.components.size();
         if (!type.is_global && type.components.size() > 1 &&
-            !type.components.front().has_arguments && is_name(type.components.front().identifier)) {
+            is_name(type.components.front().identifier)) {
             scope = 0;
         }
         for (std::size_t index = 0; scope == type.components.size() &&

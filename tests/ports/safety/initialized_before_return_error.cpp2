@@ -1,0 +1,20 @@
+// A named return value or local initialized only on a path that returns is
+// not initialized on every path, which is what is reported, rather than that
+// it is never initialized.
+// expect-error: named return value r must be initialized on every path
+// expect-error: local variable y must be initialized on every path
+g: (x: int) -> (r: int) = {
+    if x > 0 {
+        r = x;
+        return;
+    }
+}
+h: (x: int) -> int = {
+    y: int;
+    if x > 0 {
+        y = x;
+        return y;
+    }
+    return 0;
+}
+main: () = { std::cout << g(2) << h(1) << "\n"; }

@@ -185,7 +185,7 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   complete statement, including nested `if` and loop statements; upstream
   parses it as a flat expression (#1426).
 - In a `requires` clause, `x.f()` is a member call and a function expression
-  is an error (`requires-member-calls` and `requires-function-expression-error`
+  or an inspect expression is an error (`requires-member-calls` and `requires-function-expression-error`
   ports); upstream emits UFCS lambdas, which do not compile there.
 - A constructor's leading statement may initialize a deduced `out`
   parameter, `operator=: (out this, out y) = { y = 5; a = y; }`, which is
@@ -247,10 +247,16 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   tested; upstream returns `T{}`, which needs a default constructor, and tests
   `std::is_convertible_v`, which rejects a prvalue of a type that cannot be
   moved.
-- An `inspect` alternative whose value holds a function expression or another
-  `inspect` keeps only its convertibility check, since a requires-expression
-  cannot hold a lambda that captures; upstream puts the value in
-  `requires{...}`, which the Cpp1 compiler rejects.
+- In an `inspect` alternative whose value is a function expression with an
+  expression body, `is 1 = :(a) = a;`, the `;` ends the alternative too;
+  upstream reads the next alternative as part of the function expression.
+- Outside a template, an `inspect` alternative whose value holds a function
+  expression that may capture, or another `inspect`, keeps only its
+  convertibility check, since a requires-expression there cannot hold a
+  lambda that captures; in a template (a template parameter or a parameter
+  whose type is deduced is in scope) its value is checked in the
+  requires-expression as any other. Upstream puts the value in
+  `requires{...}`, which the Cpp1 compiler rejects outside a template.
 - When an `inspect` result type is not a simple name (a pointer, reference,
   array, function or multi-word type), its fallback value is
   `std::type_identity_t<T>{}`; upstream emits `return char const*{};` for

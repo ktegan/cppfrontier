@@ -319,7 +319,8 @@ translation_result translator::translate_source(const std::string& source_data,
         auto section_tokens = std::move(extracted.tokens);
         result.diagnostics.insert(result.diagnostics.end(), extracted.diagnostics.begin(),
                                   extracted.diagnostics.end());
-        auto validation_issues = validate_cpp2(section_tokens, result.options.experiments);
+        auto validation_issues = validate_cpp2(section_tokens, result.options.experiments,
+                                               extracted.expressions);
         result.diagnostics.insert(result.diagnostics.end(), validation_issues.begin(),
                                   validation_issues.end());
         all_tokens.insert(all_tokens.end(), section_tokens.begin(), section_tokens.end());
@@ -347,12 +348,13 @@ translation_result translator::translate_source(const std::string& source_data,
     keep_first_error_per_statement(result.tokens, result.diagnostics, source_checks);
     drop_hidden_unused_labels(result.tokens, result.diagnostics);
     // With `patterns`, a missing `is _` is checked after reflection.
+    const auto is_parse_error = [&](const diagnostic& value) {
+        return value.severity == diagnostic_severity::error &&
+            !(result.options.experiments.enabled("patterns") &&
+              value.code == "invalid-inspect" && value.message == inspect_wildcard_message);
+    };
     const auto parsed_without_errors = std::none_of(result.diagnostics.begin(),
-        result.diagnostics.end(), [&](const diagnostic& value) {
-            return value.severity == diagnostic_severity::error &&
-                !(result.options.experiments.enabled("patterns") &&
-                  value.code == "invalid-inspect" && value.message == inspect_wildcard_message);
-        });
+        result.diagnostics.end(), is_parse_error);
     const auto reserve = [&](const std::string& name, source_span span) {
         if (is_cpp2_support_name(name, result.options.experiments)) {
             result.diagnostics.push_back({"reserved-support-name", diagnostic_severity::error,
@@ -409,8 +411,7 @@ translation_result translator::translate_source(const std::string& source_data,
         }
         if (std::any_of(result.diagnostics.begin(), result.diagnostics.end(),
                         [&](const diagnostic& value) {
-                            return value.severity == diagnostic_severity::error &&
-                                contains(span, value.span.begin);
+                            return is_parse_error(value) && contains(span, value.span.begin);
                         })) {
             recovered.push_back(span);
         }
@@ -439,7 +440,7 @@ translation_result translator::translate_source(const std::string& source_data,
     const auto declaration_dropped = std::any_of(
         result.diagnostics.begin() + static_cast<std::ptrdiff_t>(source_checks),
         result.diagnostics.end(), [&](const diagnostic& value) {
-            return value.severity == diagnostic_severity::error &&
+            return is_parse_error(value) &&
                 std::none_of(members.begin(), members.end(), [&](const source_span& span) {
                     return contains(span, value.span.begin);
                 });

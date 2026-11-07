@@ -1507,6 +1507,20 @@ TEST_CASE("an inspect pattern that begins with 'is' is reported there",
     }
 }
 
+TEST_CASE("an inspect pattern that does not parse is reported where it stops",
+          "[validation][recovery][inspect][hunt]") {
+    const auto inspect = [](std::string_view prefix, std::string_view alternative) {
+        return "main: () = {\n    n := 2;\n    " + std::string{prefix} + "inspect n -> int {\n"
+            "        " + std::string{alternative} + "\n        is _ = 0;\n    };\n}\n";
+    };
+    CHECK(rejects_once(inspect("x := ", "is 1 + 1 = 10;"), "invalid-inspect", 4, 14));
+    CHECK(rejects_once(inspect("x := ", "is int is int = 10;"), "invalid-inspect", 4, 16));
+    CHECK(rejects_once(inspect("x := ", "is n.size = 10;"), "invalid-inspect", 4, 13));
+    CHECK(rejects_once(inspect("x := ", "is int* = 10;"), "invalid-inspect", 4, 12));
+    CHECK(rejects_once(inspect("std::cout << ", "is 1 + 1 = 10;"), "invalid-inspect", 4, 14));
+    CHECK(rejects_once(inspect("x := 1 + ", "is (1 +) = 10;"), "incomplete-expression", 4, 15));
+}
+
 TEST_CASE("a repeated ':' or '=' is reported once, at the second",
           "[validation][recovery][hunt]") {
     CHECK(rejects_once("f: : () = { }\nmain: () = { }\n", "repeated-token", 1, 4));

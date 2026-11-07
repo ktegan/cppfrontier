@@ -526,6 +526,20 @@ TEST_CASE("an if whose branches all return ends the body initialized from each b
           "local variable x is never initialized");
 }
 
+TEST_CASE("a local initialized only on a path that leaves must be initialized on every path",
+          "[safety][initializers][deferred][hunt]") {
+    const auto message = [](const std::string& source) {
+        const auto result = cppfrontier::translator{}.translate_source(source);
+        return result.diagnostics.empty() ? std::string{} : result.diagnostics.front().message;
+    };
+    CHECK(message("f: (c: bool) -> int = { x: int; if c { x = 1; return x; } return 0; }\n") ==
+          "local variable x must be initialized on every path");
+    CHECK(message("f: (c: bool, out y: int) = { if c { y = 1; return; } }\n") ==
+          "out parameter y must be initialized on every path");
+    CHECK(message("f: () = { for (1, 2) do (i) { x: int; if i == 1 { x = i; _ = x; continue; } } }\n") ==
+          "local variable x must be initialized on every path");
+}
+
 TEST_CASE("deferred locals cannot be read in conditions, parameters, captures or interpolations",
           "[safety][initializers][deferred][review]") {
     for (const auto* body : {

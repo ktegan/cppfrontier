@@ -48,6 +48,31 @@ auto is_braced_initializer_close(const Tokens& tokens, std::size_t close) -> boo
     return true;
 }
 
+// Whether the token at `position` is directly inside an inspect's
+// alternatives, `inspect x -> T { ... }`, so a `;` there ends an alternative.
+template<class Tokens>
+auto in_inspect_alternatives(const Tokens& tokens, std::size_t position) -> bool {
+    auto at = position;
+    while (at-- > 0 && !detail::is_open_bracket(tokens[at].text)) {
+        if (!is_close_bracket(tokens[at].text)) continue;
+        const auto open = detail::bracket_open(tokens, 0, at);
+        if (!open) return false;
+        at = *open;
+    }
+    if (at >= position || tokens[at].text != "{") return false;
+    while (at-- > 0) {
+        const auto& text = tokens[at].text;
+        if (is_close_bracket(text)) {
+            const auto open = detail::bracket_open(tokens, 0, at);
+            if (!open) return false;
+            at = *open;
+        }
+        else if (text == "inspect") return true;
+        else if (text == ";" || text == "{" || text == "}" || text == "=") return false;
+    }
+    return false;
+}
+
 // Whether the `(` at `open` begins an argument list: its contents read as an
 // expression list, not as statement parameters such as `(copy i := 0)` or the
 // names of a destructuring `(a, b) := value;`.
@@ -190,11 +215,12 @@ auto function_expression_extent(const Tokens& tokens, std::size_t begin)
     if (position < end && tokens[position].text == ";") {
         // The `;` ends the body inside a larger expression, as in
         // `f(:() = 0;)`, `T{:() = 0;}` and the invocation `:() = x;(a)`;
-        // otherwise it ends the enclosing statement.
+        // otherwise it ends the enclosing statement or inspect alternative.
         const auto following = position + 1 < end ? tokens[position + 1].text : "";
         if ((following == "(" && is_argument_list(tokens, position + 1, end)) ||
             following == ")" || following == "]" ||
-            following == "," || following == "." || following == "is" ||
+            following == "," || following == "." ||
+            (following == "is" && !in_inspect_alternatives(tokens, begin)) ||
             following == "as" || following == ">" || following == ">>" ||
             (following == "}" && is_braced_initializer_close(tokens, position + 1))) {
             ++position;
@@ -215,6 +241,40 @@ auto joined_text(const token_list& tokens, std::size_t begin, std::size_t end) -
             result += ' ';
         }
         result += text;
+    }
+    return result;
+}
+
+// The text of tokens [begin, end) with each token at its source position
+// relative to the first, so that a position in the text maps to the source.
+auto spaced_text(const token_list& tokens, std::size_t begin, std::size_t end) -> std::string {
+    auto result = std::string{};
+    auto at = begin < end ? tokens[begin].span.begin : source_position{};
+    for (auto position = begin; position < end; ++position) {
+        const auto& value = tokens[position];
+        for (; at.line < value.span.begin.line; ++at.line) {
+            result += '\n';
+            at.column = 1;
+        }
+        if (at.column < value.span.begin.column) {
+            result.append(value.span.begin.column - at.column, ' ');
+            at.column = value.span.begin.column;
+        }
+        else if (!result.empty() && !value.text.empty() && is_word(result.back()) &&
+                 is_word(value.text.front())) {
+            result += ' ';
+            ++at.column;
+        }
+        for (const auto character : value.text) {
+            result += character;
+            if (character == '\n') {
+                ++at.line;
+                at.column = 1;
+            }
+            else {
+                ++at.column;
+            }
+        }
     }
     return result;
 }
@@ -621,6 +681,20 @@ auto parser_detail::interpolation_tokens(const token& value) -> std::vector<toke
     return result;
 }
 
+auto parser_detail::source_tokens(const parsed_expression& text) -> token_list {
+    const auto begin = text.position_of(0);
+    if (!begin) return {};
+    const auto source = source_text{std::string(begin->column - 1, ' ') + text.source()};
+    const auto lines = static_cast<std::uint32_t>(
+        std::count(text.source().begin(), text.source().end(), '\n'));
+    auto tokens = tokenize(source, 1, lines + 2);
+    for (auto& moved : tokens) {
+        moved.span.begin.line += begin->line - 1;
+        moved.span.end.line += begin->line - 1;
+    }
+    return tokens;
+}
+
 namespace {
 
 // Extracts the function expressions in the interpolations of the string
@@ -771,13 +845,18 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
         // its first occurrence; one in a string interpolation has no place.
         // `sightings` orders the captures by their last sighting, which is
         // their first occurrence.
+        // Captures are the same when their tokens are, `keys` holding each one's.
         auto sightings = std::vector<std::size_t>{};
+        auto keys = std::vector<std::string>{};
         auto sighting = std::size_t{0};
-        const auto capture_name = [&](const std::string& text, bool expanded,
-                                      std::optional<source_position> begin = std::nullopt) {
+        const auto capture_name = [&](const std::string& key, bool expanded,
+                                      std::optional<source_position> begin = std::nullopt,
+                                      const std::string* spelled = nullptr) {
+            const auto& text = spelled != nullptr ? *spelled : key;
             const auto existing = std::find_if(expression.captures.begin(),
                 expression.captures.end(), [&](const auto& capture) {
-                    return capture.expression.source() == text;
+                    return keys[static_cast<std::size_t>(&capture - expression.captures.data())] ==
+                        key;
                 });
             if (existing != expression.captures.end()) {
                 if (begin) existing->expression = parsed_expression{text, false, false, false, begin};
@@ -793,6 +872,7 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
             taken.insert(name);
             expression.captures.push_back(
                 {name, parsed_expression{text, false, false, false, begin}, expanded});
+            keys.push_back(key);
             sightings.push_back(sighting++);
             return name;
         };
@@ -871,9 +951,10 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
                 break;
             }
             check_outside_parameters(*captured);
+            const auto spelled = spaced_text(body, *captured, dollar);
             const auto name = capture_name(joined_text(body, *captured, dollar),
                                            in_expansion(body, *captured, dollar + 1),
-                                           body[*captured].span.begin);
+                                           body[*captured].span.begin, &spelled);
             auto replacement = body[*captured];
             replacement.kind = token_kind::identifier;
             replacement.text = name;

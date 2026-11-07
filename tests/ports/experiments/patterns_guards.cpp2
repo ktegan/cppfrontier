@@ -1,7 +1,8 @@
 // Experiment patterns (docs/EXPERIMENTS.md): a guarded or binding `_` falls
 // through like any other alternative, a parenthesized guard is a guard, values
 // may follow `|`, bindings may be spelled like Cpp1 keywords and hide outer
-// names, and an @enum inspect is exhaustive through `|` alternatives.
+// names, an @enum inspect is exhaustive through `|` alternatives, and a guard
+// may hold braces, a braced initializer or an inspect.
 // flags: -experiment=patterns -experiment=use-after-move -experiment=checked-arithmetic
 #include <iostream>
 #include <string>
@@ -38,11 +39,18 @@ keywords: (p: std::pair<int, int>) -> int = inspect p -> int {
     is (struct, class) = struct * 10 + class;
 };
 
+braced: (x: int) -> std::string = inspect x -> std::string {
+    is int as n if n == int{3} = "three";
+    is int as n if inspect n -> bool { is 4 = true; is _ = false; } = "four";
+    is _ = "other";
+};
+
 main: () = {
     std::cout << big(1) << big(9) << " " << shifted(1) << " " << paren(1) << paren(9) << "\n";
     std::cout << small(1) << small(2) << small(3) << small(4) << small(5) << "\n";
     std::cout << warm(Color::red) << warm(Color::green) << warm(Color::blue) << "\n";
     std::cout << keywords(std::pair(1, 2)) << "\n";
+    std::cout << braced(3) << braced(4) << braced(5) << "\n";
 
     // Bindings hide the outer locals: `a` is not read before its
     // initialization, `b` is not used after its move, and the doubles are
