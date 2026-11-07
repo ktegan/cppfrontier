@@ -15,6 +15,7 @@ N: namespace = {
 __identifier__union: @polymorphic_base type = {
     public w: int = 2;
 }
+__identifier__type: type = { public t: int = 8; }
 derived: type = {
     this: __identifier__union = ();
 }
@@ -45,6 +46,8 @@ main: () = {
     p: * __identifier__union = d.get();
     std::cout << v.size() << g<N::__identifier__struct>(a) << p*.w << (a is N::__identifier__struct) << "\n";
     s: S = ();
+    t: __identifier__type = ();
+    std::cout << t.t << "\n";
     __identifier__is := s.__identifier__is + s.__identifier__as;
     __identifier__not: int = s.__identifier__new() + s.inspect();
     __identifier__type := 0;

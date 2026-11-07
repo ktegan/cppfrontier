@@ -1470,7 +1470,8 @@ auto token_cursor::template_parameters(std::size_t& index,
         if (parsed.name.empty()) return;
         const auto kind_end = default_token.value_or(position);
         if (kind_begin && kind_end > *kind_begin &&
-            !(kind_end == *kind_begin + 1 && token_at(*kind_begin).text == "type")) {
+            !(kind_end == *kind_begin + 1 && token_at(*kind_begin).kind == token_kind::keyword &&
+              token_at(*kind_begin).text == "type")) {
             check_type_tokens(*kind_begin, kind_end);
             parsed.type = parameter_type(*kind_begin, kind_end);
             // `T: A & B` or `T: A | B` (experiment `type-operators`) constrains

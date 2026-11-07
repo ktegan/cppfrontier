@@ -137,7 +137,8 @@ auto declares_function_type_or_namespace(const token_list& tokens, std::size_t n
     const auto& kind = tokens[name + 2];
     return kind.text == "(" || kind.text == "<" || kind.text == "@" ||
         (kind.kind == token_kind::keyword && kind.text == "namespace") ||
-        (kind.text == "type" && !is_type_marker(tokens, name + 2));
+        (kind.kind == token_kind::keyword && kind.text == "type" &&
+         !is_type_marker(tokens, name + 2));
 }
 
 auto source_text_between(const token_list& tokens, std::size_t begin, std::size_t end,
@@ -683,7 +684,8 @@ auto block_parser::flush() -> void {
             return;
         }
         else if (tokens[prefix.name + 2].text == "@" ||
-                 (tokens[prefix.name + 2].text == "type" &&
+                 (tokens[prefix.name + 2].kind == token_kind::keyword &&
+                  tokens[prefix.name + 2].text == "type" &&
                   tokens[prefix.name + 3].text != "==" &&
                   !is_type_marker(tokens, prefix.name + 2))) {
             context.add_diagnostic(
