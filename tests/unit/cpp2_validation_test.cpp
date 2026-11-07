@@ -1739,8 +1739,12 @@ TEST_CASE("a missing 'is _' is not reported after a metafunction fails",
     CHECK(result.diagnostics.front().code == "adt-duplicate-case");
 }
 
-TEST_CASE("a catch without a try is reported, and its block read on",
+TEST_CASE("a catch without a try is reported once for its handlers, and its block read on",
           "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    catch (e: int) { }\n    catch (_) { }\n    x := 1;\n}\n",
+                       "catch-without-try", 2, 5));
+    const auto apart = translates("main: () = {\n    catch (_) { }\n    x := 1;\n    catch (_) { }\n}\n");
+    CHECK(apart.diagnostics.size() == 2);
     CHECK(rejects_once("main: () = {\n    x := 1;\n    catch (e: int) { x = 2; }\n    y := x;\n}\n",
                        "catch-without-try", 3, 5));
     CHECK(rejects_once("main: () = {\n    catch (_) { }\n}\n", "catch-without-try", 2, 5));
