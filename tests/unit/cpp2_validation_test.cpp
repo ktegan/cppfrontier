@@ -1725,6 +1725,20 @@ TEST_CASE("a mixed 'is' and 'as' or a missing 'is _' is not reported after a dro
     CHECK(result.diagnostics.front().span.begin.line == 1);
 }
 
+TEST_CASE("a missing 'is _' is not reported after a metafunction fails",
+          "[validation][recovery][hunt]") {
+    auto options = cppfrontier::translation_options{};
+    REQUIRE(options.experiments.enable("adt"));
+    REQUIRE(options.experiments.enable("patterns"));
+    const auto result = cppfrontier::translator{}.translate_source(
+        "Shape: @adt type = {\n    Circle: (r: double);\n    Circle: (r: double);\n"
+        "    Rect: (w: double);\n}\n"
+        "a: (s: Shape) -> int = inspect s -> int { is Shape::Circle = 1; is Shape::Rect = 2; };\n"
+        "b: (s: Shape) -> int = inspect s -> int { is Shape::Rect = 2; };\n", options);
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics.front().code == "adt-duplicate-case");
+}
+
 TEST_CASE("a requires clause with a '(' left open is reported there, and the body still read",
           "[validation][recovery][hunt]") {
     CHECK(rejects_once("box: <T> type requires (T().size( == 0) = {\n    public v: T = ();\n}\n"

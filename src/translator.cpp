@@ -445,16 +445,6 @@ translation_result translator::translate_source(const std::string& source_data,
                     return contains(span, value.span.begin);
                 });
         });
-    // A mixed 'is' and 'as', and with `patterns` a missing `is _`, is
-    // confirmed by the parse and the metafunctions of the declarations it
-    // uses, so it is not reported when one may have been dropped.
-    if (declaration_dropped) {
-        std::erase_if(result.diagnostics, [&](const diagnostic& value) {
-            return value.code == "mixed-is-as" ||
-                (result.options.experiments.enabled("patterns") &&
-                 value.code == "invalid-inspect" && value.message == inspect_wildcard_message);
-        });
-    }
     // The first error of the parse, which no unmatched brace after it caused.
     auto first_error = std::optional<diagnostic>{};
     for (const auto& value : result.diagnostics) {
@@ -484,6 +474,21 @@ translation_result translator::translate_source(const std::string& source_data,
         });
     };
     std::erase_if(reflected.diagnostics, in_recovered);
+    // A mixed 'is' and 'as', and with `patterns` a missing `is _`, is
+    // confirmed by the parse and the metafunctions of the declarations it
+    // uses, so it is not reported when one may have been dropped or a
+    // metafunction failed.
+    if (declaration_dropped ||
+        std::any_of(reflected.diagnostics.begin(), reflected.diagnostics.end(),
+                    [](const diagnostic& value) {
+                        return value.severity == diagnostic_severity::error;
+                    })) {
+        std::erase_if(result.diagnostics, [&](const diagnostic& value) {
+            return value.code == "mixed-is-as" ||
+                (result.options.experiments.enabled("patterns") &&
+                 value.code == "invalid-inspect" && value.message == inspect_wildcard_message);
+        });
+    }
     result.diagnostics.insert(result.diagnostics.end(), reflected.diagnostics.begin(),
                               reflected.diagnostics.end());
     result.program = std::move(reflected.program);
