@@ -757,6 +757,23 @@ TEST_CASE("a nested template argument closed by '>>' is checked once, as itself"
     }
 }
 
+TEST_CASE("only a trailing comma may end an empty template argument",
+          "[validation][templates][hunt]") {
+    for (const auto& [source, column] : std::vector<std::pair<std::string, std::uint32_t>>{
+             {"a: type == std::pair<int,,int>;\n", 26},
+             {"a: type == std::pair<,int>;\n", 22},
+             {"main: () = { v := std::max<int,,>(1, 2); }\n", 32},
+             {"main: () = { v: std::vector<std::pair<,int>> = (); }\n", 39}}) {
+        CAPTURE(source);
+        const auto result = translates(source);
+        REQUIRE(result.diagnostics.size() == 1);
+        CHECK(result.diagnostics.front().code == "empty-template-argument");
+        CHECK(result.diagnostics.front().span.begin.column == column);
+    }
+    CHECK(translates("a: type == std::pair<int, std::vector<int,>,>;\n"
+                     "main: () = { v := std::max<int,>(1, 2); }\n").diagnostics.empty());
+}
+
 namespace {
 
 // Whether `source` is rejected with one diagnostic, `code` at `line`:`column`.
@@ -938,6 +955,14 @@ TEST_CASE("a template parameter is a name before its ':' or '='", "[validation][
     CHECK(rejects_once("f: <T type> () = { }\n", "invalid-template-parameter", 1, 7));
     CHECK(rejects_once("f: <(T)> () = { }\n", "invalid-template-parameter", 1, 5));
     CHECK(rejects_once("f: <> () = { }\nmain: () = { }\n", "empty-template-parameter-list", 1, 4));
+    CHECK(rejects_once("f: <T,,U> () = { }\n", "invalid-template-parameter", 1, 7));
+    CHECK(rejects_once("f: <,T> () = { }\n", "invalid-template-parameter", 1, 5));
+    CHECK(rejects_once("f: <T = > () = { }\n", "empty-default-argument", 1, 7));
+    CHECK(rejects_once("f: <N: int = , U> () = { }\n", "empty-default-argument", 1, 12));
+    CHECK(rejects_once("f: <T: type...> () = { }\n", "parameter-pack-type", 1, 8));
+    CHECK(rejects_once("f: <N: int...> () = { }\n", "parameter-pack-type", 1, 8));
+    CHECK(rejects_once("f: <N: auto> () = { }\n", "cpp1-auto-type", 1, 8));
+    CHECK(translates("f: <T,> () = { }\nmain: () = { }\n").diagnostics.empty());
     CHECK(translates("f: <Ts...: type, N: int = 3, U: std::vector<int> = std::vector<int>> () = { }\n"
                      "main: () = { }\n").diagnostics.empty());
 }

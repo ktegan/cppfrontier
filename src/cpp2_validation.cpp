@@ -405,6 +405,20 @@ auto validate_template_arguments(const token_list& tokens,
         }
         const auto close = closes[open];
         if (!close) continue;
+        // Only a trailing comma may end an empty item; a metafunction's
+        // arguments are checked where they are parsed.
+        for (auto item = open + 1; item < *close && (open < 2 || tokens[open - 2].text != "@");) {
+            const auto comma = parser_detail::find_top_level(tokens, item, *close,
+                parser_detail::angle_rule::type,
+                [&](std::size_t position) { return tokens[position].text == ","; });
+            if (comma >= *close || tokens[comma].text != ",") break;
+            if (comma == item) {
+                diagnostics.push_back({"empty-template-argument", diagnostic_severity::error,
+                                       tokens[comma].span,
+                                       "expected a template argument before ','"});
+            }
+            item = comma + 1;
+        }
         for (const auto& [begin, index] : parser_detail::top_level_items(
                  tokens, open + 1, *close, parser_detail::angle_rule::type)) {
             // In `std::vector<std::vector<int*>>` the inner list ends at the same

@@ -154,7 +154,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   or a later constexpr member function in its outermost type whose return
   type is deduced or one that is defined after the types.
 - **Templates.** Metafunctions come before template parameters, and a
-  trailing comma in `<...>` is dropped, as in every list. A template
+  trailing comma in `<...>` is dropped, as in every list; any other empty
+  template parameter or argument is diagnosed, as is a `=` without a
+  default. A pack is declared `Ts...: type`, never `Ts: type...`
+  (`parameter-pack-type`), and a deduced value parameter `N: _`, never
+  `N: auto` (`cpp1-auto-type`). A template
   parameter declared twice, and a pack that is not the last parameter of a
   template other than a function, are diagnosed, as are template parameters
   or a `requires` clause on a namespace (`namespace-template-parameters`),
