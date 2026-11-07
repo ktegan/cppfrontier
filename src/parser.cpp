@@ -281,13 +281,24 @@ private:
         if (at_eof() || !is_keyword(token_at(index_), "requires")) return false;
         ++index_;
         const auto begin = index_;
+        const auto stop = [&](std::size_t position) {
+            const auto& text = token_at(position).text;
+            return text == "=" || text == "==" || text == ";" || text == "}" ||
+                (text == "{" && !parser_detail::is_requires_body(tokens_, position)) ||
+                signature_part_at(position) != 0;
+        };
+        auto unclosed = std::optional<std::size_t>{};
         index_ = parser_detail::find_top_level(tokens_, begin, context_.token_count() - 1,
-            parser_detail::angle_rule::expression, [&](std::size_t position) {
-                const auto& text = token_at(position).text;
-                return text == "=" || text == "==" || text == ";" || text == "}" ||
-                    (text == "{" && !parser_detail::is_requires_body(tokens_, position)) ||
-                    signature_part_at(position) != 0;
-            });
+            parser_detail::angle_rule::expression, stop,
+            [&](std::size_t open) { if (!unclosed) unclosed = open; });
+        // A constraint with a `(` left open ends where the declaration goes on.
+        if (unclosed && token_at(*unclosed).text == "(") {
+            add_diagnostic("unmatched-open-parenthesis", token_at(*unclosed).span, "expected ')'");
+            index_ = parser_detail::find_top_level(tokens_, *unclosed + 1,
+                context_.token_count() - 1, parser_detail::angle_rule::expression, stop);
+            output.requires_clause = parsed_expression{syntax_text(begin, index_)};
+            return true;
+        }
         if (index_ == begin) {
             add_diagnostic("missing-requires-clause", token_at(index_).span,
                            "expected a constraint after 'requires'");

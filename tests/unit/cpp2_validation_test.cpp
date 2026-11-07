@@ -1582,3 +1582,9 @@ TEST_CASE("a mixed 'is' and 'as' or a missing 'is _' is not reported after a dro
     REQUIRE(result.diagnostics.size() == 1);
     CHECK(result.diagnostics.front().span.begin.line == 1);
 }
+
+TEST_CASE("a requires clause with a '(' left open is reported there, and the body still read",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("box: <T> type requires (T().size( == 0) = {\n    public v: T = ();\n}\n"
+                       "main: () = { }\n", "unmatched-open-parenthesis", 1, 24));
+}
