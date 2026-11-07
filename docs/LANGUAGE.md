@@ -20,7 +20,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   expressions included, and no keyword or operator rule applies to it, so
   `__identifier__is := 1;` declares a local `is` and `(__identifier__in: int)`
   a parameter `in`; `__identifier__1` is an error. `is` and `inspect` are
-  names before a declaration's `:` too, as `is: (x: int) = ...`.
+  names before a declaration's `:` too, as `is: (x: int) = ...`, and the
+  binary operators `is` and `as` are names where an operand is expected,
+  `is >> v` or `as(4)`, unless a word or literal follows, as in `(is int)`.
   Upstream's Cpp1 escape set (`class`, `default`, ...) lowers to
   `cpp2_<name>`, also in a using-declaration, using-directive or namespace
   alias. A name that is reserved in Cpp1 and outside that set, such
