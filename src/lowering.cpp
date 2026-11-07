@@ -4343,8 +4343,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             return function_names.contains(name) || unhoisted_names.contains(name);
         });
     };
-    // A concept that names what a Cpp1 line may declare, or such a concept,
-    // is defined in source order.
+    // A concept that names what a Cpp1 line may declare, or a function declared
+    // in place after a using-directive, or such a concept, is defined in source order.
     auto late_concepts = std::set<std::string>{};
     {
         auto others = std::vector<std::pair<std::string, std::set<std::string>>>{};
@@ -4354,7 +4354,10 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             add_identifiers(declaration.body.tree().tokens, names, true);
             auto own = std::set<std::string>{};
             for (const auto& parameter : declaration.template_parameters) own.insert(parameter.name);
-            if (names_cpp1(declaration.span.begin.line, names, own)) {
+            if (names_cpp1(declaration.span.begin.line, names, own) ||
+                std::ranges::any_of(names, [&](const auto& name) {
+                    return unhoisted_functions.contains(name);
+                })) {
                 late_concepts.insert(declaration.name);
             }
             else {

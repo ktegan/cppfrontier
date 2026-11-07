@@ -1,15 +1,19 @@
 // Source: hello-world.md "Order-independent by default": after a
 // using-directive a function is declared where it appears, so a type template
 // whose default template argument calls it is first declared at its
-// definition, after that function.
+// definition, after that function, and a concept that calls one is defined
+// where it appears, after the function, which moves ahead of it.
 Z: namespace = { scale: int == 3; }
 using Z::_;
+fits: <N: int> concept = requires { typename std::integral_constant<int, square(N)>; };
 base :== 2;
 width: () -> int == base * scale;
 grid: <T: type, W: int = width()> type = {
     public cells: std::array<T, W> = ();
 }
 main: () = {
+    static_assert(fits<3>);
     g: grid<int> = ();
-    std::cout << g.cells.ssize() << "\n";
+    std::cout << g.cells.ssize() << " " << square(4) << "\n";
 }
+square: (x: int) -> int == x * x;
