@@ -4914,6 +4914,41 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 std::ranges::any_of(word->second, within);
         });
     };
+    // Whether `value` calls `callee`, directly or through namespace-scope
+    // functions.
+    const auto calls = [&](const ir_declaration& value, const ir_declaration& callee) {
+        auto seen = std::set<std::string>{value.name};
+        auto pending = std::vector<const ir_declaration*>{&value};
+        while (!pending.empty()) {
+            const auto* caller = pending.back();
+            pending.pop_back();
+            if (names_any(*caller, [&](const std::string& part) {
+                    if (part == callee.name) return true;
+                    if (!seen.insert(part).second) return false;
+                    for (auto [entry, last] = in_namespace.equal_range(part); entry != last;
+                         ++entry) {
+                        if (entry->second->kind == declaration_kind::function) {
+                            pending.push_back(entry->second);
+                        }
+                    }
+                    return false;
+                })) {
+                return true;
+            }
+        }
+        return false;
+    };
+    // A function whose result type is deduced is defined before a hoisted
+    // function that it calls and that calls it, which its body needs only
+    // declared.
+    const auto declared_enough = [&](const ir_declaration& caller,
+                                     const ir_declaration& value) {
+        return caller.kind == declaration_kind::function && deduces_result_type(caller) &&
+            is_hoisted_function(caller) && value.kind == declaration_kind::function &&
+            is_hoisted_function(value) && !deduces_result_type(value) &&
+            !names_in(function_declaration(caller)).contains(value.name) &&
+            calls(value, caller);
+    };
     // Calls `emit` with each object that `rendered`, the text of `members[index]`,
     // names and that moves before it, and returns whether any did.
     const auto move_named_objects = [&](const std::vector<ir_declaration>& members,
@@ -5091,7 +5126,13 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             // that one cannot move.
             push_holder(*object);
             auto holds_unmoved = false;
+            // What it calls only declared moves after it.
+            auto after_it = std::vector<const named_object*>{};
             for (const auto* other : rendering.objects) {
+                if (not_yet_defined(*other->object) && declared_enough(*object, *other->object)) {
+                    after_it.push_back(other);
+                    continue;
+                }
                 if (not_yet_defined(*other->object) && !names_holder(other->object) &&
                     !self(self, *other) && is_type(*other->object) &&
                     names.contains(other->object->name)) {
@@ -5197,6 +5238,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             moved_objects.insert(object);
             if (declared_only) declared_ahead.insert(object);
             moved = true;
+            for (const auto* other : after_it) static_cast<void>(self(self, *other));
             return true;
         };
         auto named = std::vector<const named_object*>{};
@@ -5205,20 +5247,12 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         // unless it is an operator.
         if (user.kind == declaration_kind::function) names.insert(user.name);
         if (!is_type(user) && !is_namespace(user)) names.merge(called_operators(user));
-        // A function whose result type is deduced is defined before a hoisted
-        // function that it calls and that calls it, which its body needs only
-        // declared.
-        const auto declared_enough = [&](const ir_declaration& value) {
-            return user.kind == declaration_kind::function && deduces_result_type(user) &&
-                is_hoisted_function(user) && value.kind == declaration_kind::function &&
-                is_hoisted_function(value) && !deduces_result_type(value) &&
-                !names_in(function_declaration(user)).contains(value.name) &&
-                names_any(value, [&](const std::string& part) { return part == user.name; });
-        };
         for (const auto& name : names) {
             for (auto [entry, last] = entries.objects.equal_range(name); entry != last; ++entry) {
                 const auto& value = *entry->second.object;
-                if (not_yet_defined(value) && !declared_enough(value)) named.push_back(&entry->second);
+                if (not_yet_defined(value) && !declared_enough(user, value)) {
+                    named.push_back(&entry->second);
+                }
             }
         }
         std::sort(named.begin(), named.end(), [&](const auto* left, const auto* right) {
