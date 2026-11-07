@@ -4867,6 +4867,25 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             return function_names.contains(name) || unhoisted_names.contains(name);
         });
     };
+    // Adds to `late` each concept, given by its name and the names it uses, that
+    // names a concept in `late`, transitively.
+    const auto add_dependent_concepts = [](std::set<std::string>& late,
+            const std::vector<std::pair<std::string, std::set<std::string>>>& uses) {
+        auto users = std::map<std::string, std::vector<const std::string*>>{};
+        for (const auto& [name, names] : uses) {
+            for (const auto& used : names) users[used].push_back(&name);
+        }
+        auto pending = std::vector<std::string>(late.begin(), late.end());
+        while (!pending.empty()) {
+            const auto used = std::move(pending.back());
+            pending.pop_back();
+            if (const auto found = users.find(used); found != users.end()) {
+                for (const auto* name : found->second) {
+                    if (late.insert(*name).second) pending.push_back(*name);
+                }
+            }
+        }
+    };
     // A concept that names what a Cpp1 line may declare, or a function declared
     // in place after a using-directive, or such a concept, is defined in source order.
     auto late_concepts = std::set<std::string>{};
@@ -4888,15 +4907,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 others.emplace_back(declaration.name, std::move(names));
             }
         });
-        for (auto changed = true; changed;) {
-            changed = false;
-            for (const auto& [name, names] : others) {
-                if (std::ranges::any_of(names, [&](const auto& used) {
-                        return late_concepts.contains(used); })) {
-                    changed = late_concepts.insert(name).second || changed;
-                }
-            }
-        }
+        add_dependent_concepts(late_concepts, others);
     }
     // A type whose template head or `requires` clause names a Cpp2 type, which
     // it may need complete, or what a Cpp1 line may declare, or whose template
@@ -5995,22 +6006,24 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     });
     // A concept that names a type alias or constant not defined early, or such
     // a concept, is defined in source order after it.
-    for (auto changed = true; changed;) {
-        changed = false;
+    {
+        auto others = std::vector<std::pair<std::string, std::set<std::string>>>{};
         for (const auto& [concept_declaration, path] : concepts) {
             if (late_concepts.contains(concept_declaration->name)) continue;
-            const auto names = names_in(render_declaration(*concept_declaration, expression_options));
+            auto names = names_in(render_declaration(*concept_declaration, expression_options));
             if (std::ranges::any_of(names, [&](const auto& name) {
                     const auto [first, last] = early_candidates.equal_range(name);
-                    return late_concepts.contains(name) ||
-                        (first != last && std::none_of(first, last, [&](const auto& entry) {
-                            return early_objects.contains(entry.second.declaration);
-                        }));
+                    return first != last && std::none_of(first, last, [&](const auto& entry) {
+                        return early_objects.contains(entry.second.declaration);
+                    });
                 })) {
                 late_concepts.insert(concept_declaration->name);
-                changed = true;
+            }
+            else {
+                others.emplace_back(concept_declaration->name, std::move(names));
             }
         }
+        add_dependent_concepts(late_concepts, others);
     }
     // A type whose template head, `requires` clause or template parameter
     // defaults name such an alias or constant is declared with its definition.

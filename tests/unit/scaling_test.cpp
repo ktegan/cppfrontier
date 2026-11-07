@@ -207,3 +207,17 @@ TEST_CASE("a chain of constants each waiting for a later function is ordered in 
             ": int == 0;\nu: namespace = { f: () -> int == 1; }\nmain: () = { }\n";
     }, 250) < 8);
 }
+
+TEST_CASE("a chain of concepts each naming a later one is ordered in linear time",
+          "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{};
+        for (auto index = 0; index < count; ++index) {
+            text += "C" + std::to_string(index) + ": <T> concept = C" +
+                std::to_string(index + 1) + "<T> || std::is_integral_v<T>;\n";
+        }
+        return text + "C" + std::to_string(count) +
+            ": <T> concept = sizeof(T) > limit;\nsize_of_int: () -> std::size_t == sizeof(int);\n"
+            "limit: std::size_t == size_of_int();\nmain: () = { }\n";
+    }, 100) < 8);
+}
