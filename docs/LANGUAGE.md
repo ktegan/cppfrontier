@@ -113,7 +113,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   a typed one whose value names its type, one of its nested types or a member
   function of either, which the class cannot evaluate before it is complete,
   other than as the qualifier of a constant defined in the class
-  (`outer::k`, `inner::j` of a complete nested type), which it follows there.
+  (`outer::k`, `inner::j` of a complete nested type), which it follows there,
+  or as the operand of `sizeof` or `alignof` naming a complete nested type
+  (`sizeof(inner)`).
   One defined after the type follows the constants it names. A
   constexpr member function is defined in its type unless it names a type
   outside its outermost type that is declared after it or needs it complete

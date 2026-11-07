@@ -2502,27 +2502,38 @@ auto has_type_or_member_function(const ir_declaration& type, std::string_view na
 auto alias_defined_out_of_line(const ir_declaration& type, const ir_declaration& member,
                                std::vector<const ir_declaration*>& visiting) -> bool;
 
+// The nested type `name` of `outer` that is defined in it, so complete there.
+auto nested_type_complete_in(const ir_declaration& outer, std::string_view name)
+    -> const ir_declaration* {
+    const auto after = nested_types_defined_after(outer);
+    for (const auto& member : outer.members) {
+        if (is_nested_type(member) && member.alias.empty() && member.name == name &&
+            std::ranges::find(after, &member) == after.end()) {
+            return &member;
+        }
+    }
+    return nullptr;
+}
+
+// The scope that `parts`, all but the last of a qualified name in `type`,
+// names: `type` itself or nested types complete in it.
+auto complete_scope_in(const ir_declaration& type, const std::vector<std::string_view>& parts,
+                       std::size_t count) -> const ir_declaration* {
+    const auto* scope =
+        parts.front() == type.name ? &type : nested_type_complete_in(type, parts.front());
+    for (std::size_t index = 1; scope != nullptr && index < count; ++index) {
+        scope = nested_type_complete_in(*scope, parts[index]);
+    }
+    return scope;
+}
+
 // Whether `parts`, a qualified name `T::m` in the value of an alias of `type`,
 // names a constant `m` defined in `T`, which is `type` or a nested type that
 // is complete in it.
 auto names_constant_defined_in_class(const ir_declaration& type,
                                      const std::vector<std::string_view>& parts,
                                      std::vector<const ir_declaration*>& visiting) -> bool {
-    const auto nested_in = [](const ir_declaration& outer, std::string_view name)
-        -> const ir_declaration* {
-        const auto after = nested_types_defined_after(outer);
-        for (const auto& member : outer.members) {
-            if (is_nested_type(member) && member.name == name &&
-                std::ranges::find(after, &member) == after.end()) {
-                return &member;
-            }
-        }
-        return nullptr;
-    };
-    const auto* scope = parts.front() == type.name ? &type : nested_in(type, parts.front());
-    for (std::size_t index = 1; scope != nullptr && index + 1 < parts.size(); ++index) {
-        scope = nested_in(*scope, parts[index]);
-    }
+    const auto* scope = complete_scope_in(type, parts, parts.size() - 1);
     if (scope == nullptr) return false;
     return std::ranges::any_of(scope->members, [&](const ir_declaration& constant) {
         return constant.kind == declaration_kind::object && !constant.alias.empty() &&
@@ -2568,6 +2579,23 @@ auto alias_defined_out_of_line(const ir_declaration& type, const ir_declaration&
         if (parts.size() > 1 && names_constant_defined_in_class(type, parts, visiting)) {
             index = end;
             continue;
+        }
+        // `sizeof(inner)` and `alignof(inner)` of a nested type complete in the class.
+        if (parts.size() == 1 && (parts.front() == "sizeof" || parts.front() == "alignof") &&
+            index + 3 < tokens.size() && tokens[index + 1].text == "(") {
+            auto operand = std::vector<std::string_view>{};
+            auto close = index + 2;
+            while (close < tokens.size() && tokens[close].kind == expression_token_kind::identifier) {
+                operand.push_back(tokens[close].text);
+                if (close + 2 >= tokens.size() || tokens[close + 1].text != "::") break;
+                close += 2;
+            }
+            if (!operand.empty() && close + 1 < tokens.size() && tokens[close + 1].text == ")" &&
+                operand.front() != type.name &&
+                complete_scope_in(type, operand, operand.size()) != nullptr) {
+                index = close + 2;
+                continue;
+            }
         }
         if (tokens[index].kind == expression_token_kind::identifier) {
             const auto text = std::string_view{tokens[index].text};
