@@ -668,6 +668,16 @@ TEST_CASE("a local function is rejected by name", "[validation][functions][revie
     CHECK(result.diagnostics.front().message.find("'f := :(x) = x + 1;'") != std::string::npos);
 }
 
+TEST_CASE("a local operator function is told to move to a namespace or type",
+          "[validation][functions][hunt]") {
+    const auto result = translates("g: () = {\n    operator+: (x: int) -> int = x + 1;\n}\n");
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics.front().code == "local-function");
+    CHECK(result.diagnostics.front().message ==
+          "an operator function cannot be declared in a function body - declare 'operator+' in "
+          "a namespace or a type");
+}
+
 TEST_CASE("a local function, type or namespace with a body has one diagnostic",
           "[validation][hunt]") {
     for (const auto& [body, code] : std::initializer_list<std::pair<const char*, const char*>>{
