@@ -63,14 +63,15 @@ auto advance(source_position position, std::string_view text) -> source_position
 
 class type_parser final {
 public:
-    type_parser(const std::vector<expression_token>& tokens, std::optional<source_span> span,
-                type_parse_options options = {})
-        : tokens_{tokens}, span_{span}, options_{options} {
-        offsets_.reserve(tokens.size());
-        for (const auto& token : tokens) {
-            joined_ += token.leading;
+    // Parses within tokens [first, last).
+    type_parser(const std::vector<expression_token>& tokens, std::size_t first, std::size_t last,
+                std::optional<source_span> span, type_parse_options options = {})
+        : tokens_{tokens}, first_{first}, span_{span}, options_{options} {
+        offsets_.reserve(last - first);
+        for (auto index = first; index < last; ++index) {
+            joined_ += tokens[index].leading;
             offsets_.push_back(joined_.size());
-            joined_ += token.text;
+            joined_ += tokens[index].text;
         }
         if (!span_) return;
         starts_.reserve(tokens.size());
@@ -126,10 +127,12 @@ public:
 
 private:
     const std::vector<expression_token>& tokens_;
+    std::size_t first_;
     std::optional<source_span> span_;
     type_parse_options options_;
-    // The tokens with their leading text, the offset of each token's text in
-    // it, and, with a span, each token's source position.
+    // The tokens from `first_` with their leading text, the offset of each
+    // token's text in it, and, with a span, which parses all the tokens, each
+    // token's source position.
     std::string joined_;
     std::vector<std::size_t> offsets_;
     std::vector<source_position> starts_;
@@ -150,8 +153,9 @@ private:
     // Tokens [first, last) with the whitespace and comments between them.
     [[nodiscard]] auto spelling(std::size_t first, std::size_t last) const -> std::string {
         if (first >= last) return {};
-        const auto end = offsets_[last - 1] + tokens_[last - 1].text.size();
-        return joined_.substr(offsets_[first], end - offsets_[first]);
+        const auto begin = offsets_[first - first_];
+        const auto end = offsets_[last - 1 - first_] + tokens_[last - 1].text.size();
+        return joined_.substr(begin, end - begin);
     }
 
     auto locate(type_id& result, std::size_t first, std::size_t last) const -> void {
@@ -478,15 +482,17 @@ auto parse_type(std::string_view text, source_span span, type_parse_options opti
     const auto parsed = parse_expression_text(text);
     const auto has_span = span.begin.line != 0 &&
         (span.begin.line != span.end.line || span.begin.column != span.end.column);
-    auto parser = type_parser{parsed.tokens, has_span ? std::optional{span} : std::nullopt,
-                              options};
+    auto parser = type_parser{parsed.tokens, 0, parsed.tokens.size(),
+                              has_span ? std::optional{span} : std::nullopt, options};
     return parser.parse(0, parsed.tokens.size());
 }
 
 auto parse_type(const std::vector<expression_token>& tokens, std::size_t first, std::size_t last,
                 type_parse_options options) -> type_id {
-    auto parser = type_parser{tokens, std::nullopt, options};
-    return parser.parse(first, std::min(last, tokens.size()));
+    last = std::min(last, tokens.size());
+    if (first >= last) return {};
+    auto parser = type_parser{tokens, first, last, std::nullopt, options};
+    return parser.parse(first, last);
 }
 
 auto pointer_depth(const type_id& type) noexcept -> int {

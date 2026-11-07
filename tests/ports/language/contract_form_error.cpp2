@@ -1,11 +1,13 @@
 // Signature contracts and `assert` statements share one parser: each names its
 // own keyword when the condition or the group is missing, or a list has an
-// empty item; a trailing comma ends a list.
+// empty item; a trailing comma ends a list. A `>>` ends the group list only
+// when it also closes a list inside it, as in `pre<group<T>>`.
 // expect-error: expected 'post(condition)' or 'post(condition, message)'
 // expect-error: expected 'pre(condition)' or 'pre(condition, message)'
 // expect-error: expected 'assert(condition)' or 'assert(condition, message)'
 // expect-error: expected 'assert<group>' or 'assert<group, flags...>'
 // expect-error: expected 'pre<group>' or 'pre<group, flags...>'
+// expect-error: (18,30): error: expected '>' after the contract group
 f: (x: i32) post() = { _ = x; }
 g: (x: i32) pre(x > 0, "a", "b") = { _ = x; }
 h: () = { assert(); }
@@ -13,4 +15,5 @@ i: (x: i32) = { assert(x > 0,, "a"); }
 j: (x: i32) = { assert<>(x > 0); }
 k: (x: i32) pre<, true>(x > 0) = { _ = x; }
 l: (x: i32) = { assert<cpp2::testing, true,>(x > 0, "a",); }
+m: (x: i32) pre<cpp2::testing>>(x > 0) = { _ = x; }
 main: () = { }

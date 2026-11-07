@@ -606,6 +606,9 @@ struct analysis_context final {
     // In a defer body, the names declared outside it, which have no definite
     // last use there, so passing one on does not move it.
     const std::set<const scope_entry*>* unmoved = nullptr;
+    // The locals the postconditions read where they are checked, after every
+    // return, each with its first mention there.
+    const std::vector<std::pair<const scope_entry*, source_span>>* postcondition_reads = nullptr;
 
     // Whether moves are followed: for every tracked name under experiment
     // `use-after-move`, and for values of `@linear` types under `linear`.
@@ -1214,6 +1217,14 @@ auto leave_function(analysis_state& state, source_span at, const analysis_contex
         }
     }
     run_defers(state, 0, context);
+    if (context.postcondition_reads != nullptr && context.follows_moves()) {
+        for (const auto& [entry, mention] : *context.postcondition_reads) {
+            const auto found = state.locals.find(entry);
+            if (found != state.locals.end() && found->second.tracks_moves) {
+                report_moved_use(*entry, found->second, mention, false, context);
+            }
+        }
+    }
     // The defers may initialize an `out` parameter, which is the caller's.
     report_pending(false);
     if (const auto found = state.locals.find(returned_name);
@@ -1546,6 +1557,32 @@ auto analyze_expression_body(const ir_declaration& declaration, analysis_state& 
             local.conditional_out = true;
         }
     }
+}
+
+// The locals of `state` that the checked postconditions of `declaration`
+// read, apart from their captures, each with its first mention.
+auto postcondition_reads(const ir_declaration& declaration, const analysis_state& state,
+                         const analysis_context& context)
+    -> std::vector<std::pair<const scope_entry*, source_span>> {
+    auto result = std::vector<std::pair<const scope_entry*, source_span>>{};
+    const auto point = context.scopes.inside(declaration.symbol);
+    for (const auto& contract : declaration.contracts) {
+        if (!contract.is_post || contract.group == "unevaluated") continue;
+        const auto group = contract_group_text(contract);
+        auto texts = std::vector<const parsed_expression*>{&contract.condition,
+                                                           &contract.message, &group};
+        for (const auto& flag : contract.flags) texts.push_back(&flag);
+        for (const auto* text : texts) {
+            for (const auto& [entry, uses] : uses_of_locals(*text, state, context, point, false)) {
+                if (std::none_of(result.begin(), result.end(),
+                                 [&](const auto& read) { return read.first == entry; })) {
+                    result.emplace_back(entry, uses.front().span.value_or(
+                        token_span(*text, uses.front().token, declaration.span)));
+                }
+            }
+        }
+    }
+    return result;
 }
 
 // Reports a read of an `out` parameter or named return value in what the
@@ -2389,12 +2426,9 @@ private:
 
     // A function expression's captures are mentions where it appears.
     auto add_captures(std::string_view name, std::vector<use_site>& output) -> void {
-        const auto found = std::find_if(program_.function_expressions.begin(),
-            program_.function_expressions.end(),
-            [&](const auto& expression) { return expression.name == name; });
+        const auto* found = find_function_expression(program_.function_expressions, name);
         const auto symbol = function_expressions_.find(std::string{name});
-        if (found == program_.function_expressions.end() ||
-            symbol == function_expressions_.end()) {
+        if (found == nullptr || symbol == function_expressions_.end()) {
             return;
         }
         const auto point = scopes_.outside(symbol->second);
@@ -2489,6 +2523,13 @@ private:
     // Returns whether the name is live before `statements`, given `live` after
     // them. A statement that mentions no declaration the candidate matches is skipped.
     auto scan(const statement_list& statements, std::size_t begin, bool live) -> bool {
+        // A nested list's mentions are collected once.
+        if (collecting_ != nullptr && begin == 0) {
+            for (const auto& [target, indices] : mentions_in(statements)) {
+                collecting_->push_back(target);
+            }
+            return false;
+        }
         // A defer body runs at every exit of the block, so a name it mentions
         // has no last use in the block.
         if (collecting_ == nullptr) {
@@ -2566,6 +2607,7 @@ private:
         }
         auto result = std::unordered_map<const scope_entry*, std::vector<std::size_t>>{};
         auto targets = std::vector<const scope_entry*>{};
+        auto* const saved = collecting_;
         collecting_ = &targets;
         for (auto index = std::size_t{0}; index < statements.size(); ++index) {
             targets.clear();
@@ -2574,7 +2616,7 @@ private:
             targets.erase(std::unique(targets.begin(), targets.end()), targets.end());
             for (const auto* target : targets) result[target].push_back(index);
         }
-        collecting_ = nullptr;
+        collecting_ = saved;
         return mentions_[&statements] = std::move(result);
     }
 
@@ -3798,7 +3840,7 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
         const auto* that = that_parameter(declaration);
         const auto copies_that = has_receiver(declaration, passing_style::out) &&
             that != nullptr && that->passing == passing_style::in;
-        const auto context = analysis_context{diagnostics, output.plan, scopes,
+        auto context = analysis_context{diagnostics, output.plan, scopes,
             program.function_expressions, callees, use_after_move,
             experiments.enabled("try-operator"), &loops, &defers, &linear_types, &reported,
             &assignments, nullptr, copies_that ? scopes.declared_as(*that) : nullptr, declaration.span};
@@ -3816,6 +3858,8 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
             }
         }
         check_entry_contracts(declaration, state, context);
+        const auto reads = postcondition_reads(declaration, state, context);
+        context.postcondition_reads = &reads;
         if (expression_body) {
             analyze_expression_body(declaration, state, context);
             report_uninitialized(state, diagnostics);

@@ -213,8 +213,14 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - A contract's group is a value expression, as contracts.md's
   `assert<group_c*>(c)`, and a postcondition's group and flags may hold `$`
   captures taken on entry, `post<groups[i$], enabled$>(c)`
-  (`contract_group_expressions` port). Upstream accepts only a name, `g` or
-  `g<T>`, as the group and rejects a `$` in the group list.
+  (`contract_group_expressions` port). A group that is not a name is
+  evaluated once, after the flags (`contract_group_once` port). Upstream
+  accepts only a name, `g` or `g<T>`, as the group and rejects a `$` in the
+  group list.
+- A group named like a predefined group, `testing` or `bounds_safety`, is
+  the program's own declaration of that name where one is in scope, and the
+  `cpp2::` group elsewhere (`contract_group_names` port); upstream always
+  reports to the `cpp2::` group.
 - A function expression may have a single named return value,
   `:(x: int) -> (r: int) = { r = x; }`, as a named function may
   (`function_expression_returns` port); upstream rejects every named return
@@ -664,6 +670,10 @@ these differences.
   moves it in the body, so the postcondition sees a moved-from value, as it
   does for an expression body `= s;`, and a constructor's capture `s$` or
   `that.m$` copies the value its member initializers moved from.
+- An `unevaluated` contract is only parsed: what it mentions is not a read
+  or a use, so it may name an `out` parameter or an uninitialized local and
+  does not keep an earlier mention from being a last use; upstream reports
+  its uninitialized reads.
 - A mention in an `assert` statement is a use but is never moved, so whether an
   earlier statement moves does not depend on contract checking; upstream moves
   inside the assertion.
@@ -728,7 +738,8 @@ these differences.
 ### Initialization
 
 - A constructor checks its preconditions before its member initializers
-  evaluate anything, and an assignment before it assigns the members, so
+  evaluate any value, a member's declared initializer included, and an
+  assignment before it assigns the members, so
   `pre(!n.empty())` reads the argument that `name = n;` then moves. Upstream
   checks them in the body, after the member initializers.
 - An assignment takes its postconditions' `$` captures before it assigns the

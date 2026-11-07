@@ -1423,6 +1423,13 @@ auto member_initializer(const statement& statement, std::string_view name)
     return std::string{value};
 }
 
+// Whether an initializer is `()` or `{}`, which evaluates no value.
+auto is_empty_list(const parsed_expression& value) -> bool {
+    const auto& tokens = value.tree().tokens;
+    return tokens.size() == 2 && ((tokens[0].text == "(" && tokens[1].text == ")") ||
+                                  (tokens[0].text == "{" && tokens[1].text == "}"));
+}
+
 // As upstream, each constructor and `operator=` assignment sets the bases and
 // data members in declaration order: from a leading `name = value;` (or
 // `Base = value;`) statement, else from `that` in a copy or move, else from the
@@ -1456,6 +1463,12 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
         auto& target = is_assignment ? function.that_assignments : function.member_initializers;
         auto initializers = std::vector<ir_declaration::member_initializer>{};
         auto next = std::size_t{0};
+        // A constructor's preconditions precede the first value it initializes
+        // a member with, its declared initializer included.
+        const auto checks_preconditions = std::any_of(function.contracts.begin(),
+            function.contracts.end(), [](const function_contract& contract) {
+                return !contract.is_post && contract.group != "unevaluated";
+            });
         // Leading `out` parameter initializations are kept with the next member's.
         const auto out_initialization = [&]() -> const statement* {
             if (statements == nullptr || next >= statements->size()) return nullptr;
@@ -1511,6 +1524,9 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
                 }
                 else if (is_base_member(*object)) {
                     initializers.push_back({object->type.text, object->body.source(), true});
+                }
+                else if (checks_preconditions && !is_empty_list(object->body)) {
+                    initializers.push_back({object->name, object->body.source()});
                 }
             }
             else if (statements != nullptr && !function.is_generated && !object->is_generated &&
@@ -1581,9 +1597,8 @@ auto add_that_mentions(const expression_text& parsed, that_mentions& output) -> 
             continue;
         }
         if (is_function_expression_name(text(index))) {
-            const auto found = std::find_if(output.expressions.begin(), output.expressions.end(),
-                [&](const auto& value) { return value.name == text(index); });
-            if (found == output.expressions.end()) continue;
+            const auto* found = find_function_expression(output.expressions, text(index));
+            if (found == nullptr) continue;
             for (const auto& capture : found->captures) {
                 add_that_mentions(capture.expression.tree(), output);
             }

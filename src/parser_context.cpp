@@ -25,26 +25,6 @@ auto empty_initializer(const token_list& tokens, std::size_t begin, std::size_t 
     return equals;
 }
 
-namespace {
-
-auto token_text(const token_list& tokens) {
-    return [&](std::size_t index) -> std::string_view {
-        return index < tokens.size() ? std::string_view{tokens[index].text} : std::string_view{};
-    };
-}
-
-auto token_operand(const token_list& tokens) {
-    return [&](std::size_t index) {
-        if (index >= tokens.size()) return false;
-        const auto kind = tokens[index].kind;
-        return (kind == token_kind::identifier || kind == token_kind::integer_literal ||
-                kind == token_kind::string_literal || kind == token_kind::character_literal) &&
-            !detail::is_statement_word(tokens[index].text);
-    };
-}
-
-}
-
 auto template_argument_close(const token_list& tokens, std::size_t open)
     -> std::optional<std::size_t> {
     return detail::template_argument_close(token_text(tokens), token_operand(tokens), open,
@@ -75,14 +55,6 @@ auto is_requires_body(const token_list& tokens, std::size_t open) -> bool {
         before = *parameters - 1;
     }
     return tokens[before].text == "requires";
-}
-
-auto template_list_close(const token_list& tokens, std::size_t open, std::size_t end, bool type)
-    -> std::optional<std::size_t> {
-    if (type || (open != 0 && tokens[open - 1].text == ":")) return angle_close(tokens, open, end);
-    if (open == 0 || tokens[open - 1].kind != token_kind::identifier) return std::nullopt;
-    const auto close = template_argument_close(tokens, open);
-    return close && *close < end ? close : std::nullopt;
 }
 
 auto top_level_items(const token_list& tokens, std::size_t begin, std::size_t end, angle_rule rule)
@@ -296,7 +268,11 @@ auto token_cursor::source_at(source_position begin, source_position end) const -
     auto result = std::string{};
     auto position = begin;
     // Replacements are ordered by start; each one taken covers those nested in it.
-    for (const auto& replacement : *replacements_) {
+    const auto first = std::lower_bound(replacements_->begin(), replacements_->end(), begin,
+        [&](const auto& replacement, source_position value) {
+            return key(replacement.span.begin) < key(value);
+        });
+    for (const auto& replacement : std::ranges::subrange(first, replacements_->end())) {
         if (key(replacement.span.begin) < key(position)) continue;
         if (key(replacement.span.end) > key(end)) {
             if (key(replacement.span.begin) >= key(end)) break;
@@ -1570,8 +1546,18 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
         const auto close = angle_close(*tokens_, open, token_count());
         // `>>` also closes the last item's own list, as in `pre<group<T>>`.
         const auto closer = close ? std::string_view{token_at(*close).text} : "";
-        if (closer != ">" && closer != ">>") {
-            add_diagnostic("invalid-contract", diagnostic_severity::error, keyword.span,
+        const auto closes_inner_list = [&] {
+            for (auto position = open + 1; position < *close; ++position) {
+                if (token_at(position).text == "<" &&
+                    angle_close(*tokens_, position, token_count()) == close) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        if (closer != ">" && (closer != ">>" || !closes_inner_list())) {
+            add_diagnostic("invalid-contract", diagnostic_severity::error,
+                           close ? token_at(*close).span : keyword.span,
                            "expected '>' after the contract group");
             return false;
         }
@@ -1705,6 +1691,14 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
         auto message = rewritten(items[1].first, items[1].second);
         if (!message) return false;
         output.message = *std::move(message);
+    }
+    // An `unevaluated` contract is never evaluated, so once parsed it keeps
+    // nothing for the analyses to read, use or move.
+    if (output.group == "unevaluated") {
+        output.flags.clear();
+        output.condition = {};
+        output.message = {};
+        if (captures != nullptr) captures->clear();
     }
     index = *close + 1;
     return true;

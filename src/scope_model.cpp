@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <unordered_set>
 
 namespace cppfrontier {
 
@@ -19,27 +20,26 @@ auto is_function_expression(const ir_declaration& declaration) -> bool {
     return is_function_expression_name(declaration.name);
 }
 
-// `N::f<T>` -> {"N", "f"}; a leading `::` gives an empty first part.
-auto qualified_parts(std::string_view name) -> std::vector<std::string_view> {
-    auto parts = std::vector<std::string_view>{};
+// The part of a qualified name that begins at `begin`, with `begin` moved
+// past its `::`, else npos: `N::f<T>` has the parts `N` and `f`, and a
+// leading `::` gives an empty first part.
+auto qualified_part(std::string_view name, std::size_t& begin) -> std::string_view {
     auto depth = 0;
-    auto begin = std::size_t{0};
-    for (auto index = std::size_t{0}; index < name.size(); ++index) {
-        if (name[index] == '<') ++depth;
-        else if (name[index] == '>') --depth;
-        else if (depth == 0 && name.compare(index, 2, "::") == 0) {
-            parts.push_back(name.substr(begin, index - begin));
-            begin = index + 2;
-            ++index;
+    auto part = name.substr(begin);
+    begin = std::string_view::npos;
+    for (auto index = std::size_t{0}; index < part.size(); ++index) {
+        if (part[index] == '<') ++depth;
+        else if (part[index] == '>') --depth;
+        else if (depth == 0 && part.compare(index, 2, "::") == 0) {
+            begin = name.size() - part.size() + index + 2;
+            part = part.substr(0, index);
+            break;
         }
     }
-    parts.push_back(name.substr(begin));
-    for (auto& part : parts) {
-        part = part.substr(0, part.find('<'));
-        while (!part.empty() && part.back() == ' ') part.remove_suffix(1);
-        while (!part.empty() && part.front() == ' ') part.remove_prefix(1);
-    }
-    return parts;
+    part = part.substr(0, part.find('<'));
+    while (!part.empty() && part.back() == ' ') part.remove_suffix(1);
+    while (!part.empty() && part.front() == ' ') part.remove_prefix(1);
+    return part;
 }
 
 auto entry_kind_of(declaration_kind kind) -> scope_model::entry_kind {
@@ -120,12 +120,14 @@ auto scope_model::add_scope(scope_kind kind, std::size_t parent, std::size_t anc
 
 auto scope_model::add_item(std::size_t scope, source_span span) -> std::size_t {
     auto& owner = scopes_[scope];
-    if (!owner.items.empty()) {
-        owner.begins_sorted = owner.begins_sorted && !before(span.begin, owner.items.back().span.begin);
-        owner.ends_sorted = owner.ends_sorted && !before(span.end, owner.items.back().span.end);
-    }
+    const auto index = owner.items.size();
+    const auto sorted = owner.sorted_items.empty() || [&] {
+        const auto& last = owner.items[owner.sorted_items.back()].span;
+        return !before(span.begin, last.begin) && (ordered(scope) || !before(span.end, last.end));
+    }();
+    (sorted ? owner.sorted_items : owner.unsorted_items).push_back(index);
     owner.items.push_back({span, {}});
-    return owner.items.size() - 1;
+    return index;
 }
 
 auto scope_model::add_region(std::size_t scope, source_span span, std::size_t child) -> void {
@@ -134,10 +136,12 @@ auto scope_model::add_region(std::size_t scope, source_span span, std::size_t ch
         [](const source_position& value, const auto& region) {
             return before(value, region.first.begin);
         });
-    const auto inserted = regions.insert(position, {span, child});
-    if ((inserted != regions.begin() && !before(std::prev(inserted)->first.end, span.begin)) ||
-        (std::next(inserted) != regions.end() && !before(span.end, std::next(inserted)->first.begin))) {
-        scopes_[scope].regions_disjoint = false;
+    if ((position != regions.begin() && !before(std::prev(position)->first.end, span.begin)) ||
+        (position != regions.end() && !before(span.end, position->first.begin))) {
+        scopes_[scope].overlapping_regions.emplace_back(span, child);
+    }
+    else {
+        regions.insert(position, {span, child});
     }
 }
 
@@ -154,7 +158,10 @@ auto scope_model::parameter_symbol(const parameter& value,
 
 auto scope_model::add_entry(entry value) -> std::size_t {
     const auto index = entries_.size();
-    if (!value.name.empty()) scopes_[value.scope].names[value.name].push_back(index);
+    if (!value.name.empty()) {
+        scopes_[value.scope].names[value.name].push_back(index);
+        if (scopes_[value.scope].kind == scope_kind::type) member_names_.insert(value.name);
+    }
     if (value.declared_parameter != nullptr) {
         parameter_entries_.try_emplace(value.declared_parameter, index);
     }
@@ -401,7 +408,16 @@ auto scope_model::add_statement(const statement& value, std::size_t scope, bool 
         }
         else if constexpr (std::is_same_v<form_type, statement::if_form>) {
             add_bound(value, form.bindings, form.body, scope, ordinal, generated);
-            add_nested(form.else_body, scope, ordinal, nullptr, generated);
+            // An else-if is an item of the chain's scope, which keeps a long
+            // chain's scopes shallow.
+            const auto* chained = form.else_body.size() == 1
+                ? std::get_if<statement::if_form>(&form.else_body.front()->form) : nullptr;
+            if (chained != nullptr && chained->is_else_if) {
+                add_statement(*form.else_body.front(), scope, generated);
+            }
+            else {
+                add_nested(form.else_body, scope, ordinal, nullptr, generated);
+            }
         }
         else if constexpr (std::is_same_v<form_type, statement::loop_form>) {
             const auto body = form.bindings.empty()
@@ -528,12 +544,14 @@ auto scope_model::unqualified(std::string_view name, scope_point point, bool qua
 
 auto scope_model::find_in_bases(std::size_t scope, std::string_view name, bool qualifier,
                                 int depth) const -> const entry* {
-    if (scopes_[scope].kind != scope_kind::type || scopes_[scope].owner == none || depth > 8) {
+    if (scopes_[scope].kind != scope_kind::type || scopes_[scope].owner == none || depth > 8 ||
+        !member_names_.contains(name)) {
         return nullptr;
     }
     // Only a base that names a type declared here without template arguments,
     // which a template parameter cannot make dependent.
     auto searched = std::vector<std::size_t>{scope};
+    auto seen = std::unordered_set<std::size_t>{scope};
     for (auto index = std::size_t{0}; index < searched.size(); ++index) {
         const auto& owner = entries_[scopes_[searched[index]].owner];
         for (const auto& base : owner.bases) {
@@ -549,7 +567,7 @@ auto scope_model::find_in_bases(std::size_t scope, std::string_view name, bool q
             const auto* found = qualified(base_name, {owner.scope, owner.ordinal}, depth + 1);
             if (found != nullptr) found = resolve(*found, depth + 1);
             if (found == nullptr || found->kind != entry_kind::type || found->inner == none ||
-                std::ranges::find(searched, found->inner) != searched.end()) {
+                !seen.insert(found->inner).second) {
                 continue;
             }
             if (const auto* member = find_in(found->inner, none, name, qualifier, depth)) {
@@ -583,13 +601,16 @@ auto scope_model::find_member(std::size_t scope, std::string_view name, bool qua
 auto scope_model::qualified(std::string_view name, scope_point point, int depth) const
     -> const entry* {
     if (depth > 8) return nullptr;
-    const auto parts = qualified_parts(name);
-    if (parts.size() == 1) return unqualified(parts.front(), point);
+    // The parts are read as the lookup reaches them.
+    auto next = std::size_t{0};
+    auto part = qualified_part(name, next);
+    if (next == std::string_view::npos) return unqualified(part, point);
     auto scope = std::size_t{0};
-    for (auto index = std::size_t{0}; index + 1 < parts.size(); ++index) {
-        if (index == 0 && parts.front().empty()) continue;
-        const auto* found = index == 0 ? unqualified(parts[index], point, true, depth)
-                                       : find_member(scope, parts[index], true, depth);
+    for (auto first = true; next != std::string_view::npos;
+         first = false, part = qualified_part(name, next)) {
+        if (first && part.empty()) continue;
+        const auto* found = first ? unqualified(part, point, true, depth)
+                                  : find_member(scope, part, true, depth);
         if (found != nullptr) found = resolve(*found, depth + 1);
         // An alias of a type that is not a specialization, as `A` in `A::f`.
         if (found != nullptr && found->kind == entry_kind::type && !found->alias.empty() &&
@@ -602,7 +623,7 @@ auto scope_model::qualified(std::string_view name, scope_point point, int depth)
         }
         scope = found->inner;
     }
-    return find_member(scope, parts.back());
+    return find_member(scope, part);
 }
 
 auto scope_model::resolve(const entry& value, int depth) const -> const entry* {
@@ -708,53 +729,39 @@ auto scope_model::at(const initialized_parameter& value) const -> scope_point {
 // block scope or item of its parent, or to its end when that is known. Items
 // and regions in source order are searched by bisection.
 auto scope_model::at(source_position position) const -> scope_point {
-    const auto starts_after = [&](const source_position& value, const auto& element) {
-        return before(value, element.span.begin);
-    };
     auto scope = std::size_t{0};
     for (;;) {
         const auto& current = scopes_[scope];
         const auto& items = current.items;
-        auto ordinal = ordered(scope) ? std::size_t{0} : none;
-        if (current.begins_sorted && (ordered(scope) || current.ends_sorted)) {
-            const auto count = static_cast<std::size_t>(
-                std::upper_bound(items.begin(), items.end(), position, starts_after) -
-                items.begin());
-            if (count > 0 && (ordered(scope) || contains(items[count - 1].span, position))) {
-                ordinal = count - 1;
-            }
+        // The last item that begins at or before `position`, or in a scope
+        // without order the last that contains it.
+        const auto at_item = [&](std::size_t index) {
+            return ordered(scope) ? !before(position, items[index].span.begin)
+                                  : contains(items[index].span, position);
+        };
+        auto ordinal = none;
+        const auto& sorted = current.sorted_items;
+        const auto count = static_cast<std::size_t>(
+            std::upper_bound(sorted.begin(), sorted.end(), position,
+                [&](const source_position& value, std::size_t index) {
+                    return before(value, items[index].span.begin);
+                }) - sorted.begin());
+        if (count > 0 && at_item(sorted[count - 1])) ordinal = sorted[count - 1];
+        for (const auto index : current.unsorted_items) {
+            if (at_item(index) && (ordinal == none || ordinal < index)) ordinal = index;
         }
-        else {
-            for (auto index = std::size_t{0}; index < items.size(); ++index) {
-                if (ordered(scope) ? !before(position, items[index].span.begin)
-                                   : contains(items[index].span, position)) {
-                    ordinal = index;
-                }
-            }
-        }
+        if (ordinal == none && ordered(scope)) ordinal = 0;
+        // The first child scope containing `position`.
         auto next = none;
-        if (current.regions_disjoint) {
-            const auto found = std::upper_bound(current.regions.begin(), current.regions.end(),
-                position, [](const source_position& value, const auto& region) {
-                    return before(value, region.first.begin);
-                });
-            if (found != current.regions.begin() && contains(std::prev(found)->first, position)) {
-                next = std::prev(found)->second;
-            }
+        const auto found = std::upper_bound(current.regions.begin(), current.regions.end(),
+            position, [](const source_position& value, const auto& region) {
+                return before(value, region.first.begin);
+            });
+        if (found != current.regions.begin() && contains(std::prev(found)->first, position)) {
+            next = std::prev(found)->second;
         }
-        else {
-            for (const auto child : current.children) {
-                const auto& candidate = scopes_[child];
-                if (candidate.generated || candidate.kind == scope_kind::block ||
-                    candidate.kind == scope_kind::statement_parameters) {
-                    continue;
-                }
-                if (std::any_of(candidate.spans.begin(), candidate.spans.end(),
-                                [&](const source_span& span) { return contains(span, position); })) {
-                    next = child;
-                    break;
-                }
-            }
+        for (const auto& [span, child] : current.overlapping_regions) {
+            if (child < next && contains(span, position)) next = child;
         }
         if (next == none && ordinal < items.size()) {
             for (const auto child : items[ordinal].blocks) {

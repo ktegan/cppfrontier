@@ -526,3 +526,20 @@ TEST_CASE("a handler starts from every state its try block may throw from",
     CHECK(has_diagnostic(result, "use-after-maybe-move", 20));
     CHECK(count_of(result, "use-after") == 2);
 }
+
+TEST_CASE("a postcondition reads a moved parameter at every return",
+          "[experiments][use-after-move][hunt]") {
+    const auto result = translate(
+        "g: (move s: std::string) = { }\n"
+        "f: (move s: std::string, b: bool)\n"
+        "    post(s.empty())\n"
+        "= { if b { g(move s); return; } }\n"
+        "h: (move s: std::string) -> std::string post(s.empty()) = { return (move s); }\n"
+        "k: (move s: std::string) post(s$.empty()) = { g(move s); }\n"
+        "m: (move s: std::string) post(s.empty()) = { g(move s); s = \"a\"; }\n");
+    const auto* moved = diagnostic_at(result, "use-after-move", 3);
+    REQUIRE(moved != nullptr);
+    CHECK(moved->span.begin.column == 10);
+    CHECK(has_diagnostic(result, "use-after-move", 5));
+    CHECK(count_of(result, "use-after") == 2);
+}

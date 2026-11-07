@@ -325,7 +325,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Contracts** are checked by the body, so a function without one (a pure
   virtual or `@interface` function, a defaulted `operator==`) cannot have
   them (`contract-without-body`). A constructor's preconditions are checked
-  on entry, before its member initializers evaluate anything, so
+  on entry, before its member initializers evaluate any value, a member's
+  declared initializer `count: int = f();` included (only a base or member
+  initialized by `()` before it may be constructed first), so
   `pre(!n.empty())` reads the argument that `name = n;` then moves; an
   assignment checks them, and takes its postconditions' `$` captures, before
   it assigns the members. A constructor takes the captures after its member
@@ -333,10 +335,15 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   initializers do not move a parameter, or a member of `that`, that a capture
   names. A `$` anywhere in a postcondition is a capture taken on entry, in
   its group and flags too: `post<groups[i$], enabled$>(...)` reports to the
-  group that `i` chose on entry, if `enabled` was then true. In a constant
+  group that `i` chose on entry, if `enabled` was then true. A group that
+  is not a name, `pre<pick()*>`, is evaluated once, after the flags and only
+  when they hold, for both asking whether it is active and reporting the
+  violation. In a constant
   evaluation of a `==` function, which cannot read the group, the checks
   test the flags and the condition, and a violation makes the evaluation not a
-  constant expression.
+  constant expression. A group named like a predefined group, `testing`, is
+  the program's own declaration of that name where one is in scope, and
+  `cpp2::testing` elsewhere.
 - **`operator++` and `operator--`** take a single `inout` parameter
   (`increment-parameters`), since they update their operand in place; the
   postfix form that Cpp1 callers use is generated, member or not, unless the
@@ -726,8 +733,10 @@ leaves open.
   `x = y; y = 2;`, or in a default initializer, as in `x: int = y;` before
   `y`, is `use-before-initialization`; a mention in a compile-time context
   is not a read.
-- **`assert<unevaluated>`** conditions are checked for uninitialized reads,
-  since they are compiled.
+- **`unevaluated` contracts** are never evaluated and emit nothing, so only
+  their grammar is checked: nothing they mention is a read or a use, as in
+  `pre<unevaluated>(x > 0)` on an `out` parameter `x`, or
+  `assert<unevaluated>(s.empty())` after the last use `g(s)`.
 
 ## Safety checks
 

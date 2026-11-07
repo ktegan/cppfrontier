@@ -132,9 +132,8 @@ auto for_each_mention(const expression_text& text, const Visit& visit,
         path.push_back(index);
         const auto& name = tokens[index].text;
         if (expressions != nullptr && is_function_expression_name(name)) {
-            const auto found = std::find_if(expressions->begin(), expressions->end(),
-                [&](const auto& value) { return value.name == name; });
-            if (found == expressions->end()) return;
+            const auto* found = find_function_expression(*expressions, name);
+            if (found == nullptr) return;
             for (const auto& capture : found->captures) {
                 for_each_mention(capture.expression.tree(), visit, expressions, path,
                                  where.compile_time, where.expanded, &capture.expression);

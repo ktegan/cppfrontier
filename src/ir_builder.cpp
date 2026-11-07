@@ -4,6 +4,7 @@
 #include <cctype>
 #include <map>
 #include <optional>
+#include <unordered_set>
 #include <utility>
 
 #include "ir_walk.hpp"
@@ -295,11 +296,10 @@ auto build_ir(const ast& tree, ir_program program) -> build_result {
             replace_decltype(output.type, out.name, out.type);
         }
         const auto& parameters = output.template_parameters;
+        auto parameter_names = std::unordered_set<std::string_view>{};
         for (std::size_t index = 0; index < parameters.size(); ++index) {
             const auto& parameter = parameters[index];
-            if (!parameter.name.empty() &&
-                std::any_of(parameters.begin(), parameters.begin() + static_cast<std::ptrdiff_t>(index),
-                    [&](const template_parameter& other) { return other.name == parameter.name; })) {
+            if (!parameter.name.empty() && !parameter_names.insert(parameter.name).second) {
                 result.diagnostics.push_back({
                     "duplicate-template-parameter", diagnostic_severity::error, output.span,
                     "template parameter '" + parameter.name + "' is declared twice"});

@@ -942,6 +942,27 @@ TEST_CASE("contracts evaluated on entry cannot read out parameters or named retu
     CHECK(first("f: (out x: int) pre<unevaluated>(x > 0) = { x = 1; }\n").empty());
 }
 
+TEST_CASE("an unevaluated contract is not a read or a use", "[safety][initializers][hunt]") {
+    const auto translate = [](const std::string& source) {
+        return cppfrontier::translator{}.translate_source(source);
+    };
+    CHECK(translate("f: (out x: int) post<unevaluated>(x$ == 0) = { x = 1; }\n")
+              .diagnostics.empty());
+    CHECK(translate("f: () = { x: int; assert<unevaluated, x>(x > 0, \"(x)$\"); x = 1; }\n")
+              .diagnostics.empty());
+    const auto moved = translate(
+        "g: (copy s: std::string) = { }\n"
+        "f: (copy s: std::string) = { g(s); assert<unevaluated>(s.empty()); }\n"
+        "h: (copy s: std::string) post<unevaluated>(s.empty()) = { g(s); }\n");
+    REQUIRE(moved.diagnostics.empty());
+    auto count = 0;
+    for (auto at = moved.cpp1.find("g(CPP2_FORWARD(s));"); at != std::string::npos;
+         at = moved.cpp1.find("g(CPP2_FORWARD(s));", at + 1)) {
+        ++count;
+    }
+    CHECK(count == 2);
+}
+
 TEST_CASE("an expression body must initialize its out parameters before reading them",
           "[safety][initializers][hunt]") {
     const auto first = [](const std::string& source) {
@@ -1107,7 +1128,7 @@ TEST_CASE("a contract group is a use of the names it mentions", "[safety][contra
     INFO(result.cpp1);
     CHECK(result.diagnostics.empty());
     CHECK(result.cpp1.find("auto h {g};") != std::string::npos);
-    CHECK(result.cpp1.find("if ((*cpp2::impl::assert_not_null(g)).is_active()") !=
+    CHECK(result.cpp1.find("auto&& cpp2_group = (*cpp2::impl::assert_not_null(g));") !=
           std::string::npos);
     result = cppfrontier::translator{}.translate_source(
         "main: () = { g: cpp2::contract_group; assert<g>(true); g = (); }\n");
