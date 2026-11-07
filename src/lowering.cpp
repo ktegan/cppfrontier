@@ -2200,7 +2200,8 @@ private:
 // A constructor's typed `forward` parameter naming the type's template
 // parameters is a constrained `auto&&`, from which class template argument
 // deduction deduces nothing, so deduction guides, in the scope that declares
-// the type, read it as `in`, and keep the type's template parameter defaults.
+// the type, read it as `in`, and keep the type's template parameter defaults
+// and the constructor's.
 // A default argument may name the type's members, so there is one guide for
 // each number of arguments instead, and none for a constructor whose
 // parameter types name a member or are deduced, nor for a type that a Cpp1
@@ -2254,8 +2255,21 @@ auto render_deduction_guides(const ir_declaration& type) -> std::string {
         for (auto count = required; count <= all.size(); ++count) {
             guide.parameters.assign(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(count));
             auto parameters = cpp1_template_parameters(type, true);
-            for (auto& own : cpp1_template_parameters(guide, false)) {
-                parameters.push_back(std::move(own));
+            // The constructor's own template parameters keep their defaults,
+            // unless one names a member, which is not found outside the type.
+            auto own = cpp1_template_parameters(guide, true);
+            for (std::size_t index = 0; index < own.size(); ++index) {
+                const auto* written = index < guide.template_parameters.size()
+                    ? &guide.template_parameters[index] : nullptr;
+                if (written == nullptr || std::ranges::any_of(type.members,
+                        [&](const ir_declaration& other) {
+                            return mentions_name(written->default_type, other.name) ||
+                                std::ranges::any_of(written->default_value.tree().tokens,
+                                    [&](const auto& token) { return token.text == other.name; });
+                        })) {
+                    own[index].default_argument.clear();
+                }
+                parameters.push_back(std::move(own[index]));
             }
             auto unnamed = guide;
             for (auto& parsed_parameter : unnamed.parameters) {

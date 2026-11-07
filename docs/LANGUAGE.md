@@ -351,7 +351,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   parameter does, through a deduction guide for each number of arguments,
   unless a parameter's type names a member of the type or, without a
   default, is deduced, or a Cpp1 line declares a deduction guide for the
-  type (`box(T) -> box<T>;`).
+  type (`box(T) -> box<T>;`). A guide keeps the template parameter defaults
+  of the type and of a constructor template, `<U: type = int>`, except one
+  that names a member of the type.
 - **`forward` arguments.** `forward x` and `forward x.member` forward a
   `forward` parameter, of a function or a statement or loop, before its last
   use. An argument that does not begin with the name of one is
