@@ -610,6 +610,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`std::views::as_rvalue` gives rvalue elements), and a typed `forward` one
   takes an lvalue or an rvalue convertible to its type, as function
   parameters do.
+- **Statement parameter lists.** A parenthesized list that a block or loop
+  follows is statement parameters, since it cannot be an expression: `()`
+  declares none, and a name without an initializer, as in `(x) { }`, is
+  `statement-parameter-initializer`.
 - **Conditions.** An `if`, `while` or `do` condition is not an assignment
   (`assignment-condition`); the `=` of an unnamed object `:T = v` in it is
   the object's initializer, so `if b > :int = 0 { }` compares.

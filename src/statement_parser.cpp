@@ -1635,13 +1635,31 @@ auto block_parser::parse_statement_parameters(const token& current) -> step {
     const auto scan = bracket_close(tokens, index, tokens.size() - 1);
     if (!scan) return step::unhandled;
     const auto close = *scan;
+    // A `(...)` that a block or loop follows cannot be an expression.
+    const auto& after = context.token_at(close + 1);
+    const auto before_statement = after.text == "{" ||
+        (after.kind == token_kind::keyword &&
+         (after.text == "while" || after.text == "do" || after.text == "for")) ||
+        (after.kind == token_kind::identifier && context.token_at(close + 2).text == ":" &&
+         (context.token_at(close + 3).text == "while" ||
+          context.token_at(close + 3).text == "do" || context.token_at(close + 3).text == "for"));
     auto parameters = std::vector<initialized_parameter>{};
     auto position = index + 1;
     while (position < close) {
         const auto head = position;
         if (context.parameter_passing_style(tokens[position].text)) ++position;
-        if (position + 1 >= close || !is_declaration_name(tokens[position])) return step::unhandled;
-        const auto separator = tokens[position + 1].text;
+        if (position >= close || !is_declaration_name(tokens[position])) return step::unhandled;
+        const auto separator = position + 1 < close ? tokens[position + 1].text : ")";
+        if ((separator == "," || separator == ")") && before_statement) {
+            auto value = parameter{};
+            if (!context.parse_parameter_range(head, position + 1, value)) return step::unhandled;
+            context.add_diagnostic("statement-parameter-initializer",
+                                   diagnostic_severity::error, value.name_span,
+                                   "a statement parameter requires an initializer");
+            parameters.push_back({std::move(value), {}});
+            position += 2;
+            continue;
+        }
         // Only `out`, `move` and `forward` mark an argument, so `(copy i = 0)`
         // is a statement parameter missing its `:`.
         if (separator == "=" && position != head && tokens[head].text != "out" &&
@@ -1703,7 +1721,7 @@ auto block_parser::parse_statement_parameters(const token& current) -> step {
         parameters.push_back({std::move(value), std::move(initializer)});
         position = end < close ? end + 1 : end;
     }
-    if (parameters.empty()) return step::unhandled;
+    if (parameters.empty() && !(close == index + 1 && before_statement)) return step::unhandled;
 
     auto current_statement = std::make_unique<statement>(statement_kind::block);
     current_statement->span = current.span;
