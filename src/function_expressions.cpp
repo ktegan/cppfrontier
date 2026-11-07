@@ -359,16 +359,23 @@ auto postfix_begin(const token_list& tokens, std::size_t begin, std::size_t posi
     return std::nullopt;
 }
 
+// Whether the postfix expression before the `$` at `position` is the type-id
+// after an `is` or `as`, which is a value only when parenthesized.
+auto follows_type_operator(const token_list& tokens, std::size_t begin, std::size_t position)
+    -> bool {
+    const auto found = postfix_begin(tokens, begin, position);
+    if (!found || *found == begin) return false;
+    const auto& before = tokens[*found - 1];
+    return (before.text == "is" || before.text == "as") && !before.escaped_identifier &&
+        tokens[*found].text != "(";
+}
+
 // The expression a `$` at `position` captures: the postfix expression before
-// it, which is not the type of an `as`.
+// it, which is not a type-id.
 auto capture_begin(const token_list& tokens, std::size_t begin, std::size_t position)
     -> std::optional<std::size_t> {
-    const auto found = postfix_begin(tokens, begin, position);
-    if (found && *found > begin && tokens[*found - 1].text == "as" &&
-        !tokens[*found - 1].escaped_identifier) {
-        return std::nullopt;
-    }
-    return found;
+    if (follows_type_operator(tokens, begin, position)) return std::nullopt;
+    return postfix_begin(tokens, begin, position);
 }
 
 // Whether the tokens [begin, end) name one of `parameters`, not as a member name.
@@ -489,6 +496,8 @@ auto follows_capture(const token_list& tokens, std::size_t position) -> bool {
     for (auto current = position; current-- > 0;) {
         const auto& value = tokens[current];
         if (value.text == "$") return true;
+        // `is` and `as` are binary operators.
+        if ((value.text == "is" || value.text == "as") && !value.escaped_identifier) return false;
         if (is_close_bracket(value.text)) {
             const auto open = detail::bracket_open(tokens, 0, current);
             if (!open) return false;
@@ -509,6 +518,16 @@ auto follows_capture(const token_list& tokens, std::size_t position) -> bool {
 auto parser_detail::capture_begin(const token_list& tokens, std::size_t begin,
                                   std::size_t position) -> std::optional<std::size_t> {
     return cppfrontier::capture_begin(tokens, begin, position);
+}
+
+auto parser_detail::invalid_capture_message(const token_list& tokens, std::size_t begin,
+                                            std::size_t position, std::string_view otherwise)
+    -> std::string {
+    if (!follows_type_operator(tokens, begin, position)) return std::string{otherwise};
+    return tokens[*postfix_begin(tokens, begin, position) - 1].text == "as"
+        ? "a '$' capture cannot follow the type-id after 'as'"
+        : "a '$' capture cannot follow the type-id after 'is' - a value there is "
+          "parenthesized, as in 'x is (v$)'";
 }
 
 auto parser_detail::follows_capture(const token_list& tokens, std::size_t position) -> bool {
@@ -962,7 +981,8 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
                 }
                 else {
                     result.diagnostics.push_back({"invalid-capture", diagnostic_severity::error,
-                        body[dollar].span, "a '$' capture must follow the expression it captures"});
+                        body[dollar].span, parser_detail::invalid_capture_message(body, 0, dollar,
+                            "a '$' capture must follow the expression it captures")});
                 }
                 body.erase(body.begin() + static_cast<std::ptrdiff_t>(dollar));
                 continue;

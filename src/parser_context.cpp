@@ -1791,8 +1791,9 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
                     return std::nullopt;
                 }
                 add_diagnostic("invalid-capture", diagnostic_severity::error, value.span,
-                               "a '$' capture in a contract must follow an expression in a "
-                               "postcondition");
+                               invalid_capture_message(*tokens_, begin, position,
+                                   "a '$' capture in a contract must follow an expression in a "
+                                   "postcondition"));
                 return std::nullopt;
             }
             if (*captured > piece) {

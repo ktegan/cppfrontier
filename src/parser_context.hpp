@@ -46,6 +46,12 @@ enum class angle_rule : std::uint8_t { expression, type, declaration };
 // capture, as in `x$.size()$`.
 [[nodiscard]] auto follows_capture(const token_list& tokens, std::size_t position) -> bool;
 
+// The message for a `$` at `position` that captures no expression: one after
+// the type-id of an `is` or `as`, as in `x is k$`, says so.
+[[nodiscard]] auto invalid_capture_message(const token_list& tokens, std::size_t begin,
+                                           std::size_t position, std::string_view otherwise)
+    -> std::string;
+
 // `text` with each capture `x$` inside a string interpolation `(...)$`
 // replaced by the name `capture` gives it, which is also told whether the
 // interpolation expands the capture in a pack expansion.

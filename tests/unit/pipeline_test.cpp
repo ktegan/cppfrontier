@@ -2574,11 +2574,22 @@ TEST_CASE("a capture follows an expression and appears once in a postfix express
     CHECK(codes("f: (inout v: std::vector<int>) post(v$.size()$ == 1) = { }\n") ==
           codes_t{{"repeated-capture", 46}});
     CHECK(codes("f: () = :() = $ + 1;();\n") == codes_t{{"invalid-capture", 15}});
-    // The type of an `as` is not an expression.
+    // The type-id after an `is` or `as` is not an expression; a value after
+    // `is` is parenthesized.
     CHECK(codes("f: (x: int) = :() = x as long$;();\n") == codes_t{{"invalid-capture", 30}});
     CHECK(codes("f: (inout x: int) post(x as long$ > 0) = { }\n") ==
           codes_t{{"invalid-capture", 33}});
+    CHECK(codes("f: (x: int, k: int) = :() = x$ is k$;();\n") ==
+          codes_t{{"invalid-capture", 36}});
+    CHECK(codes("f: (inout x: int) post(x$ is int$) = { }\n") ==
+          codes_t{{"invalid-capture", 33}});
     CHECK(codes("f: (x: int) = :() = x$ as long;();\n").empty());
+    CHECK(codes("f: (x: int, k: int) -> bool = :() -> bool = x$ is (k$);();\n").empty());
+    const auto message = cppfrontier::translator{}.translate_source(
+        "f: (x: int, k: int) = :() = x$ is k$;();\n").diagnostics;
+    REQUIRE(message.size() == 1);
+    CHECK(message.front().message == "a '$' capture cannot follow the type-id after 'is' - a "
+                                     "value there is parenthesized, as in 'x is (v$)'");
 }
 
 TEST_CASE("function expressions inside string interpolations become lambdas",
