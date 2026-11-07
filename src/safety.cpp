@@ -139,6 +139,8 @@ struct local_use final {
     std::vector<std::pair<const expression*, std::size_t>> choices;
     // Where a mention in a capture `x$` is, which `token` does not say.
     std::optional<source_span> span;
+    // The token indices from the outermost text, as `mention::path`.
+    std::vector<std::size_t> path;
 };
 
 // The group of a contract as an expression, as in `assert<group*>(c)`; empty
@@ -757,6 +759,7 @@ auto uses_of_locals(const parsed_expression& text, const analysis_state& state,
             if (!passes) passes = context.callees.passes_by_value(value, point);
         }
         auto& use = result[entry].emplace_back(local_use{value.role, value.path.front(), passes});
+        use.path = value.path;
         use.unmoved = passes && value.role != mention_role::moved && context.unmoved != nullptr &&
             context.unmoved->contains(entry);
         locate_use(text.tree(), value.path.front(), use);
@@ -925,12 +928,42 @@ auto leave_function(analysis_state& state, source_span at, const analysis_contex
 // Experiment `try-operator`: the token ranges of the operands of the `?` in
 // `text`, in the order they are hoisted: inner operands first, then left to
 // right.
+// The tokens [first, last) of the text at `prefix`, the token indices of a
+// string and an interpolation's ordinal in it from the outermost text, as
+// `mention::path`.
+struct token_range final {
+    std::vector<std::size_t> prefix;
+    std::size_t first = 0;
+    std::size_t last = 0;
+
+    [[nodiscard]] auto contains(const std::vector<std::size_t>& path) const -> bool {
+        return path.size() > prefix.size() &&
+            std::equal(prefix.begin(), prefix.end(), path.begin()) &&
+            path[prefix.size()] >= first && path[prefix.size()] < last;
+    }
+};
+
+// The operands of the `?`s of `node`, in the order they are hoisted: those
+// within an operand, and in the interpolations of a string, first.
 auto question_operands(const expression_text& text, const expression& node,
-                       std::vector<std::pair<std::size_t, std::size_t>>& result) -> void {
-    for (const auto& child : node.children) question_operands(text, child, result);
+                       const std::vector<std::size_t>& prefix,
+                       std::vector<token_range>& result) -> void {
+    for (const auto& child : node.children) question_operands(text, child, prefix, result);
+    if (node.kind == expression_kind::literal) {
+        for (auto index = node.first; index < node.last; ++index) {
+            if (text.tokens[index].kind != expression_token_kind::string) continue;
+            const auto nested = interpolated_expressions(text.tokens[index].text);
+            for (auto ordinal = std::size_t{0}; ordinal < nested.size(); ++ordinal) {
+                auto path = prefix;
+                path.insert(path.end(), {index, ordinal});
+                const auto parsed = parse_expression_text(nested[ordinal], true);
+                question_operands(parsed, parsed.root, path, result);
+            }
+        }
+    }
     if (node.kind == expression_kind::postfix && text.tokens[node.op].text == "?" &&
         !node.children.empty()) {
-        result.emplace_back(node.children.front().first, node.children.front().last);
+        result.push_back({prefix, node.children.front().first, node.children.front().last});
     }
 }
 
@@ -941,16 +974,14 @@ auto question_operands(const expression_text& text, const expression& node,
 // within it, and then the uses outside every operand.
 auto evaluation_groups(const parsed_expression& text, local_uses uses,
                        const analysis_context& context) -> std::vector<local_uses> {
-    auto operands = std::vector<std::pair<std::size_t, std::size_t>>{};
-    if (context.try_operator) question_operands(text.tree(), text.tree().root, operands);
+    auto operands = std::vector<token_range>{};
+    if (context.try_operator) question_operands(text.tree(), text.tree().root, {}, operands);
     if (operands.empty()) return {std::move(uses)};
     auto result = std::vector<local_uses>(operands.size() + 1);
     for (const auto& [entry, list] : uses) {
         for (const auto& use : list) {
             const auto operand = std::find_if(operands.begin(), operands.end(),
-                [&](const auto& range) {
-                    return use.token >= range.first && use.token < range.second;
-                });
+                [&](const auto& range) { return range.contains(use.path); });
             result[static_cast<std::size_t>(operand - operands.begin())][entry].push_back(use);
         }
     }

@@ -429,6 +429,26 @@ TEST_CASE("try operator operands initialize before the rest of the statement and
     CHECK(std::count(codes.begin(), codes.end(), "use-before-initialization") == 1);
 }
 
+TEST_CASE("try operator operands in an interpolation are hoisted as others",
+          "[experiments][try-operator][hunt]") {
+    const auto result = translate(std::string{prelude} +
+        "get: (out x: int, n: int) -> std::optional<int> = { x = n; return half(n); }\n"  // 12
+        "f: (n: int) -> std::optional<std::string> = {\n"                     // 13
+        "    x: int;\n"                                                        // 14
+        "    s := std::to_string(x) + \"(get(out x, n)?)$\";\n"                // 15
+        "    return s;\n"                                                      // 16
+        "}\n"
+        "g: (out o: int, out p: int) -> std::optional<std::string> = {\n"     // 18
+        "    return \"(get(out o, 1)?)$ (get(out p, o)?)$\";\n"                // 19
+        "}\n");
+    const auto* early = diagnostic_named(result, "use-before-initialization");
+    REQUIRE(early != nullptr);
+    CHECK(early->span.begin.line == 19);
+    CHECK(early->message == "p must be initialized before 'return'");
+    const auto codes = codes_of(result);
+    CHECK(std::count(codes.begin(), codes.end(), "use-before-initialization") == 1);
+}
+
 TEST_CASE("try operator returns early before a later initialization",
           "[experiments][try-operator][review]") {
     const auto result = translate(std::string{prelude} +
