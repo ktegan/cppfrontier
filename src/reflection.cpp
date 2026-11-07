@@ -1316,6 +1316,17 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
             error("union-alternative-initializer", member.span,
                   "a union alternative cannot have an initializer");
         }
+        // An untyped object reaches a union only from a later `@enum`. Neither
+        // is an alternative.
+        if (member.type.is_wildcard()) {
+            error("union-alternative-type", member.span, "a union alternative must have a type");
+            return false;
+        }
+        if (member.type.kind == type_kind::constant) {
+            error("union-alternative-type", member.span,
+                  "a union alternative cannot be const, since setting it assigns it");
+            return false;
+        }
         if (std::any_of(alternatives.begin(), alternatives.end(),
                         [&](const alternative& other) { return other.name == member.name; })) {
             error("union-duplicate-alternative", member.span,
@@ -1997,6 +2008,13 @@ auto apply_hashable(ir_program& program, ir_declaration& declaration,
     body->statements.push_back(std::move(result));
     for (const auto& member : declaration.members) {
         if (!is_instance_object(member)) continue;
+        // An untyped object reaches `@hashable` only before an `@enum` or `@regex` types it.
+        if (member.type.is_wildcard()) {
+            diagnostics.push_back({
+                "hashable-untyped-member", diagnostic_severity::error, member.span,
+                "'@hashable' cannot hash '" + member.name + "', which has no type"});
+            return;
+        }
         // A pack of bases combines each base's hash.
         if (is_base_member(member) && member.type.kind == type_kind::pack) {
             add_statement(statement_kind::expression, "(cpp2::hash_combine(ret, " +

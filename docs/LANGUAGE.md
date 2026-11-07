@@ -869,7 +869,9 @@ leaves open.
   type, once for the two, naming both: `@value @enum` is "'@enum' cannot
   follow '@value', which generates 'operator<=>'". `@polymorphic_base`, which
   is not copyable, cannot follow `@enum`, `@flag_enum`, `@struct` or
-  `@cpp1_rule_of_zero`, which leave the type's copy to Cpp1.
+  `@cpp1_rule_of_zero`, which leave the type's copy to Cpp1. `@hashable`
+  before `@enum` or `@regex` cannot hash the member they give a type
+  (`hashable-untyped-member`).
 - **Reserved members.** A metafunction reserves exactly the names it
   generates, such as `_value`, `_storage`, `_discriminator` and `@union`'s
   `is_`/`set_` accessors; a member declared with one is
@@ -880,6 +882,8 @@ leaves open.
   accessors cannot name, is `union-anonymous-alternative`. A union generates
   its default, copy and move constructors and assignments and its destructor,
   so declaring one is `union-special-member`; converting ones are allowed.
+  An alternative has a type and is not `const`, since `set_` assigns it
+  (`union-alternative-type`).
   Any Cpp2 type can be an alternative, a pointer or function pointer
   included. A move-only alternative keeps the generated copy members, since
   constraining them without types would work only in
