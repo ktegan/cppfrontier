@@ -97,6 +97,20 @@ TEST_CASE("a let-else initializer is a cast and its else block leaves",
           == 3);
 }
 
+TEST_CASE("a let-else else block may end in a try whose body and handlers leave",
+          "[experiments][let-else][hunt]") {
+    const auto result = translate(
+        "f: (o: std::optional<int>) -> int = {\n"
+        "    a := o as int else { try { return 0; } catch (_) { throw; } }\n"
+        "    b := o as int else { try { return 0; } catch (e: int) { return e; } catch (_) { } }\n"
+        "    c := o as int else { try { } catch (_) { return 0; } }\n"
+        "    return a + b + c;\n"
+        "}\n");
+    CHECK_FALSE(has_diagnostic(result, "let-else-falls-through", 2, 26));
+    CHECK(has_diagnostic(result, "let-else-falls-through", 3, 26));
+    CHECK(has_diagnostic(result, "let-else-falls-through", 4, 26));
+}
+
 TEST_CASE("a let-else name is in scope after the statement only", "[experiments][let-else]") {
     const auto result = translate(
         "f: (o: std::optional<int>) -> int = {\n"

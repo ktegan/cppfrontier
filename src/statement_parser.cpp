@@ -1894,6 +1894,11 @@ auto diverges(const statement_list& body) -> bool {
     case statement_kind::block:
     case statement_kind::unsafe_block:
         return diverges(last.as<statement::block_form>().body);
+    case statement_kind::try_statement: {
+        const auto& form = last.as<statement::block_form>();
+        return diverges(form.body) && std::all_of(form.handlers.begin(), form.handlers.end(),
+            [](const auto& handler) { return diverges(handler.body); });
+    }
     case statement_kind::expression: {
         const auto& tree = last.as<statement::expression_form>().text.tree();
         if (!tree.tokens.empty() && tree.tokens.front().text == "throw") return true;
