@@ -7,7 +7,7 @@ change the runtime too; the others are this project's own. `cpp2try.h` holds
 the `try-operator` experiment's `cpp2::try_hold` and `cpp2::try_failure`
 (docs/EXPERIMENTS.md), included when lowering hoists a `?` operand.
 
-Differences from upstream in `cpp2util.h`. The first eleven are collected in
+Differences from upstream in `cpp2util.h`. The first twelve are collected in
 `upstream.patch` for submission upstream, the rest in `experiments.patch`;
 `tools/runtime-patches.sh` checks that the patches reproduce the headers:
 
@@ -55,6 +55,11 @@ Differences from upstream in `cpp2util.h`. The first eleven are collected in
 - `as` a type with a `value_type` that the operand narrows to, such as
   `x as std::optional<u8>` for an `int x`, is "No safe 'as' cast available";
   upstream's returns two types from one function, an unclear error.
+- `range` has no constructor template for a last of another type: the
+  deduction guide deduces the common type, which the one constructor converts
+  both bounds to, so `start ..< 5` for an `i64 start` compiles; upstream's
+  template constructor delegates to itself when the last's type is not the
+  common type.
 - `as<C, literal>()` constructs a type `C` that declares `cpp2_newtype_rep`
   (a `@newtype`, `@quantity` or `@unit` type of experiment `newtype`) from a
   literal when `C{literal}` is valid, so `7 as Count` works. No other type
