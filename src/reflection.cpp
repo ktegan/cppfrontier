@@ -662,6 +662,17 @@ auto validate_singleton(const ir_declaration& declaration, std::vector<diagnosti
                          "a '@singleton' type must not have a user-written constructor");
             valid = false;
         }
+        // As upstream, a singleton is also `@noncopyable` and `@encapsulated`.
+        if (is_copy_or_move(member) && !is_constructor(member)) {
+            member_error(diagnostics, declaration, "singleton", member, "singleton-copy-or-move",
+                         "a '@singleton' type must not have a copy or move assignment");
+            valid = false;
+        }
+        if (is_data_member(member) && member.access == access_kind::public_access) {
+            member_error(diagnostics, declaration, "singleton", member, "singleton-public-data",
+                         "a '@singleton' type must not have public data members");
+            valid = false;
+        }
         if (is_data_member(member) && member.body.empty()) {
             member_error(diagnostics, declaration, "singleton", member,
                          "singleton-member-initializer",
