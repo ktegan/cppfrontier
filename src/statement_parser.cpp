@@ -845,8 +845,15 @@ auto block_parser::check_condition(std::size_t begin, std::size_t end) -> void {
         ++begin;
         --end;
     }
+    // The `=` of an unnamed object `:T = v` is its initializer.
+    auto typed_value = false;
     const auto found = find_top_level(tokens, begin, end, angle_rule::expression,
         [&](std::size_t position) {
+            if (tokens[position].text == ":") typed_value = true;
+            else if (typed_value && tokens[position].text == "=") {
+                typed_value = false;
+                return false;
+            }
             return std::find(assignments.begin(), assignments.end(), tokens[position].text) !=
                 assignments.end();
         });
