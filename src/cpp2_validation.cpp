@@ -1194,25 +1194,35 @@ auto validate_cpp1_braces(const source_text& source) -> std::vector<diagnostic> 
     return diagnostics;
 }
 
+auto validate_expression(const token_list& tokens, bool try_operator, bool type_operators,
+                         std::vector<diagnostic>& diagnostics) -> void;
+
 // An interpolation's expression is checked as an expression outside a string.
 auto validate_interpolations(const token_list& tokens, bool try_operator, bool type_operators,
                              std::vector<diagnostic>& diagnostics) -> void {
     for (const auto& value : tokens) {
         if (value.kind != token_kind::string_literal) continue;
         for (const auto& part : parser_detail::interpolation_tokens(value)) {
-            const auto roles = roles_of(part, try_operator, type_operators);
-            validate_prefix_operators(part, roles, diagnostics);
-            validate_is_as_chains(part, roles, diagnostics);
-            if (!try_operator) validate_conditional_operator(part, diagnostics);
-            validate_pointer_to_member(part, diagnostics);
-            validate_cpp1_words(part, diagnostics);
-            validate_legacy_types(part, diagnostics);
-            validate_interpolations(part, try_operator, type_operators, diagnostics);
+            validate_expression(part, try_operator, type_operators, diagnostics);
         }
     }
 }
 
-auto validate_cpp2(const token_list& tokens, const experiment_set& experiments)
+// The checks of an expression outside a declaration: an interpolation's or a capture's.
+auto validate_expression(const token_list& tokens, bool try_operator, bool type_operators,
+                         std::vector<diagnostic>& diagnostics) -> void {
+    const auto roles = roles_of(tokens, try_operator, type_operators);
+    validate_prefix_operators(tokens, roles, diagnostics);
+    validate_is_as_chains(tokens, roles, diagnostics);
+    if (!try_operator) validate_conditional_operator(tokens, diagnostics);
+    validate_pointer_to_member(tokens, diagnostics);
+    validate_cpp1_words(tokens, diagnostics);
+    validate_legacy_types(tokens, diagnostics);
+    validate_interpolations(tokens, try_operator, type_operators, diagnostics);
+}
+
+auto validate_cpp2(const token_list& tokens, const experiment_set& experiments,
+                   const std::vector<function_expression>& expressions)
     -> std::vector<diagnostic> {
     auto diagnostics = std::vector<diagnostic>{};
     // The parser reports nesting that is too deep, and nothing else.
@@ -1238,6 +1248,12 @@ auto validate_cpp2(const token_list& tokens, const experiment_set& experiments)
     validate_inspect(tokens, experiments, diagnostics);
     validate_interpolations(tokens, try_operator, experiments.enabled("type-operators"),
                             diagnostics);
+    for (const auto& expression : expressions) {
+        for (const auto& capture : expression.captures) {
+            validate_expression(parser_detail::source_tokens(capture.expression), try_operator,
+                                experiments.enabled("type-operators"), diagnostics);
+        }
+    }
     std::sort(diagnostics.begin(), diagnostics.end(), compare_by_source);
     return diagnostics;
 }

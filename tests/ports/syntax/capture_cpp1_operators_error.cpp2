@@ -1,0 +1,22 @@
+// Source: expressions.md "Capture": a capture holds an expression, which is
+// Cpp2 as any other, so the Cpp1 operators and words in cpp1_operators_error
+// are errors there too, at their token.
+// expect-error: (15,24): error: prefix '*ptr' dereference is not valid Cpp2; use postfix 'ptr*' instead
+// expect-error: (16,25): error: prefix '&var' address-of is not valid Cpp2; use postfix 'var&' instead
+// expect-error: (17,34): error: the conditional operator 'c ? a : b' is not valid Cpp2
+// expect-error: (18,24): error: 'static_cast<T>(expr)' is not supported in Cpp2
+// expect-error: (19,37): error: repeated 'is' are not allowed
+// expect-error: (20,24): error: prefix '++var' is not valid Cpp2; use postfix 'var++' instead
+// expect-error: (21,25): error: 'unsigned int' is an old-style C/C++ multi-word type
+main: () = {
+    mask: u32 = 0xF0;
+    p: *u32 = mask&;
+    n := 0;
+    a := :() -> u32 = (*p)$;
+    b := :() -> *u32 = (&mask)$;
+    c := :() -> u32 = (mask > 4u ? mask : 4u)$;
+    d := :() -> int = (static_cast<int>(mask))$;
+    e := :() -> bool = (mask is u32 is u32)$;
+    f := :() -> int = (++n)$;
+    g := :() -> long = (unsigned int(mask))$;
+}

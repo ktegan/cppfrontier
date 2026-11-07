@@ -198,6 +198,18 @@ TEST_CASE("try operator is rejected outside a statement that can return early",
     expect_context("t: type = {\n    m: int = half(2)?;\n}\n", 13, "outside a function");
 }
 
+TEST_CASE("try operator is rejected in a capture", "[experiments][try-operator][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(std::string{prelude} +
+        "f: (n: int) -> std::optional<int> = {\n"
+        "    l := :() -> int = (half(n)?)$;\n"
+        "    return l();\n}\n", try_options());
+    const auto* issue = diagnostic_named(result, "try-operator-context");
+    REQUIRE(issue != nullptr);
+    CHECK(issue->span.begin.line == 13);
+    CHECK(issue->span.begin.column == 31);
+    CHECK(issue->message.find("not in a capture") != std::string::npos);
+}
+
 TEST_CASE("a contract parses a try operator as the body does", "[experiments][try-operator][hunt]") {
     const auto result = translate(std::string{prelude} +
         "f: (n: int) -> std::optional<int> pre(half(n)? == 1) = {\n"

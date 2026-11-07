@@ -28,7 +28,7 @@ same way.
 Because the operand is hoisted, `?` can only appear where an early return
 is possible and where the operand would have been evaluated anyway. The
 translator rejects it in conditions, contracts, defer bodies, inspect
-alternatives, parameter defaults and on the right of `&&` or `||`.
+alternatives, captures, parameter defaults and on the right of `&&` or `||`.
 
 It also changes the meaning of `?` in Cpp2 source. By default any `?` is
 reported as a Cpp1 conditional operator, `cpp1-conditional-operator`. With
