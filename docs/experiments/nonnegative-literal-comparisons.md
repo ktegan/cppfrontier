@@ -99,8 +99,8 @@ many one none
   and the renderer emits that comparison as `cpp2::impl::cmp_less_literal`,
   `cmp_less_eq_literal`, `cmp_greater_literal` or `cmp_greater_eq_literal`
   (`runtime/experiments.patch`). In a chain such as `0 <= s < 10`, the
-  literal is not captured, only the other operands:
-  `[_1 = s]{ return cpp2::impl::cmp_less_eq_literal(0,_1) && cpp2::impl::cmp_less_literal(_1,10); }()`.
+  literal is not passed, only the other operands:
+  `[](auto&& _1){ return cpp2::impl::cmp_less_eq_literal(0,_1) && cpp2::impl::cmp_less_literal(_1,10); }(s)`.
 - The `_literal` helpers reject a `bool` operand as `cmp_*` does, so
   `b < 1` still fails when the Cpp1 is compiled.
 - Hexadecimal, octal and binary literals, `u`-suffixed literals, negated

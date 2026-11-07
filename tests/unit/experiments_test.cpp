@@ -71,8 +71,8 @@ TEST_CASE("nonnegative-literal-comparisons accepts unsuffixed decimal literals",
     INFO(experiment.cpp1);
     CHECK_FALSE(experiment.has_errors());
     CHECK(contains(experiment, "auto a {cpp2::impl::cmp_greater_literal(s,cpp2::impl::zero)};"));
-    CHECK(contains(experiment, "[_1 = s]{ return cpp2::impl::cmp_less_eq_literal(cpp2::impl::zero,_1) && "
-                               "cpp2::impl::cmp_less_literal(_1,10); }()"));
+    CHECK(contains(experiment, "[](auto&& _1){ return cpp2::impl::cmp_less_eq_literal(cpp2::impl::zero,_1) && "
+                               "cpp2::impl::cmp_less_literal(_1,10); }(s)"));
     CHECK(contains(experiment, "auto c {cpp2::impl::cmp_greater_eq_literal(n,1)};"));
 
     // Other literals and named operands keep the check.

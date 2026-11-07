@@ -1814,8 +1814,8 @@ private:
     // `a < b` is `cpp2::impl::cmp_less(a,b)`, which rejects mixed-sign integers (safety.md).
     // A comparison with an `either_sign_literal` is `cmp_less_literal(a,b)`, which
     // rejects only `bool` operands.
-    // `a < b <= c` evaluates each operand once, as upstream:
-    // `[_0 = a, _1 = b, _2 = c]{ return cmp_less(_0,_1) && cmp_less_eq(_1,_2); }()`,
+    // `a < b <= c` evaluates each operand once, and copies none:
+    // `[](auto&& _0, auto&& _1, auto&& _2){ return cmp_less(_0,_1) && cmp_less_eq(_1,_2); }(a, b, c)`,
     // or with `constant`, `(cmp_less(a,b) && cmp_less_eq(b,c))`.
     // Chains mixing `<` with `>`, or containing `!=`, are rendered unchanged.
     auto render_comparison_chain(const expression& node, const std::vector<std::string>& texts)
@@ -1870,11 +1870,14 @@ private:
             return zero(node.children[index], texts[index]) ||
                 either_sign_literal(node.children[index]);
         };
-        auto captures = std::string{};
+        auto parameters = std::string{};
+        auto arguments = std::string{};
         for (auto index = std::size_t{0}; index < node.children.size(); ++index) {
             if (literal(index)) continue;
-            if (!captures.empty()) captures += ", ";
-            captures += "_" + std::to_string(index) + " = " + texts[index];
+            if (!parameters.empty()) parameters += ", ";
+            if (!arguments.empty()) arguments += ", ";
+            parameters += "auto&& _" + std::to_string(index);
+            arguments += texts[index];
         }
         const auto operand = [&](std::size_t index) {
             return literal(index) ? texts[index] : "_" + std::to_string(index);
@@ -1884,7 +1887,7 @@ private:
             if (!body.empty()) body += " && ";
             body += checked(index, operand(index - 1), operand(index));
         }
-        return "[" + captures + "]{ return " + body + "; }()";
+        return "[](" + parameters + "){ return " + body + "; }(" + arguments + ")";
     }
 
     [[nodiscard]] auto known_integer(const expression& node) const -> bool {
