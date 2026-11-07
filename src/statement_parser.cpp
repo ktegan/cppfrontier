@@ -468,6 +468,15 @@ auto block_parser::parse_statement(const token& current) -> step {
          context.token_at(index + 2).text == "for" ||
          context.token_at(index + 2).text == "do");
     if (is_loop_or_branch || is_labeled_loop) return parse_loop_or_branch(current, is_labeled_loop);
+    if (is_declaration_name(current) && context.token_at(index + 1).text == ":" &&
+        context.token_at(index + 2).kind == token_kind::keyword &&
+        context.token_at(index + 2).text == "if") {
+        context.add_diagnostic("labeled-if", diagnostic_severity::error, current.span,
+                               current.text + ": only a 'while', 'do' or 'for' loop can have a name");
+        flush();
+        index += 2;
+        return parse_loop_or_branch(context.token_at(index), false);
+    }
     if (current.kind == token_kind::keyword && current.text == "else") return parse_else(current);
     if (current.text == "break" || current.text == "continue") return parse_jump(current);
     if (current.text == ";") {
@@ -559,9 +568,19 @@ auto block_parser::flush() -> void {
             (next == "=" || next == "{" || next == "(" ||
              (next == ";" && (is_builtin_type_name(type) ||
                               type.find("::") != std::string::npos)));
+        // `while c { } next i++;` writes a loop's next clause after its body.
+        const auto misplaced_next = tokens[statement_begin].text == "next" &&
+            *operand == statement_begin + 1 && !statements.empty() &&
+            statements.back()->is<statement::loop_form>() &&
+            statements.back()->kind != statement_kind::do_statement;
         context.add_diagnostic(
             "invalid-statement-expression", diagnostic_severity::error,
-            tokens[statement_begin].span, !cpp1_declaration
+            tokens[statement_begin].span, misplaced_next
+                ? std::string{"a loop's 'next' clause goes before its body, as in "} +
+                      (statements.back()->kind == statement_kind::for_statement
+                           ? "'for r next i++ do (x) { ... }'"
+                           : "'while i < n next i++ { ... }'")
+                : !cpp1_declaration
                 ? std::string{"invalid statement expression"}
                 : type == "auto"
                 ? "to define a variable " + name.text + " with deduced type, write '" +

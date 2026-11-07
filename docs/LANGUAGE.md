@@ -605,12 +605,21 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`std::views::as_rvalue` gives rvalue elements), and a typed `forward` one
   takes an lvalue or an rvalue convertible to its type, as function
   parameters do.
+- **Conditions.** An `if`, `while` or `do` condition is not an assignment
+  (`assignment-condition`); the `=` of an unnamed object `:T = v` in it is
+  the object's initializer, so `if b > :int = 0 { }` compares.
 - **`for (x) do`** iterates `x`, since `(x)` is grouping, so `for (1) do` is
   not a range. A one-element range is `std::views::single(x)`.
 - **A `next` clause is one expression**: `next (a += 1, b++)` is
   `next-clause-list`. A range `for`'s `next` clause precedes `do (e)`, so it
   is outside the parameter's scope: in `for v next i++ do (i)` it names the
-  enclosing `i`.
+  enclosing `i`. `next` right after `for` is the range when `do`, `next` or
+  an operator follows it, so `for next do (x)` iterates an object named
+  `next`; otherwise it is `unexpected-for-next-clause`. A `next` clause
+  written after a `while` or `for` body is `invalid-statement-expression`,
+  with the clause's place in the message.
+- **Loop names.** Only a `while`, `do` or `for` loop can be named; a name
+  before an `if` is `labeled-if`.
 - **Jumps.** A labeled `break` or `continue` names the innermost enclosing
   loop with that name (`unknown-loop-label`), so a nested loop's name hides
   an enclosing loop's, and loops anywhere in a function may share a name. A
