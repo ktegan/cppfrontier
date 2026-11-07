@@ -3,7 +3,9 @@
 // using-directive (so neither is declared ahead of the definitions), are
 // defined in an order that works: `up`, whose result type is deduced, before
 // `down`, which calls it, and both after `down` is declared, also when `rise`,
-// whose result type is deduced, comes before the `fall` it calls.
+// whose result type is deduced, comes before the `fall` it calls. A default
+// argument `start()` that calls a later function whose result type is deduced
+// needs it only declared, so `start` is declared ahead and defined after it.
 Z: namespace = { zero: int == 0; }
 using Z::_;
 N: namespace = { down: (n: int) -> int == { if n <= zero { return base; } return up(n - 1) * 10; } }
@@ -12,7 +14,11 @@ N: namespace = { base: int == 2; }
 M: namespace = { rise: (n: int) -> _ == { if n <= zero { return 1; } return fall(n - 1) + 1; } }
 M: namespace = { fall: (n: int) -> int == { if n <= zero { return 3; } return rise(n - 1) * 10; } }
 main: () = {
+    std::cout << from() << " ";
     static_assert(N::up(3) == 31);
     static_assert(M::rise(3) == 41);
     std::cout << N::up(3) << " " << N::down(3) << " " << M::rise(3) << " " << M::fall(3) << "\n";
 }
+from: (x: int = start()) -> int = x;
+start: () -> int == zero + offset();
+offset: () = 5;

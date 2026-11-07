@@ -4334,6 +4334,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     // The namespace members that `move_named_objects` declares or defines
     // before an earlier member that names them.
     auto moved_objects = std::set<const ir_declaration*>{};
+    // Those of them that move with their definitions but moved declared only.
+    auto declared_ahead = std::set<const ir_declaration*>{};
     // Those of them defined with the type declarations, before every member.
     auto early_objects = std::set<const ir_declaration*>{};
     // Whether the using-declaration `declaration` must still wait when the
@@ -4372,7 +4374,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     auto is_phase2 = [&](const ir_declaration& declaration) {
         return (declaration.kind == declaration_kind::function &&
                 !is_defined_in_place(declaration) &&
-                !(moves_defined(declaration) && moved_objects.contains(&declaration))) ||
+                !(moves_defined(declaration) && moved_objects.contains(&declaration) &&
+                  !declared_ahead.contains(&declaration))) ||
             late_usings.contains(&declaration) || is_deferred_object(declaration) ||
             constants_defined_late.contains(&declaration);
     };
@@ -4796,22 +4799,22 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             holders.pop_back();
             if (holds_unmoved) return false;
             // A constexpr function cannot call a function whose result type is
-            // deduced before that function's definition: one moved already, or
-            // defined where it appears, before `user`, outside a namespace `user`.
+            // deduced before that function's definition: one moved already with
+            // its definition, or defined where it appears, before `user`, outside
+            // a namespace `user`. Otherwise only its declaration moves.
             const auto defined_before_user = [&](const auto& entry) {
                 const auto& [function, in_place] = entry.second;
                 const auto at = position(function->span.begin);
                 if (position(user.span.begin) <= at && at < position(user.span.end)) return false;
-                return moved_objects.contains(function) ||
+                return (moved_objects.contains(function) && moves_defined(*function) &&
+                        !declared_ahead.contains(function)) ||
                     (in_place && at < position(user.span.begin));
             };
-            if (moves_defined(*object) &&
+            const auto declared_only = moves_defined(*object) &&
                 std::ranges::any_of(names_in(rendering.text), [&](const auto& name) {
                     const auto [first, last] = deduced_functions.equal_range(name);
                     return name != object->name && !std::all_of(first, last, defined_before_user);
-                })) {
-                return false;
-            }
+                });
             // Nor before a function it names that is declared in place after it.
             if (moves_defined(*object) &&
                 std::ranges::any_of(names_in(rendering.text), [&](const auto& name) {
@@ -4830,17 +4833,19 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             auto wrapped = line_text{};
             // A function's named return struct is declared with it, unless that
             // declaration is emitted already.
-            if (moves_defined(*object) && object->scope != declaration_scope::type_scope &&
+            if (moves_defined(*object) && !declared_only &&
+                object->scope != declaration_scope::type_scope &&
                 position(object->span.begin) >= position(user.span.begin)) {
                 wrapped += render_named_return_struct(*object);
             }
             for (const auto* space : entry.path) {
                 wrapped += namespace_head(space->name) + " { ";
             }
-            wrapped.append(line_text{rendering.text});
+            wrapped.append(declared_only ? render(*object) : line_text{rendering.text});
             for (std::size_t level = 0; level < entry.path.size(); ++level) wrapped += " }";
             emit(*object, std::move(wrapped));
             moved_objects.insert(object);
+            if (declared_only) declared_ahead.insert(object);
             moved = true;
             return true;
         };
