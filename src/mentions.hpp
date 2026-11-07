@@ -19,14 +19,25 @@ inline auto is_single_name(const expression& node) -> bool {
 }
 
 // The spelling of a name up to its first template argument list, as `N::f`
-// for `N::f<T>`; empty for another expression.
+// for `N::f<T>` and `operator<` for `operator< <T>`; empty for another expression.
 inline auto name_spelling(const expression_text& text, const expression& node) -> std::string {
     auto result = std::string{};
     if (node.kind != expression_kind::name) return result;
-    for (auto index = node.first; index < node.last && text.tokens[index].text != "<"; ++index) {
+    for (auto index = node.first; index < node.last; ++index) {
+        if (text.tokens[index].text == "<" &&
+            (index == node.first || text.tokens[index - 1].text != "operator")) {
+            break;
+        }
         result += text.tokens[index].text;
     }
     return result;
+}
+
+// Whether `node` names a member: a single-token name, or an operator name such
+// as `operator+=` or `operator()`.
+inline auto is_member_name(const expression_text& text, const expression& node) -> bool {
+    return is_single_name(node) ||
+        (node.kind == expression_kind::name && text.tokens[node.first].text == "operator");
 }
 
 // The expression a text consists of, ignoring a trailing `;` and grouping
