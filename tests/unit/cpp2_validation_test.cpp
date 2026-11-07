@@ -1409,6 +1409,16 @@ TEST_CASE("a named jump to no loop is reported, not the loop's unused name",
                        "unused-loop-label", 2, 21));
 }
 
+TEST_CASE("an error inside a named loop is not also reported as the loop's unused name",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    outer: for (1, 2) do (x) {\n        inspect x {\n"
+                       "            is 2 = { break outer; }\n            is _ = { }\n"
+                       "        }\n    }\n}\n", "invalid-inspect", 3, 9));
+    CHECK(has_diagnostic(
+        translates("main: () = {\n    a: while true { }\n    inspect 1 { is _ = { } }\n}\n"),
+        "unused-loop-label"));
+}
+
 TEST_CASE("a statement that does not parse is not also reported as missing its ';'",
           "[validation][recovery][hunt]") {
     CHECK(rejects_once("main: () = {\n    x := 1;\n    elif x == 2 { }\n}\n",

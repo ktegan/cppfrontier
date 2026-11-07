@@ -199,6 +199,46 @@ auto keep_first_error_per_statement(const token_list& tokens,
         }), diagnostics.end());
 }
 
+
+// Drops an unused-name error for a loop that contains another error, which
+// may hide the jump that uses the name. The loop ends at the `}` that closes
+// the first `{` after its name, or at a `;` before it.
+auto drop_hidden_unused_labels(const token_list& tokens, std::vector<diagnostic>& diagnostics)
+    -> void {
+    const auto key = [](source_position at) { return std::pair{at.line, at.column}; };
+    const auto hidden = [&](const diagnostic& value) {
+        if (value.code != "unused-loop-label") return false;
+        auto position = static_cast<std::size_t>(std::find_if(tokens.begin(), tokens.end(),
+            [&](const token& at) { return key(at.span.begin) == key(value.span.begin); }) -
+            tokens.begin());
+        auto depth = 0;
+        auto braced = false;
+        for (; position < tokens.size(); ++position) {
+            const auto& text = tokens[position].text;
+            if (text == "(" || text == "[" || text == "{") {
+                braced = braced || (text == "{" && depth == 0);
+                ++depth;
+            }
+            else if (text == ")" || text == "]" || text == "}") {
+                if (--depth == 0 && braced && text == "}") break;
+                if (depth < 0) break;
+            }
+            else if (text == ";" && depth == 0) break;
+        }
+        if (position >= tokens.size()) return false;
+        const auto end = key(tokens[position].span.end);
+        return std::any_of(diagnostics.begin(), diagnostics.end(), [&](const diagnostic& other) {
+            return other.severity == diagnostic_severity::error &&
+                other.code != "unused-loop-label" && key(value.span.begin) <= key(other.span.begin) &&
+                key(other.span.begin) <= end;
+        });
+    };
+    auto keep = std::vector<diagnostic>{};
+    for (const auto& value : diagnostics) {
+        if (!hidden(value)) keep.push_back(value);
+    }
+    diagnostics = std::move(keep);
+}
 }
 
 translation_result translator::translate_source(const std::string& source_data,
@@ -257,6 +297,7 @@ translation_result translator::translate_source(const std::string& source_data,
     }
     result.tokens = std::move(all_tokens);
     keep_first_error_per_statement(result.tokens, result.diagnostics, source_checks);
+    drop_hidden_unused_labels(result.tokens, result.diagnostics);
     // With `patterns`, a missing `is _` is checked after reflection.
     const auto parsed_without_errors = std::none_of(result.diagnostics.begin(),
         result.diagnostics.end(), [&](const diagnostic& value) {
