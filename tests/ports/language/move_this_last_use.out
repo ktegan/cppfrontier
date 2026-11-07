@@ -7,6 +7,14 @@ alias
 constant
   move a
   k 7
+function
+  move a
+  seven 7
+inherited
+  move b
+inherited read
+  copy b
+  b b
 member
   copy a
   a a

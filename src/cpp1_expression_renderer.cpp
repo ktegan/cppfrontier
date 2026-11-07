@@ -537,16 +537,19 @@ private:
             [&](const auto& object) { return named(object) && object.symbol == found->symbol; });
     }
 
-    // The qualifier of an unqualified `name` that no lookup finds and that is a
-    // data member or function of a base of the enclosing type, in a template,
+    // The qualifier of an unqualified `name` that no lookup finds, or finds
+    // outside the enclosing type, and that is a data member or function of a
+    // base of that type, which hides the outer name, in a template,
     // since Cpp1 does not look into a dependent base: `this->`, or the base's
-    // name where there is no `this`.
+    // name where there is no `this` or it cannot be used, as in a default
+    // argument or a `requires` clause.
     [[nodiscard]] auto base_member_qualifier(std::string_view name) const -> std::string {
         if (options_.scopes == nullptr || !options_.point.valid()) return {};
         const auto& scopes = *options_.scopes;
         const auto* type = scopes.enclosing_type(options_.point);
-        if (type == nullptr || type->bases.empty() ||
-            scopes.lookup(name, options_.point) != nullptr) {
+        if (type == nullptr || type->bases.empty()) return {};
+        if (const auto* found = scopes.lookup(name, options_.point);
+            found != nullptr && found != scopes.lookup(name, {type->scope, type->ordinal})) {
             return {};
         }
         auto in_template = false;
@@ -581,7 +584,8 @@ private:
             auto single = *type;
             single.bases = {base};
             if (!has_member(has_member, single, options_.point, 0)) continue;
-            return scopes.lookup("this", options_.point) != nullptr
+            return scopes.lookup("this", options_.point) != nullptr && !options_.nonlocal &&
+                    !options_.constant
                 ? std::string{"this->"} : render_cpp1_expression_type(base) + "::";
         }
         return {};

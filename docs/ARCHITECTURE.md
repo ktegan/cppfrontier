@@ -252,9 +252,9 @@ remove exception or RTTI syntax from user source.
   them, nor, after an `#include` or import, anything declared outside Cpp2,
   then the type aliases and `==` constants that concepts and type template
   heads and `requires` clauses name, when they need nothing defined later
-  and follow no Cpp1 line,
+  and follow no Cpp1 line or directive that may declare what they name,
   then the types again with the template parameter defaults that name a Cpp2
-  type or object, and the types whose template parameter types, constraints
+  type, object or function, and the types whose template parameter types, constraints
   or `requires` clause name an object or a function, then concepts, then the
   forward declarations of types a concept constrains; a type whose template
   parameter types, constraints or `requires` clause name a Cpp2 type, or
@@ -270,8 +270,15 @@ remove exception or RTTI syntax from user source.
   the other using-declarations of Cpp2 functions, and the objects' definitions in source
   order, and last the metafunctions' `trailing_cpp1`. A definition that names
   a later function with a deduced return type or a later constexpr function,
-  or uses the token of a later deduced operator, waits until after that function's definition and is
-  emitted in its namespaces; objects keep their order. Of definitions that
+  or uses the token of a later deduced operator, or names a constant defined
+  there, waits until after that function's or constant's definition and is
+  emitted in its namespaces; objects keep their order. A namespace-scope
+  constant that names what is defined there (a constexpr member defined
+  late, a type-scope constant defined after all types, or a constexpr
+  function or constant that names one) is defined there too, and a namespace
+  function whose signature, or object whose type, names one or a constexpr
+  member defined after the types is first declared there, at its definition,
+  which a definition that uses it waits for. Of definitions that
   wait for each other, the earliest is emitted first, then those that waited
   only for it. A
   namespace-scope object, `==` constant, function, type or namespace alias
@@ -285,8 +292,9 @@ remove exception or RTTI syntax from user source.
   functions of types outside functions are declared in their type and defined
   with the function definitions, qualified by their enclosing types' names and
   template heads. A constexpr function declared with the types that names no
-  Cpp2 type or later declaration is defined at its source position, and such
-  a member function in its type. As upstream, a
+  Cpp2 type, later declaration or function with a deduced return type that is
+  not constexpr is defined at its source position, and such a member function
+  in its type. As upstream, a
   type cannot be declared in a function body (`local-type`), and no template
   can (`local-template`).
 
@@ -605,8 +613,9 @@ absence of Cpp1 type information.
 - `pre`/`post` contracts, with optional groups and flags and `$` captures in
   postconditions, lower to `if (group.is_active() && !(condition))` checks
   that call `report_violation`. Postconditions are added to a
-  `cpp2::finally_presuccess` guard, whose destructor checks them after a
-  return's value is computed; in a function without a `defer`, `return;` and
+  `cpp2::finally_presuccess` guard, whose destructor, `noexcept(false)` so
+  that a violation handler may throw, checks them after a return's value is
+  computed; in a function without a `defer`, `return;` and
   `return name;` run them first, before Cpp1 moves the name into the result.
   In a `==` function each check has a `std::is_constant_evaluated()` branch
   that tests the flags and the condition and calls

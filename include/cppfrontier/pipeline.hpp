@@ -199,6 +199,12 @@ inline constexpr auto forward_return_message = std::string_view{
     "a 'forward' return cannot return a reference into a local variable or an 'in', "
     "'copy', or 'move' parameter"};
 
+// A `-> forward T` or `-> forward_ref _` return of a temporary: the
+// `forward-return-reference` error for a returned list, and the message of
+// the Cpp1 `static_assert` that any other returned value is not a prvalue.
+inline constexpr auto forward_temporary_message = std::string_view{
+    "a 'forward' return cannot return a temporary"};
+
 // The `invalid-inspect` error `validate_cpp2` reports at an inspect that has
 // no alternative matching anything.
 inline constexpr auto inspect_wildcard_message = std::string_view{

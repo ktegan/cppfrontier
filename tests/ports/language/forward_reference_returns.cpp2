@@ -1,0 +1,49 @@
+// Source: LANGUAGE.md "Returns": a `-> forward T` or `-> forward_ref _`
+// function returns a reference to an object it does not own: a subscript or
+// member of `this` or of an `inout` or `forward` parameter, a dereferenced
+// pointer, a global, an explicit `move`, and `this` itself, also of a `move
+// this` receiver.
+#include <iostream>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+holder: <T> type = {
+    public buf: std::vector<T> = (1, 2, 3);
+    operator[]: (this, idx: i32) -> forward T = buf[idx];
+    operator[]: (inout this, idx: i32) -> forward T = buf[idx];
+    front: (inout this) -> forward_ref _ = buf.front();
+    self: (inout this) -> forward holder = this;
+    moved: (move this) -> forward_ref _ = (move this).buf;
+}
+deref: (p: *int) -> forward int = p*;
+pick: (inout a: std::string, inout b: std::string, first: bool) -> forward std::string = {
+    if first { return a; }
+    return b;
+}
+fw: (forward p: std::pair<int, std::string>) -> forward_ref _ = p.second;
+mv: (inout s: std::string) -> forward_ref _ = (move s);
+g: int = 7;
+glob: () -> forward const int = g;
+sv: (inout v: std::variant<int, std::string>) -> forward int = std::get<0>(v);
+main: () = {
+    h: holder<int> = ();
+    h[1] = 20;
+    h.front() = 10;
+    h.self()[2] = 30;
+    std::cout << h[0] << h[1] << h[2] << "\n";
+    i := 4;
+    deref(i&) = 5;
+    a: std::string = "a";
+    b: std::string = "b";
+    pick(a, b, false) = "B";
+    pr: std::pair<int, std::string> = (1, "x");
+    fw(pr) += "y";
+    std::cout << i << a << b << pr.second << glob() << "\n";
+    t := mv(a);
+    std::cout << t << a.size() << "\n";
+    v: std::variant<int, std::string> = 3;
+    sv(v) = 9;
+    std::cout << std::get<0>(v) << holder<int>().moved().ssize() << "\n";
+}

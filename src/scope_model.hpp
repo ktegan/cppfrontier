@@ -227,4 +227,10 @@ private:
     [[nodiscard]] auto resolve(const entry& value, int depth) const -> const entry*;
 };
 
+// Whether a declared type is visibly a Cpp1 reference: `cpp1_ref<T>`,
+// `cpp1_rvalue_ref<T>`, `const` of one, or an alias of this translation unit
+// for one.
+[[nodiscard]] auto is_reference_type(const type_id& type, const scope_model& scopes,
+                                     scope_point point, int depth = 0) -> bool;
+
 }
