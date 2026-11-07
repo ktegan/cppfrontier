@@ -379,6 +379,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - An `operator==` or `operator<=>` with the body `= default;` is
   `comparison-default`, since one without a body is memberwise. Upstream
   returns `cpp2_default`, which is not declared.
+- In a `@cpp1_rule_of_zero` type without a constructor, a base initializer
+  other than `()`, `this: B = (7);`, is `rule-of-zero-base-initializer`,
+  since Cpp1's default constructor never runs it. Upstream drops it.
 - In a constructor or assignment, a `Base = value;` statement after the
   leading statements that set the bases and data members in declaration
   order (types.md "memberwise operator=") is `base-initialization-order`.

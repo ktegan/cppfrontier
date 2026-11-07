@@ -1963,6 +1963,24 @@ auto apply_cpp1_rule_of_zero(const ir_declaration& declaration,
                 "the rule of zero requires no copy/move/destructor functions"});
         }
     }
+    // Without a constructor, Cpp1's default constructor value-initializes each base.
+    if (std::any_of(declaration.members.begin(), declaration.members.end(),
+                    [](const auto& member) { return is_constructor(member); })) {
+        return;
+    }
+    for (const auto& member : declaration.members) {
+        auto value = std::string{};
+        for (const auto character : member.body.source()) {
+            if (!std::isspace(static_cast<unsigned char>(character))) value += character;
+        }
+        if (is_base_member(member) && !value.empty() && value != "()") {
+            diagnostics.push_back({
+                "rule-of-zero-base-initializer", diagnostic_severity::error, member.span,
+                "a @cpp1_rule_of_zero type without a constructor leaves its bases to Cpp1's "
+                "default constructor, which ignores the initializer of 'this: " +
+                    member.type.text + "' - write 'operator=: (out this)' to use it"});
+        }
+    }
 }
 
 // `@linear`: a move-only type whose values a function must consume exactly

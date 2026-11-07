@@ -1,0 +1,21 @@
+// Source: metafunctions.md @cpp1_rule_of_zero: Cpp2 generates nothing, so
+// a type without a constructor is constructed by Cpp1's default
+// constructor, which value-initializes its bases and never runs a base's
+// initializer. Upstream drops the initializer silently. A written
+// constructor uses it, and `()` is what Cpp1 does.
+// expect-error: (14,5): error: a @cpp1_rule_of_zero type without a constructor leaves its bases to Cpp1's default constructor, which ignores the initializer of 'this: base'
+base: @struct type = {
+    v: int = 5;
+}
+plain: @cpp1_rule_of_zero type = {
+    this: base = ();
+}
+ignored: @cpp1_rule_of_zero type = {
+    this: base = (7);
+    public a: int = 4;
+}
+used: @cpp1_rule_of_zero type = {
+    this: base = (7);
+    operator=: (out this) = { }
+}
+main: () = { }
