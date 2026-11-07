@@ -1515,14 +1515,26 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
                                             false, object->type});
                 }
             }
-            else if (statements != nullptr && !function.is_generated && !object->is_generated &&
-                     !is_helper) {
+            else if (statements != nullptr && !function.is_generated && !object->is_generated) {
                 // A base is initialized by its type name; a metafunction
                 // initializes the members it generates.
                 const auto& base_or_name =
                     is_base_member(*object) ? object->type.text : object->name;
                 const auto position = std::to_string(object->span.begin.line) + ":" +
                     std::to_string(object->span.begin.column);
+                // The statement here may set a member declared earlier, too late.
+                auto late = std::string{};
+                for (const auto* earlier : objects) {
+                    if (earlier == object) break;
+                    const auto& earlier_name =
+                        is_base_member(*earlier) ? earlier->type.text : earlier->name;
+                    if (statement != nullptr &&
+                        (is_base_member(*earlier) ? base_initializer(*statement, earlier_name)
+                                                  : member_initializer(*statement, earlier_name))) {
+                        late = " - '" + earlier_name + " = ...' comes too late, since the "
+                            "statements that begin the body set the members in declaration order";
+                    }
+                }
                 diagnostics.push_back({
                     "member-not-initialized", diagnostic_severity::error,
                     statement != nullptr ? statement->span : function.span,
@@ -1538,7 +1550,7 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
                             " needs a default initializer, since no statement can name it"
                         : "in operator=, expected '" + base_or_name + " = ...' initialization "
                           "statement (because type scope object '" + base_or_name +
-                          "' does not have a default initializer)"});
+                          "' does not have a default initializer)" + late});
             }
         }
         const auto initialized = next;

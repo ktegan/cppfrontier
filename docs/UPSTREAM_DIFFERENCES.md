@@ -1061,6 +1061,9 @@ these differences.
   status lines and `@print` listings go to stderr, so stdout holds only the
   Cpp1; upstream writes them to stdout with it.
 - Messages do not end with upstream's `(at 'token')`.
+- When a constructor's statement where a member's `member = ...` is expected
+  sets an earlier member, `member-not-initialized` says that statement comes
+  too late, since the members are set in declaration order.
 - Every error is reported, where upstream reports some only once and stops at
   the first lex or parse error: the first syntax error of each statement, and
   no metafunction or flow-analysis diagnostic on a declaration that has one,
