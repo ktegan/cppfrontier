@@ -99,10 +99,13 @@ auto begins_function_expression(const Tokens& tokens, std::size_t position) -> b
             before != "," && before != "public" && before != "protected" &&
             before != "private" && !is_passing_word(before);
     }
-    // A `for` body after `do (e)` may be a statement without braces.
+    // A `for` body after `do (e)`, and the statement after statement
+    // parameters, may be a statement without braces.
     if (previous.text == ")") {
         const auto open = detail::bracket_open(tokens, 0, position - 1);
-        return open && *open > 0 && tokens[*open - 1].text == "do";
+        if (!open || *open == 0) return false;
+        const auto& before = tokens[*open - 1].text;
+        return before == "do" || before == ";" || before == "{" || before == "}";
     }
     // The lexer reads `*` and `*=` as `pointer_suffix`, and `p*` as one token. A `*`
     // multiplies after an operand; elsewhere it begins a pointer type, as in `p: * :(...)`.

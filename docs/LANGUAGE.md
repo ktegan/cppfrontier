@@ -310,7 +310,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   the member function needs `$`, as in any other function.
 - **Function expressions.** A function expression begins where an
   expression can begin, also after `is`, `inspect`, a loop's `next`, a
-  comprehension's `yield` and the `do (e)` of a braceless `for` body, but not
+  comprehension's `yield`, the `do (e)` of a braceless `for` body and
+  statement parameters, `(copy k := 4) :(y) = f(y);(k);`, but not
   after a member access `.` or `..`. After an expression
   body, `:(x) = f(x);(a)` invokes the function when the parenthesized text is an
   expression list. Before `)`, `]`, `,`, `.`, `is`, `as`, a template argument
