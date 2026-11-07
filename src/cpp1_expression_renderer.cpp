@@ -321,6 +321,20 @@ auto is_dependent_scope(const scope_model::entry* entry, const scope_model& scop
     });
 }
 
+// Whether `entry` is a type nested in a template, a dependent scope in a
+// qualified name, as for a data member's type.
+auto is_nested_in_template(const scope_model::entry* entry, const scope_model& scopes) -> bool {
+    if (entry == nullptr || entry->kind != scope_model::entry_kind::type ||
+        !entry->alias.empty()) {
+        return false;
+    }
+    for (const auto* owner = scopes.enclosing_type({entry->scope, entry->ordinal});
+         owner != nullptr; owner = scopes.enclosing_type({owner->scope, owner->ordinal})) {
+        if (owner->is_template) return true;
+    }
+    return false;
+}
+
 class tree_renderer final {
 public:
     explicit tree_renderer(const cpp1_expression_options& options) : options_{options} {}
@@ -583,7 +597,7 @@ private:
         }
         if (!in_template) return {};
         for (const auto& base : type->bases) {
-            if (scopes.base_member(base, name, options_.point) == nullptr) continue;
+            if (scopes.base_member(base, name, {type->scope, type->ordinal}) == nullptr) continue;
             return scopes.lookup("this", options_.point) != nullptr && !options_.nonlocal &&
                     !options_.constant
                 ? std::string{"this->"} : render_cpp1_expression_type(base) + "::";
@@ -906,9 +920,11 @@ private:
         auto dependent = false;
         for (auto index = node.first; index + 2 < node.last; ++index) {
             const auto& value = (*tokens_)[index];
+            const auto* found = value.kind == expression_token_kind::identifier
+                ? options_.scopes->lookup(value.text, options_.point) : nullptr;
             dependent = dependent || value.text == "decltype" ||
-                (value.kind == expression_token_kind::identifier && is_dependent_scope(
-                    options_.scopes->lookup(value.text, options_.point), *options_.scopes, 0));
+                is_dependent_scope(found, *options_.scopes, 0) ||
+                is_nested_in_template(found, *options_.scopes);
             if (dependent && value.text == "::" &&
                 (*tokens_)[index + 1].kind == expression_token_kind::identifier &&
                 token(index + 2) == "<") {
@@ -1320,10 +1336,11 @@ private:
             const auto guard = parts.guard != nullptr ? render(*parts.guard) : std::string{};
             bound_names_.resize(bound_names_.size() - names.size());
             // The value is used when it initializes the result as `return` does,
-            // as a parameter of the result type. A requires-expression cannot
-            // hold a lambda that captures, so a value holding one is only
-            // checked for convertibility.
-            const auto returns = "if constexpr( " + (holds_capture(*parts.value)
+            // as a parameter of the result type. A requires-expression outside
+            // a template cannot hold a lambda that captures, so there a value
+            // holding one is only checked for convertibility.
+            const auto returns = "if constexpr( " + (holds_capture(*parts.value) &&
+                    (options_.scopes == nullptr || !options_.scopes->in_template(options_.point))
                 ? "std::is_convertible_v<CPP2_TYPEOF((" + checked + "))," + type + ">"
                 : "requires (void (&__cpp2_result)(" + type + ")) { __cpp2_result(" + checked +
                       "); }") + " ) return " + value + ";";
@@ -2074,7 +2091,8 @@ auto parse_dependent_type(const std::vector<expression_token>& tokens, std::size
     for (auto index = first; scopes != nullptr && index < last; ++index) {
         const auto& value = tokens[index];
         if (value.kind != expression_token_kind::identifier) continue;
-        if (is_dependent_scope(scopes->lookup(value.text, point), *scopes, 0)) {
+        const auto* found = scopes->lookup(value.text, point);
+        if (is_dependent_scope(found, *scopes, 0) || is_nested_in_template(found, *scopes)) {
             parameters.push_back(value.text);
         }
     }

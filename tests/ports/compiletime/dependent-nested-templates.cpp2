@@ -1,0 +1,26 @@
+// Source: cppreference "Dependent names": a member template of a nested type of
+// a class template is named through a dependent scope, so `nest::deep<int>`
+// in `outer<T>` lowers with `typename` and `template` in a type position,
+// also in a member alias, and a call of `nest::make<int>()` with `template`.
+// Upstream emits neither, so the Cpp1 compiler rejects the alias and the call.
+outer: <T> type = {
+    nest: type = {
+        deep: <U> type = { public d: int = 4; }
+        plain: type = { public p: int = 2; }
+        make: <U> () -> int = 9;
+    }
+    public x: nest::deep<int> = ();
+    deep_t: type == nest::deep<int>;
+    plain_t: type == nest::plain;
+    take: (this, d: deep_t) -> int = d.d + x.d;
+    mk: (this) -> int = {
+        y: nest::deep<T> = ();
+        z: plain_t = ();
+        return y.d + z.p + nest::make<int>();
+    }
+}
+main: () = {
+    o: outer<double> = ();
+    p: outer<int>::plain_t = ();
+    std::cout << o.take(o.x) << " " << o.mk() << " " << p.p << "\n";
+}

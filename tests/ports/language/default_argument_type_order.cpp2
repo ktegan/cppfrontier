@@ -1,0 +1,12 @@
+// Source: hello-world.md "Order-independent by default": a namespace object
+// before its type moves that type's definition ahead of it, and with it a
+// type that a member function's defaulted parameter has, since the default
+// argument `Point{}` needs that type complete in the class, also in an
+// unnamed namespace.
+holder_obj: holder = ();
+Point: @struct type = { x: int = 1; }
+_: namespace = { Size: @struct type = { n: int = 2; } }
+holder: type = {
+    use: (this, p: Point = (), s: Size = ()) -> int = p.x + s.n;
+}
+main: () = { std::cout << holder_obj.use() << holder_obj.use(Point(5)) << "\n"; }

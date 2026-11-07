@@ -5,6 +5,7 @@
 #include "cpp1_expression_renderer.hpp"
 #include "cpp1_type_renderer.hpp"
 #include "ir_walk.hpp"
+#include "parser_context.hpp"
 #include "scope_model.hpp"
 
 #include <algorithm>
@@ -338,6 +339,18 @@ auto check_try_operator(const ir_program& program, const scope_model& scopes,
     auto check = checker{scopes, tokens, diagnostics};
     ir_detail::visit_declarations(program.declarations,
                                   [&](const ir_declaration& declaration) { check.check(declaration); });
+    // A capture is rendered in its lambda's capture list, which hoists no operand.
+    for (const auto& expression : program.function_expressions) {
+        for (const auto& capture : expression.captures) {
+            for (const auto& value : parser_detail::source_tokens(capture.expression)) {
+                if (value.kind != token_kind::punctuation || value.text != "?") continue;
+                diagnostics.push_back({"try-operator-context", diagnostic_severity::error,
+                    value.span, "`?` is allowed only in a function body statement that can "
+                    "return early; not in a capture - test it in a local first"});
+                break;
+            }
+        }
+    }
     return diagnostics;
 }
 

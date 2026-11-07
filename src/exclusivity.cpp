@@ -191,6 +191,14 @@ private:
             for (const auto& child : node.children) self(self, child);
         };
         visit(visit, text.root);
+        // A capture is evaluated where its function expression appears.
+        for (const auto& value : text.tokens) {
+            if (value.kind != expression_token_kind::identifier) continue;
+            const auto* expression = find_function_expression(program_.function_expressions,
+                                                              value.text);
+            if (expression == nullptr) continue;
+            for (const auto& capture : expression->captures) check(capture.expression, point, span);
+        }
     }
 
     [[nodiscard]] static auto token_text(const expression_text& text, std::size_t index)

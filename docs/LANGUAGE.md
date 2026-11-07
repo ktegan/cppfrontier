@@ -80,7 +80,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   directive that may declare it: one holding a word it names other than
   `std` and Cpp1 keywords, or an `#include` or import when it names anything
   not declared in Cpp2, as for a function declaration (see "Mixed Cpp1/Cpp2
-  files" in UPSTREAM_AUDIT.md). A constant
+  files" in UPSTREAM_AUDIT.md), a `#pragma`, which may change how what follows
+  it is compiled, or a conditional directive (`#if`, `#elif`, `#else`,
+  `#endif`) whose branch holds only one of the two. A constant
   that evaluates what is defined after the types (a constexpr member function
   defined after them, a type-scope constant defined after all type
   definitions, or a constexpr function or constant that names one) is
@@ -92,7 +94,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `==` constant, which is then defined before every type, with the aliases
   and constants it names, unless it names another object, a function, a
   type declared after it or (for a constant) any type, or follows a Cpp1
-  line or directive that may declare what it names. A type template whose template parameter types or `requires` clause
+  line or directive that may declare what it names. A concept that names
+  one that is not, or such a concept, is defined in source order, and a type
+  whose template head, `requires` clause or template parameter defaults name
+  one is declared with its definition. A type template whose template parameter types or `requires` clause
   name a Cpp2 type, as `<P: Point>` does, is declared with its definition,
   which follows that type's.
 - **Using and namespace aliases.** `using M::_;` may precede the definition of `M`: a
@@ -117,7 +122,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `use-before-initialization`; its address `b&`, a compile-time context and
   a function expression's body are not reads, and its capture `b$` is. A function that calls its own name
   also follows that name's other overloads. Of definitions that wait for
-  each other, the earliest that waits only through member calls, `x.f()`,
+  each other, those of a cycle that waits for no other are defined first,
+  and of them the earliest that waits only through member calls, `x.f()`,
   which may call a member rather than `f`, and calls of functions whose
   result type is declared, which need only their declarations, is defined
   first, else the
@@ -138,13 +144,17 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`outer::k`, `inner::j` of a complete nested type), which it follows there,
   or as the operand of `sizeof` or `alignof` naming a complete nested type
   (`sizeof(inner)`).
-  One defined after the type follows the constants it names. A
+  One defined after the type follows the constants its type and value name
+  and the aliases of the nested types they name, as `pick: color ==
+  color::green;` follows a later nested `@enum` `color`'s enumerators; a
+  nested type's aliases follow the enclosing type's aliases they name. A
   constexpr member function is defined in its type unless it names a type
   outside its outermost type that is declared after it or needs it complete
   (holding it whole, deriving from it or naming it in its template head,
   directly or through another type), a nested type that derives from or
   holds its enclosing type (which is defined after it), something declared
-  later, a function whose return type is deduced and that is not constexpr,
+  later (also a word that first appears in a later Cpp1 line or directive,
+  other than its parameters, its locals and members after `.`), a function whose return type is deduced and that is not constexpr,
   or a later constexpr member function in its outermost type whose return
   type is deduced or one that is defined after the types.
 - **Templates.** Metafunctions come before template parameters, and a
@@ -230,7 +240,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Dependent names.** `type T::x` marks a type wherever a type-id may
   appear, and an alias of a dependent type carries the dependence. In a type
   position, a qualified name whose first component is an enclosing template
-  type parameter or a nested type of an enclosing template, or whose scope
+  type parameter or a nested type of an enclosing template (`nest<int>`
+  for a nested template), or whose scope
   has template arguments that mention one, is dependent and lowers with `typename` (and `template` before a later
   templated component). Template arguments are not marked, since Cpp2 does
   not say whether `T::x` there is a type or a value; the `type` marker
@@ -242,7 +253,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   data member or function of a base declared in this translation unit is
   `this->name` (`Base::name` in a
   function without `this`, a default argument or a `requires` clause), since
-  Cpp1 does not look into a dependent base. A name in a type, as `k` in
+  Cpp1 does not look into a dependent base. A base is named where its type
+  is declared, so a local or parameter with the base's name does not hide
+  it. A name in a type, as `k` in
   `std::array<int, k>`, and a dependent base's nested type or type alias are
   named qualified, `b<T>::k`, `b<T>::vt`.
 - **Pack bases.** `this: Ts...` declares one base per pack element, and
@@ -732,7 +745,8 @@ leaves open.
   is moved there at its last use.
 - **`move this`.** In a `move this` member function, a mention of a member,
   an inherited one included, a template base's too, is a use of `this`, and the last one moves the
-  object, `cpp2::move(*this).m`. A nested type, a type alias, an `==` member
+  object, `cpp2::move(*this).m`, as does the last one in each alternative of
+  an inspect. A nested type, a type alias, an `==` member
   and a function with no overload that has `this` are not part of the
   object: a mention of one is not a use, so `x := inner();` is not moved. A
   function expression there captures `this` by reference, so when one names
@@ -902,6 +916,10 @@ leaves open.
   declaration when it begins with a name, or `operator` and its symbol,
   followed by `:`, with spaces, tabs or block comments between them, as in
   `g /* c */ : () = ...` and `operator == : (a: X, b: X) -> bool = ...`.
+  A line `enum : int { ... };` or `struct : B { ... } b;`, where the name is
+  `enum`, `struct`, `class` or `union` and a `{` follows the `:` before any
+  `=` or `;`, is an unnamed Cpp1 enum or class, and `module :private;`
+  begins a private module fragment.
 - **Declaration ends.** A Cpp2 declaration ends at the end of a line that
   closes its brackets with `;`, or with a `}` that does not close a
   requires-expression of its `requires` clause (a `{` that does not follow

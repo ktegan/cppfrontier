@@ -244,10 +244,13 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - In an `inspect` alternative whose value is a function expression with an
   expression body, `is 1 = :(a) = a;`, the `;` ends the alternative too;
   upstream reads the next alternative as part of the function expression.
-- An `inspect` alternative whose value holds a function expression or another
-  `inspect` keeps only its convertibility check, since a requires-expression
-  cannot hold a lambda that captures; upstream puts the value in
-  `requires{...}`, which the Cpp1 compiler rejects.
+- Outside a template, an `inspect` alternative whose value holds a function
+  expression that may capture, or another `inspect`, keeps only its
+  convertibility check, since a requires-expression there cannot hold a
+  lambda that captures; in a template (a template parameter or a parameter
+  whose type is deduced is in scope) its value is checked in the
+  requires-expression as any other. Upstream puts the value in
+  `requires{...}`, which the Cpp1 compiler rejects outside a template.
 - When an `inspect` result type is not a simple name (a pointer, reference,
   array, function or multi-word type), its fallback value is
   `std::type_identity_t<T>{}`; upstream emits `return char const*{};` for
@@ -1147,6 +1150,9 @@ these differences.
 - A line whose name is followed by a block comment and `:`, as
   `g /* c */ : () = ...`, begins a Cpp2 declaration; upstream reads it as
   Cpp1.
+- A line `enum : int { ... };` or `struct : B { } b;`, an unnamed enum or
+  class with a base, and `module :private;` are Cpp1; upstream reads them as
+  Cpp2 declarations and rejects them.
 - A leading UTF-8 byte order mark is skipped; upstream reads the file as Cpp1.
 - `#include "x.h2"` followed by a comment, spaces or the carriage return of
   a CRLF line includes `x.h`; upstream changes the line only when it ends

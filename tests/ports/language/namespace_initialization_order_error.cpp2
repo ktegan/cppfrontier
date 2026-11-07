@@ -4,12 +4,13 @@
 // before it is initialized: unqualified or qualified, in an interpolation, a
 // capture or an operand of a binary `&`. Its address, a compile-time context
 // and a function expression's body are not reads. Upstream accepts the read.
-// expect-error: (15,22): error: 'items' is used before it was initialized (namespace-scope objects are initialized in the order they are declared)
 // expect-error: (16,22): error: 'items' is used before it was initialized (namespace-scope objects are initialized in the order they are declared)
-// expect-error: (17,13): error: 'mask' is used before it was initialized (namespace-scope objects are initialized in the order they are declared)
-// expect-error: (18,32): error: 'items' is used before it was initialized (namespace-scope objects are initialized in the order they are declared)
-// expect-error: (19,22): error: 'N::values' is used before it was initialized (namespace-scope objects are initialized in the order they are declared)
+// expect-error: (17,22): error: 'items' is used before it was initialized (namespace-scope objects are initialized in the order they are declared)
+// expect-error: (18,13): error: 'mask' is used before it was initialized (namespace-scope objects are initialized in the order they are declared)
+// expect-error: (19,45): error: 'items' is used before it was initialized (namespace-scope objects are initialized in the order they are declared)
 // expect-error: (20,22): error: 'N::values' is used before it was initialized (namespace-scope objects are initialized in the order they are declared)
+// expect-error: (21,22): error: 'N::values' is used before it was initialized (namespace-scope objects are initialized in the order they are declared)
+// expect-error: (22,44): error: 'N::values' is used before it was initialized (namespace-scope objects are initialized in the order they are declared)
 make: () -> int = 3;
 values: std::vector<int> = (1, 2);
 count: std::size_t = items.size();
@@ -18,6 +19,7 @@ flag: int = mask & 1;
 copied: std::function<int()> = :() -> int = items$.ssize();
 total: std::size_t = N::values.size();
 shown: std::string = "(N::values.size())$";
+held: std::function<int()> = :() -> int = (N::values)$.ssize();
 where: *std::vector<int> = items&;
 there: *std::vector<int> = N::values&;
 bytes: std::size_t = sizeof(items) + sizeof(N::values);
@@ -28,6 +30,6 @@ mask: int = make();
 N: namespace = { values: std::vector<int> = (4, 5); }
 after: std::size_t = items.size() + N::values.size();
 main: () = {
-    std::cout << count << names << flag << copied() << total << shown << bytes << later();
+    std::cout << count << names << flag << copied() << total << shown << held() << bytes << later();
     std::cout << first << after << where*.size() << there*.size() << "\n";
 }

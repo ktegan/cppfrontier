@@ -28,7 +28,7 @@ same way.
 Because the operand is hoisted, `?` can only appear where an early return
 is possible and where the operand would have been evaluated anyway. The
 translator rejects it in conditions, contracts, defer bodies, inspect
-alternatives, parameter defaults and on the right of `&&` or `||`.
+alternatives, captures, parameter defaults and on the right of `&&` or `||`.
 
 It also changes the meaning of `?` in Cpp2 source. By default any `?` is
 reported as a Cpp1 conditional operator, `cpp1-conditional-operator`. With
@@ -185,10 +185,14 @@ operand, as in `return ? n;`, is `try-operator-context`.
   initializer runs once, not on every call, so `?` there is also
   `try-operator-context`. The comprehension's range is evaluated in the
   statement and may hold `?`.
-- The flow analyses see the early return after the hoisted operands, as a
-  `return`: an `out` parameter must be initialized before it, the defers
-  run on it, and under [`linear`](linear.md) each linear value must be
-  consumed before it.
+- The flow analyses evaluate the operands in the order they are hoisted,
+  those in a string interpolation included, before the rest of the
+  statement, and see an early return, as a `return`,
+  after each one: an `out` parameter must be initialized before it, the
+  defers run on it, and under [`linear`](linear.md) each linear value must
+  be consumed before it. So in `y := get(out x)? + x;` the read of `x`
+  follows its initialization, and in `return use(move a)? + use(move b)?;`
+  the first early return leaves `b` unconsumed.
 
 Diagnostics:
 

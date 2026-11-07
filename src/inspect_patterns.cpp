@@ -1,6 +1,7 @@
 #include <cppfrontier/pipeline.hpp>
 
 #include <algorithm>
+#include <deque>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -215,12 +216,33 @@ auto check_inspect_patterns(const ir_program& program, const scope_model& scopes
                             std::vector<diagnostic>& diagnostics) -> void {
     const auto sum_types = sum_types_of(program);
     const auto check = checker{scopes, sum_types};
-    auto inspects = std::unordered_map<std::uint64_t, std::size_t>{};
+    // The tokens of the program, of each capture, and of their interpolations.
+    auto owned = std::deque<token_list>{};
+    auto sections = std::vector<const token_list*>{&tokens};
+    for (const auto& expression : program.function_expressions) {
+        for (const auto& capture : expression.captures) {
+            sections.push_back(&owned.emplace_back(parser_detail::source_tokens(capture.expression)));
+        }
+    }
+    for (auto section = std::size_t{0}; section < sections.size(); ++section) {
+        for (const auto& value : *sections[section]) {
+            if (value.kind != token_kind::string_literal) continue;
+            for (auto& part : parser_detail::interpolation_tokens(value)) {
+                sections.push_back(&owned.emplace_back(std::move(part)));
+            }
+        }
+    }
+    auto inspects = std::unordered_map<std::uint64_t, std::pair<std::size_t, std::size_t>>{};
     const auto key = [](source_position at) {
         return std::uint64_t{at.line} << 32 | at.column;
     };
-    for (auto index = std::size_t{0}; index < tokens.size(); ++index) {
-        if (tokens[index].text == "inspect") inspects.emplace(key(tokens[index].span.begin), index);
+    for (auto section = std::size_t{0}; section < sections.size(); ++section) {
+        for (auto index = std::size_t{0}; index < sections[section]->size(); ++index) {
+            if ((*sections[section])[index].text == "inspect") {
+                inspects.emplace(key((*sections[section])[index].span.begin),
+                                 std::pair{section, index});
+            }
+        }
     }
     std::erase_if(diagnostics, [&](diagnostic& value) {
         if (value.code != "invalid-inspect" || value.message != inspect_wildcard_message) {
@@ -228,7 +250,8 @@ auto check_inspect_patterns(const ir_program& program, const scope_model& scopes
         }
         const auto found = inspects.find(key(value.span.begin));
         if (found == inspects.end()) return false;
-        const auto parsed = parse_inspect(tokens, found->second, experiments);
+        const auto parsed = parse_inspect(*sections[found->second.first], found->second.second,
+                                          experiments);
         if (!parsed) return false;
         const auto [type, missing, as_type] = check.missing(
             *parsed, parsed->root.children.front(), scopes.at(value.span.begin));

@@ -1,0 +1,13 @@
+// Source: expressions.md "inspect": an inspect in a capture or a string
+// interpolation is an expression as any other, so it needs an `is _`
+// wildcard alternative there too.
+// expect-error: (9,24): error: an inspect expression must have an `is _` match-anything wildcard alternative
+// expect-error: (10,12): error: an inspect expression must have an `is _` match-anything wildcard alternative
+// expect-error: (11,28): error: an inspect expression must have an explicit '-> result_type'
+main: () = {
+    x := 2;
+    l := :() -> int = (inspect x -> int { is 1 = 10; })$;
+    m := "(inspect x -> int { is 1 = 10; })$";
+    n := :() -> int = (1 + inspect x { is _ = 10; })$;
+    std::cout << l() << m << n() << "\n";
+}
