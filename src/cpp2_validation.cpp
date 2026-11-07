@@ -942,13 +942,21 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
             }
             else if (!patterns) {
                 // A value pattern and a `decltype` operand are parenthesized;
-                // a type pattern continues only with the experiment's forms.
+                // a type pattern continues only with the experiment's forms,
+                // and so does a value that begins with a literal or `-`,
+                // `+` or `!`, whose calls are its own.
                 const auto operand = text(pattern) == "(" ? pattern
                     : (text(pattern) == "decltype" || text(pattern) == "type_of") &&
                             text(pattern + 1) == "(" ? pattern + 1 : index;
+                const auto& first = tokens[pattern];
+                const auto value = first.kind == token_kind::integer_literal ||
+                    first.kind == token_kind::string_literal ||
+                    first.kind == token_kind::character_literal ||
+                    first.text == "-" || first.text == "+" || first.text == "!";
                 auto at = operand < index ? top_level_end(tokens, operand + 1, {")"}) + 1
                                           : pattern + 1;
-                at = top_level_end(tokens, at, {"(", "|", "as", "if"}, index);
+                at = value ? top_level_end(tokens, at, {"|", "as", "if"}, index)
+                           : top_level_end(tokens, at, {"(", "|", "as", "if"}, index);
                 if (at < index) {
                     add(tokens[at], "destructuring, alternatives, bindings and guards in an "
                         "inspect alternative require '-experiment=patterns'");

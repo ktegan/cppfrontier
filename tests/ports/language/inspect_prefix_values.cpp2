@@ -1,0 +1,18 @@
+// Source: expressions.md "inspect" and "is": a value pattern that begins with
+// a literal or '-', '+' or '!' is one prefix expression, so it may call a
+// function or name a member without parentheses. Upstream rejects such
+// patterns.
+f: (x: int) -> int = x;
+S: type = { public v: int = 3; }
+sign: (x: int, s: S) -> std::string = inspect x -> std::string {
+    is -f(3) = "minus three";
+    is +s.v = "s.v";
+    is -std::max(4, 2) = "minus four";
+    is _ = "other";
+};
+main: () = {
+    s: S = ();
+    std::cout << sign(-3, s) << ", " << sign(3, s) << ", " << sign(-4, s) << ", " << sign(0, s) << "\n";
+    b := true;
+    std::cout << (b is !f(0)) << "\n";
+}
