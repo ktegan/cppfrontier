@@ -2,8 +2,9 @@
 // objects": a concept that names a type alias or constant that is not defined
 // ahead of the types, as `Id` names the Cpp1 `Legacy` and `limit` calls a
 // function, is defined in source order after it, and so is a concept that
-// names such a concept; the types they constrain are declared with their
-// definitions.
+// names such a concept; the types they constrain, and those whose `requires`
+// clause or template parameter default names such an alias or constant, are
+// declared with their definitions.
 #include <iostream>
 #include <concepts>
 struct Legacy { int v = 2; };
@@ -15,6 +16,8 @@ limit: std::size_t == size_of_int();
 Big: <T> concept = sizeof(T) > limit;
 Holder: <T: IdLike> type = { public t: T = (); }
 Wide: <T: Big> type = { public t: T = 7; }
+Wider: <T> type requires (sizeof(T) > limit) = { public t: T = 8; }
+Default: <T: type = Id> type = { public t: T = (); }
 main: () = {
-    std::cout << Holder<Legacy>().t.v << " " << Wide<i64>().t << "\n";
+    std::cout << Holder<Legacy>().t.v << " " << Wide<i64>().t << Wider<i64>().t << Default<>().t.v << "\n";
 }

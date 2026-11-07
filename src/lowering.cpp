@@ -4780,8 +4780,12 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     // it may need complete, or what a Cpp1 line may declare, or whose template
     // parameter defaults name that or a function declared in place, after a
     // using-directive, is first declared with its definition.
+    // The types whose template heads, `requires` clauses or template parameter
+    // defaults name a type alias or constant that is not defined early.
+    auto heads_named_late = std::set<const ir_declaration*>{};
     const auto is_declared_at_definition = [&](const ir_declaration& declaration) {
         if (!is_type(declaration)) return false;
+        if (heads_named_late.contains(&declaration)) return true;
         auto roots = template_head_names(declaration, true);
         for (const auto& parameter : declaration.template_parameters) {
             add_type_names(parameter.default_type, roots, true);
@@ -5839,10 +5843,6 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         }
         emit_early_named(names);
     });
-    for (const auto& declaration : program.declarations) {
-        output.add_raw(render_type_declarations(render_type_declarations, declaration,
-                                                type_stage::defaults));
-    }
     // A concept that names a type alias or constant not defined early, or such
     // a concept, is defined in source order after it.
     for (auto changed = true; changed;) {
@@ -5861,6 +5861,28 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 changed = true;
             }
         }
+    }
+    // A type whose template head, `requires` clause or template parameter
+    // defaults name such an alias or constant is declared with its definition.
+    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
+        if (!is_type(declaration)) return;
+        auto names = template_head_names(declaration, true);
+        for (const auto& parameter : declaration.template_parameters) {
+            add_type_names(parameter.default_type, names, true);
+            add_identifiers(parameter.default_value.tree().tokens, names, true);
+        }
+        if (std::ranges::any_of(names, [&](const auto& name) {
+                const auto [first, last] = early_candidates.equal_range(name);
+                return first != last && std::none_of(first, last, [&](const auto& entry) {
+                    return early_objects.contains(entry.second.declaration);
+                });
+            })) {
+            heads_named_late.insert(&declaration);
+        }
+    });
+    for (const auto& declaration : program.declarations) {
+        output.add_raw(render_type_declarations(render_type_declarations, declaration,
+                                                type_stage::defaults));
     }
     for (const auto& [concept_declaration, path] : concepts) {
         if (late_concepts.contains(concept_declaration->name)) continue;

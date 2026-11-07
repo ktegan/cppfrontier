@@ -94,7 +94,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   and constants it names, unless it names another object, a function, a
   type declared after it or (for a constant) any type, or follows a Cpp1
   line or directive that may declare what it names. A concept that names
-  one that is not, or such a concept, is defined in source order. A type template whose template parameter types or `requires` clause
+  one that is not, or such a concept, is defined in source order, and a type
+  whose template head, `requires` clause or template parameter defaults name
+  one is declared with its definition. A type template whose template parameter types or `requires` clause
   name a Cpp2 type, as `<P: Point>` does, is declared with its definition,
   which follows that type's.
 - **Using and namespace aliases.** `using M::_;` may precede the definition of `M`: a
