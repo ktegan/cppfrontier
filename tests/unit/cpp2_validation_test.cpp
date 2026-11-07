@@ -1604,3 +1604,12 @@ TEST_CASE("a ':(' after a file-scope '}' begins a declaration without a name",
     CHECK(rejects_once("f: () -> int = {\n    return 4;\n}: (x: int) -> int = {\n"
                        "    return 0;\n}\nmain: () = { }\n", "unexpected-token", 3, 2));
 }
+
+TEST_CASE("a statement keyword inside a '{ ... }' that does not parse is not the error",
+          "[validation][recovery][hunt]") {
+    const auto result = translates("d: (s: int) -> int = s -> int {\n    is 1 if s > 0 = 2;\n"
+                                   "    is _ = 0;\n};\nmain: () = { }\n");
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics.front().span.begin.line == 1);
+    CHECK(result.diagnostics.front().span.begin.column == 24);
+}

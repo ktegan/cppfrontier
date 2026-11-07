@@ -925,14 +925,17 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
             return found;
         }
     }
-    // A statement keyword outside every parsed expression is never an operand.
+    // A statement keyword outside every parsed expression is never an operand,
+    // though one inside a `{ ... }` that does not parse follows from that.
     const auto unparsed = find_unparsed_tokens(tree);
-    const auto keyword = std::find_if(unparsed.begin(), unparsed.end(), [&](auto index) {
+    const auto brace = std::find_if(unparsed.begin(), unparsed.end(),
+                                    [&](auto index) { return tree.tokens[index].text == "{"; });
+    const auto keyword = std::find_if(unparsed.begin(), brace, [&](auto index) {
         const auto& text = tree.tokens[index].text;
         return tree.tokens[index].kind == expression_token_kind::identifier &&
             (text == "if" || text == "while" || text == "do" || text == "for");
     });
-    if (keyword != unparsed.end()) return problem("statement-as-initializer", *keyword);
+    if (keyword != brace) return problem("statement-as-initializer", *keyword);
     if (const auto postfix = find_misleading_postfix(tree)) {
         auto found = problem("misleading-postfix-spacing", *postfix);
         found.after = tree.tokens[*postfix + 1].text;
