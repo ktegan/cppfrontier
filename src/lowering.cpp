@@ -2634,7 +2634,13 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         return "explicit " + render_name(declaration.special_member_owner) +
             (mode == member_mode::declaration ? "();" : "() {}");
     case ir_declaration::special_member_kind::defaulted_default_constructor:
-        if (!declaration.member_initializers.empty()) {
+        // Bases set to `()` are initialized by `= default`, which keeps the
+        // constructor constexpr where it can be.
+        if (std::any_of(declaration.member_initializers.begin(),
+                        declaration.member_initializers.end(), [](const auto& initializer) {
+                            return !initializer.is_base || !initializer.type.empty() ||
+                                !is_empty_initializer(initializer.value);
+                        })) {
             return render_name(declaration.special_member_owner) + "() " +
                 render_member_initializers(declaration, expression_options).text + " { }";
         }
