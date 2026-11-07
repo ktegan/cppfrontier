@@ -1,0 +1,15 @@
+// Source: hello-world.md "Order-independent by default" and types.md:
+// namespace-scope objects are initialized in the order they are declared, as
+// data members are, so an initializer that reads one declared later reads it
+// before it is initialized. Its address, a compile-time context and a
+// function expression are not reads. Upstream accepts the read.
+// expect-error: (8,22): error: 'items' is used before it was initialized (namespace-scope objects are initialized in the order they are declared)
+// expect-error: (9,22): error: 'items' is used before it was initialized (namespace-scope objects are initialized in the order they are declared)
+count: std::size_t = items.size();
+names: std::string = "(items.size())$";
+where: *std::vector<int> = items&;
+bytes: std::size_t = sizeof(items);
+later: std::function<std::size_t()> = :() -> std::size_t = items.size();
+items: std::vector<int> = (1, 2, 3);
+after: std::size_t = items.size();
+main: () = { std::cout << count << names << bytes << later() << after << "\n"; }

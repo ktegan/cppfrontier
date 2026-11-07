@@ -3736,6 +3736,45 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
     });
 }
 
+// Namespace-scope objects are initialized in the order they are declared, so
+// an initializer that reads one declared later, other than its address
+// `x&` or in a function expression, is `use-before-initialization`.
+auto check_namespace_object_reads(const ir_program& program, const scope_model& scopes,
+                                  std::vector<diagnostic>& diagnostics) -> void {
+    auto objects = std::vector<const ir_declaration*>{};
+    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
+        if (declaration.kind == declaration_kind::object &&
+            (declaration.scope == declaration_scope::file ||
+             declaration.scope == declaration_scope::namespace_scope) &&
+            declaration.alias.empty() && !declaration.is_lazy && !declaration.is_generated &&
+            declaration.template_parameters.empty()) {
+            objects.push_back(&declaration);
+        }
+    });
+    for (auto reader = objects.begin(); reader != objects.end(); ++reader) {
+        const auto& text = (*reader)->body;
+        if (text.empty()) continue;
+        const auto point = scopes.inside((*reader)->symbol);
+        if (!point.valid()) continue;
+        auto reported = false;
+        for_each_mention(text.tree(), [&](const mention& value) {
+            if (reported || value.compile_time || value.function_name) return;
+            const auto& tokens = value.text->tokens;
+            if (value.token + 1 < tokens.size() && tokens[value.token + 1].text == "&") return;
+            const auto* entry = scopes.lookup(value.name(), point);
+            if (entry == nullptr) return;
+            const auto later = std::find_if(std::next(reader), objects.end(),
+                [&](const ir_declaration* object) { return object->symbol == entry->symbol; });
+            if (later == objects.end()) return;
+            reported = true;
+            diagnostics.push_back({"use-before-initialization", diagnostic_severity::error,
+                token_span(text, value.token, (*reader)->span),
+                "'" + value.name() + "' is used before it was initialized (namespace-scope "
+                "objects are initialized in the order they are declared)"});
+        });
+    }
+}
+
 // Rejects an object, local or statement parameter whose initializer uses its
 // own name: the mention finds the declaration being initialized.
 auto check_own_initializers(const ir_program& program, const scope_model& scopes,
@@ -3844,6 +3883,7 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
     check_own_initializers(program, scopes, diagnostics);
     check_deferred_references(program, scopes, diagnostics);
     check_member_reads(program, scopes, diagnostics);
+    check_namespace_object_reads(program, scopes, diagnostics);
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
         if (declaration.kind == declaration_kind::object &&
             declaration.scope == declaration_scope::namespace_scope &&

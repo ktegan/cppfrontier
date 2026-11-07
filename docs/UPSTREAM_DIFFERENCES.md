@@ -525,6 +525,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   in the Cpp1 compile. Upstream rejects only a literal and a postfix `&` or
   `~`, and accepts `-> forward const int = x + 1;`, which returns a dangling
   reference.
+- A namespace-scope object whose initializer reads one declared later,
+  `a: int = b + 1;` before `b: int = f();`, is `use-before-initialization`,
+  as a data member's default initializer is; upstream reads the object
+  before it is initialized.
 - An object named `_` with a deduced type (`_ := f();`, `_: _ = f();`,
   `_: const _ = f();`) is `anonymous-object` in every scope, with upstream's
   message and at the name. Upstream gives that message for a local; it
