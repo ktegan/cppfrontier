@@ -1463,3 +1463,10 @@ TEST_CASE("a '::' without a name after it is reported at the '::'",
     CHECK(rejects_once("main: () = {\n    std::;\n}\n", "incomplete-expression", 2, 8));
     CHECK(rejects_once("main: () = {\n    x;\n}\n", "unused-expression-statement", 2, 5));
 }
+
+TEST_CASE("a statement before a declaration is reported as missing its ';'",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    a::print()\n    x := 1;\n}\n", "missing-semicolon", 2, 14));
+    CHECK(rejects_once("f: (n: int) = { }\nmain: () = {\n    f(1)\n    y: int = 1;\n}\n",
+                       "missing-semicolon", 3, 8));
+}

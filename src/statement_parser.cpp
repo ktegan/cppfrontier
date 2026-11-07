@@ -35,7 +35,11 @@ auto is_statement_keyword(const token& word, bool comprehension) -> bool {
 auto begins_statement_after_operand(const token_list& tokens, std::size_t position,
                                     bool comprehension) -> bool {
     const auto& word = tokens[position];
-    if (position == 0 || word.text == "do" || !is_statement_keyword(word, comprehension)) {
+    // A declaration `name: ...` or `name := ...` also begins a statement.
+    const auto declares = is_declaration_name(word) && position + 1 < tokens.size() &&
+        (tokens[position + 1].text == ":" || tokens[position + 1].text == ":=");
+    if (position == 0 || word.text == "do" ||
+        (!declares && !is_statement_keyword(word, comprehension))) {
         return false;
     }
     const auto& previous = tokens[position - 1];
@@ -2004,7 +2008,8 @@ auto block_parser::parse_expression_statement(const token& current) -> step {
         else if (next.text == ";") {
             ++index;
         }
-        else if (next.kind == token_kind::keyword) {
+        else if (next.kind == token_kind::keyword ||
+                 begins_statement_after_operand(tokens, index, comprehension)) {
             missing_semicolon = true;
         }
     }
