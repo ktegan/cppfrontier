@@ -227,10 +227,23 @@ struct string_interpolations final {
 template<class Visit>
 auto read_interpolation(std::string_view text, std::size_t begin, std::size_t end, bool raw,
                         Visit visit) -> std::size_t {
-    enum class context : std::uint8_t { code, string, character };
+    enum class context : std::uint8_t { code, string, character, raw_string };
     auto in = context::code;
     // The previous character in a literal is a backslash that escapes this one.
     auto escaped = false;
+    // The `)d"` that ends the raw string literal the expression is in, and
+    // the characters of it read so far.
+    auto terminator = std::string{};
+    auto read = std::string{};
+    // Whether the `"` spelled at `quote` begins a raw string literal, as `R`,
+    // with an encoding prefix or `$`, before it does.
+    const auto begins_raw = [&](std::size_t quote) {
+        if (quote == begin || text[quote - 1] != 'R') return false;
+        auto word = quote - 1;
+        while (word > begin && is_identifier_continue(text[word - 1])) --word;
+        const auto prefix = text.substr(word, quote - 1 - word);
+        return prefix.empty() || prefix == "u8" || prefix == "u" || prefix == "U" || prefix == "L";
+    };
     // Whether the `'` spelled at `quote` begins a character literal that closes
     // before `end`, rather than being a digit separator, as in `1'000`.
     const auto begins_character = [&](std::size_t quote, std::size_t after) {
@@ -250,8 +263,19 @@ auto read_interpolation(std::string_view text, std::size_t begin, std::size_t en
         if (in != context::character && !raw && value == '\\' && position < end) {
             value = text[position++];
         }
-        if (in == context::code) {
-            if (value == '"') in = context::string;
+        if (in == context::raw_string) {
+            read += value;
+            if (read.size() > terminator.size()) read.erase(0, 1);
+            if (read == terminator) in = context::code;
+        }
+        else if (in == context::code) {
+            const auto open = value == '"' ? text.find('(', position) : std::string_view::npos;
+            if (open < end && begins_raw(spelling)) {
+                in = context::raw_string;
+                terminator = ")" + std::string{text.substr(position, open - position)} + "\"";
+                read.clear();
+            }
+            else if (value == '"') in = context::string;
             else if (value == '\'' && begins_character(spelling, position)) in = context::character;
         }
         else if (escaped) {

@@ -558,7 +558,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   An ordinary string's interpolation is read with the string's escapes
   removed (`\"` is `"`, `\\` is `\`), except inside a character literal,
   which is spelled as in Cpp1 (`('\n')$`, `('\\')$`); its `)` and format
-  specification are found outside its string and character literals.
+  specification are found outside its string and character literals, and a
+  raw string literal in it ends at its own `)d"`, as in
+  `(std::string(R\"d(q\")d\"))$`.
   Outside those literals a backslash escapes only `"` and `\`, so
   `(\n)$` is an error. A format specification `(expr:spec)$` is not
   code: it ends at the first `)`, so its fill may be a quote or `(`, as in
