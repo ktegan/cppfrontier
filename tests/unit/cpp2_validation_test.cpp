@@ -1454,6 +1454,8 @@ TEST_CASE("a repeated ':' or '=' is reported once, at the second",
     CHECK(rejects_once("Cell: type = = {\n    public v: int = 1;\n}\n", "repeated-token", 1, 14));
     CHECK(rejects_once("f: () = = { }\nmain: () = { }\n", "repeated-token", 1, 9));
     CHECK(rejects_once("N: namespace = = { }\n", "repeated-token", 1, 16));
+    CHECK(rejects_once("main: () = {\n    f := :() -> int = = {\n        return 1;\n    };\n}\n",
+                       "repeated-token", 2, 23));
     CHECK(rejects_once("x: int = = 1;\n", "repeated-token", 1, 10));
 }
 

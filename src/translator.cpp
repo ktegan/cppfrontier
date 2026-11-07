@@ -242,6 +242,16 @@ translation_result translator::translate_source(const std::string& source_data,
                     "` are reserved for the translator"});
             }
         }
+        // A repeated ':' or '=' is reported and read as one.
+        tokens.erase(std::unique(tokens.begin(), tokens.end(),
+            [&](const token& left, const token& right) {
+                if ((left.text != ":" && left.text != "=") || right.text != left.text) return false;
+                result.diagnostics.push_back({"repeated-token", diagnostic_severity::error,
+                    right.span, left.text == ":"
+                        ? "a declaration has one ':' before its type - remove this one"
+                        : "'=' is repeated - remove this one"});
+                return true;
+            }), tokens.end());
         auto extracted = extract_function_expressions(std::move(tokens),
                                                       program.function_expressions.size());
         auto section_tokens = std::move(extracted.tokens);
@@ -250,11 +260,6 @@ translation_result translator::translate_source(const std::string& source_data,
         auto validation_issues = validate_cpp2(section_tokens, result.options.experiments);
         result.diagnostics.insert(result.diagnostics.end(), validation_issues.begin(),
                                   validation_issues.end());
-        // A repeated ':' or '=', which validation reports, is read as one.
-        section_tokens.erase(std::unique(section_tokens.begin(), section_tokens.end(),
-            [](const token& left, const token& right) {
-                return (left.text == ":" || left.text == "=") && right.text == left.text;
-            }), section_tokens.end());
         all_tokens.insert(all_tokens.end(), section_tokens.begin(), section_tokens.end());
         auto parsed = parse_cpp2(source, section_tokens,
                                  parse_options{{}, std::move(extracted.replacements),

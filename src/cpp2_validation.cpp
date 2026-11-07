@@ -1020,13 +1020,6 @@ auto validate_declaration_names(const token_list& tokens,
     for (auto position = std::size_t{0}; position + 1 < tokens.size(); ++position) {
         const auto& name = tokens[position];
         const auto& next = tokens[position + 1].text;
-        if ((name.text == ":" || name.text == "=") && next == name.text) {
-            diagnostics.push_back({
-                "repeated-token", diagnostic_severity::error, tokens[position + 1].span,
-                name.text == ":" ? "a declaration has one ':' before its type - remove this one"
-                                 : "'=' is repeated - remove this one"});
-            continue;
-        }
         // A declaration's type, signature or kind follows its `:`.
         if (next == ":" && name.kind == token_kind::identifier &&
             position + 2 < tokens.size() && cannot_follow_declaration_colon(tokens[position + 2])) {
