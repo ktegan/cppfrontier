@@ -280,7 +280,8 @@ remove exception or RTTI syntax from user source.
   member defined after the types is first declared there, at its definition,
   which a definition that uses it waits for. Of definitions that
   wait for each other, the earliest that waits only through member calls,
-  `x.f()`, is emitted first, else the earliest, then those that waited
+  `x.f()`, and calls of functions whose result type is declared is emitted
+  first, else the earliest, then those that waited
   only for it. A
   namespace-scope object, `==` constant, function, type or namespace alias
   named by the Cpp1 text of an earlier member of its namespace is declared (a constexpr function

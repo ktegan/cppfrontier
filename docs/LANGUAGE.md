@@ -101,7 +101,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   keep their order of initialization. A function that calls its own name
   also follows that name's other overloads. Of definitions that wait for
   each other, the earliest that waits only through member calls, `x.f()`,
-  which may call a member rather than `f`, is defined first, else the
+  which may call a member rather than `f`, and calls of functions whose
+  result type is declared, which need only their declarations, is defined
+  first, else the
   earliest, then each that waited only for it. A default argument or a data member's initializer is part of a declaration,
   so it cannot call a later one.
 - **Object aliases** are `constexpr` in a function, `inline constexpr` at

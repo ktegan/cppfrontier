@@ -5873,19 +5873,21 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         }
         // Definitions that wait for each other, as through a name that only
         // seems to call a function, follow in source order, each with those
-        // that wait only for it, first one that waits only through member
-        // calls, `x.f()`, which may call a member rather than `f`.
-        const auto waits_through_members = [&](std::size_t index) {
+        // that wait only for it, first one whose calls need only declarations:
+        // member calls, `x.f()`, which may call a member rather than `f`, and
+        // calls of a function whose result type is declared.
+        const auto waits_only_for_declarations = [&](std::size_t index) {
             return std::ranges::all_of(waiting, [&](std::size_t other) {
                 const auto& defined = *definitions[other].declaration;
                 return !waits_for(index, other) || (defined.kind == declaration_kind::function &&
-                    member_names_of[index].contains(defined.name) &&
+                    (member_names_of[index].contains(defined.name) ||
+                     !deduces_result_type(defined)) &&
                     !operators_of[index].contains(defined.name));
             });
         };
         while (!waiting.empty()) {
             auto first = std::ranges::find_if(waiting, [&](std::size_t index) {
-                return in_cycle(index) && waits_through_members(index);
+                return in_cycle(index) && waits_only_for_declarations(index);
             });
             if (first == waiting.end()) first = std::ranges::find_if(waiting, in_cycle);
             emit_waiting(first == waiting.end() ? *waiting.begin() : *first);
