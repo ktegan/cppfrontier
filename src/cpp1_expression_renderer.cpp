@@ -1608,7 +1608,7 @@ private:
             const auto support = alias || (is_support_name(token(member.first)) &&
                 (member.last == member.first + 1 || token(member.first + 1) == "<"));
             const auto separator = last_separator(member);
-            if (separator && token(member.first) != "::" &&
+            if (separator &&
                 (names_member_function(member) || names_base_member(member, *separator))) {
                 return object + "." + name + "(" + call_arguments(node, false) + ")";
             }

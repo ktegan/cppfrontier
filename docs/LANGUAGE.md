@@ -578,7 +578,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   enclosing function, which the function expression cannot name.
 - **Qualified UFCS.** When `N::f` resolves to a function with a `this`
   parameter of a type this translation unit declares (`N` may be an alias
-  of one), or `N` is a base the enclosing type declares with `this: N`, Cpp1
+  of one, and the name may begin with `::`), or `N` is a base the enclosing type declares with `this: N`, Cpp1
   types included, `x.N::f(args)` is the member call `x.N::f(args)`, a
   non-virtual call of that class's function, as `this.Base::f()` in an
   override.

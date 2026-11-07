@@ -2,7 +2,8 @@
 // ported. A qualified UFCS call `x.N::f(args)` whose `N::f` is a function
 // with a `this` parameter of a type declared in this translation unit (a
 // base, a nested type, or an alias of one) is the member call
-// `x.N::f(args)`, a non-virtual call of that class's function; otherwise,
+// `x.N::f(args)`, a non-virtual call of that class's function, also when the
+// name begins with `::`; otherwise,
 // for a namespace or a static function, it is the free call `N::f(x, args)`. Upstream emits
 // `CPP2_UFCS(N::f)(x, args)`, the same member call for a type, which GCC
 // rejects for a namespace.
@@ -31,4 +32,6 @@ main: () = {
     i: N::Inner = ();
     std::cout << i.N::Inner::get() << " " << i.N::get() << " " << i.A::get() << " "
               << i.N::Inner::as_type<long>() << " " << 4.N::Inner::twice() << "\n";
+    std::cout << i.::N::Inner::get() << " " << i.::N::get() << " "
+              << i.::N::Inner::as_type<long>() << " " << 5.::N::Inner::twice() << "\n";
 }
