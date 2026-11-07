@@ -2263,7 +2263,7 @@ TEST_CASE("a forward return follows statement, range and catch parameters to the
         CHECK(has_error(owned, at + message));
     }
     // `(a := a)` is only an error of its own initializer.
-    CHECK(has_error(owned, "23:5: 'a' cannot be used in its own initializer"));
+    CHECK(has_error(owned, "23:11: 'a' cannot be used in its own initializer"));
     CHECK(owned.size() == 6);
     CHECK(error_lines(
         "a: (inout v: std::vector<int>) -> forward int = {\n"
