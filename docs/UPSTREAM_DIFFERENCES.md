@@ -634,7 +634,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   there.
 - `inspect: ...` at the start of a declaration declares `inspect`; upstream
   reports an `inspect` statement.
-- An escaped passing style is a parameter name, as `(__identifier__in: int)`;
+- An escaped passing style is a name, as `(__identifier__in: int)`, a
+  statement parameter `(__identifier__in := 1)`, a parameter type
+  `(x: __identifier__in)` or a return type `-> __identifier__forward`;
   upstream rejects it. `__identifier__1` is a lexical error; upstream emits
   the Cpp1 name `1`.
 - A typed value with no initializer after `(` or `,`, as in

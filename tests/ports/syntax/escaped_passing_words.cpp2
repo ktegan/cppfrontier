@@ -1,0 +1,25 @@
+// Source: common.md "Identifiers" (`__identifier__`): an escaped passing
+// style is a name wherever it appears, so it may name a type in a parameter
+// or return type, `-> __identifier__forward` returns a type named `forward`,
+// and `(__identifier__in := 1)` declares a statement parameter `in`.
+// Upstream rejects these as passing styles.
+__identifier__in: @value type = { public v: int = 1; operator=: (out this, x: int) = { v = x; } }
+__identifier__forward: type == long;
+N: namespace = { __identifier__out: type == int; }
+value: (x: __identifier__in) -> int = x.v;
+widen: (x: int) -> __identifier__forward = x;
+same: (x: N::__identifier__out) -> N::__identifier__out = x;
+take: (move x: __identifier__in) -> int = x.v;
+pick: <__identifier__in> (x: __identifier__in) -> __identifier__in = x;
+main: () = {
+    a: __identifier__in = 2;
+    w := widen(3);
+    std::cout << value(a) << w << std::is_same_v<decltype(w), long> << same(4) << "\n";
+    std::cout << take(:__identifier__in = 5) << pick(6) << "\n";
+    (__identifier__in := 7) { std::cout << __identifier__in; }
+    (copy __identifier__move := 8) { std::cout << __identifier__move; }
+    (copy __identifier__copy := 9) while __identifier__copy < 10 next __identifier__copy++ {
+        std::cout << __identifier__copy;
+    }
+    std::cout << "\n";
+}

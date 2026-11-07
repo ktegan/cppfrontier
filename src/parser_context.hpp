@@ -231,7 +231,8 @@ public:
     // Reports a namespace alias target in tokens [begin, end) that is not a
     // namespace name.
     auto check_namespace_alias(std::size_t begin, std::size_t end) -> void;
-    [[nodiscard]] auto parameter_passing_style(std::string_view text) const
+    // The passing style a word spells; an escaped name spells none.
+    [[nodiscard]] auto parameter_passing_style(const token& value) const
         -> std::optional<passing_style>;
     [[nodiscard]] auto parse_parameter_range(std::size_t begin, std::size_t end,
                                              parameter& output) -> bool;

@@ -1620,7 +1620,7 @@ auto block_parser::parse_statement_parameters(const token& current) -> step {
     auto position = index + 1;
     while (position < close) {
         const auto head = position;
-        if (context.parameter_passing_style(tokens[position].text)) ++position;
+        if (context.parameter_passing_style(tokens[position])) ++position;
         if (position + 1 >= close || !is_declaration_name(tokens[position])) return step::unhandled;
         const auto separator = tokens[position + 1].text;
         // Only `out`, `move` and `forward` mark an argument, so `(copy i = 0)`

@@ -638,8 +638,10 @@ auto token_cursor::check_function_parameter(const type_id& type) -> void {
                    "a parameter cannot be a function; a pointer to one is '*" + type.text + "'");
 }
 
-auto token_cursor::parameter_passing_style(std::string_view text) const
+auto token_cursor::parameter_passing_style(const token& value) const
     -> std::optional<passing_style> {
+    if (value.escaped_identifier) return std::nullopt;
+    const auto& text = value.text;
     if (text == "copy") return passing_style::copy;
     if (text == "inout") return passing_style::inout;
     if (text == "move") return passing_style::move;
@@ -682,7 +684,7 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
             return false;
         }
         const auto receiver_position = position + 1 < end &&
-                parameter_passing_style(token_at(position + 1).text)
+                parameter_passing_style(token_at(position + 1))
             ? position + 2 : position + 1;
         if (receiver_position >= end || token_at(receiver_position).text != "this") {
             add_diagnostic("invalid-this-specifier", diagnostic_severity::error,
@@ -695,7 +697,7 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
                                  : virtual_specifier::final_function;
         ++position;
     }
-    if (const auto passing = parameter_passing_style(word(position))) {
+    if (const auto passing = parameter_passing_style(token_at(position))) {
         output.passing = *passing;
         ++position;
     }
@@ -787,7 +789,7 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
 auto token_cursor::strip_grouping(std::size_t& begin, std::size_t& end) const -> void {
     const auto keeps = [&] {
         return token_at(begin + 1).text == ":" ||
-            (end > begin + 3 && parameter_passing_style(token_at(begin + 1).text).has_value());
+            (end > begin + 3 && parameter_passing_style(token_at(begin + 1)).has_value());
     };
     while (end > begin + 2 && token_at(begin).text == "(" && !keeps() &&
            bracket_close(*tokens_, begin, end) == end - 1 &&

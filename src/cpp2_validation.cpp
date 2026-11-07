@@ -1014,7 +1014,8 @@ auto cannot_follow_declaration_colon(const token& value) -> bool {
     if (value.kind == token_kind::punctuation) {
         return std::find(punctuation.begin(), punctuation.end(), value.text) == punctuation.end();
     }
-    return std::find(words.begin(), words.end(), value.text) != words.end();
+    return !value.escaped_identifier &&
+        std::find(words.begin(), words.end(), value.text) != words.end();
 }
 
 auto validate_declaration_names(const token_list& tokens,

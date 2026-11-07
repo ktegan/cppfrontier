@@ -647,8 +647,13 @@ private:
         if (at_eof() || token_at(index_).text != "->") return false;
         ++index_;
         if (!at_eof() && token_at(index_).text == "(") return consume_named_returns(output);
+        // The word at `index_`; an escaped name is no word.
+        const auto word = [&] {
+            return token_at(index_).escaped_identifier ? std::string_view{}
+                                                       : std::string_view{token_at(index_).text};
+        };
         // `move` (the default) and `forward` are the only return passing styles.
-        if (const auto passing = context_.parameter_passing_style(token_at(index_).text);
+        if (const auto passing = context_.parameter_passing_style(token_at(index_));
             passing && *passing != passing_style::forward &&
             (parser_detail::is_type_start(tokens_, index_ + 1) ||
              token_at(index_ + 1).text == "_")) {
@@ -666,8 +671,7 @@ private:
             add_diagnostic("missing-return-type", token_at(index_).span, "expected return type after '->'");
             return false;
         }
-        if (token_at(index_).text == "forward" && !at_eof() &&
-            index_ + 1 < context_.token_count()) {
+        if (word() == "forward" && !at_eof() && index_ + 1 < context_.token_count()) {
             if (token_at(index_ + 1).text == "_") {
                 output.deduction = return_deduction::by_forwarding;
                 output.type = {};
@@ -677,7 +681,7 @@ private:
             output.deduction = return_deduction::by_forwarding_typed;
             ++index_;
         }
-        else if (token_at(index_).text == "forward_ref") {
+        else if (word() == "forward_ref") {
             if (index_ + 1 >= context_.token_count() || token_at(index_ + 1).text != "_") {
                 add_diagnostic("invalid-return-passing", token_at(index_).span,
                                "'forward_ref' is only valid for a deduced return type: "
