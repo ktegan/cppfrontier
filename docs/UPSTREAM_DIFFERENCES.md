@@ -143,8 +143,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   declares it with the types, where it does not compile.
 - A using-directive may precede the namespace it names, which is declared
   first; upstream emits the directive before any declaration of it.
-- A `==` (constexpr) function that names no Cpp2 type and no later function is
-  defined at its source position, so a file-scope Cpp1 `static_assert` after
+- A `==` (constexpr) function that names no Cpp2 type declared after it and no
+  later function is defined at its source position, so a file-scope Cpp1 `static_assert` after
   it can call it (#1074).
 - A type-scope alias whose type names its enclosing class template, bare
   (`zero: w == (T());`) or nested in another template, is defined as

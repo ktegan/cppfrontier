@@ -4128,33 +4128,54 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             deduced_runtime_names.insert(declaration.name);
         }
     });
+    // Each type name with the end of its last declaration.
+    auto type_ends = std::map<std::string, std::pair<std::uint32_t, std::uint32_t>>{};
+    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
+        if (declaration.kind != declaration_kind::type &&
+            declaration.kind != declaration_kind::concept_declaration) {
+            return;
+        }
+        auto& end = type_ends[declaration.name];
+        end = std::max(end, declaration.is_defined_last
+            ? std::pair{UINT32_MAX, UINT32_MAX} : at(declaration.span.end));
+    });
+    // With `before`, the types each of whose declarations ends before it are
+    // not late either.
     const auto names_late = [&](const ir_declaration& declaration,
-                                const std::set<std::string>& complete = {}) {
+                                const std::set<std::string>& complete = {},
+                                const ir_declaration* before = nullptr) {
         return names_any(declaration, [&](const std::string& part) {
-            return (type_names.contains(part) && !complete.contains(part)) ||
+            const auto end = type_ends.find(part);
+            return (type_names.contains(part) && !complete.contains(part) &&
+                    (before == nullptr || end == type_ends.end() ||
+                     end->second >= at(before->span.begin))) ||
                 unhoisted_names.contains(part) ||
                 (part != declaration.name && deduced_runtime_names.contains(part));
         });
     };
-    // A hoisted constexpr function that names nothing declared later is defined
-    // where it appears, so Cpp1 code after it, such as a `static_assert`, and
-    // constants can evaluate it. The others are defined with the other functions.
+    // A hoisted constexpr function that names nothing declared later, such as
+    // a type declared after it, is defined where it appears, so Cpp1 code after
+    // it, such as a `static_assert`, and constants can evaluate it. The others
+    // are defined with the other functions.
     auto is_defined_in_place = [&](const ir_declaration& declaration) {
         return declaration.is_constexpr && is_hoisted_function(declaration) &&
-            !names_late(declaration);
+            !names_late(declaration, {}, &declaration);
     };
     // Likewise a constexpr member function that names nothing declared later is
     // defined in its type. Its body sees the types in its outermost enclosing
-    // type complete, but those defined after their enclosing type.
+    // type complete, but those defined after their enclosing type, and the
+    // types declared before that type.
     auto members_defined_late = std::set<const ir_declaration*>{};
     const auto find_late_members = [&](const auto& self, const ir_declaration& declaration,
-                                       const std::set<std::string>& complete) -> void {
+                                       const std::set<std::string>& complete,
+                                       const ir_declaration& outermost) -> void {
         for (const auto& member : declaration.members) {
             if (member.kind == declaration_kind::function && member.is_constexpr &&
-                member.scope == declaration_scope::type_scope && names_late(member, complete)) {
+                member.scope == declaration_scope::type_scope &&
+                names_late(member, complete, &outermost)) {
                 members_defined_late.insert(&member);
             }
-            if (is_type(member)) self(self, member, complete);
+            if (is_type(member)) self(self, member, complete, outermost);
         }
     };
     const auto find_types = [&](const auto& self, const ir_declaration& declaration) -> void {
@@ -4170,7 +4191,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 }
             };
             collect(collect, declaration);
-            find_late_members(find_late_members, declaration, complete);
+            find_late_members(find_late_members, declaration, complete, declaration);
             return;
         }
         for (const auto& member : declaration.members) self(self, member);

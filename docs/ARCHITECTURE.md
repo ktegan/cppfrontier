@@ -292,9 +292,10 @@ remove exception or RTTI syntax from user source.
   functions of types outside functions are declared in their type and defined
   with the function definitions, qualified by their enclosing types' names and
   template heads. A constexpr function declared with the types that names no
-  Cpp2 type, later declaration or function with a deduced return type that is
-  not constexpr is defined at its source position, and such a member function
-  in its type. As upstream, a
+  later declaration (a Cpp2 type declared before it is not) or function with
+  a deduced return type that is not constexpr is defined at its source
+  position, and such a member function in its type, where it may name the
+  types declared before its outermost type. As upstream, a
   type cannot be declared in a function body (`local-type`), and no template
   can (`local-template`).
 
