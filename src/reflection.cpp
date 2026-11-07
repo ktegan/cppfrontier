@@ -2270,11 +2270,16 @@ auto apply_unit(metafunction_context& context) -> void {
     auto exponents = std::vector<std::string>{};
     const auto& arguments = *metaclass_arguments_of(declaration, "unit");
     for (auto index = std::size_t{1}; index < arguments.size(); ++index) {
-        const auto& exponent = arguments[index];
+        // An integer literal, as an enumerator's value.
+        const auto literal = integer_literal(arguments[index]);
         auto value = 0;
-        const auto end = exponent.data() + exponent.size();
-        const auto [parsed, error] = std::from_chars(exponent.data(), end, value);
-        if (exponents.size() == dimension_count || error != std::errc{} || parsed != end) {
+        auto parsed = std::from_chars_result{};
+        if (literal) {
+            const auto& [digits, base] = *literal;
+            parsed = std::from_chars(digits.data(), digits.data() + digits.size(), value, base);
+            if (arguments[index].starts_with('-')) value = -value;
+        }
+        if (exponents.size() == dimension_count || !literal || parsed.ec != std::errc{}) {
             diagnostics.push_back({
                 "unit-dimension", diagnostic_severity::error, declaration.span,
                 "'@unit' takes the underlying type and up to " + std::to_string(dimension_count) +

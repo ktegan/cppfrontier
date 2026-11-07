@@ -161,8 +161,9 @@ exponent-list:
   and exponents would be one type, and are rejected.
 - The underlying type may be any type-id, such as `@newtype<std::vector<i32>>`.
 - `@unit` exponents are in the order length, mass, time, current,
-  temperature, amount of substance, luminous intensity. Missing ones
-  are zero. A `@unit` with no exponents is dimensionless and converts
+  temperature, amount of substance, luminous intensity. Each is an integer
+  literal in any base, without a suffix, as an `@enum` value is, so `010`
+  is 8. Missing ones are zero. A `@unit` with no exponents is dimensionless and converts
   implicitly to `U`.
 - `x as U` converts to the underlying type, through the hidden friend
   `as<U>`. `literal as T` constructs `T` when the literal converts to `U`
