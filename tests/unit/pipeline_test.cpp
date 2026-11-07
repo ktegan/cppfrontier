@@ -2480,6 +2480,21 @@ TEST_CASE("mixed programs keep source lines, chained comparisons, and contracts"
     CHECK(output.find("(23) int main(): Bounds safety violation") != std::string::npos);
 }
 
+TEST_CASE("a lossy as reports the source line of the cast", "[mixed][as][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "main: () = {\n"
+        "    x := -1;\n"
+        "    std::cout << \"start\" << std::endl;\n"
+        "    std::cout << (x as u32);\n"
+        "}\n");
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    const auto output = run_mixed_program(result.cpp1, "lossy-as");
+    INFO(output);
+    CHECK(output.find("(4) int main(): Type safety violation: dynamic lossy narrowing") !=
+          std::string::npos);
+}
+
 TEST_CASE("forward arguments, member calls, out parameters, and increments lower as upstream",
           "[mixed]") {
     const auto result = cppfrontier::translator{}.translate_source(

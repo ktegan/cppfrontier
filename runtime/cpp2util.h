@@ -3116,7 +3116,7 @@ constexpr auto as() -> auto
 //-----------------------------------------------------------------------
 //
 template< typename C >
-constexpr auto as_( auto&& x ) -> decltype(auto)
+constexpr auto as_( auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS ) -> decltype(auto)
 {
     if constexpr (is_narrowing_v<C, CPP2_TYPEOF(x)>) {
         static_assert(
@@ -3137,8 +3137,13 @@ constexpr auto as_( auto&& x ) -> decltype(auto)
             "No safe 'as' cast available - please check your cast"
         );
     }
-    //  else
-    return as<C>(CPP2_FORWARD(x));
+    //  else, with the caller's location for an 'as' that checks at run time
+    if constexpr (requires { as<C>(CPP2_FORWARD(x) CPP2_SOURCE_LOCATION_ARG_AS); }) {
+        return as<C>(CPP2_FORWARD(x) CPP2_SOURCE_LOCATION_ARG_AS);
+    }
+    else {
+        return as<C>(CPP2_FORWARD(x));
+    }
 }
 
 template< typename C, auto x >
