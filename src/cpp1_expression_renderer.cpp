@@ -2081,8 +2081,19 @@ private:
             }
             const auto* assignment = scopes.member(*named, "operator=");
             if (assignment == nullptr) return &found->type;
+            const auto passing = [&](const auto* overload, std::string_view name) {
+                const auto* parameter = scopes.parameter_of(overload->symbol, name);
+                return parameter == nullptr || parameter->declared_parameter == nullptr
+                    ? std::optional<passing_style>{}
+                    : parameter->declared_parameter->passing;
+            };
             for (const auto* overload : scopes.overloads(*assignment)) {
-                if (scopes.parameter_of(overload->symbol, "that") != nullptr) return &found->type;
+                // `(out this, move that)` is only a move constructor.
+                const auto that = passing(overload, "that");
+                if (that && (that != passing_style::move ||
+                             passing(overload, "this") != passing_style::out)) {
+                    return &found->type;
+                }
             }
             return nullptr;
         }

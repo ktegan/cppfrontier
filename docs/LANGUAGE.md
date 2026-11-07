@@ -298,7 +298,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   a list, by its declared initializer or a leading `m = (a, b);`, is assigned
   `M{a, b}`. Elsewhere an assignment `v = (a, b)` or `v = ()` to a local,
   parameter or member `v: T`, also as `this.v`, where `T` is a Cpp2 type, or
-  an alias of one, with an `operator=` that takes `that` or none, is
+  an alias of one, with an `operator=` that takes `that` other than a move
+  constructor `(out this, move that)`, or with no `operator=`, is
   `v = T{a, b}` or `v = T{}`, so `()` assigns the default value rather than
   what `{}` converts to; otherwise, and for `v = (x)`, the list is braced,
   `v = {x}`, which a converting assignment takes.
