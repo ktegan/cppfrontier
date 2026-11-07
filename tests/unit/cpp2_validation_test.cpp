@@ -1613,3 +1613,9 @@ TEST_CASE("a statement keyword inside a '{ ... }' that does not parse is not the
     CHECK(result.diagnostics.front().span.begin.line == 1);
     CHECK(result.diagnostics.front().span.begin.column == 24);
 }
+
+TEST_CASE("a Cpp2 declaration ends at a '}' that closes no '{' of it",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("Speed: type = using }\n\nmain: () -> int = {\n    c := 7;\n    return c;\n}\n",
+                       "incomplete-expression", 1, 15));
+}
