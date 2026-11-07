@@ -864,6 +864,12 @@ leaves open.
 - **Repeated metafunctions.** A metafunction written twice on one type with
   the same arguments is `metafunction-repeated`, since it would generate its
   members twice; `@autodiff<"suffix=_d2">` after `@autodiff` is another use.
+- **Combinations.** A metafunction whose check rejects a member that an
+  earlier metafunction generated reports `metafunction-combination` at the
+  type, once for the two, naming both: `@value @enum` is "'@enum' cannot
+  follow '@value', which generates 'operator<=>'". `@polymorphic_base`, which
+  is not copyable, cannot follow `@enum`, `@flag_enum`, `@struct` or
+  `@cpp1_rule_of_zero`, which leave the type's copy to Cpp1.
 - **Reserved members.** A metafunction reserves exactly the names it
   generates, such as `_value`, `_storage`, `_discriminator` and `@union`'s
   `is_`/`set_` accessors; a member declared with one is

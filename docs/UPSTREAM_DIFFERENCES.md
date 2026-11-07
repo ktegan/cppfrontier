@@ -904,6 +904,13 @@ these differences.
 - A metafunction written twice on one type with the same arguments is
   `metafunction-repeated`; upstream applies it twice, which redefines what it
   generates.
+- A metafunction whose check rejects a member that an earlier metafunction
+  generated says the two cannot be combined (`metafunction-combination`);
+  upstream reports the member as if it were written, or emits Cpp1 that does
+  not compile, as for `@singleton @value` and `@enum @polymorphic_base`.
+  `@polymorphic_base` after `@struct` or
+  `@cpp1_rule_of_zero`, whose type stays copyable, is rejected; upstream
+  accepts it.
 - The default constructor `@value` generates is not `explicit`, so an array of
   values can be list-initialized; upstream's is `explicit`.
 - In a type that applies a metafunction, a member that shares a name a
