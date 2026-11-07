@@ -4250,8 +4250,52 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         }
         return found->second;
     };
+    // The namespace-scope `==` constants and functions by name, and the other
+    // names that are not hoisted.
+    auto in_namespace = std::multimap<std::string, const ir_declaration*, std::less<>>{};
+    auto unhoisted_others = cpp1_declared_names(source);
+    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
+        const auto at_namespace_scope = declaration.scope == declaration_scope::file ||
+            declaration.scope == declaration_scope::namespace_scope;
+        if (at_namespace_scope && (declaration.kind == declaration_kind::function ||
+                                   (declaration.kind == declaration_kind::object &&
+                                    !declaration.alias.empty()))) {
+            in_namespace.emplace(declaration.name, &declaration);
+        }
+        else if (unhoisted_names.contains(declaration.name)) {
+            unhoisted_others.insert(declaration.name);
+        }
+    });
+    // A constant, or a hoisted constexpr function, that names no Cpp2 type and
+    // no function whose result type is deduced at run time, and only such
+    // constants and functions declared before it, is defined where it is
+    // declared.
+    auto in_order = std::map<const ir_declaration*, bool>{};
+    const auto defined_before = [&](const auto& self, std::string_view name,
+                                    std::pair<std::uint32_t, std::uint32_t> before) -> bool {
+        const auto [first, last] = in_namespace.equal_range(name);
+        if (first == last || unhoisted_others.contains(std::string{name})) return false;
+        return std::all_of(first, last, [&](const auto& entry) {
+            const auto* value = entry.second;
+            if (source_end(*value) >= before) return false;
+            if (const auto found = in_order.find(value); found != in_order.end()) {
+                return found->second;
+            }
+            const auto result = (value->kind == declaration_kind::object ||
+                                 (value->is_constexpr && is_hoisted_function(*value))) &&
+                !names_any(*value, [&](const std::string& part) {
+                    return part != value->name &&
+                        (type_names.contains(part) || deduced_runtime_names.contains(part) ||
+                         ((unhoisted_names.contains(part) || function_names.contains(part)) &&
+                          !self(self, part, at(value->span.begin))));
+                });
+            in_order.emplace(value, result);
+            return result;
+        });
+    };
     // With `before`, the types each of whose declarations ends before it are
-    // not late either, unless `before` is a type that they need complete.
+    // not late either, unless `before` is a type that they need complete, nor
+    // are the constants defined before it.
     const auto names_late = [&](const ir_declaration& declaration,
                                 const std::set<std::string>& complete = {},
                                 const ir_declaration* before = nullptr) {
@@ -4261,7 +4305,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     (before == nullptr || end == type_ends.end() ||
                      end->second >= at(before->span.begin) ||
                      (is_type(*before) && holders_of(*before).contains(part)))) ||
-                unhoisted_names.contains(part) ||
+                (unhoisted_names.contains(part) &&
+                 (before == nullptr ||
+                  !defined_before(defined_before, part, at(before->span.begin)))) ||
                 (part != declaration.name && deduced_runtime_names.contains(part));
         });
     };
@@ -5159,9 +5205,20 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         // unless it is an operator.
         if (user.kind == declaration_kind::function) names.insert(user.name);
         if (!is_type(user) && !is_namespace(user)) names.merge(called_operators(user));
+        // A function whose result type is deduced is defined before a hoisted
+        // function that it calls and that calls it, which its body needs only
+        // declared.
+        const auto declared_enough = [&](const ir_declaration& value) {
+            return user.kind == declaration_kind::function && deduces_result_type(user) &&
+                is_hoisted_function(user) && value.kind == declaration_kind::function &&
+                is_hoisted_function(value) && !deduces_result_type(value) &&
+                !names_in(function_declaration(user)).contains(value.name) &&
+                names_any(value, [&](const std::string& part) { return part == user.name; });
+        };
         for (const auto& name : names) {
             for (auto [entry, last] = entries.objects.equal_range(name); entry != last; ++entry) {
-                if (not_yet_defined(*entry->second.object)) named.push_back(&entry->second);
+                const auto& value = *entry->second.object;
+                if (not_yet_defined(value) && !declared_enough(value)) named.push_back(&entry->second);
             }
         }
         std::sort(named.begin(), named.end(), [&](const auto* left, const auto* right) {
