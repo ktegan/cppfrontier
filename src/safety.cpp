@@ -1,6 +1,8 @@
 #include <cppfrontier/expression.hpp>
 #include <cppfrontier/pipeline.hpp>
 
+#include "cpp1_text.hpp"
+
 #include <algorithm>
 #include <functional>
 #include <limits>
@@ -3230,8 +3232,10 @@ private:
         const auto& value = text.tokens[node.first];
         if (node.kind == expression_kind::literal && value.kind == expression_token_kind::number) {
             const auto& digits = value.text;
-            if (digits.find_first_of(".eEpP") != std::string::npos) return std::nullopt;
-            if (digits.find_first_of("uU") != std::string::npos) return false;
+            // A floating or user-defined literal is not an integer literal.
+            const auto suffix = detail::integer_literal_suffix(digits);
+            if (!suffix) return std::nullopt;
+            if (suffix->find_first_of("uU") != std::string_view::npos) return false;
             // An unsuffixed decimal literal is signed; a hexadecimal, octal or
             // binary one may be unsigned.
             if (digits.size() > 1 && digits.front() == '0') return std::nullopt;

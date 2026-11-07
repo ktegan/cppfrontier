@@ -89,26 +89,10 @@ auto ends_with_number(std::string_view text) -> bool {
     return start < text.size() && std::isdigit(static_cast<unsigned char>(text[start])) != 0;
 }
 
+// Whether `text` is a decimal or octal integer literal, as upstream's DecimalLiteral.
 auto is_integer_literal(std::string_view text) -> bool {
-    if (text.empty() || !std::isdigit(static_cast<unsigned char>(text.front())) ||
-        text.find_first_of(".eE") != std::string_view::npos) {
-        return false;
-    }
-    const auto suffix = text.find_first_not_of("0123456789'");
-    if (suffix == std::string_view::npos) return true;
-    // An optional `u` with an optional `l`, `ll` or `z`, in either order.
-    auto rest = text.substr(suffix);
-    const auto take_unsigned = [&] {
-        if (!rest.empty() && (rest.front() == 'u' || rest.front() == 'U')) rest.remove_prefix(1);
-    };
-    take_unsigned();
-    const auto unsigned_first = rest.size() != text.size() - suffix;
-    if (rest.starts_with("ll") || rest.starts_with("LL")) rest.remove_prefix(2);
-    else if (!rest.empty() && std::string_view{"lLzZ"}.find(rest.front()) != std::string_view::npos) {
-        rest.remove_prefix(1);
-    }
-    if (!unsigned_first) take_unsigned();
-    return rest.empty();
+    return detail::integer_literal_suffix(text) &&
+        (text.size() < 2 || std::string_view{"xXbB"}.find(text[1]) == std::string_view::npos);
 }
 
 // Whether `type` is a known integer type: a Cpp2 or Cpp1 fundamental integer
@@ -149,10 +133,7 @@ auto is_integer_type(const type_id& type) -> bool {
 // Whether the number token `text` is an integer literal, including a hexadecimal
 // or binary one.
 auto is_integer_literal_token(std::string_view text) -> bool {
-    if (is_integer_literal(text)) return true;
-    return text.size() > 2 && text[0] == '0' &&
-        std::string_view{"xXbB"}.find(text[1]) != std::string_view::npos &&
-        text.find_first_of(".pP") == std::string_view::npos;
+    return detail::integer_literal_suffix(text).has_value();
 }
 
 // Decides which expressions of a statement are known to have an integer
@@ -887,11 +868,7 @@ private:
         const auto& value = (*tokens_)[index];
         if (value.kind == expression_token_kind::character) return true;
         if (value.kind != expression_token_kind::number) return false;
-        const auto text = std::string_view{value.text};
-        return is_integer_literal(text) ||
-            (text.size() > 2 && text[0] == '0' && std::string_view{"xXbB"}.find(text[1]) !=
-                std::string_view::npos && text.find('_') == std::string_view::npos &&
-             text.find('.') == std::string_view::npos);
+        return is_integer_literal_token(value.text);
     }
 
     // A name marked `type` is a type: `type T::y<int>` is `typename T::template y<int>`.

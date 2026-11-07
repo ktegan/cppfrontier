@@ -59,6 +59,37 @@ inline auto pp_number_end(std::string_view text, std::size_t position) -> std::s
     return position;
 }
 
+// The suffix of the integer literal `text`, in any base: empty, or `u` with an
+// optional `l`, `ll` or `z`, in either order. Nullopt for any other number,
+// such as a floating or a user-defined literal.
+inline auto integer_literal_suffix(std::string_view text) -> std::optional<std::string_view> {
+    if (text.empty() || !std::isdigit(static_cast<unsigned char>(text.front()))) return std::nullopt;
+    auto digits = std::string_view{"0123456789'"};
+    auto start = std::size_t{0};
+    if (text.size() > 2 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X')) {
+        digits = "0123456789abcdefABCDEF'";
+        start = 2;
+    }
+    else if (text.size() > 2 && text[0] == '0' && (text[1] == 'b' || text[1] == 'B')) {
+        digits = "01'";
+        start = 2;
+    }
+    const auto suffix = text.substr(std::min(text.find_first_not_of(digits, start), text.size()));
+    auto rest = suffix;
+    const auto take_unsigned = [&] {
+        if (!rest.empty() && (rest.front() == 'u' || rest.front() == 'U')) rest.remove_prefix(1);
+    };
+    take_unsigned();
+    const auto unsigned_first = rest.size() != suffix.size();
+    if (rest.starts_with("ll") || rest.starts_with("LL")) rest.remove_prefix(2);
+    else if (!rest.empty() && std::string_view{"lLzZ"}.find(rest.front()) != std::string_view::npos) {
+        rest.remove_prefix(1);
+    }
+    if (!unsigned_first) take_unsigned();
+    if (!rest.empty()) return std::nullopt;
+    return suffix;
+}
+
 // Length of a string or character encoding prefix (`u8`, `u`, `U`, `L`) at
 // `position`, or 0 when no literal follows.
 inline auto encoding_prefix_size(std::string_view text, std::size_t position) -> std::size_t {

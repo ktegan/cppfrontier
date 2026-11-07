@@ -657,6 +657,27 @@ TEST_CASE("mixed-sign relational comparisons of known integer types are rejected
     CHECK(unchecked.cpp1.find("return i < u;") != std::string::npos);
 }
 
+TEST_CASE("a literal's signedness is known only from an integer suffix",
+          "[safety][comparisons][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "f: (i: i64, u: u64) -> bool = {\n"
+        "    _ = u < 5_n;\n"
+        "    _ = i < 5_us;\n"
+        "    _ = i < 5z;\n"
+        "    _ = u < 5uz;\n"
+        "    _ = u < 0xFF;\n"
+        "    _ = i < 5ul;\n"
+        "    _ = i < 0x5LLU;\n"
+        "    return u < 1'0;\n"
+        "}\n");
+    auto lines = std::vector<std::uint32_t>{};
+    for (const auto& diagnostic : result.diagnostics) {
+        if (diagnostic.code == "mixed-sign-comparison") lines.push_back(diagnostic.span.begin.line);
+    }
+    CHECK(lines == std::vector<std::uint32_t>{7, 8, 9});
+    CHECK(result.diagnostics.size() == 3);
+}
+
 TEST_CASE("same-sign and unknown-sign relational comparisons are left to cmp_*",
           "[safety][comparisons]") {
     const auto result = cppfrontier::translator{}.translate_source(
