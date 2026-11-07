@@ -828,6 +828,21 @@ auto place_on_line(const lowering_options& options, line_text& output,
     place_on_line(*anchor, output, line.value_or(begin.line));
 }
 
+// Ends the output line that continues after a `}`, as `} else if` and
+// `} while (c);` do, and begins one on source line `line`, if the line it
+// continues maps to another source line. Returns whether it did.
+auto continue_on_line(const lowering_options& options, line_text& output,
+                      const statement& statement, std::uint32_t line) -> bool {
+    auto* anchor = options.anchor;
+    if (anchor == nullptr || anchor->output != &output || line == 0 ||
+        statement.span.begin.column >= generated_column || line == anchor->lines.at_end(output)) {
+        return false;
+    }
+    output += "\n";
+    place_on_line(*anchor, output, line);
+    return true;
+}
+
 // `if (flags && group.is_active() && !(condition) ) { group.report_violation(message); }`,
 // with the last uses of the contract statement `source`, if any. A group that
 // is not a name is evaluated once, after the flags, as `cpp2_group`.
@@ -1438,7 +1453,18 @@ auto render_statement_text(const statement& statement, line_text& output, int de
             auto else_options = expression_options;
             const auto& first = *form.else_body.front();
             if (first.is<statement::if_form>() && first.as<statement::if_form>().is_else_if) {
-                output += indent + (is_consteval ? "} else {\n" + indent + "    " : "} else ");
+                // After `if consteval`, the else-if begins the line after `} else {`.
+                if (is_consteval) {
+                    output += indent + "} else {\n";
+                    place_on_line(expression_options, output, first);
+                    output += indent + "    ";
+                }
+                else {
+                    output += indent + "}";
+                    output += continue_on_line(expression_options, output, first,
+                                               first.span.begin.line)
+                        ? indent + "else " : std::string{" else "};
+                }
                 render_statement(first, output, depth + is_consteval, else_options, loop);
                 if (is_consteval) output += indent + "}\n";
             }
@@ -1486,16 +1512,22 @@ auto render_statement_text(const statement& statement, line_text& output, int de
                std::isspace(static_cast<unsigned char>(condition.back())))) {
             condition.pop_back();
         }
+        // The next clause and the condition follow the `}`, on their lines.
+        const auto continues = [&](const parsed_expression& part, std::string_view more = "") {
+            const auto begin = part.position_of(0);
+            return continue_on_line(expression_options, output, statement,
+                                    begin ? begin->line : 0)
+                ? indent + std::string{more} : std::string{" "};
+        };
+        output += indent + "do {\n";
+        render_labeled_iteration(cpp1_label(form), form.body, output, depth + 1, loop_options);
+        output += indent + "}";
         if (form.next.empty()) {
-            output += indent + "do {\n";
-            render_labeled_iteration(cpp1_label(form), form.body, output, depth + 1, loop_options);
-            output += indent + "} while (" + condition + ");\n";
+            output += continues(form.condition) + "while (" + condition + ");\n";
         }
         else {
-            output += indent + "do {\n";
-            render_labeled_iteration(cpp1_label(form), form.body, output, depth + 1, loop_options);
-            output += indent + "} while ([&]{ " + next +
-                "return true; }() && " + condition + ");\n";
+            output += continues(form.next) + "while ([&]{ " + next + "return true; }() &&";
+            output += continues(form.condition, "    ") + condition + ");\n";
         }
         break;
     }

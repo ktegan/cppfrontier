@@ -29,13 +29,34 @@ auto emitted_body(const std::string& source, cppfrontier::translation_options op
 
 TEST_CASE("else and else-if bodies are emitted", "[golden][statements]") {
     CHECK(emitted_body(
-        "main: () = { c := 1; if c == 1 { c = 2; } else if c == 3 { c = 4; } else { c = 5; } }\n") ==
+        "main: () = {\n    c := 1;\n    if c == 1 {\n        c = 2;\n    } else if c == 3 {\n"
+        "        c = 4;\n    } else {\n        c = 5;\n    }\n}\n") ==
         "auto main() -> int;\n"
         "auto main() -> int  {\n"
         "    auto c {1};\n"
         "    if (c == 1) {\n"
         "        c = 2;\n"
         "    } else if (c == 3) {\n"
+        "        c = 4;\n"
+        "    } else {\n"
+        "        c = 5;\n"
+        "    }\n"
+        "}\n");
+}
+
+TEST_CASE("an else-if on another line than its '}' begins an output line on its own line",
+          "[golden][statements][hunt]") {
+    // The `}` after `c = 2;` is emitted on the line after it, so the else-if
+    // that shares line 1 with it in the source begins a line of its own.
+    CHECK(emitted_body(
+        "main: () = { c := 1; if c == 1 { c = 2; } else if c == 3 { c = 4; } else { c = 5; } }\n") ==
+        "auto main() -> int;\n"
+        "auto main() -> int  {\n"
+        "    auto c {1};\n"
+        "    if (c == 1) {\n"
+        "        c = 2;\n"
+        "    }\n"
+        "    else if (c == 3) {\n"
         "        c = 4;\n"
         "    } else {\n"
         "        c = 5;\n"
