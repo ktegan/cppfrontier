@@ -1094,6 +1094,8 @@ these differences.
   (`d1/x.cpp2 d2/x.cpp2`) is an error; upstream overwrites the file.
 - `-pure-cpp2` rejects a `.h2` input, which upstream splits into `.h` and
   `.hpp` files.
+- The header guard of an output name that begins with a digit (`3d.h`)
+  begins with `_` (`_3D_H_CPP2`); upstream's is not an identifier.
 - A deferred local that is never initialized reports
   `local variable x is never initialized`, and one initialized on only some
   paths reports `must be initialized on every path`; upstream reports a use
@@ -1114,6 +1116,9 @@ these differences.
   if it were taken. Upstream counts every branch, and counts once when every
   branch, `#else` included, opens the same number.
 - A leading UTF-8 byte order mark is skipped; upstream reads the file as Cpp1.
+- `#include "x.h2"` followed by a comment, spaces or the carriage return of
+  a CRLF line includes `x.h`; upstream changes the line only when it ends
+  with `.h2"`.
 - A backslash at the end of a directive, a Cpp1 line or a comment outside Cpp2
   splices the next line onto it, so that line keeps its category. Upstream
   splices only directives, so a declaration after a splice inside a Cpp1

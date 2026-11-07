@@ -817,6 +817,10 @@ leaves open.
 - **`using` lines.** A `using` line is Cpp2 exactly in the documented forms
   `using a::b;` and `using a::_;`.
 - **Byte order mark.** A leading UTF-8 byte order mark is skipped.
+- **Includes.** `#include "x.h2"` includes the generated `x.h`, also when a
+  comment follows it on its line. Every `#include` line is copied, each
+  repetition included, except one of a header the generated code already
+  includes, such as `"cpp2util.h"` or an inferred standard header.
 - **`#if` branches.** Only the first branch of an `#if` counts Cpp1 braces,
   as if it were taken. Cpp2 declarations inside `#if` branches are
   unconditional.

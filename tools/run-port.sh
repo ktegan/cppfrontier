@@ -5,7 +5,9 @@
 # with the .out file next to it. The program must exit 0, or the status that a
 # `// exit: N` line gives. `// cxx-std: c++26` selects the Cpp1 standard (default
 # c++23), and `// flags: -experiment=name` adds translator flags. Each of `flags`,
-# `cxx-std` and `exit` may appear once.
+# `cxx-std` and `exit` may appear once. Each `#include "x.h2"` of a file beside the
+# program, in it or in such a header, is translated with the same flags first,
+# and the program's directory is searched for the other files it includes.
 # usage: run-port.sh <cppfrontier> <c++ compiler> <cppfront include dir> <file.cpp2> <scratch dir>
 set -u
 bin=$(realpath "$1") cxx=$2 include=$(realpath "$3") source=$(realpath "$4") scratch=$5
@@ -32,7 +34,18 @@ if (( ${#errors[@]} )); then
   exit 0
 fi
 (( status == 0 )) || { echo "translation failed:"; echo "$output"; exit 1; }
-timeout 120 "$cxx" "-std=${std:-c++23}" -I "$include" -o "$scratch/$name" "$scratch/$name.cpp" 2>&1 ||
+pending=("$source") translated=()
+while (( ${#pending[@]} )); do
+  file=${pending[0]} pending=("${pending[@]:1}")
+  while read -r header; do
+    header=$(dirname "$source")/$header
+    [[ -f $header && " ${translated[*]-} " != *" $header "* ]] || continue
+    translated+=("$header") pending+=("$header")
+    output=$(cd "$scratch" && timeout 30 "$bin" "${flags[@]}" "$header" 2>&1) ||
+      { echo "translation of $header failed:"; echo "$output"; exit 1; }
+  done < <(sed -n 's|^[[:space:]]*#[[:space:]]*include[[:space:]]*"\([^"]*\.h2\)".*|\1|p' "$file")
+done
+timeout 120 "$cxx" "-std=${std:-c++23}" -I "$include" -I "$(dirname "$source")" -o "$scratch/$name" "$scratch/$name.cpp" 2>&1 ||
   { echo "Cpp1 compilation failed"; exit 1; }
 expected=${source%.cpp2}.out
 [[ -f $expected ]] || { echo "missing $expected"; exit 1; }

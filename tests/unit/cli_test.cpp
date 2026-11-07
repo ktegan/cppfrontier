@@ -82,6 +82,11 @@ TEST_CASE("CLI writes the default output in the current directory", "[cli]") {
     CHECK(header.starts_with("#ifndef LIB_H_CPP2\n#define LIB_H_CPP2\n"));
     CHECK(header.ends_with("#endif\n"));
 
+    test_support::write_file(sources / "3d.h2", "f: () -> int = 1;\n");
+    CHECK(run_cli(scratch, {"-cwd", scratch.directory.string(), "sources/3d.h2"}).exit_status == 0);
+    CHECK(test_support::read_file(scratch.directory / "3d.h").starts_with(
+        "#ifndef _3D_H_CPP2\n#define _3D_H_CPP2\n"));
+
     const auto rejected = run_cli(scratch, {"-cwd", sources.string(), "input"});
     CHECK(rejected.exit_status == 1);
     CHECK(rejected.output.find("error: source filename must end with .cpp2 or .h2") !=
