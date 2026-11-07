@@ -1173,6 +1173,11 @@ auto apply_enum(ir_program& program, ir_declaration& declaration,
             combination_error(diagnostics, declaration, metaclass, member);
             return false;
         }
+        if (is_base_member(member)) {
+            error("enum-base", member.span,
+                  "an @" + metaclass + " cannot have a base type, since its value is its only data");
+            return false;
+        }
         if (member.symbol != invalid_symbol && program.symbols[member.symbol - 1].name == "_") {
             error("enum-anonymous-enumerator", member.span,
                   "an enumerator must have a name, which its value is spelled with");
@@ -1189,8 +1194,10 @@ auto apply_enum(ir_program& program, ir_declaration& declaration,
         }
         if (!member.type.is_wildcard()) {
             error("enum-enumerator-type", member.span,
-                  "an explicit underlying type should be specified as a compile-time argument "
-                  "to the metafunction - try 'enum<u16>'");
+                  "an enumerator is declared without a type, since its type is the enum" +
+                      (underlying.empty() ? "; an underlying type is the metafunction's "
+                                            "argument, as in '@" + metaclass + "<u16>'"
+                                          : std::string{}));
         }
         const auto& init = member.body.source();
         if (init.empty() || integer_literal(init)) {
@@ -3151,7 +3158,7 @@ auto find_metafunction(std::string_view name, const experiment_set& experiments)
 // A name a metafunction generated (in `generated_by`, with that metafunction)
 // is reserved for it: another member may have the name only when both are
 // functions that overload, as two generated functions, operators and
-// constructors do. The type's own name is its constructors'.
+// constructors do.
 auto check_generated_names(const ir_declaration& type,
                            const std::map<std::string, std::string, std::less<>>& generated_by,
                            std::vector<diagnostic>& diagnostics) -> void {
@@ -3176,11 +3183,8 @@ auto check_generated_names(const ir_declaration& type,
             return !member.is_generated || member.span.begin.line != type.span.begin.line ||
                 member.span.begin.column != type.span.begin.column;
         };
-        const auto constructor_clash = std::find_if(named.begin(), named.end(),
-            [&](const ir_declaration* member) { return !overloads(*member); });
         const ir_declaration* user = nullptr;
-        auto found = name == type.name && constructor_clash != named.end();
-        if (found) user = *constructor_clash;
+        auto found = false;
         for (std::size_t i = 0; i < named.size(); ++i) {
             for (std::size_t j = i + 1; j < named.size(); ++j) {
                 // Two written members are a redeclaration, left to Cpp1.

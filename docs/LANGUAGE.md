@@ -157,6 +157,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   other than its parameters, its locals and members after `.`), a function whose return type is deduced and that is not constexpr,
   or a later constexpr member function in its outermost type whose return
   type is deduced or one that is defined after the types.
+- **Member names.** A member of a type cannot have the type's name
+  (`member-named-type`), which in Cpp1 names its constructors; a function,
+  nested type or data member with it does not compile there.
 - **Templates.** Metafunctions come before template parameters, and a
   trailing comma in `<...>` is dropped, as in every list. A template
   parameter declared twice, and a pack that is not the last parameter of a
@@ -897,7 +900,8 @@ leaves open.
   a name followed by anything but `:` or `;` is
   `missing-declaration-separator`, so `b = 5;` and `c == 6;` are rejected.
   An enum named `type` is `enum-named-type`, since its enumerators,
-  `a: type == 0`, would be type aliases.
+  `a: type == 0`, would be type aliases. An enum has no base type
+  (`enum-base`), since its value is its only data.
 - **`@regex`** follows Perl's documented rules and diagnoses what Perl
   rejects. Where Perl's result depends on its optimizer, a group in a loop
   keeps its last successful match, as PCRE and Python do; a result perlre

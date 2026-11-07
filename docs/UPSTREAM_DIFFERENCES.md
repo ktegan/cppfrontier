@@ -947,7 +947,11 @@ these differences.
   generates its own as well, and the Cpp1 compiler reports the redefinition
   in generated code.
 - An `@enum` or `@flag_enum` named `type` is `enum-named-type`; upstream
-  fails to parse its own generated enumerators.
+  fails to parse its own generated enumerators. One with a base type is
+  `enum-base`; upstream fails to parse its own generated code.
+- A member with its type's name is `member-named-type`; upstream emits it,
+  and the Cpp1 compiler reports a misplaced constructor or that the name is
+  not a type.
 - Two `@enum` or `@flag_enum` enumerators with the same name are
   `enum-duplicate-enumerator`, at the second. Upstream generates both, and
   the Cpp1 compiler reports the redeclaration in generated code.
