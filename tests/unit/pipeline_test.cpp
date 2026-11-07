@@ -3928,6 +3928,19 @@ TEST_CASE("a module unit keeps its module declaration ahead of generated code",
     CHECK(plain.find("module foo;") < plain.find("auto f() -> int;"));
 }
 
+TEST_CASE("a type does not move ahead past a #pragma", "[mixed][hunt]") {
+    // Moved before `Outer`, `Inner` would leave the `pack` region.
+    const auto cpp1 = last_use_output(
+        "Outer: type = { public i: Inner = (); }\n"
+        "#pragma pack(push, 1)\n"
+        "Inner: type = { public c: char = 'a'; public x: int = 1; }\n"
+        "#pragma pack(pop)\n");
+    INFO(cpp1);
+    const auto inner = cpp1.find("struct Inner {");
+    CHECK(cpp1.find("#pragma pack(push, 1)") < inner);
+    CHECK(inner < cpp1.find("#pragma pack(pop)"));
+}
+
 TEST_CASE("a private module fragment is Cpp1", "[mixed][hunt]") {
     const auto fragment = last_use_output(
         "module;\n"

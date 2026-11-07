@@ -4983,8 +4983,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         return found->second;
     };
     // Each conditional directive by line: 1 for `#if`, `#ifdef` and `#ifndef`,
-    // 0 for `#elif` and `#else`, and -1 for `#endif`.
+    // 0 for `#elif` and `#else`, and -1 for `#endif`; and the `#pragma` lines.
     auto conditionals = std::map<std::uint32_t, int>{};
+    auto pragmas = std::vector<std::uint32_t>{};
     for (std::size_t index = 0; index < source.lines().size(); ++index) {
         const auto& line = source.lines()[index];
         if (line.category != source_category::preprocessor || continues_line(source, index)) {
@@ -4997,11 +4998,16 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         if (name == "if" || name == "ifdef" || name == "ifndef") conditionals.emplace(number, 1);
         else if (name == "else" || name.starts_with("elif")) conditionals.emplace(number, 0);
         else if (name == "endif") conditionals.emplace(number, -1);
+        else if (name == "pragma") pragmas.push_back(number);
     }
     // Whether the lines from `from` to before `to` leave or enter a branch of
-    // a conditional directive, so that a declaration moved across them would
-    // change whether it is compiled.
-    const auto crosses_conditional = [&](std::uint32_t from, std::uint32_t to) {
+    // a conditional directive, or hold a `#pragma`, such as `pack`, so that a
+    // declaration moved across them could change whether or how it is
+    // compiled.
+    const auto crosses_directive = [&](std::uint32_t from, std::uint32_t to) {
+        if (std::ranges::any_of(pragmas, [&](auto line) { return line >= from && line < to; })) {
+            return true;
+        }
         auto depth = 0;
         for (auto entry = conditionals.lower_bound(from);
              entry != conditionals.end() && entry->first < to; ++entry) {
@@ -5013,11 +5019,11 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     // Whether a Cpp1 line or directive from line `from` to before `to` may
     // declare or include what `declaration` names: a word of such a line other
     // than `std` and Cpp1 keywords, or, after an `#include` or import there,
-    // any name not declared in Cpp2. A conditional directive that the two
-    // lines are not both inside or outside of counts too.
+    // any name not declared in Cpp2. A `#pragma`, or a conditional directive
+    // that the two lines are not both inside or outside of, counts too.
     const auto cpp1_between = [&](std::uint32_t from, std::uint32_t to,
                                   const ir_declaration& declaration) {
-        if (crosses_conditional(from, to)) return true;
+        if (crosses_directive(from, to)) return true;
         const auto within = [&](std::uint32_t line) { return line >= from && line < to; };
         const auto included = std::ranges::any_of(include_lines, within);
         return names_any(declaration, [&](const std::string& part) {
