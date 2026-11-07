@@ -1090,3 +1090,27 @@ TEST_CASE("restricted runtime options compile with matching compiler flags",
     REQUIRE_FALSE(run.timed_out);
     CHECK(run.exit_status == 0);
 }
+
+TEST_CASE("a narrowing as to a class with a value_type says no safe cast is available",
+          "[runtime][as][hunt]") {
+    const auto compiler = std::string{CPPFRONTIER_GXX};
+    if (compiler.empty()) SKIP("g++ is unavailable");
+    const auto scratch = test_support::scratch_directory("cppfrontier-as-value-type");
+    std::filesystem::create_directories(scratch);
+    for (const auto* cast : {"x as std::optional<u8>", "300 as std::optional<u8>"}) {
+        CAPTURE(cast);
+        const auto translated = cppfrontier::translator{}.translate_source(
+            std::string{"main: () = {\n    x := 5;\n    o := "} + cast + ";\n}\n");
+        REQUIRE_FALSE(translated.has_errors());
+        const auto cpp1_path = scratch / "as_value_type.cpp";
+        test_support::write_file(cpp1_path, translated.cpp1);
+        const auto compiled = test_support::run_process({compiler, "-std=c++23", "-fsyntax-only",
+            "-I", CPPFRONTIER_RUNTIME_INCLUDE, cpp1_path.string()}, scratch,
+            std::chrono::seconds{60});
+        INFO("compiler output: " << compiled.output);
+        REQUIRE_FALSE(compiled.timed_out);
+        CHECK(compiled.exit_status != 0);
+        CHECK(compiled.output.find("No safe 'as' cast available") != std::string::npos);
+        CHECK(compiled.output.find("inconsistent deduction") == std::string::npos);
+    }
+}

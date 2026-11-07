@@ -2031,8 +2031,13 @@ constexpr auto as(auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS) -> declty
             if constexpr( is_narrowing_v<typename C::value_type, CPP2_TYPEOF(x)>) {
                 return nonesuch;
             }
+            else {
+                return C{CPP2_FORWARD(x)};
+            }
         }
-        return C{CPP2_FORWARD(x)};
+        else {
+            return C{CPP2_FORWARD(x)};
+        }
     }
     else {
         return nonesuch;
@@ -3078,6 +3083,20 @@ CPP2_CMP_ZERO(cmp_greater_eq_literal, >=)
 #undef CPP2_CMP_ZERO
 
 
+//  A literal converts to any other type as an object of its type does
+template< typename C, auto x >
+    requires (
+        !std::is_arithmetic_v<C> && !std::is_same_v<C, std::string>
+        && requires { as<C>(x); }
+        && !std::is_same_v<CPP2_TYPEOF(as<C>(x)), nonesuch_>
+        && !requires { typename C::cpp2_newtype_rep; C{x}; }
+    )
+constexpr auto as() -> auto
+{
+    return as<C>(x);
+}
+
+
 //-----------------------------------------------------------------------
 //
 //  A static-asserting "as" for better diagnostics than raw 'nonesuch'
@@ -3130,15 +3149,11 @@ constexpr auto as_() -> decltype(auto)
                 "'as' does not allow unsafe possibly-lossy narrowing conversions - if you're sure you want this, use `unchecked_narrow<T>()` to explicitly force the conversion and possibly lose information"
                 );
         }
+        return as<C,x>();
     }
     else {
-        static_assert(
-            program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
-            "No safe 'as' cast available - please check your cast"
-        );
+        return as_<C>(x);
     }
-    //  else
-    return as<C,x>();
 }
 
 } // impl

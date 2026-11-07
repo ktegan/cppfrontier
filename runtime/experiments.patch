@@ -16,7 +16,7 @@
  //  Work around MSVC modules bugs: source_location doesn't work correctly if imported via a module
  #if defined(_MSC_VER) && defined(CPP2_IMPORT_STD)
      #define CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS
-@@ -2094,6 +2103,44 @@
+@@ -2099,6 +2108,44 @@
      return cpp2::forward_like<decltype(x)>(*ptr);
  }
  
@@ -61,7 +61,7 @@
  //-------------------------------------------------------------------------------------------------------------
  //  std::any is and as
  //
-@@ -2382,9 +2429,14 @@
+@@ -2387,9 +2434,14 @@
          invoke = false;
      }
  
@@ -78,7 +78,7 @@
      }
  
      finally_presuccess(finally_presuccess const&) = delete;
-@@ -2967,6 +3019,28 @@
+@@ -2972,6 +3024,28 @@
  }
  
  
@@ -107,7 +107,7 @@
  
  //  The literal 0 as an operand of a checked comparison, which a comparison
  //  category, such as the result of <=>, compares with only as a literal; any
-@@ -2997,6 +3071,10 @@
+@@ -3002,6 +3076,10 @@
  CPP2_CMP_ZERO(cmp_less_eq, <=)
  CPP2_CMP_ZERO(cmp_greater, >)
  CPP2_CMP_ZERO(cmp_greater_eq, >=)
@@ -118,3 +118,11 @@
  #undef CPP2_CMP_ZERO
  
  
+@@ -3011,6 +3089,7 @@
+         !std::is_arithmetic_v<C> && !std::is_same_v<C, std::string>
+         && requires { as<C>(x); }
+         && !std::is_same_v<CPP2_TYPEOF(as<C>(x)), nonesuch_>
++        && !requires { typename C::cpp2_newtype_rep; C{x}; }
+     )
+ constexpr auto as() -> auto
+ {
