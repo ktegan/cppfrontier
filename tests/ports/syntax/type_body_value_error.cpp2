@@ -1,13 +1,16 @@
 // Source: types.md and namespaces.md: a type or namespace is defined by its
 // `= { ... }` body, and an alias is written with `==`, so a type or namespace
 // whose `=` has another value is diagnosed at that value, with the alias it
-// may mean. An alias without a value is diagnosed by its kind.
-// expect-error: (11,11): error: a type must have a '= { ... }' body - write 'T: type == std::vector<int>;' for an alias
-// expect-error: (12,16): error: a namespace must have a '= { ... }' body - write 'N: namespace == std::chrono;' for an alias
-// expect-error: (14,19): error: a type must have a '= { ... }' body - write 'inner: type == int;' for an alias
-// expect-error: (16,12): error: expected a type after '=='
-// expect-error: (17,11): error: expected a value after '=='
-// expect-error: (18,17): error: expected a namespace after '=='
+// may mean. An alias without a value is diagnosed by its kind, and an alias
+// cannot be `final` or have metafunctions, which apply to a defined type.
+// expect-error: (14,11): error: a type must have a '= { ... }' body - write 'T: type == std::vector<int>;' for an alias
+// expect-error: (15,16): error: a namespace must have a '= { ... }' body - write 'N: namespace == std::chrono;' for an alias
+// expect-error: (17,19): error: a type must have a '= { ... }' body - write 'inner: type == int;' for an alias
+// expect-error: (19,12): error: expected a type after '=='
+// expect-error: (20,11): error: expected a value after '=='
+// expect-error: (21,17): error: expected a namespace after '=='
+// expect-error: (22,15): error: '==' declares a type alias, which cannot be 'final' or have metafunctions - write '= { ... }' to define a type
+// expect-error: (23,16): error: '==' declares a type alias, which cannot be 'final' or have metafunctions - write '= { ... }' to define a type
 T: type = std::vector<int>;
 N: namespace = std::chrono;
 o: type = {
@@ -16,4 +19,6 @@ o: type = {
 U: type == ;
 x: int == ;
 M: namespace == ;
+F: final type == int;
+V: @value type == int;
 main: () = { }

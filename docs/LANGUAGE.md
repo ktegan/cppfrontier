@@ -145,7 +145,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `= { ... }` body, and every type is forward-declared for the Cpp1 output,
   so one declared without a body, `n: type;`, is `missing-body`, as is one
   whose `=` has another value, `T: type = int;`, which suggests the alias
-  `T: type == int;`.
+  `T: type == int;`. `final` and metafunctions apply to a type with a body,
+  so a type alias with either, `T: final type == int;`, is
+  `type-alias-modifier`.
 - **Local declarations.** A function body declares objects and aliases: a
   function there is `local-function`, which suggests a local initialized
   with a function expression, `f := :(x) = x + 1;`, a type is `local-type`

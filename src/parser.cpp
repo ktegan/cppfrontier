@@ -867,6 +867,7 @@ private:
                         complete = consume_body(*member);
                         break;
                     }
+                    diagnose_alias_modifier(*member);
                     ++index_;
                     complete = consume_alias(*member);
                     break;
@@ -1194,6 +1195,17 @@ private:
         return true;
     }
 
+    // `final` and metafunctions apply to a type defined by a body, not to the
+    // alias whose `==` is at the cursor.
+    auto diagnose_alias_modifier(const declaration& output) -> void {
+        if (output.kind == declaration_kind::type &&
+            (output.is_final || !output.metaclasses.empty())) {
+            add_diagnostic("type-alias-modifier", token_at(index_).span,
+                           "'==' declares a type alias, which cannot be 'final' or have "
+                           "metafunctions - write '= { ... }' to define a type");
+        }
+    }
+
     // The value of an alias after its `==`, which ends at its `;` or where
     // one is missing.
     auto consume_alias(declaration& output) -> bool {
@@ -1220,6 +1232,7 @@ private:
     auto consume_definition(declaration& output) -> bool {
         if (at_eof()) return false;
         if (token_at(index_).text == "==") {
+            diagnose_alias_modifier(output);
             ++index_;
             if (output.kind == declaration_kind::function) {
                 output.is_constexpr = true;
