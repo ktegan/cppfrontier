@@ -47,17 +47,9 @@ public:
                                    "closing } does not match a prior {");
                 }
                 else {
-                    // `int g()` after Cpp2 code on its line looks like Cpp1.
-                    const auto& at = token_at(index_);
-                    const auto cpp1 = index_ > 0 &&
-                        tokens_[index_ - 1].span.end.line == at.span.begin.line &&
-                        (at.kind == token_kind::identifier || at.kind == token_kind::keyword) &&
-                        index_ + 1 < tokens_.size() &&
-                        tokens_[index_ + 1].kind == token_kind::identifier;
-                    add_diagnostic("unexpected-token", at.span,
-                                   cpp1 ? "token does not begin a declaration - a Cpp1 "
-                                          "declaration begins a line of its own"
-                                        : "token does not begin a declaration");
+                    add_diagnostic("unexpected-token", token_at(index_).span,
+                                   "token does not begin a declaration" +
+                                       cpp1_hint(index_));
                     // A bracketed group is skipped whole, so its closer is not stray.
                     if (const auto close = detail::is_open_bracket(token_at(index_).text)
                             ? matching_token(index_) : std::nullopt) {
@@ -76,6 +68,17 @@ public:
     }
 
 private:
+    // A hint for `int g()` or `struct X`, which look like Cpp1, after Cpp2
+    // code on their line.
+    auto cpp1_hint(std::size_t position) const -> std::string {
+        const auto& at = token_at(position);
+        const auto cpp1 = position > 0 &&
+            tokens_[position - 1].span.end.line == at.span.begin.line &&
+            (at.kind == token_kind::identifier || at.kind == token_kind::keyword) &&
+            position + 1 < tokens_.size() && tokens_[position + 1].kind == token_kind::identifier;
+        return cpp1 ? " - a Cpp1 declaration begins a line of its own" : "";
+    }
+
     auto token_at(std::size_t position) const -> const token& {
         return context_.token_at(position);
     }
@@ -1378,7 +1381,7 @@ private:
         split_colon_equals();
         if (at_eof() || token_at(index_).text != ":") {
             add_diagnostic("missing-declaration-separator", output->span,
-                           "expected ':' after declaration name");
+                           "expected ':' after declaration name" + cpp1_hint(name));
             skip_declaration();
             return true;
         }
