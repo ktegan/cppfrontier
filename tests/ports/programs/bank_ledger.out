@@ -1,0 +1,43 @@
+t1 true
+t2 true
+t3 true
+t4 false
+carol withdraw true $65.75
+account 100 alice
+  deposit $120.50
+  withdraw $20.00
+  deposit $10.05
+  balance $110.55
+account 101 bob
+  deposit $10.05
+  deposit $20.00
+  withdraw $70.00
+  withdraw $1.00
+  balance -$40.95
+account 102 carol
+  deposit $70.00
+  deposit $1.00
+  withdraw $5.25
+  balance $65.75
+total $135.35, failed transfers 1
+100 101 102 
+max $0.05
+audit violation: no account 999
+lookup failed
+account 100 alice
+  deposit $120.50
+  withdraw $20.00
+  deposit $10.05
+  balance $110.55
+account 101 bob
+  deposit $10.05
+  deposit $20.00
+  withdraw $70.00
+  withdraw $1.00
+  balance -$40.95
+account 102 carol
+  deposit $70.00
+  deposit $1.00
+  withdraw $5.25
+  balance $65.75
+total $135.35, failed transfers 1

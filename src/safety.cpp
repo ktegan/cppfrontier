@@ -2266,14 +2266,14 @@ auto expression_body_text(const parsed_expression& body) -> parsed_expression {
 }
 
 // Whether `entry` is a member of `owner` or of its bases whose mention uses an
-// object of it: not a nested type, an `==` member, a function without `this`
-// or a template parameter.
+// object of it: not a nested type, an `==` member, a function none of whose
+// overloads has `this` or a template parameter.
 auto object_member(const scope_model& scopes, const scope_entry& entry, const scope_entry& owner)
     -> bool {
     using enum scope_model::entry_kind;
     return entry.kind != template_parameter && entry.kind != type &&
         entry.kind != concept_declaration && !(entry.kind == object && entry.is_static_or_alias) &&
-        !(entry.kind == function && !entry.has_this) &&
+        !(entry.kind == function && !scopes.overload_has_this(entry)) &&
         (scopes.declared_in(entry, owner) || scopes.member(owner, entry.name) == &entry ||
          std::ranges::any_of(owner.bases, [&](const type_id& base) {
              return scopes.base_member(base, entry.name, {owner.scope, owner.ordinal}) == &entry;
@@ -3774,6 +3774,92 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
     });
 }
 
+// Whether the operand that ends before token `after` of `text` has its
+// address taken, `x&`, rather than being an operand of a binary `&`.
+auto address_taken(const expression_text& text, std::size_t after) -> bool {
+    const auto find = [&](const auto& self, const expression& node) -> bool {
+        if (node.kind == expression_kind::postfix && node.op == after &&
+            text.tokens[node.op].text == "&") {
+            return true;
+        }
+        return std::any_of(node.children.begin(), node.children.end(), [&](const expression& child) {
+            return child.first <= after && after <= child.last && self(self, child);
+        });
+    };
+    return find(find, text.root);
+}
+
+// Namespace-scope objects are initialized in the order they are declared, so
+// an initializer that reads one declared later, other than its address
+// `x&` or in a function expression's body, is `use-before-initialization`.
+auto check_namespace_object_reads(const ir_program& program, const scope_model& scopes,
+                                  std::vector<diagnostic>& diagnostics) -> void {
+    auto objects = std::vector<const ir_declaration*>{};
+    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
+        if (declaration.kind == declaration_kind::object &&
+            (declaration.scope == declaration_scope::file ||
+             declaration.scope == declaration_scope::namespace_scope) &&
+            declaration.alias.empty() && !declaration.is_lazy && !declaration.is_generated &&
+            declaration.template_parameters.empty()) {
+            objects.push_back(&declaration);
+        }
+    });
+    for (auto reader = objects.begin(); reader != objects.end(); ++reader) {
+        const auto& text = (*reader)->body;
+        if (text.empty()) continue;
+        const auto point = scopes.inside((*reader)->symbol);
+        if (!point.valid()) continue;
+        auto reported = false;
+        // A read of `name`, at token `at` of the initializer, which ends before
+        // token `after` of `in`.
+        const auto read = [&](const expression_text& in, std::size_t at, std::size_t after,
+                              const std::string& name) {
+            if (reported || address_taken(in, after)) return;
+            const auto* entry = scopes.lookup(name, point);
+            if (entry == nullptr) return;
+            const auto later = std::find_if(std::next(reader), objects.end(),
+                [&](const ir_declaration* object) { return object->symbol == entry->symbol; });
+            if (later == objects.end()) return;
+            reported = true;
+            diagnostics.push_back({"use-before-initialization", diagnostic_severity::error,
+                token_span(text, at, (*reader)->span),
+                "'" + name + "' is used before it was initialized (namespace-scope "
+                "objects are initialized in the order they are declared)"});
+        };
+        for_each_mention(text.tree(), [&](const mention& value) {
+            if (value.compile_time || value.function_name) return;
+            read(*value.text, value.path.front(), value.token + 1, value.name());
+        }, &program.function_expressions);
+        // A qualified name, `N::x`, is no mention; `at` is the token of the
+        // initializer that holds an interpolation's.
+        const auto qualified = [&](const auto& self, const expression_text& in,
+                                   const expression& node, std::optional<std::size_t> at) -> void {
+            if (node.kind == expression_kind::name) {
+                if (const auto name = name_spelling(in, node); name.find("::") != name.npos) {
+                    read(in, at.value_or(node.first), node.last, name);
+                }
+                return;
+            }
+            if (node.kind == expression_kind::literal) {
+                for (auto index = node.first; index < node.last; ++index) {
+                    if (in.tokens[index].kind != expression_token_kind::string) continue;
+                    for (const auto& nested : interpolated_expressions(in.tokens[index].text)) {
+                        const auto parsed = parse_expression_text(nested);
+                        self(self, parsed, parsed.root, at.value_or(index));
+                    }
+                }
+                return;
+            }
+            const auto children = node.kind == expression_kind::member ? std::size_t{1}
+                                                                        : node.children.size();
+            for (auto index = std::size_t{0}; index < children; ++index) {
+                if (!compile_time_child(in, node, index)) self(self, in, node.children[index], at);
+            }
+        };
+        qualified(qualified, text.tree(), text.tree().root, std::nullopt);
+    }
+}
+
 // Rejects an object, local or statement parameter whose initializer uses its
 // own name: the mention finds the declaration being initialized.
 auto check_own_initializers(const ir_program& program, const scope_model& scopes,
@@ -3882,6 +3968,7 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
     check_own_initializers(program, scopes, diagnostics);
     check_deferred_references(program, scopes, diagnostics);
     check_member_reads(program, scopes, diagnostics);
+    check_namespace_object_reads(program, scopes, diagnostics);
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
         if (declaration.kind == declaration_kind::object &&
             declaration.scope == declaration_scope::namespace_scope &&

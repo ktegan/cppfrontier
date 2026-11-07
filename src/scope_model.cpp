@@ -716,7 +716,8 @@ auto scope_model::outside_function_expression(const entry& value, scope_point po
     -> bool {
     if ((value.kind != entry_kind::object && value.kind != entry_kind::parameter &&
          value.kind != entry_kind::statement_parameter) ||
-        value.is_static_or_alias) {
+        value.is_static_or_alias || scopes_[value.scope].kind == scope_kind::namespace_scope ||
+        scopes_[value.scope].kind == scope_kind::type) {
         return false;
     }
     auto crossed = false;
@@ -727,9 +728,30 @@ auto scope_model::outside_function_expression(const entry& value, scope_point po
     return false;
 }
 
+auto scope_model::overloads(const entry& value) const -> std::vector<const entry*> {
+    auto result = std::vector<const entry*>{};
+    if (value.scope == none) return {&value};
+    const auto& names = scopes_[value.scope].names;
+    if (const auto found = names.find(value.name); found != names.end()) {
+        for (const auto index : found->second) result.push_back(&entries_[index]);
+    }
+    if (result.empty()) result.push_back(&value);
+    return result;
+}
+
 auto scope_model::declared_in(const entry& value, const entry& owner) const -> bool {
     const auto* resolved = resolve(owner);
     return resolved != nullptr && resolved->inner != none && value.scope == resolved->inner;
+}
+
+auto scope_model::overload_has_this(const entry& value) const -> bool {
+    if (value.has_this || value.scope == none) return value.has_this;
+    const auto& names = scopes_[value.scope].names;
+    const auto found = names.find(value.name);
+    return found != names.end() &&
+        std::any_of(found->second.begin(), found->second.end(), [&](std::size_t index) {
+            return entries_[index].kind == entry_kind::function && entries_[index].has_this;
+        });
 }
 
 auto scope_model::declared_by(const statement& value) const -> const entry* {

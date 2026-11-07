@@ -1,0 +1,18 @@
+// Source: functions.md "Loops": a `next` clause follows the condition or
+// range, which may end in a template argument list's `>`. `next` after a `>`
+// that closes no template list is an operand, here a name.
+#include <iostream>
+#include <type_traits>
+#include <vector>
+
+main: () = {
+    i := 0;
+    while i < 3 && std::is_same_v<decltype(i), int> next i++ { std::cout << i; }
+    std::cout << "\n";
+    w: std::vector<int> = (1, 2);
+    for w as std::vector<int> next i++ do (e) { std::cout << e; }
+    std::cout << " " << i << "\n";
+    next := 1;
+    while i > next next i-- { }
+    std::cout << i << "\n";
+}

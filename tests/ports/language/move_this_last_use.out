@@ -10,6 +10,9 @@ constant
 function
   move a
   seven 7
+overloaded
+  copy a
+  name_of a1
 inherited
   move b
 inherited read

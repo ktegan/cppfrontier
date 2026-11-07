@@ -3,6 +3,7 @@
 #include <cppfrontier/translator.hpp>
 
 #include <algorithm>
+#include <limits>
 #include <cctype>
 #include <cstdint>
 #include <future>
@@ -179,26 +180,103 @@ auto keep_first_error_per_statement(const token_list& tokens,
                                     std::vector<diagnostic>& diagnostics, std::size_t first)
     -> void {
     const auto key = [](source_position at) { return std::pair{at.line, at.column}; };
-    auto delimiters = std::vector<std::pair<std::uint32_t, std::uint32_t>>{};
+    auto delimiters = std::vector<std::pair<std::pair<std::uint32_t, std::uint32_t>, char>>{};
     for (const auto& value : tokens) {
         if (value.text == ";" || value.text == "{" || value.text == "}") {
-            delimiters.push_back(key(value.span.begin));
+            delimiters.push_back({key(value.span.begin), value.text.front()});
         }
     }
     std::sort(delimiters.begin(), delimiters.end());
-    auto reported = std::vector<bool>(delimiters.size() + 1);
-    diagnostics.erase(std::remove_if(
-        diagnostics.begin() + static_cast<std::ptrdiff_t>(first), diagnostics.end(),
-        [&](const diagnostic& value) {
-            if (value.severity != diagnostic_severity::error) return false;
-            const auto statement = static_cast<std::size_t>(std::lower_bound(
-                delimiters.begin(), delimiters.end(), key(value.span.begin)) - delimiters.begin());
-            if (reported[statement]) return true;
-            reported[statement] = true;
-            return false;
-        }), diagnostics.end());
+    const auto statement_of = [&](const diagnostic& value) {
+        return static_cast<std::size_t>(std::lower_bound(
+            delimiters.begin(), delimiters.end(), std::pair{key(value.span.begin), '\0'}) -
+            delimiters.begin());
+    };
+    constexpr auto none = std::numeric_limits<std::size_t>::max();
+    // The statement whose `{` opens the block of each statement.
+    auto parent = std::vector<std::size_t>(delimiters.size() + 1, none);
+    auto open = std::vector<std::size_t>{};
+    for (auto index = std::size_t{0}; index < delimiters.size(); ++index) {
+        parent[index] = open.empty() ? none : open.back();
+        if (delimiters[index].second == '{') open.push_back(index);
+        else if (delimiters[index].second == '}' && !open.empty()) open.pop_back();
+    }
+    parent.back() = open.empty() ? none : open.back();
+    auto kept = std::vector<std::size_t>(delimiters.size() + 1, none);
+    for (auto at = first; at < diagnostics.size(); ++at) {
+        if (diagnostics[at].severity != diagnostic_severity::error) continue;
+        auto& chosen = kept[statement_of(diagnostics[at])];
+        if (chosen == none || (diagnostics[chosen].code == "unsupported-capture" &&
+                               key(diagnostics[at].span.begin) <
+                                   key(diagnostics[chosen].span.begin))) {
+            chosen = at;
+        }
+    }
+    // A `$` outside a capture context yields to an earlier error in its
+    // statement or in a statement whose block holds it, which may be the
+    // function expression or postcondition that failed to hold it.
+    for (auto statement = std::size_t{0}; statement < kept.size(); ++statement) {
+        if (kept[statement] == none || diagnostics[kept[statement]].code != "unsupported-capture") {
+            continue;
+        }
+        for (auto outer = parent[statement]; outer != none; outer = parent[outer]) {
+            if (kept[outer] != none) {
+                kept[statement] = none;
+                break;
+            }
+        }
+    }
+    auto result = std::vector<diagnostic>(diagnostics.begin(),
+        diagnostics.begin() + static_cast<std::ptrdiff_t>(first));
+    for (auto at = first; at < diagnostics.size(); ++at) {
+        if (diagnostics[at].severity != diagnostic_severity::error ||
+            kept[statement_of(diagnostics[at])] == at) {
+            result.push_back(std::move(diagnostics[at]));
+        }
+    }
+    diagnostics = std::move(result);
 }
 
+
+// Drops an unused-name error for a loop that contains another error, which
+// may hide the jump that uses the name. The loop ends at the `}` that closes
+// the first `{` after its name, or at a `;` before it.
+auto drop_hidden_unused_labels(const token_list& tokens, std::vector<diagnostic>& diagnostics)
+    -> void {
+    const auto key = [](source_position at) { return std::pair{at.line, at.column}; };
+    const auto hidden = [&](const diagnostic& value) {
+        if (value.code != "unused-loop-label") return false;
+        auto position = static_cast<std::size_t>(std::find_if(tokens.begin(), tokens.end(),
+            [&](const token& at) { return key(at.span.begin) == key(value.span.begin); }) -
+            tokens.begin());
+        auto depth = 0;
+        auto braced = false;
+        for (; position < tokens.size(); ++position) {
+            const auto& text = tokens[position].text;
+            if (text == "(" || text == "[" || text == "{") {
+                braced = braced || (text == "{" && depth == 0);
+                ++depth;
+            }
+            else if (text == ")" || text == "]" || text == "}") {
+                if (--depth == 0 && braced && text == "}") break;
+                if (depth < 0) break;
+            }
+            else if (text == ";" && depth == 0) break;
+        }
+        if (position >= tokens.size()) return false;
+        const auto end = key(tokens[position].span.end);
+        return std::any_of(diagnostics.begin(), diagnostics.end(), [&](const diagnostic& other) {
+            return other.severity == diagnostic_severity::error &&
+                other.code != "unused-loop-label" && key(value.span.begin) <= key(other.span.begin) &&
+                key(other.span.begin) <= end;
+        });
+    };
+    auto keep = std::vector<diagnostic>{};
+    for (const auto& value : diagnostics) {
+        if (!hidden(value)) keep.push_back(value);
+    }
+    diagnostics = std::move(keep);
+}
 }
 
 translation_result translator::translate_source(const std::string& source_data,
@@ -226,6 +304,16 @@ translation_result translator::translate_source(const std::string& source_data,
                     "` are reserved for the translator"});
             }
         }
+        // A repeated ':' or '=' is reported and read as one.
+        tokens.erase(std::unique(tokens.begin(), tokens.end(),
+            [&](const token& left, const token& right) {
+                if ((left.text != ":" && left.text != "=") || right.text != left.text) return false;
+                result.diagnostics.push_back({"repeated-token", diagnostic_severity::error,
+                    right.span, left.text == ":"
+                        ? "a declaration has one ':' before its type - remove this one"
+                        : "'=' is repeated - remove this one"});
+                return true;
+            }), tokens.end());
         auto extracted = extract_function_expressions(std::move(tokens),
                                                       program.function_expressions.size());
         auto section_tokens = std::move(extracted.tokens);
@@ -257,6 +345,7 @@ translation_result translator::translate_source(const std::string& source_data,
     }
     result.tokens = std::move(all_tokens);
     keep_first_error_per_statement(result.tokens, result.diagnostics, source_checks);
+    drop_hidden_unused_labels(result.tokens, result.diagnostics);
     // With `patterns`, a missing `is _` is checked after reflection.
     const auto is_parse_error = [&](const diagnostic& value) {
         return value.severity == diagnostic_severity::error &&
@@ -311,15 +400,59 @@ translation_result translator::translate_source(const std::string& source_data,
     for (const auto& declaration : program.declarations) {
         reserve_template_parameters(reserve_template_parameters, declaration);
     }
+    // A declaration has the tokens up to the next one, which recovery from
+    // its error skips.
     auto recovered = std::vector<source_span>{};
-    for (const auto& declaration : program.declarations) {
+    for (auto index = std::size_t{0}; index < program.declarations.size(); ++index) {
+        auto span = program.declarations[index].span;
+        if (index + 1 < program.declarations.size()) {
+            span.end = program.declarations[index + 1].span.begin;
+        }
         if (std::any_of(result.diagnostics.begin(), result.diagnostics.end(),
                         [&](const diagnostic& value) {
-                            return is_parse_error(value) &&
-                                contains(declaration.span, value.span.begin);
+                            return is_parse_error(value) && contains(span, value.span.begin);
                         })) {
-            recovered.push_back(declaration.span);
+            recovered.push_back(span);
         }
+    }
+    // An error outside every declaration's header and every function and
+    // object, as in a type's member list, may have dropped a declaration that
+    // other declarations use.
+    auto members = std::vector<source_span>{};
+    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
+        auto span = declaration.span;
+        if (declaration.kind == declaration_kind::type ||
+            declaration.kind == declaration_kind::namespace_node) {
+            auto body = std::lower_bound(result.tokens.begin(), result.tokens.end(), span.begin,
+                [](const token& value, const source_position& at) {
+                    return std::pair{value.span.begin.line, value.span.begin.column} <
+                        std::pair{at.line, at.column};
+                });
+            while (body != result.tokens.end() && body->text != "{" &&
+                   contains(span, body->span.begin)) {
+                ++body;
+            }
+            if (body != result.tokens.end() && body->text == "{") span.end = body->span.begin;
+        }
+        members.push_back(span);
+    });
+    const auto declaration_dropped = std::any_of(
+        result.diagnostics.begin() + static_cast<std::ptrdiff_t>(source_checks),
+        result.diagnostics.end(), [&](const diagnostic& value) {
+            return is_parse_error(value) &&
+                std::none_of(members.begin(), members.end(), [&](const source_span& span) {
+                    return contains(span, value.span.begin);
+                });
+        });
+    // A mixed 'is' and 'as', and with `patterns` a missing `is _`, is
+    // confirmed by the parse and the metafunctions of the declarations it
+    // uses, so it is not reported when one may have been dropped.
+    if (declaration_dropped) {
+        std::erase_if(result.diagnostics, [&](const diagnostic& value) {
+            return value.code == "mixed-is-as" ||
+                (result.options.experiments.enabled("patterns") &&
+                 value.code == "invalid-inspect" && value.message == inspect_wildcard_message);
+        });
     }
     auto reflected = apply_reflection(std::move(program), result.options.experiments);
     ir_detail::visit_declarations(reflected.program.declarations,
@@ -333,8 +466,10 @@ translation_result translator::translate_source(const std::string& source_data,
         }
     });
     // Metafunctions and the flow analyses see the declarations that recovery
-    // from a syntax error left, so they report nothing on a declaration with one.
+    // from a syntax error left, so they report nothing on a declaration with
+    // one, nor on any after a declaration may have been dropped.
     const auto in_recovered = [&](const diagnostic& value) {
+        if (declaration_dropped) return true;
         return std::any_of(recovered.begin(), recovered.end(), [&](const source_span& span) {
             return contains(span, value.span.begin);
         });
@@ -362,7 +497,7 @@ translation_result translator::translate_source(const std::string& source_data,
                                result.diagnostics);
     }
     if (result.options.experiments.enabled("try-operator")) {
-        auto try_issues = check_try_operator(result.program, result.tokens);
+        auto try_issues = check_try_operator(result.program, scopes, result.tokens);
         result.diagnostics.insert(result.diagnostics.end(), try_issues.begin(), try_issues.end());
     }
     if (result.options.experiments.enabled("exclusivity")) {

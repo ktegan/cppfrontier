@@ -137,9 +137,45 @@ auto begins_cpp2_declaration(std::string_view text, const experiment_set& experi
             if (text.substr(position, 2) == "[]") position += 2;
         }
     }
+    // `a::b: namespace = { }`, a qualified name declared as Cpp2, which the
+    // parser diagnoses; one followed by another `:` may be Cpp1.
+    auto qualified = false;
+    while (name != "operator" && text.substr(position, 2) == "::" && position + 2 < text.size() &&
+           (std::isalpha(static_cast<unsigned char>(text[position + 2])) || text[position + 2] == '_')) {
+        qualified = true;
+        position += 2;
+        while (position < text.size() && is_identifier_character(text[position])) ++position;
+    }
     skip_blanks();
-    return position < text.size() && text[position] == ':' &&
-        (position + 1 == text.size() || text[position + 1] != ':');
+    if (position >= text.size() || text[position] != ':' ||
+        (position + 1 < text.size() && text[position + 1] == ':')) {
+        return false;
+    }
+    // `enum : int { A };` and `struct : B { } b;`, an unnamed Cpp1 enum or
+    // class with a base, where a Cpp2 declaration of that name has `=`
+    // before its `{`.
+    if (name == "enum" || name == "struct" || name == "class" || name == "union") {
+        const auto mark = text.find_first_of("{=;", position + 1);
+        if (mark != std::string_view::npos && text[mark] == '{') return false;
+    }
+    // `module :private;`, which begins a private module fragment.
+    if (name == "module") {
+        const auto rest = trimmed(text.substr(position + 1));
+        if (rest.starts_with("private") &&
+            (rest.size() == 7 || !is_identifier_character(rest[7]))) {
+            return false;
+        }
+    }
+    if (!qualified) return true;
+    ++position;
+    skip_blanks();
+    const auto rest = text.substr(position);
+    const auto starts_word = [&](std::string_view word) {
+        return rest.starts_with(word) &&
+            (rest.size() == word.size() || !is_identifier_character(rest[word.size()]));
+    };
+    return rest.starts_with('=') || rest.starts_with('@') || rest.starts_with('<') ||
+        starts_word("namespace") || starts_word("type");
 }
 
 // The name of the directive on a line that begins with `#`.
@@ -320,9 +356,13 @@ auto categorize_lines(std::string_view text, const experiment_set& experiments)
             braces = line_braces;
             cpp2_depth += scanned.depth_delta;
             cpp2_braces += scanned.brace_delta;
-            // A `}` that closes a requires-expression does not end it.
-            if (cpp2_depth <= 0 && cpp2_braces <= 0 &&
-                (scanned.last_code == ';' || (scanned.last_code == '}' && braces.initializer))) {
+            // A `}` that closes a requires-expression does not end it; one that
+            // closes its body does, though a `(` or `[` is left open in it, and
+            // so does one that closes no `{` of it.
+            if (cpp2_braces < 0 ||
+                (cpp2_braces == 0 &&
+                 ((cpp2_depth <= 0 && scanned.last_code == ';') ||
+                  (scanned.last_code == '}' && braces.initializer)))) {
                 in_cpp2 = false;
                 cpp2_depth = 0;
                 cpp2_braces = 0;

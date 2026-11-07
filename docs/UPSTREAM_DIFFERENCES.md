@@ -143,8 +143,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   declares it with the types, where it does not compile.
 - A using-directive may precede the namespace it names, which is declared
   first; upstream emits the directive before any declaration of it.
-- A `==` (constexpr) function that names no Cpp2 type and no later function is
-  defined at its source position, so a file-scope Cpp1 `static_assert` after
+- A `==` (constexpr) function that names no Cpp2 type declared after it and no
+  later function is defined at its source position, so a file-scope Cpp1 `static_assert` after
   it can call it (#1074).
 - A type-scope alias whose type names its enclosing class template, bare
   (`zero: w == (T());`) or nested in another template, is defined as
@@ -189,6 +189,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   (`if_consteval` port), and an `else if` after one is braced, since their
   else must be a compound statement; upstream emits `if (consteval)`, which
   does not compile.
+- An unnamed object `:T = v` may be an operand of an `if`, `while` or `do`
+  condition without parentheses, `if b > :int = 0 { }`, as declarations.md
+  allows in any expression; its `=` is its initializer
+  (`condition_typed_values` port). Upstream rejects it.
 - `return;` is accepted in a function declared `-> void`, as functions.md
   allows; upstream rejects it.
 - A `-> forward const T` member of an `in this` receiver returns
@@ -293,7 +297,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - A qualified UFCS call is a direct call: `x.N::f(args)` is `N::f(x, args)`,
   or the member call `x.N::f(args)` when `N::f` is a function with a
   `this` parameter of a type declared here or `N` is a base of the enclosing
-  type or an element of its pack of bases, and
+  type or an element of its pack of bases (when `N::f` has overloads both
+  with and without `this`, it is upstream's `CPP2_UFCS(N::f)(x, args)`), and
   `123.u8()` is `cpp2::u8(123)`. Upstream emits `CPP2_UFCS(N::f)(x, args)`,
   whose member test GCC 15 rejects, so `vec.std::ranges::sort()` does not
   compile with GCC 15.
@@ -473,7 +478,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `int` and takes no `return` (`void-main-return`); upstream accepts `return;`
   there.
 - A function type's parameter that is `*(int)`, `*(x)`, `this`, has a default
-  or is a pack is diagnosed, where upstream emits invalid Cpp1.
+  or is a pack is diagnosed, as is a function type without `-> R`,
+  `*(x: int)`, where upstream emits invalid Cpp1.
 - A pack of function pointers, `fs...: *(x: int) -> int`, deduces its
   elements as any typed pack does; upstream drops the pack's name.
 - Every prefix `*` is rejected, including `2 * *p`, since common.md lists only
@@ -534,6 +540,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   in the Cpp1 compile. Upstream rejects only a literal and a postfix `&` or
   `~`, and accepts `-> forward const int = x + 1;`, which returns a dangling
   reference.
+- A namespace-scope object whose initializer reads one declared later,
+  `a: int = b + 1;` before `b: int = f();`, is `use-before-initialization`,
+  as a data member's default initializer is; upstream reads the object
+  before it is initialized.
 - An object named `_` with a deduced type (`_ := f();`, `_: _ = f();`,
   `_: const _ = f();`) is `anonymous-object` in every scope, with upstream's
   message and at the name. Upstream gives that message for a local; it
@@ -632,7 +642,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   there.
 - `inspect: ...` at the start of a declaration declares `inspect`; upstream
   reports an `inspect` statement.
-- An escaped passing style is a parameter name, as `(__identifier__in: int)`;
+- An escaped passing style is a name, as `(__identifier__in: int)`, a
+  statement parameter `(__identifier__in := 1)`, a parameter type
+  `(x: __identifier__in)` or a return type `-> __identifier__forward`;
   upstream rejects it. `__identifier__1` is a lexical error; upstream emits
   the Cpp1 name `1`.
 - A typed value with no initializer after `(` or `,`, as in
@@ -748,7 +760,7 @@ these differences.
   statements, and generated `@struct`-style constructors, are not rewritten
   for last use; upstream forwards `a_` there.
 - In a `move this` member function, a nested type, a type alias, an `==`
-  member or a function without `this` is not part of the object, so a
+  member or a function with no overload that has `this` is not part of the object, so a
   mention of one is not a use of `this` and is not moved; upstream emits
   `cpp2::move(*this).inner()`, which does not compile. The last mention of
   an inherited member moves it, a template base's member included,
@@ -1099,8 +1111,9 @@ these differences.
 - Every error is reported, where upstream reports some only once and stops at
   the first lex or parse error: the first syntax error of each statement, and
   no metafunction or flow-analysis diagnostic on a declaration that has one,
-  since those see what recovery left. Upstream reports an unmatched `#else`
-  one line late.
+  since those see what recovery left, nor on any declaration once an error
+  outside every declaration header, function and object may have dropped a
+  declaration. Upstream reports an unmatched `#else` one line late.
 - Upstream's summary lines, such as `null initialization detected` and
   `==> program violates lifetime safety guarantee`, are not printed.
 - An input whose output path an earlier input already writes
@@ -1128,9 +1141,15 @@ these differences.
 - Only the first branch of an `#if`/`#elif`/`#else` counts Cpp1 braces, as
   if it were taken. Upstream counts every branch, and counts once when every
   branch, `#else` included, opens the same number.
+- A line that declares a qualified name as Cpp2, `a::b: namespace = { }`,
+  is Cpp2 and diagnosed (`qualified-declaration-name`); upstream copies it as
+  a Cpp1 line, which does not compile.
 - A line whose name is followed by a block comment and `:`, as
   `g /* c */ : () = ...`, begins a Cpp2 declaration; upstream reads it as
   Cpp1.
+- A line `enum : int { ... };` or `struct : B { } b;`, an unnamed enum or
+  class with a base, and `module :private;` are Cpp1; upstream reads them as
+  Cpp2 declarations and rejects them.
 - A leading UTF-8 byte order mark is skipped; upstream reads the file as Cpp1.
 - `#include "x.h2"` followed by a comment, spaces or the carriage return of
   a CRLF line includes `x.h`; upstream changes the line only when it ends

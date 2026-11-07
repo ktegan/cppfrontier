@@ -1,0 +1,19 @@
+// Source: declarations.md "Unnamed declarations": `_` names an anonymous
+// object, object alias or namespace; a function, type, type alias or concept
+// named `_` is diagnosed, in every scope.
+// expect-error: (9,1): error: '_' (wildcard) may not be the name of a function or type - it may only be used as the name of an anonymous object, object alias, or namespace
+// expect-error: (10,1): error: '_' (wildcard) may not be the name of a function or type - it may only be used as the name of an anonymous object, object alias, or namespace
+// expect-error: (11,1): error: '_' (wildcard) may not be the name of a function or type - it may only be used as the name of an anonymous object, object alias, or namespace
+// expect-error: (13,5): error: '_' (wildcard) may not be the name of a function or type - it may only be used as the name of an anonymous object, object alias, or namespace
+// expect-error: (17,5): error: '_' (wildcard) may not be the name of a function or type - it may only be used as the name of an anonymous object, object alias, or namespace
+_: () = { }
+_: type == int;
+_: <T> concept = true;
+t: type = {
+    _: (this) = { }
+}
+_: namespace = { helper: () -> int = 1; }
+main: () = {
+    _: type == int;
+    _: int == helper();
+}

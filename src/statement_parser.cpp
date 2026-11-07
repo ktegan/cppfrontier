@@ -35,7 +35,11 @@ auto is_statement_keyword(const token& word, bool comprehension) -> bool {
 auto begins_statement_after_operand(const token_list& tokens, std::size_t position,
                                     bool comprehension) -> bool {
     const auto& word = tokens[position];
-    if (position == 0 || word.text == "do" || !is_statement_keyword(word, comprehension)) {
+    // A declaration `name: ...` or `name := ...` also begins a statement.
+    const auto declares = is_declaration_name(word) && position + 1 < tokens.size() &&
+        (tokens[position + 1].text == ":" || tokens[position + 1].text == ":=");
+    if (position == 0 || word.text == "do" ||
+        (!declares && !is_statement_keyword(word, comprehension))) {
         return false;
     }
     const auto& previous = tokens[position - 1];
@@ -44,7 +48,7 @@ auto begins_statement_after_operand(const token_list& tokens, std::size_t positi
         previous.kind == token_kind::string_literal ||
         previous.kind == token_kind::character_literal ||
         previous.kind == token_kind::pointer_dereference || previous.text == ")" ||
-        previous.text == "]" || previous.text == "++" || previous.text == "--" ||
+        previous.text == "]" || previous.text == "}" || previous.text == "++" || previous.text == "--" ||
         previous.text == "this" || previous.text == "true" || previous.text == "false" ||
         previous.text == "nullptr";
 }
@@ -69,7 +73,6 @@ auto is_single_operand_expression(const token_list& tokens, std::size_t begin, s
     ++position;
     if (position == end) return true;
     if (tokens[position].kind != token_kind::punctuation) return false;
-    if (tokens[position].text == "::") return true;
     if (tokens[position].text == "." || tokens[position].text == "->") {
         ++position;
         return position + 1 == end && is_operand_token(tokens[position]);
@@ -469,6 +472,33 @@ auto block_parser::parse_statement(const token& current) -> step {
          context.token_at(index + 2).text == "for" ||
          context.token_at(index + 2).text == "do");
     if (is_loop_or_branch || is_labeled_loop) return parse_loop_or_branch(current, is_labeled_loop);
+    // `lp: (copy i := 0) while ...` puts a loop's statement parameters after its name.
+    if (is_declaration_name(current) && context.token_at(index + 1).text == ":" &&
+        context.token_at(index + 2).text == "(") {
+        const auto close = bracket_close(tokens, index + 2, tokens.size() - 1);
+        const auto& loop = context.token_at(close ? *close + 1 : index);
+        if (close && loop.kind == token_kind::keyword &&
+            (loop.text == "while" || loop.text == "for" || loop.text == "do")) {
+            context.add_diagnostic(
+                "labeled-statement-parameters", diagnostic_severity::error, current.span,
+                current.text + ": a loop's statement parameters go before its name, as in '(" +
+                    context.syntax_text(index + 3, *close) + ") " + current.text + ": " +
+                    loop.text + " ...'");
+            flush();
+            index += 2;
+            statement_begin = index;
+            return step::next;
+        }
+    }
+    if (is_declaration_name(current) && context.token_at(index + 1).text == ":" &&
+        context.token_at(index + 2).kind == token_kind::keyword &&
+        context.token_at(index + 2).text == "if") {
+        context.add_diagnostic("labeled-if", diagnostic_severity::error, current.span,
+                               current.text + ": only a 'while', 'do' or 'for' loop can have a name");
+        flush();
+        index += 2;
+        return parse_loop_or_branch(context.token_at(index), false);
+    }
     if (current.kind == token_kind::keyword && current.text == "else") return parse_else(current);
     if (current.text == "break" || current.text == "continue") return parse_jump(current);
     if (current.text == ";") {
@@ -559,13 +589,31 @@ auto block_parser::flush() -> void {
         const auto& name = tokens[*operand];
         const auto& next = context.token_at(*operand + 1).text;
         const auto type = context.syntax_text(statement_begin, *operand);
-        const auto cpp1_declaration = is_declaration_name(name) &&
-            (next == "=" || next == "{" || next == "(" ||
+        // The type is a name, as `T` or `N::T`, not a call or member access.
+        const auto type_is_name = std::all_of(tokens.begin() + statement_begin,
+            tokens.begin() + *operand, [](const token& value) {
+                return value.kind == token_kind::identifier || value.kind == token_kind::keyword;
+            });
+        const auto arguments_close = next == "("
+            ? bracket_close(tokens, *operand + 1, index) : std::nullopt;
+        const auto cpp1_declaration = type_is_name && is_declaration_name(name) &&
+            (next == "=" || next == "{" ||
+             (arguments_close && context.token_at(*arguments_close + 1).text == ";") ||
              (next == ";" && (is_builtin_type_name(type) ||
                               type.find("::") != std::string::npos)));
+        // `while c { } next i++;` writes a loop's next clause after its body.
+        const auto misplaced_next = tokens[statement_begin].text == "next" &&
+            *operand == statement_begin + 1 && !statements.empty() &&
+            statements.back()->is<statement::loop_form>() &&
+            statements.back()->kind != statement_kind::do_statement;
         context.add_diagnostic(
             "invalid-statement-expression", diagnostic_severity::error,
-            tokens[statement_begin].span, !cpp1_declaration
+            tokens[statement_begin].span, misplaced_next
+                ? std::string{"a loop's 'next' clause goes before its body, as in "} +
+                      (statements.back()->kind == statement_kind::for_statement
+                           ? "'for r next i++ do (x) { ... }'"
+                           : "'while i < n next i++ { ... }'")
+                : !cpp1_declaration
                 ? std::string{"invalid statement expression"}
                 : type == "auto"
                 ? "to define a variable " + name.text + " with deduced type, write '" +
@@ -639,6 +687,11 @@ auto block_parser::flush() -> void {
             // `name :== value` lexes as `:=` `=` and declares a deduced alias.
             const auto is_deduced_alias = inferred && prefix.name + 3 < index &&
                 tokens[prefix.name + 2].text == "=";
+            if (is_deduced_alias && prefix.is_static) {
+                context.add_diagnostic(
+                    "static-alias", diagnostic_severity::error, span,
+                    "'static' is only allowed on function-local objects, not aliases");
+            }
             const auto initializer_begin = inferred
                 ? prefix.name + (is_deduced_alias ? 3 : 2) : prefix.name + 3;
             // `x := i32 = 300` assigns to a type; `x: i32 = 300` was meant.
@@ -723,6 +776,9 @@ auto block_parser::flush() -> void {
                 statement_begin = index;
                 saw_expression_start = false;
                 return;
+            }
+            if (alias->is_type_alias && tokens[prefix.name].text == "_") {
+                context.add_wildcard_name_diagnostic(tokens[prefix.name].span);
             }
             const auto statement_end = index > 0 && tokens[index - 1].text == ";" ?
                 index - 1 : index;
@@ -850,8 +906,15 @@ auto block_parser::check_condition(std::size_t begin, std::size_t end) -> void {
         ++begin;
         --end;
     }
+    // The `=` of an unnamed object `:T = v` is its initializer.
+    auto typed_value = false;
     const auto found = find_top_level(tokens, begin, end, angle_rule::expression,
         [&](std::size_t position) {
+            if (tokens[position].text == ":") typed_value = true;
+            else if (typed_value && tokens[position].text == "=") {
+                typed_value = false;
+                return false;
+            }
             return std::find(assignments.begin(), assignments.end(), tokens[position].text) !=
                 assignments.end();
         });
@@ -1004,8 +1067,13 @@ auto block_parser::parse_loop_or_branch(const token& current, bool is_labeled_lo
     }
     else {
         const auto condition_begin = index;
+        // `next` before the range is a misplaced next clause, unless what
+        // follows it continues an operand: `for next do (x)` iterates `next`.
+        const auto& after = context.token_at(index + 1);
         if (current_statement->kind == statement_kind::for_statement &&
-            context.token_at(index).text == "next") {
+            context.token_at(index).text == "next" && after.kind != token_kind::punctuation &&
+            after.text != "do" && after.text != "next" && after.text != "is" &&
+            after.text != "as") {
             context.add_diagnostic(
                 "unexpected-for-next-clause", diagnostic_severity::error,
                 context.token_at(index).span,
@@ -1013,8 +1081,9 @@ auto block_parser::parse_loop_or_branch(const token& current, bool is_labeled_lo
             );
             ++index;
         }
-        // `next` starts a loop's next clause where it follows an operand; elsewhere
-        // it is an ordinary name.
+        // `next` starts a loop's next clause where it follows an operand, a
+        // template list's `>` included; elsewhere it is an ordinary name.
+        auto template_closes = std::vector<std::size_t>{};
         const auto is_next_clause = [&](std::size_t at) {
             if (context.token_at(at).text != "next" || at == condition_begin ||
                 current_statement->kind == statement_kind::if_statement) {
@@ -1024,10 +1093,17 @@ auto block_parser::parse_loop_or_branch(const token& current, bool is_labeled_lo
             return previous.kind != token_kind::punctuation || previous.text == ")" ||
                 previous.text == "]" || previous.text == "}" || previous.text == "++" ||
                 previous.text == "--" ||
-                previous.text == "*" || previous.text == "&";
+                previous.text == "*" || previous.text == "&" ||
+                std::find(template_closes.begin(), template_closes.end(), at - 1) !=
+                    template_closes.end();
         };
         skip_condition([&](std::size_t at) {
             const auto& text = context.token_at(at).text;
+            if (text == "<") {
+                if (const auto close = template_list_close(tokens, at, tokens.size(), false)) {
+                    template_closes.push_back(*close);
+                }
+            }
             return text == "{" || text == ";" || text == "}" || is_next_clause(at) ||
                 text == "do";
         });
@@ -1130,9 +1206,10 @@ auto block_parser::parse_loop_or_branch(const token& current, bool is_labeled_lo
             ++index;
             if (context.token_at(index).text != "{") {
                 auto body_index = index;
+                const auto reported = context.diagnostic_count();
                 parse_block(body, body_index, terminating_token,
                             depth + 1, true);
-                if (body_index == index) {
+                if (body_index == index && context.diagnostic_count() == reported) {
                     context.add_diagnostic(
                         "expected-body", diagnostic_severity::error,
                         context.token_at(index).span,
@@ -1329,8 +1406,7 @@ auto block_parser::parse_return(const token& current) -> step {
     ++index;
     // `return :T = value;` returns a typed temporary.
     const auto typed_temporary = context.token_at(index).text == ":" &&
-        (context.token_at(index + 1).kind == token_kind::identifier ||
-         context.token_at(index + 1).text == "::");
+        is_type_start(tokens, index + 1);
     // A function expression that extraction left in place is incomplete.
     const auto function_expression = context.token_at(index).text == ":" &&
         (context.token_at(index + 1).text == "(" || context.token_at(index + 1).text == "<");
@@ -1341,10 +1417,24 @@ auto block_parser::parse_return(const token& current) -> step {
             context.token_at(index).span, "expected an expression after 'return'");
     }
     // Brackets within the value, as in `return inspect x -> T { ... };`, are nested.
+    auto unclosed = std::optional<std::size_t>{};
     index = find_top_level(tokens, index, tokens.size() - 1, angle_rule::expression,
         [&](std::size_t position) {
             return is_terminator(tokens[position]) || tokens[position].text == ";";
-        });
+        },
+        [&](std::size_t open) { if (!unclosed) unclosed = open; });
+    if (unclosed && tokens[*unclosed].text != "{") {
+        const auto parenthesis = tokens[*unclosed].text == "(";
+        context.add_diagnostic(
+            parenthesis ? "unmatched-open-parenthesis" : "unmatched-open-bracket",
+            diagnostic_severity::error, tokens[*unclosed].span,
+            parenthesis ? "expected ')'" : "expected ']'");
+        index = unclosed_end(tokens, *unclosed, index);
+        if (context.token_at(index).text == ";") ++index;
+        statement_begin = index;
+        saw_expression_start = false;
+        return step::next;
+    }
     auto return_begin = statement_begin + 1;
     auto return_end = index;
     expect_semicolon("'return' statement");
@@ -1583,13 +1673,31 @@ auto block_parser::parse_statement_parameters(const token& current) -> step {
     const auto scan = bracket_close(tokens, index, tokens.size() - 1);
     if (!scan) return step::unhandled;
     const auto close = *scan;
+    // A `(...)` that a block or loop follows cannot be an expression.
+    const auto& after = context.token_at(close + 1);
+    const auto before_statement = after.text == "{" ||
+        (after.kind == token_kind::keyword &&
+         (after.text == "while" || after.text == "do" || after.text == "for")) ||
+        (after.kind == token_kind::identifier && context.token_at(close + 2).text == ":" &&
+         (context.token_at(close + 3).text == "while" ||
+          context.token_at(close + 3).text == "do" || context.token_at(close + 3).text == "for"));
     auto parameters = std::vector<initialized_parameter>{};
     auto position = index + 1;
     while (position < close) {
         const auto head = position;
-        if (context.parameter_passing_style(tokens[position].text)) ++position;
-        if (position + 1 >= close || !is_declaration_name(tokens[position])) return step::unhandled;
-        const auto separator = tokens[position + 1].text;
+        if (context.parameter_passing_style(tokens[position])) ++position;
+        if (position >= close || !is_declaration_name(tokens[position])) return step::unhandled;
+        const auto separator = position + 1 < close ? tokens[position + 1].text : ")";
+        if ((separator == "," || separator == ")") && before_statement) {
+            auto value = parameter{};
+            if (!context.parse_parameter_range(head, position + 1, value)) return step::unhandled;
+            context.add_diagnostic("statement-parameter-initializer",
+                                   diagnostic_severity::error, value.name_span,
+                                   "a statement parameter requires an initializer");
+            parameters.push_back({std::move(value), {}});
+            position += 2;
+            continue;
+        }
         // Only `out`, `move` and `forward` mark an argument, so `(copy i = 0)`
         // is a statement parameter missing its `:`.
         if (separator == "=" && position != head && tokens[head].text != "out" &&
@@ -1613,11 +1721,14 @@ auto block_parser::parse_statement_parameters(const token& current) -> step {
                 else if (value == ")" || value == "]") --groups;
                 else if (value == "<") ++angles;
                 else if (value == ">") --angles;
-                else if (groups == 0 && angles == 0 && (value == "=" || value == ",")) break;
+                else if (groups == 0 && angles == 0 &&
+                         (value == "=" || value == "==" || value == ",")) {
+                    break;
+                }
             }
             // `name: type` cannot begin an expression, so this is a statement
             // parameter missing its initializer.
-            if (equals >= close || tokens[equals].text != "=") {
+            if (equals >= close || (tokens[equals].text != "=" && tokens[equals].text != "==")) {
                 auto value = parameter{};
                 if (!context.parse_parameter_range(head, equals, value)) return step::unhandled;
                 context.add_diagnostic("statement-parameter-initializer",
@@ -1627,6 +1738,14 @@ auto block_parser::parse_statement_parameters(const token& current) -> step {
                 position = equals < close ? equals + 1 : equals;
                 continue;
             }
+        }
+        // `name :== value` lexes as `:=` `=`.
+        if (separator == ":=" && equals + 1 < close && tokens[equals + 1].text == "=") ++equals;
+        if (tokens[equals].text == "==" || (separator == ":=" && equals != position + 1)) {
+            context.add_diagnostic("statement-parameter-declaration",
+                                   diagnostic_severity::error, tokens[position + 1].span,
+                                   "a statement parameter is an object, declared 'name := value' "
+                                   "or 'name: type = value', not an alias with '=='");
         }
         auto end = equals + 1;
         for (auto groups = 0; end < close; ++end) {
@@ -1651,7 +1770,7 @@ auto block_parser::parse_statement_parameters(const token& current) -> step {
         parameters.push_back({std::move(value), std::move(initializer)});
         position = end < close ? end + 1 : end;
     }
-    if (parameters.empty()) return step::unhandled;
+    if (parameters.empty() && !(close == index + 1 && before_statement)) return step::unhandled;
 
     auto current_statement = std::make_unique<statement>(statement_kind::block);
     current_statement->span = current.span;
@@ -1968,10 +2087,8 @@ auto block_parser::parse_expression_statement(const token& current) -> step {
                 : open == "[" ? "unmatched-open-bracket" : "unmatched-open-brace",
             diagnostic_severity::error, tokens[*unclosed].span,
             open == "(" ? "expected ')'" : open == "[" ? "expected ']'" : "expected '}'");
-        // The statement ends at the first `;` after the open bracket.
-        auto end = *unclosed;
-        while (end < index && tokens[end].text != ";") ++end;
-        if (end < index) index = end + 1;
+        // The statement ends at the `;` after the open bracket.
+        if (const auto end = unclosed_end(tokens, *unclosed, index); end < index) index = end + 1;
         statement_begin = index;
         saw_expression_start = false;
         return step::next;
@@ -2008,7 +2125,8 @@ auto block_parser::parse_expression_statement(const token& current) -> step {
         else if (next.text == ";") {
             ++index;
         }
-        else if (next.kind == token_kind::keyword) {
+        else if (next.kind == token_kind::keyword ||
+                 begins_statement_after_operand(tokens, index, comprehension)) {
             missing_semicolon = true;
         }
     }
@@ -2038,7 +2156,7 @@ auto statement_parser::parse_block(std::vector<std::unique_ptr<statement>>& stat
     if (depth > max_nesting_depth) {
         context.add_diagnostic(
             "statement-depth-limit-exceeded", diagnostic_severity::error,
-            terminating_token.span,
+            context.token_at(index).span,
             "statements are nested more than " + std::to_string(max_nesting_depth) +
                 " levels deep");
         return;

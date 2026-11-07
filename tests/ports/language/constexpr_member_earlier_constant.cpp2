@@ -1,0 +1,38 @@
+// Source: hello-world.md "Order-independent by default": a constexpr member
+// function that names only earlier constants, and the constexpr functions
+// and constants they name, is defined in its type, so a later type's member
+// can evaluate it; also across namespaces and through a macro. A deduced
+// constexpr function and one it calls that calls it back, directly or
+// through another, are defined with the deduced one first.
+#define SIX 6
+k: int == 4;
+u: type = { public f: () -> int == k * 2; }
+C: type = { public arr: std::array<int, u::f()> = (); }
+later: () -> int == 3;
+j: int == later() + 1;
+N: namespace = {
+    base: int == 3;
+    twice: (x: int) -> int == x * 2;
+    M: namespace = { m: int == twice(base) + 1; }
+}
+q: int == SIX;
+v: type = {
+    public f: () -> int == j * 2;
+    public g: () -> int == N::M::m * 2;
+    public h: () -> int == q + N::twice(1);
+}
+D: type = {
+    public a: std::array<int, v::f()> = ();
+    public b: std::array<int, v::g()> = ();
+    public c: std::array<int, v::h()> = ();
+}
+up: (n: int) -> _ == { if n <= 0 { return 0; } return down(n - 1) + 1; }
+down: (n: int) -> int == { if n <= 0 { return 2; } return up(n - 1); }
+a: (n: int) -> _ == { if n <= 0 { return 0; } return b(n - 1) + 1; }
+b: (n: int) -> int == { if n <= 0 { return 1; } return c(n - 1); }
+c: (n: int) -> int == { if n <= 0 { return 2; } return a(n - 1); }
+main: () = {
+    d: D = ();
+    std::cout << C().arr.ssize() << " " << d.a.ssize() << " " << d.b.ssize() << " "
+              << d.c.ssize() << " " << up(3) << " " << a(5) << "\n";
+}

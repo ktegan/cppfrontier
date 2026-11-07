@@ -247,7 +247,39 @@
      bool invoke = true;
  };
  
-@@ -2907,6 +2975,51 @@
+@@ -2462,19 +2530,6 @@
+         }
+     }
+ 
+-    //  When the first & last types are different, use a CTAD deduction guide
+-    //  to find the `std::common_type` for them, if one exists. See below
+-    //  after the class definition for the deduction guide.
+-    template <typename U>
+-        requires has_common_type<T, U>
+-    range(
+-        T const& f,
+-        U const& l,
+-        bool     include_last = false
+-    )
+-        : range(f, l, include_last)
+-    {}
+-
+     class iterator 
+     {
+         TT first = T{};
+@@ -2610,8 +2665,9 @@
+     }
+ };
+ 
+-//  CTAD deduction guide for the `range` constructor that takes two different types.
+-//  Deduces the `std::common_type` for them, if one exists.
++//  CTAD deduction guide for a `range` whose first and last have different types.
++//  Deduces the `std::common_type` for them, if one exists, which the constructor
++//  converts both to.
+ template <typename T, typename U>
+     requires has_common_type<T, U>
+ range(
+@@ -2907,6 +2963,51 @@
  
  
  
@@ -299,7 +331,7 @@
  //-----------------------------------------------------------------------
  //
  //  A static-asserting "as" for better diagnostics than raw 'nonesuch'
-@@ -2924,7 +3037,7 @@
+@@ -2924,7 +3025,7 @@
  //-----------------------------------------------------------------------
  //
  template< typename C >
@@ -308,7 +340,7 @@
  {
      if constexpr (is_narrowing_v<C, CPP2_TYPEOF(x)>) {
          static_assert(
-@@ -2939,14 +3052,25 @@
+@@ -2939,14 +3040,25 @@
              "'as' does not allow unsafe pointer conversions - if you're sure you want this, use `unchecked_cast<T>()` to explicitly force the cast"
              );
      }
@@ -336,7 +368,7 @@
  }
  
  template< typename C, auto x >
-@@ -2959,15 +3083,11 @@
+@@ -2959,15 +3071,11 @@
                  "'as' does not allow unsafe possibly-lossy narrowing conversions - if you're sure you want this, use `unchecked_narrow<T>()` to explicitly force the conversion and possibly lose information"
                  );
          }

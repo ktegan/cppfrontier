@@ -1,0 +1,18 @@
+// Source: functions.md "Loops" and "Loop names": only a loop can be named,
+// its statement parameters come before its name, and its `next` clause
+// before its body. Each mistake is reported at its first token, with what to
+// write instead.
+// expect-error: loop_form_errors.cpp2(16,5): error: scan: a loop's statement parameters go before its name, as in '(copy k := 0) scan: while ...'
+// expect-error: loop_form_errors.cpp2(12,5): error: check: only a 'while', 'do' or 'for' loop can have a name
+// expect-error: loop_form_errors.cpp2(14,21): error: a loop's 'next' clause goes before its body, as in 'while i < n next i++ { ... }'
+// expect-error: loop_form_errors.cpp2(15,22): error: a loop's 'next' clause goes before its body, as in 'for r next i++ do (x) { ... }'
+main: () = {
+    i := 0;
+    v: std::vector<int> = (1, 2);
+    check: if i == 0 { i++; }
+    next := 0;
+    while i < 3 { } next i++;
+    for v do (x) { } next next++;
+    scan: (copy k := 0) while k < 1 next k++ { }
+    std::cout << i << next << "\n";
+}

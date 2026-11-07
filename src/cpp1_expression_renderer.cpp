@@ -1202,12 +1202,24 @@ private:
         return found != nullptr && found->kind == scope_model::entry_kind::type;
     }
 
-    // Whether the qualified name `node`, `N::f`, finds a function with a `this`
-    // parameter of a type this translation unit declares.
-    [[nodiscard]] auto names_member_function(const expression& node) const -> bool {
+    enum class receiver_kind : std::uint8_t { none, all, some };
+
+    // Whether the overloads of the function that the qualified name `node`,
+    // `N::f`, finds in this translation unit have a `this` parameter: none
+    // (or no such function), all, or some of them.
+    [[nodiscard]] auto member_function_overloads(const expression& node) const -> receiver_kind {
         const auto* found = declaration_of(type_of(node));
-        return found != nullptr && found->kind == scope_model::entry_kind::function &&
-            found->has_this;
+        if (found == nullptr || found->kind != scope_model::entry_kind::function) {
+            return receiver_kind::none;
+        }
+        auto members = 0;
+        auto others = 0;
+        for (const auto* overload : options_.scopes->overloads(*found)) {
+            if (overload->kind != scope_model::entry_kind::function) continue;
+            ++(overload->has_this ? members : others);
+        }
+        return others == 0 ? receiver_kind::all
+            : members == 0 ? receiver_kind::none : receiver_kind::some;
     }
 
     // Whether the qualifier of `node`, which ends at `separator`, names a base
@@ -1218,13 +1230,17 @@ private:
         if (options_.scopes == nullptr || !options_.point.valid()) return false;
         const auto* type = options_.scopes->enclosing_type(options_.point);
         if (type == nullptr || type->bases.empty()) return false;
-        const auto qualifier = render_cpp1_expression_type(with_declared_types(
+        // `::B` names the base `B` too.
+        const auto unqualified = [](std::string text) {
+            return text.starts_with("::") ? text.substr(2) : text;
+        };
+        const auto qualifier = unqualified(render_cpp1_expression_type(with_declared_types(
             parse_dependent_type(*tokens_, node.first, separator, options_.scopes,
                                  options_.point, {}, type_options()),
-            options_));
+            options_)));
         return std::ranges::any_of(type->bases, [&](const type_id& base) {
-            return render_cpp1_expression_type(
-                       base.kind == type_kind::pack ? base.children.front() : base) == qualifier;
+            return unqualified(render_cpp1_expression_type(
+                       base.kind == type_kind::pack ? base.children.front() : base)) == qualifier;
         });
     }
 
@@ -1625,9 +1641,29 @@ private:
             const auto support = alias || (is_support_name(token(member.first)) &&
                 (member.last == member.first + 1 || token(member.first + 1) == "<"));
             const auto separator = last_separator(member);
-            if (separator && token(member.first) != "::" &&
-                (names_member_function(member) || names_base_member(member, *separator))) {
+            const auto overloads = separator ? member_function_overloads(member)
+                                             : receiver_kind::none;
+            if (separator && (overloads == receiver_kind::all ||
+                              names_base_member(member, *separator))) {
                 return object + "." + name + "(" + call_arguments(node, false) + ")";
+            }
+            // Member and non-member overloads: the call tries each, as upstream.
+            if (overloads == receiver_kind::some) {
+                // The qualifier ends at the last `::` outside template arguments.
+                auto end = std::size_t{0};
+                auto depth = 0;
+                for (auto index = std::size_t{0}; index + 1 < name.size(); ++index) {
+                    if (name[index] == '<') ++depth;
+                    else if (name[index] == '>') --depth;
+                    else if (depth == 0 && name.compare(index, 2, "::") == 0) end = index;
+                }
+                const auto qualifier = name.substr(0, end);
+                const auto nonlocal = options_.nonlocal || requirements_ > 0 ? "_NONLOCAL" : "";
+                return (has_template_arguments(member)
+                            ? "CPP2_UFCS_QUALIFIED_TEMPLATE" + std::string{nonlocal} + "((" +
+                                  qualifier + "::), " + name.substr(end + 2) + ")"
+                            : "CPP2_UFCS" + std::string{nonlocal} + "(" + name + ")") +
+                    "(" + object + call_arguments(node, true) + ")";
             }
             if (support || token(member.first) == "::" || separator) {
                 return (support ? "cpp2::" : "") + name + "(" + object + call_arguments(node, true) + ")";

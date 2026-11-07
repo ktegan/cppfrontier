@@ -28,6 +28,13 @@ describe: (v: std::variant<int, std::string>) -> std::string = {
     return "?";
 }
 
+// A destructuring of only `_` binds nothing and tests the case.
+kind: (s: Shape) -> int = {
+    if s is Shape::Rect(_, _) { return 2; }
+    else if s is Shape::Circle(_) && s.as_Circle().r > 1.0 { return 1; }
+    return 0;
+}
+
 ordered: (p: std::optional<std::pair<int, int>>) -> bool = {
     if p is std::pair<int, int> as q && q is (a, b) && a < b { return true; }
     else { return false; }
@@ -36,6 +43,8 @@ ordered: (p: std::optional<std::pair<int, int>>) -> bool = {
 main: () = {
     std::cout << area(Shape::Circle(1.0)) << " " << area(Shape::Rect(2.0, 3.0)) << " "
               << area(Shape::Empty()) << "\n";
+    std::cout << kind(Shape::Rect(1.0, 2.0)) << kind(Shape::Circle(2.0)) << kind(Shape::Circle(0.5))
+              << kind(Shape::Empty()) << "\n";
     std::cout << describe(42) << ", " << describe(3) << ", " << describe("x") << "\n";
     std::cout << ordered(std::pair(1, 2)) << ordered(std::pair(2, 1)) << ordered(std::nullopt)
               << "\n";
@@ -50,5 +59,10 @@ main: () = {
         if x == 2 { continue; }
         sum += x;
     }
-    std::cout << sum << " " << queue.size() << "\n";
+    pending: std::queue<Shape> = ();
+    pending.push(Shape::Circle(1.0));
+    pending.push(Shape::Empty());
+    circles := 0;
+    while !pending.empty() && pending.front() is Shape::Circle(_) next pending.pop() { circles++; }
+    std::cout << sum << " " << queue.size() << " " << circles << "\n";
 }

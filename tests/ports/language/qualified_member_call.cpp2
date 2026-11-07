@@ -2,8 +2,11 @@
 // ported. A qualified UFCS call `x.N::f(args)` whose `N::f` is a function
 // with a `this` parameter of a type declared in this translation unit (a
 // base, a nested type, or an alias of one) is the member call
-// `x.N::f(args)`, a non-virtual call of that class's function; otherwise,
-// for a namespace or a static function, it is the free call `N::f(x, args)`. Upstream emits
+// `x.N::f(args)`, a non-virtual call of that class's function, also when the
+// name begins with `::`; otherwise,
+// for a namespace or a static function, it is the free call `N::f(x, args)`.
+// When `N::f` has overloads of both kinds, the call is `CPP2_UFCS(N::f)(x,
+// args)`, which tries the member call and then the free call. Upstream emits
 // `CPP2_UFCS(N::f)(x, args)`, the same member call for a type, which GCC
 // rejects for a namespace.
 Base: @polymorphic_base type = {
@@ -24,6 +27,14 @@ N: namespace = {
     get: (x: Inner) -> int = x.v * 10;
 }
 A: type == N::Inner;
+Both: type = {
+    public v: int = 3;
+    f: (this) -> int = v;
+    f: (b: Both, n: int) -> int = b.v + n;
+    t: <T> (b: Both, n: T) -> T = b.v + n;
+    t: <T> (this) -> T = v;
+}
+both_value: int = Both().Both::f(100);
 main: () = {
     d: Derived = ();
     p: *Derived = d&;
@@ -31,4 +42,9 @@ main: () = {
     i: N::Inner = ();
     std::cout << i.N::Inner::get() << " " << i.N::get() << " " << i.A::get() << " "
               << i.N::Inner::as_type<long>() << " " << 4.N::Inner::twice() << "\n";
+    std::cout << i.::N::Inner::get() << " " << i.::N::get() << " "
+              << i.::N::Inner::as_type<long>() << " " << 5.::N::Inner::twice() << "\n";
+    b: Both = ();
+    std::cout << b.Both::f() << " " << b.Both::f(10) << " " << b.Both::t<long>() << " "
+              << b.::Both::t<long>(20) << " " << both_value << "\n";
 }

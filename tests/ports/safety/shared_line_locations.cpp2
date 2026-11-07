@@ -1,7 +1,9 @@
 // Source: docs/ARCHITECTURE.md (#line). Run-time checks name the source line
 // of the statement that fails, also when statements share a line: with a
 // function's header, with each other, or in a `next` clause, which is emitted
-// after the loop body. The handler prints the file name and line of each one.
+// after the loop body, and when an `else if` or a `do` loop's `next` clause
+// or condition is on a later line than the `}` it follows, or shares a line
+// with the statements before it. The handler prints the file name and line of each one.
 // Upstream keeps statements that share a line on one output line, so it
 // names the same lines, except that it reports the precondition of `first`
 // on the next line and maps the `next` clause to the loop's closing line.
@@ -50,5 +52,33 @@ main: () = {
         for w next _ = w[2] do (e) {
             _ = e;
         }
+    });
+    attempt(:() = {
+        w: std::vector<int> = (1, 2);
+        if w[0] == 3 {
+            _ = w;
+        }
+        else if w[2] == 1 { }
+    });
+    attempt(:() = {
+        w: std::vector<int> = (1, 2);
+        if w[0] == 3 { _ = w; } else if w[1] == 3 { } else if w[3] == 1 { }
+    });
+    attempt(:() = {
+        w: std::vector<int> = (1, 2);
+        i := 0;
+        do {
+            i++;
+        }
+        next i++
+        while w[i] > 0;
+    });
+    attempt(:() = {
+        w: std::vector<int> = (1, 2);
+        i := 2;
+        do {
+            i++;
+        }
+        while w[i] > 0;
     });
 }

@@ -1,7 +1,9 @@
 // Source: expressions.md "Function expressions" and statements.md "for" and
 // "while": a function expression begins where an expression can begin, also
-// as a braceless `for` body after `do (e)` and as a loop's `next` clause, as
-// upstream. `next: (...)` beginning a declaration still declares `next`.
+// as a braceless `for` body after `do (e)` and as a loop's `next` clause, a
+// `do` loop's after its body's `}` included, as the statement after
+// statement parameters, and as an `if constexpr` condition, as upstream. `next: (...)` beginning a declaration
+// still declares `next`.
 counter: type = {
     public n: int = 0;
     next: (inout this) = { n++; }
@@ -14,6 +16,12 @@ main: () = {
     for v do (copy e) :(x: int) = std::cout << x * 10 << " ";(e);
     std::cout << "\n";
     (copy i := 0) while i < 2 next :() = std::cout << "n";() { i++; }
+    std::cout << "\n";
+    (copy k := 4) :(y) = std::cout << y;(k);
+    std::cout << "\n";
+    if constexpr :() -> bool = { return true; }() { std::cout << "constexpr\n"; }
+    j := 3;
+    do { std::cout << j; } next :(inout x: int) = { x--; }(j) while j > 1;
     std::cout << "\n";
     c: counter = ();
     c.next();

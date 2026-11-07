@@ -5,6 +5,7 @@
 #include "cpp1_expression_renderer.hpp"
 #include "cpp1_type_renderer.hpp"
 #include "ir_walk.hpp"
+#include "scope_model.hpp"
 
 #include <algorithm>
 #include <optional>
@@ -65,13 +66,22 @@ auto has_question(const contract_clause& contract) -> bool {
                     [](const parsed_expression& flag) { return has_question(flag); });
 }
 
-// `std::expected<...>` or `std::optional<...>`, which `try_failure` can build.
-auto is_propagable_type(const type_id& type) -> bool {
+// `std::expected<...>` or `std::optional<...>`, which `try_failure` can build,
+// or a Cpp2 alias of one found at `point`.
+auto is_propagable_type(const type_id& type, const scope_model& scopes, scope_point point,
+                        int depth = 0) -> bool {
     const auto spelled = render_cpp1_type(type);
     auto text = std::string_view{spelled};
     if (text.starts_with("::")) text.remove_prefix(2);
     if (text.starts_with("std::")) text.remove_prefix(5);
-    return text.starts_with("expected<") || text.starts_with("optional<");
+    if (text.starts_with("expected<") || text.starts_with("optional<")) return true;
+    if (type.kind != type_kind::name || depth > 8) return false;
+    const auto* entry = scopes.lookup(spelled, point);
+    if (entry != nullptr) entry = scopes.resolve(*entry);
+    return entry != nullptr && entry->kind == scope_model::entry_kind::type &&
+        !entry->alias.empty() &&
+        is_propagable_type(parse_type(entry->alias), scopes, {entry->scope, entry->ordinal},
+                           depth + 1);
 }
 
 struct text_uses final {
@@ -140,8 +150,9 @@ auto uses_of(const parsed_expression& text) -> text_uses {
 
 class checker final {
 public:
-    checker(const token_list& tokens, std::vector<diagnostic>& diagnostics)
-        : tokens_{tokens}, diagnostics_{diagnostics} {}
+    checker(const scope_model& scopes, const token_list& tokens,
+            std::vector<diagnostic>& diagnostics)
+        : scopes_{scopes}, tokens_{tokens}, diagnostics_{diagnostics} {}
 
     auto check(const ir_declaration& declaration) -> void {
         check_signature(declaration);
@@ -158,6 +169,7 @@ public:
     }
 
 private:
+    const scope_model& scopes_;
     const token_list& tokens_;
     std::vector<diagnostic>& diagnostics_;
     std::set<const function_body*> checked_;
@@ -306,7 +318,7 @@ private:
             return;
         }
         if (function.type.is_wildcard() || !function.named_returns.empty() ||
-            !is_propagable_type(function.type)) {
+            !is_propagable_type(function.type, scopes_, scopes_.outside(function.symbol))) {
             error("try-operator-return-type", span,
                   "`?` returns early from a function whose declared return type is "
                   "std::expected or std::optional" +
@@ -320,10 +332,10 @@ private:
 
 }
 
-auto check_try_operator(const ir_program& program, const token_list& tokens)
-    -> std::vector<diagnostic> {
+auto check_try_operator(const ir_program& program, const scope_model& scopes,
+                        const token_list& tokens) -> std::vector<diagnostic> {
     auto diagnostics = std::vector<diagnostic>{};
-    auto check = checker{tokens, diagnostics};
+    auto check = checker{scopes, tokens, diagnostics};
     ir_detail::visit_declarations(program.declarations,
                                   [&](const ir_declaration& declaration) { check.check(declaration); });
     return diagnostics;

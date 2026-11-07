@@ -60,7 +60,7 @@ TEST_CASE("a next list runs one statement per item", "[experiments][next-list]")
     REQUIRE_FALSE(result.has_errors());
     CHECK(contains(result, "for (; cpp2::impl::cmp_less(a,3); [&]{ a += 1; ++b; }()) {\n"));
     CHECK(contains(result,
-        "} while ([&]{ a += 1; static_cast<void>(b); return true; }() && "
+        "}\n#line 5\n    while ([&]{ a += 1; static_cast<void>(b); return true; }() && "
         "cpp2::impl::cmp_less(a,6));\n"));
     CHECK(contains(result, "        } while (false);\n#line 6\n        a += 1;\n        ++b;\n"));
     CHECK(contains(result, "for (; cpp2::impl::cmp_less(a,9); (a += 1)) {\n"));

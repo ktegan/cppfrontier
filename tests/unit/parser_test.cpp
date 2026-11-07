@@ -139,6 +139,16 @@ TEST_CASE("nesting deeper than the limit is diagnosed before parsing", "[parser]
     CHECK(has_diagnostic(parse_source(loops + "g(x); }"), "statement-depth-limit-exceeded"));
 }
 
+TEST_CASE("unbraced bodies nested too deep are reported once, where they begin",
+          "[parser][limits][hunt]") {
+    auto loops = std::string{"f: (r: std::vector<int>) = { "};
+    for (auto index = 0; index < 300; ++index) loops += "for r do (x) ";
+    const auto parsed = parse_source(loops + "g(x); }");
+    REQUIRE(parsed.diagnostics.size() == 1);
+    CHECK(parsed.diagnostics.front().code == "statement-depth-limit-exceeded");
+    CHECK(parsed.diagnostics.front().span.begin.column == 30 + 13 * 257);
+}
+
 TEST_CASE("function bodies preserve loop control statements", "[parser][statements]") {
     const auto parsed = parse_source(R"cpp2(
         count: () -> int = {
@@ -346,6 +356,22 @@ TEST_CASE("static is rejected on local aliases", "[parser][locals][static][diagn
     const auto parsed = parse_source(
         "f: () = { static Value: int == 42; return Value; }\n");
     CHECK(has_diagnostic(parsed, "static-alias"));
+}
+
+TEST_CASE("static is rejected on local deduced aliases", "[parser][locals][static][diagnostics][hunt]") {
+    const auto parsed = parse_source("f: () -> int = { static value :== 42; return value; }\n");
+    CHECK(has_diagnostic(parsed, "static-alias"));
+    CHECK(parsed.diagnostics.size() == 1);
+}
+
+TEST_CASE("static is rejected at type and namespace scope", "[parser][static][diagnostics][hunt]") {
+    for (const auto* source : {"t: type = { static x: int = 1; }\n",
+                               "t: type = { public static f: () = {} }\n",
+                               "N: namespace = { static y: int = 2; }\n"}) {
+        const auto parsed = parse_source(source);
+        CHECK(has_diagnostic(parsed, "static-scope"));
+        CHECK(parsed.diagnostics.size() == 1);
+    }
 }
 
 TEST_CASE("declaration spans cover their own closing brace", "[parser][spans]") {

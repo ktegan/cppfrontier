@@ -2582,19 +2582,6 @@ public:
         }
     }
 
-    //  When the first & last types are different, use a CTAD deduction guide
-    //  to find the `std::common_type` for them, if one exists. See below
-    //  after the class definition for the deduction guide.
-    template <typename U>
-        requires has_common_type<T, U>
-    range(
-        T const& f,
-        U const& l,
-        bool     include_last = false
-    )
-        : range(f, l, include_last)
-    {}
-
     class iterator 
     {
         TT first = T{};
@@ -2730,8 +2717,9 @@ public:
     }
 };
 
-//  CTAD deduction guide for the `range` constructor that takes two different types.
-//  Deduces the `std::common_type` for them, if one exists.
+//  CTAD deduction guide for a `range` whose first and last have different types.
+//  Deduces the `std::common_type` for them, if one exists, which the constructor
+//  converts both to.
 template <typename T, typename U>
     requires has_common_type<T, U>
 range(

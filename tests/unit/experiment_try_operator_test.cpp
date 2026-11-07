@@ -286,6 +286,20 @@ TEST_CASE("try operator requires an expected or optional return type",
     expect_return_type("f: (n: int) = {\n    x := half(n)?;\n}\n", "not a deduced one");
     expect_return_type("f: (n: int) -> (r: int) = {\n    x := half(n)?;\n    r = x;\n}\n",
                        "not `(...)`");
+    expect_return_type("f: (n: int) -> count = {\n    x := half(n)?;\n    return x;\n}\n"
+                       "count: type == int;\n",
+                       "not `count`");
+}
+
+TEST_CASE("try operator accepts a return type that is a Cpp2 alias of an optional",
+          "[experiments][try-operator][hunt]") {
+    const auto result = translate(std::string{prelude} +
+        "box: type = {\n"
+        "    result: type == maybe;\n"
+        "    get: (this, n: int) -> result = half(n)?;\n"
+        "}\n"
+        "maybe: type == std::optional<int>;\n");
+    CHECK(diagnostic_named(result, "try-operator-return-type") == nullptr);
 }
 
 TEST_CASE("try operator is rejected on the right of a short-circuit operator",

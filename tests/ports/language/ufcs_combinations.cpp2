@@ -1,0 +1,50 @@
+// Source: expressions.md (UFCS) with functions.md (definite last use,
+// `forward` parameters, captures) and types.md (`move this`).
+// Exercises: UFCS calls combined with other features. A `forward` callable
+// named by `x.f()` is forwarded at its last use, but not inside a fold,
+// where it is called once per element; a captured pack `xs$` calls through
+// UFCS in a fold; `f = y.f()` assigns a deferred local named after the
+// member it calls; a qualified UFCS call and a function expression call
+// inside an interpolation with a format specification; and a `move this`
+// function passes its member on at the last use.
+#include <iostream>
+#include <string>
+
+N: namespace = {
+    tw: (x: int) -> int = x * 2;
+}
+tw: (x: int) -> int = x * 3;
+inc: (x: int) -> int = x + 1;
+take: (move s: std::string) -> std::string = s + "!";
+
+once: type = {
+    operator=: (out this) = { }
+    operator=: (out this, move that) = { }
+    operator(): (move this, x: int) -> int = x * 100;
+    operator(): (this, x: int) -> int = x;
+}
+
+apply: (forward f, x: int) -> int = x.f();
+each: <Ts...: type> (forward f, xs...: Ts) -> int = (xs.f() + ...);
+
+captured: <Ts...: type> (xs...: Ts) -> int = {
+    l := :() -> int = (xs$.inc() + ...);
+    return l();
+}
+
+holder: type = {
+    public data: std::string = "abc";
+    finish: (move this) -> std::string = data.take();
+    f: (this) -> int = 4;
+}
+
+main: () = {
+    std::cout << apply(once(), 5) << " " << each(once(), 1, 2, 3) << "\n";
+    std::cout << captured(1, 2, 3) << "\n";
+    h: holder = ();
+    f: int;
+    f = h.f();
+    std::cout << f << " " << h.finish() << "\n";
+    x := 21;
+    std::cout << "(x.tw():>4)$|(x.N::tw():>4)$|(x.::tw():x)$|(:() -> int = x$.inc();():3)$\n";
+}
