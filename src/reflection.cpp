@@ -1023,10 +1023,14 @@ auto enum_members(const std::string& name, const std::string& underlying,
 }
 
 // The enumerator value `value` as the `i64` the generated constructor takes; a
-// `u64` value above the `i64` range wraps and converts back.
+// `u64` value above the `i64` range wraps and converts back. The `i64` minimum
+// is a difference, since its magnitude is no `i64` literal.
 auto enumerator_argument(const enum_value& value) -> std::string {
     if (!value.negative && value.magnitude > range_of<std::int64_t>().max.magnitude) {
         return "cpp2::unchecked_narrow<i64>(" + to_string(value) + "u)";
+    }
+    if (value.negative && value.magnitude > range_of<std::int64_t>().max.magnitude) {
+        return "(-" + std::to_string(range_of<std::int64_t>().max.magnitude) + " - 1)";
     }
     return to_string(value);
 }
