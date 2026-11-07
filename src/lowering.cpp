@@ -4752,6 +4752,17 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 })) {
                 return false;
             }
+            // Nor before a function it names that is declared in place after it.
+            if (moves_defined(*object) &&
+                std::ranges::any_of(names_in(rendering.text), [&](const auto& name) {
+                    const auto [first, last] = unhoisted_functions.equal_range(name);
+                    return name != object->name && std::any_of(first, last, [&](const auto& entry) {
+                        return position(entry.second->span.begin) >= position(user.span.begin) &&
+                            !moved_objects.contains(entry.second);
+                    });
+                })) {
+                return false;
+            }
             if (std::any_of(rendering.declared.begin(), rendering.declared.end(), blocks)) return false;
             if (file_scope && has_cpp1_line(user.span.begin.line, object->span.begin.line)) {
                 return false;
