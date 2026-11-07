@@ -4917,9 +4917,13 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             };
             // A declaration between the two that it names and that is not moved
             // ahead. A namespace does not: what it names there is a member,
-            // which is a declaration of its own.
+            // which is a declaration of its own. Nor does a concept defined
+            // ahead of the types.
             const auto blocks = [&](const auto& other) {
                 if (names_holder(other.first) || is_namespace(*other.first)) return false;
+                if (is_concept(*other.first) && !late_concepts.contains(other.first->name)) {
+                    return false;
+                }
                 return between(*other.first) && !moved_objects.contains(other.first) &&
                     std::find(entry.path.begin(), entry.path.end(), other.first) == entry.path.end();
             };

@@ -2,7 +2,9 @@
 // needs complete moves ahead of it with the types it holds, also one that
 // names the derived type only through a pointer, and a type template whose
 // template head needs a type complete, which is first declared with its
-// definition, moves ahead with a base whose signature names it.
+// definition, moves ahead with a base whose signature names it. A base whose
+// member alias has the name of a later concept moves ahead too, since the
+// concept is defined ahead of the types.
 J_base: type = { public e: N::E = (); }
 J: type = { this: J_base = (); }
 N: namespace = { E: type = { public items: std::vector<std::shared_ptr<J>> = (); } }
@@ -10,8 +12,15 @@ Pt: @struct type = { x: int = 0; }
 User: type = { this: User_base = (); }
 Painted: <P: Pt> type = { x: (this) -> int = P.x * 10; }
 User_base: type = { f: (this, p: Painted<Pt(3)>) -> int = p.x(); }
+D: type = {
+    this: B = ();
+    tests: (this, x: _) -> bool = x is Small;
+}
+B: type = { this: B_base = (); }
+Small: <T> concept = sizeof(T) <= 2u;
+B_base: type = { Small: type == int; }
 main: () = {
     j: J = ();
     j.e.items.push_back(std::make_shared<J>());
-    std::cout << j.e.items.size() << " " << User().f(Painted<Pt(3)>()) << "\n";
+    std::cout << j.e.items.size() << " " << User().f(Painted<Pt(3)>()) << " " << D().tests(1) << D().tests('a') << "\n";
 }
