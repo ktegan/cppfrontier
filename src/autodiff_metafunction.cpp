@@ -1994,14 +1994,11 @@ auto autodiff(ir_program& program, symbol_id type_symbol,
               const experiment_set& experiments,
               std::vector<diagnostic>& diagnostics) -> void {
     auto* type = find_declaration(program.declarations, type_symbol);
+    // Reflection reports a metafunction on a declaration that is not a type.
+    if (type->kind != declaration_kind::type) return;
     const auto settings = parse_autodiff_options(arguments);
     if (!settings.error.empty()) {
         diagnostics.push_back({"autodiff", diagnostic_severity::error, type->span, settings.error});
-        return;
-    }
-    if (type->kind != declaration_kind::type) {
-        diagnostics.push_back({"autodiff", diagnostic_severity::error, type->span,
-                               "'@autodiff' applies only to types"});
         return;
     }
     const auto previous_diagnostics = diagnostics.size();
