@@ -5518,6 +5518,14 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         });
         // The names in each definition's text, which name the constants it uses.
         auto text_names_of = std::vector<std::set<std::string>>(definitions.size());
+        // The names each definition's source uses only as members, `x.f()`.
+        auto member_names_of = std::vector<std::set<std::string>>(definitions.size());
+        const auto follows_dot = [&](const token& value) {
+            const auto found = std::lower_bound(source_tokens.begin(), source_tokens.end(),
+                at(value.span.begin),
+                [&](const auto* item, const auto& position) { return at(item->span.begin) < position; });
+            return found != source_tokens.begin() && (*std::prev(found))->text == ".";
+        };
         for (std::size_t index = 0; index < definitions.size(); ++index) {
             if (!defines_entity(index)) continue;
             auto& names = names_of[index];
@@ -5525,6 +5533,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             text_names_of[index] = names;
             auto other_uses = std::set<std::string>{};
             auto function_uses = std::set<std::string>{};
+            auto free_uses = std::set<std::string>{};
             const auto& span = definitions[index].declaration->span;
             auto first = std::lower_bound(identifiers.begin(), identifiers.end(), at(span.begin),
                 [&](const auto* value, const auto& position) { return at(value->span.begin) < position; });
@@ -5536,8 +5545,15 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 auto name = text.substr(text.rfind("::") == std::string::npos ? 0 : text.rfind("::") + 2);
                 if (name.size() == text.size() && names_non_function(**first)) other_uses.insert(name);
                 else function_uses.insert(name);
+                if (name.size() == text.size() && follows_dot(**first)) {
+                    member_names_of[index].insert(name);
+                }
+                else {
+                    free_uses.insert(name);
+                }
                 names.insert(std::move(name));
             }
+            for (const auto& name : free_uses) member_names_of[index].erase(name);
             for (const auto& name : other_uses) {
                 if (!function_uses.contains(name)) names.erase(name);
             }
@@ -5672,9 +5688,21 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         }
         // Definitions that wait for each other, as through a name that only
         // seems to call a function, follow in source order, each with those
-        // that wait only for it.
+        // that wait only for it, first one that waits only through member
+        // calls, `x.f()`, which may call a member rather than `f`.
+        const auto waits_through_members = [&](std::size_t index) {
+            return std::ranges::all_of(waiting, [&](std::size_t other) {
+                const auto& defined = *definitions[other].declaration;
+                return !waits_for(index, other) || (defined.kind == declaration_kind::function &&
+                    member_names_of[index].contains(defined.name) &&
+                    !operators_of[index].contains(defined.name));
+            });
+        };
         while (!waiting.empty()) {
-            const auto first = std::find_if(waiting.begin(), waiting.end(), in_cycle);
+            auto first = std::ranges::find_if(waiting, [&](std::size_t index) {
+                return in_cycle(index) && waits_through_members(index);
+            });
+            if (first == waiting.end()) first = std::ranges::find_if(waiting, in_cycle);
             emit_waiting(first == waiting.end() ? waiting.front() : *first);
         }
     }
