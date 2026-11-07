@@ -3,6 +3,7 @@
 #include <cppfrontier/translator.hpp>
 
 #include <algorithm>
+#include <limits>
 #include <cctype>
 #include <cstdint>
 #include <future>
@@ -185,17 +186,33 @@ auto keep_first_error_per_statement(const token_list& tokens,
         }
     }
     std::sort(delimiters.begin(), delimiters.end());
-    auto reported = std::vector<bool>(delimiters.size() + 1);
-    diagnostics.erase(std::remove_if(
-        diagnostics.begin() + static_cast<std::ptrdiff_t>(first), diagnostics.end(),
-        [&](const diagnostic& value) {
-            if (value.severity != diagnostic_severity::error) return false;
-            const auto statement = static_cast<std::size_t>(std::lower_bound(
-                delimiters.begin(), delimiters.end(), key(value.span.begin)) - delimiters.begin());
-            if (reported[statement]) return true;
-            reported[statement] = true;
-            return false;
-        }), diagnostics.end());
+    const auto statement_of = [&](const diagnostic& value) {
+        return static_cast<std::size_t>(std::lower_bound(
+            delimiters.begin(), delimiters.end(), key(value.span.begin)) - delimiters.begin());
+    };
+    // A `$` outside a capture context yields to an earlier error in its
+    // statement, which may be the function expression or postcondition that
+    // failed to hold it.
+    constexpr auto none = std::numeric_limits<std::size_t>::max();
+    auto kept = std::vector<std::size_t>(delimiters.size() + 1, none);
+    for (auto at = first; at < diagnostics.size(); ++at) {
+        if (diagnostics[at].severity != diagnostic_severity::error) continue;
+        auto& chosen = kept[statement_of(diagnostics[at])];
+        if (chosen == none || (diagnostics[chosen].code == "unsupported-capture" &&
+                               key(diagnostics[at].span.begin) <
+                                   key(diagnostics[chosen].span.begin))) {
+            chosen = at;
+        }
+    }
+    auto result = std::vector<diagnostic>(diagnostics.begin(),
+        diagnostics.begin() + static_cast<std::ptrdiff_t>(first));
+    for (auto at = first; at < diagnostics.size(); ++at) {
+        if (diagnostics[at].severity != diagnostic_severity::error ||
+            kept[statement_of(diagnostics[at])] == at) {
+            result.push_back(std::move(diagnostics[at]));
+        }
+    }
+    diagnostics = std::move(result);
 }
 
 }

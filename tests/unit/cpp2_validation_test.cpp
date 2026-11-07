@@ -1503,3 +1503,12 @@ TEST_CASE("a value with a '{' left open ends at the ';' after the blocks it hold
         translates("sized: <T> (x: T) -> bool = requires { { x.size(); };\nmain: () = { }\n");
     CHECK(result.diagnostics.size() == 1);
 }
+
+TEST_CASE("a '$' in a broken postcondition or function expression yields to its error",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("check: (inout s: std::string) post(s.size(while == s.size()$ + 1) = "
+                       "{ s += \"!\"; }\nmain: () = { }\n",
+                       "unmatched-open-parenthesis", 1, 35));
+    CHECK(rejects_once("main: () = {\n    y := 2;\n    f continue :() = y$ * 10;\n}\n",
+                       "unused-expression-statement", 3, 5));
+}
