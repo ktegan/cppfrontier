@@ -4338,6 +4338,44 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             return result;
         });
     };
+    // Whether `declaration` names, other than by its parameters, its locals
+    // and members after `.`, a word that first appears in a Cpp1 line or
+    // directive after it, which that line may declare.
+    const auto names_later_cpp1 = [&](const ir_declaration& declaration) {
+        auto own = std::set<std::string>{};
+        for (const auto& parameter : declaration.template_parameters) own.insert(parameter.name);
+        for (const auto& parameter : declaration.parameters) own.insert(parameter.name);
+        for (const auto& named : declaration.named_returns) own.insert(named.value.name);
+        const auto first = std::lower_bound(source_tokens.begin(), source_tokens.end(),
+            at(declaration.span.begin),
+            [&](const auto* value, const auto& position) { return at(value->span.begin) < position; });
+        auto last = first;
+        while (last != source_tokens.end() && at((*last)->span.begin) <= source_end(declaration)) {
+            if ((*last)->kind == token_kind::identifier && last + 1 != source_tokens.end() &&
+                ((*(last + 1))->text == ":" || (*(last + 1))->text == ":=")) {
+                own.insert((*last)->text);
+            }
+            ++last;
+        }
+        for (auto current = first; current != last; ++current) {
+            const auto& value = **current;
+            if (value.kind != token_kind::identifier || own.contains(value.text) ||
+                (current != first &&
+                 ((*(current - 1))->text == "." || (*(current - 1))->text == ".."))) {
+                continue;
+            }
+            const auto part = value.text.substr(0, value.text.find("::"));
+            if (part == "std" || cpp2_names.contains(part) || is_cpp1_reserved_name(part) ||
+                is_fundamental_type_keyword(part)) {
+                continue;
+            }
+            const auto word = cpp1_words.find(part);
+            if (word != cpp1_words.end() && word->second.front() > declaration.span.begin.line) {
+                return true;
+            }
+        }
+        return false;
+    };
     // With `before`, the types each of whose declarations ends before it are
     // not late either, unless `before` is a type that they need complete, nor
     // are the constants defined before it.
@@ -4354,7 +4392,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                  (before == nullptr ||
                   !defined_before(defined_before, part, at(before->span.begin)))) ||
                 (part != declaration.name && deduced_runtime_names.contains(part));
-        });
+        }) || names_later_cpp1(declaration);
     };
     // A hoisted constexpr function that names nothing declared later, such as
     // a type declared after it, is defined where it appears, so Cpp1 code after
