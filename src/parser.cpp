@@ -47,8 +47,17 @@ public:
                                    "closing } does not match a prior {");
                 }
                 else {
-                    add_diagnostic("unexpected-token", token_at(index_).span,
-                                   "token does not begin a declaration");
+                    // `int g()` after Cpp2 code on its line looks like Cpp1.
+                    const auto& at = token_at(index_);
+                    const auto cpp1 = index_ > 0 &&
+                        tokens_[index_ - 1].span.end.line == at.span.begin.line &&
+                        (at.kind == token_kind::identifier || at.kind == token_kind::keyword) &&
+                        index_ + 1 < tokens_.size() &&
+                        tokens_[index_ + 1].kind == token_kind::identifier;
+                    add_diagnostic("unexpected-token", at.span,
+                                   cpp1 ? "token does not begin a declaration - a Cpp1 "
+                                          "declaration begins a line of its own"
+                                        : "token does not begin a declaration");
                 }
                 ++index_;
             }
