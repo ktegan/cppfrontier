@@ -4833,6 +4833,10 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     const auto [first, last] = deduced_functions.equal_range(name);
                     return name != object->name && !std::all_of(first, last, defined_before_user);
                 }) || calls_later_overload());
+            // One declared before `user` needs nothing more.
+            if (declared_only && position(object->span.begin) < position(user.span.begin)) {
+                return true;
+            }
             // Nor before a function it names that is declared in place after it.
             if (moves_defined(*object) &&
                 std::ranges::any_of(names_in(rendering.text), [&](const auto& name) {
