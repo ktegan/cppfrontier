@@ -2,7 +2,9 @@
 // type that names a constant of a nested type declared after it, here an
 // enumerator, is defined after that nested type's constants, and a nested
 // type's constants after the constants of its enclosing type that they name,
-// also in a type template, so they can be used in a constant expression.
+// also in a type template, and a nested type after a later nested type whose
+// constants its constants name, at any depth, so they can be used in a
+// constant expression.
 o: type = {
     pick: color == color::green;
     pair: std::pair<color, int> == (color::red, inner::k);
@@ -21,10 +23,20 @@ t: <T> type = {
     pick: mode == mode::b;
     mode: @enum type = { a; b; }
 }
+s: type = {
+    first: type = {
+        k: int == second::k + base;
+        deep: type = { j: int == third::k * 2; }
+    }
+    base: int == 10;
+    second: type = { k: int == 3; }
+    third: type = { k: int == 5; }
+}
 main: () = {
     static_assert(o::pick == o::color::green);
     static_assert(t<int>::pick == t<int>::mode::b);
     static_assert(q::first.x == 7);
+    static_assert(s::first::k == 13 && s::first::deep::j == 10);
     std::cout << o::pick.to_string() << " " << o::pair.first.to_string() << o::pair.second
               << " " << t<long>::pick.to_string() << " " << q::first.x << "\n";
 }

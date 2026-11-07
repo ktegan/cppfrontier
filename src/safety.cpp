@@ -4016,7 +4016,8 @@ auto check_own_initializers(const ir_program& program, const scope_model& scopes
                 return;
             }
             reported = true;
-            diagnostics.push_back({"own-initializer", diagnostic_severity::error, span,
+            diagnostics.push_back({"own-initializer", diagnostic_severity::error,
+                mention_span(initializer, value, span),
                 "'" + value.name() + "' cannot be used in its own initializer"});
         }, &program.function_expressions);
     };

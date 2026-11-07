@@ -478,6 +478,13 @@ auto build_ir(const ast& tree, ir_program program) -> build_result {
                 }
                 continue;
             }
+            // Cpp1 gives a type's own name to its constructors.
+            if (output.kind == declaration_kind::type && built.name == output.name) {
+                result.diagnostics.push_back({
+                    "member-named-type", diagnostic_severity::error, built.span,
+                    "a member cannot have the name of its type '" + output.name +
+                        "', which names the type's constructors in Cpp1"});
+            }
             if (member_scope == declaration_scope::type_scope && !is_enum &&
                 !(is_regex && is_regex_member_name(built.name)) &&
                 built.kind == declaration_kind::object && built.alias.empty() &&

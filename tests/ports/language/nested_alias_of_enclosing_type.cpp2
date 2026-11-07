@@ -1,0 +1,16 @@
+// Source: LANGUAGE.md "Object aliases": an alias in a nested type whose type
+// is a sibling nested type of an enclosing type, directly or through a type
+// alias, cannot be evaluated in the class, so it is defined after the types.
+#include <iostream>
+ns: namespace = {
+O: <T> type = {
+    pa: type == point;
+    inner: type = { twin: pa == (5); deeper: type = { d: point == (9); } }
+    point: type = {
+        public x: T = 0;
+        operator=: (implicit out this, a: T) == { x = a; }
+    }
+    k: pa == (6);
+}
+}
+main: () = { std::cout << ns::O<int>::k.x << ns::O<int>::inner::twin.x << ns::O<long>::inner::deeper::d.x << "\n"; }

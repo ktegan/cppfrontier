@@ -1,0 +1,22 @@
+// Source: metafunctions.md "Applying metafunctions using @": each
+// metafunction applies to the type as the ones before it left it, so one
+// written twice with the same arguments would generate its members twice.
+// Upstream emits Cpp1 that redefines `hash` and `instance`, or reports its
+// own generated members as reserved names. The same metafunction with other
+// arguments, as `@autodiff @autodiff<"suffix=_d2">`, is a second use.
+// expect-error: (12,1): error: '@hashable' is applied twice
+// expect-error: (13,1): error: '@singleton' is applied twice
+// expect-error: (14,1): error: '@enum' is applied twice
+// expect-error: (15,1): error: '@autodiff' is applied twice
+// expect-error: (18,1): error: '@value' is applied twice
+h: @hashable @hashable type = { x: int = 0; }
+s: @singleton @singleton type = { x: int = 0; }
+e: @enum<u8> @enum<u8> type = { a; b; }
+d: @autodiff @autodiff type = {
+    f: (x: double) -> (r: double) = { r = x * x; }
+}
+v: @value @ordered @value type = { x: int = 0; }
+ok: @autodiff @autodiff<"suffix=_d2"> type = {
+    f: (x: double) -> (r: double) = { r = x * x; }
+}
+main: () = { }

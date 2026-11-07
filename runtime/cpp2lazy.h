@@ -5,10 +5,13 @@
 // The initializer runs on the first `.value()`, exactly once, from whichever
 // thread gets there first; other threads block until it has finished.
 
+//  After cpp2util.h's `import std.compat;`, the standard headers are not included.
+#if !defined(CPP2_IMPORT_STD) || !defined(__cpp_lib_modules)
 #include <atomic>
 #include <mutex>
 #include <new>
 #include <type_traits>
+#endif
 
 namespace cpp2 {
 

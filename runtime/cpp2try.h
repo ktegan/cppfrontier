@@ -6,11 +6,14 @@
 
 #include "cpp2util.h"
 
+//  After cpp2util.h's `import std.compat;`, the standard headers are not included.
+#if !defined(CPP2_IMPORT_STD) || !defined(__cpp_lib_modules)
 #include <optional>
 #include <utility>
 #include <version>
 #if defined(__cpp_lib_expected)
 #include <expected>
+#endif
 #endif
 
 namespace cpp2 {

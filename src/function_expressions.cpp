@@ -280,7 +280,7 @@ auto spaced_text(const token_list& tokens, std::size_t begin, std::size_t end) -
 }
 
 // The first token of the postfix expression ending just before the `$` at `position`.
-auto capture_begin(const token_list& tokens, std::size_t begin, std::size_t position)
+auto postfix_begin(const token_list& tokens, std::size_t begin, std::size_t position)
     -> std::optional<std::size_t> {
     // The `<` of the template argument list closed by the `>` at `close`, when
     // a name precedes it.
@@ -359,6 +359,25 @@ auto capture_begin(const token_list& tokens, std::size_t begin, std::size_t posi
     return std::nullopt;
 }
 
+// Whether the postfix expression before the `$` at `position` is the type-id
+// after an `is` or `as`, which is a value only when parenthesized.
+auto follows_type_operator(const token_list& tokens, std::size_t begin, std::size_t position)
+    -> bool {
+    const auto found = postfix_begin(tokens, begin, position);
+    if (!found || *found == begin) return false;
+    const auto& before = tokens[*found - 1];
+    return (before.text == "is" || before.text == "as") && !before.escaped_identifier &&
+        tokens[*found].text != "(";
+}
+
+// The expression a `$` at `position` captures: the postfix expression before
+// it, which is not a type-id.
+auto capture_begin(const token_list& tokens, std::size_t begin, std::size_t position)
+    -> std::optional<std::size_t> {
+    if (follows_type_operator(tokens, begin, position)) return std::nullopt;
+    return postfix_begin(tokens, begin, position);
+}
+
 // Whether the tokens [begin, end) name one of `parameters`, not as a member name.
 auto names_parameter(const token_list& tokens, std::size_t begin, std::size_t end,
                      const std::set<std::string>& parameters) -> bool {
@@ -378,8 +397,11 @@ struct entry_capture_set final {
     std::set<std::size_t> captures;
     std::set<std::size_t> literals;
     std::set<std::string> parameters;
-    // The `)` that closes the parameter list.
+    // The `)` that closes the parameter list, and the body's `=` or `==`.
     std::size_t parameters_close = 0;
+    std::size_t signature_end = 0;
+    // The contracts' [begin, end) between them.
+    std::vector<std::pair<std::size_t, std::size_t>> contracts;
 };
 
 auto entry_captures(const token_list& body) -> entry_capture_set {
@@ -399,9 +421,17 @@ auto entry_captures(const token_list& body) -> entry_capture_set {
         if (at + 1 < end && is_passing_word(body[at].text)) ++at;
         if (body[at].kind == token_kind::identifier) names.insert(body[at].text);
     }
-    for (auto at = *parameters_close + 1;
-         at < body.size() && body[at].text != "=" && body[at].text != "=="; ++at) {
-        if (body[at].text != "post") continue;
+    // The signature ends at the body's `=` or `==`, outside its brackets and
+    // contracts.
+    auto at = *parameters_close + 1;
+    for (; at < body.size() && body[at].text != "=" && body[at].text != "=="; ++at) {
+        if (body[at].text == "(" || body[at].text == "[") {
+            const auto close = detail::bracket_close(body, at, body.size());
+            if (!close) break;
+            at = *close;
+            continue;
+        }
+        if (body[at].text != "pre" && body[at].text != "post") continue;
         auto condition = at + 1;
         if (condition < body.size() && body[condition].text == "<") {
             const auto close = detail::angle_close(body, condition, body.size());
@@ -411,7 +441,7 @@ auto entry_captures(const token_list& body) -> entry_capture_set {
         if (condition >= body.size() || body[condition].text != "(") continue;
         const auto close = detail::bracket_close(body, condition, body.size());
         if (!close) break;
-        for (auto dollar = at + 1; dollar < *close; ++dollar) {
+        for (auto dollar = at + 1; body[at].text == "post" && dollar < *close; ++dollar) {
             if (body[dollar].kind == token_kind::string_literal) result.literals.insert(dollar);
             if (body[dollar].text != "$") continue;
             const auto captured = capture_begin(body, at + 1, dollar);
@@ -419,8 +449,14 @@ auto entry_captures(const token_list& body) -> entry_capture_set {
                 result.captures.insert(dollar);
             }
         }
+        result.contracts.emplace_back(at, *close + 1);
         at = *close;
     }
+    // Without a body, as in `:() x$`, the declaration parser reports the
+    // missing `=`.
+    result.signature_end =
+        at < body.size() && (body[at].text == "=" || body[at].text == "==") ? at
+                                                                             : *parameters_close;
     return result;
 }
 
@@ -460,6 +496,8 @@ auto follows_capture(const token_list& tokens, std::size_t position) -> bool {
     for (auto current = position; current-- > 0;) {
         const auto& value = tokens[current];
         if (value.text == "$") return true;
+        // `is` and `as` are binary operators.
+        if ((value.text == "is" || value.text == "as") && !value.escaped_identifier) return false;
         if (is_close_bracket(value.text)) {
             const auto open = detail::bracket_open(tokens, 0, current);
             if (!open) return false;
@@ -480,6 +518,16 @@ auto follows_capture(const token_list& tokens, std::size_t position) -> bool {
 auto parser_detail::capture_begin(const token_list& tokens, std::size_t begin,
                                   std::size_t position) -> std::optional<std::size_t> {
     return cppfrontier::capture_begin(tokens, begin, position);
+}
+
+auto parser_detail::invalid_capture_message(const token_list& tokens, std::size_t begin,
+                                            std::size_t position, std::string_view otherwise)
+    -> std::string {
+    if (!follows_type_operator(tokens, begin, position)) return std::string{otherwise};
+    return tokens[*postfix_begin(tokens, begin, position) - 1].text == "as"
+        ? "a '$' capture cannot follow the type-id after 'as'"
+        : "a '$' capture cannot follow the type-id after 'is' - a value there is "
+          "parenthesized, as in 'x is (v$)'";
 }
 
 auto parser_detail::follows_capture(const token_list& tokens, std::size_t position) -> bool {
@@ -877,12 +925,18 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
             return name;
         };
         const auto on_entry = entry_captures(body);
-        // A capture is a member of the lambda, which its default arguments cannot name.
-        const auto check_outside_parameters = [&](std::size_t at) {
-            if (at >= on_entry.parameters_close) return;
-            result.diagnostics.push_back({"capture-in-parameters", diagnostic_severity::error,
+        // A capture is a member of the lambda, which its signature cannot name
+        // outside its contracts, which the body checks.
+        const auto check_outside_signature = [&](std::size_t at) {
+            if (at >= on_entry.signature_end ||
+                std::ranges::any_of(on_entry.contracts, [&](const auto& contract) {
+                    return contract.first <= at && at < contract.second;
+                })) {
+                return;
+            }
+            result.diagnostics.push_back({"capture-in-signature", diagnostic_severity::error,
                 body[at].span, "a '$' capture cannot appear in its function expression's "
-                "parameters - a default argument cannot read a capture"});
+                "parameters, return type or 'requires' clause, which cannot read a capture"});
         };
         for (auto dollar = body.size(); dollar-- > 0;) {
             if (on_entry.captures.contains(dollar)) continue;
@@ -902,7 +956,7 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
                                             expanded || in_expansion(body, dollar, dollar + 1));
                     });
                 if (text != body[dollar].text) {
-                    check_outside_parameters(dollar);
+                    check_outside_signature(dollar);
                     // The literal may already read as the names of its function expressions.
                     const auto span = body[dollar].span;
                     const auto existing = std::find_if(result.replacements.begin(),
@@ -927,7 +981,8 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
                 }
                 else {
                     result.diagnostics.push_back({"invalid-capture", diagnostic_severity::error,
-                        body[dollar].span, "a '$' capture must follow the expression it captures"});
+                        body[dollar].span, parser_detail::invalid_capture_message(body, 0, dollar,
+                            "a '$' capture must follow the expression it captures")});
                 }
                 body.erase(body.begin() + static_cast<std::ptrdiff_t>(dollar));
                 continue;
@@ -950,7 +1005,7 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
                     "local of the enclosing function first"});
                 break;
             }
-            check_outside_parameters(*captured);
+            check_outside_signature(*captured);
             const auto spelled = spaced_text(body, *captured, dollar);
             const auto name = capture_name(joined_text(body, *captured, dollar),
                                            in_expansion(body, *captured, dollar + 1),

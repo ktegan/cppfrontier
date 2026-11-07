@@ -207,3 +207,42 @@ TEST_CASE("a chain of constants each waiting for a later function is ordered in 
             ": int == 0;\nu: namespace = { f: () -> int == 1; }\nmain: () = { }\n";
     }, 250) < 8);
 }
+
+TEST_CASE("a chain of concepts each naming a later one is ordered in linear time",
+          "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{};
+        for (auto index = 0; index < count; ++index) {
+            text += "C" + std::to_string(index) + ": <T> concept = C" +
+                std::to_string(index + 1) + "<T> || std::is_integral_v<T>;\n";
+        }
+        return text + "C" + std::to_string(count) +
+            ": <T> concept = sizeof(T) > limit;\nsize_of_int: () -> std::size_t == sizeof(int);\n"
+            "limit: std::size_t == size_of_int();\nmain: () = { }\n";
+    }, 100) < 8);
+}
+
+TEST_CASE("type-scope constants each naming the two before are ordered in linear time",
+          "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{"t: type = {\n    k0: int == 1;\n    k1: int == 1;\n"};
+        for (auto index = 2; index < count; ++index) {
+            text += "    k" + std::to_string(index) + ": int == k" + std::to_string(index - 1) +
+                " + t::k" + std::to_string(index - 2) + ";\n";
+        }
+        return text + "}\nmain: () = { }\n";
+    }, 50) < 8);
+}
+
+TEST_CASE("deduced member functions that may call each other are ordered in quadratic time at most",
+          "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{};
+        for (auto index = 0; index < count; ++index) {
+            text += "T" + std::to_string(index) + ": type = { f: (this) -> _ = T" +
+                std::to_string(index + 1) + "().f() + 1; }\n";
+        }
+        return text + "T" + std::to_string(count) + ": type = { f: (this) -> _ = 0; }\n" +
+            "main: () = { }\n";
+    }, 40) < 24);
+}

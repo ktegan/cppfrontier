@@ -111,8 +111,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   type's template parameters, `operator=: (out this, forward x: T)`, lowers to
   a constrained `auto&& x` and gets the deduction guide
   `template<typename T> explicit box(T const& x) -> box<T>;`, so
-  `b: box = (s);` deduces `T` from an lvalue or an rvalue. Upstream emits
-  `T&& x`, which deduces only from an rvalue and binds no lvalue.
+  `b: box = (s);` deduces `T` from an lvalue or an rvalue, unless a Cpp1
+  line declares a deduction guide for the type, `box(T) -> box<T>;`, which
+  would be ambiguous with it. Upstream emits `T&& x`, which deduces only
+  from an rvalue and binds no lvalue.
 
 ### Declaration order
 
@@ -356,10 +358,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   comparison category compares with it: `(a <=> b) < 0` and `a <=> b < 0`
   work. Upstream passes an `int`, which `std::strong_ordering` does not
   compare with, so neither compiles there.
-- A chained comparison passes its operands by reference to a lambda,
-  `[](auto&& _0, auto&& _1, auto&& _2){ ... }(a, b, c)`, so it copies none
-  and compares objects that cannot be copied. Upstream captures copies,
-  `[_0 = a, _1 = b, _2 = c]{ ... }()`.
+- A chained comparison passes its operands by reference, in order, to nested
+  lambdas, `[](auto&& _0){ return [&](auto&& _1){ return [&](auto&& _2){ ...
+  }; }; }(a)(b)(c)`, so it copies none and compares objects that cannot be
+  copied. Upstream captures copies, `[_0 = a, _1 = b, _2 = c]{ ... }()`.
 - A chained comparison in a `requires` clause or a type repeats its middle
   operands, `(cmp_less(a,b) && cmp_less_eq(b,c))`. Upstream holds them in a
   lambda there too, which differs in each declaration of a template, so a
@@ -477,10 +479,11 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   result types, `f_ret` and then `f_ret_2`, `f_ret_3`, ...
   (`named_return_overloads` port). Upstream declares `f_ret` for each, which
   does not compile.
-- A capture in a function expression's parameters, `:(a: int = k$)`, is
-  `capture-in-parameters`, since a default argument cannot read the lambda's
-  captures. Upstream emits a default argument that names the capture, which
-  does not compile.
+- A capture in a function expression's signature outside its contracts, in
+  its parameters `:(a: int = k$)`, its return type or its `requires` clause,
+  is `capture-in-signature`, since the lambda's signature cannot read its
+  captures. Upstream emits a signature that names the capture, which does
+  not compile.
 - Contracts on a function without a body (a pure virtual or `@interface`
   function, a defaulted `operator==`) are `contract-without-body`, since
   they are checked in the body; upstream drops them silently.
@@ -925,6 +928,18 @@ these differences.
 
 ## Metafunctions
 
+- A metafunction written twice on one type with the same arguments is
+  `metafunction-repeated`; upstream applies it twice, which redefines what it
+  generates.
+- A metafunction whose check rejects a member that an earlier metafunction
+  generated says the two cannot be combined (`metafunction-combination`);
+  upstream reports the member as if it were written, or emits Cpp1 that does
+  not compile, as for `@singleton @value`, `@enum @polymorphic_base` and
+  `@hashable @enum`. `@polymorphic_base` after `@struct` or
+  `@cpp1_rule_of_zero`, whose type stays copyable, is rejected; upstream
+  accepts it.
+- An untyped or `const` `@union` alternative is `union-alternative-type`;
+  upstream fails to parse its own generated code.
 - A written `operator<=>` with a body in an `@ordered` type, or one of its
   variants or `@value` forms, gets
   `operator==: (this, that) -> bool = (this <=> that) == 0;` unless an
@@ -965,7 +980,11 @@ these differences.
   generates its own as well, and the Cpp1 compiler reports the redefinition
   in generated code.
 - An `@enum` or `@flag_enum` named `type` is `enum-named-type`; upstream
-  fails to parse its own generated enumerators.
+  fails to parse its own generated enumerators. One with a base type is
+  `enum-base`; upstream fails to parse its own generated code.
+- A member with its type's name is `member-named-type`; upstream emits it,
+  and the Cpp1 compiler reports a misplaced constructor or that the name is
+  not a type.
 - Two `@enum` or `@flag_enum` enumerators with the same name are
   `enum-duplicate-enumerator`, at the second. Upstream generates both, and
   the Cpp1 compiler reports the redeclaration in generated code.
@@ -1098,6 +1117,10 @@ these differences.
   holds a UFCS call or a function expression is parenthesized, since GCC ends
   a member's default argument in a type body at a `, name =` in the lambda's
   template head (`ufcs_default_arguments` port); upstream's does not compile.
+  The first index of a subscript that is not checked (`-no-subscript-checks`,
+  or several indexes) is parenthesized when it begins with a UFCS call or
+  another lambda, since `[[` begins an attribute
+  (`unchecked_subscript_calls` port); upstream's does not compile.
 - Unused-warning attributes: an object named `_` is `auto_<line>_<column>`
   in every scope (upstream numbers function locals `auto_1`, `auto_2`, ...),
   and a local one is `[[maybe_unused]]`. A `that` parameter is always

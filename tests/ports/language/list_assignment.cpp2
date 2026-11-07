@@ -3,9 +3,10 @@
 // `T` that is assigned from itself names it, also through an alias, so
 // `v = (a, b)` may call an explicit constructor and `v = ()` assigns the
 // default value, not the `0` that `{}` gives a converting assignment from
-// `int`; `v = (x)`, and a list for a type with no assignment from itself or a
-// Cpp1 type, is braced for a converting assignment. Upstream writes
-// `v = { a, b }` and `v = {}`.
+// `int`; `v = (x)`, and a list for a Cpp1 type or a type with no assignment
+// from itself, such as one whose only `that` function is the move constructor
+// `(out this, move that)`, is braced for a converting assignment. Upstream
+// writes `v = { a, b }` and `v = {}`.
 #include <iostream>
 #include <map>
 #include <vector>
@@ -31,6 +32,12 @@ point_t: type == point;
 listed: type = {
     public v: std::vector<int> = ();
     operator=: (out this, l: std::initializer_list<int>) = { v = l; }
+}
+moved: type = {
+    public x: int = 1;
+    operator=: (out this) = { }
+    operator=: (out this, move that) = { x = that.x; }
+    operator=: (inout this, n: int) = { x = n; }
 }
 main: () = {
     p: point = (1, 2);
@@ -66,4 +73,7 @@ main: () = {
     later = ();
     show(later);
     std::cout << "\n";
+    mv: moved = ();
+    mv = ();
+    std::cout << mv.x << "\n";
 }

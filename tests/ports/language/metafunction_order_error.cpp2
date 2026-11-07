@@ -1,9 +1,9 @@
 // Source: metafunctions.md. Metafunctions apply in the order written, so
-// `@struct` after `@value` sees the `operator=` functions `@value` added; a
-// struct has no virtual functions; `@noncopyable`, `@encapsulated` and
-// `@cpp1_rule_of_zero` check what their sections say; and the metafunctions
-// apply to types, not functions.
-// expect-error: a struct may not have a user-defined operator=
+// `@struct` after `@value` sees the `operator=` functions `@value` added and
+// says it cannot follow it; a struct has no virtual functions; `@noncopyable`,
+// `@encapsulated` and `@cpp1_rule_of_zero` check what their sections say; and
+// the metafunctions apply to types, not functions.
+// expect-error: '@struct' cannot follow '@value', which generates a copy constructor
 // expect-error: a struct may not have a virtual function
 // expect-error: a @noncopyable type must not have operator= with this and that parameters
 // expect-error: an @encapsulated type must not have public data members
