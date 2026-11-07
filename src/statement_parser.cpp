@@ -1039,8 +1039,9 @@ auto block_parser::parse_loop_or_branch(const token& current, bool is_labeled_lo
             );
             ++index;
         }
-        // `next` starts a loop's next clause where it follows an operand; elsewhere
-        // it is an ordinary name.
+        // `next` starts a loop's next clause where it follows an operand, a
+        // template list's `>` included; elsewhere it is an ordinary name.
+        auto template_closes = std::vector<std::size_t>{};
         const auto is_next_clause = [&](std::size_t at) {
             if (context.token_at(at).text != "next" || at == condition_begin ||
                 current_statement->kind == statement_kind::if_statement) {
@@ -1050,10 +1051,17 @@ auto block_parser::parse_loop_or_branch(const token& current, bool is_labeled_lo
             return previous.kind != token_kind::punctuation || previous.text == ")" ||
                 previous.text == "]" || previous.text == "}" || previous.text == "++" ||
                 previous.text == "--" ||
-                previous.text == "*" || previous.text == "&";
+                previous.text == "*" || previous.text == "&" ||
+                std::find(template_closes.begin(), template_closes.end(), at - 1) !=
+                    template_closes.end();
         };
         skip_condition([&](std::size_t at) {
             const auto& text = context.token_at(at).text;
+            if (text == "<") {
+                if (const auto close = template_list_close(tokens, at, tokens.size(), false)) {
+                    template_closes.push_back(*close);
+                }
+            }
             return text == "{" || text == ";" || text == "}" || is_next_clause(at) ||
                 text == "do";
         });
