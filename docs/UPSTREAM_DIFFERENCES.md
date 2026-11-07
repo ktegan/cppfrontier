@@ -752,7 +752,7 @@ these differences.
   statements, and generated `@struct`-style constructors, are not rewritten
   for last use; upstream forwards `a_` there.
 - In a `move this` member function, a nested type, a type alias, an `==`
-  member or a function without `this` is not part of the object, so a
+  member or a function with no overload that has `this` is not part of the object, so a
   mention of one is not a use of `this` and is not moved; upstream emits
   `cpp2::move(*this).inner()`, which does not compile. The last mention of
   an inherited member moves it, a template base's member included,

@@ -2259,14 +2259,14 @@ auto expression_body_text(const parsed_expression& body) -> parsed_expression {
 }
 
 // Whether `entry` is a member of `owner` or of its bases whose mention uses an
-// object of it: not a nested type, an `==` member, a function without `this`
-// or a template parameter.
+// object of it: not a nested type, an `==` member, a function none of whose
+// overloads has `this` or a template parameter.
 auto object_member(const scope_model& scopes, const scope_entry& entry, const scope_entry& owner)
     -> bool {
     using enum scope_model::entry_kind;
     return entry.kind != template_parameter && entry.kind != type &&
         entry.kind != concept_declaration && !(entry.kind == object && entry.is_static_or_alias) &&
-        !(entry.kind == function && !entry.has_this) &&
+        !(entry.kind == function && !scopes.overload_has_this(entry)) &&
         (scopes.declared_in(entry, owner) || scopes.member(owner, entry.name) == &entry ||
          std::ranges::any_of(owner.bases, [&](const type_id& base) {
              return scopes.base_member(base, entry.name, {owner.scope, owner.ordinal}) == &entry;

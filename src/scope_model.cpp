@@ -716,6 +716,16 @@ auto scope_model::declared_in(const entry& value, const entry& owner) const -> b
     return resolved != nullptr && resolved->inner != none && value.scope == resolved->inner;
 }
 
+auto scope_model::overload_has_this(const entry& value) const -> bool {
+    if (value.has_this || value.scope == none) return value.has_this;
+    const auto& names = scopes_[value.scope].names;
+    const auto found = names.find(value.name);
+    return found != names.end() &&
+        std::any_of(found->second.begin(), found->second.end(), [&](std::size_t index) {
+            return entries_[index].kind == entry_kind::function && entries_[index].has_this;
+        });
+}
+
 auto scope_model::declared_by(const statement& value) const -> const entry* {
     const auto found = statement_entries_.find(&value);
     return found == statement_entries_.end() ? nullptr : &entries_[found->second];
