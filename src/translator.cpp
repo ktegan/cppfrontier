@@ -352,6 +352,35 @@ translation_result translator::translate_source(const std::string& source_data,
             recovered.push_back(span);
         }
     }
+    // An error outside every declaration's header and every function and
+    // object, as in a type's member list, may have dropped a declaration that
+    // other declarations use.
+    auto members = std::vector<source_span>{};
+    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
+        auto span = declaration.span;
+        if (declaration.kind == declaration_kind::type ||
+            declaration.kind == declaration_kind::namespace_node) {
+            auto body = std::lower_bound(result.tokens.begin(), result.tokens.end(), span.begin,
+                [](const token& value, const source_position& at) {
+                    return std::pair{value.span.begin.line, value.span.begin.column} <
+                        std::pair{at.line, at.column};
+                });
+            while (body != result.tokens.end() && body->text != "{" &&
+                   contains(span, body->span.begin)) {
+                ++body;
+            }
+            if (body != result.tokens.end() && body->text == "{") span.end = body->span.begin;
+        }
+        members.push_back(span);
+    });
+    const auto declaration_dropped = std::any_of(
+        result.diagnostics.begin() + static_cast<std::ptrdiff_t>(source_checks),
+        result.diagnostics.end(), [&](const diagnostic& value) {
+            return value.severity == diagnostic_severity::error &&
+                std::none_of(members.begin(), members.end(), [&](const source_span& span) {
+                    return contains(span, value.span.begin);
+                });
+        });
     auto reflected = apply_reflection(std::move(program), result.options.experiments);
     ir_detail::visit_declarations(reflected.program.declarations,
                                   [&](const ir_declaration& declaration) {
@@ -364,8 +393,10 @@ translation_result translator::translate_source(const std::string& source_data,
         }
     });
     // Metafunctions and the flow analyses see the declarations that recovery
-    // from a syntax error left, so they report nothing on a declaration with one.
+    // from a syntax error left, so they report nothing on a declaration with
+    // one, nor on any after a declaration may have been dropped.
     const auto in_recovered = [&](const diagnostic& value) {
+        if (declaration_dropped) return true;
         return std::any_of(recovered.begin(), recovered.end(), [&](const source_span& span) {
             return contains(span, value.span.begin);
         });

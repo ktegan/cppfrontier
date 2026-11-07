@@ -1514,3 +1514,27 @@ TEST_CASE("a '$' in a broken postcondition or function expression yields to its 
     CHECK(rejects_once("main: () = {\n    y := 2;\n    f continue :() = y$ * 10;\n}\n",
                        "unused-expression-statement", 3, 5));
 }
+
+TEST_CASE("a declaration a syntax error may have dropped hides the flow analyses' errors",
+          "[validation][recovery][hunt]") {
+    const auto with = [](std::string_view experiment, const std::string& source) {
+        auto options = cppfrontier::translation_options{};
+        REQUIRE(options.experiments.enable(experiment));
+        return cppfrontier::translator{}.translate_source(source, options);
+    };
+    // A member that does not parse is skipped, and its type kept.
+    const auto delegate = with("delegate",
+        "Counter: type = {\n    count: i32 = 0;\n    =: (out this) = { }\n"
+        "    add: (inout this) = { count++; }\n}\n"
+        "Service: @delegate<counter> type = {\n    counter: Counter = ();\n"
+        "    operator=: (out this) = { }\n}\nmain: () = { }\n");
+    REQUIRE(delegate.diagnostics.size() == 1);
+    CHECK(delegate.diagnostics.front().code == "invalid-member-start");
+    const auto linear = with("linear",
+        "Handle: @linear type = {\n    public id: int;\n"
+        "    operator=: (out this, id_: int) = { id = id_; }\n}\n"
+        "close: (move h h: Handle) = { }\n"
+        "main: () = {\n    c := Handle(1);\n    close(c);\n}\n");
+    REQUIRE(linear.diagnostics.size() == 1);
+    CHECK(linear.diagnostics.front().span.begin.line == 5);
+}

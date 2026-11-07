@@ -728,7 +728,10 @@ private:
                 output.members.push_back(std::move(member));
                 continue;
             }
-            if (using_result == parser_detail::using_parse_result::invalid) return false;
+            if (using_result == parser_detail::using_parse_result::invalid) {
+                skip_member(before);
+                continue;
+            }
             if (output.kind == declaration_kind::namespace_node &&
                 context_.diagnose_misplaced_access(index_)) {
                 ++index_;
@@ -746,13 +749,15 @@ private:
                                    "':' is not allowed after an access-specifier, which "
                                    "begins one declaration, as in '" +
                                    std::string{token_at(index_ - 1).text} + " x: int = 0;'");
-                    return false;
+                    skip_member(before);
+                    continue;
                 }
                 if (at_eof() || (!is_declaration_name(token_at(index_)) &&
                                  token_at(index_).text != "this")) {
                     add_diagnostic("invalid-member-start", token_at(index_).span,
                                    "member declaration must begin with a name");
-                    return false;
+                    skip_member(before);
+                    continue;
                 }
             }
             if (skip_unsupported_operator()) continue;
@@ -768,7 +773,8 @@ private:
             if (!is_base && !is_declaration_name(token_at(index_))) {
                 add_diagnostic("invalid-member-start", token_at(index_).span,
                                "member declaration must begin with a name");
-                return false;
+                skip_member(before);
+                continue;
             }
             const auto name = index_;
             member->name = token_at(index_).text;
@@ -798,7 +804,8 @@ private:
                 ++index_;
                 if (!at_eof() && token_at(index_).text == "<" &&
                     !consume_template_parameters(*member)) {
-                    return false;
+                    skip_member(before);
+                    continue;
                 }
                 consume_final(*member);
                 consume_lazy(*member);
