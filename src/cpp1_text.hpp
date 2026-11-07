@@ -312,8 +312,13 @@ inline auto update_forward_depths(char value, delimiter_depths& depths) -> void 
 // `1 * :<T> (v: T) = v;(2)` may also follow a postfix `*`, `&`, `~` or `$`;
 // a format that begins with `<`, as `(p*:<3)$`, has no template parameter.
 // Only a function expression's template parameter list `:<T: type>` holds a
-// `:` inside `<...>`, so another `<`, as in `(a < b:>5)$`, is an operator.
+// `:` inside `<...>`, so another `<`, as in `(a < b:>5)$`, is an operator. A
+// `>` ends an operand, as in `(v<T>:x)$`, only when it closes a `<`, so the `:`
+// of `(a > :int = 3)$` begins one.
 inline auto format_colon(std::string_view expression) -> std::size_t {
+    // The `<` that a later `>` may close, and whether the last `>` closed one.
+    auto open_angles = std::size_t{0};
+    auto closed_angle = false;
     const auto template_parameter_list = [&](std::size_t open) {
         auto at = expression.find_first_not_of(" \t", open + 1);
         if (at == std::string_view::npos || std::isdigit(static_cast<unsigned char>(expression[at])) ||
@@ -336,7 +341,8 @@ inline auto format_colon(std::string_view expression) -> std::size_t {
             before == '\'' || before == '"') {
             return false;
         }
-        const auto postfix = std::string_view{"*&~$>}."}.find(before) != std::string_view::npos ||
+        const auto postfix = std::string_view{"*&~$}."}.find(before) != std::string_view::npos ||
+            (before == '>' && closed_angle) ||
             ((before == '+' || before == '-') && previous > 0 &&
              expression[previous - 1] == before);
         return !postfix ||
@@ -363,6 +369,9 @@ inline auto format_colon(std::string_view expression) -> std::size_t {
             const auto previous = position == 0 ? std::string_view::npos
                                                 : expression.find_last_not_of(" \t", position - 1);
             if (value == '>' || previous == std::string_view::npos || expression[previous] != ':') {
+                closed_angle = value == '>' && open_angles != 0;
+                if (value == '<') ++open_angles;
+                else if (closed_angle) --open_angles;
                 continue;
             }
         }
