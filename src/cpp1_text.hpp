@@ -354,6 +354,8 @@ inline auto update_forward_depths(char value, delimiter_depths& depths) -> void 
 // operand ends with. The `:` of a function expression `1 * :() = 2;()` or
 // `1 * :<T> (v: T) = v;(2)` may also follow a postfix `*`, `&`, `~` or `$`;
 // a format that begins with `<`, as `(p*:<3)$`, has no template parameter.
+// Only a function expression's template parameter list `:<T: type>` holds a
+// `:` inside `<...>`, so another `<`, as in `(a < b:>5)$`, is an operator.
 inline auto split_interpolation(std::string_view expression)
     -> std::pair<std::string_view, std::optional<std::string_view>> {
     const auto template_parameter_list = [&](std::size_t open) {
@@ -399,6 +401,13 @@ inline auto split_interpolation(std::string_view expression)
         if (value == ':' && depths.at_top_level() && position != 0 &&
             !begins_operand(position)) {
             return {expression.substr(0, position), expression.substr(position + 1)};
+        }
+        if ((value == '<' || value == '>') && depths.angle == 0) {
+            const auto previous = position == 0 ? std::string_view::npos
+                                                : expression.find_last_not_of(" \t", position - 1);
+            if (value == '>' || previous == std::string_view::npos || expression[previous] != ':') {
+                continue;
+            }
         }
         update_forward_depths(value, depths);
     }
