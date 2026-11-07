@@ -1014,7 +1014,8 @@ auto cannot_follow_declaration_colon(const token& value) -> bool {
     if (value.kind == token_kind::punctuation) {
         return std::find(punctuation.begin(), punctuation.end(), value.text) == punctuation.end();
     }
-    return std::find(words.begin(), words.end(), value.text) != words.end();
+    return !value.escaped_identifier &&
+        std::find(words.begin(), words.end(), value.text) != words.end();
 }
 
 auto validate_declaration_names(const token_list& tokens,
@@ -1043,6 +1044,13 @@ auto validate_declaration_names(const token_list& tokens,
             diagnostics.push_back({
                 "cpp1-keyword-name", diagnostic_severity::error, name.span,
                 "'" + name.text + "' is a Cpp1 keyword, so it cannot be declared as a name"});
+            continue;
+        }
+        if ((next == ":" || next == ":=") && name.escaped_identifier && name.text == "that") {
+            diagnostics.push_back({
+                "cpp1-keyword-name", diagnostic_severity::error, name.span,
+                "'that' names the source object of a copy or move, so it cannot be declared "
+                "as a name"});
             continue;
         }
         // A fundamental type alias is a keyword, unless escaped.

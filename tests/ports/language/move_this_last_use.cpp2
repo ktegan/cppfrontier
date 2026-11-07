@@ -4,6 +4,7 @@
 // member's included, while a nested type, a type alias, an `==` member and a
 // function without `this` are not part of the object: they are not moved, and
 // they do not keep an earlier member mention from being the last use. A
+// function that has an overload with `this` is a use. A
 // function expression that names a member reads it through the `this` it
 // captures by reference, so no member is moved, while one that names none, or
 // captures a member's value, leaves the moves alone. A postcondition that names
@@ -34,6 +35,8 @@ box: type = {
     numbers: type == std::vector<int>;
     k: int == 7;
     seven: () -> int = 7;
+    name_of: () -> std::string = "static";
+    name_of: (this, n: int) -> std::string = a.name + std::to_string(n);
 
     operator=: (out this) = { }
 
@@ -54,6 +57,10 @@ box: type = {
     function: (move this) = {
         sink(a);
         std::cout << "  seven (seven())$\n";
+    }
+    overloaded: (move this) = {
+        sink(a);
+        std::cout << "  name_of (name_of(1))$\n";
     }
     inherited: (move this) = {
         sink(b);
@@ -100,6 +107,8 @@ main: () = {
     box().constant();
     std::cout << "function\n";
     box().function();
+    std::cout << "overloaded\n";
+    box().overloaded();
     std::cout << "inherited\n";
     box().inherited();
     std::cout << "inherited read\n";

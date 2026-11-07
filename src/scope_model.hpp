@@ -116,6 +116,8 @@ public:
         -> bool;
     // Whether `value` is declared directly in the scope `owner` opens.
     [[nodiscard]] auto declared_in(const entry& value, const entry& owner) const -> bool;
+    // Whether the function `value` or an overload of it in its scope has `this`.
+    [[nodiscard]] auto overload_has_this(const entry& value) const -> bool;
     // The local a declaration statement declares.
     [[nodiscard]] auto declared_by(const statement& value) const -> const entry*;
     // The local a binding declares; none for `_`.

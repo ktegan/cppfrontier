@@ -416,8 +416,9 @@ auto is_declaration_name(const token& value) noexcept -> bool {
         return true;
     }
     if (!is_contextual_name(value) && !value.escaped_identifier) return false;
-    if (!value.escaped_identifier && (value.text == "this" || value.text == "that" ||
-                                      is_fundamental_type_keyword(value.text))) {
+    // `this` and `that` name the receiver and the source object, even escaped.
+    if (value.text == "this" || value.text == "that" ||
+        (!value.escaped_identifier && is_fundamental_type_keyword(value.text))) {
         return false;
     }
     return !is_cpp1_reserved_name(value.text) || is_escapable_cpp1_name(value.text);

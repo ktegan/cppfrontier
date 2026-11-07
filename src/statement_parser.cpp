@@ -1685,7 +1685,7 @@ auto block_parser::parse_statement_parameters(const token& current) -> step {
     auto position = index + 1;
     while (position < close) {
         const auto head = position;
-        if (context.parameter_passing_style(tokens[position].text)) ++position;
+        if (context.parameter_passing_style(tokens[position])) ++position;
         if (position >= close || !is_declaration_name(tokens[position])) return step::unhandled;
         const auto separator = position + 1 < close ? tokens[position + 1].text : ")";
         if ((separator == "," || separator == ")") && before_statement) {
