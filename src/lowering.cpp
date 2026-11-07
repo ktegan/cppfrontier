@@ -4912,10 +4912,10 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 });
             };
             // A type alias may name a type that holds `user` or a type moved
-            // for it whole, or a type in `user` when it is a namespace, which
-            // they cannot need complete, unless it names a member of that type
-            // or holds an expression, as in `decltype(T().m)`; every type is
-            // declared ahead.
+            // for it whole, itself or through the types it holds whole, or a
+            // type in `user` when it is a namespace, which they cannot need
+            // complete, unless it names a member of that type or holds an
+            // expression, as in `decltype(T().m)`; every type is declared ahead.
             const auto alias_names_holder = [&](const ir_declaration& other) {
                 const auto& value = object->alias;
                 if (value.find('(') != std::string::npos) return false;
@@ -4924,7 +4924,18 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                      found = value.find(qualifier, found + 1)) {
                     if (found == 0 || !detail::is_identifier_continue(value[found - 1])) return false;
                 }
-                const auto holds = complete_type_names(other);
+                // The types `other` holds whole, itself or through those it holds.
+                auto holds = std::set<std::string>{};
+                const auto add_holds = [&](const auto& add, const ir_declaration& type) -> void {
+                    for (const auto& name : complete_names(type)) {
+                        if (!holds.insert(name).second) continue;
+                        const auto [first, last] = entries.objects.equal_range(name);
+                        for (auto item = first; item != last; ++item) {
+                            if (is_type(*item->second.object)) add(add, *item->second.object);
+                        }
+                    }
+                };
+                add_holds(add_holds, other);
                 const auto held_part = [&](const auto& part, const ir_declaration& holder) -> bool {
                     if (!is_namespace(holder)) return holds.contains(holder.name);
                     return std::ranges::any_of(holder.members, [&](const ir_declaration& member) {
