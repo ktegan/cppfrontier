@@ -48,9 +48,8 @@ auto spelling(const expression_text& text, const expression& node) -> std::strin
 
 class checker final {
 public:
-    checker(const scope_model& scopes, const std::unordered_map<symbol_id, sum_type>& sum_types,
-            bool sealed)
-        : scopes_{scopes}, sum_types_{sum_types}, sealed_{sealed} {}
+    checker(const scope_model& scopes, const std::unordered_map<symbol_id, sum_type>& sum_types)
+        : scopes_{scopes}, sum_types_{sum_types} {}
 
     struct coverage final {
         // Null when the subject's type is not a sum type.
@@ -98,8 +97,6 @@ public:
 private:
     const scope_model& scopes_;
     const std::unordered_map<symbol_id, sum_type>& sum_types_;
-    // Experiment `sealed`: the subject may also be the dereference of a pointer.
-    bool sealed_;
 
     [[nodiscard]] static auto is_case(const sum_type& type, symbol_id symbol) -> bool {
         return symbol != invalid_symbol && std::any_of(type.cases.begin(), type.cases.end(),
@@ -117,28 +114,61 @@ private:
                                                                             : invalid_symbol;
     }
 
-    // The sum type the declared type of the subject `node` names: a name, or
-    // with `sealed_` the dereference `p*` of a name declared as a pointer to one.
-    // `this` has the type of the enclosing type.
+    // The sum type the declared type of the subject `node` names: a name or a
+    // member `this.m`, or the dereference `p*` of one declared as a pointer
+    // to one, each possibly parenthesized. `this` has the type of the
+    // enclosing type.
     [[nodiscard]] auto subject_type(const expression_text& text, const expression& node,
                                     scope_point point) const -> const sum_type* {
-        const auto dereferenced = sealed_ && node.kind == expression_kind::postfix &&
-            node.children.size() == 1 && text.tokens[node.op].text == "*";
-        const auto& name = dereferenced ? node.children.front() : node;
-        if (name.kind != expression_kind::name || name.last != name.first + 1) return nullptr;
-        const auto* subject = scopes_.lookup(spelling(text, name), point);
-        if (subject != nullptr && !dereferenced && subject->name == "this" &&
-            subject->kind == scope_model::entry_kind::parameter) {
-            subject = scopes_.enclosing_type(point);
-            const auto found = subject == nullptr ? sum_types_.end()
-                                                  : sum_types_.find(subject->symbol);
-            return found == sum_types_.end() ? nullptr : &found->second;
+        const auto* subject = &node;
+        while (subject->kind == expression_kind::group && subject->children.size() == 1) {
+            subject = &subject->children.front();
         }
-        if (subject == nullptr || subject->type.is_wildcard() ||
-            (sealed_ && dereferenced != (subject->type.kind == type_kind::pointer))) {
+        const auto dereferenced = subject->kind == expression_kind::postfix &&
+            subject->children.size() == 1 && text.tokens[subject->op].text == "*";
+        const auto& name = dereferenced ? subject->children.front() : *subject;
+        const auto is_this = [&](const expression& value) {
+            if (value.kind != expression_kind::name || value.last != value.first + 1 ||
+                text.tokens[value.first].text != "this") {
+                return false;
+            }
+            const auto* found = scopes_.lookup("this", point);
+            return found != nullptr && found->kind == scope_model::entry_kind::parameter;
+        };
+        const auto* entry = static_cast<const scope_model::entry*>(nullptr);
+        if (name.kind == expression_kind::member && name.children.size() == 2 &&
+            is_this(name.children[0]) && name.children[1].kind == expression_kind::name) {
+            const auto* type = scopes_.enclosing_type(point);
+            entry = type == nullptr ? nullptr
+                                    : scopes_.member(*type, spelling(text, name.children[1]));
+        }
+        else if (name.kind == expression_kind::name && name.last == name.first + 1) {
+            if (!dereferenced && is_this(name)) {
+                const auto* type = scopes_.enclosing_type(point);
+                const auto found = type == nullptr ? sum_types_.end()
+                                                   : sum_types_.find(type->symbol);
+                return found == sum_types_.end() ? nullptr : &found->second;
+            }
+            entry = scopes_.lookup(spelling(text, name), point);
+        }
+        if (entry == nullptr || entry->kind == scope_model::entry_kind::type ||
+            entry->type.is_wildcard()) {
             return nullptr;
         }
-        const auto& type_text = sealed_ ? subject->type.core().text : subject->type.text;
+        // The declared type below its `const`, and for `p*` below its pointer.
+        const auto unqualified = [](const type_id* type) {
+            while (type->kind == type_kind::constant && !type->children.empty()) {
+                type = &type->children.front();
+            }
+            return type;
+        };
+        const auto* declared = unqualified(&entry->type);
+        if (dereferenced) {
+            if (declared->kind != type_kind::pointer || declared->children.empty()) return nullptr;
+            declared = unqualified(&declared->children.front());
+        }
+        if (declared->kind == type_kind::pointer) return nullptr;
+        const auto& type_text = declared->text;
         const auto* type = scopes_.lookup(type_text, point);
         // An alias of a type that is not a specialization names that type.
         for (auto depth = 0; type != nullptr && depth < 8; ++depth) {
@@ -184,7 +214,7 @@ auto check_inspect_patterns(const ir_program& program, const scope_model& scopes
                             const token_list& tokens, const experiment_set& experiments,
                             std::vector<diagnostic>& diagnostics) -> void {
     const auto sum_types = sum_types_of(program);
-    const auto check = checker{scopes, sum_types, experiments.enabled("sealed")};
+    const auto check = checker{scopes, sum_types};
     auto inspects = std::unordered_map<std::uint64_t, std::size_t>{};
     const auto key = [](source_position at) {
         return std::uint64_t{at.line} << 32 | at.column;

@@ -204,6 +204,7 @@ entry here is the reference for its exact rules and implementation.
   unguarded `_` or tuple pattern, with or without `as c`, matches anything;
   `validate_cpp2` still requires one in every inspect, and
   `check_inspect_patterns` removes that error from an inspect whose subject
+  (a name, `this`, a member `this.m` or the dereference `p*` of a pointer)
   is declared with an `@adt` or `@enum` type (the cases reflection records
   in `sum_cases`; a `@flag_enum` has none) and whose unguarded alternatives
   cover every case, or reports `inspect-not-exhaustive` with the missing
