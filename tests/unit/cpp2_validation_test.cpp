@@ -1566,3 +1566,19 @@ TEST_CASE("a return value with a bracket left open is reported at the bracket",
     CHECK(rejects_once("f: (v: std::vector<int>) -> int = {\n    return v[0;\n}\n",
                        "unmatched-open-bracket", 2, 13));
 }
+
+TEST_CASE("a mixed 'is' and 'as' or a missing 'is _' is not reported after a dropped declaration",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("total: <> (xs: std::vector<int>) -> int = {\n    i := 0;\n"
+                       "    while i < xs.ssize() && xs[i] is int as o next i++ { }\n"
+                       "    return 0;\n}\n", "empty-template-parameter-list", 1, 8));
+    auto options = cppfrontier::translation_options{};
+    REQUIRE(options.experiments.enable("adt"));
+    REQUIRE(options.experiments.enable("patterns"));
+    const auto result = cppfrontier::translator{}.translate_source(
+        "Tree: requiresadt type = {\n    Leaf: (v: int);\n    Node: (n: int);\n}\n"
+        "sum: (t: Tree) -> int = inspect t -> int {\n    is Tree::Leaf(v) = v;\n"
+        "    is Tree::Node(n) = n;\n};\n", options);
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics.front().span.begin.line == 1);
+}

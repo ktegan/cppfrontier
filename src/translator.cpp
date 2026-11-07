@@ -402,6 +402,16 @@ translation_result translator::translate_source(const std::string& source_data,
                     return contains(span, value.span.begin);
                 });
         });
+    // A mixed 'is' and 'as', and with `patterns` a missing `is _`, is
+    // confirmed by the parse and the metafunctions of the declarations it
+    // uses, so it is not reported when one may have been dropped.
+    if (declaration_dropped) {
+        std::erase_if(result.diagnostics, [&](const diagnostic& value) {
+            return value.code == "mixed-is-as" ||
+                (result.options.experiments.enabled("patterns") &&
+                 value.code == "invalid-inspect" && value.message == inspect_wildcard_message);
+        });
+    }
     auto reflected = apply_reflection(std::move(program), result.options.experiments);
     ir_detail::visit_declarations(reflected.program.declarations,
                                   [&](const ir_declaration& declaration) {
