@@ -107,8 +107,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   type's template parameters, `operator=: (out this, forward x: T)`, lowers to
   a constrained `auto&& x` and gets the deduction guide
   `template<typename T> explicit box(T const& x) -> box<T>;`, so
-  `b: box = (s);` deduces `T` from an lvalue or an rvalue. Upstream emits
-  `T&& x`, which deduces only from an rvalue and binds no lvalue.
+  `b: box = (s);` deduces `T` from an lvalue or an rvalue, unless a Cpp1
+  line declares a deduction guide for the type, `box(T) -> box<T>;`, which
+  would be ambiguous with it. Upstream emits `T&& x`, which deduces only
+  from an rvalue and binds no lvalue.
 
 ### Declaration order
 

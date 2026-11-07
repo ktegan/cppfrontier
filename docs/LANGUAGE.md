@@ -341,7 +341,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   type names the type's template parameters deduces them, as an `in`
   parameter does, through a deduction guide for each number of arguments,
   unless a parameter's type names a member of the type or, without a
-  default, is deduced.
+  default, is deduced, or a Cpp1 line declares a deduction guide for the
+  type (`box(T) -> box<T>;`).
 - **`forward` arguments.** `forward x` and `forward x.member` forward a
   `forward` parameter, of a function or a statement or loop, before its last
   use. An argument that does not begin with the name of one is

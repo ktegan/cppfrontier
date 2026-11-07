@@ -2129,15 +2129,56 @@ auto render_template_prefix(const declaration_signature& declaration, bool with_
         declaration.scope == declaration_scope::type_scope ? "_" + declaration.name : "");
 }
 
+// The names of the class templates that a Cpp1 line of the file being lowered
+// on this thread declares a deduction guide for, `box(T) -> box<T>;`.
+thread_local const std::set<std::string, std::less<>>* cpp1_guided_types = nullptr;
+
+class cpp1_guides_scope final {
+public:
+    explicit cpp1_guides_scope(const source_text& source) : previous_{cpp1_guided_types} {
+        for (const auto& line : source.lines()) {
+            if (line.category != source_category::cpp1) continue;
+            const auto text = std::string_view{line.text};
+            const auto arrow = text.rfind("->");
+            const auto open = text.substr(0, arrow).find('(');
+            if (arrow == std::string_view::npos || open == std::string_view::npos) continue;
+            auto begin = open;
+            while (begin > 0 && text[begin - 1] == ' ') --begin;
+            const auto end = begin;
+            while (begin > 0 && detail::is_identifier_continue(text[begin - 1])) --begin;
+            const auto name = text.substr(begin, end - begin);
+            const auto result = text.find_first_not_of(' ', arrow + 2);
+            if (!name.empty() && result != std::string_view::npos &&
+                text.substr(result, name.size()) == name &&
+                (result + name.size() == text.size() ||
+                 !detail::is_identifier_continue(text[result + name.size()]))) {
+                guided_.emplace(name);
+            }
+        }
+        cpp1_guided_types = &guided_;
+    }
+    ~cpp1_guides_scope() { cpp1_guided_types = previous_; }
+    cpp1_guides_scope(const cpp1_guides_scope&) = delete;
+    auto operator=(const cpp1_guides_scope&) -> cpp1_guides_scope& = delete;
+
+private:
+    std::set<std::string, std::less<>> guided_;
+    const std::set<std::string, std::less<>>* previous_;
+};
+
 // A constructor's typed `forward` parameter naming the type's template
 // parameters is a constrained `auto&&`, from which class template argument
 // deduction deduces nothing, so deduction guides, in the scope that declares
 // the type, read it as `in`, and keep the type's template parameter defaults.
 // A default argument may name the type's members, so there is one guide for
 // each number of arguments instead, and none for a constructor whose
-// parameter types name a member or are deduced.
+// parameter types name a member or are deduced, nor for a type that a Cpp1
+// line declares a guide for, which would be ambiguous with them.
 auto render_deduction_guides(const ir_declaration& type) -> std::string {
-    if (type.template_parameters.empty()) return {};
+    if (type.template_parameters.empty() ||
+        (cpp1_guided_types != nullptr && cpp1_guided_types->contains(type.name))) {
+        return {};
+    }
     auto result = std::string{};
     // A guide for the same parameters, from another constructor, is left out.
     auto rendered = std::set<std::string>{};
@@ -4052,6 +4093,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         }
     }
     const auto aliases_scope = program_aliases_scope{program};
+    const auto guides_scope = cpp1_guides_scope{source};
     auto expression_options = lowering_options{};
     expression_options.check_division_by_zero = options.check_division_by_zero;
     expression_options.check_subscripts = options.check_subscripts;
