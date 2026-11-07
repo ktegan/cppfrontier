@@ -80,7 +80,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   directive that may declare it: one holding a word it names other than
   `std` and Cpp1 keywords, or an `#include` or import when it names anything
   not declared in Cpp2, as for a function declaration (see "Mixed Cpp1/Cpp2
-  files" in UPSTREAM_AUDIT.md). A constant
+  files" in UPSTREAM_AUDIT.md), or a conditional directive (`#if`, `#elif`,
+  `#else`, `#endif`) whose branch holds only one of the two. A constant
   that evaluates what is defined after the types (a constexpr member function
   defined after them, a type-scope constant defined after all type
   definitions, or a constexpr function or constant that names one) is
