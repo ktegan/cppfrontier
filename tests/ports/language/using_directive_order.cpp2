@@ -5,7 +5,8 @@
 // they are declared, as for a Cpp1 `using namespace M;` line. Upstream emits
 // a namespace-scope `using M::_;` as written, which does not compile. A
 // declaration after a directive that moves ahead of an earlier use moves the
-// directive ahead first, so `P::twice` still finds `Q::base` as `base`.
+// directive ahead first, so `P::twice` still finds `Q::base` as `base`, as
+// does one in a namespace enclosing the declaration.
 using M::_;
 using A::B::_;
 using N::f;
@@ -26,4 +27,8 @@ sized: (x: std::array<int, P::twice()> = ()) -> int = x.ssize();
 using Q::_;
 P: namespace = { twice: () -> int == base * 2; }
 Q: namespace = { base: int == 3; }
-main: () = std::cout << caller() << " " << sized() << "\n";
+O: namespace = { sized: (x: std::array<int, P::thrice()> = ()) -> int = x.ssize(); }
+O: namespace = { using R::_; }
+O: namespace = { P: namespace = { thrice: () -> int == step * 3; } }
+R: namespace = { step: int == 4; }
+main: () = std::cout << caller() << " " << sized() << " " << O::sized() << "\n";
