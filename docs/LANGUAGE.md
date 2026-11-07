@@ -150,7 +150,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   One defined after the type follows the constants its type and value name
   and the aliases of the nested types they name, as `pick: color ==
   color::green;` follows a later nested `@enum` `color`'s enumerators; a
-  nested type's aliases follow the enclosing type's aliases they name. A
+  nested type's aliases follow the enclosing type's aliases they name, and a
+  nested type is defined after a later nested type whose constant a constant
+  defined in it names, at any depth (`first: type = { k: int == second::k; }`). A
   constexpr member function is defined in its type unless it names a type
   outside its outermost type that is declared after it or needs it complete
   (holding it whole, deriving from it or naming it in its template head,

@@ -3335,9 +3335,25 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             }
             auto complete = complete_type_names(member);
             if (member.kind == declaration_kind::type) complete.merge(template_head_names(member));
-            // A constant's value may name a nested type's constant, `Inner::k`.
+            // A constant's value, also one defined in a nested type, may name a
+            // nested type's constant, `Inner::k`.
             if (member.kind == declaration_kind::object && !member.alias.empty()) {
                 complete.insert(declared.begin(), declared.end());
+            }
+            const auto add_constant_values = [&](const auto& inner,
+                                                 const ir_declaration& type) -> void {
+                for (const auto& value : type.members) {
+                    if (value.kind == declaration_kind::object && !value.alias.empty() &&
+                        !is_alias_defined_out_of_line(type, value)) {
+                        add_identifiers(parse_expression_text(value.alias).tokens, complete);
+                    }
+                    if (value.kind == declaration_kind::type && value.alias.empty()) {
+                        inner(inner, value);
+                    }
+                }
+            };
+            if (member.kind == declaration_kind::type && member.alias.empty()) {
+                add_constant_values(add_constant_values, member);
             }
             for (const auto& name : complete) {
                 for (auto [entry, last] = nested_types.equal_range(name); entry != last; ++entry) {
