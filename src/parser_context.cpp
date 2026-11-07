@@ -1292,8 +1292,9 @@ auto token_cursor::check_pattern_tests(const parsed_expression& value, std::size
     walk(walk, tree.root);
 }
 
-// The type of a typed value `:T = v`, which is not deduced, and an inspect's
-// result type `-> T {`, take the checks of a declared type. The tree's text may differ from the
+// The type of a typed value `:T = v`, which is not deduced nor a pointer to a
+// deduced type, and an inspect's result type `-> T {`, take the checks of a
+// declared type. The tree's text may differ from the
 // source's around the expression, so each type is found as the next `: T =`
 // or `-> T {` in the source with its spelling.
 auto token_cursor::check_typed_values(const parsed_expression& value, std::size_t begin,
@@ -1311,11 +1312,8 @@ auto token_cursor::check_typed_values(const parsed_expression& value, std::size_
             auto at = opener + 1;
             while (at < end && written.size() < spelling.size()) written += token_at(at++).text;
             if (written != spelling || at >= end || token_at(at).text != close) continue;
-            auto checked = syntax_type(opener + 1, at);
-            while (checked.kind == type_kind::constant && !checked.children.empty()) {
-                checked = std::move(checked.children.front());
-            }
-            if (open == ":" && checked.kind == type_kind::deduced) {
+            const auto checked = syntax_type(opener + 1, at);
+            if (open == ":" && checked.core().kind == type_kind::deduced) {
                 add_diagnostic("deduced-typed-value", diagnostic_severity::error,
                                token_at(opener + 1).span,
                                "an unnamed object cannot have a deduced type - write its type, "

@@ -52,8 +52,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   would silently unlock with the other. `_: T = f();` declares an unnamed
   object; an unnamed data member is copied, moved, compared and hashed by
   the members metafunctions and `operator=` generate, as a named one is.
-  An unnamed object expression `:T = v` names its type, so `:_ = v` and
-  `:const _ = v` are `deduced-typed-value`, as in upstream; `return :T = v;`
+  An unnamed object expression `:T = v` names its type, so `:_ = v`,
+  `:const _ = v` and `:*_ = p` are `deduced-typed-value`, as in upstream; `return :T = v;`
   takes any type, `:*int = p` and `:type T::x = v` included.
   `_` names only an object, an object alias or a namespace, which is
   anonymous: a function, type, type alias or concept named `_` is
