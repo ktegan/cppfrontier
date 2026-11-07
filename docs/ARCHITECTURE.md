@@ -548,7 +548,11 @@ translation test alone does not establish compatibility.
   `runtime/experiments.patch`; see
   `runtime/README.md`); standard-header inference is
   independent of that support-header dependency. Restricted-runtime defines
-  are emitted immediately before it.
+  come first, then, as upstream, the source's leading `#include` lines of
+  Cpp1 headers (up to its first other line but empty and comment lines) and
+  the headers `@autodiff` and `@regex` need, so that each standard header
+  precedes the `import std.compat;` of `-import-std`; the headers of
+  experiments follow it and include no standard header after it.
 
 ## Known Limitations
 
