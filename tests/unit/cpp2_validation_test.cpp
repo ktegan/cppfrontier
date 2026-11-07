@@ -1598,3 +1598,9 @@ TEST_CASE("a function expression without its ':' and a stray 'next' say what is 
     REQUIRE(loop.diagnostics.size() == 1);
     CHECK(loop.diagnostics.front().message.starts_with("'next' follows the condition"));
 }
+
+TEST_CASE("a ':(' after a file-scope '}' begins a declaration without a name",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("f: () -> int = {\n    return 4;\n}: (x: int) -> int = {\n"
+                       "    return 0;\n}\nmain: () = { }\n", "unexpected-token", 3, 2));
+}

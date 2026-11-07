@@ -558,6 +558,15 @@ struct rewritten_tokens final {
 
 auto extract(token_list& tokens, token_list& declarations, function_expression_result& result,
              std::size_t first_index) -> void {
+    // At file scope, a `:` after a `;` or `}` begins a declaration without
+    // its name, not a function expression.
+    auto file_scope = std::vector<bool>(tokens.size());
+    for (auto position = std::size_t{0}, depth = std::size_t{0}; position < tokens.size();
+         ++position) {
+        file_scope[position] = depth == 0;
+        if (tokens[position].text == "{") ++depth;
+        else if (tokens[position].text == "}" && depth > 0) --depth;
+    }
     auto rewritten = rewritten_tokens{tokens, tokens.size(), tokens.size()};
     // The last function expression contains no other, so extracting from the
     // back lowers nested expressions innermost first.
@@ -570,7 +579,11 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
             extract_interpolated(tokens[rewritten.start], declarations, result, first_index);
             continue;
         }
-        if (!begins_function_expression(rewritten, position)) continue;
+        if (!begins_function_expression(rewritten, position) ||
+            (file_scope[position] && position > 0 &&
+             (tokens[position - 1].text == ";" || tokens[position - 1].text == "}"))) {
+            continue;
+        }
         const auto found = function_expression_extent(rewritten, position);
         if (!found) continue;
         auto expression = function_expression{};
