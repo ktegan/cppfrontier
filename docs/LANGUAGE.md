@@ -727,7 +727,8 @@ leaves open.
   is moved there at its last use.
 - **`move this`.** In a `move this` member function, a mention of a member,
   an inherited one included, a template base's too, is a use of `this`, and the last one moves the
-  object, `cpp2::move(*this).m`. A nested type, a type alias, an `==` member
+  object, `cpp2::move(*this).m`, as does the last one in each alternative of
+  an inspect. A nested type, a type alias, an `==` member
   and a function with no overload that has `this` are not part of the
   object: a mention of one is not a use, so `x := inner();` is not moved. A
   function expression there captures `this` by reference, so when one names

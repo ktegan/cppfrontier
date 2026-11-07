@@ -2558,10 +2558,14 @@ private:
         if (live || returned || (candidate_->in_postcondition && !checked_before)) return true;
         // A definite last use is the only use of the name in its statement,
         // except for uses in other alternatives of an inspect, which are not
-        // evaluated with it, so each alternative may hold one.
-        const auto* last = uses.back();
-        for (const auto* use : uses) {
-            if (use->target != last->target) continue;
+        // evaluated with it, so each alternative may hold one. Of the members
+        // of a `move this` receiver, it is one mentioned last on its path.
+        for (auto index = std::size_t{0}; index < uses.size(); ++index) {
+            const auto* use = uses[index];
+            if (std::any_of(uses.begin() + static_cast<std::ptrdiff_t>(index) + 1, uses.end(),
+                            [&](const use_site* later) { return !exclusive(*later, *use); })) {
+                continue;
+            }
             const auto alone = std::ranges::none_of(sites, [&](const use_site& site) {
                 return &site != use && site.target == use->target && !site.compile_time &&
                     !exclusive(site, *use);
