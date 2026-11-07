@@ -314,14 +314,20 @@ translation_result translator::translate_source(const std::string& source_data,
     for (const auto& declaration : program.declarations) {
         reserve_template_parameters(reserve_template_parameters, declaration);
     }
+    // A declaration has the tokens up to the next one, which recovery from
+    // its error skips.
     auto recovered = std::vector<source_span>{};
-    for (const auto& declaration : program.declarations) {
+    for (auto index = std::size_t{0}; index < program.declarations.size(); ++index) {
+        auto span = program.declarations[index].span;
+        if (index + 1 < program.declarations.size()) {
+            span.end = program.declarations[index + 1].span.begin;
+        }
         if (std::any_of(result.diagnostics.begin(), result.diagnostics.end(),
                         [&](const diagnostic& value) {
                             return value.severity == diagnostic_severity::error &&
-                                contains(declaration.span, value.span.begin);
+                                contains(span, value.span.begin);
                         })) {
-            recovered.push_back(declaration.span);
+            recovered.push_back(span);
         }
     }
     auto reflected = apply_reflection(std::move(program), result.options.experiments);

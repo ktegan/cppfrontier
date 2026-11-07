@@ -1002,6 +1002,19 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
 // A name before `:` or `:=` is declared, so is not qualified; a conversion
 // function `operator std::string:` names its type, and a name after `:` is a
 // type, as in `x: int := 1`, which the type's check reports.
+// Whether `value` cannot follow the `:` after a declared name.
+auto cannot_follow_declaration_colon(const token& value) -> bool {
+    static constexpr auto punctuation = std::array<std::string_view, 11>{
+        "(", "<", "@", "*", "&", "=", "==", "::", "{", "...", ";"};
+    static constexpr auto words = std::array<std::string_view, 18>{
+        "return", "throw", "else", "is", "as", "inspect", "break", "continue", "using",
+        "pre", "post", "assert", "catch", "try", "in", "out", "inout", "move"};
+    if (value.kind == token_kind::punctuation) {
+        return std::find(punctuation.begin(), punctuation.end(), value.text) == punctuation.end();
+    }
+    return std::find(words.begin(), words.end(), value.text) != words.end();
+}
+
 auto validate_declaration_names(const token_list& tokens,
                                 std::vector<diagnostic>& diagnostics) -> void {
     for (auto position = std::size_t{0}; position + 1 < tokens.size(); ++position) {
@@ -1013,6 +1026,13 @@ auto validate_declaration_names(const token_list& tokens,
                 name.text == ":" ? "a declaration has one ':' before its type - remove this one"
                                  : "'=' is repeated - remove this one"});
             continue;
+        }
+        // A declaration's type, signature or kind follows its `:`.
+        if (next == ":" && name.kind == token_kind::identifier &&
+            position + 2 < tokens.size() && cannot_follow_declaration_colon(tokens[position + 2])) {
+            diagnostics.push_back({
+                "unexpected-type-token", diagnostic_severity::error, tokens[position + 2].span,
+                "expected a type, not '" + tokens[position + 2].text + "'"});
         }
         if (position != 0 && tokens[position - 1].text == ":") continue;
         // A Cpp1 keyword that is not a Cpp2 keyword and has no `cpp2_`

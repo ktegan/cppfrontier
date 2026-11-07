@@ -49,6 +49,11 @@ public:
                 else {
                     add_diagnostic("unexpected-token", token_at(index_).span,
                                    "token does not begin a declaration");
+                    // A bracketed group is skipped whole, so its closer is not stray.
+                    if (const auto close = detail::is_open_bracket(token_at(index_).text)
+                            ? matching_token(index_) : std::nullopt) {
+                        index_ = *close;
+                    }
                 }
                 ++index_;
             }
@@ -1315,6 +1320,14 @@ private:
             else if (token_at(index_).text == "{" ||
                      output->kind == declaration_kind::function) {
                 diagnose_missing_equal();
+                complete = false;
+                break;
+            }
+            else if (const auto& stray = token_at(index_); stray.text != "}") {
+                if (!context_.diagnose_top_level_comma(index_ - 1, index_ + 2)) {
+                    add_diagnostic("unexpected-token", stray.span,
+                                   "'" + stray.text + "' is not part of the declaration");
+                }
                 complete = false;
                 break;
             }

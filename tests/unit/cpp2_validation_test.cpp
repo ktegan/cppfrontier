@@ -1470,3 +1470,19 @@ TEST_CASE("a statement before a declaration is reported as missing its ';'",
     CHECK(rejects_once("f: (n: int) = { }\nmain: () = {\n    f(1)\n    y: int = 1;\n}\n",
                        "missing-semicolon", 3, 8));
 }
+
+TEST_CASE("a token that cannot begin a declaration's type is reported after its ':'",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: ) = {\n    x := 1;\n}\n", "unexpected-type-token", 1, 7));
+    CHECK(rejects_once("T: catch = {\n    x: int = 1;\n}\nmain: () = { }\n",
+                       "unexpected-type-token", 1, 4));
+    CHECK(rejects_once("S: type = {\n    f: ) = { }\n}\n", "unexpected-type-token", 2, 8));
+    CHECK(rejects_once("main: () = {\n    f: catch = 1;\n}\n", "unexpected-type-token", 2, 8));
+    CHECK(rejects_once("f: (x: ) = { }\n", "unexpected-type-token", 1, 8));
+}
+
+TEST_CASE("a file-scope declaration with a stray token is skipped through its body",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: final) = {\n    x := 1;\n}\n", "unexpected-token", 1, 12));
+    CHECK(rejects_once("x: int, y: int = 1;\n", "top-level-comma", 1, 7));
+}
