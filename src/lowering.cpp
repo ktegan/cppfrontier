@@ -4373,7 +4373,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     }
     // A type whose template head or `requires` clause names a Cpp2 type, which
     // it may need complete, or what a Cpp1 line may declare, or whose template
-    // parameter defaults name that, is first declared with its definition.
+    // parameter defaults name that or a function declared in place, after a
+    // using-directive, is first declared with its definition.
     const auto is_declared_at_definition = [&](const ir_declaration& declaration) {
         if (!is_type(declaration)) return false;
         auto roots = template_head_names(declaration, true);
@@ -4384,7 +4385,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         auto own = std::set<std::string>{};
         for (const auto& parameter : declaration.template_parameters) own.insert(parameter.name);
         if (names_cpp1(declaration.span.begin.line, roots, own) ||
-            std::ranges::any_of(roots, [&](const auto& name) { return late_concepts.contains(name); })) {
+            std::ranges::any_of(roots, [&](const auto& name) {
+                return late_concepts.contains(name) || unhoisted_functions.contains(name);
+            })) {
             return true;
         }
         const auto names = template_head_names(declaration);
@@ -5395,6 +5398,17 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         // source finds declared as something other than a function, such as
         // a local, and its own name unless its source uses it.
         auto names_of = std::vector<std::set<std::string>>(definitions.size());
+        // The names in the default template arguments of each type template.
+        auto default_names = std::multimap<std::string, std::set<std::string>>{};
+        ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
+            if (!is_type(value)) return;
+            auto names = std::set<std::string>{};
+            for (const auto& parameter : value.template_parameters) {
+                add_type_names(parameter.default_type, names);
+                add_identifiers(parameter.default_value.tree().tokens, names);
+            }
+            if (!names.empty()) default_names.emplace(value.name, std::move(names));
+        });
         // The names in each definition's text, which name the constants it uses.
         auto text_names_of = std::vector<std::set<std::string>>(definitions.size());
         for (std::size_t index = 0; index < definitions.size(); ++index) {
@@ -5423,6 +5437,15 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             if (const auto& own = definitions[index].declaration->name; !function_uses.contains(own)) {
                 names.erase(own);
             }
+            // A type template it names may use its default template arguments.
+            auto defaults = std::set<std::string>{};
+            for (const auto& name : text_names_of[index]) {
+                for (auto [entry, last] = default_names.equal_range(name); entry != last; ++entry) {
+                    defaults.insert(entry->second.begin(), entry->second.end());
+                }
+            }
+            names.insert(defaults.begin(), defaults.end());
+            text_names_of[index].merge(defaults);
         }
         auto operators_of = std::vector<std::set<std::string>>(definitions.size());
         for (std::size_t index = 0; index < definitions.size(); ++index) {
