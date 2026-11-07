@@ -557,8 +557,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   its line. A line comment ends with its line too; one kept in the Cpp1 code
   drops a trailing backslash.
 - **Numbers** are Cpp1 literals, user-defined literals included. A `.`
-  before a name or another `.` ends one, so `1.f()` is a UFCS call and
-  `0..<n` a range. A sign continues a number only after its exponent, `e`
+  before a name, `::` or another `.` ends one, so `1.f()` and `1.::f()` are
+  UFCS calls and `0..<n` a range. A sign continues a number only after its exponent, `e`
   in a decimal literal and `p` in a hexadecimal one, so `0x1e+2` is
   `0x1e + 2`, as upstream reads it. A `0x` or `0b` prefix must be followed
   by a digit of its base: `0x;` and `0b2` are errors.

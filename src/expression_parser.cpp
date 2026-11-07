@@ -980,6 +980,7 @@ auto juxtaposed_operand(const expression_text& text, const expression& node)
         const auto& first = text.tokens[child.first];
         return child.kind != expression_kind::sequence &&
             (first.kind != expression_token_kind::punctuation || first.text == "(" ||
+             first.text == "::" ||
              child.kind == expression_kind::typed_value || child.kind == expression_kind::prefix) &&
             (!detail::is_statement_word(first.text) || contains(contextual_names, first.text));
     };
