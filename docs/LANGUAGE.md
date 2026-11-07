@@ -622,7 +622,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   written after a `while` or `for` body is `invalid-statement-expression`,
   with the clause's place in the message.
 - **Loop names.** Only a `while`, `do` or `for` loop can be named; a name
-  before an `if` is `labeled-if`.
+  before an `if` is `labeled-if`. A loop's statement parameters precede its
+  name, `(copy i := 0) lp: while ...`; after it they are
+  `labeled-statement-parameters`.
 - **Jumps.** A labeled `break` or `continue` names the innermost enclosing
   loop with that name (`unknown-loop-label`), so a nested loop's name hides
   an enclosing loop's, and loops anywhere in a function may share a name. A

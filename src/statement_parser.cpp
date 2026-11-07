@@ -468,6 +468,24 @@ auto block_parser::parse_statement(const token& current) -> step {
          context.token_at(index + 2).text == "for" ||
          context.token_at(index + 2).text == "do");
     if (is_loop_or_branch || is_labeled_loop) return parse_loop_or_branch(current, is_labeled_loop);
+    // `lp: (copy i := 0) while ...` puts a loop's statement parameters after its name.
+    if (is_declaration_name(current) && context.token_at(index + 1).text == ":" &&
+        context.token_at(index + 2).text == "(") {
+        const auto close = bracket_close(tokens, index + 2, tokens.size() - 1);
+        const auto& loop = context.token_at(close ? *close + 1 : index);
+        if (close && loop.kind == token_kind::keyword &&
+            (loop.text == "while" || loop.text == "for" || loop.text == "do")) {
+            context.add_diagnostic(
+                "labeled-statement-parameters", diagnostic_severity::error, current.span,
+                current.text + ": a loop's statement parameters go before its name, as in '(" +
+                    context.syntax_text(index + 3, *close) + ") " + current.text + ": " +
+                    loop.text + " ...'");
+            flush();
+            index += 2;
+            statement_begin = index;
+            return step::next;
+        }
+    }
     if (is_declaration_name(current) && context.token_at(index + 1).text == ":" &&
         context.token_at(index + 2).kind == token_kind::keyword &&
         context.token_at(index + 2).text == "if") {
