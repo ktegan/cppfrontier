@@ -7,7 +7,7 @@ change the runtime too; the others are this project's own. `cpp2try.h` holds
 the `try-operator` experiment's `cpp2::try_hold` and `cpp2::try_failure`
 (docs/EXPERIMENTS.md), included when lowering hoists a `?` operand.
 
-Differences from upstream in `cpp2util.h`. The first ten are collected in
+Differences from upstream in `cpp2util.h`. The first eleven are collected in
 `upstream.patch` for submission upstream, the rest in `experiments.patch`;
 `tools/runtime-patches.sh` checks that the patches reproduce the headers:
 
@@ -46,6 +46,9 @@ Differences from upstream in `cpp2util.h`. The first ten are collected in
   or `std::string` converts as an object of its type does, so `5 as S`
   constructs `S` as `x as S` does for an `int x`; upstream has no such
   overload, so the cast does not compile.
+- `as_<C>(x)` reports "No safe 'as' cast available" when no `as` overload
+  takes `x`, as for a class without a conversion to `C`, where upstream's
+  first error is the failed call inside `as_`.
 - `as_<C>(x)` passes its caller's location to an `as` that checks at run
   time, so a lossy `x as u32` reports the line of the cast; upstream's
   names the line inside `as_`.
