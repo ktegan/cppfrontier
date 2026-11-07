@@ -1397,6 +1397,30 @@ TEST_CASE("a function without a body that has contracts reports only its missing
     CHECK(rejects_once("f: (x: int) -> int pre(x > 0);\n", "missing-function-body", 1, 1));
 }
 
+TEST_CASE("a run of statements in a type or namespace body is reported at its first",
+          "[validation][recovery][hunt]") {
+    const auto reported = [](const std::string& source) {
+        auto out = std::vector<std::string>{};
+        for (const auto& issue : translates(source).diagnostics) {
+            out.push_back(std::to_string(issue.span.begin.line) + " " + issue.code);
+        }
+        return out;
+    };
+    using list = std::vector<std::string>;
+    CHECK(reported("t: type = {\n    x: int = 0;\n    f(x);\n    x = 2;\n    if x { }\n"
+                   "    return x;\n    std::cout << x;\n    ++x;\n    y: int = 1;\n"
+                   "    for v do (e) { }\n}\nN: namespace = {\n    f(1);\n    g(2);\n}\n"
+                   "K: namespace = {\n    ::N::f(1);\n}\nL: namespace = {\n    p* = 1;\n"
+                   "    N::p* = 1;\n}\n") ==
+          list{"3 statement-scope", "4 missing-declaration-separator", "5 statement-scope",
+               "8 cpp1-prefix-increment", "10 statement-scope", "13 statement-scope",
+               "17 statement-scope", "20 statement-scope"});
+    CHECK(translates("t: type = {\n    f(1);\n}\n").diagnostics.front().message ==
+          "a statement must be inside a function body - a type body holds only declarations");
+    // A name that a declaration's ':' does not follow is still reported as such.
+    CHECK(rejects_once("t: type = {\n    a b;\n}\n", "missing-declaration-separator", 2, 5));
+}
+
 TEST_CASE("an alias or an object without an initializer reports its missing ';' at the end of "
           "its scope", "[validation][recovery][hunt]") {
     CHECK(rejects_once("t: type = {\n    u: type == int\n}\n", "missing-semicolon", 2, 16));
