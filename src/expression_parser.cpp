@@ -96,7 +96,8 @@ auto tokenize(std::string_view text, expression_text& result) -> void {
 }
 
 // Statement words that may also name objects.
-constexpr std::array<std::string_view, 4> contextual_names{{"type", "pre", "post", "assert"}};
+constexpr std::array<std::string_view, 6> contextual_names{
+    {"type", "pre", "post", "assert", "is", "as"}};
 
 // The passing styles an argument may name, as `f(out x)`.
 constexpr std::array<std::string_view, 3> passing_words{{"move", "forward", "out"}};
@@ -135,7 +136,11 @@ public:
             const auto start = position_;
             const auto after_separator = start > 0 &&
                 (tokens_[start - 1].text == "(" || tokens_[start - 1].text == ",");
-            auto parsed = after_separator ? item() : assignment();
+            // After an expression, `is` and `as` are operators missing their operand.
+            const auto operator_word = text(start) == "is" || text(start) == "as";
+            auto parsed = !result.children.empty() && !after_separator && operator_word
+                ? std::nullopt
+                : after_separator ? item() : assignment();
             if (parsed && position_ > start) {
                 result.children.push_back(*std::move(parsed));
             }
@@ -666,9 +671,12 @@ private:
             if (text(start) == "requires") return requires_expression();
             if (is_type_marker(start)) return name();
             // A contextual word such as `type` or `pre` is a name where an
-            // operand is expected.
+            // operand is expected, and so are the binary operators `is` and
+            // `as` unless a word or literal follows, as in `(is int)`.
+            const auto operator_word = text(start) == "is" || text(start) == "as";
             if (detail::is_statement_word(text(start)) &&
-                !contains(contextual_names, text(start))) {
+                (operator_word ? is_operand_token(start + 1)
+                               : !contains(contextual_names, text(start)))) {
                 return std::nullopt;
             }
             return name();

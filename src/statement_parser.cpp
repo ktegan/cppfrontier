@@ -717,11 +717,17 @@ auto block_parser::flush() -> void {
             declaration->is_static = prefix.is_static;
         }
         else if (!inferred && is_function_signature(tokens, prefix.name + 2, index)) {
+            const auto& name = tokens[prefix.name].text;
+            const auto operator_name = name.starts_with("operator") && name.size() > 8 &&
+                name[8] != '_' && std::isalnum(static_cast<unsigned char>(name[8])) == 0;
             context.add_diagnostic(
                 "local-function", diagnostic_severity::error, tokens[prefix.name].span,
-                "a function cannot be declared in a function body - write a local "
-                "initialized with an unnamed function, as in '" + tokens[prefix.name].text +
-                    " := :(x) = x + 1;'");
+                operator_name
+                    ? "an operator function cannot be declared in a function body - declare '" +
+                        name + "' in a namespace or a type"
+                    : "a function cannot be declared in a function body - write a local "
+                      "initialized with an unnamed function, as in '" + name +
+                        " := :(x) = x + 1;'");
             statement_begin = index;
             saw_expression_start = false;
             return;

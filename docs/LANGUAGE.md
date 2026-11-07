@@ -20,7 +20,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   expressions included, and no keyword or operator rule applies to it, so
   `__identifier__is := 1;` declares a local `is` and `(__identifier__in: int)`
   a parameter `in`; `__identifier__1` is an error. `is` and `inspect` are
-  names before a declaration's `:` too, as `is: (x: int) = ...`.
+  names before a declaration's `:` too, as `is: (x: int) = ...`, and the
+  binary operators `is` and `as` are names where an operand is expected,
+  `is >> v` or `as(4)`, unless a word or literal follows, as in `(is int)`.
   Upstream's Cpp1 escape set (`class`, `default`, ...) lowers to
   `cpp2_<name>`, also in a using-declaration, using-directive or namespace
   alias. A name that is reserved in Cpp1 and outside that set, such
@@ -67,7 +69,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   declared before that use, with the later constants and constexpr functions
   it names. A constexpr function named there, or an operator function whose
   operator token is used there (`*` for `operator*`, also `!=` for
-  `operator==` and each relation for `operator<=>`), is defined before that
+  `operator==` and each relation for `operator<=>`, and a range `for` for
+  `begin`, `end` and the iterator's `*`, `++` and `!=`), is defined before that
   use, with the later constants and constexpr functions it names, whether it
   is declared before or after it, unless it calls a function whose return
   type is deduced and that is not defined before that use. A constexpr
@@ -161,7 +164,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`member-named-type`), which in Cpp1 names its constructors; a function,
   nested type or data member with it does not compile there.
 - **Templates.** Metafunctions come before template parameters, and a
-  trailing comma in `<...>` is dropped, as in every list. A template
+  trailing comma in `<...>` is dropped, as in every list; any other empty
+  template parameter or argument is diagnosed, as is a `=` without a
+  default. A pack is declared `Ts...: type`, never `Ts: type...`
+  (`parameter-pack-type`), and a deduced value parameter `N: _`, never
+  `N: auto` (`cpp1-auto-type`). A template
   parameter declared twice, and a pack that is not the last parameter of a
   template other than a function, are diagnosed, as are template parameters
   or a `requires` clause on a namespace (`namespace-template-parameters`),
@@ -290,9 +297,15 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   converts neither an argument nor a list `f((a, b))`. A list that
   initializes a declared type names it, so it may call one: `return (a, b);`
   from `-> T` is `return T{a, b};`, a default argument `x: T = (a, b)` or
-  `= ()` is `T{a, b}` or `T{}`, and in an `operator=` a member or base set from
+  `= ()` is `T{a, b}` or `T{}`, in an `operator=` a member or base set from
   a list, by its declared initializer or a leading `m = (a, b);`, is assigned
-  `M{a, b}`. A returned or default `(x)` is `T{x}` too, but `{x}` for
+  `M{a, b}`. Elsewhere an assignment `v = (a, b)` or `v = ()` to a local,
+  parameter or member `v: T`, also as `this.v`, where `T` is a Cpp2 type, or
+  an alias of one, with an `operator=` that takes `that` or none, is
+  `v = T{a, b}` or `v = T{}`, so `()` assigns the default value rather than
+  what `{}` converts to; otherwise, and for `v = (x)`, the list is braced,
+  `v = {x}`, which a converting assignment takes.
+  A returned or default `(x)` is `T{x}` too, but `{x}` for
   `cpp1_ref<T>`, `cpp1_rvalue_ref<T>` or an alias of one, a `decltype` type or
   a returned type parameter (which `forward x: T` deduces as a reference),
   which may be a reference that it binds.
@@ -322,7 +335,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`unnamed-out-parameter`) or be a pack (`out-parameter-pack`).
 - **Typed `forward` parameters** add the constraint
   `std::is_convertible_v<CPP2_TYPEOF(x), std::add_const_t<T>&>`, combined with
-  any written `requires` clause.
+  any written `requires` clause. In a type template's constructor, one whose
+  type names the type's template parameters deduces them, as an `in`
+  parameter does, through a deduction guide for each number of arguments,
+  unless a parameter's type names a member of the type or, without a
+  default, is deduced.
 - **`forward` arguments.** `forward x` and `forward x.member` forward a
   `forward` parameter, of a function or a statement or loop, before its last
   use. An argument that does not begin with the name of one is
@@ -377,7 +394,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   this);`, is too, and is also defined, empty, after the type, since every
   derived destructor calls it.
 - **`operator=` and `that`.** `that` is the second and last parameter
-  (`that-parameter-position`). An `operator=` sets `this`, so an `in this`
+  (`that-parameter-position`), and a second parameter of the type's own
+  name, `x: X` in `X`, is `that` (`operator-assignment-that`), as upstream
+  checks. An `operator=` sets `this`, so an `in this`
   one is `operator-assignment-this`; a destructor has no template parameters
   (`destructor-template`); and the Cpp1 body `= default;` is
   `operator-assignment-default`, since the body `= { }` is memberwise.
@@ -847,7 +866,7 @@ leaves open.
   The literal `0` is passed as `cpp2::impl::zero`, which a comparison
   category, such as the result of `<=>`, compares with as the literal, so
   `(a <=> b) < 0` works; any other operand is compared with `0`.
-  A chain `a < b <= c` evaluates each operand once; in a `requires` clause
+  A chain `a < b <= c` evaluates each operand once and copies none; in a `requires` clause
   or a type, which is a constant or unevaluated, it repeats `b` instead, as
   `cmp_less(a,b) && cmp_less_eq(b,c)`, so that each declaration of a
   template has the same signature.

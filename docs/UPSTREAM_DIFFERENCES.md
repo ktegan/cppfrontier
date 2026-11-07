@@ -103,6 +103,12 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `forward s: std::string = "c"`, with its declared type as the default. Upstream
   emits `auto const& y = 2` and `auto&& s = "c"`, from which Cpp1 cannot deduce
   when the argument is omitted.
+- A type template's constructor with a typed `forward` parameter naming the
+  type's template parameters, `operator=: (out this, forward x: T)`, lowers to
+  a constrained `auto&& x` and gets the deduction guide
+  `template<typename T> explicit box(T const& x) -> box<T>;`, so
+  `b: box = (s);` deduces `T` from an lvalue or an rvalue. Upstream emits
+  `T&& x`, which deduces only from an rvalue and binds no lvalue.
 
 ### Declaration order
 
@@ -346,6 +352,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   comparison category compares with it: `(a <=> b) < 0` and `a <=> b < 0`
   work. Upstream passes an `int`, which `std::strong_ordering` does not
   compare with, so neither compiles there.
+- A chained comparison passes its operands by reference to a lambda,
+  `[](auto&& _0, auto&& _1, auto&& _2){ ... }(a, b, c)`, so it copies none
+  and compares objects that cannot be copied. Upstream captures copies,
+  `[_0 = a, _1 = b, _2 = c]{ ... }()`.
 - A chained comparison in a `requires` clause or a type repeats its middle
   operands, `(cmp_less(a,b) && cmp_less_eq(b,c))`. Upstream holds them in a
   lambda there too, which differs in each declaration of a template, so a
@@ -839,7 +849,11 @@ these differences.
   `return T{a, b};`, where upstream writes `return { a, b };`, and an
   assignment sets a member or base from a list as `m = M{a, b}` or
   `B::operator=(B{a, b})`, where upstream writes the comma operator
-  `m = a, b` or `B::operator=(a, b)`.
+  `m = a, b` or `B::operator=(a, b)`. Elsewhere `v = (a, b)` and `v = ()`
+  for `v: T` of a Cpp2 type assigned from itself are `v = T{a, b}` and
+  `v = T{}`, where upstream writes
+  `v = { a, b }` and `v = {}`, which a converting assignment such as
+  `operator=: (inout this, n: int)` takes as `0`.
 - A function expression in a member function with `this`, directly or
   nested in others, captures `[this]`, so it reads members and calls member
   functions by UFCS, and a local or parameter of the member function named

@@ -1570,7 +1570,18 @@ auto token_cursor::template_parameters(std::size_t& index,
             check_type_operators(parsed.type, parsed.type.is_operator());
             if (parsed.type.is_operator()) parsed.constraint = std::exchange(parsed.type, {});
             else check_type_parts(parsed.type, true, true);
+            check_cpp1_auto(parsed.type, parsed.name, parsed.name + ": _");
+            if (parsed.type.kind == type_kind::pack) {
+                add_diagnostic("parameter-pack-type", diagnostic_severity::error,
+                               parsed.type.span,
+                               "a parameter pack is declared as '" + parsed.name + "...: " +
+                                   parsed.type.children.front().text + "'");
+            }
             check_function_parameter(parsed.type);
+        }
+        if (default_begin && *default_begin == position) {
+            add_diagnostic("empty-default-argument", diagnostic_severity::error,
+                           token_at(*default_token).span, "expected a default argument after '='");
         }
         if (default_begin && *default_begin < position) {
             if (parsed.is_type_parameter()) {
@@ -1594,6 +1605,11 @@ auto token_cursor::template_parameters(std::size_t& index,
     while (position < *close) {
         const auto& current = token_at(position);
         if (current.text == ",") {
+            if (parsed.name.empty()) {
+                add_diagnostic("invalid-template-parameter", diagnostic_severity::error,
+                               current.span, "expected a template parameter name");
+                return false;
+            }
             flush();
             ++position;
             continue;

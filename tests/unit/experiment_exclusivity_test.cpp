@@ -186,6 +186,31 @@ TEST_CASE("an inout receiver is the first argument of its call", "[experiments][
           "'t' is passed inout and also used by another argument of the same call");
 }
 
+TEST_CASE("a member operator called by name is resolved as a named member",
+          "[experiments][exclusivity][hunt]") {
+    const auto result = translate(
+        "V: type = {\n"
+        "    public x: int = 1;\n"
+        "    operator+=: (inout this, o: V) = { x += o.x; }\n"
+        "    operator(): (inout this, o: V) = { x += o.x; }\n"
+        "    operator<: (inout this, o: V) -> bool = x < o.x;\n"
+        "}\n"
+        "main: () = {\n"
+        "    a: V = ();\n"
+        "    b: V = ();\n"
+        "    a.operator+=(a);\n"
+        "    a.operator()(a);\n"
+        "    _ = a.operator<(a);\n"
+        "    a.operator+=(b);\n"
+        "}\n");
+    const auto found = violations(result);
+    for (const auto& issue : found) INFO(issue.span.begin.line << ":" << issue.span.begin.column);
+    CHECK(found.size() == 3);
+    CHECK(at(result, 10, 18));
+    CHECK(at(result, 11, 18));
+    CHECK(at(result, 12, 21));
+}
+
 TEST_CASE("overloads must agree on an inout parameter", "[experiments][exclusivity]") {
     const auto result = translate(
         "f: (inout a: int, b: int) = { a += b; }\n"
