@@ -6458,30 +6458,6 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 emit_definition(*next);
             }
         };
-        // The waiting definitions that `start` waits for, directly or through others.
-        const auto reached = [&](std::size_t start) {
-            auto seen = std::set<std::size_t>{};
-            auto pending = std::vector<std::size_t>{start};
-            while (!pending.empty()) {
-                const auto current = pending.back();
-                pending.pop_back();
-                for (const auto other : waiting) {
-                    if (waits_for(current, other) && seen.insert(other).second) {
-                        pending.push_back(other);
-                    }
-                }
-            }
-            return seen;
-        };
-        // Whether a waiting definition waits for itself through others.
-        const auto in_cycle = [&](std::size_t start) { return reached(start).contains(start); };
-        // Whether it is in a cycle that waits for nothing outside it.
-        const auto in_last_cycle = [&](std::size_t start) {
-            const auto others = reached(start);
-            return others.contains(start) && std::ranges::all_of(others, [&](std::size_t other) {
-                return reached(other).contains(start);
-            });
-        };
         auto depth = std::size_t{0};
         for (std::size_t index = 0; index < definitions.size(); ++index) {
             auto& chunk = definitions[index];
@@ -6517,7 +6493,69 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     !operators_of[index].contains(defined.name));
             });
         };
+        // The waiting definitions each waits for.
+        auto waited_by = std::vector<std::vector<std::size_t>>(definitions.size());
+        for (const auto index : waiting) {
+            for (const auto other : waiting) {
+                if (waits_for(index, other)) waited_by[index].push_back(other);
+            }
+        }
+        constexpr auto none = std::numeric_limits<std::size_t>::max();
         while (!waiting.empty()) {
+            // The cycles of waiting definitions, as the strongly connected
+            // components of the definitions they wait for, and whether each
+            // waits for a definition outside it.
+            auto component = std::vector<std::size_t>(definitions.size(), none);
+            auto component_size = std::vector<std::size_t>{};
+            auto waits_outside = std::vector<bool>{};
+            {
+                auto order = std::vector<std::size_t>(definitions.size(), none);
+                auto low = std::vector<std::size_t>(definitions.size(), none);
+                auto count = std::size_t{0};
+                auto stack = std::vector<std::size_t>{};
+                const auto visit = [&](const auto& self, std::size_t index) -> void {
+                    order[index] = low[index] = count++;
+                    stack.push_back(index);
+                    for (const auto other : waited_by[index]) {
+                        if (emitted[other]) continue;
+                        if (order[other] == none) {
+                            self(self, other);
+                            low[index] = std::min(low[index], low[other]);
+                        }
+                        else if (component[other] == none) {
+                            low[index] = std::min(low[index], order[other]);
+                        }
+                    }
+                    if (low[index] != order[index]) return;
+                    const auto id = component_size.size();
+                    component_size.push_back(0);
+                    waits_outside.push_back(false);
+                    for (auto member = none; member != index;) {
+                        member = stack.back();
+                        stack.pop_back();
+                        component[member] = id;
+                        ++component_size[id];
+                    }
+                };
+                for (const auto index : waiting) {
+                    if (order[index] == none) visit(visit, index);
+                }
+                for (const auto index : waiting) {
+                    for (const auto other : waited_by[index]) {
+                        if (!emitted[other] && component[other] != component[index]) {
+                            waits_outside[component[index]] = true;
+                        }
+                    }
+                }
+            }
+            // Whether a waiting definition waits for itself through others.
+            const auto in_cycle = [&](std::size_t index) {
+                return component_size[component[index]] > 1;
+            };
+            // Whether it is in a cycle that waits for nothing outside it.
+            const auto in_last_cycle = [&](std::size_t index) {
+                return in_cycle(index) && !waits_outside[component[index]];
+            };
             auto first = std::ranges::find_if(waiting, [&](std::size_t index) {
                 return in_last_cycle(index) && waits_only_for_declarations(index);
             });

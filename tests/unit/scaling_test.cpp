@@ -233,3 +233,16 @@ TEST_CASE("type-scope constants each naming the two before are ordered in linear
         return text + "}\nmain: () = { }\n";
     }, 50) < 8);
 }
+
+TEST_CASE("deduced member functions that may call each other are ordered in quadratic time at most",
+          "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{};
+        for (auto index = 0; index < count; ++index) {
+            text += "T" + std::to_string(index) + ": type = { f: (this) -> _ = T" +
+                std::to_string(index + 1) + "().f() + 1; }\n";
+        }
+        return text + "T" + std::to_string(count) + ": type = { f: (this) -> _ = 0; }\n" +
+            "main: () = { }\n";
+    }, 40) < 24);
+}
