@@ -2464,63 +2464,59 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
                            const ir_declaration* parent, const type_id& type)
     -> const ir_declaration* {
     if (type.kind != type_kind::name || type.components.empty()) return nullptr;
-    // A declaration with the list that holds it.
-    using held = std::pair<const ir_declaration*, const std::vector<ir_declaration>*>;
-    const auto find_in = [](const std::vector<ir_declaration>& declarations,
-                            std::string_view name) -> held {
-        for (const auto& candidate : declarations) {
-            if (candidate.name == name &&
-                (candidate.kind == declaration_kind::type ||
-                 candidate.kind == declaration_kind::namespace_node)) {
-                return {&candidate, &declarations};
+    // A type, or every declaration of a namespace, since a namespace may be reopened.
+    using scope = std::vector<const ir_declaration*>;
+    const auto find_in = [](const scope& within, std::string_view name) -> scope {
+        auto result = scope{};
+        for (const auto* declaration : within) {
+            for (const auto& candidate : declaration->members) {
+                if (candidate.name != name) continue;
+                if (candidate.kind == declaration_kind::type) return {&candidate};
+                if (candidate.kind == declaration_kind::namespace_node) result.push_back(&candidate);
             }
         }
-        return {nullptr, nullptr};
+        return result;
     };
-    // A member of `scope`: of a namespace, in any declaration of it beside
-    // `scope`, since a namespace may be reopened.
-    const auto find_member = [&](const held& scope, std::string_view name) -> held {
-        if (scope.first->kind != declaration_kind::namespace_node || scope.second == nullptr) {
-            return find_in(scope.first->members, name);
-        }
-        for (const auto& reopened : *scope.second) {
-            if (reopened.kind != declaration_kind::namespace_node ||
-                reopened.name != scope.first->name) {
-                continue;
-            }
-            if (const auto found = find_in(reopened.members, name); found.first != nullptr) {
-                return found;
-            }
-        }
-        return {nullptr, nullptr};
-    };
-    // The declarations enclosing `parent`, outermost first, and `parent`.
-    auto enclosing = std::vector<held>{};
+    // The scopes enclosing `parent`, outermost first, and `parent`'s.
+    auto path = std::vector<const ir_declaration*>{};
     const auto find_path = [&](const auto& self, const std::vector<ir_declaration>& declarations)
         -> bool {
         for (const auto& candidate : declarations) {
-            enclosing.emplace_back(&candidate, &declarations);
+            path.push_back(&candidate);
             if (&candidate == parent || self(self, candidate.members)) return true;
-            enclosing.pop_back();
+            path.pop_back();
         }
         return false;
     };
-    if (parent != nullptr && !find_path(find_path, program.declarations)) {
-        enclosing = {{parent, nullptr}};
+    if (parent != nullptr && !find_path(find_path, program.declarations)) path = {parent};
+    const auto at_file_scope = [&](std::string_view name) {
+        auto result = scope{};
+        for (const auto& candidate : program.declarations) {
+            if (candidate.name != name) continue;
+            if (candidate.kind == declaration_kind::type) return scope{&candidate};
+            if (candidate.kind == declaration_kind::namespace_node) result.push_back(&candidate);
+        }
+        return result;
+    };
+    auto enclosing = std::vector<scope>{};
+    for (const auto* step : path) {
+        auto within = step->kind != declaration_kind::namespace_node ? scope{step}
+            : enclosing.empty() ? at_file_scope(step->name) : find_in(enclosing.back(), step->name);
+        enclosing.push_back(within.empty() ? scope{step} : std::move(within));
     }
     const auto& first = type.components.front().identifier;
-    auto found = type.is_global ? held{} : find_in(type_scope.members, first);
-    for (auto scope = enclosing.rbegin(); found.first == nullptr && !type.is_global &&
-         scope != enclosing.rend(); ++scope) {
-        found = find_member(*scope, first);
+    auto found = type.is_global ? scope{} : find_in({&type_scope}, first);
+    for (auto within = enclosing.rbegin(); found.empty() && !type.is_global &&
+         within != enclosing.rend(); ++within) {
+        found = find_in(*within, first);
     }
-    if (found.first == nullptr) found = find_in(program.declarations, first);
-    for (auto position = std::size_t{1};
-         found.first != nullptr && position < type.components.size(); ++position) {
-        found = find_member(found, type.components[position].identifier);
+    if (found.empty()) found = at_file_scope(first);
+    for (auto position = std::size_t{1}; !found.empty() && position < type.components.size();
+         ++position) {
+        found = find_in(found, type.components[position].identifier);
     }
-    return found.first != nullptr && found.first->kind == declaration_kind::type ? found.first
-                                                                                : nullptr;
+    return found.size() == 1 && found.front()->kind == declaration_kind::type ? found.front()
+                                                                              : nullptr;
 }
 
 // Likewise a non-member `++` or `--` whose operand is a type declared here

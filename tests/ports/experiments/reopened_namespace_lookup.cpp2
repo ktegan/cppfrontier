@@ -2,7 +2,8 @@
 // generated member finds a type declared in another declaration of the same
 // namespace: @delegate the type of its member, @sealed the types that derive
 // from it, and a non-member `++` the type of its operand, which cannot be
-// copied, so it gets no postfix form.
+// copied, so it gets no postfix form. `outer::inner` is found the same way
+// when each of its declarations is in a separate declaration of `outer`.
 // flags: -experiment=delegate -experiment=sealed
 #include <iostream>
 #include <string>
@@ -35,11 +36,20 @@ lib: namespace = {
     };
     operator++: (inout t: ticket) -> forward ticket = { t.n += 2; return t; }
 }
+outer: namespace = { inner: namespace = {
+    Base: @sealed @polymorphic_base type = { id: (virtual this) -> int; }
+} }
+outer: namespace = { inner: namespace = {
+    Derived: type = { this: Base = (); id: (override this) -> int = 5; }
+    which: (b: Base) -> int = inspect b -> int { is Derived = 50; };
+} }
 main: () = {
     s: lib::Service = ();
     s.add(3);
     q: lib::Square = (2.0);
     t: lib::ticket = ();
     t++;
-    std::cout << s.get() << " " << lib::name(q) << " " << t.n << "\n";
+    std::cout << s.get() << " " << lib::name(q) << " " << t.n << " ";
+    d: outer::inner::Derived = ();
+    std::cout << outer::inner::which(d) << "\n";
 }
