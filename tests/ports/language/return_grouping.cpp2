@@ -3,6 +3,7 @@
 // does, so the parentheses never make a `-> forward _` return a reference, as
 // upstream drops them. A list and a fold keep theirs, and a declared return
 // type is initialized from `(x)` as `T{x}`, so it may call an explicit constructor.
+// Function expressions and member functions follow the same rule.
 #include <iostream>
 #include <string>
 #include <type_traits>
@@ -20,6 +21,11 @@ pair: () -> std::pair<int, int> = { return (1, 2); }
 boxed: type = { public v: int; operator=: (out this, x: int) = { v = x; } }
 make: () -> boxed = (3);
 make_block: () -> boxed = { return (4); }
+holder: type = {
+    public v: int = 1;
+    get: (this) -> forward _ = (v);
+    get_block: (inout this) -> forward _ = { return (v); }
+}
 
 main: () = {
     static_assert(std::is_same_v<decltype(named()), int>);
@@ -29,6 +35,15 @@ main: () = {
     static_assert(std::is_same_v<decltype(local()), int>);
     static_assert(std::is_same_v<decltype(copied("")), std::string>);
     static_assert(std::is_lvalue_reference_v<decltype(member(""))>);
+    h: holder = ();
+    static_assert(std::is_same_v<decltype(h.get()), int>);
+    static_assert(std::is_same_v<decltype(h.get_block()), int>);
+    x := 7;
+    f := :() -> forward _ = (x$);
+    k := :() -> _ = { return (x$); };
+    static_assert(std::is_same_v<decltype(f()), int>);
+    static_assert(std::is_same_v<decltype(k()), int>);
+    std::cout << h.get() << f() << k() << " ";
     std::cout << grouped() << " " << local() << " " << copied("ab") << " " << sum(1, 2, 3)
               << " " << pair().second << " " << make().v << make_block().v << "\n";
 }
