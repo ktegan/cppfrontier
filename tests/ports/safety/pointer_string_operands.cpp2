@@ -2,7 +2,9 @@
 // object of class type call an operator, so a `std::string` concatenates with
 // a C string on either side. A pointer after `+` is pointer arithmetic only
 // after an integer literal or a name of such a type, so a string returned by a
-// call or a subscript also concatenates. Upstream rejects `p + s`; both reject
+// call or a subscript also concatenates, and so does a local or generic
+// parameter of deduced type, `u := :std::string = "x"` or `(s, p)`, unless an
+// integer literal initializes it. Upstream rejects `p + s`; both reject
 // `p + n`.
 #include <iostream>
 #include <string>
@@ -14,6 +16,8 @@ greet: (name: *const char) -> std::string = {
     return s + name + t;
 }
 
+join: (s, p: *const char) -> std::string = s + p;
+
 main: () = {
     p: *const char = "world";
     s: std::string = " says hi";
@@ -22,4 +26,7 @@ main: () = {
     std::cout << s << "\n";
     names: std::vector<std::string> = ("a", "b");
     std::cout << (std::string("<") + p) << (greet(p) + p) << (names[1] + p) << (s.substr(1, 4) + p) << "\n";
+    u := :std::string = "[";
+    w := std::string("]");
+    std::cout << (u + p) << (w + p) << join(u, p) << "\n";
 }

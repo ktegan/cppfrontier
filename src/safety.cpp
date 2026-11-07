@@ -2105,6 +2105,19 @@ private:
             !integer_signedness(value->type);
     }
 
+    // Whether `value` has a deduced type that is not visibly an integer: a
+    // generic parameter, or a local not initialized with an integer literal.
+    auto is_deduced_non_integer(const symbol& value) const -> bool {
+        if (!value.type.empty() && !value.type.is_cpp1_auto() && !value.type.is_wildcard()) {
+            return false;
+        }
+        const auto name = name_token(value);
+        if (!name) return true;
+        const auto index = text(*name + 1) == ":=" ? *name + 2 : *name + 3;
+        return index >= (*tokens_).size() ||
+            (*tokens_)[index].kind != token_kind::integer_literal || text(index + 1) != ";";
+    }
+
     auto add(std::size_t index, std::string code, std::string message) -> void {
         diagnostics_.push_back({std::move(code), diagnostic_severity::error,
                                 (*tokens_)[index].span, std::move(message)});
@@ -2207,7 +2220,8 @@ private:
             grouped = true;
         }
         // The whole right operand of a binary `+`, after an integer literal or a
-        // name that is neither a pointer nor of class type, as in `1 + p`.
+        // name that is neither a pointer, of class type nor of a deduced type
+        // other than an integer literal's, as in `1 + p`.
         const auto next = text(last + 1);
         const auto whole = next != "." && next != ".." && next != "(" && next != "[" &&
             next != "->" && next != "*" && next != "&" && next != "$" && next != "::" &&
@@ -2218,7 +2232,9 @@ private:
               text(left - 1) != ".."))) {
             const auto* named = (*tokens_)[left].kind == token_kind::identifier
                 ? referenced(left) : nullptr;
-            if ((named == nullptr || !is_pointer(named, 0, 0)) && !is_class_object(left)) {
+            if ((named == nullptr || (!is_pointer(named, 0, 0) &&
+                                      !is_deduced_non_integer(*named))) &&
+                !is_class_object(left)) {
                 add(start - 1, "pointer-arithmetic",
                     "+ - pointer arithmetic is illegal - use std::span or gsl::span instead");
             }
