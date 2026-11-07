@@ -1068,6 +1068,10 @@ these differences.
   holds a UFCS call or a function expression is parenthesized, since GCC ends
   a member's default argument in a type body at a `, name =` in the lambda's
   template head (`ufcs_default_arguments` port); upstream's does not compile.
+  The first index of a subscript that is not checked (`-no-subscript-checks`,
+  or several indexes) is parenthesized when it begins with a UFCS call or
+  another lambda, since `[[` begins an attribute
+  (`unchecked_subscript_calls` port); upstream's does not compile.
 - Unused-warning attributes: an object named `_` is `auto_<line>_<column>`
   in every scope (upstream numbers function locals `auto_1`, `auto_2`, ...),
   and a local one is `[[maybe_unused]]`. A `that` parameter is always
