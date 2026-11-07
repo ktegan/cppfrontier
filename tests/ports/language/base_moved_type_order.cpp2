@@ -1,13 +1,17 @@
 // Source: hello-world.md "Order-independent by default": a base that a type
 // needs complete moves ahead of it with the types it holds, also one that
-// names the derived type only through a pointer, and a type template whose
-// template head needs a type complete, which is first declared with its
-// definition, moves ahead with a base whose signature names it. A base whose
-// member alias has the name of a later concept moves ahead too, since the
-// concept is defined ahead of the types.
+// names the derived type, or one deriving from it, only through a pointer,
+// and a type template whose template head needs a type complete, which is
+// first declared with its definition, moves ahead with a base whose
+// signature names it. A base whose member alias has the name of a later
+// concept moves ahead too, since the concept is defined ahead of the types.
 J_base: type = { public e: N::E = (); }
 J: type = { this: J_base = (); }
 N: namespace = { E: type = { public items: std::vector<std::shared_ptr<J>> = (); } }
+K_base2: type = { public e: F = (); }
+K_base: type = { this: K_base2 = (); }
+K: type = { this: K_base = (); }
+F: type = { public items: std::vector<std::shared_ptr<K>> = (); }
 Pt: @struct type = { x: int = 0; }
 User: type = { this: User_base = (); }
 Painted: <P: Pt> type = { x: (this) -> int = P.x * 10; }
@@ -22,5 +26,6 @@ B_base: type = { Small: type == int; }
 main: () = {
     j: J = ();
     j.e.items.push_back(std::make_shared<J>());
-    std::cout << j.e.items.size() << " " << User().f(Painted<Pt(3)>()) << " " << D().tests(1) << D().tests('a') << "\n";
+    k: K = ();
+    std::cout << j.e.items.size() << k.e.items.size() << " " << User().f(Painted<Pt(3)>()) << " " << D().tests(1) << D().tests('a') << "\n";
 }

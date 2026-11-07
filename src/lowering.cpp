@@ -4840,15 +4840,22 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 return holds.contains(object->name) || std::ranges::any_of(entry.path,
                     [&](const auto* space) { return holds.contains(space->name); });
             };
-            // Whether `holder` holds it whole, itself or through one of `user`
-            // and the types moved for it that does.
+            // Whether `holder` holds it whole, itself or through the types of
+            // its member list that it holds whole.
             const auto held = [&](const ir_declaration* holder) {
-                if (!is_type(*holder)) return false;
-                const auto& holds = complete_names(*holder);
-                return holds_object(holds) || std::ranges::any_of(holders, [&](const auto* other) {
-                    return is_type(*other) && holds.contains(other->name) &&
-                        holds_object(complete_names(*other));
-                });
+                auto seen = std::set<const ir_declaration*>{};
+                const auto holds = [&](const auto& self, const ir_declaration& type) -> bool {
+                    if (!is_type(type) || !seen.insert(&type).second) return false;
+                    const auto& names = complete_names(type);
+                    if (holds_object(names)) return true;
+                    return std::ranges::any_of(names, [&](const std::string& name) {
+                        const auto [first, last] = entries.objects.equal_range(name);
+                        return std::any_of(first, last, [&](const auto& item) {
+                            return self(self, *item.second.object);
+                        });
+                    });
+                };
+                return holds(holds, *holder);
             };
             const auto chain_holds = held_by_holders.contains(object->name) ||
                 std::ranges::any_of(entry.path, [&](const auto* space) {
