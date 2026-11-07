@@ -56,6 +56,10 @@ enum class angle_rule : std::uint8_t { expression, type, declaration };
 // without its format specification, at their source positions.
 [[nodiscard]] auto interpolation_tokens(const token& value) -> std::vector<token_list>;
 
+// The tokens of `text` at their source positions, or none when the text does
+// not know where it begins.
+[[nodiscard]] auto source_tokens(const parsed_expression& text) -> token_list;
+
 // The `>` closing the template argument list opened at `open`, when the tokens
 // read as one.
 [[nodiscard]] auto template_argument_close(const token_list& tokens, std::size_t open)

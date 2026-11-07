@@ -655,6 +655,20 @@ auto parser_detail::interpolation_tokens(const token& value) -> std::vector<toke
     return result;
 }
 
+auto parser_detail::source_tokens(const parsed_expression& text) -> token_list {
+    const auto begin = text.position_of(0);
+    if (!begin) return {};
+    const auto source = source_text{std::string(begin->column - 1, ' ') + text.source()};
+    const auto lines = static_cast<std::uint32_t>(
+        std::count(text.source().begin(), text.source().end(), '\n'));
+    auto tokens = tokenize(source, 1, lines + 2);
+    for (auto& moved : tokens) {
+        moved.span.begin.line += begin->line - 1;
+        moved.span.end.line += begin->line - 1;
+    }
+    return tokens;
+}
+
 namespace {
 
 // Extracts the function expressions in the interpolations of the string

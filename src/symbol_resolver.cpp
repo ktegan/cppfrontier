@@ -117,7 +117,9 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
     };
 
     // The names in `tokens`, and in the interpolations of its string literals.
-    const auto resolve = [&](const auto& self, const token_list& tokens) -> void {
+    // `outside` is where a capture's tokens are looked up, when they are a capture's.
+    const auto resolve = [&](const auto& self, const token_list& tokens,
+                             std::optional<scope_point> outside = std::nullopt) -> void {
         const auto member_of = [&](std::size_t object, std::string_view name,
                                    scope_point point) -> const scope_model::entry* {
             if (tokens[object].text == "this" || tokens[object].text == "that") {
@@ -179,7 +181,7 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
                 }
                 continue;
             }
-            const auto point = scopes.at(value.span.begin);
+            const auto point = outside ? *outside : scopes.at(value.span.begin);
             const auto member = position >= 2 &&
                 (tokens[position - 1].text == "." || tokens[position - 1].text == "..");
             const auto* found = member ? member_of(position - 2, name, point)
@@ -221,10 +223,20 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
         }
         for (const auto& value : tokens) {
             if (value.kind != token_kind::string_literal) continue;
-            for (const auto& part : parser_detail::interpolation_tokens(value)) self(self, part);
+            for (const auto& part : parser_detail::interpolation_tokens(value)) self(self, part, outside);
         }
     };
     resolve(resolve, section);
+    // A capture is evaluated where its function expression appears.
+    for (const auto& [declaration, parent] : function_expressions) {
+        const auto* expression = find_function_expression(program.function_expressions,
+                                                          declaration->name);
+        if (expression == nullptr) continue;
+        for (const auto& capture : expression->captures) {
+            resolve(resolve, parser_detail::source_tokens(capture.expression),
+                    scopes.outside(declaration->symbol));
+        }
+    }
     return references;
 }
 

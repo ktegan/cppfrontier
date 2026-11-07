@@ -1846,12 +1846,12 @@ auto integer_signedness(const type_id& type) -> std::optional<bool>;
 class pointer_checker final {
 public:
     pointer_checker(const ir_program& program, const token_list& tokens)
-        : program_{program}, tokens_{&tokens} {
+        : program_{program}, all_tokens_{&tokens}, tokens_{&tokens} {
         for (auto index = std::size_t{0}; index < tokens.size(); ++index) {
             token_index_[key(tokens[index].span.begin)] = index;
         }
         for (const auto& reference : program.references) {
-            references_.try_emplace(key(reference.span.begin), reference.symbol);
+            references_.try_emplace(key(reference.span), reference.symbol);
         }
     }
 
@@ -1865,6 +1865,11 @@ public:
             check_null_defaults(value.template_parameters);
         });
         check_uses(*tokens_);
+        for (const auto& expression : program_.function_expressions) {
+            for (const auto& capture : expression.captures) {
+                check_uses(parser_detail::source_tokens(capture.expression));
+            }
+        }
         return std::move(diagnostics_);
     }
 
@@ -1892,6 +1897,11 @@ private:
 
     static auto key(const source_position& position) -> std::uint64_t {
         return (std::uint64_t{position.line} << 32) | position.column;
+    }
+
+    // A capture's first token begins where the name replacing the capture does.
+    static auto key(const source_span& span) -> std::pair<std::uint64_t, std::uint64_t> {
+        return {key(span.begin), key(span.end)};
     }
 
     auto text(std::size_t index) const -> std::string_view {
@@ -1932,7 +1942,7 @@ private:
 
     // The object, function or parameter token `index` names.
     auto referenced(std::size_t index) const -> const symbol* {
-        const auto found = references_.find(key((*tokens_)[index].span.begin));
+        const auto found = references_.find(key((*tokens_)[index].span));
         if (found == references_.end()) return nullptr;
         const auto* value = find_symbol(program_, found->second);
         if (value == nullptr || (value->kind != declaration_kind::object &&
@@ -2028,9 +2038,14 @@ private:
         -> bool {
         if (addresses > dereferences) return true;
         if (value == nullptr || depth > 16) return false;
-        const auto found = shapes_.find(value);
-        const auto& value_shape = found != shapes_.end()
-            ? found->second : shapes_.emplace(value, shape_of(*value)).first->second;
+        auto found = shapes_.find(value);
+        if (found == shapes_.end()) {
+            // A declaration's tokens are the section's, not an interpolation's or a capture's.
+            const auto* section = std::exchange(tokens_, all_tokens_);
+            found = shapes_.emplace(value, shape_of(*value)).first;
+            tokens_ = section;
+        }
+        const auto& value_shape = found->second;
         if (value_shape.source != nullptr) {
             const auto* source = value_shape.source;
             return is_pointer(source, dereferences + value_shape.dereferences,
@@ -2205,9 +2220,10 @@ private:
     }
 
     const ir_program& program_;
+    const token_list* all_tokens_;
     const token_list* tokens_;
     std::unordered_map<std::uint64_t, std::size_t> token_index_;
-    std::unordered_map<std::uint64_t, symbol_id> references_;
+    std::map<std::pair<std::uint64_t, std::uint64_t>, symbol_id> references_;
     std::unordered_map<const symbol*, shape> shapes_;
     std::vector<diagnostic> diagnostics_;
 };
