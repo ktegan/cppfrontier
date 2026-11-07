@@ -1,0 +1,54 @@
+// Source: types.md "Data members before a base" and Cpp1 [class.base.init]:
+// bases and data members are initialized in declaration order, so a base's
+// initializer that reads a later member, or a member's initializer that
+// reads a member of a later base (or of that base's own base), reads an
+// uninitialized object. A member function call and a base read after its
+// base are not reported. Upstream emits the reads.
+// expect-error: (23,20): error: member count is used before it was initialized
+// expect-error: (28,23): error: member v of base 'shape' is used before the base was initialized
+// expect-error: (33,23): error: member v of base 'square' is used before the base was initialized
+// expect-error: (38,20): error: member v of base 'shape' is used before the base was initialized
+// expect-error: (45,18): error: member count is used before it was initialized
+shape: type = {
+    public v: int = 5;
+    operator=: (out this) = { }
+    operator=: (out this, x: int) = { v = x; }
+    area: (this) -> int = v * v;
+}
+square: type = {
+    this: shape = ();
+    operator=: (out this) = { }
+}
+counted: type = {
+    this: shape = (count);
+    public count: int = 3;
+    operator=: (out this) = { }
+}
+labelled: type = {
+    public tag: int = v + 1;
+    this: shape = ();
+    operator=: (out this) = { }
+}
+nested: type = {
+    public tag: int = this.v;
+    this: square = ();
+    operator=: (out this) = { }
+}
+own: type = {
+    this: shape = (v);
+    operator=: (out this) = { }
+}
+set: type = {
+    this: shape;
+    public count: int = 3;
+    operator=: (out this) = {
+        shape = (count + 1);
+    }
+}
+after: type = {
+    this: shape = ();
+    public tag: int = v;
+    public size: int = area();
+    operator=: (out this) = { }
+}
+main: () = { }

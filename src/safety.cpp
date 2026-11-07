@@ -3550,20 +3550,41 @@ auto check_forward_arguments(const ir_program& program, const scope_model& scope
 // A constructor initializes its bases and data members in declaration order,
 // a member with a default initializer included, after checking its
 // preconditions. A read of a data member that is not yet initialized, as `y`
-// or `this.y`, in a precondition, a leading `member = value;` statement or a
-// default initializer is `use-before-initialization`.
+// or `this.y`, or of a data member of a base declared here that is not yet
+// initialized, in a precondition, a leading `member = value;` or
+// `Base = value;` statement or a default initializer is
+// `use-before-initialization`.
 auto check_member_reads(const ir_program& program, const scope_model& scopes,
                         std::vector<diagnostic>& diagnostics) -> void {
     auto analyzed = std::set<const function_body*>{};
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& type) {
         if (type.kind != declaration_kind::type) return;
+        // The data members, and with the bases, in declaration order.
         auto members = std::vector<const ir_declaration*>{};
+        auto objects = std::vector<const ir_declaration*>{};
         for (const auto& member : type.members) {
             if (member.kind == declaration_kind::object && member.alias.empty() &&
-                !member.is_lazy && member.name != "this") {
-                members.push_back(&member);
+                !member.is_lazy) {
+                objects.push_back(&member);
+                if (member.name != "this") members.push_back(&member);
             }
         }
+        // The base that `object` declares holds the data member `entry`.
+        const auto holds = [&](const ir_declaration& object, const scope_entry& entry,
+                               scope_point point) {
+            if (object.name != "this" || entry.kind != scope_model::entry_kind::object ||
+                object.type.kind != type_kind::name) {
+                return false;
+            }
+            auto name = std::string{object.type.is_global ? "::" : ""};
+            for (const auto& component : object.type.components) {
+                if (&component != &object.type.components.front()) name += "::";
+                name += component.identifier;
+            }
+            const auto* base = scopes.lookup(name, point);
+            return base != nullptr && base->kind == scope_model::entry_kind::type &&
+                scopes.member(*base, entry.name) == &entry;
+        };
         auto initialized = std::set<const ir_declaration*>{};
         auto reported = std::set<const ir_declaration*>{};
         // The reads in `text` after its token `from`.
@@ -3585,23 +3606,43 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
                                 inner[value.token + 2].text == member->name
                             : entry != nullptr && entry->symbol == member->symbol;
                     });
-                if (read == members.end() || initialized.contains(*read) ||
-                    !reported.insert(*read).second) {
+                if (read != members.end()) {
+                    if (initialized.contains(*read) || !reported.insert(*read).second) return;
+                    diagnostics.push_back({"use-before-initialization",
+                        diagnostic_severity::error, token_span(text, token, span),
+                        "member " + (*read)->name + " is used before it was initialized "
+                        "(members are initialized in the order they are declared)"});
                     return;
                 }
-                diagnostics.push_back({"use-before-initialization",
-                    diagnostic_severity::error, token_span(text, token, span),
-                    "member " + (*read)->name + " is used before it was initialized "
-                    "(members are initialized in the order they are declared)"});
+                if (through_this && value.token + 2 < inner.size() &&
+                    inner[value.token + 1].text == ".") {
+                    entry = scopes.lookup(inner[value.token + 2].text, point);
+                }
+                if (entry == nullptr) return;
+                for (const auto* base : objects) {
+                    if (initialized.contains(base) || !holds(*base, *entry, point)) continue;
+                    if (!reported.insert(base).second) return;
+                    diagnostics.push_back({"use-before-initialization",
+                        diagnostic_severity::error, token_span(text, token, span),
+                        "member " + entry->name + " of base '" + base->type.text + "'" +
+                        " is used before the base was initialized (bases and members are "
+                        "initialized in the order they are declared)"});
+                    return;
+                }
             }, &program.function_expressions);
         };
         // A default initializer runs after the members declared before it; a
         // read of its own member is `own-initializer`.
-        for (const auto* member : members) {
-            initialized.insert(member);
+        for (const auto* member : objects) {
+            // A base's initializer cannot read the base's own members.
+            if (member->name != "this") initialized.insert(member);
             if (!member->function_statements) {
-                check(member->body, 0, scopes.inside(member->symbol), member->span);
+                // A base is no declaration of its own.
+                const auto point = scopes.inside(member->symbol);
+                check(member->body, 0, point.valid() ? point : scopes.inside(type.symbol),
+                      member->span);
             }
+            initialized.insert(member);
         }
         for (const auto& function : type.members) {
             if (!is_constructor(function)) continue;
@@ -3618,11 +3659,14 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
                 !analyzed.insert(function.function_statements.get()).second) {
                 continue;
             }
-            for (const auto* member : members) {
+            for (const auto* member : objects) {
                 const auto initializer = std::find_if(function.member_initializers.begin(),
                     function.member_initializers.end(), [&](const auto& value) {
-                        return value.member == member->name ||
-                            (!member->base_helper.empty() && value.member == member->base_helper);
+                        return member->name == "this"
+                            ? value.is_base && value.member == member->type.text
+                            : value.member == member->name ||
+                                (!member->base_helper.empty() &&
+                                 value.member == member->base_helper);
                     });
                 const auto* source = initializer == function.member_initializers.end()
                     ? nullptr : initializer_statement(function, *initializer);

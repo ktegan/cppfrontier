@@ -713,13 +713,15 @@ leaves open.
 - **Captures.** A capture `x$` of an uninitialized local is reported at the
   capture.
 - **Members in a constructor.** An `operator=: (out this, ...)` checks its
-  preconditions, then initializes the data members in declaration order: by
-  its leading `member = value;` statements, or by their default
-  initializers. A read of a member not yet initialized at that point, `y` or
-  `this.y`, in a precondition, in a leading statement, as in
-  `x = y; y = 2;`, or in a default initializer, as in `x: int = y;` before
-  `y`, is `use-before-initialization`; a mention in a compile-time context
-  is not a read.
+  preconditions, then initializes the bases and data members in declaration
+  order: by its leading `member = value;` and `Base = value;` statements
+  (`this.member` and `this.Base` too), or by their default initializers. A
+  read of a member not yet initialized at that point, `y` or `this.y`, or
+  of a member of a base declared here that is not yet initialized, in a
+  precondition, in a leading statement, as in `x = y; y = 2;`, or in a
+  default initializer, as in `x: int = y;` before `y` or
+  `this: B = (b_member);`, is `use-before-initialization`; a mention in a
+  compile-time context and a member function call are not reads.
 - **`assert<unevaluated>`** conditions are checked for uninitialized reads,
   since they are compiled.
 

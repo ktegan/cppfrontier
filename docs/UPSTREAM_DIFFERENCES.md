@@ -383,13 +383,15 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   leading statements that set the bases and data members in declaration
   order (types.md "memberwise operator=") is `base-initialization-order`.
   Upstream emits it as the statement `Base = value;`, which does not compile.
-- In a constructor's preconditions and leading `member = value;`
-  statements, and in a default member initializer, a read of a data member
-  not yet initialized there, as in `x = y; y = 2;`, `this.y` or
-  `x: int = y;` before `y`, is `use-before-initialization`, as for a
-  local. Members, those with a default initializer included, are
-  initialized in declaration order, after the preconditions. Upstream emits
-  the read of the uninitialized member.
+- In a constructor's preconditions and leading `member = value;` and
+  `Base = value;` statements, and in a default member or base initializer, a
+  read of a data member not yet initialized there, as in `x = y; y = 2;`,
+  `this.y` or `x: int = y;` before `y`, or of a data member of a base not
+  yet initialized, as in `x: int = b_member;` before `this: B`, is
+  `use-before-initialization`, as for a local. Bases and members, those
+  with a default initializer included, are initialized in declaration
+  order, after the preconditions. Upstream emits the read of the
+  uninitialized member.
 - A capture of `that` whole, `that$`, in a copy constructor
   (`operator=: (out this, that)`), in a function expression or a
   postcondition, is `copy-captures-that`: copying `that`
