@@ -123,8 +123,10 @@ states the rules in full.
   reject one of the two spellings before choosing, so both cannot be
   emitted.
 - **Lookup** finds the first declaration in the innermost scope that has
-  one, as Cpp1 does: a type's scope includes its bases declared here
-  without template arguments, a namespace that a Cpp2 using-directive names
+  one, as Cpp1 does: a type's scope includes its bases declared here, their
+  template arguments ignored, and of a base with template arguments in a
+  template only the data members and functions, which are reached through
+  `this->`; a namespace that a Cpp2 using-directive names
   is searched where Cpp1 searches it, and the name before `::` finds only a
   namespace or a type. `x.m` resolves only through `this` or an object
   whose declared type names a Cpp2 type. Overloads, ADL, members of other

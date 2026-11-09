@@ -548,17 +548,32 @@ auto scope_model::find_in_bases(std::size_t scope, std::string_view name, bool q
         !member_names_.contains(name)) {
         return nullptr;
     }
-    // Only a base that names a type declared here without template arguments,
-    // which a template parameter cannot make dependent.
-    auto searched = std::vector<std::size_t>{scope};
+    // A base that names a type declared here, its template arguments ignored.
+    // A base with template arguments of a type in a template, and the bases
+    // of such a base, are dependent: Cpp1 finds none of their names, and a
+    // data member or function of one is reached through `this->`, so only
+    // those are found there.
+    const auto in_template = [&](std::size_t type) {
+        for (; type != none; type = scopes_[type].parent) {
+            if (scopes_[type].kind == scope_kind::type && scopes_[type].owner != none &&
+                entries_[scopes_[type].owner].is_template) {
+                return true;
+            }
+        }
+        return false;
+    };
+    // Each type scope searched, and whether it is a dependent base.
+    auto searched = std::vector<std::pair<std::size_t, bool>>{{scope, false}};
     auto seen = std::unordered_set<std::size_t>{scope};
     for (auto index = std::size_t{0}; index < searched.size(); ++index) {
-        const auto& owner = entries_[scopes_[searched[index]].owner];
+        const auto [searched_scope, searched_dependent] = searched[index];
+        const auto& owner = entries_[scopes_[searched_scope].owner];
         for (const auto& base : owner.bases) {
-            if (base.kind != type_kind::name ||
-                std::ranges::any_of(base.components, &type_name_component::has_arguments)) {
-                continue;
-            }
+            if (base.kind != type_kind::name) continue;
+            const auto dependent = searched_dependent ||
+                (std::ranges::any_of(base.components, &type_name_component::has_arguments) &&
+                 in_template(searched_scope));
+            if (dependent && qualifier) continue;
             auto base_name = std::string{base.is_global ? "::" : ""};
             for (const auto& component : base.components) {
                 if (&component != &base.components.front()) base_name += "::";
@@ -570,10 +585,13 @@ auto scope_model::find_in_bases(std::size_t scope, std::string_view name, bool q
                 !seen.insert(found->inner).second) {
                 continue;
             }
-            if (const auto* member = find_in(found->inner, none, name, qualifier, depth)) {
+            if (const auto* member = find_in(found->inner, none, name, qualifier, depth);
+                member != nullptr && member->kind != entry_kind::template_parameter &&
+                (!dependent || member->kind == entry_kind::object ||
+                 member->kind == entry_kind::function)) {
                 return member;
             }
-            searched.push_back(found->inner);
+            searched.emplace_back(found->inner, dependent);
         }
     }
     return nullptr;
