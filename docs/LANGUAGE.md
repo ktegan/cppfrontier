@@ -807,7 +807,9 @@ leaves open.
   for `grow: (inout s: std::string)`, the call is `inout-last-use`, which
   names the fix. In a `move this` function this includes the receiver, as
   in `grow()` or `this.grow()` for a member `grow: (inout this)`, and a
-  member whose declared type is visibly an object type.
+  member whose declared type is visibly an object type. A pack's last use
+  `xs...` is diagnosed when every candidate takes it in an `inout` pack, and
+  the fix for a pack is `_ = (xs, ...);`.
 - **Packs.** A `move` or `forward` pack is moved or forwarded at its definite
   last use, in its own expansion: `g(CPP2_FORWARD(xs)...)`.
 - **Returned names.** Where the return type is deduced by `decltype`, a

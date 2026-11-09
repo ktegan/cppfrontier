@@ -98,14 +98,14 @@ public:
     // virtual function, which has no ref-qualifier. The callee `f` of `f()`
     // passes the implicit `this` of a member function.
     [[nodiscard]] auto passes_inout(const mention& value, scope_point point) const -> bool {
-        const auto inout = [](const parameter& found) {
-            return found.passing == passing_style::inout &&
+        const auto inout = [&](const parameter& found) {
+            return found.passing == passing_style::inout && (found.is_variadic || !value.spread) &&
                 (found.name != "this" || found.this_specifier == virtual_specifier::none);
         };
         if (value.callee_of != nullptr) {
             return types_.callees(*value.text, *value.callee_of, point).all_bind(0, inout);
         }
-        if (value.call == nullptr || value.spread) return false;
+        if (value.call == nullptr) return false;
         return types_.callees(*value.text, *value.call, point).all_bind(value.argument, inout);
     }
 
@@ -2792,7 +2792,7 @@ private:
                         *use->inout_argument,
                         "'" + name + "' is passed 'inout' at its last use, so the value "
                         "the call leaves in it is never used - to discard it, add '_ = " +
-                        name + ";' after the call"});
+                        (pack ? "(" + name + ", ...)" : name) + ";' after the call"});
                 }
                 continue;
             }
