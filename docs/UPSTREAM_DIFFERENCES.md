@@ -1038,7 +1038,10 @@ these differences.
   group before it are an octal character of up to three digits (`\01`, `\12`,
   and `\18` is `\1` and `8`), where upstream rejects them as references or
   reads every digit of a longer number, a group may be referenced before it
-  (`(?:\1b|(a))+`), which upstream rejects, and `\g0` is an error. With the
+  (`(?:\1b|(a))+`), which upstream rejects, a reference to a name that
+  several groups have refers to the leftmost of them that is set, as perlre
+  says (upstream refers to the first group of the name, so
+  `(?:(?<n>a)|(?<n>b))\k<n>` does not match `bb`), and `\g0` is an error. With the
   `x` modifier, whitespace and comments at the start of a pattern are skipped,
   where upstream matches them (`/ a/x` does not match `a`), and so are those at
   the start of a group that sets `x` (`(?x: a)`), while a group that clears it

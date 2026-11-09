@@ -468,12 +468,28 @@ struct class_token final : regex_token {
 struct group_ref_token final : regex_token {
     int id;
     bool case_insensitive;
+    // The groups of a name that several groups have, in order; as in Perl, the reference is to
+    // the leftmost one that is set.
+    std::vector<int> ids;
 
     group_ref_token(int id_, bool case_insensitive_, std::string text)
         : regex_token{std::move(text)}, id{id_}, case_insensitive{case_insensitive_} {}
     auto generate_code(generation_context& ctx) const -> void override {
-        ctx.add_check("group_ref_token_matcher<char, " + std::to_string(id) + ", " +
-            bool_text(case_insensitive) + ", false>(" + std::string{ctx.match_parameters} + ")");
+        const auto check = [&](int group) {
+            return "group_ref_token_matcher<char, " + std::to_string(group) + ", " +
+                bool_text(case_insensitive) + ", false>(" + std::string{ctx.match_parameters} + ")";
+        };
+        if (ids.size() < 2) {
+            ctx.add_check(check(id));
+            return;
+        }
+        auto separator = std::string{};
+        for (const auto group : ids) {
+            ctx.add(separator + "if ctx..get_group(" + std::to_string(group) + ").matched {");
+            ctx.add("  if !cpp2::regex::" + check(group) + " { r.matched = false; break; }");
+            separator = "} else ";
+        }
+        ctx.add("} else { r.matched = false; break; }");
     }
     auto max_length() const -> int override { return longer_than_lookbehind; }
     // Not reached: the parser rejects a backreference in a lookbehind.
@@ -651,6 +667,8 @@ public:
         : regex_{regex}, root_{std::make_shared<empty_token>("")} {}
 
     std::map<std::string, int> named_groups;
+    // Every group of each name, in order.
+    std::map<std::string, std::vector<int>> named_group_ids;
     std::string error_message;
     // The number of lookarounds around the current position.
     int lookaround_depth = 0;
@@ -715,6 +733,8 @@ public:
     auto set_named_group(const std::string& name, int id) -> void {
         // The leftmost definition of a name is kept.
         named_groups.emplace(name, id);
+        auto& ids = named_group_ids[name];
+        if (std::find(ids.begin(), ids.end(), id) == ids.end()) ids.push_back(id);
     }
     [[nodiscard]] auto get_named_group(const std::string& name) const -> int {
         const auto found = named_groups.find(name);
@@ -779,7 +799,10 @@ public:
         pos_ = token_position(0, false, false);
         if (!parse_until('\0')) return false;
         for (const auto& reference : forward_references) {
-            if (!reference.name.empty()) reference.token->id = get_named_group(reference.name);
+            if (!reference.name.empty()) {
+                reference.token->id = get_named_group(reference.name);
+                if (reference.token->id != -1) reference.token->ids = named_group_ids[reference.name];
+            }
             if (reference.token->id == -1) {
                 error_at(reference.pos, "Group names does not exist. (Name is: " + reference.name + ")");
                 return false;
@@ -1254,7 +1277,8 @@ auto group_ref_parse(parse_context& ctx) -> token_ptr {
         }
     }
     else {
-        group_id = ctx.get_named_group(group);
+        // Resolved at the end, when every group of the name is known.
+        group_id = -1;
     }
     // As in Perl, a group may be referenced before it.
     auto token = std::make_shared<group_ref_token>(group_id, ctx.has_modifier(flag_case_insensitive),
