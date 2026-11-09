@@ -2053,19 +2053,9 @@ private:
     auto object(ir_declaration& o) -> void {
         const auto saved_span = std::exchange(ctx.span, o.span);
         const auto type = type_or_wildcard(o.type);
-        auto init = std::string{};
-        if (!o.body.empty()) {
-            if (const auto parsed = ctx.root(o.body)) {
-                auto handler = expression_handler{ctx};
-                handler.traverse(*parsed);
-                if (!handler.diff.fwd.empty()) {
-                    ctx.error("AD: The initializer of a differentiated member must be a simple "
-                              "expression: " + o.body.source());
-                }
-                // An adjoint starts at zero.
-                init = " = " + (ctx.is_forward() ? handler.fwd_expr : std::string{"()"});
-            }
-        }
+        // A member's derivative and adjoint start at zero, as do those of the members its
+        // initializer reads.
+        const auto init = std::string{o.body.empty() ? "" : " = ()"};
         const auto text = ctx.is_forward()
             ? o.name + ctx.fwd_suffix + " : " + ctx.get_fwd_ad_type(type) + init + ";"
             : o.name + ctx.rws_suffix + " : " + ctx.get_rws_ad_type(type) + init + ";";
