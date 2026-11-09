@@ -1105,7 +1105,9 @@ these differences.
   the function gives them, a forward derivative initializes an `out`
   parameter before its derivative, and in forward mode a `return` before the end of the function returns.
   An `@autodiff` type at file scope is differentiated as one in a namespace,
-  with its data members and the file-scope functions it calls. A passive
+  with its data members and the file-scope functions it calls. A `==`
+  constant is passive, and an `operator=` has no derivative, where upstream
+  cannot find the constant and generates `operator=_d`. A passive
   expression has a zero derivative and a passive parenthesized
   operand keeps its parentheses, and a comparison or logical operation, such as
   `b := x > y`, is passive, where upstream generates `r_d = ;`, reports that

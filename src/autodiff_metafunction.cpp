@@ -353,6 +353,12 @@ public:
     auto lookup_variable_declaration(const std::string& name) -> declared_variable {
         if (name == "_") return {name, "_", false, false};
         if (const auto* variable = find_variable_declaration(name)) return *variable;
+        // A `==` constant of this type or an enclosing namespace is passive.
+        for (const auto* declaration : lookup_declaration(name)) {
+            if (declaration->kind == declaration_kind::object && !declaration->alias.empty()) {
+                return {name, type_or_wildcard(declaration->type), false, false};
+            }
+        }
         error("AD: Could not find declaration of variable with name `" + name + "`.");
         return {};
     }
@@ -1886,7 +1892,14 @@ private:
     }
 
     auto function(ir_declaration& f) -> void {
+        // A constructor, assignment or destructor has none: the derivative type has its own.
+        if (f.name == "operator=") return;
         const auto saved_span = std::exchange(ctx.span, f.span);
+        if (f.name.starts_with("operator")) {
+            ctx.error("AD: Alpha limitation: an operator function: " + f.name);
+            ctx.span = saved_span;
+            return;
+        }
         if (f.deduction != return_deduction::none &&
             f.deduction != return_deduction::by_forwarding_typed) {
             // A derivative returns named values, which need a type.

@@ -338,6 +338,17 @@ TEST_CASE("@autodiff reports the error of each use and parses neither derivative
     CHECK_FALSE(has_message(result, "Generated code is not valid"));
 }
 
+TEST_CASE("@autodiff reports an operator function as an alpha limitation", "[autodiff][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "pt: @autodiff type = {\n"
+        "    public a: double = 1.0;\n"
+        "    operator(): (this, x: double) -> (r: double) = { r = a * x; }\n"
+        "}\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    CHECK(has_message(result, "AD: Alpha limitation: an operator function: operator()"));
+    CHECK_FALSE(has_message(result, "Generated code"));
+}
+
 TEST_CASE("@autodiff advises an unqualified call of a function in an enclosing scope",
           "[autodiff][hunt]") {
     // `later` is found though it follows; `n::g` is not, as it is qualified.
