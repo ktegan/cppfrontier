@@ -736,8 +736,11 @@ auto validate_metafunction_markers(const token_list& tokens, const token_roles& 
         const auto follows_metafunction = previous >= 2 &&
             tokens[previous - 1].kind == token_kind::identifier &&
             tokens[previous - 2].text == "@";
+        // A misplaced `final`, as in `x: final @m type`, is the parser's to report.
+        const auto follows_final = index >= 2 && tokens[index - 1].text == "final" &&
+            tokens[index - 2].text == ":";
         if ((index != 0 && (tokens[index - 1].text == ":" || closes_parameters[index - 1])) ||
-            follows_metafunction) {
+            follows_metafunction || follows_final) {
             continue;
         }
         diagnostics.push_back({"unexpected-metafunction", diagnostic_severity::error,

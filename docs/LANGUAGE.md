@@ -199,7 +199,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   whose `=` has another value, `T: type = int;`, which suggests the alias
   `T: type == int;`. `final` and metafunctions apply to a type with a body,
   so a type alias with either, `T: final type == int;`, is
-  `type-alias-modifier`.
+  `type-alias-modifier`. `final` is written right before `type`, after any
+  metafunctions and template parameters, `S: @value <T> final type`; one
+  before a metafunction, a template parameter list or another type word,
+  `S: final @value type` or `x: final int`, is `misplaced-final`.
 - **Local declarations.** A function body declares objects and aliases: a
   function there is `local-function`, which suggests a local initialized
   with a function expression, `f := :(x) = x + 1;`, a type is `local-type`

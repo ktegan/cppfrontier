@@ -235,13 +235,32 @@ private:
         output.type = context_.syntax_type(begin, index_);
     }
 
-    // `name: final type` declares a type that cannot be derived from.
+    // `name: final type` declares a type that cannot be derived from. A
+    // `final` before a metafunction, a template parameter list or another
+    // type word is reported and read past.
     auto consume_final(declaration& output) -> void {
-        if (!at_eof() && token_at(index_).text == "final" &&
-            index_ + 1 < context_.token_count() && is_keyword(token_at(index_ + 1), "type")) {
+        if (at_eof() || token_at(index_).kind != token_kind::identifier ||
+            token_at(index_).text != "final" || index_ + 1 >= context_.token_count()) {
+            return;
+        }
+        const auto& next = token_at(index_ + 1);
+        if (is_keyword(next, "type")) {
             output.is_final = true;
             ++index_;
+            return;
         }
+        if (next.text != "@" && next.text != "<" && next.kind != token_kind::identifier &&
+            next.kind != token_kind::keyword) {
+            return;
+        }
+        add_diagnostic("misplaced-final", token_at(index_).span,
+                       "'final' marks a type, and is written right before 'type', as "
+                       "'S: @value <T> final type'");
+        ++index_;
+        if (next.text == "<" && output.template_parameters.empty()) {
+            consume_template_parameters(output);
+        }
+        consume_final(output);
     }
 
     // `name: lazy type = init` declares an object initialized on first use
