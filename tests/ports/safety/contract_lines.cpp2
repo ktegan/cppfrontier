@@ -107,5 +107,19 @@ main: () = {
              x > 6) = x + z(__LINE__, 107);
     _ = g(1);
     expect(106);
+    lim := 3;
+    h := :(x: int,
+           y: int) -> (r: int)
+        pre(x > lim$)
+        post(r > x$ +
+             y$)
+        = {
+        r = x + z(__LINE__, 117);
+    };
+    _ = h(1, 2);
+    expect(114);
+    k := :(x: int) -> int pre(x > 1) post(x$ > 9) = x;
+    _ = k(5);
+    expect(121);
     std::cout << "failures: " << failures << "\n";
 }
