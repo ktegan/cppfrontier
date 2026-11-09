@@ -1048,10 +1048,23 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
                  !(text.size() == 1 && brackets.find(text[0]) != std::string_view::npos) &&
                  (next == "(" || next == "inspect"));
         };
+        const auto parsed = [&](std::size_t at) {
+            return !std::ranges::binary_search(unparsed, at);
+        };
+        // The close of the innermost unparsed bracket that holds `first`.
+        auto holder = std::optional<std::size_t>{};
         auto first = unparsed.begin();
         for (;;) {
             const auto next = std::next(first);
             if (next != unparsed.end() && *next == *first + 1 && before_operand(*first)) {
+                ++first;
+                continue;
+            }
+            // A `,` between parsed items of a list that does not parse
+            // separates them; a later token is why the list does not.
+            if (next != unparsed.end() && holder && *first < *holder &&
+                tree.tokens[*first].text == "," && parsed(*first - 1) &&
+                parsed(*first + 1)) {
                 ++first;
                 continue;
             }
@@ -1064,6 +1077,7 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
                                *first);
             }
             if (next == unparsed.end() || *next > *close) break;
+            holder = close;
             ++first;
         }
         // An inspect expression that does not parse holds the problem.

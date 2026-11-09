@@ -1758,6 +1758,15 @@ TEST_CASE("an initializer or expression body with a '{' left open is reported at
     CHECK(rejects_once("v: std::vector<int> = {1, 2;\nmain: () = { }\n", "unmatched-open-brace", 1, 23));
 }
 
+TEST_CASE("a list that does not parse is reported at its fault, not at a ',' between items",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    v: std::vector<int> = (1, 2, x :int = 4, 5);\n}\n",
+                       "incomplete-expression", 2, 36));
+    CHECK(rejects_once("main: () = {\n    v := g(1,\n        2,\n        static_assert(3);\n"
+                       "        4);\n}\n", "incomplete-expression", 4, 25));
+    CHECK(rejects_once("main: () = {\n    v := g(1, , 2);\n}\n", "incomplete-expression", 2, 13));
+}
+
 TEST_CASE("a requires clause with a '(' left open is reported there, and the body still read",
           "[validation][recovery][hunt]") {
     CHECK(rejects_once("box: <T> type requires (T().size( == 0) = {\n    public v: T = ();\n}\n"
