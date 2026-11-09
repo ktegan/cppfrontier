@@ -5470,6 +5470,21 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         }
         return names;
     };
+    // Whether the Cpp1 text of `object`, an object, names another declaration
+    // by the object's own name: only qualified, as `::k` or `n::k`, since an
+    // unqualified one is its declarator or reads itself, which is an error.
+    const auto names_own_name = [&](const ir_declaration& object, const line_text& rendered) {
+        const auto qualified = "::" + object.name;
+        for (const auto& piece : rendered.pieces()) {
+            const auto& text = piece.text;
+            for (auto at = text.find(qualified); at != std::string::npos;
+                 at = text.find(qualified, at + 1)) {
+                const auto end = at + qualified.size();
+                if (end == text.size() || !detail::is_identifier_continue(text[end])) return true;
+            }
+        }
+        return false;
+    };
     const auto index_of = [&](const std::vector<ir_declaration>& members) -> const member_index& {
         const auto [found, added] = member_indexes.try_emplace(&members);
         if (!added) return found->second;
@@ -5653,15 +5668,18 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     names.merge(called_operators(*object));
                 }
                 for (const auto& name : names) {
-                    if (name == object->name) continue;
+                    if (name == object->name && (object->kind != declaration_kind::object ||
+                                                 !names_own_name(*object, value.text))) {
+                        continue;
+                    }
                     for (auto [other, last] = entries.objects.equal_range(name); other != last;
                          ++other) {
-                        value.objects.push_back(&other->second);
+                        if (other->second.object != object) value.objects.push_back(&other->second);
                     }
                     for (auto [other, last] = entries.declared.equal_range(name); other != last;
                          ++other) {
                         // A hoisted function is declared ahead of every type definition.
-                        if (is_hoisted_function(*other->second)) continue;
+                        if (is_hoisted_function(*other->second) || other->second == object) continue;
                         const auto [first, end] = entries.objects.equal_range(name);
                         value.declared.push_back({other->second, std::any_of(first, end,
                             [&](const auto& item) { return item.second.object == other->second; })});
@@ -5928,6 +5946,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         // A function names itself, as the identifiers of its declaration do
         // unless it is an operator.
         if (user.kind == declaration_kind::function) names.insert(user.name);
+        else if (user.kind == declaration_kind::object && !names_own_name(user, rendered)) {
+            names.erase(user.name);
+        }
         if (!is_type(user) && !is_namespace(user)) names.merge(called_operators(user));
         for (const auto& name : names) {
             for (auto [entry, last] = entries.objects.equal_range(name); entry != last; ++entry) {

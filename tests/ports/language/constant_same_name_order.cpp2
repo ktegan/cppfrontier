@@ -1,0 +1,19 @@
+// Source: hello-world.md "Order-independent by default": a namespace-scope
+// `==` constant moves before an earlier declaration that names it. A
+// constant's own name in its declaration is its declarator, and names another
+// constant of that name only qualified. So `k` does not pull `ns::k`, which
+// reads `::k`, ahead of itself, and `a` pulls `ns2::j`, which pulls the later
+// `::j`, ahead of it. Upstream emits `a` and `ns2::j` before what they read.
+k: int == 3;
+ns: namespace = {
+    k: int == ::k + 1;
+    m: int == k + 1;
+}
+a: int == ns2::j * 10;
+ns2: namespace = {
+    j: int == ::j + 1;
+}
+j: int == 6;
+main: () = {
+    std::cout << k << " " << ns::k << " " << ns::m << " " << a << " " << ns2::j << "\n";
+}
