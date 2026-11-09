@@ -1,0 +1,10 @@
+// Source: safety.md "Pointer arithmetic": a local initialized with a typed
+// value has that value's type, so `p := :*int = x&;` is a pointer as
+// `p: *int = x&;` is, and `p++` is pointer arithmetic. Upstream accepts it.
+// expect-error: ++ - pointer arithmetic is illegal - use std::span or gsl::span instead
+main: () = {
+    x := 1;
+    p := :*int = x&;
+    p++;
+    _ = p;
+}

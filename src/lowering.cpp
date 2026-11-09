@@ -399,6 +399,47 @@ auto template_head_names(const ir_declaration& declaration, bool roots = false)
     return names;
 }
 
+// Adds each qualifier in `tokens`, as `N` and `A` in `N::A::k`.
+auto add_qualifiers(const std::vector<expression_token>& tokens, std::set<std::string>& names)
+    -> void {
+    for (std::size_t index = 0; index + 1 < tokens.size(); ++index) {
+        if (tokens[index].kind == expression_token_kind::identifier &&
+            tokens[index + 1].text == "::") {
+            names.insert(tokens[index].text);
+        }
+    }
+}
+
+// The names in the template parameter defaults of `declaration` that may need
+// a type complete: each qualifier of a default type, as `A` in
+// `T: type = N::A::B`, the first part of each qualified name in its template
+// arguments, and each name in a default value, as `A` in `N: int = A::k` or
+// `sizeof(A)`.
+auto default_complete_names(const ir_declaration& declaration) -> std::set<std::string> {
+    auto names = std::set<std::string>{};
+    for (const auto& parameter : declaration.template_parameters) {
+        const auto& type = parameter.default_type;
+        if (type.kind == type_kind::name) {
+            for (std::size_t index = 0; index + 1 < type.components.size(); ++index) {
+                names.insert(type.components[index].identifier);
+            }
+        }
+        add_argument_qualifiers(type, names);
+        add_identifiers(parameter.default_value.tree().tokens, names, true);
+    }
+    return names;
+}
+
+// The names in the template parameter defaults of `declaration`.
+auto template_default_names(const ir_declaration& declaration) -> std::set<std::string> {
+    auto names = std::set<std::string>{};
+    for (const auto& parameter : declaration.template_parameters) {
+        add_type_names(parameter.default_type, names);
+        add_identifiers(parameter.default_value.tree().tokens, names);
+    }
+    return names;
+}
+
 auto mentions_template_parameter(const std::vector<template_parameter>& parameters,
                                  const type_id& type) -> bool {
     return std::any_of(parameters.begin(), parameters.end(), [&](const auto& parameter) {
@@ -2222,7 +2263,8 @@ private:
 // A constructor's typed `forward` parameter naming the type's template
 // parameters is a constrained `auto&&`, from which class template argument
 // deduction deduces nothing, so deduction guides, in the scope that declares
-// the type, read it as `in`, and keep the type's template parameter defaults.
+// the type, read it as `in`, and keep the type's template parameter defaults
+// and the constructor's.
 // A default argument may name the type's members, so there is one guide for
 // each number of arguments instead, and none for a constructor whose
 // parameter types name a member or are deduced, nor for a type that a Cpp1
@@ -2276,8 +2318,21 @@ auto render_deduction_guides(const ir_declaration& type) -> std::string {
         for (auto count = required; count <= all.size(); ++count) {
             guide.parameters.assign(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(count));
             auto parameters = cpp1_template_parameters(type, true);
-            for (auto& own : cpp1_template_parameters(guide, false)) {
-                parameters.push_back(std::move(own));
+            // The constructor's own template parameters keep their defaults,
+            // unless one names a member, which is not found outside the type.
+            auto own = cpp1_template_parameters(guide, true);
+            for (std::size_t index = 0; index < own.size(); ++index) {
+                const auto* written = index < guide.template_parameters.size()
+                    ? &guide.template_parameters[index] : nullptr;
+                if (written == nullptr || std::ranges::any_of(type.members,
+                        [&](const ir_declaration& other) {
+                            return mentions_name(written->default_type, other.name) ||
+                                std::ranges::any_of(written->default_value.tree().tokens,
+                                    [&](const auto& token) { return token.text == other.name; });
+                        })) {
+                    own[index].default_argument.clear();
+                }
+                parameters.push_back(std::move(own[index]));
             }
             auto unnamed = guide;
             for (auto& parsed_parameter : unnamed.parameters) {
@@ -3462,7 +3517,8 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         };
         // A member type alias or `==` constant that a member's declaration names
         // is declared before that member, and a nested type that a member needs
-        // complete is defined before it, each after the later ones it names.
+        // complete or its template parameter defaults name is defined before
+        // it, each after the later ones it names.
         auto aliases = std::multimap<std::string, const ir_declaration*>{};
         auto nested_types = std::multimap<std::string, const ir_declaration*>{};
         for (const auto& member : declaration.members) {
@@ -3477,10 +3533,12 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         }
         auto order = std::vector<const ir_declaration*>{};
         auto placed = std::set<const ir_declaration*>{};
-        // A nested type whose template head names another needs it complete,
-        // and is placed after it and before each member that names it.
+        // A nested type whose template head or template parameter defaults
+        // name another needs it complete, and is placed after it and before
+        // each member that names it.
         const auto head_names_nested = [&](const ir_declaration& member) {
-            const auto names = template_head_names(member);
+            auto names = template_head_names(member);
+            names.merge(template_default_names(member));
             return member.kind == declaration_kind::type && std::any_of(names.begin(),
                 names.end(), [&](const auto& name) { return nested_types.contains(name); });
         };
@@ -3497,6 +3555,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             }
             auto complete = complete_type_names(member);
             if (member.kind == declaration_kind::type) complete.merge(template_head_names(member));
+            complete.merge(template_default_names(member));
             // A constant's value, also one defined in a nested type, may name a
             // nested type's constant, `Inner::k`.
             if (member.kind == declaration_kind::object && !member.alias.empty()) {
@@ -4653,6 +4712,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             ? std::pair{UINT32_MAX, UINT32_MAX} : at(declaration.span.end));
         auto held = complete_type_names(declaration);
         held.merge(template_head_names(declaration));
+        held.merge(default_complete_names(declaration));
         for (auto& name : held) held_by.emplace(std::move(name), declaration.name);
     });
     // The names of the types that need `type` or one of its nested types
@@ -5158,9 +5218,15 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             add_identifiers(declaration.body.tree().tokens, names, true);
             auto own = std::set<std::string>{};
             for (const auto& parameter : declaration.template_parameters) own.insert(parameter.name);
+            // A member of a Cpp2 type, `Z::k`, needs that type complete.
+            auto qualifiers = default_complete_names(declaration);
+            add_qualifiers(declaration.body.tree().tokens, qualifiers);
             if (names_cpp1(declaration.span.begin.line, names, own) ||
                 std::ranges::any_of(names, [&](const auto& name) {
                     return unhoisted_functions.contains(name);
+                }) ||
+                std::ranges::any_of(qualifiers, [&](const auto& name) {
+                    return type_names.contains(name) && !own.contains(name);
                 })) {
                 late_concepts.insert(declaration.name);
             }
@@ -5193,7 +5259,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             })) {
             return true;
         }
-        const auto names = template_head_names(declaration);
+        auto names = template_head_names(declaration);
+        names.merge(default_complete_names(declaration));
         return !is_constrained_type(declaration) &&
             std::any_of(names.begin(), names.end(),
                         [&](const auto& name) { return type_names.contains(name); });
@@ -5305,12 +5372,11 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
              ++first) {
             add((*first)->text);
         }
-        for (const auto& expression : input.function_expressions) {
-            if (expression.name != lambda->name) continue;
-            for (const auto& capture : expression.captures) {
-                for (const auto& value : capture.expression.tree().tokens) {
-                    if (value.kind == expression_token_kind::identifier) add(value.text);
-                }
+        const auto* expression = find_function_expression(input.function_expressions, lambda->name);
+        if (expression == nullptr) continue;
+        for (const auto& capture : expression->captures) {
+            for (const auto& value : capture.expression.tree().tokens) {
+                if (value.kind == expression_token_kind::identifier) add(value.text);
             }
         }
     }
@@ -5373,7 +5439,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                           (is_defined_in_place(member) || !is_hoisted_function(member) ||
                            moves_defined(member))) ||
                          member.kind == declaration_kind::type ||
-                         member.kind == declaration_kind::namespace_node) {
+                         member.kind == declaration_kind::namespace_node ||
+                         (is_concept(member) && late_concepts.contains(member.name))) {
                     found->second.objects.emplace(member.name, named_object{&member, path});
                 }
             }
@@ -5590,7 +5657,10 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             // return struct.
             const auto needs_complete = [&](const auto& inner, const ir_declaration& type,
                                             const std::string& name) -> bool {
-                if (template_head_names(type, true).contains(name)) return true;
+                if (template_head_names(type, true).contains(name) ||
+                    default_complete_names(type).contains(name)) {
+                    return true;
+                }
                 return std::ranges::any_of(type.members, [&](const ir_declaration& member) {
                     if (member.kind == declaration_kind::function && member.named_returns.empty() &&
                         (!member.is_constexpr || members_defined_late.contains(&member))) {
@@ -6087,19 +6157,18 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         return innermost != nullptr && !in_default_argument(*inner) &&
             innermost->scope == declaration_scope::type_scope && receiver(*innermost) != nullptr;
     };
+    // The first lambda of each name.
+    auto lambdas_named = std::unordered_map<std::string_view, const ir_declaration*>{};
+    for (const auto* lambda : lambda_declarations) lambdas_named.emplace(lambda->name, lambda);
     for (const auto& expression : input.function_expressions) {
-        const auto declaration = std::find_if(lambda_declarations.begin(),
-            lambda_declarations.end(), [&](const auto* value) { return value->name == expression.name; });
-        if (expression.captures.empty() && declaration != lambda_declarations.end() &&
-            !in_member_with_this(**declaration)) {
+        const auto declaration = lambdas_named.find(expression.name);
+        if (expression.captures.empty() && declaration != lambdas_named.end() &&
+            !in_member_with_this(*declaration->second)) {
             capture_free_lambdas.insert(expression.name);
         }
     }
     const auto unsafe_blocks = options.experiments.enabled("unsafe")
         ? ir_detail::unsafe_spans(program.declarations) : std::vector<source_span>{};
-    // The first lambda of each name.
-    auto lambdas_named = std::unordered_map<std::string_view, const ir_declaration*>{};
-    for (const auto* lambda : lambda_declarations) lambdas_named.emplace(lambda->name, lambda);
     const auto render_lambda = [&](const std::string& name) -> std::optional<rendered_lambda> {
         if (!is_function_expression_name(name)) return std::nullopt;
         const auto declaration = lambdas_named.find(name);
