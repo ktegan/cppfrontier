@@ -568,3 +568,17 @@ TEST_CASE("a repeated #include of the source is copied each time", "[emitter][hu
     CHECK(cpp1.find("#include <iostream>", cpp1.find("#include <iostream>") + 1) ==
           std::string::npos);
 }
+
+TEST_CASE("a static member of a dependent base is named through the base, others through this",
+          "[emitter][hunt]") {
+    // Clang rejects `this->k` in a constant expression such as a template argument.
+    const auto cpp1 = translated(
+        "get: <N: int> () -> int = N;\n"
+        "b: @struct <U> type = { k: int == 4; v: U = 1; s: () -> int = 2; m: (this) -> int = 3; }\n"
+        "d: @struct <T> type = {\n"
+        "    this: b<T> = ();\n"
+        "    f: (this) -> int = get<k>() + v + s() + m();\n"
+        "}\n");
+    CHECK(cpp1.find("return get<b<T>::k>() + this->v + b<T>::s() + this->m(); }") !=
+          std::string::npos);
+}

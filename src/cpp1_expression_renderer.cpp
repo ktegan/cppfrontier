@@ -582,32 +582,40 @@ private:
     }
 
     // The qualifier of an unqualified `name` that lookup finds as a data
-    // member or function of a base of the enclosing type, or does not find or
-    // finds outside that type while a base declares it, in a template,
-    // since Cpp1 does not look into a dependent base: `this->`, or the base's
-    // name where there is no `this` or it cannot be used, as in a default
-    // argument or a `requires` clause.
+    // member or function of a base of the enclosing type, or of a type
+    // enclosing it, or does not find or finds outside that type while a base
+    // declares it, in a template, since Cpp1 does not look into a dependent
+    // base: `this->`, or the base's name for a static member, which may be in
+    // a constant expression, and where there is no `this` or it cannot be
+    // used, as in a default argument or a `requires` clause.
     [[nodiscard]] auto base_member_qualifier(std::string_view name) const -> std::string {
         if (options_.scopes == nullptr || !options_.point.valid()) return {};
         const auto& scopes = *options_.scopes;
-        const auto* type = scopes.enclosing_type(options_.point);
-        if (type == nullptr || type->bases.empty()) return {};
         const auto* found = scopes.lookup(name, options_.point);
-        if (found != nullptr && found != scopes.lookup(name, {type->scope, type->ordinal}) &&
-            (found != scopes.member(*type, name) || scopes.declared_in(*found, *type))) {
-            return {};
-        }
-        auto in_template = false;
-        for (const auto* outer = type; outer != nullptr && !in_template;
-             outer = scopes.enclosing_type({outer->scope, outer->ordinal})) {
-            in_template = outer->is_template;
-        }
-        if (!in_template) return {};
-        for (const auto& base : type->bases) {
-            if (scopes.base_member(base, name, {type->scope, type->ordinal}) == nullptr) continue;
-            return scopes.lookup("this", options_.point) != nullptr && !options_.nonlocal &&
-                    !options_.constant
-                ? std::string{"this->"} : render_cpp1_expression_type(base) + "::";
+        const auto* innermost = scopes.enclosing_type(options_.point);
+        for (const auto* type = innermost; type != nullptr;
+             type = scopes.enclosing_type({type->scope, type->ordinal})) {
+            if (found != nullptr && found != scopes.lookup(name, {type->scope, type->ordinal}) &&
+                (found != scopes.member(*type, name) || scopes.declared_in(*found, *type))) {
+                return {};
+            }
+            if (type->bases.empty()) continue;
+            auto in_template = false;
+            for (const auto* outer = type; outer != nullptr && !in_template;
+                 outer = scopes.enclosing_type({outer->scope, outer->ordinal})) {
+                in_template = outer->is_template;
+            }
+            if (!in_template) return {};
+            for (const auto& base : type->bases) {
+                const auto* member = scopes.base_member(base, name, {type->scope, type->ordinal});
+                if (member == nullptr) continue;
+                const auto non_static = member->kind == scope_model::entry_kind::object
+                    ? !member->is_static_or_alias : scopes.overload_has_this(*member);
+                if (non_static && type != innermost) return {};
+                return non_static && scopes.lookup("this", options_.point) != nullptr &&
+                        !options_.nonlocal && !options_.constant
+                    ? std::string{"this->"} : render_cpp1_expression_type(base) + "::";
+            }
         }
         return {};
     }
