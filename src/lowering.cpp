@@ -4217,9 +4217,18 @@ auto emit_cpp1(const ir_program& input, const source_text& source,
 auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_text& source,
                const token_list& tokens, const translation_options& options,
                const initialization_plan& plan) -> emit_result {
-    // As upstream, a file without Cpp2 passes through unchanged.
+    // As upstream, a file without Cpp2 passes through unchanged, but that an
+    // `#include "x.h2"` includes `x.h`.
     if (!source.has_cpp2() && options.standard_library == standard_library_mode::inferred) {
         auto result = emit_result{source.data(), {}};
+        for (auto index = source.lines().size(); index-- > 0;) {
+            const auto& line = source.lines()[index];
+            if (line.category != source_category::preprocessor || continues_line(source, index)) {
+                continue;
+            }
+            result.cpp1.replace(source.line_starts()[index], line.text.size(),
+                                lowering_detail::cpp1_include_line(line.text));
+        }
         for (std::uint32_t line = 1; line <= source.lines().size(); ++line) {
             result.source_map.push_back({{line, 1}, {line, 1}});
         }
