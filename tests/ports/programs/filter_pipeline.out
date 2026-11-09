@@ -1,0 +1,12 @@
+no filter named missing
+pipeline: replace(cat->dog) | trim+replace(  -> ) | upper | number
+live listeners: 1
+live listeners: 1
+[1: THE DOG SAT]
+[2: A DOG AND A DOGALOG]
+[3: ]
+recorded 12 stage results
+  replace(cat->dog) =>   the dog  sat 
+  trim+replace(  -> ) => the dog sat
+  upper => THE DOG SAT
+counted calls: 9

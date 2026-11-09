@@ -5,6 +5,7 @@ chain b == c == a: false
 1970-1-1 2023-12-31 2024-2-29 2024-3-1 
 Alice bob carol 
 equivalent: true, x < y: false
+x == y: true, x != "help": true
 1 vs 2: less
 2 vs 1: greater
 nan vs 1: unordered, nan < 1: false, nan > 1: false

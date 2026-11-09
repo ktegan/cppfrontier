@@ -1,0 +1,22 @@
+// Source: expressions.md "Function expressions": a capture is a member of the
+// lambda, which the lambda's signature cannot read, so a capture in a
+// function expression's template parameters, parameters, return type or
+// `requires` clause is an error; one in its contracts is not. Upstream emits
+// a signature that names the capture, which does not compile.
+// expect-error: (12,21): error: a '$' capture cannot appear in its function expression's parameters, return type or 'requires' clause
+// expect-error: (13,32): error: a '$' capture cannot appear
+// expect-error: (14,49): error: a '$' capture cannot appear
+// expect-error: (15,31): error: a '$' capture cannot appear
+main: () = {
+    k := 3;
+    f := :(a: int = k$) -> int = a;
+    g := :(a: int) -> decltype(k$) = a;
+    h := :<T> (a: T) -> T requires (sizeof(T) > k$) = a;
+    i := :<T: type = decltype(k$)> (a: T) -> T = a;
+    j := :(a: int) -> int pre(a < k$) post(a < k$ + 1) = a;
+    _ = f;
+    _ = g;
+    _ = h;
+    _ = i;
+    _ = j;
+}

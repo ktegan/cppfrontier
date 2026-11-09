@@ -1,0 +1,255 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a spreadsheet: a recursive-descent formula parser
+// building a tree of std::unique_ptr nodes with explicit '(move x)' moves, an
+// @enum declared after the type that uses it, a @value cell reference used
+// as a std::map and std::set key, static member functions returning
+// std::optional, mutual recursion between member functions with an 'inout'
+// visited set, and inspect on characters. Upstream: uses the @enum before
+// its definition.
+#include <iostream>
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <variant>
+#include <vector>
+#include <cctype>
+
+sheet: namespace = {
+
+cell_ref: @value type = {
+    public col: int = 0;
+    public row: int = 0;
+
+    operator=: (out this, c: int, r: int) = { col = c; row = r; }
+
+    name: (this) -> std::string = {
+        s: std::string = ();
+        s.push_back(unchecked_narrow<char>('A' + col));
+        return s + std::to_string(row + 1);
+    }
+
+    parse: (text: std::string_view) -> std::optional<cell_ref> = {
+        if text.size() < 2u || !std::isupper(text[0] as u8) { return std::nullopt; }
+        r := 0;
+        (copy i: std::size_t = 1) while i < text.size() next i++ {
+            if !std::isdigit(text[i] as u8) { return std::nullopt; }
+            r = r * 10 + (text[i] - '0');
+        }
+        return cell_ref(text[0] - 'A', r - 1);
+    }
+}
+
+// A formula is a tree of nodes owned by unique_ptr.
+node: type = {
+    public kind: node_kind = ();
+    public number: double = 0.0;
+    public ref: cell_ref = ();
+    public op: char = ' ';
+    public left: std::unique_ptr<node> = ();
+    public right: std::unique_ptr<node> = ();
+    public range_end: cell_ref = ();
+
+    operator=: (out this) = { }
+}
+
+node_kind: @enum type = {
+    constant;
+    reference;
+    binary;
+    sum_range;
+}
+
+parse_error: @struct type = {
+    what: std::string;
+}
+
+parser: type = {
+    text: std::string_view;
+    public pos: std::size_t = 0;
+
+    operator=: (out this, t: std::string_view) = { text = t; }
+
+    skip: (inout this) = {
+        while pos < text.size() && text[pos] == ' ' { pos++; }
+    }
+
+    peek: (inout this) -> char = {
+        skip();
+        if pos < text.size() { return text[pos]; }
+        return '\0';
+    }
+
+    expression: (inout this) -> std::unique_ptr<node> = {
+        lhs := term();
+        while peek() == '+' || peek() == '-' {
+            n := std::make_unique<node>();
+            n*.kind = node_kind::binary;
+            n*.op = text[pos];
+            pos++;
+            n*.left = (move lhs);
+            n*.right = term();
+            lhs = (move n);
+        }
+        return lhs;
+    }
+
+    term: (inout this) -> std::unique_ptr<node> = {
+        lhs := factor();
+        while peek() == '*' || peek() == '/' {
+            n := std::make_unique<node>();
+            n*.kind = node_kind::binary;
+            n*.op = text[pos];
+            pos++;
+            n*.left = (move lhs);
+            n*.right = factor();
+            lhs = (move n);
+        }
+        return lhs;
+    }
+
+    word: (inout this) -> std::string_view = {
+        skip();
+        start := pos;
+        while pos < text.size() && std::isalnum(text[pos] as u8) { pos++; }
+        return text.substr(start, pos - start);
+    }
+
+    factor: (inout this) -> std::unique_ptr<node> = {
+        c := peek();
+        if c == '(' {
+            pos++;
+            inner := expression();
+            if peek() != ')' { throw(parse_error("expected )")); }
+            pos++;
+            return inner;
+        }
+        n := std::make_unique<node>();
+        if std::isdigit(c as u8) {
+            start := pos;
+            while pos < text.size() && (std::isdigit(text[pos] as u8) || text[pos] == '.') { pos++; }
+            n*.kind = node_kind::constant;
+            n*.number = std::stod(std::string(text.substr(start, pos - start)));
+            return n;
+        }
+        w := word();
+        if w == "SUM" {
+            if peek() != '(' { throw(parse_error("expected ( after SUM")); }
+            pos++;
+            from := cell_ref::parse(word());
+            if peek() != ':' { throw(parse_error("expected :")); }
+            pos++;
+            to := cell_ref::parse(word());
+            if peek() != ')' || !from || !to { throw(parse_error("bad range")); }
+            pos++;
+            n*.kind = node_kind::sum_range;
+            n*.ref = from*;
+            n*.range_end = to*;
+            return n;
+        }
+        r := cell_ref::parse(w);
+        if !r { throw(parse_error("unexpected '" + std::string(w) + "'")); }
+        n*.kind = node_kind::reference;
+        n*.ref = r*;
+        return n;
+    }
+}
+
+cell: @struct type = {
+    source: std::string = ();
+    formula: std::shared_ptr<node> = ();
+    error: std::string = ();
+}
+
+grid: type = {
+    cells: std::map<cell_ref, cell> = ();
+
+    set: (inout this, at: std::string_view, text: std::string) = {
+        r := cell_ref::parse(at);
+        if !r { return; }
+        c: cell = ();
+        c.source = text;
+        p: parser = (c.source);
+        c.formula = std::shared_ptr<node>(p.expression());
+        if p.peek() != '\0' {
+            c.error = "trailing text at (p.pos)$";
+        }
+        cells[r*] = c;
+    }
+
+    value: (this, at: cell_ref) -> double = {
+        visiting: std::set<cell_ref> = ();
+        result := eval_at(at, visiting);
+        assert(visiting.empty());
+        return result;
+    }
+
+    value: (this, at: std::string_view) -> double = value(cell_ref::parse(at)*);
+
+    eval_at: (this, at: cell_ref, inout visiting: std::set<cell_ref>) -> double = {
+        it := cells.find(at);
+        if it == cells.end() || !it*.second.formula { return 0.0; }
+        if !visiting.insert(at).second {
+            throw(parse_error("cycle at " + at.name()));
+        }
+        result := eval(it*.second.formula*, visiting);
+        _ = visiting.erase(at);
+        return result;
+    }
+
+    eval: (this, n: node, inout visiting: std::set<cell_ref>) -> double = {
+        if n.kind == node_kind::constant { return n.number; }
+        if n.kind == node_kind::reference { return eval_at(n.ref, visiting); }
+        if n.kind == node_kind::sum_range {
+            total := 0.0;
+            (copy c := n.ref.col) while c <= n.range_end.col next c++ {
+                (copy r := n.ref.row) while r <= n.range_end.row next r++ {
+                    total += eval_at(cell_ref(c, r), visiting);
+                }
+            }
+            return total;
+        }
+        a := eval(n.left*, visiting);
+        b := eval(n.right*, visiting);
+        return inspect n.op -> double {
+            is '+' = a + b;
+            is '-' = a - b;
+            is '*' = a * b;
+            is '/' = a / b;
+            is _ = 0.0;
+        };
+    }
+
+    print: (this) = {
+        for cells do (entry) {
+            std::cout << entry.first.name() << " = " << entry.second.source;
+            if !entry.second.error.empty() { std::cout << "  [" << entry.second.error << "]"; }
+            std::cout << "\n";
+        }
+    }
+}
+
+}
+
+main: () -> int = {
+    g: sheet::grid = ();
+    g.set("A1", "10");
+    g.set("A2", "32.5");
+    g.set("A3", "A1 + A2 * 2");
+    g.set("B1", "SUM(A1:A3)");
+    g.set("B2", "(B1 - A1) / 5");
+    g.set("C1", "B2 * (1 + 1)");
+    g.set("C2", "4 4");
+    g.print();
+    std::cout << "A3 = " << g.value("A3") << "\n";
+    std::cout << "B1 = " << g.value("B1") << "\n";
+    std::cout << "B2 = " << g.value("B2") << "\n";
+    std::cout << "C1 = " << g.value("C1") << "\n";
+    std::cout << "D9 (empty) = " << g.value("D9") << "\n";
+    ref := sheet::cell_ref::parse("C12");
+    if ref { std::cout << "parsed " << ref*.name() << " col " << ref*.col << " row " << ref*.row << "\n"; }
+    std::cout << "bad ref: " << sheet::cell_ref::parse("c1").has_value() << sheet::cell_ref::parse("A").has_value() << "\n";
+    std::cout << "ordering: " << (sheet::cell_ref(0, 1) < sheet::cell_ref(1, 0)) << "\n";
+    return 0;
+}

@@ -20,6 +20,18 @@ record: <Ts...> type = {
     print: (this) = { std::apply(:(xs...) = { ((std::cout << xs << ";"), ...); }, fields); std::cout << "\n"; }
 }
 
+// A member's pack of its class's pack takes exactly those types, so it can be
+// virtual, also in a nested type.
+handler: <Ts...> type = {
+    base: @polymorphic_base type = {
+        handle: (virtual this, args...: Ts) -> std::size_t;
+    }
+    counter: type = {
+        this: base = ();
+        handle: (override this, args...: Ts) -> std::size_t = sizeof...(args);
+    }
+}
+
 // Perfect forwarding of a pack into a constructor.
 make_unique_of: <T, Args...> (forward args...: Args) -> std::unique_ptr<T> =
     std::make_unique<T>(args...);
@@ -45,6 +57,9 @@ main: () = {
     r: record<int, std::string, double> = (1, "two", 3.5);
     r.print();
     static_assert(record<int, char>::count() == 2);
+    h: handler<int, char>::counter = ();
+    b: *const handler<int, char>::base = h&;
+    std::cout << b*.handle(1, 'c') << "\n";
     p := make_unique_of<std::string>(3, 'z');
     std::cout << p* << "\n";
     std::cout << sum_twice(1, 2, 3) << "\n";

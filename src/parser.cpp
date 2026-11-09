@@ -964,6 +964,7 @@ private:
                     diagnose_alias_modifier(*member);
                     ++index_;
                     complete = consume_alias(*member);
+                    if (complete && !at_eof() && token_at(index_).text == ";") ++index_;
                     break;
                 }
                 else if (token_at(index_).text == "=") {
@@ -1016,6 +1017,7 @@ private:
                             context_.diagnose_juxtaposition(
                                 member->body->text, initializer_begin, index_, false, true);
                         }
+                        if (!at_eof() && token_at(index_).text == ";") ++index_;
                     }
                     else {
                         complete = consume_body(*member);
@@ -1043,7 +1045,6 @@ private:
                 skip_member(before);
                 continue;
             }
-            if (!at_eof() && token_at(index_).text == ";") ++index_;
             member->span.end = index_ > before ? token_at(index_ - 1).span.end : member->span.begin;
             diagnose_anonymous_object(*member, name);
             diagnose_uninitialized_deduced(*member);

@@ -822,6 +822,17 @@ TEST_CASE("an object with an empty initializer is reported once, at the '=', in 
                        "missing-initializer", 3, 8));
 }
 
+TEST_CASE("a member followed by a second ';' is an empty declaration, as in a namespace",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("t: type = {\n    f: (this) -> int = 3;;\n}\n", "empty-declaration", 2,
+                       26));
+    CHECK(rejects_once("t: type = {\n    f: (this) -> std::function<int()> = :() -> int = 3;;\n}\n",
+                       "empty-declaration", 2, 56));
+    CHECK(rejects_once("t: type = {\n    g: () = { };\n}\n", "empty-declaration", 2, 16));
+    CHECK(rejects_once("t: type = {\n    u: type = { };\n}\n", "empty-declaration", 2, 18));
+    CHECK(rejects_once("t: type = {\n    n: int = 2;;\n}\n", "empty-declaration", 2, 16));
+}
+
 TEST_CASE("a parenthesis left open in an expression is reported at it",
           "[validation][recovery][hunt]") {
     CHECK(rejects_once("main: () = {\n    x := 1;\n    if (x > 0 {\n        x = 2;\n    }\n}\n",

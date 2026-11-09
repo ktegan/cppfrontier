@@ -1,11 +1,12 @@
 // Source: Cpp1 examples that read a variable in its own initializer.
 // A declaration's name is in scope in its initializer, where it names the
-// object being initialized; using it there is an error at every scope.
-// expect-error: 'x' cannot be used in its own initializer
-// expect-error: 'g' cannot be used in its own initializer
-// expect-error: 'm' cannot be used in its own initializer
-// expect-error: 'z' cannot be used in its own initializer
-// expect-error: 'f' cannot be used in its own initializer
+// object being initialized; using it there is an error at every scope,
+// reported at the use, a capture included.
+// expect-error: (16,18): error: 'x' cannot be used in its own initializer
+// expect-error: (10,10): error: 'g' cannot be used in its own initializer
+// expect-error: (11,29): error: 'm' cannot be used in its own initializer
+// expect-error: (19,11): error: 'z' cannot be used in its own initializer
+// expect-error: (20,23): error: 'f' cannot be used in its own initializer
 g: int = g + 1;
 S: type = { public m: int = m + 1; }
 

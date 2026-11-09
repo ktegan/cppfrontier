@@ -1,0 +1,204 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a stack-machine bytecode interpreter: an @enum<u8>
+// opcode set with to_string, to_code and from_string, an inspect expression
+// as a function body matching enumerators, a @union value with set_ and is_
+// members, @struct instructions and error values thrown and caught by type,
+// a std::span program, an assembler reading a std::istringstream, member
+// std::ostringstream output, and string interpolation. Upstream: an inspect
+// expression as a function's body is rejected.
+#include <array>
+#include <iostream>
+#include <vector>
+#include <string>
+#include <span>
+#include <map>
+#include <optional>
+#include <stdexcept>
+#include <sstream>
+
+vm: namespace = {
+
+op: @enum<u8> type = {
+    push;
+    add;
+    sub;
+    mul;
+    dup;
+    swap;
+    jz;
+    jmp;
+    load;
+    store;
+    print;
+    halt;
+}
+
+instruction: @struct type = {
+    code: op = op::halt;
+    arg: i32 = 0;
+}
+
+name_of: (o: op) -> std::string = o.to_string();
+
+// Whether an instruction takes an argument.
+has_arg: (o: op) -> bool = inspect o -> bool {
+    is (op::push) = true;
+    is (op::jz) = true;
+    is (op::jmp) = true;
+    is (op::load) = true;
+    is (op::store) = true;
+    is _ = false;
+};
+
+value: @union type = {
+    integer: i64;
+    text: std::string;
+}
+
+show: (v: value) -> std::string = {
+    if v.is_integer() { return std::to_string(v.integer()); }
+    if v.is_text() { return "\"(v.text())$\""; }
+    return "<empty>";
+}
+
+vm_error: @struct type = {
+    pc: std::size_t;
+    what: std::string;
+}
+
+machine: type = {
+    stack: std::vector<value> = ();
+    locals: std::array<i64, 4> = ();
+    public steps: int = 0;
+    public out: std::ostringstream = ();
+
+    pop: (inout this, pc: std::size_t) -> value = {
+        if stack.empty() { throw(vm_error(pc, "stack underflow")); }
+        v := stack.back();
+        stack.pop_back();
+        return v;
+    }
+
+    pop_int: (inout this, pc: std::size_t) -> i64 = {
+        v := pop(pc);
+        if !v.is_integer() { throw(vm_error(pc, "expected an integer, got " + show(v))); }
+        return v.integer();
+    }
+
+    push_int: (inout this, n: i64) = {
+        v: value = ();
+        v.set_integer(n);
+        stack.push_back(v);
+    }
+
+    run: (inout this, program: std::span<const instruction>, limit: int) = {
+        pc: std::size_t = 0;
+        while pc < program.size() {
+            steps++;
+            if steps > limit { throw(vm_error(pc, "step limit")); }
+            i := program[pc];
+            pc++;
+            if i.code == op::push { push_int(i.arg); }
+            else if i.code == op::add { b := pop_int(pc); a := pop_int(pc); push_int(a + b); }
+            else if i.code == op::sub { b := pop_int(pc); a := pop_int(pc); push_int(a - b); }
+            else if i.code == op::mul { b := pop_int(pc); a := pop_int(pc); push_int(a * b); }
+            else if i.code == op::dup {
+                v := pop(pc);
+                stack.push_back(v);
+                stack.push_back(v);
+            }
+            else if i.code == op::swap {
+                b := pop(pc);
+                a := pop(pc);
+                stack.push_back(b);
+                stack.push_back(a);
+            }
+            else if i.code == op::jz {
+                if pop_int(pc) == 0 { pc = unchecked_narrow<std::size_t>(i.arg); }
+            }
+            else if i.code == op::jmp { pc = unchecked_narrow<std::size_t>(i.arg); }
+            else if i.code == op::load { n := locals[i.arg]; push_int(n); }
+            else if i.code == op::store { locals[i.arg] = pop_int(pc); }
+            else if i.code == op::print { out << show(pop(pc)) << " "; }
+            else if i.code == op::halt { return; }
+        }
+    }
+
+    depth: (this) -> std::size_t = stack.size();
+}
+
+all_ops: () -> std::vector<op> = (op::push, op::add, op::sub, op::mul, op::dup, op::swap,
+    op::jz, op::jmp, op::load, op::store, op::print, op::halt);
+
+assemble: (source: std::string_view) -> std::vector<instruction> = {
+    names: std::map<std::string, op> = ();
+    for all_ops() do (o) { names[o.to_string()] = o; }
+    result: std::vector<instruction> = ();
+    words: std::istringstream = (std::string(source));
+    word: std::string = ();
+    while words >> word {
+        found := names.find(word);
+        if found == names.end() { throw(std::invalid_argument("unknown op " + word)); }
+        ins: instruction = ();
+        ins.code = found*.second;
+        if has_arg(ins.code) {
+            words >> ins.arg;
+        }
+        result.push_back(ins);
+    }
+    return result;
+}
+
+disassemble: (program: std::span<const instruction>) -> std::string = {
+    s: std::string = ();
+    for program do (i) {
+        s += name_of(i.code);
+        if has_arg(i.code) {
+            s += " (i.arg)$";
+        }
+        s += "; ";
+    }
+    return s;
+}
+
+}
+
+run_source: (title: std::string, source: std::string_view) = {
+    std::cout << title << ": ";
+    m: vm::machine = ();
+    program := vm::assemble(source);
+    m.run(program, 1000);
+    std::cout << m.out.str() << "(steps (m.steps)$, depth (m.depth())$)\n";
+}
+catch_errors: (title: std::string, source: std::string_view) = {
+    try {
+        run_source(title, source);
+    }
+    catch (e: vm::vm_error) {
+        std::cout << "error at (e.pc)$: (e.what)$\n";
+    }
+    catch (e: std::exception) {
+        std::cout << "error: (e.what())$\n";
+    }
+}
+
+main: () -> int = {
+    catch_errors("arith", "push 6 push 7 mul print push 10 push 3 sub print halt");
+    // factorial of 5: locals[0] = n, locals[1] = acc
+    catch_errors("fact", "push 5 store 0 push 1 store 1 load 0 jz 15 load 1 load 0 mul store 1 load 0 push 1 sub store 0 jmp 4 load 1 print");
+    catch_errors("swap", "push 1 push 2 swap print print");
+    catch_errors("underflow", "push 1 add");
+    catch_errors("loop", "jmp 0");
+    catch_errors("bad", "push 1 frobnicate");
+    p := vm::assemble("push 2 dup mul print halt");
+    std::cout << vm::disassemble(p) << "\n";
+    std::cout << "ops: ";
+    for vm::all_ops() do (o) { std::cout << o.to_string() << " "; }
+    std::cout << "\nfrom_string: " << vm::op::from_string("jz").to_code() << (vm::op::from_string("jz") == vm::op::jz);
+    std::cout << "\nhalt as u8: (vm::op::halt.get_raw_value())$\n";
+    v: vm::value = ();
+    std::cout << vm::show(v) << " ";
+    v.set_text("hi");
+    std::cout << vm::show(v) << "\n";
+    return 0;
+}
