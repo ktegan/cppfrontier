@@ -1,0 +1,48 @@
+// Source: perlre, "\k<NAME>": "If multiple groups have the same name then it
+// refers to the leftmost defined group in the current match", so a reference
+// to a name that several groups have matches the leftmost of them that is
+// set, wherever the groups are. In a branch reset group the alternatives'
+// groups of one name share a number. Each line was checked against perl
+// 5.40. Upstream cppfront refers to the first group of the name only, so
+// `(?:(?<n>a)|(?<n>b))\k<n>` does not match `bb`.
+#include <iostream>
+
+show: (name: std::string, r) = {
+    std::cout << name << ":";
+    if !r.matched {
+        std::cout << " no\n";
+        return;
+    }
+    i := 0;
+    while i < cpp2::unchecked_narrow<int>(r.group_number()) next i++ {
+        if r.ctx.get_group(i).matched {
+            std::cout << " " << r.group_start(i) << "-" << r.group_end(i);
+        }
+        else {
+            std::cout << " unset";
+        }
+    }
+    std::cout << "\n";
+}
+
+m: @regex type = {
+    regex_alternatives := R"((?:(?<n>a)|(?<n>b)|(?<n>c))\k<n>)";
+    regex_optional := R"((?<n>a)?(?<n>b)\g{n})";
+    regex_later := R"((?<n>a)\k<n>(?<n>b))";
+    regex_case := R"(/(?:(?<n>a)|(?<n>b))\k'n'/i)";
+    regex_reset := R"((?|(?<n>a)|(?<n>b))\k<n>)";
+    regex_lookahead := R"((?=(?:(?<n>a)|(?<n>b))\k{n})..)";
+}
+
+main: () = {
+    v: m = ();
+    show("alternatives c", v.regex_alternatives.search("acc"));
+    show("alternatives b", v.regex_alternatives.search("bb"));
+    show("alternatives a", v.regex_alternatives.search("ab aa"));
+    show("optional", v.regex_optional.search("abb"));
+    show("optional set", v.regex_optional.search("aba"));
+    show("later", v.regex_later.search("aab"));
+    show("case", v.regex_case.search("bB"));
+    show("reset", v.regex_reset.search("abb"));
+    show("lookahead", v.regex_lookahead.search("abb"));
+}

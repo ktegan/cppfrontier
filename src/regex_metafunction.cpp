@@ -468,12 +468,28 @@ struct class_token final : regex_token {
 struct group_ref_token final : regex_token {
     int id;
     bool case_insensitive;
+    // The groups of a name that several groups have, in order; as in Perl, the reference is to
+    // the leftmost one that is set.
+    std::vector<int> ids;
 
     group_ref_token(int id_, bool case_insensitive_, std::string text)
         : regex_token{std::move(text)}, id{id_}, case_insensitive{case_insensitive_} {}
     auto generate_code(generation_context& ctx) const -> void override {
-        ctx.add_check("group_ref_token_matcher<char, " + std::to_string(id) + ", " +
-            bool_text(case_insensitive) + ", false>(" + std::string{ctx.match_parameters} + ")");
+        const auto check = [&](int group) {
+            return "group_ref_token_matcher<char, " + std::to_string(group) + ", " +
+                bool_text(case_insensitive) + ", false>(" + std::string{ctx.match_parameters} + ")";
+        };
+        if (ids.size() < 2) {
+            ctx.add_check(check(id));
+            return;
+        }
+        auto separator = std::string{};
+        for (const auto group : ids) {
+            ctx.add(separator + "if ctx..get_group(" + std::to_string(group) + ").matched {");
+            ctx.add("  if !cpp2::regex::" + check(group) + " { r.matched = false; break; }");
+            separator = "} else ";
+        }
+        ctx.add("} else { r.matched = false; break; }");
     }
     auto max_length() const -> int override { return longer_than_lookbehind; }
     // Not reached: the parser rejects a backreference in a lookbehind.
@@ -587,7 +603,7 @@ auto is_quantified(const token_ptr& token) -> bool {
         dynamic_cast<const empty_token*>(list->tokens[1].get()) && is_quantified(list->tokens[0]);
 }
 
-// Merges adjacent characters into one token.
+// Merges adjacent characters of the same case sensitivity into one token.
 auto post_process_list(token_vec& list) -> void {
     for (auto merge = list.begin(); merge != list.end(); ++merge) {
         auto* target = dynamic_cast<char_token*>(merge->get());
@@ -595,7 +611,7 @@ auto post_process_list(token_vec& list) -> void {
         auto combine = merge + 1;
         while (combine != list.end()) {
             const auto* source = dynamic_cast<const char_token*>(combine->get());
-            if (!source) break;
+            if (!source || source->ignore_case != target->ignore_case) break;
             target->append(*source);
             combine = list.erase(combine);
         }
@@ -651,6 +667,8 @@ public:
         : regex_{regex}, root_{std::make_shared<empty_token>("")} {}
 
     std::map<std::string, int> named_groups;
+    // Every group of each name, in order.
+    std::map<std::string, std::vector<int>> named_group_ids;
     std::string error_message;
     // The number of lookarounds around the current position.
     int lookaround_depth = 0;
@@ -715,6 +733,8 @@ public:
     auto set_named_group(const std::string& name, int id) -> void {
         // The leftmost definition of a name is kept.
         named_groups.emplace(name, id);
+        auto& ids = named_group_ids[name];
+        if (std::find(ids.begin(), ids.end(), id) == ids.end()) ids.push_back(id);
     }
     [[nodiscard]] auto get_named_group(const std::string& name) const -> int {
         const auto found = named_groups.find(name);
@@ -779,7 +799,10 @@ public:
         pos_ = token_position(0, false, false);
         if (!parse_until('\0')) return false;
         for (const auto& reference : forward_references) {
-            if (!reference.name.empty()) reference.token->id = get_named_group(reference.name);
+            if (!reference.name.empty()) {
+                reference.token->id = get_named_group(reference.name);
+                if (reference.token->id != -1) reference.token->ids = named_group_ids[reference.name];
+            }
             if (reference.token->id == -1) {
                 error_at(reference.pos, "Group names does not exist. (Name is: " + reference.name + ")");
                 return false;
@@ -953,14 +976,16 @@ auto escaped_char(char c) -> char {
 auto is_hex_digit(char c) -> bool { return std::isxdigit(static_cast<unsigned char>(c)) != 0; }
 
 // The number of `\x62` or `\x{62}`, at the `x`; `brackets` tells which form. As in
-// Perl, `\x` without brackets takes at most two digits, so `\x4g` is `\x04` and `g`.
+// Perl, `\x` without brackets takes at most two digits, so `\x4g` is `\x04` and `g`,
+// and blanks may surround the digits in brackets.
 auto hexadecimal_number(parse_context& ctx, int& number, bool& brackets) -> bool {
-    if (!ctx.next()) return ctx.fail("x escape without number.");
+    if (!ctx.next_no_skip()) return ctx.fail("x escape without number.");
     auto number_str = std::string{};
     brackets = ctx.current() == '{';
     if (brackets) {
         ctx.next();
         if (!ctx.grab_until('}', number_str)) return ctx.fail("No ending bracket for \\x");
+        number_str = trim_copy(number_str);
     }
     else {
         if (!is_hex_digit(ctx.current())) return ctx.fail("Missing hexadecimal digits after \\x.");
@@ -977,13 +1002,14 @@ auto hexadecimal_number(parse_context& ctx, int& number, bool& brackets) -> bool
     return byte_number(ctx, number);
 }
 
-// The number of `\o{142}`, at the `o`.
+// The number of `\o{142}` or `\o{ 142 }`, at the `o`.
 auto octal_number(parse_context& ctx, int& number) -> bool {
-    if (!ctx.next()) return ctx.fail("o escape without number.");
+    if (!ctx.next_no_skip()) return ctx.fail("o escape without number.");
     if (ctx.current() != '{') return ctx.fail("Missing opening bracket for \\o.");
     auto number_str = std::string{};
     ctx.next();
     if (!ctx.grab_until('}', number_str)) return ctx.fail("No ending bracket for \\o");
+    number_str = trim_copy(number_str);
     if (number_str.find_first_not_of("01234567") != std::string::npos ||
         !string_to_int(number_str, number, 8)) {
         return ctx.fail("Could not convert octal to int.");
@@ -1033,7 +1059,7 @@ auto class_escape_parse(parse_context& ctx, class_item& item) -> bool {
         {'d', "short_digits"}, {'D', "short_not_digits"},
         {'h', "short_hor_space"}, {'H', "short_not_hor_space"},
         {'s', "short_space"}, {'S', "short_not_space"},
-        {'v', "short_ver_space"}, {'V', "short_not_ver_space"},
+        {'v', "short_vert_space"}, {'V', "short_not_vert_space"},
         {'w', "short_word"}, {'W', "short_not_word"}};
     const auto c = ctx.current();
     auto number = 0;
@@ -1099,6 +1125,12 @@ auto class_parse(parse_context& ctx) -> token_ptr {
                 supported_classes.end()) {
                 return ctx.error("Unsupported character class. Supported ones are: " +
                                  join(supported_classes));
+            }
+            // With `i`, `[:upper:]` and `[:lower:]` match every letter, so their negations
+            // match no letter, as in Perl.
+            if (item.is_negated_class && ctx.has_modifier(flag_case_insensitive) &&
+                (name == "upper" || name == "lower")) {
+                name = "alpha";
             }
             item.class_name = name == "digit" ? "digits" : name;
             ctx.next();  // The ':' before the closing ']'.
@@ -1204,7 +1236,7 @@ auto group_ref_parse(parse_context& ctx) -> token_ptr {
     }
     else if (next_char == 'g') {
         ctx.next();
-        if (!ctx.next()) return ctx.error("Group escape without a following char.");
+        if (!ctx.next_no_skip()) return ctx.error("Group escape without a following char.");
         str += "g";
         if (ctx.current() == '{') {
             str += "{";
@@ -1218,7 +1250,7 @@ auto group_ref_parse(parse_context& ctx) -> token_ptr {
     }
     else if (next_char == 'k') {
         ctx.next();
-        if (!ctx.next()) return ctx.error("Group escape without a following char.");
+        if (!ctx.next_no_skip()) return ctx.error("Group escape without a following char.");
         str += "k";
         auto term = '\0';
         if (ctx.current() == '{') term = '}';
@@ -1245,7 +1277,8 @@ auto group_ref_parse(parse_context& ctx) -> token_ptr {
         }
     }
     else {
-        group_id = ctx.get_named_group(group);
+        // Resolved at the end, when every group of the name is known.
+        group_id = -1;
     }
     // As in Perl, a group may be referenced before it.
     auto token = std::make_shared<group_ref_token>(group_id, ctx.has_modifier(flag_case_insensitive),
@@ -1304,6 +1337,7 @@ auto group_parse(parse_context& ctx) -> token_ptr {
     auto group_name_brackets = true;
     auto modifiers = std::string{};
     auto modifiers_change_to = ctx.get_modifiers();
+    auto at_modifier_colon = false;
     if (!ctx.next()) return ctx.error("Group without closing bracket.");
     if (ctx.current() == '?') {
         if (!ctx.next_no_skip()) return ctx.error("Missing character after group opening.");
@@ -1331,9 +1365,9 @@ auto group_parse(parse_context& ctx) -> token_ptr {
             auto comment = std::string{};
             ctx.next();
             if (!ctx.grab_until(")", comment)) return ctx.error("Group without closing bracket.");
-            // The comment stays with the previous token, so a following range applies to it.
+            // The comment stays with the previous element, so a following range applies to it.
             auto text = std::make_shared<empty_token>("(?#" + comment + ")");
-            if (!ctx.has_token()) return text;
+            if (!ctx.has_element()) return text;
             return std::make_shared<list_token>(token_vec{ctx.pop_token(), text});
         }
         else if (ctx.current() == '|') {
@@ -1359,8 +1393,8 @@ auto group_parse(parse_context& ctx) -> token_ptr {
                 return ctx.error("Missing ending bracket for group.");
             }
             if (!ctx.parser_group_modifiers(modifiers, modifiers_change_to)) return nullptr;
-            if (ctx.current() == ')') has_pattern = false;
-            else if (!ctx.next()) return ctx.error("Missing ending bracket for group.");
+            has_pattern = ctx.current() != ')';
+            at_modifier_colon = has_pattern;
         }
     }
     else if (ctx.current() == '*') {
@@ -1386,6 +1420,8 @@ auto group_parse(parse_context& ctx) -> token_ptr {
     }
     auto old_state = ctx.start_group();
     ctx.set_modifiers(modifiers_change_to);
+    // After the `:` of `(?x:`, whitespace is skipped by the group's modifiers.
+    if (at_modifier_colon && !ctx.next()) return ctx.error("Missing ending bracket for group.");
     if (!ctx.parse_until(')')) return nullptr;
     result->inner = ctx.end_group(std::move(old_state));
     result->string_rep = group_string(group_name, group_name_brackets, !has_id, modifiers,

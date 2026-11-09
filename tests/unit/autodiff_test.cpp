@@ -313,6 +313,59 @@ TEST_CASE("@autodiff does not parse a derivative it could not generate", "[autod
     CHECK_FALSE(has_message(result, "Generated code is not valid"));
 }
 
+TEST_CASE("@autodiff reports the error of each use and parses neither derivative",
+          "[autodiff][hunt]") {
+    // The two uses differentiate `g` and `f` with the same error; and `h`, which both call.
+    const auto result = cppfrontier::translator{}.translate_source(
+        "h: (x: double) -> (r: double) = { r = x as double; }\n"
+        "fw: @autodiff type = {\n"
+        "    f: (x: double) -> (r: double) = { r = std::sin(x); }\n"
+        "}\n"
+        "rv: @autodiff<\"reverse\"> type = {\n"
+        "    g: (x: double) -> (r: double) = { r = std::sin(x); }\n"
+        "}\n"
+        "t1: @autodiff<\"suffix=_t\"> type = { a: (x: double) -> (r: double) = { r = h(x); } }\n"
+        "t2: @autodiff<\"suffix=_t\"> type = { b: (x: double) -> (r: double) = { r = h(x); } }\n");
+    auto lines = std::vector<std::uint32_t>{};
+    for (const auto& diagnostic : result.diagnostics) {
+        INFO(diagnostic.message);
+        if (diagnostic.message.find("std::sin") != std::string::npos) {
+            lines.push_back(diagnostic.span.begin.line);
+        }
+    }
+    CHECK(lines == std::vector<std::uint32_t>{3, 6});
+    CHECK(has_message(result, "AD: Is as expressions are not yet handled."));
+    CHECK_FALSE(has_message(result, "Generated code is not valid"));
+}
+
+TEST_CASE("@autodiff reports an operator function as an alpha limitation", "[autodiff][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "pt: @autodiff type = {\n"
+        "    public a: double = 1.0;\n"
+        "    operator(): (this, x: double) -> (r: double) = { r = a * x; }\n"
+        "}\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    CHECK(has_message(result, "AD: Alpha limitation: an operator function: operator()"));
+    CHECK_FALSE(has_message(result, "Generated code"));
+}
+
+TEST_CASE("@autodiff advises an unqualified call of a function in an enclosing scope",
+          "[autodiff][hunt]") {
+    // `later` is found though it follows; `n::g` is not, as it is qualified.
+    const auto result = cppfrontier::translator{}.translate_source(
+        "fw: @autodiff type = {\n"
+        "    f: (x: double) -> (r: double) = { r = later(x) * n::g(x); }\n"
+        "}\n"
+        "later: (x: double) -> (r: double) = { r = x * x; }\n"
+        "n: namespace = { g: (x: double) -> (r: double) = { r = x; } }\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    CHECK(has_message(result, "AD: Could not find function declaration for `n::g`.\n"
+                              "    If cpp2 function: this is an alpha limitation, please declare "
+                              "it in this type or a namespace enclosing it, and call it by its "
+                              "unqualified name."));
+    CHECK_FALSE(has_message(result, "`later`"));
+}
+
 TEST_CASE("@autodiff reverse mode diagnoses calls without a return value", "[autodiff][hunt]") {
     const auto result = cppfrontier::translator{}.translate_source(
         "ad: @autodiff<\"reverse\"> type = {\n"
