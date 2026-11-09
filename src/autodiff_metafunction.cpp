@@ -282,6 +282,8 @@ public:
     source_span span;
     // The function being differentiated returns an unnamed value, named `r` in the derivatives.
     bool unnamed_return = false;
+    // The function's `out` parameters.
+    std::vector<std::string> out_parameters;
 
     [[nodiscard]] auto is_forward() const -> bool { return !reverse_; }
     [[nodiscard]] auto is_reverse() const -> bool { return reverse_; }
@@ -555,6 +557,7 @@ public:
         restored_.clear();
         assigned_.clear();
         unnamed_return = false;
+        out_parameters.clear();
         stack.back().variables.emplace_back();
     }
 
@@ -662,6 +665,8 @@ public:
     std::string rws_expr;
     // The adjoint of a name, which an assignment to it updates.
     std::string rws_name;
+    // Assigns the value before its derivative, as an `out` parameter is initialized.
+    bool value_first = false;
 
     auto prepare_backprop(const std::string& rhs_b, const std::string& lhs,
                           const std::string& lhs_d, const std::string& lhs_b) const -> std::string {
@@ -677,8 +682,9 @@ public:
     auto gen_assignment(const std::string& lhs, const std::string& lhs_d, const std::string& lhs_b,
                         const std::string& rhs, const std::string& rhs_d,
                         const std::string& rhs_b) -> void {
+        if (value_first) diff.add_forward(lhs + " = " + rhs + ";\n");
         diff.add_forward(lhs_d + " = " + rhs_d + ";\n");
-        diff.add_forward(lhs + " = " + rhs + ";\n");
+        if (!value_first) diff.add_forward(lhs + " = " + rhs + ";\n");
         if (ctx.is_taylor()) diff.add_reverse_primal(lhs_d + " = " + rhs_d + ";\n");
         diff.add_reverse_primal(lhs + " = " + rhs + ";\n");
         // A discarded value has no adjoint.
@@ -1617,6 +1623,11 @@ private:
             diff.add_reverse_backprop(t_b + " := " + h_lhs.rws_name + ";\n");
         }
         else {
+            // An `out` parameter, which the right side does not read, is initialized before
+            // its derivative, in the order they are declared.
+            h.value_first = is_variable && !reads_self &&
+                std::find(ctx.out_parameters.begin(), ctx.out_parameters.end(), name) !=
+                    ctx.out_parameters.end();
             h.gen_assignment(name, h_lhs.fwd_expr, h_lhs.rws_name);
             diff.append(h.diff);
         }
@@ -1817,6 +1828,9 @@ private:
             }
             const auto type = type_or_wildcard(parameter.type);
             const auto active = ctx.is_object_active(type, {});
+            // An `out` parameter holds no value until the function assigns it.
+            if (parameter.passing == passing_style::out) ctx.out_parameters.push_back(name);
+            else ctx.add_assigned(name);
             diff.add_forward(fwd_style + " " + name + " : " + type + ", ");
             diff.add_reverse_primal(fwd_style + " " + name + " : " + type + ", ");
             if (active) {
@@ -1830,7 +1844,6 @@ private:
                                         ctx.get_rws_ad_type(type) + ", ");
             }
             ctx.add_variable_declaration(name, type, active);
-            ctx.add_assigned(name);
         }
 
         if (unnamed_return) {
@@ -1891,10 +1904,20 @@ private:
         for (const auto& value : statements) body.traverse(*value);
         diff.add_forward(body.diff.fwd);
         diff.add_reverse_primal(body.diff.rws_primal);
-        // The backprop pass restores overwritten values, so it keeps the returned ones aside.
+        // The backprop pass restores overwritten values, so it keeps the returned ones,
+        // and those of `inout` and `out` parameters and members, aside.
         auto returns = std::vector<std::string>{};
         if (unnamed_return) returns.emplace_back("r");
         for (const auto& named : f.named_returns) returns.push_back(named.value.name);
+        for (const auto& parameter : f.parameters) {
+            const auto output = parameter.passing == passing_style::inout ||
+                parameter.passing == passing_style::out;
+            if (output && parameter.name != "this") returns.push_back(parameter.name);
+            if (!output || parameter.name != "this") continue;
+            for (const auto& member : decl_->members) {
+                if (member.kind == declaration_kind::object) returns.push_back(member.name);
+            }
+        }
         auto restore = std::string{};
         for (const auto& name : returns) {
             if (!ctx.is_restored(name)) continue;
