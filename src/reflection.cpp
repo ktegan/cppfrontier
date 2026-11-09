@@ -1707,17 +1707,22 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
             }
         }
         const auto initialized = next;
-        // A base is set only by a leading statement, in declaration order.
+        // A base is set, and a member skipped, only by a leading statement, in
+        // declaration order.
         for (auto index = initialized; statements != nullptr && !function.is_generated &&
                  index < statements->size(); ++index) {
             for (const auto* object : objects) {
-                if (is_base_member(*object) &&
-                    base_initializer(*(*statements)[index], object->type.text)) {
+                const auto& statement = *(*statements)[index];
+                const auto late = is_base_member(*object)
+                    ? base_initializer(statement, object->type.text).has_value()
+                    : member_initializer(statement, object->name) == "_";
+                if (late) {
                     diagnostics.push_back({"base-initialization-order",
-                        diagnostic_severity::error, (*statements)[index]->span,
-                        "in operator=, '" + object->type.text + " = ...' must be among the "
-                        "statements that begin the body, which set the bases and data members "
-                        "in declaration order"});
+                        diagnostic_severity::error, statement.span,
+                        "in operator=, '" + (is_base_member(*object)
+                            ? object->type.text + " = ..." : object->name + " = _;") +
+                        "' must be among the statements that begin the body, which set the "
+                        "bases and data members in declaration order"});
                 }
             }
         }

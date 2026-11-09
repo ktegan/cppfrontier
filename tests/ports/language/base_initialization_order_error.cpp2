@@ -1,7 +1,9 @@
 // Source: types.md "memberwise operator=": the body begins with a
 // `member = value;` statement for each base and data member, in declaration
-// order. A base set after a data member's statement has no other meaning.
+// order. A base set after a data member's statement has no other meaning,
+// nor has an assignment's `member = _;` that skips a member there.
 // expect-error: in operator=, 'Base = ...' must be among the statements that begin the body
+// expect-error: (22,9): error: in operator=, 'a = _;' must be among the statements that begin the body
 Base: type = {
     public q: int = 1;
     operator=: (out this) = { }
@@ -14,6 +16,10 @@ Derived: type = {
     operator=: (out this, that) = {
         a = 1;
         Base = that;
+    }
+    operator=: (inout this, x: int) = {
+        std::cout << x;
+        a = _;
     }
 }
 main: () = { }

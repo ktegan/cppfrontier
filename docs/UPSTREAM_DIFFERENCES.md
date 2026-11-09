@@ -441,10 +441,11 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - In a `@cpp1_rule_of_zero` type without a constructor, a base initializer
   other than `()`, `this: B = (7);`, is `rule-of-zero-base-initializer`,
   since Cpp1's default constructor never runs it. Upstream drops it.
-- In a constructor or assignment, a `Base = value;` statement after the
-  leading statements that set the bases and data members in declaration
-  order (types.md "memberwise operator=") is `base-initialization-order`.
-  Upstream emits it as the statement `Base = value;`, which does not compile.
+- In a constructor or assignment, a `Base = value;` or `member = _;`
+  statement after the leading statements that set the bases and data members
+  in declaration order (types.md "memberwise operator=") is
+  `base-initialization-order`. Upstream emits it as a statement, which does
+  not compile.
 - In a constructor's preconditions and leading `member = value;` and
   `Base = value;` statements, and in a default member or base initializer, a
   read of a data member not yet initialized there, as in `x = y; y = 2;`,
