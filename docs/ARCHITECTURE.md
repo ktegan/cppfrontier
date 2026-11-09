@@ -221,7 +221,10 @@ map to gets a `#line`, including a `next` clause, whose directive goes back.
 A function expression's name in a text is followed by the line breaks the
 expression spans, which its lambda's lines replace, and text after a lambda
 whose line differs from the text's gets a `#line`; an unevaluated copy of an
-inspect alternative's value is written on one line.
+inspect alternative's value is written on one line. A contract check whose
+condition spans lines gets a `#line` back to the contract's line before its
+`report_violation` call, and before the runtime copy of the condition in a
+`==` function, since the call reports the line it is on.
 `translation_result::source_map` has one entry for each generated line with a
 source line: the line its `#line` directives imply. `-clean-cpp1` omits the
 directives but keeps the map.

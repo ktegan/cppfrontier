@@ -880,20 +880,28 @@ auto place_on_line(line_anchor& anchor, line_text& output, std::uint32_t line) -
     else if (line < current) output.begin_line(line);
 }
 
-// Places the next line of `output` on the source line of `statement`, or on
-// `line` if given, if `output` is the function body that `options` keeps on
-// its source lines. A generated statement, at a generated column or where its
-// function begins, has no source line of its own.
-auto place_on_line(const lowering_options& options, line_text& output,
-                   const statement& statement, std::optional<std::uint32_t> line = {})
-    -> void {
-    auto* anchor = options.anchor;
+// The source line of `statement` if `output` is the function body that
+// `options` keeps on its source lines, else 0. A generated statement, at a
+// generated column or where its function begins, has no source line of its own.
+auto kept_line(const lowering_options& options, const line_text& output,
+               const statement& statement) -> std::uint32_t {
+    const auto* anchor = options.anchor;
     const auto begin = statement.span.begin;
     if (anchor == nullptr || anchor->output != &output || begin.column >= generated_column ||
         (begin.line == anchor->function.line && begin.column == anchor->function.column)) {
-        return;
+        return 0;
     }
-    place_on_line(*anchor, output, line.value_or(begin.line));
+    return begin.line;
+}
+
+// Places the next line of `output` on the source line of `statement`, or on
+// `line` if given, if `statement` has a `kept_line`.
+auto place_on_line(const lowering_options& options, line_text& output,
+                   const statement& statement, std::optional<std::uint32_t> line = {})
+    -> void {
+    if (kept_line(options, output, statement) != 0) {
+        place_on_line(*options.anchor, output, line.value_or(statement.span.begin.line));
+    }
 }
 
 // Ends the output line that continues after a `}`, as `} else if` and
@@ -913,10 +921,12 @@ auto continue_on_line(const lowering_options& options, line_text& output,
 
 // `if (flags && group.is_active() && !(condition) ) { group.report_violation(message); }`,
 // with the last uses of the contract statement `source`, if any. A group that
-// is not a name is evaluated once, after the flags, as `cpp2_group`.
+// is not a name is evaluated once, after the flags, as `cpp2_group`. The check
+// is in segments, each of which begins with a copy of the condition or with the
+// report, for `append_on_line` to place on the contract's line.
 auto render_contract_check(const statement::contract_form& form,
                            const lowering_options& expression_options,
-                           const statement* source = nullptr) -> std::string {
+                           const statement* source = nullptr) -> std::vector<std::string> {
     // A function's contracts have no last uses.
     const auto options = [&](text_key::part which, std::size_t index = 0) {
         auto result = cpp1_expression_options{expression_options};
@@ -971,18 +981,36 @@ auto render_contract_check(const statement::contract_form& form,
               options(text_key::part::message)) + ")";
     const auto checked = render_cpp1_expression(form.condition, options(text_key::part::condition));
     auto check = "if (" + (bound_group.empty() ? condition : std::string{}) + group +
-        ".is_active() && !(" + checked + ") ) { " + group + ".report_violation(" + message + "); }";
+        ".is_active() && !(" + checked + ") ) { ";
+    auto report = group + ".report_violation(" + message + "); }";
     if (!bound_group.empty()) {
-        check = "{ auto&& cpp2_group = " + bound_group + "; " + check + " }";
+        check = "{ auto&& cpp2_group = " + bound_group + "; " + check;
+        report += " }";
         if (!condition.empty()) {
             check = "if (" + condition.substr(0, condition.size() - 4) + ") " + check;
         }
     }
     // A constant evaluation cannot read the group, so it checks the condition
     // and fails to be a constant expression on a violation.
-    if (!expression_options.constant_evaluable) return check;
-    return "if (std::is_constant_evaluated()) { if (" + condition + "!(" + checked +
-        ") ) { cpp2::contract_violation_in_constant_evaluation(); } } else " + check;
+    if (!expression_options.constant_evaluable) return {check, report};
+    return {"if (std::is_constant_evaluated()) { if (" + condition + "!(" + checked +
+                ") ) { cpp2::contract_violation_in_constant_evaluation(); } } else ",
+            check, report};
+}
+
+// Appends `segments` to `output`, which `anchor` describes, and begins each
+// segment after the first on source line `line`, unless 0, with a line break
+// and a `#line` where the text before it ends on another line.
+auto append_on_line(line_anchor* anchor, line_text& output,
+                    const std::vector<std::string>& segments, std::uint32_t line) -> void {
+    for (auto index = std::size_t{0}; index < segments.size(); ++index) {
+        if (index > 0 && line != 0 && anchor != nullptr && anchor->output == &output &&
+            anchor->lines.at_end(output) != line) {
+            output += "\n";
+            output.begin_line(line);
+        }
+        output += segments[index];
+    }
 }
 
 auto has_postconditions(const ir_declaration& declaration) -> bool {
@@ -1083,17 +1111,25 @@ auto capture_name(const auto& capture, const lowering_options& options) -> std::
 }
 
 // A precondition check, or a postcondition check registered to run on
-// successful return, with its `$` captures taken where registered.
+// successful return, with its `$` captures taken where registered, in the
+// segments of `render_contract_check`.
 auto render_function_contract(const function_contract& contract,
-                              const lowering_options& expression_options) -> std::string {
-    const auto check = render_contract_check(contract, expression_options);
-    if (!contract.is_post) return "    " + check + "\n";
+                              const lowering_options& expression_options)
+    -> std::vector<std::string> {
+    auto check = render_contract_check(contract, expression_options);
+    if (!contract.is_post) {
+        check.front().insert(0, "    ");
+        check.back() += "\n";
+        return check;
+    }
     auto captures = std::string{"&"};
     for (const auto& capture : contract.captures) {
         captures += ", " + capture_name(capture, expression_options) + " = " +
             render_cpp1_expression(capture.expression, expression_options);
     }
-    return "    cpp2_finally_presuccess.add([" + captures + "]{" + check + "} );\n";
+    check.front().insert(0, "    cpp2_finally_presuccess.add([" + captures + "]{");
+    check.back() += "} );\n";
+    return check;
 }
 
 // A function's evaluated preconditions (`post` false) or postconditions.
@@ -1108,17 +1144,20 @@ auto function_contracts(const ir_declaration& declaration, bool post) {
 }
 
 // Appends the checks of `declaration`'s evaluated preconditions (`post` false)
-// or postconditions to `body`, each on the line of its condition unless a
+// or postconditions to `body`, each on the line of its `pre` or `post` unless a
 // metafunction generated `declaration`.
 auto add_function_contracts(const ir_declaration& declaration, bool post, line_anchor& anchor,
                             line_text& body, const lowering_options& expression_options)
     -> void {
     for (const auto* contract : function_contracts(declaration, post)) {
-        const auto begin = contract->condition.position_of(0);
-        if (!declaration.is_generated && begin && begin->column < generated_column) {
-            place_on_line(anchor, body, begin->line);
+        const auto begin = contract->begin;
+        auto line = std::uint32_t{0};
+        if (!declaration.is_generated && begin.column < generated_column) {
+            line = begin.line;
+            place_on_line(anchor, body, line);
         }
-        body += render_function_contract(*contract, expression_options);
+        append_on_line(&anchor, body, render_function_contract(*contract, expression_options),
+                       line);
     }
 }
 
@@ -1751,7 +1790,11 @@ auto render_statement_text(const statement& statement, line_text& output, int de
     case statement_kind::contract_statement: {
         const auto& form = statement.as<statement::contract_form>();
         if (form.group == "unevaluated") break;
-        output += indent + render_contract_check(form, expression_options, &statement) + "\n";
+        auto check = render_contract_check(form, expression_options, &statement);
+        check.front().insert(0, indent);
+        check.back() += "\n";
+        append_on_line(expression_options.anchor, output, check,
+                       kept_line(expression_options, output, statement));
         break;
     }
     case statement_kind::return_statement: {
@@ -2646,7 +2689,10 @@ auto precondition_expression(const ir_declaration& declaration,
                              const lowering_options& expression_options) -> std::string {
     auto checks = std::string{};
     for (const auto* contract : function_contracts(declaration, false)) {
-        checks += " " + render_contract_check(*contract, expression_options);
+        checks += " ";
+        for (const auto& segment : render_contract_check(*contract, expression_options)) {
+            checks += segment;
+        }
     }
     return checks.empty() ? checks : "[&]{" + checks + " }()";
 }

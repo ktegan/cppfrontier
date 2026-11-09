@@ -1,0 +1,111 @@
+// Source: the line a failing contract reports, which is the line of its
+// `pre`, `post` or `assert` when its condition spans lines, begins on a later
+// line, or holds captures, in block and expression bodies, function
+// expressions, constexpr functions, members, templates and with a group
+// expression and flags; and the lines of the statements after it.
+failures: int = 0;
+reported: int = 0;
+z: (got: int, want: int) -> int = {
+    if got != want { std::cout << "line " << want << " reported as " << got << "\n"; failures++; }
+    return 0;
+}
+record: (msg: *const char, copy where: std::source_location) = {
+    _ = msg;
+    reported = cpp2::unchecked_narrow<int>(where.line());
+}
+expect: (want: int) = {
+    _ = z(reported, want);
+    reported = 0;
+}
+flag: bool = true;
+other: cpp2::contract_group = ();
+group_ptr: *cpp2::contract_group = other&;
+statements: (a: int) -> int = {
+    assert(a > 0 &&
+           a > 5);
+    expect(24);
+    assert(
+        a > 5);
+    expect(27);
+    assert<other, flag>(a > 0 &&
+        a > 5, "two (a)$");
+    expect(30);
+    assert<group_ptr*>(a >
+        5 + z(__LINE__, 34));
+    expect(33);
+    return a + z(__LINE__, 36);
+}
+constant: (a: int) -> int == {
+    assert(a > 0 &&
+           a > 5);
+    return a + z(__LINE__, 41);
+}
+preconditions: (a: int,
+                b: int)
+    pre(a > 0 &&
+        a > b)
+    = {
+    _ = z(__LINE__, 48);
+}
+postconditions: (a: int,
+                 b: int)
+    post(a$ >
+         b)
+    = {
+    _ = z(__LINE__, 55);
+}
+named: (a: int) -> (r: int)
+    post(r > a$ +
+         1)
+    = {
+    r = a + z(__LINE__, 61);
+}
+deduced: (a: int) -> _
+    post(a$ > 5 &&
+         a > 6)
+    = a + z(__LINE__, 66);
+widget: type = {
+    v: int = 1;
+    get: (virtual this, a: int) -> int
+        pre<other>(
+            a > 5)
+    = v + a + z(__LINE__, 72);
+    total: <T> (this, a: T)
+        post(
+          (a +
+           v)$ > 9)
+    = { _ = z(__LINE__, 77); }
+}
+main: () = {
+    other.set_handler(record);
+    cpp2::cpp2_default.set_handler(record);
+    _ = statements(1);
+    _ = constant(1);
+    expect(39);
+    preconditions(1, 2);
+    expect(45);
+    postconditions(1, 2);
+    expect(52);
+    _ = named(1);
+    expect(58);
+    _ = deduced(1);
+    expect(64);
+    w: widget = ();
+    _ = w.get(1);
+    expect(70);
+    w.total(2);
+    expect(74);
+    f := :(x: int) -> int = {
+        assert(x > 0 &&
+               x > 5);
+        return x + z(__LINE__, 101);
+    };
+    _ = f(1);
+    expect(99);
+    g := :(x: int) -> int
+        post(x$ > 5 &&
+             x > 6) = x + z(__LINE__, 107);
+    _ = g(1);
+    expect(106);
+    std::cout << "failures: " << failures << "\n";
+}

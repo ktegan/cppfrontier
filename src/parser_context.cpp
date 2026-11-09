@@ -1729,6 +1729,7 @@ auto token_cursor::template_parameters(std::size_t& index,
 auto token_cursor::contract(std::size_t& index, contract_clause& output,
                             std::vector<function_contract::capture>* captures) -> bool {
     const auto& keyword = token_at(index);
+    output.begin = keyword.span.begin;
     // Whether a list in [begin, end) has an empty item, as `(, c)` or `<g, , f>`;
     // a trailing comma ends the list.
     const auto has_empty_item = [&](std::size_t begin, std::size_t end) {
