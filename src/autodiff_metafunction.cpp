@@ -345,15 +345,20 @@ public:
 
     auto lookup_variable_declaration(const std::string& name) -> declared_variable {
         if (name == "_") return {name, "_", false, false};
+        if (const auto* variable = find_variable_declaration(name)) return *variable;
+        error("AD: Could not find declaration of variable with name `" + name + "`.");
+        return {};
+    }
+
+    auto find_variable_declaration(const std::string& name) const -> const declared_variable* {
         for (auto item = stack.rbegin(); item != stack.rend(); ++item) {
             for (auto frame = item->variables.rbegin(); frame != item->variables.rend(); ++frame) {
                 for (const auto& variable : *frame) {
-                    if (variable.name == name) return variable;
+                    if (variable.name == name) return &variable;
                 }
             }
         }
-        error("AD: Could not find declaration of variable with name `" + name + "`.");
-        return {};
+        return nullptr;
     }
 
     auto lookup_declaration(const std::string& name) -> std::vector<ir_declaration*> {
@@ -820,6 +825,26 @@ public:
         if (!declared && handle_special_function(object, object_d, object_b, function_name, args)) {
             return;
         }
+        // A declared function takes a derivative for each active parameter: a passive argument
+        // of one passes a copy with a zero derivative, and an active argument of a passive
+        // one passes none.
+        if (const auto parameters = callee_parameters(object, function_name);
+            parameters && parameters->size() == args.size()) {
+            for (std::size_t index = 0; index < args.size(); ++index) {
+                auto& arg = args[index];
+                const auto type = type_or_wildcard((*parameters)[index].type);
+                const auto active = ctx.is_object_active(type, {});
+                if (!active) arg.active = false;
+                if (!active || arg.active || ctx.get_fwd_ad_type(type) != ctx.fwd_ad_type) continue;
+                auto handler = expression_handler{ctx};
+                handler.primal_expr = arg.primal;
+                handler.fwd_expr = "()";
+                const auto temporary = ctx.gen_temporary();
+                handler.gen_declaration(temporary, type);
+                append(handler);
+                arg = {temporary, temporary + ctx.fwd_suffix, temporary + ctx.rws_suffix, true};
+            }
+        }
         // A reverse call takes each adjoint `inout`; a repeated argument passes a copy, whose
         // adjoint does not alias the first one's.
         for (std::size_t index = 0; ctx.is_reverse() && index < args.size(); ++index) {
@@ -954,6 +979,26 @@ public:
         }
         fwd_expr = ret_temp + "." + ret_name + ctx.fwd_suffix;
         rws_expr = "_ = " + call_rws;
+    }
+
+    // The parameters, without `this`, of the function a call names, when the program
+    // declares one function of that name.
+    auto callee_parameters(const std::string& object, const std::string& name)
+        -> std::optional<std::vector<parameter>> {
+        auto functions = std::vector<ir_declaration*>{};
+        if (object.empty()) {
+            functions = ctx.lookup_function_declaration(name);
+        }
+        else if (const auto* variable = ctx.find_variable_declaration(object)) {
+            const auto types = ctx.lookup_type_declaration(variable->decl);
+            if (!types.empty()) {
+                functions = context::lookup_member_function_declaration(*types.front(), name);
+            }
+        }
+        if (functions.size() != 1) return std::nullopt;
+        auto result = functions.front()->parameters;
+        std::erase_if(result, [](const parameter& value) { return value.name == "this"; });
+        return result;
     }
 
     auto handle_special_function(const std::string& object, const std::string& object_d,
