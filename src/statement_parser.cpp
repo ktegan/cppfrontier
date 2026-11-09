@@ -165,6 +165,7 @@ struct local_alias_prefix final {
     std::size_t type_end = 0;
     std::size_t value_begin = 0;
     std::vector<template_parameter> template_parameters;
+    std::optional<std::size_t> requires_clause;
     bool is_type_alias = false;
     bool is_namespace_alias = false;
     bool is_concept = false;
@@ -203,6 +204,7 @@ auto parse_local_alias_prefix(token_cursor& context, const token_list& tokens,
     }
     if (position < end && tokens[position].kind == token_kind::keyword &&
         tokens[position].text == "requires") {
+        result.requires_clause = position;
         position = find_top_level(tokens, position + 1, end, angle_rule::expression,
             [&](std::size_t at) { return tokens[at].text == "=="; });
     }
@@ -701,6 +703,19 @@ auto block_parser::flush() -> void {
         kind = statement_kind::declaration_statement;
         declaration.emplace();
         declaration->is_static = prefix.is_static;
+        // A local has no template parameters, so it cannot be constrained.
+        const auto diagnose_local_requires = [&](std::size_t at, bool namespace_alias) {
+            context.add_diagnostic(
+                namespace_alias ? "namespace-template-parameters" : "requires-without-template",
+                diagnostic_severity::error, tokens[at].span,
+                namespace_alias
+                    ? "a namespace or namespace alias cannot have template parameters or a "
+                      "'requires' clause"
+                    : "a 'requires' clause on an object or type needs its own template "
+                      "parameters, and a template cannot be declared in a function body");
+            statement_begin = index;
+            saw_expression_start = false;
+        };
         // An alias whose `==` is followed by no value, as at namespace scope.
         const auto missing_alias_value = [&](std::size_t value_begin, std::string_view what) {
             auto value_end = index;
@@ -783,6 +798,7 @@ auto block_parser::flush() -> void {
                  (tokens[prefix.name + 2].kind == token_kind::keyword &&
                   tokens[prefix.name + 2].text == "type" &&
                   tokens[prefix.name + 3].text != "==" &&
+                  tokens[prefix.name + 3].text != "requires" &&
                   !is_type_marker(tokens, prefix.name + 2))) {
             context.add_diagnostic(
                 "local-type", diagnostic_severity::error, tokens[prefix.name].span,
@@ -794,7 +810,8 @@ auto block_parser::flush() -> void {
         }
         else if (tokens[prefix.name + 2].kind == token_kind::keyword &&
                  tokens[prefix.name + 2].text == "namespace" &&
-                 tokens[prefix.name + 3].text != "==") {
+                 tokens[prefix.name + 3].text != "==" &&
+                 tokens[prefix.name + 3].text != "requires") {
             context.add_diagnostic(
                 "local-namespace", diagnostic_severity::error, tokens[prefix.name + 2].span,
                 "a namespace cannot be declared in a function body");
@@ -804,6 +821,10 @@ auto block_parser::flush() -> void {
         }
         else if (const auto alias = parse_local_alias_prefix(
                      context, tokens, prefix.name, index)) {
+            if (alias->requires_clause) {
+                diagnose_local_requires(*alias->requires_clause, alias->is_namespace_alias);
+                return;
+            }
             if (alias->is_concept) {
                 context.add_diagnostic(
                     "concept-declaration-scope", diagnostic_severity::error, span,
@@ -870,6 +891,11 @@ auto block_parser::flush() -> void {
                 tokens[declaration_type_end].text == "==";
             if (declaration_type_end < statement_end && !is_alias &&
                 tokens[declaration_type_end].text != "=") {
+                if (tokens[declaration_type_end].kind == token_kind::keyword &&
+                    tokens[declaration_type_end].text == "requires") {
+                    diagnose_local_requires(declaration_type_end, false);
+                    return;
+                }
                 if (!context.diagnose_function_only(declaration_type_end)) {
                     context.add_diagnostic(
                         "invalid-declaration-initializer", diagnostic_severity::error,
