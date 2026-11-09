@@ -1147,7 +1147,8 @@ auto validate_declaration_names(const token_list& tokens,
                 "'" + name.text + "' is a Cpp1 keyword, so it cannot be declared as a name"});
             continue;
         }
-        if ((next == ":" || next == ":=") && name.escaped_identifier && name.text == "that") {
+        if ((next == ":" || next == ":=") && name.text == "that" &&
+            (name.escaped_identifier || (name.kind == token_kind::keyword && parentheses == 0))) {
             diagnostics.push_back({
                 "cpp1-keyword-name", diagnostic_severity::error, name.span,
                 "'that' names the source object of a copy or move, so it cannot be declared "

@@ -29,7 +29,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   as `namespace`, is `cpp1-keyword-name`, since it has no valid Cpp1
   spelling.
   Structural words (`this`, `that`, statement keywords) are never names, even
-  escaped, so `__identifier__that: int` is an error.
+  escaped, so `that: int` and `__identifier__that: int` are
+  `cpp1-keyword-name`.
   An operator name such as `operator+` names only a function: an object,
   parameter, type, namespace, alias or concept with one is `operator-name`.
 - **`: =`.** `:` and `=` with whitespace or comments between are `:=`
