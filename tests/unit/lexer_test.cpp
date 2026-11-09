@@ -363,6 +363,21 @@ TEST_CASE("lexer reports a character literal that is not one character",
                          "U'\\U0001F600';\n").empty());
 }
 
+TEST_CASE("lexer reports a brace in an interpolation's format specification",
+          "[lexer][lexy][diagnostics][interpolation][hunt]") {
+    using strings = std::vector<std::string>;
+    const auto message = [](const std::string& brace) {
+        return "'" + brace + "' cannot appear in a string interpolation's format specification "
+            "- it formats one value, so a nested replacement field has none, and a '}' ends it";
+    };
+    CHECK(lexer_messages("s := \"(x:{})$\";\n") == strings{message("{")});
+    CHECK(lexer_messages("s := \"(x:>{0})$\";\n") == strings{message("{")});
+    CHECK(lexer_messages("s := $R\"((x:}>4)$)\";\n") == strings{message("}")});
+    // A brace in the expression is code.
+    CHECK(lexer_messages("s := \"(std::vector<int>{1}.size():>3)$ (x:)$ (:() = {}:>2)$\";\n")
+              .empty());
+}
+
 TEST_CASE("lexer reports an interpolation with no opening parenthesis",
           "[lexer][lexy][diagnostics][interpolation]") {
     using strings = std::vector<std::string>;

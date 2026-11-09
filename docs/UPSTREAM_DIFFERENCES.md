@@ -403,6 +403,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `r: cpp1_ref<int>;` or an alias of one, is `uninitialized-reference`: a
   reference is bound where it is declared. Upstream emits
   `deferred_init<int&>`, which does not compile.
+- A `{` or `}` in a string interpolation's format specification, as in
+  `"(x:{})$"`, is an error; upstream emits a format string that `std::format`
+  rejects at run time.
 - An empty string interpolation, `"()$"` or `"( )$"`, is
   `empty-interpolation`; upstream emits `cpp2::to_string()`, which does not
   compile.

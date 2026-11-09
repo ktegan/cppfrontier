@@ -574,8 +574,19 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
                     return false;
                 });
             origin.push_back(close);
-            // The format specification is not code.
+            // The format specification is not code. It is a standard one, in
+            // `{:spec}`, where a brace is a nested replacement field with no
+            // argument, or ends the field early.
             const auto code = detail::split_interpolation(expression).first.size();
+            if (const auto brace = expression.find_first_of("{}", code);
+                code < expression.size() && brace != std::string::npos) {
+                const auto where = position_after(line_starts, source_of(origin[brace]));
+                diagnostics->push_back({"lexer", diagnostic_severity::error,
+                    {where, position_after(line_starts, source_of(origin[brace + 1]))},
+                    std::string{"'"} + expression[brace] + "' cannot appear in a string "
+                    "interpolation's format specification - it formats one value, so a "
+                    "nested replacement field has none, and a '}' ends it"});
+            }
             for (auto at = std::size_t{0}; at < code;) {
                 const auto found = detail::lexeme_at(expression, at);
                 auto next = std::max(found.end, at + 1);
