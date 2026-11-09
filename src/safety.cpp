@@ -1898,6 +1898,15 @@ public:
         for (const auto& reference : program.references) {
             references_.try_emplace(key(reference.span), reference.symbol);
         }
+        for (const auto& member : program.symbols) {
+            const auto* type = find_symbol(program, member.parent);
+            if (member.kind != declaration_kind::object || type == nullptr ||
+                type->kind != declaration_kind::type) {
+                continue;
+            }
+            const auto [found, added] = members_.try_emplace({type->name, member.name}, &member);
+            if (!added) found->second = nullptr;
+        }
     }
 
     auto check() -> std::vector<diagnostic> {
@@ -2005,18 +2014,8 @@ private:
             object->type.kind != type_kind::name) {
             return nullptr;
         }
-        const symbol* result = nullptr;
-        for (const auto& member : program_.symbols) {
-            const auto* type = find_symbol(program_, member.parent);
-            if (member.kind != declaration_kind::object || member.name != name_text(index) ||
-                type == nullptr || type->kind != declaration_kind::type ||
-                type->name != object->type.text) {
-                continue;
-            }
-            if (result != nullptr) return nullptr;
-            result = &member;
-        }
-        return result;
+        const auto found = members_.find({object->type.text, std::string{name_text(index)}});
+        return found == members_.end() ? nullptr : found->second;
     }
 
     auto shape_of(const symbol& value) const -> shape {
@@ -2269,6 +2268,9 @@ private:
     const token_list* tokens_;
     std::unordered_map<std::uint64_t, std::size_t> token_index_;
     std::map<std::pair<std::uint64_t, std::uint64_t>, symbol_id> references_;
+    // The data member of each type name and member name, or null when
+    // several types of that name have such a member.
+    std::map<std::pair<std::string, std::string>, const symbol*> members_;
     std::unordered_map<const symbol*, shape> shapes_;
     std::vector<diagnostic> diagnostics_;
 };
