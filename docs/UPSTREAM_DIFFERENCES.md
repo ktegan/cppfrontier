@@ -1107,7 +1107,9 @@ these differences.
   An `@autodiff` type at file scope is differentiated as one in a namespace,
   with its data members and the file-scope functions it calls. A passive
   expression has a zero derivative and a passive parenthesized
-  operand keeps its parentheses, where upstream generates `r_d = ;` or
+  operand keeps its parentheses, and a comparison or logical operation, such as
+  `b := x > y`, is passive, where upstream generates `r_d = ;`, reports that
+  relational expressions are not handled, or
   computes `x * (n + 1)` as `x * n + 1`.
   A function whose body is an expression, `= x * x;`, is differentiated as
   `{ return x * x; }`.

@@ -443,6 +443,18 @@ public:
         case expression_kind::literal: return value.to_string().find('.') != std::string::npos;
         // The type is not a value.
         case expression_kind::is_as: return is_active(value.child(0));
+        // A comparison or a logical operation gives a `bool`, which has no derivative.
+        case expression_kind::binary: {
+            const auto& op = value.op_before(1);
+            if (op == "<" || op == ">" || op == "<=" || op == ">=" || op == "==" || op == "!=" ||
+                op == "<=>" || op == "&&" || op == "||") {
+                return false;
+            }
+            break;
+        }
+        case expression_kind::prefix:
+            if (value.token(value.value->first) == "!") return false;
+            break;
         case expression_kind::typed_value:
         case expression_kind::sequence:
             error("AD: Unknown primary expression kind: " + value.to_string());
