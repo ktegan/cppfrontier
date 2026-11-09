@@ -663,41 +663,58 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
     const auto word = [&](std::size_t at) -> std::string_view {
         return token_at(at).escaped_identifier ? std::string_view{} : token_at(at).text;
     };
-    // `implicit out this` keeps a default or converting constructor from being `explicit`.
-    if (word(position) == "implicit") {
-        if (position + 2 >= end || token_at(position + 1).text != "out" ||
-            token_at(position + 2).text != "this") {
-            add_diagnostic("invalid-implicit-parameter", diagnostic_severity::error,
-                           token_at(position).span,
-                           "only an 'out this' parameter may be declared implicit");
-            return false;
+    const auto is_virtual_word = [&](std::size_t at) {
+        const auto text = at < end ? word(at) : std::string_view{};
+        return text == "virtual" || text == "override" || text == "final";
+    };
+    // `implicit out this` keeps a default or converting constructor from being
+    // `explicit`; `virtual`, `override` or `final` marks a `this`. Each is
+    // written at most once, in either order, and a constructor taking both is
+    // the checks' to report.
+    for (auto specifiers = 0; specifiers < 2; ++specifiers) {
+        if (word(position) == "implicit" && !output.is_implicit) {
+            const auto out = is_virtual_word(position + 1) ? position + 2 : position + 1;
+            if (out + 1 >= end || token_at(out).text != "out" ||
+                token_at(out + 1).text != "this") {
+                add_diagnostic("invalid-implicit-parameter", diagnostic_severity::error,
+                               token_at(position).span,
+                               "only an 'out this' parameter may be declared implicit");
+                return false;
+            }
+            output.is_implicit = true;
+            ++position;
         }
-        output.is_implicit = true;
-        ++position;
-    }
-    else if (const auto text = std::string{word(position)};
-             text == "virtual" || text == "override" || text == "final") {
-        if (const auto& next = token_at(position + 1).text; position + 1 < end &&
-            (next == "virtual" || next == "override" || next == "final")) {
-            add_diagnostic("invalid-this-specifier", diagnostic_severity::error,
-                           token_at(position + 1).span,
-                           "a 'this' parameter takes one of virtual, override and final, "
-                           "where final also overrides");
-            return false;
+        else if (is_virtual_word(position) &&
+                 output.this_specifier == virtual_specifier::none) {
+            const auto text = std::string{word(position)};
+            if (is_virtual_word(position + 1)) {
+                add_diagnostic("invalid-this-specifier", diagnostic_severity::error,
+                               token_at(position + 1).span,
+                               "a 'this' parameter takes one of virtual, override and final, "
+                               "where final also overrides");
+                return false;
+            }
+            auto receiver_position = position + 1;
+            if (receiver_position < end && word(receiver_position) == "implicit") {
+                ++receiver_position;
+            }
+            if (receiver_position < end && parameter_passing_style(token_at(receiver_position))) {
+                ++receiver_position;
+            }
+            if (receiver_position >= end || token_at(receiver_position).text != "this") {
+                add_diagnostic("invalid-this-specifier", diagnostic_severity::error,
+                               token_at(position).span,
+                               "only a 'this' parameter may be declared " + text);
+                return false;
+            }
+            output.this_specifier = text == "virtual" ? virtual_specifier::virtual_function
+                : text == "override" ? virtual_specifier::override_function
+                                     : virtual_specifier::final_function;
+            ++position;
         }
-        const auto receiver_position = position + 1 < end &&
-                parameter_passing_style(token_at(position + 1))
-            ? position + 2 : position + 1;
-        if (receiver_position >= end || token_at(receiver_position).text != "this") {
-            add_diagnostic("invalid-this-specifier", diagnostic_severity::error,
-                           token_at(position).span,
-                           "only a 'this' parameter may be declared " + text);
-            return false;
+        else {
+            break;
         }
-        output.this_specifier = text == "virtual" ? virtual_specifier::virtual_function
-            : text == "override" ? virtual_specifier::override_function
-                                 : virtual_specifier::final_function;
-        ++position;
     }
     if (const auto passing = parameter_passing_style(token_at(position))) {
         output.passing = *passing;
