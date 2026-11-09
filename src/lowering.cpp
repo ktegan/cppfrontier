@@ -5233,12 +5233,11 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
              ++first) {
             add((*first)->text);
         }
-        for (const auto& expression : input.function_expressions) {
-            if (expression.name != lambda->name) continue;
-            for (const auto& capture : expression.captures) {
-                for (const auto& value : capture.expression.tree().tokens) {
-                    if (value.kind == expression_token_kind::identifier) add(value.text);
-                }
+        const auto* expression = find_function_expression(input.function_expressions, lambda->name);
+        if (expression == nullptr) continue;
+        for (const auto& capture : expression->captures) {
+            for (const auto& value : capture.expression.tree().tokens) {
+                if (value.kind == expression_token_kind::identifier) add(value.text);
             }
         }
     }
@@ -6015,19 +6014,18 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         return innermost != nullptr && !in_default_argument(*inner) &&
             innermost->scope == declaration_scope::type_scope && receiver(*innermost) != nullptr;
     };
+    // The first lambda of each name.
+    auto lambdas_named = std::unordered_map<std::string_view, const ir_declaration*>{};
+    for (const auto* lambda : lambda_declarations) lambdas_named.emplace(lambda->name, lambda);
     for (const auto& expression : input.function_expressions) {
-        const auto declaration = std::find_if(lambda_declarations.begin(),
-            lambda_declarations.end(), [&](const auto* value) { return value->name == expression.name; });
-        if (expression.captures.empty() && declaration != lambda_declarations.end() &&
-            !in_member_with_this(**declaration)) {
+        const auto declaration = lambdas_named.find(expression.name);
+        if (expression.captures.empty() && declaration != lambdas_named.end() &&
+            !in_member_with_this(*declaration->second)) {
             capture_free_lambdas.insert(expression.name);
         }
     }
     const auto unsafe_blocks = options.experiments.enabled("unsafe")
         ? ir_detail::unsafe_spans(program.declarations) : std::vector<source_span>{};
-    // The first lambda of each name.
-    auto lambdas_named = std::unordered_map<std::string_view, const ir_declaration*>{};
-    for (const auto* lambda : lambda_declarations) lambdas_named.emplace(lambda->name, lambda);
     const auto render_lambda = [&](const std::string& name) -> std::optional<line_text> {
         if (!is_function_expression_name(name)) return std::nullopt;
         const auto declaration = lambdas_named.find(name);
