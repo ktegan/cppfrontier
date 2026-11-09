@@ -602,7 +602,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `own-initializer` in every scope; upstream rejects it only for a local.
 - A declaration name that is reserved in Cpp1 and outside the `cpp2_<name>`
   escape set, such as `namespace`, is `cpp1-keyword-name`; upstream emits it
-  as is or reports a parse error. Names
+  as is or reports a parse error. An operator name declares only a function,
+  so `operator+: type = { }`, `operator+ := 1;` or a parameter `operator+: int`
+  is `operator-name`; upstream emits it. Names
   beginning with `__cpp2_` are reserved for the translator (`reserved-name`).
   A name in the escape set is spelled `cpp2_<name>` in using-declarations,
   using-directives and namespace aliases too; upstream emits `using and::or;`.

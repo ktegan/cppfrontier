@@ -1065,6 +1065,13 @@ auto cannot_follow_declaration_colon(const token& value) -> bool {
         std::find(words.begin(), words.end(), value.text) != words.end();
 }
 
+// `operator+` or another operator function's name.
+auto is_operator_name(const token& value) -> bool {
+    return !value.escaped_identifier && value.text.starts_with("operator") &&
+        value.text.size() > 8 && value.text[8] != '_' &&
+        std::isalnum(static_cast<unsigned char>(value.text[8])) == 0;
+}
+
 auto validate_declaration_names(const token_list& tokens,
                                 std::vector<diagnostic>& diagnostics) -> void {
     auto parentheses = 0;
@@ -1100,6 +1107,21 @@ auto validate_declaration_names(const token_list& tokens,
                     : "expected a type, not '" + word + "'"});
         }
         if (position != 0 && tokens[position - 1].text == ":") continue;
+        // An operator name declares only a function: its `:` begins a
+        // signature, after any template parameters.
+        if ((next == ":" || next == ":=") && is_operator_name(name)) {
+            auto signature = position + 2;
+            if (next == ":" && signature < tokens.size() && tokens[signature].text == "<") {
+                signature = parser_detail::angle_close(tokens, signature, tokens.size())
+                    .value_or(tokens.size()) + 1;
+            }
+            if (next == ":=" || signature >= tokens.size() || tokens[signature].text != "(") {
+                diagnostics.push_back({
+                    "operator-name", diagnostic_severity::error, name.span,
+                    "'" + name.text + "' can only be the name of a function"});
+                continue;
+            }
+        }
         // `inout x := y;` declares a statement's object outside a parameter list.
         if ((next == ":" || next == ":=") && name.kind == token_kind::identifier &&
             parentheses == 0 && position != 0 && is_style(tokens[position - 1]) &&

@@ -30,6 +30,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   spelling.
   Structural words (`this`, `that`, statement keywords) are never names, even
   escaped, so `__identifier__that: int` is an error.
+  An operator name such as `operator+` names only a function: an object,
+  parameter, type, namespace, alias or concept with one is `operator-name`.
 - **`: =`.** `:` and `=` with whitespace or comments between are `:=`
   everywhere, in the experiments' declarations as well.
 - **Reserved names.** Names beginning with `__cpp2_` belong to the translator
