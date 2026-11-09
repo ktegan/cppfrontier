@@ -1,16 +1,21 @@
 // Source: types.md and namespaces.md: a type or namespace is defined by its
 // `= { ... }` body, and an alias is written with `==`, so a type or namespace
 // whose `=` has another value is diagnosed at that value, with the alias it
-// may mean. An alias without a value is diagnosed by its kind, and an alias
-// cannot be `final` or have metafunctions, which apply to a defined type.
-// expect-error: (14,11): error: a type must have a '= { ... }' body - write 'T: type == std::vector<int>;' for an alias
-// expect-error: (15,16): error: a namespace must have a '= { ... }' body - write 'N: namespace == std::chrono;' for an alias
-// expect-error: (17,19): error: a type must have a '= { ... }' body - write 'inner: type == int;' for an alias
-// expect-error: (19,12): error: expected a type after '=='
-// expect-error: (20,11): error: expected a value after '=='
-// expect-error: (21,17): error: expected a namespace after '=='
-// expect-error: (22,15): error: '==' declares a type alias, which cannot be 'final' or have metafunctions - write '= { ... }' to define a type
-// expect-error: (23,16): error: '==' declares a type alias, which cannot be 'final' or have metafunctions - write '= { ... }' to define a type
+// may mean. An alias without a value is diagnosed by its kind, in a function
+// body too, and an alias cannot be `final` or have metafunctions, which apply
+// to a defined type.
+// expect-error: (19,11): error: a type must have a '= { ... }' body - write 'T: type == std::vector<int>;' for an alias
+// expect-error: (20,16): error: a namespace must have a '= { ... }' body - write 'N: namespace == std::chrono;' for an alias
+// expect-error: (22,19): error: a type must have a '= { ... }' body - write 'inner: type == int;' for an alias
+// expect-error: (24,12): error: expected a type after '=='
+// expect-error: (25,11): error: expected a value after '=='
+// expect-error: (26,17): error: expected a namespace after '=='
+// expect-error: (27,15): error: '==' declares a type alias, which cannot be 'final' or have metafunctions - write '= { ... }' to define a type
+// expect-error: (28,16): error: '==' declares a type alias, which cannot be 'final' or have metafunctions - write '= { ... }' to define a type
+// expect-error: (30,15): error: expected a value after '=='
+// expect-error: (31,11): error: expected a value after '=='
+// expect-error: (32,16): error: expected a type after '=='
+// expect-error: (33,26): error: expected a value after '=='
 T: type = std::vector<int>;
 N: namespace = std::chrono;
 o: type = {
@@ -21,4 +26,9 @@ x: int == ;
 M: namespace == ;
 F: final type == int;
 V: @value type == int;
-main: () = { }
+main: () = {
+    a: int == ;
+    b :== ;
+    L: type == ;
+    f := :() = { c: _ == ; };
+}

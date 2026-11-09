@@ -42,9 +42,13 @@ first: () -> std::optional<std::string> = {
     return s;
 }
 
+// A format follows `?` in an interpolation.
+shown: (n: int) -> std::optional<std::string> = "[(half(n)?:>3)$]";
+
 main: () = {
     std::cout << sum("2", "40").value() << " " << sum("2", "").error() << "\n";
     std::cout << quarter(8).value() << " " << quarter(6).has_value() << "\n";
     std::cout << eighth(16).value() << " " << eighth(12).has_value() << "\n";
     std::cout << first().value() << "\n";
+    std::cout << shown(8).value() << " " << shown(3).has_value() << "\n";
 }

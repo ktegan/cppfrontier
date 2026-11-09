@@ -2378,6 +2378,36 @@ auto interpolated_offset(std::string_view literal, std::size_t ordinal, std::siz
     return at == std::string_view::npos ? close : at;
 }
 
+auto interpolated_token_offset(std::string_view literal, std::size_t ordinal,
+                               const expression_text& parsed, std::size_t token,
+                               std::size_t extra) -> std::size_t {
+    auto at = extra;
+    for (auto index = std::size_t{0}; index <= token && index < parsed.tokens.size(); ++index) {
+        const auto& value = parsed.tokens[index];
+        at += value.leading.size();
+        if (index < token) at += (value.spelling.empty() ? value.text : value.spelling).size();
+    }
+    return interpolated_offset(literal, ordinal, at);
+}
+
+auto interpolated_path_offset(std::string_view literal, std::span<const std::size_t> path)
+    -> std::optional<std::pair<std::size_t, std::size_t>> {
+    if (path.size() < 2) return std::nullopt;
+    const auto nested = interpolated_expressions(literal);
+    if (path[0] >= nested.size()) return std::nullopt;
+    const auto parsed = parse_expression_text(nested[path[0]]);
+    if (path[1] >= parsed.tokens.size()) return std::nullopt;
+    const auto& value = parsed.tokens[path[1]];
+    auto inner = std::pair{std::size_t{0}, value.text.size()};
+    if (path.size() > 2) {
+        const auto found = interpolated_path_offset(value.text, path.subspan(2));
+        if (!found) return std::nullopt;
+        inner = *found;
+    }
+    return std::pair{interpolated_token_offset(literal, path[0], parsed, path[1], inner.first),
+                     inner.second};
+}
+
 auto is_type_subject(const std::vector<expression_token>& tokens, const expression& node,
                      const scope_model& scopes, scope_point point) -> bool {
     const auto options = cpp1_expression_options{.scopes = &scopes, .point = point};

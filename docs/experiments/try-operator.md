@@ -185,6 +185,8 @@ operand, as in `return ? n;`, is `try-operator-context`.
   initializer runs once, not on every call, so `?` there is also
   `try-operator-context`. The comprehension's range is evaluated in the
   statement and may hold `?`.
+- In a string interpolation, a `:` after `?` begins the format
+  specification, as in `"(half(n)?:>3)$"`.
 - The flow analyses evaluate the operands in the order they are hoisted,
   those in a string interpolation included, before the rest of the
   statement, and see an early return, as a `return`,

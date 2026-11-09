@@ -556,7 +556,9 @@ auto parser_detail::replace_interpolated_captures(
                 return false;
             });
         origin.push_back(close);
-        const auto whole = source_text{expression};
+        // The format specification is not code.
+        const auto code = detail::split_interpolation(expression).first.size();
+        const auto whole = source_text{expression.substr(0, code)};
         const auto all = tokenize(whole, 1, static_cast<std::uint32_t>(whole.line_starts().size() + 1));
         // The replacements of [begin, end) of `expression`, from the back.
         struct edit final {
@@ -565,20 +567,28 @@ auto parser_detail::replace_interpolated_captures(
             std::string text;
         };
         auto edits = std::vector<edit>{};
-        for (auto dollar = expression.size(); dollar-- > 0;) {
+        const auto offset_of = [&](const token& value) {
+            return whole.line_starts()[value.span.begin.line - 1] + value.span.begin.column - 1;
+        };
+        for (auto dollar = code; dollar-- > 0;) {
             if (expression[dollar] != '$' || !in_code[dollar]) continue;
             const auto before = source_text{expression.substr(0, dollar)};
             const auto tokens = tokenize(before, 1,
                 static_cast<std::uint32_t>(before.line_starts().size() + 1));
             const auto captured = capture_begin(tokens, 0, tokens.size());
-            if (!captured) continue;
+            if (!captured) {
+                // A `$` that captures nothing is dropped, after its error.
+                if (std::ranges::any_of(all, [&](const token& value) {
+                        return value.text == "$" && offset_of(value) == dollar;
+                    })) {
+                    edits.push_back({dollar, dollar + 1, ""});
+                }
+                continue;
+            }
             const auto position = tokens[*captured].span.begin;
             const auto begin = before.line_starts()[position.line - 1] + position.column - 1;
             const auto captured_text = expression.substr(begin, dollar - begin);
             // Whether the interpolation expands the capture, as in `(xs$ + ...)`.
-            const auto offset_of = [&](const token& value) {
-                return whole.line_starts()[value.span.begin.line - 1] + value.span.begin.column - 1;
-            };
             const auto first = std::ranges::find_if(all, [&](const token& value) {
                 return offset_of(value) == begin;
             });
@@ -705,10 +715,24 @@ auto tokenize_at(std::string_view text, source_position begin) -> token_list {
 
 }
 
-auto parser_detail::interpolation_tokens(const token& value) -> std::vector<token_list> {
+auto parser_detail::interpolation_tokens(const token& value, std::string_view written)
+    -> std::vector<token_list> {
     auto result = std::vector<token_list>{};
+    // An offset in the text of `value` is mapped to one in its spelling, and a
+    // token between renamed parts is at the literal.
     const auto raw = value.text.starts_with("$R");
     const auto positions = positions_of(value);
+    auto shown = value;
+    if (!written.empty()) shown.text = written;
+    const auto shown_positions = written.empty() ? std::vector<source_position>{}
+                                                 : positions_of(shown);
+    const auto mapping = detail::written_offsets{written.empty() ? value.text : written,
+                                                 value.text};
+    const auto at = [&](std::size_t offset) {
+        if (written.empty()) return positions[offset];
+        const auto mapped = mapping(offset);
+        return mapped ? shown_positions[*mapped] : value.span.begin;
+    };
     for (const auto& [open, close] : detail::scan_interpolations(value.text).parts) {
         auto expression = std::string{};
         auto origin = std::vector<std::size_t>{};
@@ -723,13 +747,75 @@ auto parser_detail::interpolation_tokens(const token& value) -> std::vector<toke
         origin.resize(expression.size() + 1);
         const auto begin = positions[open + 1];
         auto& tokens = result.emplace_back(tokenize_at(expression, begin));
+        // Where each line of the expression begins in it.
+        auto lines = std::vector<std::size_t>{0};
+        for (auto offset = std::size_t{0}; offset < expression.size(); ++offset) {
+            if (expression[offset] == '\n') lines.push_back(offset + 1);
+        }
+        const auto place = [&](source_position position) {
+            const auto line = std::min<std::size_t>(position.line - begin.line, lines.size() - 1);
+            const auto offset = lines[line] + position.column -
+                (line == 0 ? begin.column : std::uint32_t{1});
+            return at(origin[std::min(offset, origin.size() - 1)]);
+        };
         for (auto& moved : tokens) {
-            if (raw) continue;
-            const auto after = [&](std::uint32_t column) {
-                return positions[origin[column - begin.column]].column;
-            };
-            moved.span.begin.column = after(moved.span.begin.column);
-            moved.span.end.column = after(moved.span.end.column);
+            moved.span.begin = place(moved.span.begin);
+            moved.span.end = place(moved.span.end);
+        }
+    }
+    return result;
+}
+
+auto parser_detail::interpolated_capture(const token& value) -> std::optional<source_span> {
+    for (const auto& part : interpolation_tokens(value)) {
+        for (const auto& inner : part) {
+            if (inner.text == "$") return inner.span;
+            if (inner.kind != token_kind::string_literal) continue;
+            if (const auto found = interpolated_capture(inner)) return found;
+        }
+    }
+    return std::nullopt;
+}
+
+// The checks of a capture outside a string, in the expression an
+// interpolation spells.
+auto parser_detail::interpolated_capture_problems(const token& value,
+                                                  std::string_view nested_message)
+    -> std::vector<diagnostic> {
+    auto result = std::vector<diagnostic>{};
+    for (const auto& part : interpolation_tokens(value)) {
+        for (auto dollar = std::size_t{0}; dollar < part.size(); ++dollar) {
+            if (part[dollar].kind == token_kind::string_literal) {
+                auto inner = interpolated_capture_problems(part[dollar], nested_message);
+                result.insert(result.end(), inner.begin(), inner.end());
+                continue;
+            }
+            if (part[dollar].text != "$") continue;
+            const auto captured = capture_begin(part, 0, dollar);
+            if (!captured) {
+                if (follows_capture(part, dollar)) {
+                    result.push_back({"repeated-capture", diagnostic_severity::error,
+                        part[dollar].span,
+                        "$ (capture) can appear at most once in a single postfix-expression"});
+                }
+                else {
+                    result.push_back({"invalid-capture", diagnostic_severity::error,
+                        part[dollar].span, invalid_capture_message(part, 0, dollar,
+                            "a '$' capture must follow the expression it captures")});
+                }
+                continue;
+            }
+            for (auto inner = *captured; inner < dollar; ++inner) {
+                const auto nested = part[inner].text == "$"
+                    ? std::optional{part[inner].span}
+                    : part[inner].kind == token_kind::string_literal
+                        ? interpolated_capture(part[inner])
+                        : std::nullopt;
+                if (!nested) continue;
+                result.push_back({"nested-capture", diagnostic_severity::error, *nested,
+                                  std::string{nested_message}});
+                break;
+            }
         }
     }
     return result;
@@ -933,6 +1019,11 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
         for (auto dollar = body.size(); dollar-- > 0;) {
             if (on_entry.captures.contains(dollar)) continue;
             if (body[dollar].kind == token_kind::string_literal) {
+                for (auto& problem : parser_detail::interpolated_capture_problems(body[dollar],
+                         "a '$' capture cannot contain another capture - capture the value in a "
+                         "local of the enclosing function first")) {
+                    result.diagnostics.push_back(std::move(problem));
+                }
                 const auto in_postcondition = on_entry.literals.contains(dollar);
                 auto text = parser_detail::replace_interpolated_captures(body[dollar].text,
                     [&](const std::string& captured, bool expanded) {

@@ -53,8 +53,10 @@ struct function_expression_result final {
 
 // With the `try-operator` experiment, `?` is an operator rather than a Cpp1 conditional's.
 // The captures of `expressions`, extracted from `tokens`, are checked as expressions.
+// `source` spells the tokens, whose string literals may name function expressions.
 [[nodiscard]] auto validate_cpp2(const token_list& tokens, const experiment_set& experiments = {},
-                                 const std::vector<function_expression>& expressions = {})
+                                 const std::vector<function_expression>& expressions = {},
+                                 const source_text* source = nullptr)
     -> std::vector<diagnostic>;
 
 

@@ -281,6 +281,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `-> *const char` (#724).
 - A character literal with an octal escape of more than one digit, such as
   `'\101'`, is accepted; upstream reports it unterminated.
+- A character literal whose universal character name names a code point that
+  needs more than one code unit, such as `'\u00e9'` or `u'\U0001F600'`, is an
+  error, as `'é'` is; upstream accepts it.
 - In a string interpolation's expression, outside its literals, a backslash
   before a character other than `"` and `\` is an error; upstream drops the
   backslash, so `(\n)$` reads the name `n`.
@@ -412,6 +415,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `r: cpp1_ref<int>;` or an alias of one, is `uninitialized-reference`: a
   reference is bound where it is declared. Upstream emits
   `deferred_init<int&>`, which does not compile.
+- A `{` or `}` in a string interpolation's format specification, as in
+  `"(x:{})$"`, is an error; upstream emits a format string that `std::format`
+  rejects at run time.
 - An empty string interpolation, `"()$"` or `"( )$"`, is
   `empty-interpolation`; upstream emits `cpp2::to_string()`, which does not
   compile.
@@ -490,7 +496,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - Overloads with named return values in one namespace or type have distinct
   result types, `f_ret` and then `f_ret_2`, `f_ret_3`, ...
   (`named_return_overloads` port). Upstream declares `f_ret` for each, which
-  does not compile.
+  does not compile. A result type skips a name that its scope declares, so
+  `f` beside a function `f_ret` returns `f_ret_2` (`named_return_name_taken`
+  port); upstream declares `f_ret` beside it.
 - A capture in a function expression's signature outside its contracts, in
   its parameters `:(a: int = k$)`, its return type or its `requires` clause,
   is `capture-in-signature`, since the lambda's signature cannot read its
@@ -610,11 +618,14 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   before `inner: type`), and a nested type may derive from or hold its
   enclosing type, being defined after it (`struct expr::lit : public expr`);
   upstream emits nested types in source order and in place.
-- An object whose initializer names itself, `g: int = g + 1;`, is
-  `own-initializer` in every scope; upstream rejects it only for a local.
+- An object or `==` constant whose initializer names itself, `g: int = g + 1;`,
+  is `own-initializer` in every scope; upstream rejects it only for a local
+  object.
 - A declaration name that is reserved in Cpp1 and outside the `cpp2_<name>`
   escape set, such as `namespace`, is `cpp1-keyword-name`; upstream emits it
-  as is or reports a parse error. Names
+  as is or reports a parse error. An operator name declares only a function,
+  so `operator+: type = { }`, `operator+ := 1;` or a parameter `operator+: int`
+  is `operator-name`; upstream emits it. Names
   beginning with `__cpp2_` are reserved for the translator (`reserved-name`).
   A name in the escape set is spelled `cpp2_<name>` in using-declarations,
   using-directives and namespace aliases too; upstream emits `using and::or;`.

@@ -5,11 +5,11 @@
 // capture or an operand of a binary `&`. Its address, a compile-time context
 // and a function expression's body are not reads. Upstream accepts the read.
 // expect-error: (16,22): error: 'items' is used before it was initialized (namespace-scope objects are initialized in the order they are declared)
-// expect-error: (17,22): error: 'items' is used before it was initialized (namespace-scope objects are initialized in the order they are declared)
+// expect-error: (17,24): error: 'items' is used before it was initialized (namespace-scope objects are initialized in the order they are declared)
 // expect-error: (18,13): error: 'mask' is used before it was initialized (namespace-scope objects are initialized in the order they are declared)
 // expect-error: (19,45): error: 'items' is used before it was initialized (namespace-scope objects are initialized in the order they are declared)
 // expect-error: (20,22): error: 'N::values' is used before it was initialized (namespace-scope objects are initialized in the order they are declared)
-// expect-error: (21,22): error: 'N::values' is used before it was initialized (namespace-scope objects are initialized in the order they are declared)
+// expect-error: (21,24): error: 'N::values' is used before it was initialized (namespace-scope objects are initialized in the order they are declared)
 // expect-error: (22,44): error: 'N::values' is used before it was initialized (namespace-scope objects are initialized in the order they are declared)
 make: () -> int = 3;
 values: std::vector<int> = (1, 2);

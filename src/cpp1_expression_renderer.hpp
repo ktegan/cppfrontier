@@ -8,6 +8,7 @@
 
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -169,6 +170,18 @@ struct interpolation final {
 // expression `ordinal` of `interpolated_expressions(literal)`.
 [[nodiscard]] auto interpolated_offset(std::string_view literal, std::size_t ordinal,
                                        std::size_t offset) -> std::size_t;
+// The offset in `literal` of the character `extra` characters into token
+// `token` of `parsed`, the interpolated expression `ordinal` of
+// `interpolated_expressions(literal)`.
+[[nodiscard]] auto interpolated_token_offset(std::string_view literal, std::size_t ordinal,
+                                             const expression_text& parsed, std::size_t token,
+                                             std::size_t extra = 0) -> std::size_t;
+// The offset in `literal` and the size of the token that `path` names in its
+// interpolations, as a mention's path does: an interpolation's ordinal and a
+// token of its expression, then the same for a string literal token there.
+[[nodiscard]] auto interpolated_path_offset(std::string_view literal,
+                                            std::span<const std::size_t> path)
+    -> std::optional<std::pair<std::size_t, std::size_t>>;
 // Whether the subject `node` of an `is` or `inspect` is visibly a type at
 // `point`, which makes `node is X` a compile-time query on the type.
 [[nodiscard]] auto is_type_subject(const std::vector<expression_token>& tokens,
