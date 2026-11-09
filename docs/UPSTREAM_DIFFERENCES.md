@@ -1046,6 +1046,10 @@ these differences.
   `p` are accepted, as notes/regex_status.md lists them (upstream rejects
   them); `u` and `l`, Unicode and locale rules, are errors. Only a
   pattern's first parse error is reported.
+- In a `@regex` bracketed class, `\v` and `\V` match vertical whitespace,
+  where upstream emits Cpp1 that does not compile, and the POSIX classes are
+  Perl's: `[:digit:]` and negated ones such as `[:^alpha:]`, which upstream
+  rejects. With `i`, `[:^upper:]` and `[:^lower:]` match no letter, as in Perl.
 - `@regex` objects' `search(str, start)`, `match(str, start)` and
   `find_all(f, str, start)`, also with a length, search `str` from `start` as
   Perl does from pos(): `\G` matches at `start`, `^`, `\A`, `\b` and

@@ -1033,7 +1033,7 @@ auto class_escape_parse(parse_context& ctx, class_item& item) -> bool {
         {'d', "short_digits"}, {'D', "short_not_digits"},
         {'h', "short_hor_space"}, {'H', "short_not_hor_space"},
         {'s', "short_space"}, {'S', "short_not_space"},
-        {'v', "short_ver_space"}, {'V', "short_not_ver_space"},
+        {'v', "short_vert_space"}, {'V', "short_not_vert_space"},
         {'w', "short_word"}, {'W', "short_not_word"}};
     const auto c = ctx.current();
     auto number = 0;
@@ -1099,6 +1099,12 @@ auto class_parse(parse_context& ctx) -> token_ptr {
                 supported_classes.end()) {
                 return ctx.error("Unsupported character class. Supported ones are: " +
                                  join(supported_classes));
+            }
+            // With `i`, `[:upper:]` and `[:lower:]` match every letter, so their negations
+            // match no letter, as in Perl.
+            if (item.is_negated_class && ctx.has_modifier(flag_case_insensitive) &&
+                (name == "upper" || name == "lower")) {
+                name = "alpha";
             }
             item.class_name = name == "digit" ? "digits" : name;
             ctx.next();  // The ':' before the closing ']'.
