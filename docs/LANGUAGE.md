@@ -662,8 +662,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   Outside those literals a backslash escapes only `"` and `\`, so
   `(\n)$` is an error. A format specification `(expr:spec)$` is not
   code: it ends at the first `)`, so its fill may be a quote, as in
-  `(x:'^9)$`, but not `)`, and a `(` before that `)` begins an
-  interpolation in it, so `(Name: (x)$)` is text around `(x)$`. It formats
+  `(x:'^9)$`, or a `$`, as in `(x:$^9)$`, but not `)`, and a `(` before
+  that `)` begins an interpolation in it, so `(Name: (x)$)` is text around
+  `(x)$`. It formats
   one value, so it holds no nested replacement field: a `{` or `}` in it, as
   in `(x:{})$`, is an error, which `std::format` would throw at run time.
   An empty interpolation, `()$` or `( )$`, is `empty-interpolation`.

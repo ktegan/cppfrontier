@@ -556,7 +556,9 @@ auto parser_detail::replace_interpolated_captures(
                 return false;
             });
         origin.push_back(close);
-        const auto whole = source_text{expression};
+        // The format specification is not code.
+        const auto code = detail::split_interpolation(expression).first.size();
+        const auto whole = source_text{expression.substr(0, code)};
         const auto all = tokenize(whole, 1, static_cast<std::uint32_t>(whole.line_starts().size() + 1));
         // The replacements of [begin, end) of `expression`, from the back.
         struct edit final {
@@ -568,7 +570,7 @@ auto parser_detail::replace_interpolated_captures(
         const auto offset_of = [&](const token& value) {
             return whole.line_starts()[value.span.begin.line - 1] + value.span.begin.column - 1;
         };
-        for (auto dollar = expression.size(); dollar-- > 0;) {
+        for (auto dollar = code; dollar-- > 0;) {
             if (expression[dollar] != '$' || !in_code[dollar]) continue;
             const auto before = source_text{expression.substr(0, dollar)};
             const auto tokens = tokenize(before, 1,
