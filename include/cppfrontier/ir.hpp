@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include <cppfrontier/ast.hpp>
@@ -128,16 +129,27 @@ struct ir_declaration final : declaration_signature {
     bool is_defined_last = false;
 };
 
-// The leading body statement of `function` that `initializer` replaces, if any.
-[[nodiscard]] inline auto initializer_statement(
-    const ir_declaration& function, const ir_declaration::member_initializer& initializer)
-    -> const statement* {
-    if (!initializer.source || !function.function_statements) return nullptr;
-    for (const auto& value : function.function_statements->statements) {
-        if (value->id == *initializer.source) return value.get();
+// The body statements of a function by id, to find the leading statement
+// that each of its member initializers replaces.
+class initializer_sources final {
+public:
+    explicit initializer_sources(const ir_declaration& function) {
+        if (!function.function_statements) return;
+        for (const auto& value : function.function_statements->statements) {
+            statements_.try_emplace(value->id, value.get());
+        }
     }
-    return nullptr;
-}
+
+    [[nodiscard]] auto find(const ir_declaration::member_initializer& initializer) const
+        -> const statement* {
+        if (!initializer.source) return nullptr;
+        const auto found = statements_.find(*initializer.source);
+        return found == statements_.end() ? nullptr : found->second;
+    }
+
+private:
+    std::unordered_map<statement_id, const statement*> statements_;
+};
 
 // A constructor, from a Cpp2 `operator=: (out this, ...)` or generated.
 [[nodiscard]] inline auto is_constructor(const ir_declaration& declaration) noexcept -> bool {

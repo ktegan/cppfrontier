@@ -282,3 +282,19 @@ TEST_CASE("many function expressions on one line are translated in linear time",
         return text + "; std::cout << y; }\n";
     }, 100) < 8);
 }
+
+TEST_CASE("a copy constructor of many member assignments is translated in linear time",
+          "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto members = std::string{};
+        auto statements = std::string{};
+        for (auto index = 0; index < count; ++index) {
+            const auto number = std::to_string(index);
+            members += "    m" + number + ": int = " + number + ";\n";
+            // Every fourth member is copied from `that` by a generated initializer.
+            if (index % 4 != 0) statements += "        m" + number + " = that.m" + number + ";\n";
+        }
+        return "S: type = {\n" + members + "    operator=: (out this) = { }\n" +
+            "    operator=: (out this, that) = {\n" + statements + "    }\n}\nmain: () = { }\n";
+    }, 1000) < 8);
+}

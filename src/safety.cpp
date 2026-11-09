@@ -4,6 +4,7 @@
 #include "cpp1_text.hpp"
 
 #include <algorithm>
+#include <array>
 #include <functional>
 #include <limits>
 #include <map>
@@ -3201,9 +3202,25 @@ auto accessed_member(const expression_text& text, std::size_t index)
 // is not moved when a later generated initializer reads the same part of `that`.
 auto keep_generated_reads(const ir_declaration& function,
                           last_use_map& uses) -> void {
+    const auto sources = initializer_sources{function};
     for (const auto* list : {&function.member_initializers, &function.that_assignments}) {
-        for (auto initializer = list->begin(); initializer != list->end(); ++initializer) {
-            const auto* source = initializer_statement(function, *initializer);
+        // What the generated initializers after the current one read of `that`.
+        auto reads_base = false;
+        auto reads_member = false;
+        auto read_values = std::set<std::string, std::less<>>{};
+        for (auto initializer = list->rbegin(); initializer != list->rend(); ++initializer) {
+            if (!initializer->source) {
+                if (initializer->is_base) {
+                    reads_base = reads_base ||
+                        (initializer->value == "that" && !initializer->move_that);
+                }
+                else {
+                    reads_member = reads_member || initializer->value.starts_with("that.");
+                    read_values.insert(initializer->value);
+                }
+                continue;
+            }
+            const auto* source = sources.find(*initializer);
             if (source == nullptr) continue;
             const auto& text = source->as<statement::expression_form>().text;
             const auto found = uses.find(statement_key(*source));
@@ -3211,12 +3228,9 @@ auto keep_generated_reads(const ir_declaration& function,
             std::erase_if(found->second, [&](const last_use& use) {
                 const auto member = use.path.size() == 1
                     ? accessed_member(text.tree(), use.path.front()) : std::nullopt;
-                return std::any_of(initializer + 1, list->end(), [&](const auto& later) {
-                    if (later.source) return false;
-                    if (later.is_base) return later.value == "that" && !later.move_that;
-                    return member ? later.value == "that." + cpp1_identifier(*member)
-                                  : later.value.starts_with("that.");
-                });
+                return reads_base ||
+                    (member ? read_values.contains("that." + cpp1_identifier(*member))
+                            : reads_member);
             });
             if (found->second.empty()) uses.erase(found);
         }
@@ -3340,20 +3354,24 @@ public:
             // Moving a member in a leading `member = value;` statement that a later
             // generated initializer copies would leave that copy reading a
             // moved-from value.
-            generated_reads_.clear();
+            generated_reads_ = {};
+            sourced_initializers_.clear();
             if (parameter.name == "that") {
-                for (const auto* list :
+                auto list = std::size_t{0};
+                for (const auto* initializers :
                      {&function.member_initializers, &function.that_assignments}) {
-                    for (auto initializer = list->begin(); initializer != list->end();
-                         ++initializer) {
-                        if (!initializer->source) continue;
-                        auto& reads = generated_reads_[*initializer->source];
-                        for (auto later = initializer + 1; later != list->end(); ++later) {
-                            if (!later->source && !later->is_base) {
-                                reads.insert(later->value);
-                            }
+                    for (auto position = std::size_t{0}; position < initializers->size();
+                         ++position) {
+                        const auto& initializer = (*initializers)[position];
+                        if (initializer.source) {
+                            sourced_initializers_[*initializer.source].emplace_back(list,
+                                                                                   position);
+                        }
+                        else if (!initializer.is_base) {
+                            generated_reads_[list][initializer.value] = position;
                         }
                     }
+                    ++list;
                 }
             }
             check(function.function_statements->statements);
@@ -3367,7 +3385,23 @@ private:
     const parameter* parameter_ = nullptr;
     const last_use_map* that_uses_ = nullptr;
     const scope_model::entry* type_ = nullptr;
-    std::unordered_map<statement_id, std::set<std::string, std::less<>>> generated_reads_;
+    // The last position of each value that a generated initializer reads in
+    // the member initializers and in the `that` assignments, and the list and
+    // position of each initializer that a leading statement replaces.
+    std::array<std::map<std::string, std::size_t, std::less<>>, 2> generated_reads_;
+    std::unordered_map<statement_id, std::vector<std::pair<std::size_t, std::size_t>>>
+        sourced_initializers_;
+
+    // Whether a generated initializer after one that the statement `id`
+    // replaces reads `value`.
+    [[nodiscard]] auto read_later(statement_id id, const std::string& value) const -> bool {
+        const auto found = sourced_initializers_.find(id);
+        return found != sourced_initializers_.end() &&
+            std::any_of(found->second.begin(), found->second.end(), [&](const auto& at) {
+                const auto last = generated_reads_[at.first].find(value);
+                return last != generated_reads_[at.first].end() && last->second > at.second;
+            });
+    }
 
     // Moving a read in a loop would leave the member moved-from on the next iteration.
     auto check(const statement_list& statements) -> void {
@@ -3443,10 +3477,8 @@ private:
                         return use.path.size() == 1 && use.path.front() == node.first &&
                             use.name == parameter_->name;
                     });
-                const auto reads = generated_reads_.find(value.id);
                 if (!last && !copies_cheaply(member) &&
-                    (reads == generated_reads_.end() ||
-                     !reads->second.contains("that." + cpp1_identifier(member)))) {
+                    !read_later(value.id, "that." + cpp1_identifier(member))) {
                     report(value, parameter_->name + "." + member);
                 }
                 return;
@@ -3884,13 +3916,21 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& type) {
         if (type.kind != declaration_kind::type) return;
         // The data members, and with the bases, in declaration order.
-        auto members = std::vector<const ir_declaration*>{};
         auto objects = std::vector<const ir_declaration*>{};
+        auto bases = std::vector<const ir_declaration*>{};
+        // The first data member of each name and of each symbol.
+        auto members_by_name = std::unordered_map<std::string_view, const ir_declaration*>{};
+        auto members_by_symbol = std::unordered_map<symbol_id, const ir_declaration*>{};
         for (const auto& member : type.members) {
             if (member.kind == declaration_kind::object && member.alias.empty() &&
                 !member.is_lazy) {
                 objects.push_back(&member);
-                if (member.name != "this") members.push_back(&member);
+                if (member.name == "this") {
+                    bases.push_back(&member);
+                    continue;
+                }
+                members_by_name.try_emplace(member.name, &member);
+                members_by_symbol.try_emplace(member.symbol, &member);
             }
         }
         // The base that `object` declares holds the data member `entry`; a
@@ -3916,19 +3956,23 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
                 const auto through_this = value.name() == "this";
                 const auto* entry = through_this ? nullptr
                                                  : named_at(scopes, value.name(), point);
-                const auto read = std::find_if(members.begin(), members.end(),
-                    [&](const ir_declaration* member) {
-                        return through_this
-                            ? value.token + 2 < inner.size() &&
-                                inner[value.token + 1].text == "." &&
-                                inner[value.token + 2].text == member->name
-                            : entry != nullptr && entry->symbol == member->symbol;
-                    });
-                if (read != members.end()) {
-                    if (initialized.contains(*read) || !reported.insert(*read).second) return;
+                const auto* read = [&]() -> const ir_declaration* {
+                    if (through_this) {
+                        if (value.token + 2 >= inner.size() || inner[value.token + 1].text != ".") {
+                            return nullptr;
+                        }
+                        const auto found = members_by_name.find(inner[value.token + 2].text);
+                        return found == members_by_name.end() ? nullptr : found->second;
+                    }
+                    if (entry == nullptr) return nullptr;
+                    const auto found = members_by_symbol.find(entry->symbol);
+                    return found == members_by_symbol.end() ? nullptr : found->second;
+                }();
+                if (read != nullptr) {
+                    if (initialized.contains(read) || !reported.insert(read).second) return;
                     diagnostics.push_back({"use-before-initialization",
                         diagnostic_severity::error, mention_span(text, value, span),
-                        "member " + (*read)->name + " is used before it was initialized "
+                        "member " + read->name + " is used before it was initialized "
                         "(members are initialized in the order they are declared)"});
                     return;
                 }
@@ -3937,7 +3981,7 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
                     entry = named_at(scopes, inner[value.token + 2].text, point);
                 }
                 if (entry == nullptr) return;
-                for (const auto* base : objects) {
+                for (const auto* base : bases) {
                     if (initialized.contains(base) || !holds(*base, *entry, point)) continue;
                     if (!reported.insert(base).second) return;
                     diagnostics.push_back({"use-before-initialization",
@@ -3977,17 +4021,34 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
                 !analyzed.insert(function.function_statements.get()).second) {
                 continue;
             }
+            // The first initializer of each member or base, by name.
+            auto initializers = std::unordered_map<std::string_view,
+                                                   const ir_declaration::member_initializer*>{};
+            auto base_initializers = initializers;
+            for (const auto& value : function.member_initializers) {
+                initializers.try_emplace(value.member, &value);
+                if (value.is_base) base_initializers.try_emplace(value.member, &value);
+            }
+            const auto first = [](const auto& map, std::string_view name)
+                -> const ir_declaration::member_initializer* {
+                const auto found = map.find(name);
+                return found == map.end() ? nullptr : found->second;
+            };
+            const auto sources = initializer_sources{function};
             for (const auto* member : objects) {
-                const auto initializer = std::find_if(function.member_initializers.begin(),
-                    function.member_initializers.end(), [&](const auto& value) {
-                        return member->name == "this"
-                            ? value.is_base && value.member == member->type.text
-                            : value.member == member->name ||
-                                (!member->base_helper.empty() &&
-                                 value.member == member->base_helper);
-                    });
-                const auto* source = initializer == function.member_initializers.end()
-                    ? nullptr : initializer_statement(function, *initializer);
+                const auto* initializer = member->name == "this"
+                    ? first(base_initializers, member->type.text)
+                    : first(initializers, member->name);
+                if (member->name != "this" && !member->base_helper.empty()) {
+                    // The earlier of the initializers of the member and of its helper base.
+                    const auto* helper = first(initializers, member->base_helper);
+                    if (initializer == nullptr ||
+                        (helper != nullptr && helper < initializer)) {
+                        initializer = helper;
+                    }
+                }
+                const auto* source = initializer == nullptr ? nullptr
+                                                            : sources.find(*initializer);
                 if (source != nullptr) {
                     const auto& text = source->as<statement::expression_form>().text;
                     const auto& tokens = text.tree().tokens;

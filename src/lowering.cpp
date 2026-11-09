@@ -2729,8 +2729,9 @@ auto render_member_initializers(const ir_declaration& declaration,
     result = ": ";
     auto first = true;
     auto out_initializations = std::string{};
+    const auto sources = initializer_sources{declaration};
     for (const auto& initializer : declaration.member_initializers) {
-        const auto* source = initializer_statement(declaration, initializer);
+        const auto* source = sources.find(initializer);
         if (initializer.member.empty()) {
             out_initializations += render_statement_text(*source, expression_options) + ", ";
             continue;
@@ -3283,9 +3284,10 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         const auto& member_initializers = initialization.text;
         const auto checks_before_assignments = !declaration.that_assignments.empty();
         auto that_assignments = std::string{};
+        const auto sources = initializer_sources{declaration};
         for (const auto& assignment : declaration.that_assignments) {
             const auto text = initializer_value(assignment);
-            const auto* source = initializer_statement(declaration, assignment);
+            const auto* source = sources.find(assignment);
             const auto uses = initializer_last_uses(source, expression_options);
             auto options = expression_options;
             if (source != nullptr) options.last_uses = &uses;
