@@ -313,6 +313,31 @@ TEST_CASE("@autodiff does not parse a derivative it could not generate", "[autod
     CHECK_FALSE(has_message(result, "Generated code is not valid"));
 }
 
+TEST_CASE("@autodiff reports the error of each use and parses neither derivative",
+          "[autodiff][hunt]") {
+    // The two uses differentiate `g` and `f` with the same error; and `h`, which both call.
+    const auto result = cppfrontier::translator{}.translate_source(
+        "h: (x: double) -> (r: double) = { r = x as double; }\n"
+        "fw: @autodiff type = {\n"
+        "    f: (x: double) -> (r: double) = { r = std::sin(x); }\n"
+        "}\n"
+        "rv: @autodiff<\"reverse\"> type = {\n"
+        "    g: (x: double) -> (r: double) = { r = std::sin(x); }\n"
+        "}\n"
+        "t1: @autodiff<\"suffix=_t\"> type = { a: (x: double) -> (r: double) = { r = h(x); } }\n"
+        "t2: @autodiff<\"suffix=_t\"> type = { b: (x: double) -> (r: double) = { r = h(x); } }\n");
+    auto lines = std::vector<std::uint32_t>{};
+    for (const auto& diagnostic : result.diagnostics) {
+        INFO(diagnostic.message);
+        if (diagnostic.message.find("std::sin") != std::string::npos) {
+            lines.push_back(diagnostic.span.begin.line);
+        }
+    }
+    CHECK(lines == std::vector<std::uint32_t>{3, 6});
+    CHECK(has_message(result, "AD: Is as expressions are not yet handled."));
+    CHECK_FALSE(has_message(result, "Generated code is not valid"));
+}
+
 TEST_CASE("@autodiff reverse mode diagnoses calls without a return value", "[autodiff][hunt]") {
     const auto result = cppfrontier::translator{}.translate_source(
         "ad: @autodiff<\"reverse\"> type = {\n"

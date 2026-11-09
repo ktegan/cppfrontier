@@ -289,9 +289,16 @@ public:
     [[nodiscard]] auto is_reverse() const -> bool { return reverse_; }
     [[nodiscard]] auto is_taylor() const -> bool { return order_ != 1; }
 
+    // Whether an error was found, which leaves the generated code incomplete.
+    bool failed = false;
+
     auto error(std::string message) -> void {
+        failed = true;
         const auto duplicate = std::any_of(diagnostics_->begin(), diagnostics_->end(),
-            [&](const diagnostic& value) { return value.message == message; });
+            [&](const diagnostic& value) {
+                return value.message == message && value.span.begin.line == span.begin.line &&
+                    value.span.begin.column == span.begin.column;
+            });
         if (!duplicate) {
             diagnostics_->push_back({"autodiff", diagnostic_severity::error, span,
                                      std::move(message)});
@@ -2134,7 +2141,6 @@ auto autodiff(ir_program& program, symbol_id type_symbol,
         diagnostics.push_back({"autodiff", diagnostic_severity::error, type->span, settings.error});
         return;
     }
-    const auto previous_diagnostics = diagnostics.size();
     // The file scope is a namespace that holds the declarations while they are differentiated;
     // moving them keeps their addresses.
     auto file_scope = ir_declaration{};
@@ -2154,10 +2160,7 @@ auto autodiff(ir_program& program, symbol_id type_symbol,
     ctx.finish();
     program.declarations = std::move(file_scope.members);
     // Code generated after an error is incomplete; parsing it would only report that again.
-    const auto has_error = std::any_of(
-        diagnostics.begin() + static_cast<std::ptrdiff_t>(previous_diagnostics), diagnostics.end(),
-        [](const diagnostic& value) { return value.severity == diagnostic_severity::error; });
-    if (!has_error) apply_additions(program, ctx.additions, experiments, diagnostics);
+    if (!ctx.failed) apply_additions(program, ctx.additions, experiments, diagnostics);
 }
 
 }
