@@ -353,6 +353,14 @@ TEST_CASE("lexer reports a character literal that is not one character",
           strings{"character literal u'\xf0\x9f\x98\x80' holds more than one UTF-16 code unit - "
                   "write U'\xf0\x9f\x98\x80' for one code point, or a string literal for text"});
     CHECK(lexer_messages("x := U'\xf0\x9f\x98\x80' + L'\xf0\x9f\x98\x80';\n").empty());
+    // A universal character name counts as the code point it names.
+    CHECK(lexer_messages("x := '\\u00e9';\n") ==
+          strings{code_units("'\\u00e9'", "'\\u00e9'")});
+    CHECK(lexer_messages("x := u'\\u{1F600}';\n") ==
+          strings{"character literal u'\\u{1F600}' holds more than one UTF-16 code unit - "
+                  "write U'\\u{1F600}' for one code point, or a string literal for text"});
+    CHECK(lexer_messages("x := '\\u0041' + u8'\\u{7f}' + u'\\uffff' + L'\\u00e9' + "
+                         "U'\\U0001F600';\n").empty());
 }
 
 TEST_CASE("lexer reports an interpolation with no opening parenthesis",

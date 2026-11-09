@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
 #include <functional>
 #include <optional>
 #include <string>
@@ -355,14 +356,23 @@ auto character_literal_problem(std::string_view literal) -> std::string {
             "character or escape sequence - use a string literal for text";
     }
     const auto prefix = detail::encoding_prefix_size(literal, 0);
+    // The code point that a universal character name `\uXXXX`, `\UXXXXXXXX` or
+    // `\u{X...}` names, or 0.
+    auto named = std::uint32_t{0};
+    if (auto escape = literal.substr(prefix + 1);
+        escape.starts_with("\\u") || escape.starts_with("\\U")) {
+        escape.remove_prefix(escape[2] == '{' ? 3 : 2);
+        std::from_chars(escape.data(), escape.data() + escape.size(), named, 16);
+    }
     if ((prefix == 0 || literal.starts_with("u8")) &&
-        static_cast<unsigned char>(literal[prefix + 1]) >= 0x80) {
+        (static_cast<unsigned char>(literal[prefix + 1]) >= 0x80 || named >= 0x80)) {
         return "character literal " + std::string{literal} + " holds more than one UTF-8 "
             "code unit - write U" + std::string{literal.substr(prefix)} + " for one code "
             "point, or a string literal for text";
     }
     // A UTF-8 lead byte from 0xf0 begins a code point beyond the 16-bit range.
-    if (literal.starts_with("u'") && static_cast<unsigned char>(literal[2]) >= 0xf0) {
+    if (literal.starts_with("u'") &&
+        (static_cast<unsigned char>(literal[2]) >= 0xf0 || named >= 0x10000)) {
         return "character literal " + std::string{literal} + " holds more than one UTF-16 "
             "code unit - write U" + std::string{literal.substr(1)} + " for one code point, "
             "or a string literal for text";
