@@ -5494,6 +5494,26 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         }
         return false;
     };
+    // Whether `rendered` names a member of `name`, as `name::m` or
+    // `name<int>::m`, which needs that type complete.
+    const auto names_member_of = [](const line_text& rendered, std::string_view name) {
+        for (const auto& piece : rendered.pieces()) {
+            const auto& text = piece.text;
+            for (auto at = text.find(name); at != std::string::npos; at = text.find(name, at + 1)) {
+                if (at > 0 && detail::is_identifier_continue(text[at - 1])) continue;
+                auto end = at + name.size();
+                if (end < text.size() && text[end] == '<') {
+                    for (auto depth = 0; end < text.size(); ++end) {
+                        if (text[end] == '<') ++depth;
+                        else if (text[end] == '>' && --depth == 0) break;
+                    }
+                    ++end;
+                }
+                if (end < text.size() && text.compare(end, 2, "::") == 0) return true;
+            }
+        }
+        return false;
+    };
     const auto index_of = [&](const std::vector<ir_declaration>& members) -> const member_index& {
         const auto [found, added] = member_indexes.try_emplace(&members);
         if (!added) return found->second;
@@ -6365,8 +6385,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             return false;
         }
         const auto is_alias_type = declaration.kind == declaration_kind::type;
-        for (const auto& name : names_in(render_type_definitions(render_type_definitions,
-                                                                  declaration))) {
+        const auto text = render_type_definitions(render_type_definitions, declaration);
+        for (const auto& name : names_in(text)) {
             if (name == declaration.name) continue;
             const auto [first, last] = early_candidates.equal_range(name);
             if (first != last) {
@@ -6378,7 +6398,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             }
             if (concept_names.contains(name) || types_declared_late.contains(name) ||
                 unhoisted_names.contains(name) || function_names.contains(name) ||
-                (type_names.contains(name) && !is_alias_type)) {
+                (type_names.contains(name) && (!is_alias_type || names_member_of(text, name)))) {
                 return false;
             }
         }
