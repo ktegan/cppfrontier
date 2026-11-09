@@ -701,6 +701,19 @@ auto block_parser::flush() -> void {
         kind = statement_kind::declaration_statement;
         declaration.emplace();
         declaration->is_static = prefix.is_static;
+        // An alias whose `==` is followed by no value, as at namespace scope.
+        const auto missing_alias_value = [&](std::size_t value_begin, std::string_view what) {
+            auto value_end = index;
+            while (value_end > value_begin && tokens[value_end - 1].text == ";") --value_end;
+            if (value_end > value_begin) return false;
+            context.add_diagnostic(
+                "missing-alias-value", diagnostic_severity::error,
+                tokens[std::min(value_begin, tokens.size() - 1)].span,
+                "expected a " + std::string{what} + " after '=='");
+            statement_begin = index;
+            saw_expression_start = false;
+            return true;
+        };
         if (const auto equals = empty_initializer(tokens, statement_begin, index)) {
             context.add_diagnostic(
                 "missing-initializer", diagnostic_severity::error, tokens[*equals].span,
@@ -717,6 +730,7 @@ auto block_parser::flush() -> void {
             }
             const auto initializer_begin = inferred
                 ? prefix.name + (is_deduced_alias ? 3 : 2) : prefix.name + 3;
+            if (is_deduced_alias && missing_alias_value(initializer_begin, "value")) return;
             // `x := i32 = 300` assigns to a type; `x: i32 = 300` was meant.
             if (inferred && initializer_begin + 1 < index &&
                 tokens[initializer_begin + 1].text == "=" &&
@@ -804,6 +818,10 @@ auto block_parser::flush() -> void {
                     "'static' is only allowed on function-local objects, not aliases");
                 statement_begin = index;
                 saw_expression_start = false;
+                return;
+            }
+            if (!alias->is_namespace_alias &&
+                missing_alias_value(alias->value_begin, alias->is_type_alias ? "type" : "value")) {
                 return;
             }
             if (alias->is_type_alias && tokens[prefix.name].text == "_") {
