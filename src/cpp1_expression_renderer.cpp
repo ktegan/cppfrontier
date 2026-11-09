@@ -360,7 +360,7 @@ public:
         const auto depth = bound_names_.size();
         for (const auto* operand : operands) {
             if (operand->kind != expression_kind::pattern_test) {
-                result.push_back({{}, render(*operand), {}});
+                result.push_back({{}, render(*operand), {}, {}, operand->first});
                 continue;
             }
             const auto parts = inspect_alternative_of(*tokens_, operand->children[1]);
@@ -368,7 +368,8 @@ public:
             auto [test, bindings] = pattern_branch(parts, subject);
             while (!bindings.empty() && bindings.back() == ' ') bindings.pop_back();
             result.push_back({render(operand->children[0]), test.empty() ? "true" : test,
-                              std::move(bindings), binding_guards(parts, subject)});
+                              std::move(bindings), binding_guards(parts, subject),
+                              operand->first});
             const auto names = bound_names(parts);
             bound_names_.insert(bound_names_.end(), names.begin(), names.end());
         }

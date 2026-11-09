@@ -120,6 +120,8 @@ struct cpp1_condition_operand final {
     std::string test;
     std::string bindings;
     std::vector<std::string> guards;
+    // The operand's first token.
+    std::size_t first = 0;
 };
 
 // The operands of `condition`, whose pattern test `k` holds its subject in

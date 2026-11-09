@@ -1114,6 +1114,27 @@ auto has_pattern_test(const parsed_expression& condition) -> bool {
     return !condition.empty() && has_pattern_test(condition.tree().root);
 }
 
+// Begins the text of `operand` of `condition`, indented by `indent`: after the
+// operand before it, whose source line is `line`, when it is on that line too,
+// else on a line of its own at its source line.
+auto begin_condition_operand(const lowering_options& options, line_text& output,
+                             const statement& statement, const parsed_expression& condition,
+                             const cpp1_condition_operand& operand, std::uint32_t& line,
+                             const std::string& indent) -> void {
+    const auto begin = condition.position_of(operand.first);
+    const auto operand_line = begin ? begin->line : 0;
+    if (!output.ends_with_newline()) {
+        if (operand_line == line) {
+            output += " ";
+            return;
+        }
+        output += "\n";
+    }
+    place_on_line(options, output, statement, operand_line);
+    output += indent;
+    line = operand_line;
+}
+
 // An `if` whose condition binds (experiment `condition-bindings`): a nested
 // `if` for each pattern test and each run of other operands, and with an
 // `else`, a flag that the body sets. A body that ends with `return`, `break` or
@@ -1141,31 +1162,37 @@ auto render_bound_if(const statement& statement, const cpp1_expression_options& 
     const auto base = wrap ? depth + 1 : depth;
     if (flagged) output += indent(base) + "bool " + flag + " = false;\n";
     auto level = base;
+    auto line = std::uint32_t{0};
     auto pending = std::string{};
+    const cpp1_condition_operand* pending_first = nullptr;
     const auto flush = [&] {
         if (pending.empty()) return;
-        output += indent(level++) + "if (" + pending + ") {\n";
+        begin_condition_operand(expression_options, output, statement, form.condition,
+                                *pending_first, line, indent(level++));
+        output += "if (" + pending + ") {";
         pending.clear();
     };
     for (const auto& operand : operands) {
         if (operand.subject.empty()) {
+            if (pending.empty()) pending_first = &operand;
             pending += (pending.empty() ? "" : " && ") + operand.test;
             continue;
         }
         flush();
         const auto name = std::string{generated_name_prefix} + "subject_" + suffix + "_" +
             std::to_string(&operand - operands.data());
-        output += indent(level) + "if (auto&& " + name + " = " + operand.subject + "; " +
-            operand.test + ") {\n";
-        ++level;
+        begin_condition_operand(expression_options, output, statement, form.condition, operand,
+                                line, indent(level++));
+        output += "if (auto&& " + name + " = " + operand.subject + "; " + operand.test + ") {";
         if (!operand.guards.empty()) {
-            output += indent(level++);
-            for (const auto& guard : operand.guards) output += "if constexpr (" + guard + ") ";
-            output += "{\n";
+            ++level;
+            for (const auto& guard : operand.guards) output += " if constexpr (" + guard + ")";
+            output += " {";
         }
-        output += indent(level) + operand.bindings + "\n";
+        output += " " + operand.bindings;
     }
     flush();
+    output += "\n";
     if (flagged) output += indent(level) + flag + " = true;\n";
     auto then_options = expression_options;
     for (const auto& nested : form.body) {
@@ -1197,26 +1224,39 @@ auto render_bound_while(const statement& statement,
     const auto prefix = std::string{generated_name_prefix} + "subject_" +
         generated_suffix(statement) + "_";
     const auto operands = render_cpp1_condition(form.condition, condition_options, prefix);
-    output += std::string(depth * 4, ' ') + (next.empty() ? std::string{"while (true) {\n"}
-                                                          : "for (;; " + next + ") {\n");
+    if (next.empty()) {
+        output += std::string(depth * 4, ' ') + "while (true) {\n";
+    }
+    else {
+        // The next clause is on its line.
+        const auto begin = form.next.position_of(0);
+        output += std::string(depth * 4, ' ') + "for (;;";
+        output += continue_on_line(expression_options, output, statement,
+                                   begin ? begin->line : 0)
+            ? std::string((depth + 1) * 4, ' ') : std::string{" "};
+        output += next + ") {\n";
+    }
     auto level = depth + 1;
     const auto indent = [&] { return std::string(level * 4, ' '); };
+    auto line = std::uint32_t{0};
     for (const auto& operand : operands) {
+        begin_condition_operand(expression_options, output, statement, form.condition, operand,
+                                line, indent());
         if (!operand.subject.empty()) {
-            output += indent() + "auto&& " + prefix + std::to_string(&operand - operands.data()) +
-                " = " + operand.subject + ";\n";
+            output += "auto&& " + prefix + std::to_string(&operand - operands.data()) +
+                " = " + operand.subject + "; ";
         }
-        output += indent() + "if (!(" + operand.test + ")) break;\n";
+        output += "if (!(" + operand.test + ")) break;";
         if (!operand.guards.empty()) {
-            output += indent();
             for (const auto& guard : operand.guards) {
-                output += "if constexpr (!(" + guard + ")) break; else ";
+                output += " if constexpr (!(" + guard + ")) break; else";
             }
-            output += "{\n";
+            output += " {";
             ++level;
         }
-        if (!operand.bindings.empty()) output += indent() + operand.bindings + "\n";
+        if (!operand.bindings.empty()) output += " " + operand.bindings;
     }
+    output += "\n";
     auto loop_options = expression_options;
     render_labeled_iteration(cpp1_label(form), form.body, output, level, loop_options);
     while (level > depth) {
