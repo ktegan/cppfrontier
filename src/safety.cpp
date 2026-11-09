@@ -3934,6 +3934,11 @@ auto check_namespace_object_reads(const ir_program& program, const scope_model& 
             objects.push_back(&declaration);
         }
     });
+    // The position of the last object that declares each symbol.
+    auto last_of = std::unordered_map<symbol_id, std::size_t>{};
+    for (auto index = std::size_t{0}; index < objects.size(); ++index) {
+        last_of[objects[index]->symbol] = index;
+    }
     for (auto reader = objects.begin(); reader != objects.end(); ++reader) {
         const auto& text = (*reader)->body;
         if (text.empty()) continue;
@@ -3946,9 +3951,11 @@ auto check_namespace_object_reads(const ir_program& program, const scope_model& 
             if (reported || address_taken(in, after)) return;
             const auto* entry = scopes.lookup(name, point);
             if (entry == nullptr) return;
-            const auto later = std::find_if(std::next(reader), objects.end(),
-                [&](const ir_declaration* object) { return object->symbol == entry->symbol; });
-            if (later == objects.end()) return;
+            const auto last = last_of.find(entry->symbol);
+            if (last == last_of.end() ||
+                last->second <= static_cast<std::size_t>(reader - objects.begin())) {
+                return;
+            }
             reported = true;
             diagnostics.push_back({"use-before-initialization", diagnostic_severity::error, at,
                 "'" + name + "' is used before it was initialized (namespace-scope "
