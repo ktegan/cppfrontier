@@ -621,7 +621,7 @@ auto nonlocal_options(cpp1_expression_options options) -> cpp1_expression_option
 // would be a lambda, which differs in each declaration of the template.
 auto render_requires_clause(
     const ir_declaration& declaration, const scope_model* scopes,
-    const std::vector<cpp1_expression_options::wrapped_parameter>& wrapped = {}) -> std::string {
+    const wrapped_parameter_list& wrapped = {}) -> std::string {
     auto options = nonlocal_options({});
     if (scopes != nullptr && declaration.symbol != invalid_symbol) {
         options.scopes = scopes;
@@ -1826,8 +1826,7 @@ auto render_statement_text(const statement& statement, line_text& output, int de
                       name) != expression_options.deferred_names.end();
         const auto owned = expression_options.plan != nullptr &&
             expression_options.plan->value_returns.contains(statement_key(statement));
-        const auto deferred_local = std::ranges::any_of(expression_options.wrapped_parameters,
-            [&](const auto& value) { return value.name == name; });
+        const auto deferred_local = expression_options.wrapped_parameters.find(name) != nullptr;
         if (owned && (deferred_read || deferred_local)) {
             // The `decltype(auto)` result is a value: a copy, or the moved
             // value of a deferred local, which is an object.
@@ -2212,18 +2211,18 @@ auto join_conditions(const std::vector<constraint_condition>& conditions) -> std
 
 auto function_constraint(
     const ir_declaration& declaration, const scope_model* scopes,
-    const std::vector<cpp1_expression_options::wrapped_parameter>& wrapped = {}) -> std::string {
+    const wrapped_parameter_list& wrapped = {}) -> std::string {
     auto conditions = template_parameter_conditions(declaration);
     if (!declaration.requires_clause.empty()) {
         // The function's own `out` parameters come first.
-        auto names = std::vector<cpp1_expression_options::wrapped_parameter>{};
+        auto names = wrapped_parameter_list{};
         for (const auto& parameter : declaration.parameters) {
             if (parameter.passing == passing_style::out && !is_this_parameter(parameter) &&
                 !parameter.type.is_wildcard()) {
                 names.push_back({parameter.name, render_cpp1_type(parameter.type), true, nullptr});
             }
         }
-        names.insert(names.end(), wrapped.begin(), wrapped.end());
+        for (const auto& value : wrapped) names.push_back(value);
         conditions.push_back({render_requires_clause(declaration, scopes, names)});
     }
     for (std::size_t index = 0; index < declaration.parameters.size(); ++index) {
@@ -2418,7 +2417,7 @@ auto render_constraint(const ir_declaration& declaration, const scope_model* sco
 
 auto render_function_constraint(
     const ir_declaration& declaration, const scope_model* scopes,
-    const std::vector<cpp1_expression_options::wrapped_parameter>& wrapped = {}) -> std::string {
+    const wrapped_parameter_list& wrapped = {}) -> std::string {
     const auto conditions = function_constraint(declaration, scopes, wrapped);
     if (conditions.empty()) return {};
     return " requires (" + conditions + ")";

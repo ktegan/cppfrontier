@@ -488,9 +488,7 @@ private:
 
     [[nodiscard]] auto wrapped(std::string_view name) const
         -> const cpp1_expression_options::wrapped_parameter* {
-        const auto found = std::find_if(options_.wrapped_parameters.begin(),
-            options_.wrapped_parameters.end(), [&](const auto& value) { return value.name == name; });
-        return found == options_.wrapped_parameters.end() ? nullptr : &*found;
+        return options_.wrapped_parameters.find(name);
     }
 
     [[nodiscard]] auto constructs(std::size_t index) const -> bool {
@@ -2201,18 +2199,15 @@ auto applicable(const parsed_expression& expression, cpp1_expression_options opt
     // same name, does not apply. A string literal or a function expression may
     // name any through an interpolation or a capture.
     const auto& tokens = expression.tree().tokens;
-    auto named = std::unordered_set<std::string_view>{};
+    auto named = std::set<std::string, std::less<>>{};
     auto opaque = false;
     for (const auto& token : tokens) {
         opaque = opaque || token.kind == expression_token_kind::string ||
             token.text.starts_with("__cpp2_function_expression_");
-        if (token.kind == expression_token_kind::identifier) named.insert(token.text);
+        if (token.kind == expression_token_kind::identifier) named.emplace(token.text);
     }
-    std::erase_if(options.wrapped_parameters, [&](const auto& parameter) {
-        if (!opaque && !named.contains(parameter.name)) return true;
-        return options.scopes != nullptr && parameter.entry != nullptr && options.point.valid() &&
-            options.scopes->lookup(parameter.name, options.point) != parameter.entry;
-    });
+    options.wrapped_parameters = options.wrapped_parameters.applied(
+        opaque ? std::nullopt : std::optional{std::move(named)}, options.scopes, options.point);
     return options;
 }
 
@@ -2305,7 +2300,7 @@ auto decltype_operand(std::string_view text) -> std::optional<std::pair<std::str
 }
 
 auto declared_types(type_id type,
-                    const std::vector<cpp1_expression_options::wrapped_parameter>& wrapped,
+                    const wrapped_parameter_list& wrapped,
                     const scope_model* scopes, scope_point point, int depth) -> type_id {
     const auto operand = type.kind == type_kind::decltype_of || type.kind == type_kind::cpp1
         ? decltype_operand(type.text) : std::nullopt;
@@ -2323,9 +2318,8 @@ auto declared_types(type_id type,
             }
         }
         else {
-            const auto found = std::find_if(wrapped.begin(), wrapped.end(),
-                [&](const auto& value) { return value.name == name; });
-            if (found != wrapped.end() && found->type != "auto") declared = found->type;
+            const auto* found = wrapped.find(name);
+            if (found != nullptr && found->type != "auto") declared = found->type;
         }
         if (declared.empty()) return type;
         auto result = type_id{};
@@ -2348,7 +2342,7 @@ auto declared_types(type_id type,
 }
 
 auto with_declared_types(
-    type_id type, const std::vector<cpp1_expression_options::wrapped_parameter>& wrapped)
+    type_id type, const wrapped_parameter_list& wrapped)
     -> type_id {
     return declared_types(std::move(type), wrapped, nullptr, {}, 0);
 }
