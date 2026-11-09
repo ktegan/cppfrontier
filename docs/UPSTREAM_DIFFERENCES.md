@@ -1027,7 +1027,8 @@ these differences.
   group. A backslash before any non-word character quotes it, escapes
   inside a bracketed class are read as Perl reads them, `^` negates only first
   in a class, a `-` next to a class such as `\d` is literal, and `\x` without
-  braces takes at most two hexadecimal digits. As in Perl, a `{` that does
+  braces takes at most two hexadecimal digits, while blanks may surround the
+  digits in braces (`\x{ 41 }`, `\o{ 101 }`). As in Perl, a `{` that does
   not start a quantifier `{n}`, `{n,}`, `{,m}` or `{n,m}` after an element is
   a literal character (`a{2B`, `x|{2}`), except right after a letter escape
   such as `\d`, where it is an error, and a bound with a leading zero, a

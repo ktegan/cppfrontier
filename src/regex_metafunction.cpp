@@ -953,7 +953,8 @@ auto escaped_char(char c) -> char {
 auto is_hex_digit(char c) -> bool { return std::isxdigit(static_cast<unsigned char>(c)) != 0; }
 
 // The number of `\x62` or `\x{62}`, at the `x`; `brackets` tells which form. As in
-// Perl, `\x` without brackets takes at most two digits, so `\x4g` is `\x04` and `g`.
+// Perl, `\x` without brackets takes at most two digits, so `\x4g` is `\x04` and `g`,
+// and blanks may surround the digits in brackets.
 auto hexadecimal_number(parse_context& ctx, int& number, bool& brackets) -> bool {
     if (!ctx.next()) return ctx.fail("x escape without number.");
     auto number_str = std::string{};
@@ -961,6 +962,7 @@ auto hexadecimal_number(parse_context& ctx, int& number, bool& brackets) -> bool
     if (brackets) {
         ctx.next();
         if (!ctx.grab_until('}', number_str)) return ctx.fail("No ending bracket for \\x");
+        number_str = trim_copy(number_str);
     }
     else {
         if (!is_hex_digit(ctx.current())) return ctx.fail("Missing hexadecimal digits after \\x.");
@@ -977,13 +979,14 @@ auto hexadecimal_number(parse_context& ctx, int& number, bool& brackets) -> bool
     return byte_number(ctx, number);
 }
 
-// The number of `\o{142}`, at the `o`.
+// The number of `\o{142}` or `\o{ 142 }`, at the `o`.
 auto octal_number(parse_context& ctx, int& number) -> bool {
     if (!ctx.next()) return ctx.fail("o escape without number.");
     if (ctx.current() != '{') return ctx.fail("Missing opening bracket for \\o.");
     auto number_str = std::string{};
     ctx.next();
     if (!ctx.grab_until('}', number_str)) return ctx.fail("No ending bracket for \\o");
+    number_str = trim_copy(number_str);
     if (number_str.find_first_not_of("01234567") != std::string::npos ||
         !string_to_int(number_str, number, 8)) {
         return ctx.fail("Could not convert octal to int.");
