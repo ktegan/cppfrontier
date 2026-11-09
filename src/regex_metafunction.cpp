@@ -1365,9 +1365,9 @@ auto group_parse(parse_context& ctx) -> token_ptr {
             auto comment = std::string{};
             ctx.next();
             if (!ctx.grab_until(")", comment)) return ctx.error("Group without closing bracket.");
-            // The comment stays with the previous token, so a following range applies to it.
+            // The comment stays with the previous element, so a following range applies to it.
             auto text = std::make_shared<empty_token>("(?#" + comment + ")");
-            if (!ctx.has_token()) return text;
+            if (!ctx.has_element()) return text;
             return std::make_shared<list_token>(token_vec{ctx.pop_token(), text});
         }
         else if (ctx.current() == '|') {

@@ -1060,6 +1060,8 @@ these differences.
   rejects. With `i`, `[:^upper:]` and `[:^lower:]` match no letter, as in Perl.
 - With `i`, `@regex` matches a letter after an escape such as `\n` in either
   case (`/\na/i` matches `\nA`); upstream matches it in its own case only.
+- A `@regex` range after a comment that follows no element, as in `x|(?#c){2}`, is
+  literal text, as in Perl; upstream repeats the empty comment.
 - `@regex` objects' `search(str, start)`, `match(str, start)` and
   `find_all(f, str, start)`, also with a length, search `str` from `start` as
   Perl does from pos(): `\G` matches at `start`, `^`, `\A`, `\b` and
