@@ -3465,7 +3465,7 @@ auto apply_reflection(ir_program input, const experiment_set& experiments) -> re
         }
         // Contracts are checked in a body, so a pure virtual or defaulted
         // function would drop them.
-        if (value.kind == declaration_kind::function && !value.contracts.empty() &&
+        else if (value.kind == declaration_kind::function && !value.contracts.empty() &&
             value.body.empty() && !value.function_statements && value.cpp1_body.empty()) {
             result.diagnostics.push_back({
                 "contract-without-body", diagnostic_severity::error, value.span,

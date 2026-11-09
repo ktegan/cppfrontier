@@ -146,6 +146,31 @@ private:
 
     auto skip_declaration() -> void { skip_member(index_); }
 
+    // Whether a member begins a statement rather than a declaration: at a
+    // statement keyword, `static_assert`, `++`, `--`, `::` or a dereference
+    // `p*`, or at a name that a call, subscript, member, scope or an operator
+    // other than `=` follows. `name = value` reads as a declaration missing its
+    // ':', except after a statement.
+    auto begins_member_statement(bool after_statement) const -> bool {
+        if (at_eof()) return false;
+        const auto& current = token_at(index_);
+        constexpr auto keywords = std::array<std::string_view, 8>{
+            "return", "break", "continue", "throw", "if", "while", "do", "for"};
+        if (current.kind == token_kind::keyword && !current.escaped_identifier) {
+            return std::ranges::find(keywords, current.text) != keywords.end();
+        }
+        if (current.text == "static_assert" || current.text == "++" || current.text == "--" || current.text == "::" ||
+            current.kind == token_kind::pointer_dereference) {
+            return true;
+        }
+        if (!is_declaration_name(current)) return false;
+        constexpr auto continuations = std::array<std::string_view, 18>{
+            "(", "[", ".", "::", "->", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=",
+            ">>=", "<<", "++", "--"};
+        return std::ranges::find(continuations, token_at(index_ + 1).text) != continuations.end() ||
+            (after_statement && token_at(index_ + 1).text == "=");
+    }
+
     // An operator Cpp2 cannot declare is diagnosed and skipped, through its
     // body: a Cpp1 conversion function `operator T`, `operator new`,
     // `operator delete`, `operator co_await`, and a literal operator `operator "" _x`.
@@ -761,6 +786,8 @@ private:
                 : declaration_scope::type_scope;
         }
         ++index_;
+        // Of consecutive statements, only the first is reported.
+        auto after_statement = false;
         while (!at_eof() && token_at(index_).text != "}") {
             const auto before = index_;
             auto member = std::make_unique<declaration>();
@@ -831,6 +858,18 @@ private:
             }
             if (skip_unsupported_operator()) continue;
             if (skip_misplaced_statement()) continue;
+            if (begins_member_statement(after_statement)) {
+                if (!std::exchange(after_statement, true)) {
+                    add_diagnostic("statement-scope", token_at(index_).span,
+                                   "a statement must be inside a function body - a " +
+                                       std::string{output.kind == declaration_kind::type
+                                                       ? "type" : "namespace"} +
+                                       " body holds only declarations");
+                }
+                skip_member(index_);
+                continue;
+            }
+            after_statement = false;
             if (token_at(index_).text == ";") {
                 diagnose_empty_declaration();
                 ++index_;
@@ -1051,8 +1090,9 @@ private:
     }
 
     // The end of the value at `begin`: its `;`, or a later position where
-    // `stop` holds. A value with a bracket left open ends at the first `;`
-    // after the bracket.
+    // `stop` holds. A value with a `(` or `[` left open ends at the first `;`
+    // after the bracket; one with a `{` left open, which holds statements or
+    // alternatives, holds the rest of the text.
     template<class Stop>
     auto value_end(std::size_t begin, Stop stop) -> std::size_t {
         auto unclosed = std::optional<std::size_t>{};
@@ -1061,6 +1101,10 @@ private:
                 return token_at(position).text == ";" || (position != begin && stop(position));
             },
             [&](std::size_t open) { if (!unclosed) unclosed = open; });
+        if (unclosed && token_at(*unclosed).text == "{") {
+            add_diagnostic("unmatched-open-brace", token_at(*unclosed).span, "expected '}'");
+            return context_.token_count() - 1;
+        }
         return unclosed ? parser_detail::unclosed_end(tokens_, *unclosed, end) : end;
     }
 

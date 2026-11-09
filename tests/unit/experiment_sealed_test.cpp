@@ -184,15 +184,15 @@ TEST_CASE("@sealed is unsupported without the experiment", "[experiments][sealed
     CHECK(find_diagnostic(off, "unsupported-metaclass") != nullptr);
     CHECK(off.cpp1.empty());
 
-    // With patterns alone, a @sealed type is not a sum type.
+    // With patterns alone, a @sealed type is not a sum type, and the missing
+    // `is _` that follows from it is not reported.
     auto options = cppfrontier::translation_options{};
     REQUIRE(options.experiments.enable("patterns"));
     const auto patterns = cppfrontier::translator{}.translate_source(
         std::string{shapes_source} + std::string{describe_source}, options);
     CHECK(find_diagnostic(patterns, "unsupported-metaclass") != nullptr);
     CHECK(find_diagnostic(patterns, "inspect-not-exhaustive") == nullptr);
-    CHECK(std::count_if(patterns.diagnostics.begin(), patterns.diagnostics.end(),
-        [](const cppfrontier::diagnostic& value) { return value.code == "invalid-inspect"; }) == 2);
+    CHECK(find_diagnostic(patterns, "invalid-inspect") == nullptr);
 }
 
 TEST_CASE("@sealed counts a derived type spelling its base qualified",

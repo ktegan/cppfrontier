@@ -1390,14 +1390,69 @@ TEST_CASE("a value type's generated default constructor names itself when it can
                            "    x: int = 0;\n}\n").has_errors());
 }
 
-TEST_CASE("after a brace without its match only the unmatched braces are reported",
+TEST_CASE("after a brace without its match only the unmatched braces and the first error are "
+          "reported", "[validation][recovery][hunt]") {
+    const auto reported = [](const std::string& source) {
+        auto out = std::vector<std::string>{};
+        for (const auto& issue : translates(source).diagnostics) {
+            out.push_back(std::to_string(issue.span.begin.line) + ":" +
+                          std::to_string(issue.span.begin.column) + " " + issue.code);
+        }
+        return out;
+    };
+    using list = std::vector<std::string>;
+    CHECK(reported("main: () = {\n    x := 1;\n    }\n    y := 2;\n    z := 3;\n}\n") ==
+          list{"4:5 namespace-scope-object-requires-type", "6:1 unmatched-close-brace"});
+    CHECK(reported("t: type = {\n    f: (this) = { }\n    }\n    g: (this) = { }\n"
+                   "    h: (this) = { }\n}\n") ==
+          list{"4:9 this-parameter-scope", "6:1 unmatched-close-brace"});
+    CHECK(reported("t: type = {\n    f: (this) = {\n        x := 1;\n    g: (this) = { }\n"
+                   "    h: (this) = { }\n}\nmain: () = { }\n") ==
+          list{"1:11 unterminated-block"});
+    // A member whose `{` is missing reports its first statement.
+    CHECK(reported("t: type = {\n    f: (this) =\n        x := 1;\n        y := 2;\n    }\n}\n") ==
+          list{"3:11 incomplete-expression", "6:1 unmatched-close-brace"});
+    // Only the first error is reported with the unmatched brace.
+    CHECK(reported("a: int = 1 +;\nmain: () = {\n    x: int;\n    f(x);\n}\n}\n") ==
+          list{"1:12 incomplete-expression", "6:1 unmatched-close-brace"});
+    // A requires expression's `{` left open is the unmatched brace.
+    CHECK(reported("c: <T> concept = requires (c: T, inout m: T) {\n    c.begin();\n"
+                   "    m.clear();\nmain: () = {\n    x := 1;\n}\n") ==
+          list{"1:46 unmatched-open-brace"});
+    CHECK(reported("f: <T> (x: T) -> bool = requires (x: T {\n    x + x;\n};\n") ==
+          list{"1:34 unmatched-open-parenthesis"});
+}
+
+TEST_CASE("a function without a body that has contracts reports only its missing body",
           "[validation][recovery][hunt]") {
-    CHECK(rejects_once("main: () = {\n    x := 1;\n    }\n    y := 2;\n}\n",
-                       "unmatched-close-brace", 5, 1));
-    CHECK(rejects_once("t: type = {\n    f: (this) = { }\n    }\n    g: (this) = { }\n}\n",
-                       "unmatched-close-brace", 5, 1));
-    CHECK(rejects_once("t: type = {\n    f: (this) = {\n        x := 1;\n    g: (this) = { }\n}\n"
-                       "main: () = { }\n", "unterminated-block", 1, 11));
+    CHECK(rejects_once("f: (x: int) -> int pre(x > 0);\n", "missing-function-body", 1, 1));
+}
+
+TEST_CASE("a run of statements in a type or namespace body is reported at its first",
+          "[validation][recovery][hunt]") {
+    const auto reported = [](const std::string& source) {
+        auto out = std::vector<std::string>{};
+        for (const auto& issue : translates(source).diagnostics) {
+            out.push_back(std::to_string(issue.span.begin.line) + " " + issue.code);
+        }
+        return out;
+    };
+    using list = std::vector<std::string>;
+    CHECK(reported("t: type = {\n    x: int = 0;\n    f(x);\n    x = 2;\n    if x { }\n"
+                   "    return x;\n    std::cout << x;\n    ++x;\n    y: int = 1;\n"
+                   "    for v do (e) { }\n}\nN: namespace = {\n    f(1);\n    g(2);\n}\n"
+                   "K: namespace = {\n    ::N::f(1);\n}\nL: namespace = {\n    p* = 1;\n"
+                   "    N::p* = 1;\n}\n") ==
+          list{"3 statement-scope", "8 cpp1-prefix-increment", "10 statement-scope", "13 statement-scope",
+               "17 statement-scope", "20 statement-scope"});
+    // `static_assert` begins a statement, and after one so does `name = value`.
+    CHECK(reported("t: type = {\n    static_assert(true);\n    x = 1;\n    static_assert(1 > 0);\n"
+                   "    y: int = 0;\n    y = 2;\n}\n") ==
+          list{"2 statement-scope", "6 missing-declaration-separator"});
+    CHECK(translates("t: type = {\n    f(1);\n}\n").diagnostics.front().message ==
+          "a statement must be inside a function body - a type body holds only declarations");
+    // A name that a declaration's ':' does not follow is still reported as such.
+    CHECK(rejects_once("t: type = {\n    a b;\n}\n", "missing-declaration-separator", 2, 5));
 }
 
 TEST_CASE("an alias or an object without an initializer reports its missing ';' at the end of "
@@ -1702,6 +1757,48 @@ TEST_CASE("a mixed 'is' and 'as' or a missing 'is _' is not reported after a dro
         "    is Tree::Node(n) = n;\n};\n", options);
     REQUIRE(result.diagnostics.size() == 1);
     CHECK(result.diagnostics.front().span.begin.line == 1);
+}
+
+TEST_CASE("a missing 'is _' is not reported after a metafunction fails",
+          "[validation][recovery][hunt]") {
+    auto options = cppfrontier::translation_options{};
+    REQUIRE(options.experiments.enable("adt"));
+    REQUIRE(options.experiments.enable("patterns"));
+    const auto result = cppfrontier::translator{}.translate_source(
+        "Shape: @adt type = {\n    Circle: (r: double);\n    Circle: (r: double);\n"
+        "    Rect: (w: double);\n}\n"
+        "a: (s: Shape) -> int = inspect s -> int { is Shape::Circle = 1; is Shape::Rect = 2; };\n"
+        "b: (s: Shape) -> int = inspect s -> int { is Shape::Rect = 2; };\n", options);
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics.front().code == "adt-duplicate-case");
+}
+
+TEST_CASE("a catch without a try is reported once for its handlers, and its block read on",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    catch (e: int) { }\n    catch (_) { }\n    x := 1;\n}\n",
+                       "catch-without-try", 2, 5));
+    const auto apart = translates("main: () = {\n    catch (_) { }\n    x := 1;\n    catch (_) { }\n}\n");
+    CHECK(apart.diagnostics.size() == 2);
+    CHECK(rejects_once("main: () = {\n    x := 1;\n    catch (e: int) { x = 2; }\n    y := x;\n}\n",
+                       "catch-without-try", 3, 5));
+    CHECK(rejects_once("main: () = {\n    catch (_) { }\n}\n", "catch-without-try", 2, 5));
+}
+
+TEST_CASE("an initializer or expression body with a '{' left open is reported at the brace",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("c: (t: int) -> int = inspect t -> int {\n    is 1 = 2;\n    is 2 = 3;\n"
+                       "    is _ = 4;\n\nmain: () = {\n    x := 1;\n}\n",
+                       "unmatched-open-brace", 1, 39));
+    CHECK(rejects_once("v: std::vector<int> = {1, 2;\nmain: () = { }\n", "unmatched-open-brace", 1, 23));
+}
+
+TEST_CASE("a list that does not parse is reported at its fault, not at a ',' between items",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    v: std::vector<int> = (1, 2, x :int = 4, 5);\n}\n",
+                       "incomplete-expression", 2, 36));
+    CHECK(rejects_once("main: () = {\n    v := g(1,\n        2,\n        static_assert(3);\n"
+                       "        4);\n}\n", "incomplete-expression", 4, 25));
+    CHECK(rejects_once("main: () = {\n    v := g(1, , 2);\n}\n", "incomplete-expression", 2, 13));
 }
 
 TEST_CASE("a requires clause with a '(' left open is reported there, and the body still read",

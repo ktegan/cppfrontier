@@ -349,6 +349,8 @@ struct block_parser final {
     std::size_t depth;
     std::size_t statement_begin = index;
     bool saw_expression_start = false;
+    // The `}` of the block of a `catch` reported as having no `try`.
+    std::optional<std::size_t> orphan_handler_end;
     std::string current_label;
     // The last `if` an `else` attached to, which continues the else-if chain
     // of `chain_top`, so that each `else` walks only the chain's new links.
@@ -500,6 +502,27 @@ auto block_parser::parse_statement(const token& current) -> step {
         return parse_loop_or_branch(context.token_at(index), false);
     }
     if (current.kind == token_kind::keyword && current.text == "else") return parse_else(current);
+    // A `catch` with no `try` before it is reported, once for the handlers
+    // that follow it, and its block read on.
+    if (current.kind == token_kind::keyword && current.text == "catch") {
+        if (!orphan_handler_end || index != *orphan_handler_end + 1) {
+            context.add_diagnostic("catch-without-try", diagnostic_severity::error, current.span,
+                                   "'catch' must follow a 'try' block");
+        }
+        orphan_handler_end.reset();
+        ++index;
+        if (context.token_at(index).text == "(") {
+            if (const auto close = bracket_close(tokens, index, tokens.size() - 1)) {
+                index = *close + 1;
+            }
+        }
+        if (context.token_at(index).text == "{") {
+            orphan_handler_end = bracket_close(tokens, index, tokens.size() - 1);
+        }
+        statement_begin = index;
+        saw_expression_start = false;
+        return step::next;
+    }
     if (current.text == "break" || current.text == "continue") return parse_jump(current);
     if (current.text == ";") {
         if (statement_begin == index && !saw_expression_start) {
