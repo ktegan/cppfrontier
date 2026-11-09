@@ -60,8 +60,21 @@ enum class angle_rule : std::uint8_t { expression, type, declaration };
     -> std::string;
 
 // The tokens of each interpolation's expression in the string literal `value`,
-// without its format specification, at their source positions.
-[[nodiscard]] auto interpolation_tokens(const token& value) -> std::vector<token_list>;
+// without its format specification, at their source positions. `written` is
+// how the source spells `value` when its text names function expressions.
+[[nodiscard]] auto interpolation_tokens(const token& value, std::string_view written = {})
+    -> std::vector<token_list>;
+
+// The `$` of the first capture in an interpolation of the string literal
+// `value`, also in a string literal there, or nullopt.
+[[nodiscard]] auto interpolated_capture(const token& value) -> std::optional<source_span>;
+
+// The repeated, invalid and nested captures in the interpolations of the string
+// literal `value`, also in a string literal there, at their `$`; a nested
+// capture is reported with `nested_message`.
+[[nodiscard]] auto interpolated_capture_problems(const token& value,
+                                                 std::string_view nested_message)
+    -> std::vector<diagnostic>;
 
 // The tokens of `text` at their source positions, or none when the text does
 // not know where it begins.
@@ -227,10 +240,15 @@ public:
     [[nodiscard]] auto expression(std::string text,
                                   std::optional<source_position> begin = std::nullopt) const
         -> parsed_expression {
-        return parsed_expression{std::move(text), experiment_enabled("try-operator"),
-                                 experiment_enabled("comprehension"),
-                                 experiment_enabled("condition-bindings"), begin};
+        auto result = parsed_expression{std::move(text), experiment_enabled("try-operator"),
+                                        experiment_enabled("comprehension"),
+                                        experiment_enabled("condition-bindings"), begin};
+        if (begin) locate_rewritten(result, *begin);
+        return result;
     }
+    // Marks the tokens of `text`, which begins at `begin`, that stand for the
+    // source text a replacement covers.
+    auto locate_rewritten(parsed_expression& text, source_position begin) const -> void;
     // The expression `name = value;`, or `name;` when `value` is empty. A
     // declared `not`, `is` or other word that an expression reads as an
     // operator or statement is written escaped, so that it is a name there.
@@ -311,6 +329,9 @@ public:
     // Reports an access specifier at `index` before a declaration outside a
     // type; returns whether there was one.
     auto diagnose_misplaced_access(std::size_t index) -> bool;
+    // Reports a Cpp1 specifier such as `virtual` or `constexpr` before a
+    // Cpp2 declaration's name.
+    auto diagnose_cpp1_specifier(std::size_t index) -> bool;
     // Reports the contract keyword `pre`, `post` or `assert` at `index` when
     // its condition follows without parentheses, as in `pre x > 0`.
     auto diagnose_unparenthesized_contract(std::size_t index) -> bool;

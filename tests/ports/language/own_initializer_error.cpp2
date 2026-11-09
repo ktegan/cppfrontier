@@ -1,12 +1,16 @@
 // Source: Cpp1 examples that read a variable in its own initializer.
 // A declaration's name is in scope in its initializer, where it names the
-// object being initialized; using it there is an error at every scope,
+// object being initialized; using it there is an error at every scope and
+// for a '==' constant,
 // reported at the use, a capture included.
-// expect-error: (16,18): error: 'x' cannot be used in its own initializer
-// expect-error: (10,10): error: 'g' cannot be used in its own initializer
-// expect-error: (11,29): error: 'm' cannot be used in its own initializer
-// expect-error: (19,11): error: 'z' cannot be used in its own initializer
-// expect-error: (20,23): error: 'f' cannot be used in its own initializer
+// expect-error: (20,18): error: 'x' cannot be used in its own initializer
+// expect-error: (14,10): error: 'g' cannot be used in its own initializer
+// expect-error: (15,29): error: 'm' cannot be used in its own initializer
+// expect-error: (23,11): error: 'z' cannot be used in its own initializer
+// expect-error: (24,23): error: 'f' cannot be used in its own initializer
+// expect-error: (26,11): error: 'h' cannot be used in its own initializer
+// expect-error: (27,30): error: 'k' cannot be used in its own initializer
+// expect-error: (28,21): error: 'y' cannot be used in its own initializer
 g: int = g + 1;
 S: type = { public m: int = m + 1; }
 
@@ -19,3 +23,6 @@ main: () = {
     (z := z + 1) { std::cout << z << "\n"; }
     f := :() -> int = f$();
 }
+h: i32 == h + 1;
+T: type = { public k :== 2 * k; }
+n: () = { y: i32 == y; _ = y; }

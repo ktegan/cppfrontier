@@ -1,0 +1,11 @@
+// Experiment exclusivity (docs/EXPERIMENTS.md): `x`'s type `A` is an alias of
+// `d`, so `x.f(x.v)` calls `d`'s member `f`, which takes `this` as `in`, not
+// the free `f` that takes `x` inout, and it is not a violation.
+// flags: -experiment=exclusivity
+d: @struct type = { v: int = 1; f: (this, y: int) -> int = y + 100; }
+A: type == d;
+f: (inout x: d, y: int) -> int = { x.v = 9; return y; }
+main: () = {
+    x: A = ();
+    std::cout << x.f(x.v) << " " << x.v << "\n";
+}

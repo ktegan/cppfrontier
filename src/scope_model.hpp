@@ -97,7 +97,8 @@ public:
     // Unqualified or qualified lookup of `name` at `point`, through enclosing
     // scopes, members of enclosing types, and `using` declarations.
     [[nodiscard]] auto lookup(std::string_view name, scope_point point) const -> const entry*;
-    // A member of the namespace or type `owner` names.
+    // A member of the namespace or type `owner` names, or of the type an alias
+    // `owner` names, as for a base.
     [[nodiscard]] auto member(const entry& owner, std::string_view name) const -> const entry*;
     // The data member or function `name` of the base `base`, which the type
     // at `point` declares, or of its bases: a base declared here, its template
@@ -229,6 +230,14 @@ private:
     // A `qualifier` lookup, of a name before `::`, finds only namespaces and types.
     [[nodiscard]] auto find_in(std::size_t scope, std::size_t ordinal, std::string_view name,
                                bool qualifier = false, int depth = 0) const -> const entry*;
+    // Whether the scope `scope` is in a type template, its own or an enclosing type's.
+    [[nodiscard]] auto in_type_template(std::size_t scope) const -> bool;
+    // The type declared here that the base `base` names at `point`, through
+    // aliases declared here, its template arguments ignored. `dependent` is
+    // set when the base or an alias is written with template arguments where
+    // `in_template`, or in an alias in a type template, holds.
+    [[nodiscard]] auto base_type(const type_id& base, scope_point point, bool in_template,
+                                 bool& dependent, int depth) const -> const entry*;
     // A member of a base of the type whose scope is `scope`.
     [[nodiscard]] auto find_in_bases(std::size_t scope, std::string_view name, bool qualifier,
                                      int depth) const -> const entry*;

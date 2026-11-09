@@ -473,6 +473,19 @@ private:
         return value;
     }
 
+    // The line breaks around the operator before operand `index` of `node`,
+    // with the indentation after the last, for a rendering that moves the
+    // operator: "" when there are none.
+    [[nodiscard]] auto operator_line_breaks(const expression& node, std::size_t index) const
+        -> std::string {
+        const auto value = leading(node.children[index - 1].last) +
+            leading(node.children[index].first);
+        const auto last = value.rfind('\n');
+        if (last == std::string::npos) return {};
+        return std::string(static_cast<std::size_t>(std::count(value.begin(), value.end(), '\n')),
+                           '\n') + value.substr(last + 1);
+    }
+
     [[nodiscard]] auto wrapped(std::string_view name) const
         -> const cpp1_expression_options::wrapped_parameter* {
         const auto found = std::find_if(options_.wrapped_parameters.begin(),
@@ -599,32 +612,41 @@ private:
             [&](const auto& object) { return named(object) && object.symbol == found->symbol; });
     }
 
-    // The qualifier of an unqualified `name` that no lookup finds, or finds
-    // outside the enclosing type, and that is a data member or function of a
-    // base of that type, which hides the outer name, in a template,
-    // since Cpp1 does not look into a dependent base: `this->`, or the base's
-    // name where there is no `this` or it cannot be used, as in a default
-    // argument or a `requires` clause.
+    // The qualifier of an unqualified `name` that lookup finds as a data
+    // member or function of a base of the enclosing type, or of a type
+    // enclosing it, or does not find or finds outside that type while a base
+    // declares it, in a template, since Cpp1 does not look into a dependent
+    // base: `this->`, or the base's name for a static member, which may be in
+    // a constant expression, and where there is no `this` or it cannot be
+    // used, as in a default argument or a `requires` clause.
     [[nodiscard]] auto base_member_qualifier(std::string_view name) const -> std::string {
         if (options_.scopes == nullptr || !options_.point.valid()) return {};
         const auto& scopes = *options_.scopes;
-        const auto* type = scopes.enclosing_type(options_.point);
-        if (type == nullptr || type->bases.empty()) return {};
-        if (const auto* found = scopes.lookup(name, options_.point);
-            found != nullptr && found != scopes.lookup(name, {type->scope, type->ordinal})) {
-            return {};
-        }
-        auto in_template = false;
-        for (const auto* outer = type; outer != nullptr && !in_template;
-             outer = scopes.enclosing_type({outer->scope, outer->ordinal})) {
-            in_template = outer->is_template;
-        }
-        if (!in_template) return {};
-        for (const auto& base : type->bases) {
-            if (scopes.base_member(base, name, {type->scope, type->ordinal}) == nullptr) continue;
-            return scopes.lookup("this", options_.point) != nullptr && !options_.nonlocal &&
-                    !options_.constant
-                ? std::string{"this->"} : render_cpp1_expression_type(base) + "::";
+        const auto* found = scopes.lookup(name, options_.point);
+        const auto* innermost = scopes.enclosing_type(options_.point);
+        for (const auto* type = innermost; type != nullptr;
+             type = scopes.enclosing_type({type->scope, type->ordinal})) {
+            if (found != nullptr && found != scopes.lookup(name, {type->scope, type->ordinal}) &&
+                (found != scopes.member(*type, name) || scopes.declared_in(*found, *type))) {
+                return {};
+            }
+            if (type->bases.empty()) continue;
+            auto in_template = false;
+            for (const auto* outer = type; outer != nullptr && !in_template;
+                 outer = scopes.enclosing_type({outer->scope, outer->ordinal})) {
+                in_template = outer->is_template;
+            }
+            if (!in_template) return {};
+            for (const auto& base : type->bases) {
+                const auto* member = scopes.base_member(base, name, {type->scope, type->ordinal});
+                if (member == nullptr) continue;
+                const auto non_static = member->kind == scope_model::entry_kind::object
+                    ? !member->is_static_or_alias : scopes.overload_has_this(*member);
+                if (non_static && type != innermost) return {};
+                return non_static && scopes.lookup("this", options_.point) != nullptr &&
+                        !options_.nonlocal && !options_.constant
+                    ? std::string{"this->"} : render_cpp1_expression_type(base) + "::";
+            }
         }
         return {};
     }
@@ -1879,10 +1901,11 @@ private:
             return text == "0" && operand.kind == expression_kind::literal &&
                 operand.last == operand.first + 1;
         };
+        // `breaks` precede the right operand.
         const auto checked = [&](std::size_t index, const std::string& lhs,
-                                 const std::string& rhs) {
+                                 const std::string& rhs, const std::string& breaks) {
             const auto op = operator_text(index);
-            if (op == "==" || !options_.check_comparisons) return lhs + op + rhs;
+            if (op == "==" || !options_.check_comparisons) return lhs + op + breaks + rhs;
             const auto literal = either_sign_literal(node.children[index - 1]) ||
                 either_sign_literal(node.children[index]);
             auto left = lhs;
@@ -1891,17 +1914,18 @@ private:
             else if (zero(node.children[index - 1], lhs)) left = "cpp2::impl::zero";
             return std::string{op == "<" ? "cpp2::impl::cmp_less" : op == "<=" ? "cpp2::impl::cmp_less_eq"
                 : op == ">" ? "cpp2::impl::cmp_greater" : "cpp2::impl::cmp_greater_eq"} +
-                (literal ? "_literal(" : "(") + left + "," + right + ")";
+                (literal ? "_literal(" : "(") + left + "," + breaks + right + ")";
         };
         if (node.children.size() == 2) {
             if (kinds == "e" || !options_.check_comparisons) return std::nullopt;
-            return checked(1, texts[0], texts[1]);
+            return checked(1, texts[0], texts[1], operator_line_breaks(node, 1));
         }
         if (options_.constant) {
             auto body = std::string{};
             for (auto index = std::size_t{1}; index < node.children.size(); ++index) {
                 if (!body.empty()) body += " && ";
-                body += checked(index, texts[index - 1], texts[index]);
+                body += checked(index, texts[index - 1], texts[index],
+                                operator_line_breaks(node, index));
             }
             return "(" + body + ")";
         }
@@ -1913,14 +1937,18 @@ private:
         };
         // Each operand is the argument of a call that the call before it, which
         // returns the next lambda, is sequenced before.
+        // The line breaks before each operand are in the calls.
         auto lambdas = std::string{};
         auto calls = std::string{};
         auto ends = std::string{};
+        auto breaks = std::string{};
         for (auto index = std::size_t{0}; index < node.children.size(); ++index) {
+            if (index > 0) breaks += operator_line_breaks(node, index);
             if (literal(index)) continue;
             lambdas += std::string{calls.empty() ? "[]" : "[&]"} + "(auto&& _" +
                 std::to_string(index) + "){ return ";
-            calls += "(" + texts[index] + ")";
+            calls += "(" + breaks + texts[index] + ")";
+            breaks.clear();
             ends += "; }";
         }
         if (calls.empty()) {
@@ -1928,13 +1956,14 @@ private:
             calls = "()";
             ends = "; }";
         }
+        calls += breaks;
         const auto operand = [&](std::size_t index) {
             return literal(index) ? texts[index] : "_" + std::to_string(index);
         };
         auto body = std::string{};
         for (auto index = std::size_t{1}; index < node.children.size(); ++index) {
             if (!body.empty()) body += " && ";
-            body += checked(index, operand(index - 1), operand(index));
+            body += checked(index, operand(index - 1), operand(index), {});
         }
         return lambdas + body + ends + calls;
     }
@@ -1970,8 +1999,8 @@ private:
             const auto& operand = node.children[index];
             if (result_known && known[index] && (op == "+" || op == "-" || op == "*")) {
                 result = std::string{op == "+" ? "cpp2::checked_add(" : op == "-"
-                    ? "cpp2::checked_sub(" : "cpp2::checked_mul("} + result + ", " + texts[index] +
-                    ")";
+                    ? "cpp2::checked_sub(" : "cpp2::checked_mul("} + result + ", " +
+                    operator_line_breaks(node, index) + texts[index] + ")";
                 checked = true;
                 continue;
             }
@@ -2356,6 +2385,36 @@ auto interpolated_offset(std::string_view literal, std::size_t ordinal, std::siz
     const auto at = detail::read_interpolation(literal, open + 1, close, false,
         [&](char, std::size_t, bool) { return read++ == offset; });
     return at == std::string_view::npos ? close : at;
+}
+
+auto interpolated_token_offset(std::string_view literal, std::size_t ordinal,
+                               const expression_text& parsed, std::size_t token,
+                               std::size_t extra) -> std::size_t {
+    auto at = extra;
+    for (auto index = std::size_t{0}; index <= token && index < parsed.tokens.size(); ++index) {
+        const auto& value = parsed.tokens[index];
+        at += value.leading.size();
+        if (index < token) at += (value.spelling.empty() ? value.text : value.spelling).size();
+    }
+    return interpolated_offset(literal, ordinal, at);
+}
+
+auto interpolated_path_offset(std::string_view literal, std::span<const std::size_t> path)
+    -> std::optional<std::pair<std::size_t, std::size_t>> {
+    if (path.size() < 2) return std::nullopt;
+    const auto nested = interpolated_expressions(literal);
+    if (path[0] >= nested.size()) return std::nullopt;
+    const auto parsed = parse_expression_text(nested[path[0]]);
+    if (path[1] >= parsed.tokens.size()) return std::nullopt;
+    const auto& value = parsed.tokens[path[1]];
+    auto inner = std::pair{std::size_t{0}, value.text.size()};
+    if (path.size() > 2) {
+        const auto found = interpolated_path_offset(value.text, path.subspan(2));
+        if (!found) return std::nullopt;
+        inner = *found;
+    }
+    return std::pair{interpolated_token_offset(literal, path[0], parsed, path[1], inner.first),
+                     inner.second};
 }
 
 auto is_type_subject(const std::vector<expression_token>& tokens, const expression& node,

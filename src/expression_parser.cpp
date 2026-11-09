@@ -9,6 +9,7 @@
 #include <array>
 #include <cctype>
 #include <optional>
+#include <iterator>
 #include <utility>
 
 namespace cppfrontier {
@@ -1335,15 +1336,47 @@ auto parse_expression_text(std::string_view text, bool try_operator, bool compre
 auto parsed_expression::position_of(std::size_t index) const -> std::optional<source_position> {
     if (!begin_ || index >= tree_.tokens.size()) return std::nullopt;
     const auto& token = tree_.tokens[index];
-    auto result = *begin_;
-    if (token.line == 0) {
-        result.column += token.column;
+    // From the end of the last token before it that stands for other source
+    // text, which is where that text ends, or from where the text begins.
+    auto from = *begin_;
+    auto line = std::uint32_t{0};
+    auto column = std::uint32_t{0};
+    const auto after = std::lower_bound(rewritten_.begin(), rewritten_.end(), index,
+        [](const rewritten_token& value, std::size_t at) { return value.token < at; });
+    if (after != rewritten_.begin()) {
+        const auto& rewritten = *std::prev(after);
+        const auto& spelled = tree_.tokens[rewritten.token];
+        from = rewritten.span.end;
+        line = spelled.line;
+        column = spelled.column;
+        for (const auto value : spelled.spelling.empty() ? spelled.text : spelled.spelling) {
+            if (value == '\n') {
+                ++line;
+                column = 0;
+            }
+            else {
+                ++column;
+            }
+        }
+        // On the line it ends, a column counts from that end.
+        if (token.line == line) {
+            from.column += token.column - column;
+            return from;
+        }
     }
-    else {
-        result.line += token.line;
-        result.column = 1 + token.column;
+    else if (token.line == 0) {
+        from.column += token.column;
+        return from;
     }
-    return result;
+    from.line += token.line - line;
+    from.column = 1 + token.column;
+    return from;
+}
+
+auto parsed_expression::rewritten(std::size_t index) const -> const rewritten_token* {
+    const auto found = std::lower_bound(rewritten_.begin(), rewritten_.end(), index,
+        [](const rewritten_token& value, std::size_t token) { return value.token < token; });
+    return found != rewritten_.end() && found->token == index ? &*found : nullptr;
 }
 
 }

@@ -1367,3 +1367,16 @@ TEST_CASE("a constructor checks its preconditions before its member initializers
     }
     CHECK(compile_check(result.cpp1));
 }
+
+TEST_CASE("a base is a class type", "[reflection][bases][diagnostics][hunt]") {
+    for (const auto* base : {"const b", "*b", "* const b", "i32", "int", "*(x: int) -> int"}) {
+        const auto source = std::string{"b: type = { }\nd: type = { this: "} + base + "; }\n";
+        INFO(source);
+        const auto result = cppfrontier::translator{}.translate_source(source);
+        CHECK(std::any_of(result.diagnostics.begin(), result.diagnostics.end(),
+                          [](const auto& value) { return value.code == "non-class-base"; }));
+    }
+    const auto valid = cppfrontier::translator{}.translate_source(
+        "b: type = { }\nd: type = { this: b; this: std::vector<int>; }\n");
+    CHECK_FALSE(valid.has_errors());
+}

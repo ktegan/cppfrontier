@@ -101,6 +101,8 @@ struct template_parameter final {
 // The `<group, flags...>(condition, message)` of a contract; an empty group is
 // the default group.
 struct contract_clause {
+    // Where the `pre`, `post` or `assert` begins in the source.
+    source_position begin;
     std::string group;
     // Where the group begins in the source.
     std::optional<source_position> group_begin;

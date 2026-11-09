@@ -1,0 +1,24 @@
+// Source: Cpp1 [temp.dep]/3 and [expr.const]: a static member of a dependent
+// base is named through the base, `b<T>::k`, which is a constant expression
+// where `this->k` is not, so it may be a template argument or appear in a
+// static_assert; a nested type of the template names its enclosing type's
+// base's static members the same way. Upstream emits the bare names, which
+// do not compile.
+get: <N: int> () -> int = N * 10;
+b: @struct <U> type = {
+    k: int == 4;
+    s: () -> int = 2;
+    v: U = 1;
+}
+d: @struct <T> type = {
+    this: b<T> = ();
+    f: (this) -> int = {
+        static_assert(k == 4);
+        return get<k>() + get<k + 1>() + s() + v;
+    }
+    inner: @struct type = { g: () -> int = k + s(); }
+}
+main: () = {
+    x: d<int> = ();
+    std::cout << x.f() << " " << d<int>::inner::g() << "\n";
+}

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -341,7 +342,7 @@ inline auto update_forward_depths(char value, delimiter_depths& depths) -> void 
 // outside literals, before an unmatched `)`, that does not begin an operand: a
 // typed value or function expression, as the `:` of `v == :T = (1, 2)` follows
 // a character that no operand ends with. The `:` of a function expression `1 * :() = 2;()` or
-// `1 * :<T> (v: T) = v;(2)` may also follow a postfix `*`, `&`, `~` or `$`;
+// `1 * :<T> (v: T) = v;(2)` may also follow a postfix `*`, `&`, `~`, `$` or `?`;
 // a format that begins with `<`, as `(p*:<3)$`, has no template parameter.
 // Only a function expression's template parameter list `:<T: type>` holds a
 // `:` inside `<...>`, so another `<`, as in `(a < b:>5)$`, is an operator. A
@@ -373,7 +374,7 @@ inline auto format_colon(std::string_view expression) -> std::size_t {
             before == '\'' || before == '"') {
             return false;
         }
-        const auto postfix = std::string_view{"*&~$}."}.find(before) != std::string_view::npos ||
+        const auto postfix = std::string_view{"*&~$?}."}.find(before) != std::string_view::npos ||
             (before == '>' && closed_angle) ||
             ((before == '+' || before == '-') && previous > 0 &&
              expression[previous - 1] == before);
@@ -410,6 +411,43 @@ inline auto format_colon(std::string_view expression) -> std::size_t {
         update_forward_depths(value, depths);
     }
     return std::string_view::npos;
+}
+
+// Maps an offset in `spelled` to one in `written`, which `spelled` renames
+// parts of between a common prefix and suffix: nullopt for one between them.
+class written_offsets final {
+public:
+    written_offsets(std::string_view written, std::string_view spelled)
+        : difference_{static_cast<std::ptrdiff_t>(written.size()) -
+                      static_cast<std::ptrdiff_t>(spelled.size())} {
+        const auto shorter = std::min(written.size(), spelled.size());
+        while (prefix_ < shorter && written[prefix_] == spelled[prefix_]) ++prefix_;
+        auto suffix = std::size_t{0};
+        while (suffix < shorter - prefix_ &&
+               written[written.size() - 1 - suffix] == spelled[spelled.size() - 1 - suffix]) {
+            ++suffix;
+        }
+        suffix_begin_ = spelled.size() - suffix;
+        same_ = written == spelled;
+    }
+    [[nodiscard]] auto operator()(std::size_t offset) const -> std::optional<std::size_t> {
+        if (same_ || offset < prefix_) return offset;
+        if (offset >= suffix_begin_) {
+            return static_cast<std::size_t>(static_cast<std::ptrdiff_t>(offset) + difference_);
+        }
+        return std::nullopt;
+    }
+
+private:
+    std::ptrdiff_t difference_;
+    std::size_t prefix_ = 0;
+    std::size_t suffix_begin_ = 0;
+    bool same_ = false;
+};
+
+inline auto written_offset(std::string_view written, std::string_view spelled,
+                           std::size_t offset) -> std::optional<std::size_t> {
+    return written_offsets{written, spelled}(offset);
 }
 
 // Splits `expression:format` at its format colon.

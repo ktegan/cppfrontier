@@ -117,15 +117,42 @@ TEST_CASE("the capture diagnostic names every place a capture may appear",
 
 TEST_CASE("a capture inside an interpolation outside a function expression says so",
           "[validation][captures][hunt]") {
-    for (const auto* body : {"\"(value$)$\"", "\"((value)$)$\""}) {
-        const auto result = translates(std::string{"f: (value: int) -> std::string = "} + body + ";\n");
+    // Reported at the `$`, also in a string literal in the interpolation.
+    for (const auto& [body, column] : std::vector<std::pair<std::string, std::uint32_t>>{
+             {"\"(value$)$\"", 41}, {"\"((value)$)$\"", 43}, {"\"a (1)$ (\\\"[(value$)$]\\\")$\"", 52}}) {
+        const auto result = translates("f: (value: int) -> std::string = " + body + ";\n");
         INFO(body);
-        CHECK(std::any_of(result.diagnostics.begin(), result.diagnostics.end(), [](const auto& value) {
-            return value.code == "unsupported-capture" &&
+        CHECK(std::any_of(result.diagnostics.begin(), result.diagnostics.end(), [&](const auto& value) {
+            return value.code == "unsupported-capture" && value.span.begin.column == column &&
                 value.message == "a $ capture inside a string interpolation is supported only in "
                                  "unnamed function expressions and postconditions - '(expr)$' "
                                  "already reads expr";
         }));
+    }
+}
+
+TEST_CASE("a capture in an interpolation is checked as one outside a string",
+          "[validation][captures][interpolation][hunt]") {
+    struct expected final {
+        std::string declaration;
+        std::string code;
+        std::uint32_t column;
+    };
+    for (const auto& [declaration, code, column] : std::vector<expected>{
+             {"f: (x: int) = { g := :() = \"a (x$$)$\"; }", "repeated-capture", 34},
+             {"f: (v: std::vector<int>) = { g := :() = \"(v$.size$())$\"; }", "repeated-capture", 50},
+             {"f: (v: std::vector<int>) = { g := :() = \"(v$[0]$)$\"; }", "repeated-capture", 48},
+             {"f: (x: int) = { g := :() = \"a ((x$)$)$\"; }", "nested-capture", 34},
+             {"f: (x: int) = { g := :() = \"(x is x$)$\"; }", "invalid-capture", 36},
+             {"f: (x: int) = { g := :() = \"(\\\"(x$$)$\\\")$\"; }", "repeated-capture", 35},
+             {"f: (inout x: int) post(x > 0, \"(x$$)$\") = { }", "repeated-capture", 35},
+             {"f: (inout x: int) post(x > 0, \"((x$)$)$\") = { }", "nested-capture", 35},
+             {"f: (inout x: int) post(x > 0, \"(x is int$)$\") = { }", "invalid-capture", 41}}) {
+        const auto result = translates(declaration + "\n");
+        INFO(declaration);
+        REQUIRE(result.diagnostics.size() == 1);
+        CHECK(result.diagnostics.front().code == code);
+        CHECK(result.diagnostics.front().span.begin.column == column);
     }
 }
 
@@ -1174,9 +1201,18 @@ TEST_CASE("a problem in an interpolation is reported at its token",
     CHECK(rejects_once(in_body("s := \"(y;)$\";"), "incomplete-expression", 4, 13));
     CHECK(rejects_once(in_body("s := $R\"((:int = 4;)$)\";"), "incomplete-expression", 4, 23));
     CHECK_FALSE(translates(in_body("s := \"(:() -> int = 5;())$\";")).has_errors());
-    // A literal whose capture a function expression renames is reported at its start.
+    // In a literal whose capture or function expression is renamed, also after it.
     CHECK(rejects_once(in_body("f := :() -> std::string = \"(y$ y)$ (y y)$\";"),
-                       "juxtaposed-operands", 4, 31));
+                       "juxtaposed-operands", 4, 36));
+    CHECK(rejects_once(in_body("s := \"(:() = 1;() + \\\"(x y)$\\\")$\";"),
+                       "juxtaposed-operands", 4, 30));
+    // Between two renames, at the literal's start.
+    CHECK(rejects_once(in_body("s := \"(:() = 1;())$ (x y)$ (:() = 2;())$\";"),
+                       "juxtaposed-operands", 4, 10));
+    // Each check of an interpolation, after a function expression.
+    CHECK(rejects_once(in_body("s := \"(:() = 1;())$ (static_cast<int>(y))$\";"), "cpp1-cast",
+                       4, 26));
+    CHECK(rejects_once(in_body("s := \"(:() = 1;())$ (y$)$\";"), "unsupported-capture", 4, 27));
 }
 
 TEST_CASE("a diagnostic quotes a capture as written", "[validation][captures][hunt]") {

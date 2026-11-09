@@ -4,7 +4,8 @@
 // holds a `:` that is not one. A format is not code: its text, as `0x`, is
 // not a literal, and it ends at the first `)`, so its fill may be a quote; a
 // `(` in it begins an interpolation, as in `(Name: (x)$)`. Upstream ends a
-// format at the first `)$`, so `"` cannot be its fill.
+// format at the first `)$`, so `"` cannot be its fill. A `$` in a format is
+// its text, not a capture.
 #include <iostream>
 
 seven: <T> T == 7;
@@ -19,4 +20,5 @@ main: () = {
     std::cout << $R"([(x:"^5)$] "q" [(x:'>3)$] it's)" << "\n";
     std::cout << "[(seven<int>:x)$] [(seven<int> + 1:>3)$]\n";
     std::cout << "[(:<T: type> (y: T) = y + 1;(3):>4)$] [(:<T> (y: T) -> T = y;(x):<3)$]\n";
+    std::cout << "[(x:$^5)$] [(x + 1:$>3)$]\n";
 }

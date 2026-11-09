@@ -29,7 +29,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   as `namespace`, is `cpp1-keyword-name`, since it has no valid Cpp1
   spelling.
   Structural words (`this`, `that`, statement keywords) are never names, even
-  escaped, so `__identifier__that: int` is an error.
+  escaped, so `that: int` and `__identifier__that: int` are
+  `cpp1-keyword-name`.
+  An operator name such as `operator+` names only a function: an object,
+  parameter, type, namespace, alias or concept with one is `operator-name`.
 - **`: =`.** `:` and `=` with whitespace or comments between are `:=`
   everywhere, in the experiments' declarations as well.
 - **Reserved names.** Names beginning with `__cpp2_` belong to the translator
@@ -58,15 +61,15 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `_` names only an object, an object alias or a namespace, which is
   anonymous: a function, type, type alias or concept named `_` is
   `wildcard-name`.
-- **Own initializer.** An object, local or statement parameter whose
-  initializer names itself, `g: int = g + 1;`, is `own-initializer` in every
-  scope.
+- **Own initializer.** An object, `==` constant, local or statement parameter
+  whose initializer names itself, `g: int = g + 1;` or `k: int == k + 1;`, is
+  `own-initializer` in every scope.
 - **Namespace-scope objects** need a declared type unless they are `==`
   constants, since a deduced type cannot be declared before its definition,
   and their initializer is an expression: `x: int = { return 1; }` is
   rejected. Declaration order does not matter: a `==` constant or object
-  named by a signature or member initializer earlier in its namespace is
-  declared before that use, with the later constants and constexpr functions
+  named by a signature or member initializer earlier in its namespace, also
+  in a string interpolation, is declared before that use, with the later constants and constexpr functions
   it names. A constexpr function named there, or an operator function whose
   operator token is used there (`*` for `operator*`, also `!=` for
   `operator==` and each relation for `operator<=>`, and a range `for` for
@@ -204,18 +207,28 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   whose `=` has another value, `T: type = int;`, which suggests the alias
   `T: type == int;`. `final` and metafunctions apply to a type with a body,
   so a type alias with either, `T: final type == int;`, is
-  `type-alias-modifier`.
+  `type-alias-modifier`. `final` is written right before `type`, after any
+  metafunctions and template parameters, `S: @value <T> final type`; one
+  before a metafunction, a template parameter list or another type word,
+  `S: final @value type` or `x: final int`, is `misplaced-final`.
 - **Local declarations.** A function body declares objects and aliases: a
   function there is `local-function`, which suggests a local initialized
   with a function expression, `f := :(x) = x + 1;`, a type is `local-type`
   and a namespace is `local-namespace`.
 - **Access specifiers** begin only a type-scope declaration; on a namespace
   member or a local they are `misplaced-access`, and a Cpp1-style label
-  `private:` is `invalid-member-start`. A using-declaration in a
+  `private:` or a second one, `public public x: int`, is
+  `invalid-member-start`. A using-declaration in a
   type, `using Base::f;` or `using B<T>::f;`, is public, as the functions and
-  nested types it names are by default. A using-directive `using N::_;` in a
+  nested types it names are by default, so an access-specifier before one is
+  `invalid-member-start`. A using-directive `using N::_;` in a
   type is `using-directive-in-type`, since Cpp1 allows one only in a
   namespace or a function.
+- **Cpp1 specifiers.** A Cpp1 specifier before a declaration's name in a
+  namespace, type or function body, as `virtual f: (this)`, `const x: int`
+  or `constexpr k: int`, is `cpp1-specifier`, which names the Cpp2 spelling,
+  and the declaration after it is read on. At file scope such a line is
+  Cpp1.
 - **Conversion functions** `operator T: ...` are `conversion-function`, which
   suggests a named function or `operator=: (implicit out this, ...)`.
 - **Left to the Cpp1 compiler:** a parameter or local declared twice in one
@@ -272,8 +285,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `this.member`, an inherited one included. In a template, an unqualified
   name that no lookup finds, or finds only outside the type, and that is a
   data member or function of a base declared in this translation unit is
-  `this->name` (`Base::name` in a
-  function without `this`, a default argument or a `requires` clause), since
+  `this->name` (`Base::name` for a static member, which may appear in a
+  constant expression, and in a function without `this`, a default argument
+  or a `requires` clause), since
   Cpp1 does not look into a dependent base. A base is named where its type
   is declared, so a local or parameter with the base's name does not hide
   it. A name in a type, as `k` in
@@ -484,7 +498,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   return value has is `duplicate-named-return`, since all are locals of one
   scope. The result type of `f`'s named return values is `f_ret`, and of
   each later overload of `f` with named return values in the same namespace
-  or type, `f_ret_2`, `f_ret_3`, and so on. Of the operators, `operator()`,
+  or type, `f_ret_2`, `f_ret_3`, and so on, skipping a name that the
+  namespace or type declares (a function `f_ret` beside `f`). Of the operators, `operator()`,
   `operator[]` and `operator*` may have named return values, returning
   `operator_call_ret`, `operator_subscript_ret` and
   `operator_dereference_ret` as upstream names them; any other operator's are
@@ -624,7 +639,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   an implementation-defined `int` value. An unprefixed or `u8` literal holds
   one UTF-8 code unit and a `u` literal one UTF-16 code unit, so `'é'`,
   `u8'é'` and `u'😀'` are errors too; `u'é'`, `U'😀'` and `L'é'` are not. Upstream rejects them, and also rejects octal escapes
-  such as `'\101'`, which are accepted here.
+  such as `'\101'`, which are accepted here. A universal character name counts as the code point it names, so
+  `'\u00e9'` is an error too, which upstream accepts.
 - **`not`.** `not` followed by whitespace or a comment is the operator `!`,
   so `not b` and `not/**/b` are `!b`. Otherwise `not` is an ordinary name: `not(b)` calls a function `not`
   and `not: int = 1` declares one. Upstream lexes it this way; its
@@ -660,7 +676,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `x$.show$()` and `v$[0]$` are `repeated-capture`, and a capture's
   expression holds no capture, also in an interpolation, so `(n$)$` and
   `("(n$)$")$` are `nested-capture`: every capture is evaluated where its
-  function expression or postcondition is written.
+  function expression or postcondition is written. A capture in an
+  interpolation is checked as one outside a string, so `"(x$$)$"` is
+  `repeated-capture` and `"(x is k$)$"` `invalid-capture`, reported at its `$`.
   An ordinary string's interpolation is read with the string's escapes
   removed (`\"` is `"`, `\\` is `\`), except inside a character literal,
   which is spelled as in Cpp1 (`('\n')$`, `('\\')$`); its `)` and format
@@ -670,8 +688,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   Outside those literals a backslash escapes only `"` and `\`, so
   `(\n)$` is an error. A format specification `(expr:spec)$` is not
   code: it ends at the first `)`, so its fill may be a quote, as in
-  `(x:'^9)$`, but not `)`, and a `(` before that `)` begins an
-  interpolation in it, so `(Name: (x)$)` is text around `(x)$`.
+  `(x:'^9)$`, or a `$`, as in `(x:$^9)$`, but not `)`, and a `(` before
+  that `)` begins an interpolation in it, so `(Name: (x)$)` is text around
+  `(x)$`. It formats
+  one value, so it holds no nested replacement field: a `{` or `}` in it, as
+  in `(x:{})$`, is an error, which `std::format` would throw at run time.
   An empty interpolation, `()$` or `( )$`, is `empty-interpolation`.
   An interpolation is a `std::string`, so a prefixed literal (`u8`, `u`,
   `U`, `L`) cannot hold one: `u8"(x)$"` and `$u8R"((x)$)"` are errors.

@@ -1,0 +1,20 @@
+// 'final' marks a type and is written right before 'type', after any
+// metafunctions and template parameters; anywhere else it is reported once
+// and the declaration is read on.
+// expect-error: (12,4): error: 'final' marks a type, and is written right before 'type', as 'S: @value <T> final type'
+// expect-error: (13,4): error: 'final' marks a type, and is written right before 'type', as 'S: @value <T> final type'
+// expect-error: (14,4): error: 'final' marks a type, and is written right before 'type', as 'S: @value <T> final type'
+// expect-error: (15,4): error: 'final' marks a type, and is written right before 'type', as 'S: @value <T> final type'
+// expect-error: (16,11): error: 'final' marks a type, and is written right before 'type', as 'S: @value <T> final type'
+// expect-error: (18,8): error: 'final' marks a type, and is written right before 'type', as 'S: @value <T> final type'
+// expect-error: (19,8): error: 'final' marks a type, and is written right before 'type', as 'S: @value <T> final type'
+ok: @value <T> final type = { }
+a: final @value type = { }
+b: final <T> type = { public x: T = (); }
+c: final int = 1;
+d: final namespace = { }
+e: @value final <T> type = { }
+f: type = {
+    x: final int = 1;
+    g: final final type = { }
+}

@@ -235,13 +235,32 @@ private:
         output.type = context_.syntax_type(begin, index_);
     }
 
-    // `name: final type` declares a type that cannot be derived from.
+    // `name: final type` declares a type that cannot be derived from. A
+    // `final` before a metafunction, a template parameter list or another
+    // type word is reported and read past.
     auto consume_final(declaration& output) -> void {
-        if (!at_eof() && token_at(index_).text == "final" &&
-            index_ + 1 < context_.token_count() && is_keyword(token_at(index_ + 1), "type")) {
+        if (at_eof() || token_at(index_).kind != token_kind::identifier ||
+            token_at(index_).text != "final" || index_ + 1 >= context_.token_count()) {
+            return;
+        }
+        const auto& next = token_at(index_ + 1);
+        if (is_keyword(next, "type")) {
             output.is_final = true;
             ++index_;
+            return;
         }
+        if (next.text != "@" && next.text != "<" && next.kind != token_kind::identifier &&
+            next.kind != token_kind::keyword) {
+            return;
+        }
+        add_diagnostic("misplaced-final", token_at(index_).span,
+                       "'final' marks a type, and is written right before 'type', as "
+                       "'S: @value <T> final type'");
+        ++index_;
+        if (next.text == "<" && output.template_parameters.empty()) {
+            consume_template_parameters(output);
+        }
+        consume_final(output);
     }
 
     // `name: lazy type = init` declares an object initialized on first use
@@ -813,6 +832,10 @@ private:
             // `static` declares only a function-local object; the declaration
             // after it is read on.
             const auto skip_static = [&] {
+                if (context_.diagnose_cpp1_specifier(index_)) {
+                    ++index_;
+                    return;
+                }
                 if (at_eof() || token_at(index_).text != "static" ||
                     token_at(index_).escaped_identifier ||
                     !is_declaration_name(token_at(index_ + 1))) {
@@ -838,6 +861,22 @@ private:
                     (token_at(index_).text == "protected" ? access_kind::protected_access :
                      access_kind::private_access);
                 ++index_;
+                // A using-declaration is public, and a member takes one
+                // access-specifier; either is read on after the report.
+                if (!at_eof() && token_at(index_).kind == token_kind::keyword &&
+                    token_at(index_).text == "using") {
+                    add_diagnostic("invalid-member-start", token_at(index_ - 1).span,
+                                   "a using-declaration in a type is public, so it takes no "
+                                   "access-specifier");
+                    continue;
+                }
+                if (!at_eof() && token_at(index_).kind == token_kind::keyword &&
+                    (token_at(index_).text == "public" || token_at(index_).text == "protected" ||
+                     token_at(index_).text == "private")) {
+                    add_diagnostic("invalid-member-start", token_at(index_).span,
+                                   "a member takes one access-specifier");
+                    continue;
+                }
                 skip_static();
                 if (skip_unsupported_operator()) continue;
                 if (!at_eof() && token_at(index_).text == ":") {
@@ -1351,6 +1390,7 @@ private:
                                : "expected a value after '=='");
             return false;
         }
+        output.body_span = {token_at(begin).span.begin, token_at(index_ - 1).span.end};
         expect_semicolon();
         output.alias = syntax_text(begin, index_);
         check_alias_value(output, begin, index_);
