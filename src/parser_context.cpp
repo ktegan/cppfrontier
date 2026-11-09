@@ -2018,6 +2018,13 @@ auto token_cursor::diagnose_invalid_using(std::size_t index) -> void {
                        "in Cpp2, write 'using the_namespace_name::_' to bring all names in the "
                        "namespace into scope using the '_' wildcard");
     }
+    else if (value.kind == token_kind::identifier && next + 1 < tokens_->size() &&
+             (*tokens_)[next + 1].text == "=") {
+        add_diagnostic("invalid-using-declaration", diagnostic_severity::error,
+                       (*tokens_)[index].span,
+                       "'using " + value.text + " = ...' is Cpp1; a Cpp2 type alias is "
+                       "written '" + value.text + ": type == ...;'");
+    }
     else if (value.kind != token_kind::identifier && value.kind != token_kind::keyword &&
              value.text != "::" && value.text != "_") {
         add_diagnostic("invalid-using-declaration", diagnostic_severity::error, value.span,

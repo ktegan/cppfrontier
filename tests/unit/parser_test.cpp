@@ -676,6 +676,10 @@ TEST_CASE("a using names a qualified name at every scope", "[parser][using][diag
         INFO(source);
         CHECK(has_diagnostic(parse_source(source), "invalid-using-declaration"));
     }
+    const auto alias = parse_source("main: () = { using T = int; }\n");
+    REQUIRE_FALSE(alias.diagnostics.empty());
+    CHECK(alias.diagnostics.front().message ==
+          "'using T = ...' is Cpp1; a Cpp2 type alias is written 'T: type == ...;'");
 }
 
 TEST_CASE("template parameters preserve kinds defaults and constraints", "[parser][templates]") {
