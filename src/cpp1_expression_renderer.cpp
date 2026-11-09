@@ -473,6 +473,19 @@ private:
         return value;
     }
 
+    // The line breaks around the operator before operand `index` of `node`,
+    // with the indentation after the last, for a rendering that moves the
+    // operator: "" when there are none.
+    [[nodiscard]] auto operator_line_breaks(const expression& node, std::size_t index) const
+        -> std::string {
+        const auto value = leading(node.children[index - 1].last) +
+            leading(node.children[index].first);
+        const auto last = value.rfind('\n');
+        if (last == std::string::npos) return {};
+        return std::string(static_cast<std::size_t>(std::count(value.begin(), value.end(), '\n')),
+                           '\n') + value.substr(last + 1);
+    }
+
     [[nodiscard]] auto wrapped(std::string_view name) const
         -> const cpp1_expression_options::wrapped_parameter* {
         const auto found = std::find_if(options_.wrapped_parameters.begin(),
@@ -1879,10 +1892,11 @@ private:
             return text == "0" && operand.kind == expression_kind::literal &&
                 operand.last == operand.first + 1;
         };
+        // `breaks` precede the right operand.
         const auto checked = [&](std::size_t index, const std::string& lhs,
-                                 const std::string& rhs) {
+                                 const std::string& rhs, const std::string& breaks) {
             const auto op = operator_text(index);
-            if (op == "==" || !options_.check_comparisons) return lhs + op + rhs;
+            if (op == "==" || !options_.check_comparisons) return lhs + op + breaks + rhs;
             const auto literal = either_sign_literal(node.children[index - 1]) ||
                 either_sign_literal(node.children[index]);
             auto left = lhs;
@@ -1891,17 +1905,18 @@ private:
             else if (zero(node.children[index - 1], lhs)) left = "cpp2::impl::zero";
             return std::string{op == "<" ? "cpp2::impl::cmp_less" : op == "<=" ? "cpp2::impl::cmp_less_eq"
                 : op == ">" ? "cpp2::impl::cmp_greater" : "cpp2::impl::cmp_greater_eq"} +
-                (literal ? "_literal(" : "(") + left + "," + right + ")";
+                (literal ? "_literal(" : "(") + left + "," + breaks + right + ")";
         };
         if (node.children.size() == 2) {
             if (kinds == "e" || !options_.check_comparisons) return std::nullopt;
-            return checked(1, texts[0], texts[1]);
+            return checked(1, texts[0], texts[1], operator_line_breaks(node, 1));
         }
         if (options_.constant) {
             auto body = std::string{};
             for (auto index = std::size_t{1}; index < node.children.size(); ++index) {
                 if (!body.empty()) body += " && ";
-                body += checked(index, texts[index - 1], texts[index]);
+                body += checked(index, texts[index - 1], texts[index],
+                                operator_line_breaks(node, index));
             }
             return "(" + body + ")";
         }
@@ -1913,14 +1928,18 @@ private:
         };
         // Each operand is the argument of a call that the call before it, which
         // returns the next lambda, is sequenced before.
+        // The line breaks before each operand are in the calls.
         auto lambdas = std::string{};
         auto calls = std::string{};
         auto ends = std::string{};
+        auto breaks = std::string{};
         for (auto index = std::size_t{0}; index < node.children.size(); ++index) {
+            if (index > 0) breaks += operator_line_breaks(node, index);
             if (literal(index)) continue;
             lambdas += std::string{calls.empty() ? "[]" : "[&]"} + "(auto&& _" +
                 std::to_string(index) + "){ return ";
-            calls += "(" + texts[index] + ")";
+            calls += "(" + breaks + texts[index] + ")";
+            breaks.clear();
             ends += "; }";
         }
         if (calls.empty()) {
@@ -1928,13 +1947,14 @@ private:
             calls = "()";
             ends = "; }";
         }
+        calls += breaks;
         const auto operand = [&](std::size_t index) {
             return literal(index) ? texts[index] : "_" + std::to_string(index);
         };
         auto body = std::string{};
         for (auto index = std::size_t{1}; index < node.children.size(); ++index) {
             if (!body.empty()) body += " && ";
-            body += checked(index, operand(index - 1), operand(index));
+            body += checked(index, operand(index - 1), operand(index), {});
         }
         return lambdas + body + ends + calls;
     }
@@ -1970,8 +1990,8 @@ private:
             const auto& operand = node.children[index];
             if (result_known && known[index] && (op == "+" || op == "-" || op == "*")) {
                 result = std::string{op == "+" ? "cpp2::checked_add(" : op == "-"
-                    ? "cpp2::checked_sub(" : "cpp2::checked_mul("} + result + ", " + texts[index] +
-                    ")";
+                    ? "cpp2::checked_sub(" : "cpp2::checked_mul("} + result + ", " +
+                    operator_line_breaks(node, index) + texts[index] + ")";
                 checked = true;
                 continue;
             }
