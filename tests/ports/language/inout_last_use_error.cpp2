@@ -1,0 +1,28 @@
+// Source: upstream cpp2util.h "implicit discard of an object's modified value
+// is not allowed": a definite last use is moved, and an rvalue does not bind
+// to an `inout` parameter, whose new value would be discarded. When every
+// candidate of a call in this file takes the argument in an `inout`
+// parameter other than `this` (a virtual one has no ref-qualifier), as `grow(a)`,
+// `b.grow()` and `pad(c, 1)` do, the call is diagnosed; `_ = d;` after the
+// call discards the value explicitly. `show(e)` has an `in` candidate.
+// Upstream reports a Cpp1 binding error, or the static assertion for a UFCS call.
+// expect-error: 'a' is passed 'inout' at its last use, so the value the call leaves in it is never used - to discard it, add '_ = a;' after the call
+// expect-error: 'b' is passed 'inout' at its last use, so the value the call leaves in it is never used - to discard it, add '_ = b;' after the call
+// expect-error: 'c' is passed 'inout' at its last use, so the value the call leaves in it is never used - to discard it, add '_ = c;' after the call
+grow: (inout s: std::string) = { s += "!"; }
+pad: (inout s: std::string, n: int) = { s += std::string(n, ' '); }
+show: (s: std::string) = { std::cout << s; }
+show: (inout s: std::string, _: bool) = { std::cout << s; }
+main: () = {
+    a := std::string("a");
+    grow(a);
+    b := std::string("b");
+    b.grow();
+    c := std::string("c");
+    pad(c, 1);
+    d := std::string("d");
+    grow(d);
+    _ = d;
+    e := std::string("e");
+    show(e);
+}

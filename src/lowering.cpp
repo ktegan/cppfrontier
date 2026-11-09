@@ -623,9 +623,10 @@ auto render_deduced_type(const type_id& type) -> std::string {
 auto has_deduced_type(const type_id& type) -> bool { return type.core().is_wildcard(); }
 
 // A typed pack `xs...: X` whose type expands no template parameter pack, of
-// the function or, for a constructor, of its class (not for a `forward` pack,
-// whose class type does not deduce), takes any number of arguments convertible
-// to `X`: `auto const& ...xs` with a constraint.
+// the function or of an enclosing class (not for a `forward` pack, whose class
+// type does not deduce, nor in an assignment, which takes one argument), takes
+// any number of arguments convertible to `X`: `auto const& ...xs` with a
+// constraint.
 auto is_typed_pack(const ir_declaration& declaration, const parameter& parsed_parameter)
     -> bool {
     const auto expands = [&](const std::vector<template_parameter>& parameters) {
@@ -633,10 +634,16 @@ auto is_typed_pack(const ir_declaration& declaration, const parameter& parsed_pa
             return value.is_variadic && mentions_name(parsed_parameter.type, value.name);
         });
     };
+    const auto expands_enclosing = [&] {
+        return expands(declaration.owner_template_parameters) ||
+            (!is_assignment(declaration) &&
+             std::ranges::any_of(declaration.enclosing_packs, [&](const auto& name) {
+                 return mentions_name(parsed_parameter.type, name);
+             }));
+    };
     return parsed_parameter.is_variadic && !has_deduced_type(parsed_parameter.type) &&
         !expands(declaration.template_parameters) &&
-        (parsed_parameter.passing == passing_style::forward ||
-         !expands(declaration.owner_template_parameters));
+        (parsed_parameter.passing == passing_style::forward || !expands_enclosing());
 }
 
 // `static_assert(...);` for an operator constraint on the deduced type of

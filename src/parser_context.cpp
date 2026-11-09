@@ -869,8 +869,9 @@ struct expression_problem final {
     // fault in the literal's text.
     std::optional<std::size_t> offset;
     // The token after a misleadingly spaced postfix operator, the binary `*`
-    // or `&` before a list, the name a misplaced statement parameter declares,
-    // or `...` for an assignment in a fold.
+    // or `&` before a list, the name a misplaced statement parameter declares
+    // or a `move` or `forward` outside an argument list marks, or `...` for an
+    // assignment in a fold.
     std::string after;
 };
 
@@ -1022,6 +1023,15 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
             tree.tokens[*found + 2].text == "=" && tree.tokens[*found + 2].leading.empty()) {
             marked.after = tree.tokens[*found].text;
         }
+        return marked;
+    }
+    // `y = move x;`: a `move` or `forward` outside an argument list.
+    if (found && code == "juxtaposed-operands" && *found >= 1 &&
+        (tree.tokens[*found - 1].text == "move" || tree.tokens[*found - 1].text == "forward") &&
+        tree.tokens[*found].kind == expression_token_kind::identifier &&
+        (*found < 2 || (tree.tokens[*found - 2].text != "(" && tree.tokens[*found - 2].text != ","))) {
+        auto marked = problem("argument-passing", *found - 1);
+        marked.after = tree.tokens[*found].text;
         return marked;
     }
     if (found) return problem(code, *found);
@@ -1404,6 +1414,10 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                        ? problem->after.empty()
                            ? "'" + word + "' cannot mark an argument - an argument is marked only "
                              "'out', 'move' or 'forward'"
+                       : word == "move" || word == "forward"
+                           ? "'" + word + "' marks a call argument, as 'f(" + word + " " +
+                             problem->after + ")' - elsewhere, write '(" + word + " " +
+                             problem->after + ")'"
                            : "'" + word + " " + problem->after + " := ...' is a statement "
                              "parameter, which goes before the statement it belongs to, as '(" +
                              word + " " + problem->after + " := value) if " + problem->after +

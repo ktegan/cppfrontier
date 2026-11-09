@@ -1076,13 +1076,42 @@ auto validate_declaration_names(const token_list& tokens,
         // parameter's may be omitted, as in `(x:, y:)`.
         const auto omitted = parentheses > 0 && position + 2 < tokens.size() &&
             (tokens[position + 2].text == ")" || tokens[position + 2].text == ",");
+        static constexpr auto styles = std::array<std::string_view, 8>{
+            "in", "inout", "out", "move", "copy", "forward", "in_ref", "forward_ref"};
+        const auto is_style = [&](const token& value) {
+            return !value.escaped_identifier &&
+                std::find(styles.begin(), styles.end(), value.text) != styles.end();
+        };
+        // `x: forward _`: a passing style before a type.
+        const auto passing_style = [&] {
+            if (position + 3 >= tokens.size() || !is_style(tokens[position + 2])) return false;
+            const auto& type = tokens[position + 3];
+            return type.kind == token_kind::identifier || type.text == "*" || type.text == "::";
+        };
         if (next == ":" && name.kind == token_kind::identifier && !omitted &&
-            position + 2 < tokens.size() && cannot_follow_declaration_colon(tokens[position + 2])) {
+            position + 2 < tokens.size() &&
+            (passing_style() || cannot_follow_declaration_colon(tokens[position + 2]))) {
+            const auto& word = tokens[position + 2].text;
             diagnostics.push_back({
                 "unexpected-type-token", diagnostic_severity::error, tokens[position + 2].span,
-                "expected a type, not '" + tokens[position + 2].text + "'"});
+                passing_style()
+                    ? "'" + word + "' is a passing style, written before a parameter's name, as '" +
+                          word + " " + name.text + ": T'; other objects are not references"
+                    : "expected a type, not '" + word + "'"});
         }
         if (position != 0 && tokens[position - 1].text == ":") continue;
+        // `inout x := y;` declares a statement's object outside a parameter list.
+        if ((next == ":" || next == ":=") && name.kind == token_kind::identifier &&
+            parentheses == 0 && position != 0 && is_style(tokens[position - 1]) &&
+            (position == 1 || tokens[position - 2].text == ";" ||
+             tokens[position - 2].text == "{" || tokens[position - 2].text == "}")) {
+            const auto& word = tokens[position - 1].text;
+            diagnostics.push_back({
+                "unexpected-type-token", diagnostic_severity::error, tokens[position - 1].span,
+                "'" + word + "' is a passing style, written only before a parameter's name; "
+                "other objects are not references"});
+            continue;
+        }
         // A Cpp1 keyword that is not a Cpp2 keyword and has no `cpp2_`
         // spelling cannot be declared.
         if ((next == ":" || next == ":=") && name.kind == token_kind::identifier &&

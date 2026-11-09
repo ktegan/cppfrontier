@@ -1,0 +1,271 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a generic graph library: concepts with requires
+// expressions constraining function templates, an adjacency list type
+// template with a nested range and input iterator that std::ranges accepts,
+// BFS, a DFS recursive through a std::function capturing itself, Dijkstra,
+// a topological sort returning std::optional, and function expressions
+// capturing locals by pointer.
+// Upstream: rejects the requires expression in a concept.
+
+#include <iostream>
+#include <vector>
+#include <map>
+#include <set>
+#include <queue>
+#include <string>
+#include <algorithm>
+#include <concepts>
+#include <iterator>
+#include <optional>
+#include <limits>
+
+graphs: namespace = {
+
+vertex_id: type == std::size_t;
+
+// A graph exposes vertex_count and the neighbors of a vertex.
+graph_like: <G> concept = requires(g: G, v: vertex_id) {
+    { g.vertex_count() } -> std::convertible_to<std::size_t>;
+    g.neighbors(v);
+};
+
+weighted_graph_like: <G> concept = graph_like<G> && requires(g: G, u: vertex_id, v: vertex_id) {
+    { g.weight(u, v) } -> std::convertible_to<double>;
+};
+
+edge: @struct type = {
+    to: vertex_id = 0;
+    weight: double = 1.0;
+}
+
+adjacency_list: <W: type> type = {
+    adj: std::vector<std::vector<std::pair<vertex_id, W>>> = ();
+
+    operator=: (out this, n: std::size_t) = {
+        adj = ();
+        adj.resize(n);
+    }
+
+    vertex_count: (this) -> std::size_t = adj.size();
+
+    add_edge: (inout this, u: vertex_id, v: vertex_id, w: W) = {
+        assert(u < adj.size() && v < adj.size(), "vertex out of range");
+        adj[u].push_back(std::pair(v, w));
+    }
+
+    add_undirected: (inout this, u: vertex_id, v: vertex_id, w: W) = {
+        add_edge(u, v, w);
+        add_edge(v, u, w);
+    }
+
+    // An input range over the neighbor ids of one vertex.
+    neighbor_range: type = {
+        list: *const std::vector<std::pair<vertex_id, W>>;
+
+        iterator: type = {
+            public it: std::vector<std::pair<vertex_id, W>>::const_iterator = ();
+
+            difference_type: type == std::ptrdiff_t;
+            value_type: type == vertex_id;
+
+            operator=: (out this) = { }
+            operator=: (implicit out this, i: std::vector<std::pair<vertex_id, W>>::const_iterator) = { it = i; }
+            operator=: (out this, that) = { it = that.it; }
+            operator*: (this) -> vertex_id = it*.first;
+            operator++: (inout this) -> forward iterator = { it++; return this; }
+            operator==: (this, other: iterator) -> bool = it == other.it;
+        }
+
+        operator=: (out this, l: *const std::vector<std::pair<vertex_id, W>>) = { list = l; }
+        begin: (this) -> iterator = list*.cbegin();
+        end: (this) -> iterator = list*.cend();
+        size: (this) -> std::size_t = list*.size();
+    }
+
+    neighbors: (this, v: vertex_id) -> neighbor_range = (adj[v]&);
+
+    weight: (this, u: vertex_id, v: vertex_id) -> W = {
+        for adj[u] do (e) {
+            if e.first == v { return e.second; }
+        }
+        return std::numeric_limits<W>::max();
+    }
+}
+
+// Breadth-first order from a start vertex.
+bfs_order: <G: type> (g: G, start: vertex_id) -> std::vector<vertex_id>
+    requires graph_like<G>
+= {
+    order: std::vector<vertex_id> = ();
+    seen := std::vector<bool>(g.vertex_count(), false);
+    q: std::queue<vertex_id> = ();
+    q.push(start);
+    seen[start] = true;
+    while !q.empty() {
+        u := q.front();
+        q.pop();
+        order.push_back(u);
+        for g.neighbors(u) do (v) {
+            if !seen[v] {
+                seen[v] = true;
+                q.push(v);
+            }
+        }
+    }
+    return order;
+}
+
+// Depth-first visit with a callback, recursive through a nested lambda.
+dfs_visit: <G: type, F: type> (g: G, start: vertex_id, forward visit: F)
+    requires graph_like<G>
+= {
+    seen := std::vector<bool>(g.vertex_count(), false);
+    go: std::function<void(vertex_id)> = ();
+    go = :(u: vertex_id) = {
+        seen&$*[u] = true;
+        visit$(u);
+        for g&$*.neighbors(u) do (v) {
+            if !seen&$*[v] { (go&$*)(v); }
+        }
+    };
+    go(start);
+}
+
+dijkstra: <G: type> (g: G, source: vertex_id) -> std::vector<double>
+    requires weighted_graph_like<G>
+= {
+    inf :== std::numeric_limits<double>::infinity();
+    dist := std::vector<double>(g.vertex_count(), inf);
+    dist[source] = 0.0;
+    pq: std::priority_queue<std::pair<double, vertex_id>,
+                            std::vector<std::pair<double, vertex_id>>,
+                            std::greater<std::pair<double, vertex_id>>> = ();
+    pq.push(std::pair(0.0, source));
+    while !pq.empty() {
+        top := pq.top();
+        pq.pop();
+        d := top.first;
+        u := top.second;
+        if d > dist[u] { continue; }
+        for g.neighbors(u) do (v) {
+            nd := d + g.weight(u, v);
+            if nd < dist[v] {
+                dist[v] = nd;
+                pq.push(std::pair(nd, v));
+            }
+        }
+    }
+    return dist;
+}
+
+// Kahn's algorithm; empty result when there is a cycle.
+topological_sort: <G: type> (g: G) -> std::optional<std::vector<vertex_id>>
+    requires graph_like<G>
+= {
+    n := g.vertex_count();
+    indegree := std::vector<int>(n, 0);
+    (copy u: vertex_id = 0) while u < n next u++ {
+        for g.neighbors(u) do (v) { indegree[v]++; }
+    }
+    ready: std::vector<vertex_id> = ();
+    (copy u: vertex_id = 0) while u < n next u++ {
+        if indegree[u] == 0 { ready.push_back(u); }
+    }
+    result: std::vector<vertex_id> = ();
+    while !ready.empty() {
+        u := ready.back();
+        ready.pop_back();
+        result.push_back(u);
+        for g.neighbors(u) do (v) {
+            indegree[v]--;
+            if indegree[v] == 0 { ready.push_back(v); }
+        }
+    }
+    if result.size() != n { return std::nullopt; }
+    return result;
+}
+
+connected_components: <G: type> (g: G) -> std::vector<int>
+    requires graph_like<G>
+= {
+    comp := std::vector<int>(g.vertex_count(), -1);
+    next_id := 0;
+    (copy s: vertex_id = 0) while s < g.vertex_count() next s++ {
+        if comp[s] != -1 { continue; }
+        dfs_visit(g, s, :(v: vertex_id) = { comp&$*[v] = next_id&$*; });
+        next_id++;
+    }
+    return comp;
+}
+
+}
+
+print_list: <R: type> (label: std::string_view, r: R) = {
+    std::cout << label << ":";
+    for r do (x) { std::cout << " " << x; }
+    std::cout << "\n";
+}
+
+main: () -> int = {
+    using graphs::vertex_id;
+
+    g: graphs::adjacency_list<double> = (6);
+    g.add_undirected(0, 1, 7.0);
+    g.add_undirected(0, 2, 9.0);
+    g.add_undirected(0, 5, 14.0);
+    g.add_undirected(1, 2, 10.0);
+    g.add_undirected(1, 3, 15.0);
+    g.add_undirected(2, 3, 11.0);
+    g.add_undirected(2, 5, 2.0);
+    g.add_undirected(3, 4, 6.0);
+    g.add_undirected(4, 5, 9.0);
+
+    static_assert(graphs::graph_like<graphs::adjacency_list<double>>);
+    static_assert(graphs::weighted_graph_like<graphs::adjacency_list<int>>);
+    static_assert(!graphs::graph_like<int>);
+    static_assert(std::input_iterator<graphs::adjacency_list<double>::neighbor_range::iterator>);
+
+    print_list("bfs", graphs::bfs_order(g, 0));
+
+    dfs: std::vector<vertex_id> = ();
+    graphs::dfs_visit(g, 0, :(v: vertex_id) = dfs&$*.push_back(v););
+    print_list("dfs", dfs);
+
+    dist := graphs::dijkstra(g, 0);
+    std::cout << "dijkstra:";
+    for dist do (d) { std::cout << " " << d; }
+    std::cout << "\n";
+
+    std::cout << "neighbors of 2: " << g.neighbors(2).size() << " ->";
+    r := g.neighbors(2);
+    std::cout << " max " << std::ranges::max_element(r)* << " first " << r.begin()* << "\n";
+
+    dag: graphs::adjacency_list<int> = (5);
+    dag.add_edge(0, 1, 1);
+    dag.add_edge(0, 2, 1);
+    dag.add_edge(1, 3, 1);
+    dag.add_edge(2, 3, 1);
+    dag.add_edge(3, 4, 1);
+    if dag.topological_sort() is std::nullopt_t {
+        std::cout << "dag has a cycle\n";
+    }
+    order := graphs::topological_sort(dag);
+    if order {
+        print_list("topo", order*);
+    }
+    dag.add_edge(4, 0, 1);
+    std::cout << "after back edge: ";
+    if graphs::topological_sort(dag).has_value() { std::cout << "sorted\n"; }
+    else { std::cout << "cycle\n"; }
+
+    forest: graphs::adjacency_list<int> = (7);
+    forest.add_undirected(0, 1, 1);
+    forest.add_undirected(1, 2, 1);
+    forest.add_undirected(3, 4, 1);
+    forest.add_undirected(5, 6, 1);
+    print_list("components", graphs::connected_components(forest));
+
+    e: graphs::edge = (3, 2.5);
+    std::cout << "edge " << e.to << " " << e.weight << "\n";
+    return 0;
+}

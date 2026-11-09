@@ -11,7 +11,9 @@ use. By default the translator moves every such use, including a whole call
 argument, without knowing what the callee does with it. When the callee
 takes a non-const lvalue reference, as `std::exchange(x, 0)` or a Cpp2
 `inout` parameter does, the moved argument cannot bind and the Cpp1 does not
-compile. The workaround is a later mention, `_ = x;`.
+compile, or, for a function of this file whose every candidate takes it
+in an `inout` parameter other than `this`, the translator reports `inout-last-use`. The workaround is a later
+mention, `_ = x;`.
 
 With the experiment, a last use that is a whole call argument, `f(x)`, is
 moved only when the callee is known to take it by value or rvalue
@@ -122,7 +124,10 @@ in `store` again.
   moved only when `f` finds functions of this program and every overload
   whose parameter count fits the call takes that position by `copy`,
   `move` or `forward`, with at least one such overload. Default arguments
-  and a trailing pack count when the overloads are matched.
+  and a trailing pack count when the overloads are matched. A whole
+  argument `xs...` passes any number of arguments, so it is moved only when
+  every such overload takes that position in a `copy`, `move` or `forward`
+  parameter pack.
 - The object `x` of a UFCS call `x.f()` is argument 0. It binds `this` of
   a member function `f` of the type of `x` when that type is known and has
   one, else the first parameter of the functions `f` that unqualified

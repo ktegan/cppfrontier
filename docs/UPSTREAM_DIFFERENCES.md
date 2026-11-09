@@ -72,6 +72,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `(std::is_convertible_v<CPP2_TYPEOF(args), std::add_const_t<Ts>&> && ...)`.
   Upstream emits `operator=(Ts const& ...)`, which Cpp1 rejects for a pack
   whose length is not one.
+- Another member function's pack of an enclosing class template's pack,
+  `call: (virtual this, args...: Args)` in `<R, Args...> type` or a type
+  nested in it, is `Args const& ...args`, so it can be virtual. Upstream emits
+  `auto const& ...args`, a member template, which cannot.
 - A typed pack whose type names a template parameter that is not a pack,
   `f: <T> (x: T, xs...: T)`, is `auto const& ...xs` constrained by
   conversion to `T`, as for `xs...: int`. Upstream emits `T const& ...xs`,
@@ -698,6 +702,12 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 cppfrontier follows upstream's backward scan for definite last uses, with
 these differences.
 
+- A definite last use passed to a function of this file whose every
+  candidate takes it in an `inout` parameter other than `this` is `inout-last-use`, since the moved argument
+  does not bind and the value the call leaves would be discarded. Upstream
+  reports this only for a UFCS call, as a static assertion in the Cpp1
+  compile, and otherwise leaves a Cpp1 binding error.
+
 - A definite last use must be the only use of the name in its statement
   (functions.md: "a single use of that name"), so `f(x, x)`,
   `x.substr(x.size())` and `v[v[0]]` move nothing. Upstream moves the
@@ -930,6 +940,12 @@ these differences.
   accepts it.
 - An untyped or `const` `@union` alternative is `union-alternative-type`;
   upstream fails to parse its own generated code.
+- A written `operator<=>` with a body in an `@ordered` type, or one of its
+  variants or `@value` forms, gets
+  `operator==: (this, that) -> bool = (this <=> that) == 0;` unless an
+  `operator==` is written, so `==` and `!=` work, as metafunctions.md says
+  every comparison does. Upstream generates none, and Cpp1 derives no `==`
+  from a `<=>` that is not defaulted.
 - The default constructor `@value` generates is not `explicit`, so an array of
   values can be list-initialized; upstream's is `explicit`.
 - In a type that applies a metafunction, a member that shares a name a
