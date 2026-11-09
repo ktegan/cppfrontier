@@ -1947,7 +1947,9 @@ auto token_cursor::using_declaration(std::size_t& index, std::string& target) co
         ++index;
         if (!append_component()) return using_parse_result::invalid;
     }
-    if (result.empty() || index >= tokens_->size() || (*tokens_)[index].text != ";") {
+    // A using-declaration or using-directive names a qualified name.
+    if (result.find("::") == std::string::npos || index >= tokens_->size() ||
+        (*tokens_)[index].text != ";") {
         return using_parse_result::invalid;
     }
     ++index;
