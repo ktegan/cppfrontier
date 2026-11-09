@@ -1,0 +1,22 @@
+// Source: functions.md "Contracts" and expressions.md "Function expressions":
+// a function expression's postcondition capture of a parameter is taken on
+// entry also after a precondition or a return type that holds '==' or '=',
+// which do not end its signature.
+on_violation: (msg: *const char, copy loc: std::source_location) = {
+    _ = loc;
+    std::cout << "violation: " << msg << "\n";
+}
+main: () = {
+    cpp2::cpp2_default.set_handler(on_violation&);
+    inc := :(inout v: int) pre(v == 3 || v == 4) post(v == v$ + 1) = { v++; };
+    x := 3;
+    inc(x);
+    inc(x);
+    std::cout << x << "\n";
+    same := :(inout v: int) -> decltype(v == v) pre<cpp2::cpp2_default>(v != 0, "zero") post(v == v$ * 2, "was (v$)$") = {
+        v *= 3;
+        return true;
+    };
+    std::cout << same(x) << " " << x << "\n";
+    _ = x;
+}

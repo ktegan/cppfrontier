@@ -1,0 +1,31 @@
+usage: tool -o <output> [-I <include>...] [-v] files...
+  -o, --output: output file (traits (required, takes_value))
+  -I, --include: include directory (traits (repeatable, takes_value))
+  -v, --verbose: more output (traits (none))
+== long and short
+output = a.out
+include inc
+include lib
+include src
+verbose on
+quiet on
+level normal
+files: main.cpp util.cpp
+== separate value and level
+output = b.out
+level debug
+files: -notaflag x.cpp
+== errors
+error at argument 0: unknown option --bogus
+error at argument 1: unknown option -z
+error at argument 2: option --verbose takes no value
+error at argument 3: option --level needs a value
+error at argument -1: missing required option --output
+== bad level
+output = b.out
+secret on
+bad level loud
+level normal
+files:
+traits (required, hidden) has required 1
+after clear (hidden) 1

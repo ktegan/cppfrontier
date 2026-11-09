@@ -109,9 +109,11 @@ struct mention final {
     // the capture's text.
     const parsed_expression* capture = nullptr;
     // A whole argument of `call`, as its child `argument`; the object of a
-    // UFCS call is argument 0.
+    // UFCS call is argument 0. With `spread`, the argument is `name...`,
+    // which passes any number of arguments from there.
     const expression* call = nullptr;
     std::size_t argument = 0;
+    bool spread = false;
     // In the subject of a pattern test (experiment `condition-bindings`),
     // which its bindings refer to.
     bool subject = false;
@@ -137,6 +139,7 @@ auto for_each_mention(const expression_text& text, const Visit& visit,
         // The call this node is a whole argument of.
         const expression* call = nullptr;
         std::size_t argument = 0;
+        bool spread = false;
         // The call this node is the callee of.
         const expression* callee_of = nullptr;
     };
@@ -160,7 +163,7 @@ auto for_each_mention(const expression_text& text, const Visit& visit,
         }
         visit(mention{&text, index, std::move(path), where.role, where.compile_time,
                       where.expanded, function_name, capture, where.call, where.argument,
-                      subjects > 0, alternatives});
+                      where.spread, subjects > 0, alternatives});
     };
     // The names bound by the enclosing for-comprehensions (experiment
     // `comprehension`), inspect alternatives (experiment `patterns`) and
@@ -228,6 +231,18 @@ auto for_each_mention(const expression_text& text, const Visit& visit,
             if (node.children.size() == 1) {
                 auto inner = where;
                 inner.callee_of = nullptr;
+                self(self, node.children.front(), inner);
+                return;
+            }
+            break;
+        case expression_kind::postfix:
+            // A whole argument `xs...` passes each element as an argument.
+            if (tokens[node.op].text == "..." && where.call != nullptr &&
+                node.children.size() == 1) {
+                auto inner = child(0);
+                inner.call = where.call;
+                inner.argument = where.argument;
+                inner.spread = true;
                 self(self, node.children.front(), inner);
                 return;
             }

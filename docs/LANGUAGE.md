@@ -395,8 +395,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   expression, as in `f(:() = 0;)`; otherwise it ends the statement. An
   `is` that begins an inspect's next alternative does not keep it, so in
   `is 1 = :(a) = a;` the `;` ends the alternative too. A capture
-  in its parameters, `:(a: int = k$)`, is `capture-in-parameters`, since a
-  default argument cannot read the lambda's captures.
+  in its signature outside its contracts, in its parameters `:(a: int = k$)`,
+  its return type or its `requires` clause, is `capture-in-signature`, since
+  the lambda's signature cannot read its captures.
 - **Virtual functions** may have an expression body. One that deduces its
   return type is `virtual-deduced-return`, since Cpp1 forbids it, and one
   with named returns is `virtual-named-returns`: each class would declare
@@ -653,7 +654,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   outside one, belongs to a function expression or a
   postcondition (its condition or message), and elsewhere is
   `unsupported-capture`. A `$` follows the expression it captures
-  (`invalid-capture`) and appears at most once in a postfix expression, so
+  (`invalid-capture`), which the type-id after `is` or `as` is not, so
+  `x is k$` is an error and `x is (k$)` captures `k`, and appears at most once in a postfix expression, so
   `x$.show$()` and `v$[0]$` are `repeated-capture`, and a capture's
   expression holds no capture, also in an interpolation, so `(n$)$` and
   `("(n$)$")$` are `nested-capture`: every capture is evaluated where its
@@ -773,7 +775,10 @@ leaves open.
 - **Reference parameters.** A definite last use is moved even as an argument
   to a non-const lvalue reference parameter, so `std::exchange(x, 0)` as a
   last use does not compile, and a later mention (`_ = x;`) keeps the call
-  from being the last use.
+  from being the last use. When every candidate of the call in this file
+  takes the argument in an `inout` parameter other than `this`, as `grow(x)` or `x.grow()` for
+  `grow: (inout s: std::string)`, the call is `inout-last-use`, which names
+  the fix.
 - **Packs.** A `move` or `forward` pack is moved or forwarded at its definite
   last use, in its own expansion: `g(CPP2_FORWARD(xs)...)`.
 - **Returned names.** Where the return type is deduced by `decltype`, a

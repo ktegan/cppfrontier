@@ -692,6 +692,7 @@ auto scope_model::in_template(scope_point point) const -> bool {
                 const auto& value = entries_[index];
                 if (value.kind == entry_kind::template_parameter ||
                     (value.kind == entry_kind::parameter && value.type.is_wildcard() &&
+                     scopes_[scope].kind != scope_kind::block &&
                      value.name != "this" && value.name != "that")) {
                     return true;
                 }

@@ -2,9 +2,9 @@
 // lexicographic comparison, weak/partial orderings) and "std::partial_ordering"
 // (NaN is unordered).
 // Exercises: @value, @ordered, @weakly_ordered_value, @partially_ordered_value, a
-// hand-written operator<=> with a body, defaulted memberwise operator<=> and
-// operator== (no body), chained comparisons, and use as keys in std::set and
-// std::ranges::sort.
+// hand-written operator<=> with a body, which gives an operator== from it,
+// defaulted memberwise operator<=> and operator== (no body), chained
+// comparisons, and use as keys in std::set and std::ranges::sort.
 #include <compare>
 #include <iostream>
 #include <set>
@@ -89,6 +89,7 @@ main: () = {
     x: ci_name = "HeLLo";
     y: ci_name = "hello";
     std::cout << "equivalent: (x <=> y == 0)$, x < y: (x < y)$\n";
+    std::cout << "x == y: (x == y)$, x != \"help\": (x != :ci_name = \"help\")$\n";
 
     nan: reading = std::nan("");
     one: reading = 1.0;

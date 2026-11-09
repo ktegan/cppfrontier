@@ -1,4 +1,5 @@
 copy move 
-move move 1
+copy move 1
 a
+copy copy move move 
 move consumed

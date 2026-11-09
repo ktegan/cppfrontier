@@ -1,0 +1,17 @@
+t=0 first ready task
+t=2 click 1 by ann
+t=2 once-only slot saw 1
+t=2 emit reached 2 slots
+t=3 timer at 3 posts work
+t=3 posted from timer
+t=4 tick 1
+t=5 timer at 5
+t=6 resolving
+t=6 promise chain: value 42
+t=6 first waiter got 21
+t=8 tick 2
+t=9 click 10 by bob
+t=9 emit reached 1 slots
+t=12 tick 3
+ticks 3, clicks total 11, now 20
+late then: early

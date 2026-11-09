@@ -1,0 +1,233 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a bump arena with a contract group and a custom
+// handler, a std-compatible allocator template with a converting
+// constructor template, a ring buffer type template over std::allocator_traits
+// with pre- and postconditions, placement through std::construct_at into a
+// std::span, a variadic forwarding emplace, a destructor, and a std::vector
+// using the arena allocator.
+// Upstream: rejects 'unchecked_cast<*T>(...)'.
+
+#include <iostream>
+#include <memory>
+#include <new>
+#include <string>
+#include <cstddef>
+#include <vector>
+#include <utility>
+#include <span>
+
+arena_checks: cpp2::contract_group = ();
+
+// A fixed-size arena that hands out aligned blocks and frees them all at once.
+arena: type = {
+    buffer: std::unique_ptr<std::byte[]>;
+    capacity: std::size_t;
+    used: std::size_t = 0;
+    allocations: int = 0;
+
+    operator=: (out this, bytes: std::size_t)
+        pre<arena_checks>(bytes > 0u, "an arena needs some space")
+    = {
+        buffer = std::make_unique<std::byte[]>(bytes);
+        capacity = bytes;
+    }
+
+    allocate: (inout this, bytes: std::size_t, align: std::size_t) -> *void
+        pre<arena_checks>(align > 0u && (align & (align - 1)) == 0, "alignment must be a power of two")
+        post(used <= capacity)
+    = {
+        base := unchecked_cast<std::uintptr_t>(buffer.get());
+        start := (base + used + align - 1) & (align - 1)~;
+        offset := start - base;
+        if offset + bytes > capacity {
+            throw(std::bad_alloc());
+        }
+        used = offset + bytes;
+        allocations++;
+        return buffer[offset]&;
+    }
+
+    reset: (inout this) = {
+        used = 0;
+        allocations = 0;
+    }
+
+    bytes_used: (this) -> std::size_t = used;
+    count: (this) -> int = allocations;
+}
+
+// A std-compatible allocator that draws from an arena; deallocate is a no-op.
+arena_allocator: <T: type> type = {
+    public value_type: type == T;
+    public source: *arena;
+
+    operator=: (implicit out this, a: *arena) = { source = a; }
+    operator=: (out this, that) = { source = that.source; }
+
+    operator=: <U: type> (implicit out this, other: arena_allocator<U>) = { source = other.source; }
+
+    allocate: (this, n: std::size_t) -> *T = {
+        return unchecked_cast<*T>(source*.allocate(n * sizeof(T), alignof(T)));
+    }
+
+    deallocate: (this, _: *T, _: std::size_t) = { }
+
+    operator==: <U: type> (this, other: arena_allocator<U>) -> bool = source == other.source;
+}
+
+// A fixed-capacity ring buffer; push overwrites the oldest element when full.
+ring_buffer: <T: type, Alloc: type = std::allocator<T>> type = {
+    alloc: Alloc;
+    data: *T;
+    cap: std::size_t;
+    slots: std::span<T> = ();
+    head: std::size_t = 0;
+    len: std::size_t = 0;
+
+    operator=: (out this, capacity: std::size_t, a: Alloc)
+        pre(capacity > 0u)
+    = {
+        alloc = a;
+        data = std::allocator_traits<Alloc>::allocate(alloc, capacity);
+        cap = capacity;
+        slots = std::span<T>(data, cap);
+    }
+
+    operator=: (out this, capacity: std::size_t) = {
+        alloc = ();
+        data = std::allocator_traits<Alloc>::allocate(alloc, capacity);
+        cap = capacity;
+        slots = std::span<T>(data, cap);
+    }
+
+    operator=: (move this) = {
+        clear();
+        std::allocator_traits<Alloc>::deallocate(alloc, data, cap);
+    }
+
+    size: (this) -> std::size_t = len;
+    capacity: (this) -> std::size_t = cap;
+    empty: (this) -> bool = len == 0;
+    full: (this) -> bool = len == cap;
+
+    slot: (this, i: std::size_t) -> std::size_t = (head + i) % cap;
+
+    push: (inout this, forward value: T)
+        post(len > 0u && len <= cap)
+    = {
+        if full() {
+            std::destroy_at(slots[head]&);
+            std::construct_at(slots[head]&, value);
+            head = (head + 1) % cap;
+        } else {
+            std::construct_at(slots[slot(len)]&, value);
+            len++;
+        }
+    }
+
+    emplace: <Args...: type> (inout this, forward args...: Args) -> forward T
+        pre(!full(), "emplace into a full ring buffer")
+    = {
+        p := std::construct_at(slots[slot(len)]&, args...);
+        len++;
+        return p*;
+    }
+
+    pop: (inout this) -> T
+        pre(!empty(), "pop from an empty ring buffer")
+        post(len < cap)
+    = {
+        p := slots[head]&;
+        result := std::move(p*);
+        std::destroy_at(p);
+        head = (head + 1) % cap;
+        len--;
+        return result;
+    }
+
+    front: (this) -> forward T
+        pre(!empty())
+    = slots[head];
+
+    operator[]: (this, i: std::size_t) -> forward T
+        pre(i < len, "ring buffer index out of range")
+    = slots[slot(i)];
+
+    clear: (inout this) = {
+        while !empty() { _ = pop(); }
+        head = 0;
+    }
+
+    for_each: <F: type> (this, forward f: F) = {
+        (copy i: std::size_t = 0) while i < len next i++ {
+            f(this[i]);
+        }
+    }
+}
+
+tracked_live: int = 0;
+
+tracked: type = {
+    public name: std::string;
+
+    operator=: (out this, n: std::string) = { name = n; tracked_live++; }
+    operator=: (out this, that) = { name = that.name; tracked_live++; }
+    operator=: (move this) = { tracked_live--; }
+}
+
+print_ints: (label: std::string, r: ring_buffer<int, arena_allocator<int>>) = {
+    std::cout << label << " [" << r.size() << "/" << r.capacity() << "]:";
+    r.for_each(:(x: int) = std::cout << " " << x;);
+    std::cout << "\n";
+}
+
+main: () -> int = {
+    arena_checks.set_handler(:(msg: *const char, copy _: std::source_location) = {
+        std::cout << "arena contract violated: " << msg << "\n";
+    });
+
+    a: arena = (1024);
+    {
+        r: ring_buffer<int, arena_allocator<int>> = (4, a&);
+        (copy i := 1) while i <= 6 next i++ {
+            r.push(i * 10);
+        }
+        print_ints("after 6 pushes", r);
+        std::cout << "pop " << r.pop() << ", front " << r.front() << "\n";
+        _ = r.emplace(99);
+        print_ints("after emplace", r);
+        std::cout << "arena: " << a.bytes_used() << " bytes in " << a.count() << " allocation(s)\n";
+    }
+
+    // Misaligned request: the precondition handler reports, then the allocation proceeds.
+    _ = a.allocate(8, 3);
+
+    a.reset();
+    {
+        r: ring_buffer<double, arena_allocator<double>> = (3, a&);
+        r.push(1.5);
+        r.push(2.5);
+        sum := 0.0;
+        r.for_each(:(x: double) = { sum&$* += x; });
+        std::cout << "double sum " << sum << ", arena " << a.bytes_used() << "\n";
+    }
+
+    {
+        r: ring_buffer<tracked> = (2);
+        r.push(tracked("a"));
+        r.push(tracked("b"));
+        r.push(tracked("c"));
+        std::cout << "tracked live " << tracked_live << ", front " << r.front().name << ", back " << r[1].name << "\n";
+        t := r.pop();
+        std::cout << "popped " << t.name << ", size " << r.size() << "\n";
+    }
+    std::cout << "tracked live at end " << tracked_live << "\n";
+
+    small: arena = (64);
+    v: std::vector<int, arena_allocator<int>> = (small&);
+    (copy i := 1) while i <= 4 next i++ {
+        v.push_back(i);
+    }
+    std::cout << "vector of " << v.size() << " in arena: " << small.bytes_used() << " bytes, " << small.count() << " allocations\n";
+    return 0;
+}

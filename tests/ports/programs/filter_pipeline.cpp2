@@ -1,0 +1,230 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a text filter plugin system: two @interface types, a
+// @polymorphic_base with an @interface base and a virtual hook, three levels
+// of overrides that call the base version by qualified name, filters owned
+// by std::unique_ptr in a pipeline, listeners held by std::weak_ptr, a
+// registry of std::function factories from function expressions, and is and
+// as on a base reference. The last use of a std::shared_ptr<recorder> moves
+// it into the std::shared_ptr<listener> parameter it converts to, so that
+// listener has expired after the call. Upstream: same output.
+
+#include <iostream>
+#include <memory>
+#include <string>
+#include <vector>
+#include <map>
+#include <functional>
+#include <algorithm>
+#include <cctype>
+
+// Every filter transforms a line; a filter can also be asked to describe itself.
+filter: @interface type = {
+    apply: (inout this, line: std::string) -> std::string;
+    name: (this) -> std::string;
+}
+
+// Observers see each line a pipeline produces.
+listener: @interface type = {
+    on_line: (inout this, stage: std::string, line: std::string);
+}
+
+// Shared behavior for counting filters; derived types call back into it.
+counting_filter: @polymorphic_base type = {
+    this: filter = ();
+    calls: int = 0;
+
+    operator=: (out this) = { }
+
+    apply: (override inout this, line: std::string) -> std::string = {
+        calls++;
+        return transform(line);
+    }
+
+    transform: (virtual inout this, line: std::string) -> std::string = line;
+
+    count: (this) -> int = calls;
+}
+
+upper_filter: type = {
+    this: counting_filter = ();
+
+    transform: (override inout this, line: std::string) -> std::string = {
+        result := line;
+        for result do (inout c) {
+            c = unchecked_narrow<char>(std::toupper(c as u8));
+        }
+        return result;
+    }
+    name: (override this) -> std::string = "upper";
+}
+
+replace_filter: type = {
+    this: counting_filter = ();
+    from: std::string;
+    to: std::string;
+
+    operator=: (out this, f: std::string, t: std::string) = {
+        from = f;
+        to = t;
+    }
+
+    transform: (override inout this, line: std::string) -> std::string = {
+        result := line;
+        pos: std::size_t = 0;
+        while true {
+            pos = result.find(from, pos);
+            if pos == std::string::npos { break; }
+            _ = result.replace(pos, from.size(), to);
+            pos += to.size();
+        }
+        return result;
+    }
+    name: (override this) -> std::string = "replace(" + from + "->" + to + ")";
+}
+
+// Overrides a counting filter's transform and calls the base version first.
+trim_replace_filter: type = {
+    this: replace_filter;
+
+    operator=: (out this, f: std::string, t: std::string) = {
+        replace_filter = (f, t);
+    }
+
+    transform: (override inout this, line: std::string) -> std::string = {
+        s := replace_filter::transform(line);
+        first := s.find_first_not_of(' ');
+        if first == std::string::npos { return ""; }
+        last := s.find_last_not_of(' ');
+        return s.substr(first, last - first + 1);
+    }
+    name: (override this) -> std::string = "trim+" + replace_filter::name();
+}
+
+// A filter that is not counting: it numbers lines.
+number_filter: type = {
+    this: filter = ();
+    next: int = 1;
+
+    apply: (override inout this, line: std::string) -> std::string = {
+        n := next;
+        next++;
+        return std::to_string(n) + ": " + line;
+    }
+    name: (override this) -> std::string = "number";
+}
+
+recorder: type = {
+    this: listener = ();
+    public lines: std::vector<std::string> = ();
+
+    on_line: (override inout this, stage: std::string, line: std::string) = {
+        lines.push_back(stage + " => " + line);
+    }
+}
+
+pipeline: type = {
+    stages: std::vector<std::unique_ptr<filter>> = ();
+    listeners: std::vector<std::weak_ptr<listener>> = ();
+
+    add: (inout this, move f: std::unique_ptr<filter>) -> forward pipeline = {
+        stages.push_back(move f);
+        return this;
+    }
+
+    watch: (inout this, l: std::shared_ptr<listener>) = {
+        listeners.push_back(l);
+    }
+
+    run: (inout this, line: std::string) -> std::string = {
+        current := line;
+        for stages do (inout stage) {
+            current = stage*.apply(current);
+            stage_name := stage*.name();
+            for listeners do (weak) {
+                l := weak.lock();
+                if l {
+                    l*.on_line(stage_name, current);
+                }
+            }
+        }
+        return current;
+    }
+
+    live_listeners: (this) -> int = {
+        n := 0;
+        for listeners do (weak) {
+            if !weak.expired() { n++; }
+        }
+        return n;
+    }
+
+    describe: (this) -> std::string = {
+        out: std::string = ();
+        for stages do (stage) {
+            if !out.empty() { out += " | "; }
+            out += stage*.name();
+        }
+        return out;
+    }
+
+    counted_calls: (this) -> int = {
+        total := 0;
+        for stages do (stage) {
+            if stage.get()* is counting_filter {
+                total += (stage.get()* as counting_filter).count();
+            }
+        }
+        return total;
+    }
+}
+
+// Named factories for filters.
+registry: type = {
+    factories: std::map<std::string, std::function<std::unique_ptr<filter>()>> = ();
+
+    register_filter: (inout this, key: std::string, make: std::function<std::unique_ptr<filter>()>) = {
+        factories[key] = make;
+    }
+
+    create: (this, key: std::string) -> std::unique_ptr<filter> = {
+        it := factories.find(key);
+        if it == factories.end() { return (); }
+        return it*.second();
+    }
+}
+
+main: () -> int = {
+    reg: registry = ();
+    reg.register_filter("upper", :() -> std::unique_ptr<filter> = std::make_unique<upper_filter>(););
+    reg.register_filter("number", :() -> std::unique_ptr<filter> = std::make_unique<number_filter>(););
+    word := std::string("cat");
+    reg.register_filter("dog", :() -> std::unique_ptr<filter> = std::make_unique<replace_filter>(word$, "dog"););
+
+    p: pipeline = ();
+    _ = p.add(reg.create("dog")).add(std::make_unique<trim_replace_filter>("  ", " ")).add(reg.create("upper"));
+    _ = p.add(reg.create("number"));
+    if !reg.create("missing") {
+        std::cout << "no filter named missing\n";
+    }
+    std::cout << "pipeline: " << p.describe() << "\n";
+
+    rec := std::make_shared<recorder>();
+    p.watch(rec);
+    {
+        temp := std::make_shared<recorder>();
+        p.watch(temp);
+        std::cout << "live listeners: " << p.live_listeners() << "\n";
+    }
+    std::cout << "live listeners: " << p.live_listeners() << "\n";
+
+    inputs: std::vector<std::string> = ("  the cat  sat ", "a  cat and a  catalog", "   ");
+    for inputs do (line) {
+        std::cout << "[" << p.run(line) << "]\n";
+    }
+    std::cout << "recorded " << rec*.lines.size() << " stage results\n";
+    (copy i: std::size_t = 0) while i < 3u next i++ {
+        std::cout << "  " << rec*.lines[i] << "\n";
+    }
+    std::cout << "counted calls: " << p.counted_calls() << "\n";
+    return 0;
+}

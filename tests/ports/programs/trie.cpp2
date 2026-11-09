@@ -1,0 +1,164 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a prefix tree class template with a nested node type
+// of std::unique_ptr children, member functions returning '-> forward' through
+// pointers to nodes, a forwarding operator[] that inserts, a precondition on
+// the character range, prefix iteration through a recursive walk with an
+// 'inout' key whose last use is discarded with '_ = key;', a std::function
+// parameter taking function expressions, word counting, and the longest
+// common prefix. Upstream: returning 'n*' for a local pointer 'n' from a
+// '-> forward' function is rejected as returning a local.
+#include <array>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+#include <functional>
+#include <optional>
+
+trie: <V: type> type = {
+    node: type = {
+        public children: std::array<std::unique_ptr<node>, 26> = ();
+        public value: std::optional<V> = ();
+        public count: int = 0;
+        operator=: (out this) = { }
+    }
+
+    root: node = ();
+    public size: int = 0;
+
+    operator=: (out this) = { }
+
+    index_of: (c: char) -> std::size_t
+        pre(c >= 'a' && c <= 'z', "only lowercase letters")
+    = unchecked_narrow<std::size_t>(c - 'a');
+
+    // The node for `key`, created as needed.
+    slot: (inout this, key: std::string_view) -> forward node = {
+        n: *node = root&;
+        for key do (c) {
+            n*.count++;
+            child := n*.children[index_of(c)]&;
+            if !child* { child* = std::make_unique<node>(); }
+            n = child*.get();
+        }
+        n*.count++;
+        return n*;
+    }
+
+    find: (this, key: std::string_view) -> * const node = {
+        n: * const node = root&;
+        for key do (c) {
+            next := n*.children[index_of(c)].get();
+            if !next { return nullptr; }
+            n = next;
+        }
+        return n;
+    }
+
+    insert: (inout this, key: std::string_view, v: V) -> bool = {
+        if contains(key) {
+            slot(key).value = v;
+            return false;
+        }
+        slot(key).value = v;
+        size++;
+        return true;
+    }
+
+    contains: (this, key: std::string_view) -> bool = {
+        n := find(key);
+        return n != nullptr && n*.value.has_value();
+    }
+
+    get: (this, key: std::string_view) -> std::optional<V> = {
+        n := find(key);
+        if !n { return std::nullopt; }
+        return n*.value;
+    }
+
+    operator[]: (inout this, key: std::string_view) -> forward V = {
+        n := slot(key)&;
+        if !n*.value {
+            n*.value = V();
+            size++;
+        }
+        return n*.value*;
+    }
+
+    // Visits each key under `prefix` in order.
+    each_with_prefix: (this, prefix: std::string_view, f: std::function<void(std::string_view, V)>) = {
+        start := find(prefix);
+        if !start { return; }
+        key := std::string(prefix);
+        walk(start*, key, f);
+        _ = key;
+    }
+
+    walk: (this, n: node, inout key: std::string, f: std::function<void(std::string_view, V)>) = {
+        if n.value { f(key, n.value*); }
+        (copy i: std::size_t = 0) while i < 26u next i++ {
+            if n.children[i] {
+                key.push_back(unchecked_narrow<char>('a' + i));
+                walk(n.children[i]*, key, f);
+                key.pop_back();
+            }
+        }
+    }
+
+    longest_common_prefix: (this) -> std::string = {
+        out: std::string = ();
+        n: * const node = root&;
+        while !n*.value {
+            only: std::size_t = 26;
+            (copy i: std::size_t = 0) while i < 26u next i++ {
+                if n*.children[i] {
+                    if only != 26u { return out; }
+                    only = i;
+                }
+            }
+            if only == 26u { return out; }
+            out.push_back(unchecked_narrow<char>('a' + only));
+            n = n*.children[only].get();
+        }
+        return out;
+    }
+}
+
+main: () -> int = {
+    t: trie<int> = ();
+    for ("car", "card", "care", "cart", "cat", "dog", "do") do (w) {
+        _ = t.insert(w, unchecked_narrow<int>(std::string_view(w).size()));
+    }
+    std::cout << "size " << t.size << ", inserted again " << t.insert("car", 30) << "\n";
+    std::cout << "car=" << t.get("car").value_or(-1) << " ca=" << t.get("ca").value_or(-1) << " zebra=" << t.get("zebra").value_or(-1) << "\n";
+    std::cout << "with prefix car:";
+    t.each_with_prefix("car", :(k: std::string_view, v: int) = { std::cout << " " << k << "=" << v; });
+    std::cout << "\nwith prefix do:";
+    t.each_with_prefix("do", :(k: std::string_view, v: int) = { std::cout << " " << k << "=" << v; });
+    std::cout << "\nwith prefix x:";
+    t.each_with_prefix("x", :(k: std::string_view, _: int) = { std::cout << " " << k; });
+    std::cout << "\n";
+
+    counts: trie<int> = ();
+    text := std::string("the cat and the hat and the bat");
+    word: std::string = ();
+    for text do (c) {
+        if c == ' ' {
+            counts[word]++;
+            word.clear();
+        } else {
+            word.push_back(c);
+        }
+    }
+    counts[word]++;
+    counts.each_with_prefix("", :(k: std::string_view, v: int) = { std::cout << k << ":" << v << " "; });
+    std::cout << "\nwords " << counts.size << "\n";
+
+    lcp: trie<bool> = ();
+    for ("interview", "internet", "interval", "internal") do (w) { _ = lcp.insert(w, true); }
+    std::cout << "lcp '" << lcp.longest_common_prefix() << "'\n";
+    _ = lcp.insert("in", true);
+    std::cout << "lcp after 'in' '" << lcp.longest_common_prefix() << "'\n";
+    return 0;
+}

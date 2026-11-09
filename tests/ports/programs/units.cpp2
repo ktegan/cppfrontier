@@ -1,0 +1,165 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a dimensional-analysis units library: a dimension
+// type template with constant aliases, alias templates computing product and
+// quotient dimensions, a @partially_ordered_value quantity type template
+// with member operator templates whose return types depend on both
+// operands, a non-member operator template, a scaled unit template over
+// std::ratio with an implicit converting constructor, static_asserts on
+// deduced types, and a function expression building unit symbols.
+// Upstream: lowers the typed list '(a, b, c)' of a for range to a comma
+// expression, so the symbols lose all but their last part.
+#include <iostream>
+#include <ratio>
+#include <string>
+#include <cmath>
+#include <compare>
+#include <type_traits>
+#include <vector>
+#include <numeric>
+
+units: namespace = {
+
+// Exponents of length, mass and time.
+dim: <L: int, M: int, T: int> type = {
+    length: int == L;
+    mass: int == M;
+    time: int == T;
+}
+
+dim_mul: <A: type, B: type> type == dim<A::length + B::length, A::mass + B::mass, A::time + B::time>;
+dim_div: <A: type, B: type> type == dim<A::length - B::length, A::mass - B::mass, A::time - B::time>;
+
+// A quantity in SI base units of dimension D.
+quantity: @partially_ordered_value <D: type> type = {
+    v: double = 0.0;
+
+    operator=: (out this, x: double) = { v = x; }
+
+    value: (this) -> double = v;
+
+    operator+: (this, o: quantity<D>) -> quantity<D> = (v + o.v);
+    operator-: (this, o: quantity<D>) -> quantity<D> = (v - o.v);
+    operator-: (this) -> quantity<D> = (-v);
+    operator+=: (inout this, o: quantity<D>) -> forward quantity<D> = { v += o.v; return this; }
+    operator*: (this, k: double) -> quantity<D> = (v * k);
+    operator/: (this, k: double) -> quantity<D> = (v / k);
+
+    operator*: <E: type> (this, o: quantity<E>) -> quantity<dim_mul<D, E>> = (v * o.value());
+    operator/: <E: type> (this, o: quantity<E>) -> quantity<dim_div<D, E>> = (v / o.value());
+
+    abs: (this) -> quantity<D> = (std::abs(v));
+}
+
+operator*: <D: type> (k: double, q: quantity<D>) -> quantity<D> = q * k;
+
+scalar: type == dim<0, 0, 0>;
+length_d: type == dim<1, 0, 0>;
+mass_d: type == dim<0, 1, 0>;
+time_d: type == dim<0, 0, 1>;
+velocity_d: type == dim<1, 0, -1>;
+accel_d: type == dim<1, 0, -2>;
+force_d: type == dim<1, 1, -2>;
+energy_d: type == dim<2, 1, -2>;
+
+meters: type == quantity<length_d>;
+kilograms: type == quantity<mass_d>;
+seconds: type == quantity<time_d>;
+velocity: type == quantity<velocity_d>;
+acceleration: type == quantity<accel_d>;
+newtons: type == quantity<force_d>;
+joules: type == quantity<energy_d>;
+
+symbol: <D: type> () -> std::string = {
+    out: std::string = ();
+    part := :(name: std::string, e: int) -> std::string = {
+        if e == 0 { return ""; }
+        if e == 1 { return name; }
+        return name + "^" + std::to_string(e);
+    };
+    for :std::vector<std::string> = (part("m", D::length), part("kg", D::mass), part("s", D::time)) do (p) {
+        if p.empty() { continue; }
+        if !out.empty() { out += "*"; }
+        out += p;
+    }
+    if out.empty() { return "1"; }
+    return out;
+}
+
+to_string: <D: type> (q: quantity<D>) -> std::string = {
+    return std::to_string(q.value()) + " " + symbol<D>();
+}
+
+// A unit with a scale relative to the base unit, from a std::ratio.
+scaled: @partially_ordered_value <D: type, R: type> type = {
+    count: double = 0.0;
+
+    operator=: (out this, c: double) = { count = c; }
+    operator=: (implicit out this, q: quantity<D>) = { count = q.value() * R::den / R::num; }
+
+    base: (this) -> quantity<D> = (count * R::num / R::den);
+    get: (this) -> double = count;
+}
+
+kilometers: type == scaled<length_d, std::kilo>;
+minutes: type == scaled<time_d, std::ratio<60>>;
+hours: type == scaled<time_d, std::ratio<3600>>;
+grams: type == scaled<mass_d, std::milli>;
+
+udl_m: (x: double) -> meters = (x);
+udl_s: (x: double) -> seconds = (x);
+udl_kg: (x: double) -> kilograms = (x);
+
+}
+
+kinetic_energy: (m: units::kilograms, v: units::velocity) -> units::joules = 0.5 * m * v * v;
+
+average: <D: type> (qs: std::vector<units::quantity<D>>) -> units::quantity<D> = {
+    total: units::quantity<D> = ();
+    for qs do (q) { total += q; }
+    return total / unchecked_narrow<double>(qs.ssize());
+}
+
+main: () -> int = {
+    using units::_;
+
+    d := udl_m(1500.0);
+    t := udl_s(300.0);
+    v := d / t;
+    std::cout << "speed: " << units::to_string(v) << "\n";
+
+    static_assert(std::is_same_v<decltype(v), velocity>);
+    static_assert(std::is_same_v<decltype(d * d / d), meters>);
+
+    a := v / udl_s(10.0);
+    m := udl_kg(80.0);
+    f: newtons = m * a;
+    std::cout << "force: " << units::to_string(f) << "\n";
+    e := kinetic_energy(m, v);
+    std::cout << "energy: " << units::to_string(e) << "\n";
+    w: joules = f * d;
+    std::cout << "work: " << units::to_string(w) << "\n";
+
+    km: kilometers = d;
+    std::cout << "km: " << km.get() << ", back: " << units::to_string(km.base()) << "\n";
+    trip: hours = (1.5);
+    mins: minutes = trip.base();
+    std::cout << "1.5 h = " << mins.get() << " min\n";
+    g: grams = m;
+    std::cout << "80 kg = " << g.get() << " g\n";
+
+    laps: std::vector<seconds> = (udl_s(61.5), udl_s(59.0), udl_s(60.5));
+    avg := average(laps);
+    std::cout << "average lap: " << units::to_string(avg) << "\n";
+
+    s1 := udl_m(3.0);
+    s2 := udl_m(4.0);
+    std::cout << "compare: " << (s1 < s2) << (s1 == udl_m(3.0)) << ((s1 <=> s2) == std::partial_ordering::less) << "\n";
+    hyp := udl_m(std::sqrt((s1 * s1 + s2 * s2).value()));
+    std::cout << "hypotenuse: " << units::to_string(hyp) << ", negated abs: " << units::to_string((-hyp).abs()) << "\n";
+    ratio := s2 / s1;
+    std::cout << "ratio: " << units::to_string(ratio) << ", symbol " << symbol<force_d>() << "\n";
+    doubled := 2.0 * s1;
+    doubled += s2;
+    std::cout << "2*3m + 4m = " << doubled.value() << "\n";
+    return 0;
+}

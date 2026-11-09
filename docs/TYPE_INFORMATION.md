@@ -151,8 +151,8 @@ states the rules in full.
   base, such as `size()` with `this: std::vector<T>`, needs `this.size()`.
 - **Typed `forward` parameters and typed packs** emit a
   `std::is_convertible_v` constraint. A pack whose type expands a template
-  parameter pack, of the function or, outside `forward`, of a constructor's
-  class, is a Cpp1 pack expansion instead, `Ts const& ...xs`. A deduced `move` parameter gets
+  parameter pack, of the function or, outside `forward` and assignments, of
+  an enclosing class, is a Cpp1 pack expansion instead, `Ts const& ...xs`. A deduced `move` parameter gets
   `requires (!std::is_lvalue_reference_v<decltype(x)>)`. A deduced default
   is a defaulted template argument `std::remove_cvref_t<decltype(value)>`.
 - **Constrained parameters** are `C auto` for `in`, `copy` and `inout`, so
