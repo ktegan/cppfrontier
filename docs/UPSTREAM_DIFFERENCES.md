@@ -1093,7 +1093,11 @@ these differences.
   operand keeps its parentheses, where upstream generates `r_d = ;` or
   computes `x * (n + 1)` as `x * n + 1`.
   A function with an unnamed return cannot declare `r`, the name of its
-  differentiated return value.
+  differentiated return value. An `assert` in the function is checked by
+  its derivatives where the function checks it: in the forward derivative,
+  and in the reverse derivative's primal pass, which a block's rerun in the
+  backprop pass does not repeat (`autodiff_assertions` port); upstream drops
+  it.
 - `@autodiff`'s `rws_suffix=` sets the reverse-mode suffix; upstream sets the
   forward one. Diagnostics inside a derivative point at the function it was
   generated from.

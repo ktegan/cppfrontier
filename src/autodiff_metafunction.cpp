@@ -1239,6 +1239,9 @@ public:
     // Generates only the primal pass, recording nothing, for a block whose
     // backprop pass reruns it.
     bool plain = false;
+    // Generates the assertions, which a block's rerun in the backprop pass
+    // leaves to its primal pass.
+    bool checks = true;
 
     auto traverse(const statement& value) -> void {
         switch (value.kind) {
@@ -1308,9 +1311,25 @@ public:
                 (label.empty() ? "" : " " + label) + ";\n";
             return;
         }
+        case statement_kind::contract_statement: {
+            // The derivative checks an assertion where the function does, in
+            // the forward or the primal pass.
+            const auto& form = value.as<statement::contract_form>();
+            if (form.group == "unevaluated" || !checks) return;
+            auto check = std::string{"assert"};
+            if (!form.group.empty() || !form.flags.empty()) {
+                check += "<" + (form.group.empty() ? std::string{"_"} : form.group);
+                for (const auto& flag : form.flags) check += ", " + flag.source();
+                check += ">";
+            }
+            check += "(" + form.condition.source() +
+                (form.message.empty() ? "" : ", " + form.message.source()) + ");\n";
+            diff.add_forward(check);
+            diff.add_reverse_primal(check);
+            return;
+        }
         case statement_kind::try_statement:
         case statement_kind::using_declaration:
-        case statement_kind::contract_statement:
         case statement_kind::defer_statement:
         case statement_kind::unsafe_block:
             ctx.error("AD: Do not know how to handle this kind of statement.");
@@ -1324,8 +1343,10 @@ public:
     auto compound(const statement_list& statements) -> void {
         auto handler = statement_handler{ctx, *function_};
         handler.plain = true;
+        handler.checks = checks;
         auto rerun = statement_handler{ctx, *function_};
         rerun.overwrite_push_pop = true;
+        rerun.checks = false;
         // The rerun is traversed even when unused, which numbers temporaries as upstream.
         for (const auto& value : statements) {
             handler.traverse(*value);
@@ -1372,9 +1393,11 @@ private:
     auto if_statement(const statement::if_form& form) -> void {
         auto then_branch = statement_handler{ctx, *function_};
         then_branch.plain = plain;
+        then_branch.checks = checks;
         then_branch.compound(form.body);
         auto else_branch = statement_handler{ctx, *function_};
         else_branch.plain = plain;
+        else_branch.checks = checks;
         else_branch.compound(form.else_body);
         add_overwritten(then_branch.overwritten);
         add_overwritten(else_branch.overwritten);
