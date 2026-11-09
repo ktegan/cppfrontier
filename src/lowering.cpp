@@ -224,11 +224,17 @@ auto parameter_unused_prefix(const parameter& value) -> std::string_view {
     return value.name == "_" ? "[[maybe_unused]] " : "";
 }
 
-// Adds the identifiers in `tokens` to `names`, except member names as in `x.name`;
-// with `roots`, only the first part of a qualified name, `a` of `a::b`.
+// Adds the identifiers in `tokens` and their interpolations to `names`, except
+// member names as in `x.name`; with `roots`, only the first part of a qualified
+// name, `a` of `a::b`.
 auto add_identifiers(const std::vector<expression_token>& tokens, std::set<std::string>& names,
                      bool roots = false) -> void {
     for (auto index = std::size_t{0}; index < tokens.size(); ++index) {
+        if (tokens[index].kind == expression_token_kind::string) {
+            for (const auto& nested : interpolated_expressions(tokens[index].text)) {
+                add_identifiers(parse_expression_text(nested).tokens, names, roots);
+            }
+        }
         if (tokens[index].kind != expression_token_kind::identifier) continue;
         if (index > 0 && (tokens[index - 1].text == "." || tokens[index - 1].text == "..")) continue;
         auto text = std::string_view{tokens[index].text};

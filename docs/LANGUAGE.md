@@ -65,8 +65,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   constants, since a deduced type cannot be declared before its definition,
   and their initializer is an expression: `x: int = { return 1; }` is
   rejected. Declaration order does not matter: a `==` constant or object
-  named by a signature or member initializer earlier in its namespace is
-  declared before that use, with the later constants and constexpr functions
+  named by a signature or member initializer earlier in its namespace, also
+  in a string interpolation, is declared before that use, with the later constants and constexpr functions
   it names. A constexpr function named there, or an operator function whose
   operator token is used there (`*` for `operator*`, also `!=` for
   `operator==` and each relation for `operator<=>`, and a range `for` for

@@ -1,0 +1,15 @@
+// Source: LANGUAGE.md "Namespace-scope objects": declaration order does not
+// matter, also for a name that a signature mentions only in a string
+// interpolation, as in a default argument. Upstream emits the signature first.
+T: type = {
+    f: (this, s: std::string = "(N::k)$ (U::m)$") -> std::string = s;
+}
+k: int = 4;
+g: (s: std::string = "k=(k)$ (k:>3)$") -> std::string = s;
+h: (x: int = std::string("(N::k)$!").size()) -> int = x;
+N: namespace = { k: int = 7; }
+U: type = { m: int == 5; }
+main: () = {
+    t: T = ();
+    std::cout << t.f() << "|" << g() << "|" << h() << "\n";
+}
