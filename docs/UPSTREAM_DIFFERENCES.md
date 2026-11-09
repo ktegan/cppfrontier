@@ -460,6 +460,11 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   but not `(inout this, that)` is `value-partially-copyable`, since the move
   function keeps the copy assignment from being generated and metafunctions.md
   says a copyable type has one. Upstream accepts it.
+- `@basic_value` and `@value` generate no default constructor beside a
+  constructor callable without arguments, one whose parameters all have
+  defaults or are a pack (`value_default_arguments` port). Upstream
+  generates one beside it, which is ambiguous with a constructor whose
+  parameters have defaults.
 - In a constructor, `member = _;` or `Base = _;` for a member or base
   without a default initializer is `member-not-initialized`: only an
   assignment may skip setting one. Upstream leaves it uninitialized.

@@ -753,10 +753,19 @@ auto mark_postfix_counterparts(ir_declaration& type) -> void {
     }
 }
 
+// A constructor callable without arguments, as one whose parameters all have
+// defaults or are a pack.
 auto has_default_constructor(const ir_declaration& declaration) -> bool {
     return std::any_of(declaration.members.begin(), declaration.members.end(),
         [](const auto& member) {
-            return member.special_member ==
+            const auto& parameters = member.parameters;
+            return (member.special_member ==
+                        ir_declaration::special_member_kind::converting_constructor &&
+                    std::all_of(parameters.begin() + 1, parameters.end(),
+                        [](const parameter& value) {
+                            return !value.default_value.empty() || value.is_variadic;
+                        })) ||
+                member.special_member ==
                     ir_declaration::special_member_kind::user_default_constructor ||
                 member.special_member ==
                     ir_declaration::special_member_kind::default_constructor ||
