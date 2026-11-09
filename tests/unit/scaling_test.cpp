@@ -246,3 +246,11 @@ TEST_CASE("deduced member functions that may call each other are ordered in quad
             "main: () = { }\n";
     }, 40) < 24);
 }
+
+TEST_CASE("a run of adjacent string literals is translated in linear time", "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{"main: () = { s: std::string = "};
+        for (auto index = 0; index < count; ++index) text += "\"a" + std::to_string(index) + "\" ";
+        return text + "; std::cout << s; }\n";
+    }, 1000) < 8);
+}

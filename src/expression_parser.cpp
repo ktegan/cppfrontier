@@ -38,6 +38,9 @@ auto is_identifier_start(char value) -> bool {
 auto tokenize(std::string_view text, expression_text& result) -> void {
     auto leading = std::string{};
     auto position = std::size_t{0};
+    auto located = std::size_t{0};
+    auto line = std::uint32_t{0};
+    auto column = std::uint32_t{0};
     while (position < text.size()) {
         const auto value = text[position];
         if (std::isspace(static_cast<unsigned char>(value))) {
@@ -78,6 +81,17 @@ auto tokenize(std::string_view text, expression_text& result) -> void {
         }
         token.text = std::string{text.substr(position, end - position)};
         token.leading = std::exchange(leading, {});
+        for (; located < position; ++located) {
+            if (text[located] == '\n') {
+                ++line;
+                column = 0;
+            }
+            else {
+                ++column;
+            }
+        }
+        token.line = line;
+        token.column = column;
         // `__identifier__name` is the name `name`.
         if (token.kind == expression_token_kind::identifier &&
             token.text.starts_with("__identifier__") && token.text.size() > 14) {
@@ -1320,24 +1334,15 @@ auto parse_expression_text(std::string_view text, bool try_operator, bool compre
 
 auto parsed_expression::position_of(std::size_t index) const -> std::optional<source_position> {
     if (!begin_ || index >= tree_.tokens.size()) return std::nullopt;
+    const auto& token = tree_.tokens[index];
     auto result = *begin_;
-    const auto advance = [&](std::string_view text) {
-        for (const auto value : text) {
-            if (value == '\n') {
-                ++result.line;
-                result.column = 1;
-            }
-            else {
-                ++result.column;
-            }
-        }
-    };
-    for (auto token = std::size_t{0}; token < index; ++token) {
-        advance(tree_.tokens[token].leading);
-        const auto& spelled = tree_.tokens[token];
-        advance(spelled.spelling.empty() ? spelled.text : spelled.spelling);
+    if (token.line == 0) {
+        result.column += token.column;
     }
-    advance(tree_.tokens[index].leading);
+    else {
+        result.line += token.line;
+        result.column = 1 + token.column;
+    }
     return result;
 }
 
