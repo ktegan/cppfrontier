@@ -800,9 +800,12 @@ leaves open.
   to a non-const lvalue reference parameter, so `std::exchange(x, 0)` as a
   last use does not compile, and a later mention (`_ = x;`) keeps the call
   from being the last use. When every candidate of the call in this file
-  takes the argument in an `inout` parameter other than `this`, as `grow(x)` or `x.grow()` for
-  `grow: (inout s: std::string)`, the call is `inout-last-use`, which names
-  the fix.
+  takes the argument in an `inout` parameter, other than the `this` of a
+  virtual function, which has no ref-qualifier, as `grow(x)` or `x.grow()`
+  for `grow: (inout s: std::string)`, the call is `inout-last-use`, which
+  names the fix. In a `move this` function this includes the receiver, as
+  in `grow()` or `this.grow()` for a member `grow: (inout this)`, and a
+  member whose declared type is visibly an object type.
 - **Packs.** A `move` or `forward` pack is moved or forwarded at its definite
   last use, in its own expansion: `g(CPP2_FORWARD(xs)...)`.
 - **Returned names.** Where the return type is deduced by `decltype`, a

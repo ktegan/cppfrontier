@@ -94,14 +94,19 @@ public:
     }
 
     // Whether every candidate of the call that `value` is a whole argument
-    // of, and at least one, takes it `inout`, other than as `this`, which a
-    // virtual function takes without a ref-qualifier.
+    // of, and at least one, takes it `inout`, other than as the `this` of a
+    // virtual function, which has no ref-qualifier. The callee `f` of `f()`
+    // passes the implicit `this` of a member function.
     [[nodiscard]] auto passes_inout(const mention& value, scope_point point) const -> bool {
+        const auto inout = [](const parameter& found) {
+            return found.passing == passing_style::inout &&
+                (found.name != "this" || found.this_specifier == virtual_specifier::none);
+        };
+        if (value.callee_of != nullptr) {
+            return types_.callees(*value.text, *value.callee_of, point).all_bind(0, inout);
+        }
         if (value.call == nullptr || value.spread) return false;
-        return types_.callees(*value.text, *value.call, point).all_bind(value.argument,
-            [](const parameter& found) {
-                return found.passing == passing_style::inout && found.name != "this";
-            });
+        return types_.callees(*value.text, *value.call, point).all_bind(value.argument, inout);
     }
 
 private:
@@ -2498,6 +2503,9 @@ auto implicitly_moved_name(const parsed_expression& text) -> std::string_view {
         : std::string_view{};
 }
 
+auto may_be_reference(const type_id& type, const scope_model& scopes, scope_point point,
+                      int depth = 0) -> bool;
+
 struct last_use_candidate final {
     const scope_entry* target = nullptr;
     last_use_kind kind = last_use_kind::move;
@@ -2754,22 +2762,37 @@ private:
                     use->target == candidate_->target
                 ? last_use_kind::move : candidate_->kind;
             // An rvalue does not bind to an `inout` parameter, and the value
-            // the callee leaves would be discarded. A member of a `move this`
-            // receiver may be a reference, which stays an lvalue.
-            if (use->inout_argument && candidate_->kind == last_use_kind::move) {
+            // the callee leaves would be discarded.
+            if (use->inout_argument && moves_object(*use)) {
                 const auto at = use->inout_argument->begin;
+                const auto& name = use->target->kind == scope_model::entry_kind::function
+                    ? std::string{"this"} : use->name;
                 if (reported_.insert({at.line, at.column}).second) {
                     diagnostics_.push_back({"inout-last-use", diagnostic_severity::error,
                         *use->inout_argument,
-                        "'" + use->name + "' is passed 'inout' at its last use, so the value "
+                        "'" + name + "' is passed 'inout' at its last use, so the value "
                         "the call leaves in it is never used - to discard it, add '_ = " +
-                        use->name + ";' after the call"});
+                        name + ";' after the call"});
                 }
                 continue;
             }
             (*output_)[use->text].push_back({use->path, use->name, kind});
         }
         return true;
+    }
+
+    // Whether the last use `use` moves an object: a moved name, or a `move
+    // this` receiver, as itself, `f()` or a member whose declared type is
+    // visibly an object type. Another member may be a reference, which stays
+    // an lvalue.
+    [[nodiscard]] auto moves_object(const use_site& use) const -> bool {
+        if (candidate_->kind == last_use_kind::move) return true;
+        if (candidate_->kind != last_use_kind::this_member) return false;
+        const auto& target = *use.target;
+        using enum scope_model::entry_kind;
+        return &target == candidate_->target || target.kind == function ||
+            (target.kind == object &&
+             !may_be_reference(target.type, scopes_, {target.scope, target.ordinal}));
     }
 
     auto scan_text(const text_key& key, const parsed_expression& text, scope_point point,
@@ -3019,7 +3042,7 @@ private:
 // not declare, such as the Cpp1 alias `std::vector<T>::reference` or one a
 // using-declaration names, or an alias of these.
 auto may_be_reference(const type_id& type, const scope_model& scopes, scope_point point,
-                      int depth = 0) -> bool {
+                      int depth) -> bool {
     if (depth > 8) return false;
     if (type.kind == type_kind::reference || type.kind == type_kind::decltype_of ||
         type.kind == type_kind::cpp1) {

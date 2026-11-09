@@ -730,8 +730,10 @@ cppfrontier follows upstream's backward scan for definite last uses, with
 these differences.
 
 - A definite last use passed to a function of this file whose every
-  candidate takes it in an `inout` parameter other than `this` is `inout-last-use`, since the moved argument
-  does not bind and the value the call leaves would be discarded. Upstream
+  candidate takes it in an `inout` parameter other than a virtual
+  function's `this` is `inout-last-use`, as is a `move this` receiver passed
+  to its `inout this` member `f()`, since the moved argument does not bind
+  and the value the call leaves would be discarded. Upstream
   reports this only for a UFCS call, as a static assertion in the Cpp1
   compile, and otherwise leaves a Cpp1 binding error.
 
