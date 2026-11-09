@@ -690,6 +690,19 @@ auto offset_at(const token& value, source_position position) -> std::size_t {
     return offset + position.column - line_begin;
 }
 
+// The tokens of `text`, which begins at `begin` in the source.
+auto tokenize_at(std::string_view text, source_position begin) -> token_list {
+    const auto lines = static_cast<std::uint32_t>(std::count(text.begin(), text.end(), '\n'));
+    auto tokens = tokenize(source_text{std::string{text}}, 1, lines + 2);
+    for (auto& moved : tokens) {
+        for (auto* at : {&moved.span.begin, &moved.span.end}) {
+            if (at->line == 1) at->column += begin.column - 1;
+            at->line += begin.line - 1;
+        }
+    }
+    return tokens;
+}
+
 }
 
 auto parser_detail::interpolation_tokens(const token& value) -> std::vector<token_list> {
@@ -708,16 +721,9 @@ auto parser_detail::interpolation_tokens(const token& value) -> std::vector<toke
         origin.push_back(close);
         expression.resize(detail::split_interpolation(expression).first.size());
         origin.resize(expression.size() + 1);
-        // Tokenize the interpolation, then move it to its line and column.
         const auto begin = positions[open + 1];
-        const auto lines = static_cast<std::uint32_t>(
-            std::count(expression.begin(), expression.end(), '\n'));
-        auto& tokens = result.emplace_back(tokenize(source_text{expression}, 1, lines + 2));
+        auto& tokens = result.emplace_back(tokenize_at(expression, begin));
         for (auto& moved : tokens) {
-            for (auto* at : {&moved.span.begin, &moved.span.end}) {
-                if (at->line == 1) at->column += begin.column - 1;
-                at->line += begin.line - 1;
-            }
             if (raw) continue;
             const auto after = [&](std::uint32_t column) {
                 return positions[origin[column - begin.column]].column;
@@ -731,16 +737,7 @@ auto parser_detail::interpolation_tokens(const token& value) -> std::vector<toke
 
 auto parser_detail::source_tokens(const parsed_expression& text) -> token_list {
     const auto begin = text.position_of(0);
-    if (!begin) return {};
-    const auto source = source_text{std::string(begin->column - 1, ' ') + text.source()};
-    const auto lines = static_cast<std::uint32_t>(
-        std::count(text.source().begin(), text.source().end(), '\n'));
-    auto tokens = tokenize(source, 1, lines + 2);
-    for (auto& moved : tokens) {
-        moved.span.begin.line += begin->line - 1;
-        moved.span.end.line += begin->line - 1;
-    }
-    return tokens;
+    return begin ? tokenize_at(text.source(), *begin) : token_list{};
 }
 
 namespace {
@@ -767,17 +764,11 @@ auto extract_interpolated(token& value, token_list& declarations,
             });
         origin.push_back(close + 1);
         if (expression.find(':') == std::string::npos) continue;
-        // Tokenize the interpolation at its own column, then move it to its line.
         const auto begin = positions[open];
-        const auto source = source_text{std::string(begin.column - 1, ' ') + expression};
-        const auto lines = static_cast<std::uint32_t>(
-            std::count(expression.begin(), expression.end(), '\n'));
-        auto tokens = tokenize(source, 1, lines + 2);
+        auto tokens = tokenize_at(expression, begin);
         // A token spans its escaped source text, which the parser reads as the token's.
         auto unescaped = std::vector<source_replacement>{};
         for (auto& moved : tokens) {
-            moved.span.begin.line += begin.line - 1;
-            moved.span.end.line += begin.line - 1;
             if (raw) continue;
             // A token's span includes the escapes that spell it.
             const auto after = [&](std::size_t index) {
