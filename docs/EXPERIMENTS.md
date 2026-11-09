@@ -337,8 +337,8 @@ entry here is the reference for its exact rules and implementation.
   rejects a call that passes an object `inout` or `out` to a function
   declared in this translation unit while another argument of the call
   mentions that object or a part of it (`exclusivity-violation`, at the later
-  argument). Objects are locals, parameters, members as `m` or `this.m`, and
-  `this`; distinct parts `x.a` and `x.b` of an object are disjoint. A mention
+  argument). Objects are locals, parameters, members, inherited or not, as
+  `m` or `this.m`, and `this`; distinct parts `x.a` and `x.b` of an object are disjoint. A mention
   is any outside a compile-time context (`sizeof`, `decltype`, template
   arguments), including captures and string interpolations. The receiver of
   a member or UFCS call, `x.f()`, `(x).f()` or the implicit `this` of

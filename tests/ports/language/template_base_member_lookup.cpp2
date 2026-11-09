@@ -1,0 +1,44 @@
+// Source: Cpp1 [temp.dep]/3 and [class.member.lookup]: a base with template
+// arguments is searched like any other. In `d`, which is not a template, the
+// base `b<int>` is not dependent, so its alias `Small`, data member `p` and
+// constant `k` hide the namespace's concept `Small`, pointer `p` and object
+// `k`: `x is Small` tests the alias, and `p + 1` adds to an int. In the
+// template `e`, `b<X>` is dependent: its data members and functions are
+// reached through `this->`, so they hide the namespace's names too, but its
+// alias does not, as in Cpp1, so `x is Small` tests the concept. A name of a
+// base's template parameter, `U`, is not a member. Upstream reports `p + 1`
+// as pointer arithmetic and emits the concept test in `d`.
+Small: <T> concept = sizeof(T) <= 2u;
+U: type == long;
+pv: int = 0;
+p: *int = pv&;
+k: int = 1000;
+b: @struct <U> type = {
+    Small: type == int;
+    p: U = 5;
+    k: int == 7;
+    w: (this) -> U = p + 1;
+}
+d: @struct type = {
+    this: b<int> = ();
+    tests: (this, x: _) -> bool = x is Small;
+    sum: (this) -> int = p + 1 + k + w();
+    wide: (this) -> U = 3;
+}
+e: @struct <X> type = {
+    this: b<X> = ();
+    tests: (this, x: _) -> bool = x is Small;
+    sum: (this) -> X = p + 1 + k + w();
+}
+f: @struct type = {
+    this: d = ();
+    sum2: (this) -> int = p * 2 + k;
+}
+main: () = {
+    x: d = ();
+    y: e<int> = ();
+    z: f = ();
+    std::cout << x.tests(1) << x.tests('a') << " " << x.sum() << " " << sizeof(x.wide()) << "\n";
+    std::cout << y.tests(1) << y.tests('a') << " " << y.sum() << "\n";
+    std::cout << z.sum2() << " " << d::k << "\n";
+}

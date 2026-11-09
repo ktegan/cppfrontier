@@ -233,10 +233,15 @@ private:
             value.kind == kind::statement_parameter;
     }
 
+    // Whether `value` is a member of the type `type`, its own or inherited.
+    [[nodiscard]] auto is_member(const scope_entry& value, const scope_entry& type) const -> bool {
+        return scopes_.declared_in(value, type) || scopes_.member(type, value.name) == &value;
+    }
+
     // Whether `function` names a member function of the enclosing type `type`.
     [[nodiscard]] auto is_member_function(const scope_entry& function,
                                           const scope_entry* type) const -> bool {
-        if (type == nullptr || !scopes_.declared_in(function, *type)) return false;
+        if (type == nullptr || !is_member(function, *type)) return false;
         const auto candidates = types_.overloads(&function);
         return std::any_of(candidates.begin(), candidates.end(),
             [](const auto* value) { return cppfrontier::receiver(*value) != nullptr; });
@@ -264,7 +269,7 @@ private:
             return is_member_function(*found, type) ? access_path{type, {}} : access_path{};
         }
         if (!is_object(*found)) return {};
-        if (type != nullptr && scopes_.declared_in(*found, *type)) {
+        if (type != nullptr && is_member(*found, *type)) {
             parts.insert(parts.begin(), found->name);
             return {type, std::move(parts)};
         }

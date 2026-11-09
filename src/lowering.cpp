@@ -153,7 +153,10 @@ auto render_default_argument(const parsed_expression& text, const type_id& type,
                              const scope_model* scopes = nullptr, scope_point point = {})
     -> std::string;
 
-auto render_template_parameter(const template_parameter& parameter) -> cpp1_template_parameter {
+// A default value's names are looked up at `point`.
+auto render_template_parameter(const template_parameter& parameter,
+                               const scope_model* scopes = nullptr, scope_point point = {})
+    -> cpp1_template_parameter {
     auto result = cpp1_template_parameter{};
     result.kind = parameter.is_type_parameter() ? "typename" : render_cpp1_type(parameter.type);
     result.name = render_name(parameter.name);
@@ -162,7 +165,8 @@ auto render_template_parameter(const template_parameter& parameter) -> cpp1_temp
         result.default_argument = render_cpp1_type(parameter.default_type);
     }
     else if (!parameter.default_value.empty()) {
-        result.default_argument = render_default_argument(parameter.default_value, parameter.type);
+        result.default_argument = render_default_argument(parameter.default_value, parameter.type,
+                                                          scopes, point);
     }
     result.is_variadic = parameter.is_variadic;
     return result;
@@ -886,20 +890,28 @@ auto place_on_line(line_anchor& anchor, line_text& output, std::uint32_t line) -
     else if (line < current) output.begin_line(line);
 }
 
-// Places the next line of `output` on the source line of `statement`, or on
-// `line` if given, if `output` is the function body that `options` keeps on
-// its source lines. A generated statement, at a generated column or where its
-// function begins, has no source line of its own.
-auto place_on_line(const lowering_options& options, line_text& output,
-                   const statement& statement, std::optional<std::uint32_t> line = {})
-    -> void {
-    auto* anchor = options.anchor;
+// The source line of `statement` if `output` is the function body that
+// `options` keeps on its source lines, else 0. A generated statement, at a
+// generated column or where its function begins, has no source line of its own.
+auto kept_line(const lowering_options& options, const line_text& output,
+               const statement& statement) -> std::uint32_t {
+    const auto* anchor = options.anchor;
     const auto begin = statement.span.begin;
     if (anchor == nullptr || anchor->output != &output || begin.column >= generated_column ||
         (begin.line == anchor->function.line && begin.column == anchor->function.column)) {
-        return;
+        return 0;
     }
-    place_on_line(*anchor, output, line.value_or(begin.line));
+    return begin.line;
+}
+
+// Places the next line of `output` on the source line of `statement`, or on
+// `line` if given, if `statement` has a `kept_line`.
+auto place_on_line(const lowering_options& options, line_text& output,
+                   const statement& statement, std::optional<std::uint32_t> line = {})
+    -> void {
+    if (kept_line(options, output, statement) != 0) {
+        place_on_line(*options.anchor, output, line.value_or(statement.span.begin.line));
+    }
 }
 
 // Ends the output line that continues after a `}`, as `} else if` and
@@ -919,10 +931,12 @@ auto continue_on_line(const lowering_options& options, line_text& output,
 
 // `if (flags && group.is_active() && !(condition) ) { group.report_violation(message); }`,
 // with the last uses of the contract statement `source`, if any. A group that
-// is not a name is evaluated once, after the flags, as `cpp2_group`.
+// is not a name is evaluated once, after the flags, as `cpp2_group`. The check
+// is in segments, each of which begins with a copy of the condition or with the
+// report, for `append_on_line` to place on the contract's line.
 auto render_contract_check(const statement::contract_form& form,
                            const lowering_options& expression_options,
-                           const statement* source = nullptr) -> std::string {
+                           const statement* source = nullptr) -> std::vector<std::string> {
     // A function's contracts have no last uses.
     const auto options = [&](text_key::part which, std::size_t index = 0) {
         auto result = cpp1_expression_options{expression_options};
@@ -977,18 +991,36 @@ auto render_contract_check(const statement::contract_form& form,
               options(text_key::part::message)) + ")";
     const auto checked = render_cpp1_expression(form.condition, options(text_key::part::condition));
     auto check = "if (" + (bound_group.empty() ? condition : std::string{}) + group +
-        ".is_active() && !(" + checked + ") ) { " + group + ".report_violation(" + message + "); }";
+        ".is_active() && !(" + checked + ") ) { ";
+    auto report = group + ".report_violation(" + message + "); }";
     if (!bound_group.empty()) {
-        check = "{ auto&& cpp2_group = " + bound_group + "; " + check + " }";
+        check = "{ auto&& cpp2_group = " + bound_group + "; " + check;
+        report += " }";
         if (!condition.empty()) {
             check = "if (" + condition.substr(0, condition.size() - 4) + ") " + check;
         }
     }
     // A constant evaluation cannot read the group, so it checks the condition
     // and fails to be a constant expression on a violation.
-    if (!expression_options.constant_evaluable) return check;
-    return "if (std::is_constant_evaluated()) { if (" + condition + "!(" + checked +
-        ") ) { cpp2::contract_violation_in_constant_evaluation(); } } else " + check;
+    if (!expression_options.constant_evaluable) return {check, report};
+    return {"if (std::is_constant_evaluated()) { if (" + condition + "!(" + checked +
+                ") ) { cpp2::contract_violation_in_constant_evaluation(); } } else ",
+            check, report};
+}
+
+// Appends `segments` to `output`, which `anchor` describes, and begins each
+// segment after the first on source line `line`, unless 0, with a line break
+// and a `#line` where the text before it ends on another line.
+auto append_on_line(line_anchor* anchor, line_text& output,
+                    const std::vector<std::string>& segments, std::uint32_t line) -> void {
+    for (auto index = std::size_t{0}; index < segments.size(); ++index) {
+        if (index > 0 && line != 0 && anchor != nullptr && anchor->output == &output &&
+            anchor->lines.at_end(output) != line) {
+            output += "\n";
+            output.begin_line(line);
+        }
+        output += segments[index];
+    }
 }
 
 auto has_postconditions(const ir_declaration& declaration) -> bool {
@@ -1089,17 +1121,25 @@ auto capture_name(const auto& capture, const lowering_options& options) -> std::
 }
 
 // A precondition check, or a postcondition check registered to run on
-// successful return, with its `$` captures taken where registered.
+// successful return, with its `$` captures taken where registered, in the
+// segments of `render_contract_check`.
 auto render_function_contract(const function_contract& contract,
-                              const lowering_options& expression_options) -> std::string {
-    const auto check = render_contract_check(contract, expression_options);
-    if (!contract.is_post) return "    " + check + "\n";
+                              const lowering_options& expression_options)
+    -> std::vector<std::string> {
+    auto check = render_contract_check(contract, expression_options);
+    if (!contract.is_post) {
+        check.front().insert(0, "    ");
+        check.back() += "\n";
+        return check;
+    }
     auto captures = std::string{"&"};
     for (const auto& capture : contract.captures) {
         captures += ", " + capture_name(capture, expression_options) + " = " +
             render_cpp1_expression(capture.expression, expression_options);
     }
-    return "    cpp2_finally_presuccess.add([" + captures + "]{" + check + "} );\n";
+    check.front().insert(0, "    cpp2_finally_presuccess.add([" + captures + "]{");
+    check.back() += "} );\n";
+    return check;
 }
 
 // A function's evaluated preconditions (`post` false) or postconditions.
@@ -1114,17 +1154,20 @@ auto function_contracts(const ir_declaration& declaration, bool post) {
 }
 
 // Appends the checks of `declaration`'s evaluated preconditions (`post` false)
-// or postconditions to `body`, each on the line of its condition unless a
+// or postconditions to `body`, each on the line of its `pre` or `post` unless a
 // metafunction generated `declaration`.
 auto add_function_contracts(const ir_declaration& declaration, bool post, line_anchor& anchor,
                             line_text& body, const lowering_options& expression_options)
     -> void {
     for (const auto* contract : function_contracts(declaration, post)) {
-        const auto begin = contract->condition.position_of(0);
-        if (!declaration.is_generated && begin && begin->column < generated_column) {
-            place_on_line(anchor, body, begin->line);
+        const auto begin = contract->begin;
+        auto line = std::uint32_t{0};
+        if (!declaration.is_generated && begin.column < generated_column) {
+            line = begin.line;
+            place_on_line(anchor, body, line);
         }
-        body += render_function_contract(*contract, expression_options);
+        append_on_line(&anchor, body, render_function_contract(*contract, expression_options),
+                       line);
     }
 }
 
@@ -1757,7 +1800,11 @@ auto render_statement_text(const statement& statement, line_text& output, int de
     case statement_kind::contract_statement: {
         const auto& form = statement.as<statement::contract_form>();
         if (form.group == "unevaluated") break;
-        output += indent + render_contract_check(form, expression_options, &statement) + "\n";
+        auto check = render_contract_check(form, expression_options, &statement);
+        check.front().insert(0, indent);
+        check.back() += "\n";
+        append_on_line(expression_options.anchor, output, check,
+                       kept_line(expression_options, output, statement));
         break;
     }
     case statement_kind::return_statement: {
@@ -2196,11 +2243,13 @@ auto function_constraint(
 
 // The template parameters of `declaration`, with one for each defaulted
 // parameter of deduced type. Default arguments belong only on the first declaration.
-auto cpp1_template_parameters(const declaration_signature& declaration, bool with_defaults)
-    -> std::vector<cpp1_template_parameter> {
+auto cpp1_template_parameters(const ir_declaration& declaration, const scope_model* scopes,
+                              bool with_defaults) -> std::vector<cpp1_template_parameter> {
+    const auto point = scopes != nullptr && declaration.symbol != invalid_symbol
+        ? scopes->inside(declaration.symbol) : scope_point{};
     auto parameters = std::vector<cpp1_template_parameter>{};
     for (const auto& parameter : declaration.template_parameters) {
-        parameters.push_back(render_template_parameter(parameter));
+        parameters.push_back(render_template_parameter(parameter, scopes, point));
     }
     if (declaration.kind == declaration_kind::function) {
         for (const auto& parameter : declaration.parameters) {
@@ -2223,9 +2272,9 @@ auto cpp1_template_parameters(const declaration_signature& declaration, bool wit
     return parameters;
 }
 
-auto render_template_prefix(const declaration_signature& declaration, bool with_defaults = true)
-    -> std::string {
-    return render_template_parameters(cpp1_template_parameters(declaration, with_defaults),
+auto render_template_prefix(const ir_declaration& declaration, const scope_model* scopes,
+                            bool with_defaults = true) -> std::string {
+    return render_template_parameters(cpp1_template_parameters(declaration, scopes, with_defaults),
         declaration.scope == declaration_scope::type_scope ? "_" + declaration.name : "");
 }
 
@@ -2275,7 +2324,7 @@ private:
 // each number of arguments instead, and none for a constructor whose
 // parameter types name a member or are deduced, nor for a type that a Cpp1
 // line declares a guide for, which would be ambiguous with them.
-auto render_deduction_guides(const ir_declaration& type) -> std::string {
+auto render_deduction_guides(const ir_declaration& type, const scope_model* scopes) -> std::string {
     if (type.template_parameters.empty() ||
         (cpp1_guided_types != nullptr && cpp1_guided_types->contains(type.name))) {
         return {};
@@ -2323,10 +2372,10 @@ auto render_deduction_guides(const ir_declaration& type) -> std::string {
         while (!all[required - 1].default_value.empty()) --required;
         for (auto count = required; count <= all.size(); ++count) {
             guide.parameters.assign(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(count));
-            auto parameters = cpp1_template_parameters(type, true);
+            auto parameters = cpp1_template_parameters(type, scopes, true);
             // The constructor's own template parameters keep their defaults,
             // unless one names a member, which is not found outside the type.
-            auto own = cpp1_template_parameters(guide, true);
+            auto own = cpp1_template_parameters(guide, scopes, true);
             for (std::size_t index = 0; index < own.size(); ++index) {
                 const auto* written = index < guide.template_parameters.size()
                     ? &guide.template_parameters[index] : nullptr;
@@ -2530,7 +2579,7 @@ auto postfix_counterpart(const ir_declaration& declaration) -> std::optional<ir_
 auto render_postfix_signature(const ir_declaration& postfix, const scope_model* scopes,
                               std::string_view qualifier = {})
     -> std::string {
-    return render_template_prefix(postfix) + (postfix.is_constexpr ? "constexpr " : "") +
+    return render_template_prefix(postfix, scopes) + (postfix.is_constexpr ? "constexpr " : "") +
         render_function_signature(postfix, false, qualifier) +
         render_function_constraint(postfix, scopes);
 }
@@ -2652,7 +2701,10 @@ auto precondition_expression(const ir_declaration& declaration,
                              const lowering_options& expression_options) -> std::string {
     auto checks = std::string{};
     for (const auto* contract : function_contracts(declaration, false)) {
-        checks += " " + render_contract_check(*contract, expression_options);
+        checks += " ";
+        for (const auto& segment : render_contract_check(*contract, expression_options)) {
+            checks += segment;
+        }
     }
     return checks.empty() ? checks : "[&]{" + checks + " }()";
 }
@@ -3048,7 +3100,7 @@ auto render_nested_types_defined_after(const ir_declaration& type, lowering_opti
                                        member_mode mode, line_text& result,
                                        std::string heads = {}, std::string qualifier = {})
     -> void {
-    heads += render_template_prefix(type, false) + render_constraint(type, options.scopes);
+    heads += render_template_prefix(type, options.scopes, false) + render_constraint(type, options.scopes);
     qualifier += render_name(type.name) + render_template_arguments(type) + "::";
     for (const auto* member : nested_types_defined_after(type)) {
         result += "\n";
@@ -3184,7 +3236,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             for (const auto& parameter : declaration.template_parameters) {
                 parameters.push_back(parameter.name);
             }
-            return render_template_prefix(declaration) + render_constraint(declaration, scopes) +
+            return render_template_prefix(declaration, scopes) + render_constraint(declaration, scopes) +
                 "using " + render_name(declaration.name) + " = " +
                 render_cpp1_type(parse_dependent_type(declaration.alias, expression_options.scopes,
                                                       expression_options.point,
@@ -3208,7 +3260,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
              (is_member && receiver(declaration) == nullptr &&
               declaration.special_member == ir_declaration::special_member_kind::none));
         auto result = !lambda_head.empty() ? lambda_head
-            : render_template_prefix(declaration, with_defaults) + nodiscard_prefix(declaration) +
+            : render_template_prefix(declaration, scopes, with_defaults) + nodiscard_prefix(declaration) +
                 (is_static ? "static " : "") + (declaration.is_constexpr ? "constexpr " : "") +
                 render_function_signature(declaration, with_defaults, definition_qualifier,
                                           scopes);
@@ -3476,7 +3528,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         return result;
     }
     case declaration_kind::concept_declaration:
-        return render_template_prefix(declaration) + render_constraint(declaration, scopes) +
+        return render_template_prefix(declaration, scopes) + render_constraint(declaration, scopes) +
             "concept " + render_name(declaration.name) + " = " +
             render_cpp1_expression(declaration.body, nonlocal_options(expression_options)) + ";";
     case declaration_kind::type: {
@@ -3617,7 +3669,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                     fields += std::string{member_access} + ": ";
                     current_access = member_access;
                 }
-                fields += render_template_prefix(*member) + render_constraint(*member, scopes) +
+                fields += render_template_prefix(*member, scopes) + render_constraint(*member, scopes) +
                     "struct " + render_name(member->name) + "; ";
             }
             earlier_names.merge(member_declaration_names(*member));
@@ -3677,9 +3729,9 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 member.kind == declaration_kind::using_declaration) {
                 fields += separator();
                 if (is_defined_after) {
-                    fields += render_template_prefix(member) + render_constraint(member, scopes) +
+                    fields += render_template_prefix(member, scopes) + render_constraint(member, scopes) +
                         "struct " + render_name(member.name) + ";" +
-                        render_deduction_guides(member);
+                        render_deduction_guides(member, scopes);
                 }
                 else if (declared_first.contains(&member)) {
                     auto definition = member;
@@ -3698,12 +3750,12 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                     render_lazy_declarator(member.type, render_name(member.name)) + ";";
             }
             else if (is_alias_defined_out_of_line(declaration, member)) {
-                fields += separator() + render_template_prefix(member) +
+                fields += separator() + render_template_prefix(member, scopes) +
                     render_constraint(member, scopes) + "static const " +
                     render_cpp1_type_declaration(member.type, render_name(member.name)) + ";";
             }
             else if (!member.alias.empty()) {
-                fields += separator() + render_template_prefix(member) +
+                fields += separator() + render_template_prefix(member, scopes) +
                     render_constraint(member, scopes) + "static constexpr " +
                     (member.type.is_wildcard()
                         ? std::string{"auto "} + render_name(member.name)
@@ -3724,12 +3776,12 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         // A nested type defined after its enclosing type names it qualified,
         // without its template parameter defaults.
         auto result = line_text{helpers +
-            render_template_prefix(declaration, declaration.is_type_member && qualifier.empty()) +
+            render_template_prefix(declaration, scopes, declaration.is_type_member && qualifier.empty()) +
             render_constraint(declaration, scopes) + "struct " + std::string{qualifier} +
             render_name(declaration.name) + (declaration.is_final ? " final" : "") + bases + " {"};
         result.append(std::move(fields));
         result += "\n};";
-        if (qualifier.empty()) result += render_deduction_guides(declaration);
+        if (qualifier.empty()) result += render_deduction_guides(declaration, scopes);
         return result;
     }
     case declaration_kind::object:
@@ -3744,7 +3796,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             const auto name = render_name(declaration.name);
             // The value is list-initialized, as an object's is, so a typed one
             // may call an explicit constructor and a list is never a comma.
-            auto result = render_template_prefix(declaration) +
+            auto result = render_template_prefix(declaration, scopes) +
                 render_constraint(declaration, scopes) + storage + (declaration.type.is_wildcard()
                     ? render_deduced_type(declaration.type) + " " + name
                     : render_cpp1_type_declaration(declaration.type, name)) +
@@ -3758,12 +3810,12 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
     {
         const auto name = render_name(declaration.name);
         if (declaration.is_lazy) {
-            return render_template_prefix(declaration) + render_constraint(declaration, scopes) +
+            return render_template_prefix(declaration, scopes) + render_constraint(declaration, scopes) +
                 render_lazy_declarator(declaration.type, name) +
                 render_lazy_initializer(declaration.type, declaration.body, expression_options) +
                 ";";
         }
-        auto result = render_template_prefix(declaration) + render_constraint(declaration, scopes) +
+        auto result = render_template_prefix(declaration, scopes) + render_constraint(declaration, scopes) +
             (declaration.type.is_wildcard()
                 ? render_deduced_type(declaration.type) + " " + name
                 : render_cpp1_type_declaration(declaration.type, name)) +
@@ -3803,7 +3855,7 @@ auto render_out_of_line_members(
     std::vector<std::pair<const ir_declaration*, std::string>> enclosing = {}) -> void {
     const auto in_template = !heads.empty();
     const auto* scopes = expression_options.scopes;
-    heads += render_template_prefix(type, false) + render_constraint(type, scopes);
+    heads += render_template_prefix(type, scopes, false) + render_constraint(type, scopes);
     const auto outer = qualifier;
     qualifier += render_name(type.name) + render_template_arguments(type) + "::";
     for (const auto* entry : out_of_line_order(type)) {
@@ -3857,7 +3909,7 @@ auto render_out_of_line_members(
             const auto declarator = render_cpp1_type_declaration(
                 alias_type, qualifier + render_name(member.name));
             result.push_back({member.span.begin.line,
-                heads + render_template_prefix(member) + render_constraint(member, scopes) +
+                heads + render_template_prefix(member, scopes) + render_constraint(member, scopes) +
                 "inline constexpr " + declarator + " " +
                 render_object_initializer(member.alias, nonlocal_options(expression_options)) +
                 ";", member.span.end.line, &member});
@@ -3955,7 +4007,7 @@ auto render_function_expression(const ir_declaration& declaration,
     }
     head += "]";
     // A lambda is implicitly constexpr, as upstream.
-    if (const auto parameters = cpp1_template_parameters(declaration, true); !parameters.empty()) {
+    if (const auto parameters = cpp1_template_parameters(declaration, expression_options.scopes, true); !parameters.empty()) {
         head += render_template_parameter_list(parameters);
     }
     // A `decltype(x)` in the signature or `requires` clause of a deferred local
@@ -4371,7 +4423,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     for (const auto& declaration : program.declarations) collect_names(collect_names, declaration);
     auto function_declaration = [&](const ir_declaration& declaration) {
         const auto postfix = postfix_counterpart(declaration);
-        return render_named_return_struct(declaration) + render_template_prefix(declaration) +
+        return render_named_return_struct(declaration) + render_template_prefix(declaration, &scopes) +
             nodiscard_prefix(declaration) +
             (declaration.is_constexpr || !declaration.alias.empty() ? "constexpr " : "") +
             render_function_signature(declaration, true, {}, &scopes) +
@@ -5317,7 +5369,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             if (is_type(declaration)) {
                 const auto with_defaults = stage != type_stage::early ||
                     is_constrained_type(declaration) || !has_late_defaults(declaration);
-                return on_line(render_template_prefix(declaration, with_defaults) +
+                return on_line(render_template_prefix(declaration, &scopes, with_defaults) +
                                render_constraint(declaration, &scopes) + "struct " +
                                render_name(declaration.name) + ";");
             }
@@ -5988,7 +6040,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         }
         auto result = line_text{};
         if (is_declared_at_definition(declaration)) {
-            result += render_template_prefix(declaration) +
+            result += render_template_prefix(declaration, &scopes) +
                 render_constraint(declaration, &scopes) + "struct " + render_name(declaration.name) +
                 ";\n";
         }

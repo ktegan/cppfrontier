@@ -542,38 +542,71 @@ auto scope_model::unqualified(std::string_view name, scope_point point, bool qua
     return nullptr;
 }
 
+auto scope_model::in_type_template(std::size_t scope) const -> bool {
+    for (; scope != none; scope = scopes_[scope].parent) {
+        if (scopes_[scope].kind == scope_kind::type && scopes_[scope].owner != none &&
+            entries_[scopes_[scope].owner].is_template) {
+            return true;
+        }
+    }
+    return false;
+}
+
+auto scope_model::base_type(const type_id& base, scope_point point, bool in_template,
+                            bool& dependent, int depth) const -> const entry* {
+    auto alias = type_id{};
+    const auto* type = &base;
+    for (auto step = 0; step < 8; ++step) {
+        if (type->kind != type_kind::name || type->components.empty()) return nullptr;
+        dependent = dependent ||
+            (in_template &&
+             std::ranges::any_of(type->components, &type_name_component::has_arguments));
+        auto name = std::string{type->is_global ? "::" : ""};
+        for (const auto& component : type->components) {
+            if (&component != &type->components.front()) name += "::";
+            name += component.identifier;
+        }
+        const auto* found = qualified(name, point, depth + 1);
+        if (found != nullptr) found = resolve(*found, depth + 1);
+        if (found == nullptr || found->kind != entry_kind::type) return nullptr;
+        if (found->alias.empty()) return found->inner == none ? nullptr : found;
+        alias = parse_type(found->alias);
+        type = &alias;
+        point = {found->scope, found->ordinal};
+        in_template = in_type_template(found->scope);
+    }
+    return nullptr;
+}
+
 auto scope_model::find_in_bases(std::size_t scope, std::string_view name, bool qualifier,
                                 int depth) const -> const entry* {
     if (scopes_[scope].kind != scope_kind::type || scopes_[scope].owner == none || depth > 8 ||
         !member_names_.contains(name)) {
         return nullptr;
     }
-    // Only a base that names a type declared here without template arguments,
-    // which a template parameter cannot make dependent.
-    auto searched = std::vector<std::size_t>{scope};
+    // Each type scope searched, and whether it is a dependent base, whose
+    // names Cpp1 does not find: only its data members and functions are
+    // found, which are reached through `this->`.
+    auto searched = std::vector<std::pair<std::size_t, bool>>{{scope, false}};
     auto seen = std::unordered_set<std::size_t>{scope};
     for (auto index = std::size_t{0}; index < searched.size(); ++index) {
-        const auto& owner = entries_[scopes_[searched[index]].owner];
+        const auto [searched_scope, searched_dependent] = searched[index];
+        const auto& owner = entries_[scopes_[searched_scope].owner];
         for (const auto& base : owner.bases) {
-            if (base.kind != type_kind::name ||
-                std::ranges::any_of(base.components, &type_name_component::has_arguments)) {
-                continue;
-            }
-            auto base_name = std::string{base.is_global ? "::" : ""};
-            for (const auto& component : base.components) {
-                if (&component != &base.components.front()) base_name += "::";
-                base_name += component.identifier;
-            }
-            const auto* found = qualified(base_name, {owner.scope, owner.ordinal}, depth + 1);
-            if (found != nullptr) found = resolve(*found, depth + 1);
-            if (found == nullptr || found->kind != entry_kind::type || found->inner == none ||
+            auto dependent = searched_dependent;
+            const auto* found = base_type(base, {owner.scope, owner.ordinal},
+                                          in_type_template(searched_scope), dependent, depth);
+            if (found == nullptr || (dependent && qualifier) ||
                 !seen.insert(found->inner).second) {
                 continue;
             }
-            if (const auto* member = find_in(found->inner, none, name, qualifier, depth)) {
+            if (const auto* member = find_in(found->inner, none, name, qualifier, depth);
+                member != nullptr && member->kind != entry_kind::template_parameter &&
+                (!dependent || member->kind == entry_kind::object ||
+                 member->kind == entry_kind::function)) {
                 return member;
             }
-            searched.push_back(found->inner);
+            searched.emplace_back(found->inner, dependent);
         }
     }
     return nullptr;
@@ -642,6 +675,11 @@ auto scope_model::lookup(std::string_view name, scope_point point) const -> cons
 
 auto scope_model::member(const entry& owner, std::string_view name) const -> const entry* {
     const auto* resolved = resolve(owner);
+    if (resolved != nullptr && resolved->kind == entry_kind::type && !resolved->alias.empty()) {
+        auto dependent = false;
+        resolved = base_type(parse_type(resolved->alias), {resolved->scope, resolved->ordinal},
+                             false, dependent, 0);
+    }
     if (resolved == nullptr || resolved->inner == none ||
         resolved->kind == entry_kind::function) {
         return nullptr;
@@ -655,15 +693,9 @@ auto scope_model::base_member(const type_id& base, std::string_view name,
     auto searched = std::vector<std::pair<const type_id*, scope_point>>{{&base, point}};
     for (auto index = std::size_t{0}; index < searched.size() && index < 16; ++index) {
         const auto& [type, at] = searched[index];
-        if (type->kind != type_kind::name || type->components.empty()) continue;
-        auto qualified = std::string{type->is_global ? "::" : ""};
-        for (const auto& component : type->components) {
-            if (&component != &type->components.front()) qualified += "::";
-            qualified += component.identifier;
-        }
-        const auto* found = lookup(qualified, at);
-        if (found != nullptr) found = resolve(*found);
-        if (found == nullptr || found->kind != entry_kind::type) continue;
+        auto dependent = false;
+        const auto* found = base_type(*type, at, false, dependent, 0);
+        if (found == nullptr) continue;
         if (const auto* value = member(*found, name); value != nullptr) {
             return value->kind == entry_kind::object || value->kind == entry_kind::function
                 ? value : nullptr;
