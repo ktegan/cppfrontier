@@ -1184,7 +1184,9 @@ these differences.
   no metafunction or flow-analysis diagnostic on a declaration that has one,
   since those see what recovery left, nor on any declaration once an error
   outside every declaration header, function and object may have dropped a
-  declaration. Upstream reports an unmatched `#else` one line late.
+  declaration. After a brace without its match, only the unmatched braces
+  and the first error are reported. Upstream reports an unmatched `#else` one
+  line late.
 - Upstream's summary lines, such as `null initialization detected` and
   `==> program violates lifetime safety guarantee`, are not printed.
 - An input whose output path an earlier input already writes
