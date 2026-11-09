@@ -430,6 +430,16 @@ auto default_complete_names(const ir_declaration& declaration) -> std::set<std::
     return names;
 }
 
+// The names in the template parameter defaults of `declaration`.
+auto template_default_names(const ir_declaration& declaration) -> std::set<std::string> {
+    auto names = std::set<std::string>{};
+    for (const auto& parameter : declaration.template_parameters) {
+        add_type_names(parameter.default_type, names);
+        add_identifiers(parameter.default_value.tree().tokens, names);
+    }
+    return names;
+}
+
 auto mentions_template_parameter(const std::vector<template_parameter>& parameters,
                                  const type_id& type) -> bool {
     return std::any_of(parameters.begin(), parameters.end(), [&](const auto& parameter) {
@@ -3443,7 +3453,8 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         };
         // A member type alias or `==` constant that a member's declaration names
         // is declared before that member, and a nested type that a member needs
-        // complete is defined before it, each after the later ones it names.
+        // complete or its template parameter defaults name is defined before
+        // it, each after the later ones it names.
         auto aliases = std::multimap<std::string, const ir_declaration*>{};
         auto nested_types = std::multimap<std::string, const ir_declaration*>{};
         for (const auto& member : declaration.members) {
@@ -3458,10 +3469,12 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         }
         auto order = std::vector<const ir_declaration*>{};
         auto placed = std::set<const ir_declaration*>{};
-        // A nested type whose template head names another needs it complete,
-        // and is placed after it and before each member that names it.
+        // A nested type whose template head or template parameter defaults
+        // name another needs it complete, and is placed after it and before
+        // each member that names it.
         const auto head_names_nested = [&](const ir_declaration& member) {
-            const auto names = template_head_names(member);
+            auto names = template_head_names(member);
+            names.merge(template_default_names(member));
             return member.kind == declaration_kind::type && std::any_of(names.begin(),
                 names.end(), [&](const auto& name) { return nested_types.contains(name); });
         };
@@ -3478,6 +3491,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             }
             auto complete = complete_type_names(member);
             if (member.kind == declaration_kind::type) complete.merge(template_head_names(member));
+            complete.merge(template_default_names(member));
             // A constant's value, also one defined in a nested type, may name a
             // nested type's constant, `Inner::k`.
             if (member.kind == declaration_kind::object && !member.alias.empty()) {

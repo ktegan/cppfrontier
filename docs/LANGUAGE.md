@@ -158,7 +158,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   color::green;` follows a later nested `@enum` `color`'s enumerators; a
   nested type's aliases follow the enclosing type's aliases they name, and a
   nested type is defined after a later nested type whose constant a constant
-  defined in it names, at any depth (`first: type = { k: int == second::k; }`). A
+  defined in it names, at any depth (`first: type = { k: int == second::k; }`),
+  and a member template after a later nested type that its template parameter
+  defaults name (`box: <T: type = inner, N: int = inner::k> type`). A
   constexpr member function is defined in its type unless it names a type
   outside its outermost type that is declared after it or needs it complete
   (holding it whole, deriving from it or naming it in its template head,
