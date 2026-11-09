@@ -1812,6 +1812,13 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
         for (auto position = begin; captures != nullptr && position < end; ++position) {
             const auto& value = token_at(position);
             if (value.kind == token_kind::string_literal) {
+                if (const auto problems = interpolated_capture_problems(value,
+                        "a '$' capture cannot contain another capture");
+                    !problems.empty()) {
+                    add_diagnostic(problems.front().code, problems.front().severity,
+                                   problems.front().span, problems.front().message);
+                    return std::nullopt;
+                }
                 auto literal = replace_interpolated_captures(value.text,
                     [&](const std::string& expression, bool) {
                         return add(expression, value.span.begin);

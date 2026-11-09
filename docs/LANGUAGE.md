@@ -650,7 +650,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `x$.show$()` and `v$[0]$` are `repeated-capture`, and a capture's
   expression holds no capture, also in an interpolation, so `(n$)$` and
   `("(n$)$")$` are `nested-capture`: every capture is evaluated where its
-  function expression or postcondition is written.
+  function expression or postcondition is written. A capture in an
+  interpolation is checked as one outside a string, so `"(x$$)$"` is
+  `repeated-capture` and `"(x is k$)$"` `invalid-capture`, reported at its `$`.
   An ordinary string's interpolation is read with the string's escapes
   removed (`\"` is `"`, `\\` is `\`), except inside a character literal,
   which is spelled as in Cpp1 (`('\n')$`, `('\\')$`); its `)` and format

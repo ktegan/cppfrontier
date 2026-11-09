@@ -63,6 +63,17 @@ enum class angle_rule : std::uint8_t { expression, type, declaration };
 // without its format specification, at their source positions.
 [[nodiscard]] auto interpolation_tokens(const token& value) -> std::vector<token_list>;
 
+// The `$` of the first capture in an interpolation of the string literal
+// `value`, also in a string literal there, or nullopt.
+[[nodiscard]] auto interpolated_capture(const token& value) -> std::optional<source_span>;
+
+// The repeated, invalid and nested captures in the interpolations of the string
+// literal `value`, also in a string literal there, at their `$`; a nested
+// capture is reported with `nested_message`.
+[[nodiscard]] auto interpolated_capture_problems(const token& value,
+                                                 std::string_view nested_message)
+    -> std::vector<diagnostic>;
+
 // The tokens of `text` at their source positions, or none when the text does
 // not know where it begins.
 [[nodiscard]] auto source_tokens(const parsed_expression& text) -> token_list;

@@ -131,6 +131,31 @@ TEST_CASE("a capture inside an interpolation outside a function expression says 
     }
 }
 
+TEST_CASE("a capture in an interpolation is checked as one outside a string",
+          "[validation][captures][interpolation][hunt]") {
+    struct expected final {
+        std::string declaration;
+        std::string code;
+        std::uint32_t column;
+    };
+    for (const auto& [declaration, code, column] : std::vector<expected>{
+             {"f: (x: int) = { g := :() = \"a (x$$)$\"; }", "repeated-capture", 34},
+             {"f: (v: std::vector<int>) = { g := :() = \"(v$.size$())$\"; }", "repeated-capture", 50},
+             {"f: (v: std::vector<int>) = { g := :() = \"(v$[0]$)$\"; }", "repeated-capture", 48},
+             {"f: (x: int) = { g := :() = \"a ((x$)$)$\"; }", "nested-capture", 34},
+             {"f: (x: int) = { g := :() = \"(x is x$)$\"; }", "invalid-capture", 36},
+             {"f: (x: int) = { g := :() = \"(\\\"(x$$)$\\\")$\"; }", "repeated-capture", 35},
+             {"f: (inout x: int) post(x > 0, \"(x$$)$\") = { }", "repeated-capture", 35},
+             {"f: (inout x: int) post(x > 0, \"((x$)$)$\") = { }", "nested-capture", 35},
+             {"f: (inout x: int) post(x > 0, \"(x is int$)$\") = { }", "invalid-capture", 41}}) {
+        const auto result = translates(declaration + "\n");
+        INFO(declaration);
+        REQUIRE(result.diagnostics.size() == 1);
+        CHECK(result.diagnostics.front().code == code);
+        CHECK(result.diagnostics.front().span.begin.column == column);
+    }
+}
+
 TEST_CASE("a postfix expression captures at most once", "[validation][captures]") {
     const auto result = translates(
         "S: type = { show: (this) -> int = 1; }\n"
