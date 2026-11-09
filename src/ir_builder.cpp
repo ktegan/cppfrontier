@@ -455,6 +455,13 @@ auto build_ir(const ast& tree, ir_program program) -> build_result {
                     error("deduced-base", "a base type must be a specific type, not a deduced "
                           "type (omitted or '_'-wildcarded)");
                 }
+                else if (built.type.kind == type_kind::pointer ||
+                         built.type.kind == type_kind::constant ||
+                         built.type.kind == type_kind::fundamental ||
+                         built.type.kind == type_kind::function) {
+                    error("non-class-base", "a base type must be a class type, not a pointer, "
+                          "'const', fundamental or function type");
+                }
                 else if (std::any_of(input.members.begin(), input.members.end(),
                              [&](const auto& other) {
                                  return other->kind == declaration_kind::type &&
