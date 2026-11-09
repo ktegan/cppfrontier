@@ -1109,6 +1109,8 @@ these differences.
   expression has a zero derivative and a passive parenthesized
   operand keeps its parentheses, where upstream generates `r_d = ;` or
   computes `x * (n + 1)` as `x * n + 1`.
+  A call of a function the program declares with the name of a special
+  function, such as `sin`, is differentiated as that function.
   A function with an unnamed return cannot declare `r`, the name of its
   differentiated return value. An `assert` in the function is checked by
   its derivatives where the function checks it: in the forward derivative,

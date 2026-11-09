@@ -815,7 +815,11 @@ public:
                 args = handle_expression_list(terms[index].value);
             }
         }
-        if (handle_special_function(object, object_d, object_b, function_name, args)) return;
+        // A function the program declares is called, though it has a special function's name.
+        const auto declared = object.empty() && !ctx.lookup_function_declaration(function_name).empty();
+        if (!declared && handle_special_function(object, object_d, object_b, function_name, args)) {
+            return;
+        }
         // A reverse call takes each adjoint `inout`; a repeated argument passes a copy, whose
         // adjoint does not alias the first one's.
         for (std::size_t index = 0; ctx.is_reverse() && index < args.size(); ++index) {
