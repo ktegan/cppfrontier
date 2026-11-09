@@ -5368,7 +5368,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                           (is_defined_in_place(member) || !is_hoisted_function(member) ||
                            moves_defined(member))) ||
                          member.kind == declaration_kind::type ||
-                         member.kind == declaration_kind::namespace_node) {
+                         member.kind == declaration_kind::namespace_node ||
+                         (is_concept(member) && late_concepts.contains(member.name))) {
                     found->second.objects.emplace(member.name, named_object{&member, path});
                 }
             }

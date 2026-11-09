@@ -106,7 +106,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `<T: type = Z::inner>` or any name in a default value, `sizeof(Z)`), is
   declared with its definition, which follows that type's. A concept that
   names a member of a Cpp2 type, `Z::k`, is defined in source order, after
-  that type's definition.
+  that type's definition, and before an earlier type or function that it
+  constrains.
 - **Using and namespace aliases.** `using M::_;` may precede the definition of `M`: a
   namespace that a using-directive or a namespace alias names is declared
   first, and a namespace alias named earlier in its namespace is declared
