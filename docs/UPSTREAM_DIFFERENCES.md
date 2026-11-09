@@ -500,8 +500,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   does not compile. A result type skips a name that its scope declares, so
   `f` beside a function `f_ret` returns `f_ret_2` (`named_return_name_taken`
   port); upstream declares `f_ret` beside it.
-- A capture in a function expression's signature outside its contracts, in
-  its parameters `:(a: int = k$)`, its return type or its `requires` clause,
+- A capture in a function expression's signature outside its contracts and
+  its named return value's initializer, in its parameters `:(a: int = k$)`, its return type or its `requires` clause,
   is `capture-in-signature`, since the lambda's signature cannot read its
   captures. Upstream emits a signature that names the capture, which does
   not compile.

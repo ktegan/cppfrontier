@@ -1,12 +1,14 @@
 // Source: expressions.md "Function expressions": a capture is a member of the
 // lambda, which the lambda's signature cannot read, so a capture in a
 // function expression's template parameters, parameters, return type or
-// `requires` clause is an error; one in its contracts is not. Upstream emits
+// `requires` clause, also a named return value's type, is an error; one in its
+// contracts or a named return value's initializer is not. Upstream emits
 // a signature that names the capture, which does not compile.
-// expect-error: (12,21): error: a '$' capture cannot appear in its function expression's parameters, return type or 'requires' clause
-// expect-error: (13,32): error: a '$' capture cannot appear
-// expect-error: (14,49): error: a '$' capture cannot appear
-// expect-error: (15,31): error: a '$' capture cannot appear
+// expect-error: (14,21): error: a '$' capture cannot appear in its function expression's parameters, return type or 'requires' clause
+// expect-error: (15,32): error: a '$' capture cannot appear
+// expect-error: (16,49): error: a '$' capture cannot appear
+// expect-error: (17,31): error: a '$' capture cannot appear
+// expect-error: (19,30): error: a '$' capture cannot appear
 main: () = {
     k := 3;
     f := :(a: int = k$) -> int = a;
@@ -14,9 +16,11 @@ main: () = {
     h := :<T> (a: T) -> T requires (sizeof(T) > k$) = a;
     i := :<T: type = decltype(k$)> (a: T) -> T = a;
     j := :(a: int) -> int pre(a < k$) post(a < k$ + 1) = a;
+    l := :() -> (r: decltype(k$) = k$) = { r += 1; };
     _ = f;
     _ = g;
     _ = h;
     _ = i;
     _ = j;
+    _ = l;
 }

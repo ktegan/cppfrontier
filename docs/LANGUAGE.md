@@ -410,7 +410,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   expression, as in `f(:() = 0;)`; otherwise it ends the statement. An
   `is` that begins an inspect's next alternative does not keep it, so in
   `is 1 = :(a) = a;` the `;` ends the alternative too. A capture
-  in its signature outside its contracts, in its parameters `:(a: int = k$)`,
+  in its signature outside its contracts and its named return value's
+  initializer, which the body evaluates, in its parameters `:(a: int = k$)`,
   its return type or its `requires` clause, is `capture-in-signature`, since
   the lambda's signature cannot read its captures.
 - **Virtual functions** may have an expression body. One that deduces its
