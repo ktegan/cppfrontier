@@ -587,6 +587,15 @@ public:
         return std::find(assigned_.begin(), assigned_.end(), name) != assigned_.end();
     }
 
+    // The number of assignments recorded, for `was_assigned`.
+    [[nodiscard]] auto assigned_count() const -> std::size_t { return assigned_.size(); }
+
+    // Whether a variable held a value when `count` assignments were recorded.
+    [[nodiscard]] auto was_assigned(const std::string& name, std::size_t count) const -> bool {
+        const auto end = assigned_.begin() + static_cast<std::ptrdiff_t>(count);
+        return std::find(assigned_.begin(), end, name) != end;
+    }
+
     auto leave_function() -> void { stack.back().variables.pop_back(); }
 
     auto push_stack(ir_declaration& value) -> void { stack.push_back({&value}); }
@@ -1324,6 +1333,9 @@ public:
     // Generates the assertions, which a block's rerun in the backprop pass
     // leaves to its primal pass.
     bool checks = true;
+    // The assignments recorded before a branch, after which its block saves
+    // only the variables that held a value.
+    std::optional<std::size_t> assigned_before;
 
     auto traverse(const statement& value) -> void {
         switch (value.kind) {
@@ -1431,6 +1443,7 @@ public:
         auto rerun = statement_handler{ctx, *function_};
         rerun.overwrite_push_pop = true;
         rerun.checks = false;
+        const auto assigned = assigned_before.value_or(ctx.assigned_count());
         // The rerun is traversed even when unused, which numbers temporaries as upstream.
         for (const auto& value : statements) {
             handler.traverse(*value);
@@ -1443,6 +1456,10 @@ public:
             std::erase(handler.overwritten, declaration->name);
         });
         add_overwritten(handler.overwritten);
+        // A variable without a value before the block has none to save.
+        std::erase_if(handler.overwritten, [&](const std::string& name) {
+            return !ctx.was_assigned(name, assigned);
+        });
         diff.add_forward("{\n" + handler.diff.fwd + "}\n");
         if (plain) {
             diff.add_reverse_primal("{\n" + handler.diff.rws_primal + "}\n");
@@ -1482,13 +1499,16 @@ private:
     // holding the nested if. In reverse mode the primal pass records the branch
     // taken, and the backprop pass pops it to run that branch's backprop.
     auto if_statement(const statement::if_form& form) -> void {
+        const auto assigned = ctx.assigned_count();
         auto then_branch = statement_handler{ctx, *function_};
         then_branch.plain = plain;
         then_branch.checks = checks;
+        then_branch.assigned_before = assigned;
         then_branch.compound(form.body);
         auto else_branch = statement_handler{ctx, *function_};
         else_branch.plain = plain;
         else_branch.checks = checks;
+        else_branch.assigned_before = assigned;
         else_branch.compound(form.else_body);
         add_overwritten(then_branch.overwritten);
         add_overwritten(else_branch.overwritten);

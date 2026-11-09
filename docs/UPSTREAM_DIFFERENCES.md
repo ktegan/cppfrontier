@@ -1100,7 +1100,7 @@ these differences.
   aliases the adjoints its caller accumulates (an assigned `copy` parameter's
   adjoint starts at zero, and a repeated argument is passed as a copy),
   an assignment that overwrites a value saves the old value for the backprop
-  pass (a block saves only the variables declared before it) and leaves the
+  pass (a block saves only the variables declared before it that hold a value) and leaves the
   returned values, `inout` and `out` parameters and members with the values
   the function gives them, a forward derivative initializes an `out`
   parameter before its derivative, and in forward mode a `return` before the end of the function returns.
