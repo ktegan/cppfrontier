@@ -1528,7 +1528,13 @@ auto render_statement_text(const statement& statement, line_text& output, int de
             output += indent + "}\n";
         }
         else {
-            output += indent + "for (; " + condition + "; " + next + ") {\n";
+            // The next clause follows the condition, on its line.
+            const auto begin = form.next.position_of(0);
+            output += indent + "for (; " + condition + ";";
+            output += continue_on_line(expression_options, output, statement,
+                                       begin ? begin->line : 0)
+                ? indent + "    " : std::string{" "};
+            output += next + ") {\n";
             render_labeled_iteration(cpp1_label(form), form.body, output, depth + 1, loop_options);
             output += indent + "}\n";
         }
