@@ -1,0 +1,11 @@
+// Experiment exclusivity (docs/EXPERIMENTS.md): `x.f(x.v)` calls the member
+// `f` that `d` inherits from its base `b<int>`, which takes `this` as `in`,
+// not the free `f` that takes `x` inout, so it is not a violation.
+// flags: -experiment=exclusivity
+b: <T> type = { f: (this, y: int) -> int = y + 100; }
+d: @struct type = { this: b<int> = (); v: int = 1; }
+f: (inout x: d, y: int) -> int = { x.v = 9; return y; }
+main: () = {
+    x: d = ();
+    std::cout << x.f(x.v) << " " << x.v << "\n";
+}
