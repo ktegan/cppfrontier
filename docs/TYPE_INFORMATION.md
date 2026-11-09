@@ -22,6 +22,24 @@ This document lists the features, checks and decisions shaped by that
 constraint. It gives each rule and what it costs; [LANGUAGE.md](LANGUAGE.md)
 states the rules in full.
 
+## Included `.h2` headers
+
+The translator reads only its input file, which is what "this translation
+unit" and "declared here" mean below: the Cpp2 declarations of an included
+`.h2` header are known no better than Cpp1 ones. For what a header declares:
+
+- `v = ()` and `v = (a, b)` to `v` of a header's type are `v = {}` and
+  `v = {a, b}`, which a converting assignment takes (`()` as `0` for one from
+  `int`) and an explicit constructor rejects, where for a type of the file
+  they are `v = T{}` and `v = T{a, b}`.
+- A last use passed to an `inout` parameter of a header's function is moved,
+  which Cpp1 rejects, rather than reported as `inout-last-use`.
+- A last use of an object of a header's type is `CPP2_FORWARD(x)`.
+- Experiments: a header's `lazy` objects are not read through `.value()`, so
+  a use of one does not compile; an `inspect` of a header's `@sealed` or
+  `@adt` type needs `is _`; and `try-operator` does not see through a
+  header's alias of `std::expected`.
+
 ## Moves and last use
 
 - **Move or forward.** A definite last use is `cpp2::move(x)` only when the
