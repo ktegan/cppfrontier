@@ -861,12 +861,20 @@ private:
                     (token_at(index_).text == "protected" ? access_kind::protected_access :
                      access_kind::private_access);
                 ++index_;
-                // A using-declaration is public; it is read on after the report.
+                // A using-declaration is public, and a member takes one
+                // access-specifier; either is read on after the report.
                 if (!at_eof() && token_at(index_).kind == token_kind::keyword &&
                     token_at(index_).text == "using") {
                     add_diagnostic("invalid-member-start", token_at(index_ - 1).span,
                                    "a using-declaration in a type is public, so it takes no "
                                    "access-specifier");
+                    continue;
+                }
+                if (!at_eof() && token_at(index_).kind == token_kind::keyword &&
+                    (token_at(index_).text == "public" || token_at(index_).text == "protected" ||
+                     token_at(index_).text == "private")) {
+                    add_diagnostic("invalid-member-start", token_at(index_).span,
+                                   "a member takes one access-specifier");
                     continue;
                 }
                 skip_static();

@@ -1,10 +1,12 @@
 // Source: types.md: an access-specifier begins one member declaration, so a
 // Cpp1-style `private:` label is diagnosed at the ':'. A using-declaration
 // in a type is public, so an access-specifier before one is diagnosed, and
-// the using-declaration is read on.
-// expect-error: (9,12): error: ':' is not allowed after an access-specifier, which begins one declaration, as in 'private x: int = 0;'
-// expect-error: (16,5): error: a using-declaration in a type is public, so it takes no access-specifier
-// expect-error: (17,5): error: a using-declaration in a type is public, so it takes no access-specifier
+// the using-declaration is read on, as is a member after a repeated
+// access-specifier.
+// expect-error: (11,12): error: ':' is not allowed after an access-specifier, which begins one declaration, as in 'private x: int = 0;'
+// expect-error: (18,5): error: a using-declaration in a type is public, so it takes no access-specifier
+// expect-error: (19,5): error: a using-declaration in a type is public, so it takes no access-specifier
+// expect-error: (23,12): error: a member takes one access-specifier
 t: type = {
     private: int = 3;
 }
@@ -17,3 +19,6 @@ d: type = {
     protected using b::f;
 }
 main: () = {}
+e: type = {
+    public public x: int = 1;
+}

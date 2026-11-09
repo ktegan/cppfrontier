@@ -210,7 +210,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   and a namespace is `local-namespace`.
 - **Access specifiers** begin only a type-scope declaration; on a namespace
   member or a local they are `misplaced-access`, and a Cpp1-style label
-  `private:` is `invalid-member-start`. A using-declaration in a
+  `private:` or a second one, `public public x: int`, is
+  `invalid-member-start`. A using-declaration in a
   type, `using Base::f;` or `using B<T>::f;`, is public, as the functions and
   nested types it names are by default, so an access-specifier before one is
   `invalid-member-start`. A using-directive `using N::_;` in a
