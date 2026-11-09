@@ -99,7 +99,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   or a type's template head or `requires` clause, may name a type alias or
   `==` constant, which is then defined before every type, with the aliases
   and constants it names, unless it names another object, a function, a
-  type declared after it or (for a constant) any type, or follows a Cpp1
+  type declared after it, a member of a type (`A: type == Z::inner`), or
+  (for a constant) any type, or follows a Cpp1
   line or directive that may declare what it names. A concept that names
   one that is not, or such a concept, is defined in source order, and a type
   whose template head, `requires` clause or template parameter defaults name
@@ -413,7 +414,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   expression, as in `f(:() = 0;)`; otherwise it ends the statement. An
   `is` that begins an inspect's next alternative does not keep it, so in
   `is 1 = :(a) = a;` the `;` ends the alternative too. A capture
-  in its signature outside its contracts, in its parameters `:(a: int = k$)`,
+  in its signature outside its contracts and its named return value's
+  initializer, which the body evaluates, in its parameters `:(a: int = k$)`,
   its return type or its `requires` clause, is `capture-in-signature`, since
   the lambda's signature cannot read its captures.
 - **Virtual functions** may have an expression body. One that deduces its

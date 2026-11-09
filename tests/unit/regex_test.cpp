@@ -483,3 +483,18 @@ TEST_CASE("@regex rejects groups nested deeper than the source nesting limit",
     CHECK(deep.diagnostics.front().message.ends_with(
         "at position '257': Groups are nested more than 256 levels deep."));
 }
+
+TEST_CASE("@regex reads an escape's argument without skipping x-mode whitespace",
+          "[regex][diagnostics][hunt]") {
+    const auto message = [](const std::string& pattern) {
+        const auto result = cppfrontier::translator{}.translate_source(
+            "t: @regex type = { regex := R\"(" + pattern + ")\"; }\n");
+        return result.diagnostics.empty() ? std::string{} : result.diagnostics.front().message;
+    };
+    CHECK(message("/\\x 41/x").ends_with("Missing hexadecimal digits after \\x."));
+    CHECK(message("/[\\x 41]/x").ends_with("Missing hexadecimal digits after \\x."));
+    CHECK(message("/\\o {101}/x").ends_with("Missing opening bracket for \\o."));
+    CHECK(message("/(?<n>a)\\k <n>/x").ends_with("Group escape has wrong operator."));
+    CHECK_FALSE(message("/(a)\\g {1}/x").empty());
+    CHECK(message("/\\x41 \\x{ 41 } \\o{ 101 } (?<n>a) \\k<n> \\g{ 1 } \\g1/x").empty());
+}

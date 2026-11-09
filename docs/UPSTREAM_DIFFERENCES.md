@@ -524,8 +524,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   does not compile. A result type skips a name that its scope declares, so
   `f` beside a function `f_ret` returns `f_ret_2` (`named_return_name_taken`
   port); upstream declares `f_ret` beside it.
-- A capture in a function expression's signature outside its contracts, in
-  its parameters `:(a: int = k$)`, its return type or its `requires` clause,
+- A capture in a function expression's signature outside its contracts and
+  its named return value's initializer, in its parameters `:(a: int = k$)`, its return type or its `requires` clause,
   is `capture-in-signature`, since the lambda's signature cannot read its
   captures. Upstream emits a signature that names the capture, which does
   not compile.
@@ -1063,7 +1063,8 @@ these differences.
   group. A backslash before any non-word character quotes it, escapes
   inside a bracketed class are read as Perl reads them, `^` negates only first
   in a class, a `-` next to a class such as `\d` is literal, and `\x` without
-  braces takes at most two hexadecimal digits. As in Perl, a `{` that does
+  braces takes at most two hexadecimal digits, while blanks may surround the
+  digits in braces (`\x{ 41 }`, `\o{ 101 }`). As in Perl, a `{` that does
   not start a quantifier `{n}`, `{n,}`, `{,m}` or `{n,m}` after an element is
   a literal character (`a{2B`, `x|{2}`), except right after a letter escape
   such as `\d`, where it is an error, and a bound with a leading zero, a
@@ -1073,15 +1074,30 @@ these differences.
   group before it are an octal character of up to three digits (`\01`, `\12`,
   and `\18` is `\1` and `8`), where upstream rejects them as references or
   reads every digit of a longer number, a group may be referenced before it
-  (`(?:\1b|(a))+`), which upstream rejects, and `\g0` is an error. With the
+  (`(?:\1b|(a))+`), which upstream rejects, a reference to a name that
+  several groups have refers to the leftmost of them that is set, as perlre
+  says (upstream refers to the first group of the name, so
+  `(?:(?<n>a)|(?<n>b))\k<n>` does not match `bb`), and `\g0` is an error. With the
   `x` modifier, whitespace and comments at the start of a pattern are skipped,
-  where upstream matches them (`/ a/x` does not match `a`). As in Perl, an
+  where upstream matches them (`/ a/x` does not match `a`), and so are those at
+  the start of a group that sets `x` (`(?x: a)`), while a group that clears it
+  matches them (upstream reads the first character with the modifiers outside
+  the group). Whitespace is not skipped inside an escape, so `/\x 41/x` and
+  `/\k <n>/x` are errors, where upstream reads `\x41` and `\k<n>`. As in Perl, an
   unmatched `)` is an error (upstream matches it as a character), a group
   name must be a word that does not start with a digit, and the character set
   modifiers `a`, `aa` and `d`, which match ASCII as the default rules do, and
   `p` are accepted, as notes/regex_status.md lists them (upstream rejects
   them); `u` and `l`, Unicode and locale rules, are errors. Only a
   pattern's first parse error is reported.
+- In a `@regex` bracketed class, `\v` and `\V` match vertical whitespace,
+  where upstream emits Cpp1 that does not compile, and the POSIX classes are
+  Perl's: `[:digit:]` and negated ones such as `[:^alpha:]`, which upstream
+  rejects. With `i`, `[:^upper:]` and `[:^lower:]` match no letter, as in Perl.
+- With `i`, `@regex` matches a letter after an escape such as `\n` in either
+  case (`/\na/i` matches `\nA`); upstream matches it in its own case only.
+- A `@regex` range after a comment that follows no element, as in `x|(?#c){2}`, is
+  literal text, as in Perl; upstream repeats the empty comment.
 - `@regex` objects' `search(str, start)`, `match(str, start)` and
   `find_all(f, str, start)`, also with a length, search `str` from `start` as
   Perl does from pos(): `\G` matches at `start`, `^`, `\A`, `\b` and
@@ -1120,14 +1136,30 @@ these differences.
   derivatives upstream generates with mismatched Taylor orders. Upstream's
   other limitations and messages are kept.
 - `@autodiff` generates correct code where upstream's is invalid or different:
-  a literal has no backprop statement, a copy `r = x` propagates `x_b += r_b`,
+  a literal has no backprop statement, a discarded value `_ = x` has no
+  adjoint, a copy `r = x` propagates `x_b += r_b`, a call neither resets nor
+  aliases the adjoints its caller accumulates (an assigned `copy` parameter's
+  adjoint starts at zero, and a repeated argument is passed as a copy),
   an assignment that overwrites a value saves the old value for the backprop
-  pass (a block saves only the variables declared before it), and in forward mode a `return` before the end of the function returns.
+  pass (a block saves only the variables declared before it that hold a value) and leaves the
+  returned values, `inout` and `out` parameters and members with the values
+  the function gives them, a forward derivative initializes an `out`
+  parameter before its derivative, and in forward mode a `return` before the end of the function returns.
   An `@autodiff` type at file scope is differentiated as one in a namespace,
-  with its data members and the file-scope functions it calls. A passive
+  with its data members and the file-scope functions it calls. A `==`
+  constant is passive, and an `operator=` has no derivative, where upstream
+  cannot find the constant and generates `operator=_d`. A passive
   expression has a zero derivative and a passive parenthesized
-  operand keeps its parentheses, where upstream generates `r_d = ;` or
+  operand keeps its parentheses, and a comparison or logical operation, such as
+  `b := x > y`, is passive, where upstream generates `r_d = ;`, reports that
+  relational expressions are not handled, or
   computes `x * (n + 1)` as `x * n + 1`.
+  A function whose body is an expression, `= x * x;`, is differentiated as
+  `{ return x * x; }`.
+  A passive argument of a called function's active parameter, such as `2`
+  for a `double`, passes a copy with a zero derivative.
+  A call of a function the program declares with the name of a special
+  function, such as `sin`, is differentiated as that function.
   A function with an unnamed return cannot declare `r`, the name of its
   differentiated return value. An `assert` in the function is checked by
   its derivatives where the function checks it: in the forward derivative,
