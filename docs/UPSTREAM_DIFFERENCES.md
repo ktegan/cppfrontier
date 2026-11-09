@@ -465,6 +465,12 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   defaults or are a pack (`value_default_arguments` port). Upstream
   generates one beside it, which is ambiguous with a constructor whose
   parameters have defaults.
+- An assignment does not reset a data member a metafunction generated from
+  its default initializer, so a `@union`'s converting assignment, such as
+  one generated from `operator=: (out this, x: int) = { set_n(x); }`, keeps
+  the storage for `set_n` to destroy the alternative it replaces
+  (`union_converting_assignment` port). Upstream resets the storage and
+  discriminator first, which leaks the alternative.
 - In a constructor, `member = _;` or `Base = _;` for a member or base
   without a default initializer is `member-not-initialized`: only an
   assignment may skip setting one. Upstream leaves it uninitialized.

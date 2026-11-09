@@ -1673,13 +1673,17 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
             }
             else if (!object->body.empty()) {
                 if (is_assignment) {
+                    // A data member a metafunction generated, such as a
+                    // union's storage, is left to the functions it generated.
                     // A parenthesized initializer becomes a typed temporary.
                     const auto& value = object->body.source();
-                    initializers.push_back(is_base_member(*object)
-                        ? ir_declaration::member_initializer{object->type.text, value, true}
-                        : ir_declaration::member_initializer{object->name,
-                              value.starts_with('(')
-                                  ? ":" + object->type.text + " = " + value : value});
+                    if (object->generated_by.empty()) {
+                        initializers.push_back(is_base_member(*object)
+                            ? ir_declaration::member_initializer{object->type.text, value, true}
+                            : ir_declaration::member_initializer{object->name,
+                                  value.starts_with('(')
+                                      ? ":" + object->type.text + " = " + value : value});
+                    }
                 }
                 else if (is_base_member(*object)) {
                     initializers.push_back({object->type.text, object->body.source(), true});
