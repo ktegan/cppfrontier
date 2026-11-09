@@ -1978,9 +1978,9 @@ private:
     auto name_token(const symbol& value) const -> std::optional<std::size_t> {
         const auto found = token_index_.find(key(value.span.begin));
         if (found == token_index_.end()) return std::nullopt;
-        for (auto index = found->second; index < (*tokens_).size() && index < found->second + 4;
+        for (auto index = found->second; index < (*all_tokens_).size() && index < found->second + 4;
              ++index) {
-            if ((*tokens_)[index].text == value.name) return index;
+            if ((*all_tokens_)[index].text == value.name) return index;
         }
         return std::nullopt;
     }
@@ -2019,11 +2019,35 @@ private:
         return result;
     }
 
+    // The type of `value`: its declared type, or that of the typed value that
+    // initializes it, `T` in `x := :T = v;`.
+    auto value_type(const symbol& value) const -> type_id {
+        if (!value.type.empty() && !value.type.is_cpp1_auto()) return value.type;
+        const auto name = name_token(value);
+        const auto& tokens = *all_tokens_;
+        const auto text = [&](std::size_t index) {
+            return index < tokens.size() ? std::string_view{tokens[index].text} : "";
+        };
+        if (!name || text(*name + 1) != ":=" || text(*name + 2) != ":") return value.type;
+        auto spelled = std::string{};
+        auto depth = 0;
+        for (auto index = *name + 3; index < tokens.size(); ++index) {
+            const auto token = text(index);
+            if (depth == 0 && (token == "=" || token == "==")) return parse_type(spelled);
+            if (depth == 0 && (token == ";" || token == ")")) break;
+            if (token == "(" || token == "[") ++depth;
+            if (token == ")" || token == "]") --depth;
+            spelled += token;
+            spelled += ' ';
+        }
+        return value.type;
+    }
+
     auto shape_of(const symbol& value) const -> shape {
         auto result = shape{};
-        if (value.kind == declaration_kind::function ||
-            (!value.type.empty() && !value.type.is_cpp1_auto())) {
-            result.stars = pointer_depth(value.type);
+        if (const auto type = value_type(value);
+            value.kind == declaration_kind::function || (!type.empty() && !type.is_cpp1_auto())) {
+            result.stars = pointer_depth(type);
             return result;
         }
         const auto name = name_token(value);
@@ -2113,22 +2137,23 @@ private:
             return false;
         }
         const auto* value = referenced(index);
-        return value != nullptr && value->kind == declaration_kind::object &&
-            pointer_depth(value->type) == 0 && value->type.core().kind == type_kind::name &&
-            !integer_signedness(value->type);
+        if (value == nullptr || value->kind != declaration_kind::object) return false;
+        const auto type = value_type(*value);
+        return pointer_depth(type) == 0 && type.core().kind == type_kind::name &&
+            !integer_signedness(type);
     }
 
     // Whether `value` has a deduced type that is not visibly an integer: a
     // generic parameter, or a local not initialized with an integer literal.
     auto is_deduced_non_integer(const symbol& value) const -> bool {
-        if (!value.type.empty() && !value.type.is_cpp1_auto() && !value.type.is_wildcard()) {
-            return false;
-        }
+        const auto type = value_type(value);
+        if (!type.empty() && !type.is_cpp1_auto() && !type.is_wildcard()) return false;
         const auto name = name_token(value);
         if (!name) return true;
-        const auto index = text(*name + 1) == ":=" ? *name + 2 : *name + 3;
-        return index >= (*tokens_).size() ||
-            (*tokens_)[index].kind != token_kind::integer_literal || text(index + 1) != ";";
+        const auto& tokens = *all_tokens_;
+        const auto index = tokens[*name + 1].text == ":=" ? *name + 2 : *name + 3;
+        return index + 1 >= tokens.size() || tokens[index].kind != token_kind::integer_literal ||
+            tokens[index + 1].text != ";";
     }
 
     auto add(std::size_t index, std::string code, std::string message) -> void {

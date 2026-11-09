@@ -3,9 +3,10 @@
 // a C string on either side. A pointer after `+` is pointer arithmetic only
 // after an integer literal or a name of such a type, so a string returned by a
 // call or a subscript also concatenates, and so does a local or generic
-// parameter of deduced type, `u := :std::string = "x"` or `(s, p)`, unless an
-// integer literal initializes it. Upstream rejects `p + s`; both reject
-// `p + n`.
+// parameter of deduced type, `w := std::string("x")` or `(s, p)`, unless an
+// integer literal initializes it. A local initialized with a typed value,
+// `u := :std::string = "x"`, has its type on either side. Upstream rejects
+// `p + s`; both reject `p + n`.
 #include <iostream>
 #include <string>
 #include <vector>
@@ -29,4 +30,5 @@ main: () = {
     u := :std::string = "[";
     w := std::string("]");
     std::cout << (u + p) << (w + p) << join(u, p) << "\n";
+    std::cout << (p + u) << "\n";
 }
