@@ -52,8 +52,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   would silently unlock with the other. `_: T = f();` declares an unnamed
   object; an unnamed data member is copied, moved, compared and hashed by
   the members metafunctions and `operator=` generate, as a named one is.
-  An unnamed object expression `:T = v` names its type, so `:_ = v` and
-  `:const _ = v` are `deduced-typed-value`, as in upstream; `return :T = v;`
+  An unnamed object expression `:T = v` names its type, so `:_ = v`,
+  `:const _ = v` and `:*_ = p` are `deduced-typed-value`, as in upstream; `return :T = v;`
   takes any type, `:*int = p` and `:type T::x = v` included.
   `_` names only an object, an object alias or a namespace, which is
   anonymous: a function, type, type alias or concept named `_` is
@@ -101,8 +101,13 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   one that is not, or such a concept, is defined in source order, and a type
   whose template head, `requires` clause or template parameter defaults name
   one is declared with its definition. A type template whose template parameter types or `requires` clause
-  name a Cpp2 type, as `<P: Point>` does, is declared with its definition,
-  which follows that type's.
+  name a Cpp2 type, as `<P: Point>` does, or whose template parameter
+  defaults may need one complete (a member `<N: int = Z::k>`, a nested type
+  `<T: type = Z::inner>` or any name in a default value, `sizeof(Z)`), is
+  declared with its definition, which follows that type's. A concept that
+  names a member of a Cpp2 type, `Z::k`, is defined in source order, after
+  that type's definition, and before an earlier type or function that it
+  constrains.
 - **Using and namespace aliases.** `using M::_;` may precede the definition of `M`: a
   namespace that a using-directive or a namespace alias names is declared
   first, and a namespace alias named earlier in its namespace is declared
@@ -154,7 +159,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   color::green;` follows a later nested `@enum` `color`'s enumerators; a
   nested type's aliases follow the enclosing type's aliases they name, and a
   nested type is defined after a later nested type whose constant a constant
-  defined in it names, at any depth (`first: type = { k: int == second::k; }`). A
+  defined in it names, at any depth (`first: type = { k: int == second::k; }`),
+  and a member template after a later nested type that its template parameter
+  defaults name (`box: <T: type = inner, N: int = inner::k> type`). A
   constexpr member function is defined in its type unless it names a type
   outside its outermost type that is declared after it or needs it complete
   (holding it whole, deriving from it or naming it in its template head,
@@ -286,7 +293,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `function-parameter`; it takes a pointer, `f: *(x: int) -> int`. In a
   function template, a function type's `in` parameter whose type names one
   of the template's parameters is `T const&`, as the template's own
-  parameters are, so `id<T>&` converts to `*(x: T) -> T`.
+  parameters are, so `id<T>&` converts to `*(x: T) -> T`, in every type
+  written there: a local's, an unnamed object's (`:*(x: T) -> T = f`), a
+  local alias and a template argument.
 - **Constraints.** For `_ is C<...>`, when `C` is declared in this
   translation unit, the translator checks what needs no C++ semantics: `C` is
   a concept, its first parameter takes a type, and it accepts the written
@@ -345,7 +354,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   parameter does, through a deduction guide for each number of arguments,
   unless a parameter's type names a member of the type or, without a
   default, is deduced, or a Cpp1 line declares a deduction guide for the
-  type (`box(T) -> box<T>;`).
+  type (`box(T) -> box<T>;`). A guide keeps the template parameter defaults
+  of the type and of a constructor template, `<U: type = int>`, except one
+  that names a member of the type.
 - **`forward` arguments.** `forward x` and `forward x.member` forward a
   `forward` parameter, of a function or a statement or loop, before its last
   use. An argument that does not begin with the name of one is

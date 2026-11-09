@@ -218,6 +218,10 @@ Lowering produces pieces of text that each begin on a recorded source line,
 and both the `#line` directives and the source map are derived from those
 lines. A statement whose source line differs from the line the output would
 map to gets a `#line`, including a `next` clause, whose directive goes back.
+A function expression's name in a text is followed by the line breaks the
+expression spans, which its lambda's lines replace, and text after a lambda
+whose line differs from the text's gets a `#line`; an unevaluated copy of an
+inspect alternative's value is written on one line.
 `translation_result::source_map` has one entry for each generated line with a
 source line: the line its `#line` directives imply. `-clean-cpp1` omits the
 directives but keeps the map.

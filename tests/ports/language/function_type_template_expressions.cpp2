@@ -1,0 +1,26 @@
+// Source: LANGUAGE.md "Function types": in a function template, a function
+// type's `in` parameter whose type names one of the template's parameters is
+// `T const&`, as the template's own parameters are. That holds for every type
+// written in the template: a local's type, an unnamed object's type
+// `:*(y: T) -> T = f`, a local alias and a template argument in an
+// expression, also in a function expression's own template.
+id: <T> (x: T) -> T = x;
+twice: <T> (x: T) -> T = x * 2;
+call: <T> (x: T, f: *(y: T) -> T = id<T>&) -> T = {
+    g: *(y: T) -> T = f;
+    h := :*(y: T) -> T = twice<T>&;
+    k: std::vector<*(y: T) -> T> = (f, h);
+    P: type == *(y: T) -> T;
+    m: P = twice<T>&;
+    n := std::vector<*(y: T) -> T>(1, f);
+    return g(x) + h(x) + k[1](x) + m(x) + n[0](x) +
+        std::function<(y: T) -> T>(f)(x);
+}
+main: () = {
+    std::cout << call(1) << " " << call<long>(2, twice<long>&) << "\n";
+    l := :<U> (u: U) -> U = {
+        p := :*(y: U) -> U = id<U>&;
+        return p(u);
+    };
+    std::cout << l(5) << "\n";
+}

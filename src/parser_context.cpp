@@ -277,7 +277,8 @@ auto token_cursor::source_at(source_position begin, source_position end) const -
         }
         result += text;
     };
-    // Replacements are ordered by start; each one taken covers those nested in it.
+    // Replacements are ordered by start; each one taken covers those nested in it,
+    // and is followed by the line breaks it covers, so the text keeps its lines.
     const auto first = std::lower_bound(replacements_->begin(), replacements_->end(), begin,
         [&](const auto& replacement, source_position value) {
             return key(replacement.span.begin) < key(value);
@@ -290,6 +291,7 @@ auto token_cursor::source_at(source_position begin, source_position end) const -
         }
         append(source_->text_between(position, replacement.span.begin));
         append(replacement.text);
+        result.append(replacement.span.end.line - replacement.span.begin.line, '\n');
         position = replacement.span.end;
     }
     append(source_->text_between(position, end));
@@ -1003,6 +1005,14 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
             (text == "if" || text == "while" || text == "do" || text == "for");
     });
     if (keyword != brace) return problem("statement-as-initializer", *keyword);
+    // A `throw` after the first token is where an operand goes, as is one in
+    // the alternative of an inspect that does not parse.
+    const auto thrown = std::find_if(unparsed.begin(), unparsed.end(), [&](auto index) {
+        return index > 0 && tree.tokens[index].text == "throw" &&
+            tree.tokens[index].kind == expression_token_kind::identifier &&
+            tree.tokens[index].spelling.empty();
+    });
+    if (thrown != unparsed.end()) return problem("statement-as-initializer", *thrown);
     if (const auto postfix = find_misleading_postfix(tree)) {
         auto found = problem("misleading-postfix-spacing", *postfix);
         found.after = tree.tokens[*postfix + 1].text;
@@ -1333,8 +1343,9 @@ auto token_cursor::check_pattern_tests(const parsed_expression& value, std::size
     walk(walk, tree.root);
 }
 
-// The type of a typed value `:T = v`, which is not deduced, and an inspect's
-// result type `-> T {`, take the checks of a declared type. The tree's text may differ from the
+// The type of a typed value `:T = v`, which is not deduced nor a pointer to a
+// deduced type, and an inspect's result type `-> T {`, take the checks of a
+// declared type. The tree's text may differ from the
 // source's around the expression, so each type is found as the next `: T =`
 // or `-> T {` in the source with its spelling.
 auto token_cursor::check_typed_values(const parsed_expression& value, std::size_t begin,
@@ -1352,11 +1363,8 @@ auto token_cursor::check_typed_values(const parsed_expression& value, std::size_
             auto at = opener + 1;
             while (at < end && written.size() < spelling.size()) written += token_at(at++).text;
             if (written != spelling || at >= end || token_at(at).text != close) continue;
-            auto checked = syntax_type(opener + 1, at);
-            while (checked.kind == type_kind::constant && !checked.children.empty()) {
-                checked = std::move(checked.children.front());
-            }
-            if (open == ":" && checked.kind == type_kind::deduced) {
+            const auto checked = syntax_type(opener + 1, at);
+            if (open == ":" && checked.core().kind == type_kind::deduced) {
                 add_diagnostic("deduced-typed-value", diagnostic_severity::error,
                                token_at(opener + 1).span,
                                "an unnamed object cannot have a deduced type - write its type, "

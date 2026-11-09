@@ -80,6 +80,11 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `f: <T> (x: T, xs...: T)`, is `auto const& ...xs` constrained by
   conversion to `T`, as for `xs...: int`. Upstream emits `T const& ...xs`,
   which Cpp1 rejects.
+- In a function template, a function type's `in` parameter that names a
+  template parameter is `T const&` in every type written there, a local's,
+  an unnamed object's, a local alias or a template argument, as the
+  template's own parameters are, so `g: *(y: T) -> T = id<T>&` converts.
+  Upstream emits `cpp2::impl::in<T>`, which `id<T>&` does not convert to.
 - A pack of bases, `this: Ts...`, is a Cpp1 base pack expansion. Its
   initializer `= ()` is `Ts{}...`, `Ts... = ts...;` in a constructor is
   `Ts{ts}...`, and an assignment, written or generated, is the fold
@@ -100,7 +105,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   value, so `std::integral_constant<int, :int = 0>` parses (#790), and so does
   a `,` in the typed value's type, `f<:std::array<int, 3> = (1, 2, 3)>()`.
 - In a type, a template argument may hold a shift, as in
-  `x: std::array<int, 1 << 3> = ();`; upstream rejects it.
+  `x: std::array<int, 1 << 3> = ();` and the unnamed object
+  `u := :std::array<int, 1 << 3> = ();`; upstream rejects both.
 - A parameter with a deduced default, `y := 2`, gets a defaulted template
   parameter (`template<typename __cpp2_default_y = std::remove_cvref_t<decltype(2)>>`)
   so the argument can be omitted, and so does a typed `forward` parameter,
@@ -121,11 +127,17 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - A type whose template parameter defaults name a Cpp2 type or function is
   forward-declared without them, then again with them after all type forward
   and function declarations, so `holder: <T, A: type = alloc<T>> type` works
-  before `alloc`, and `<W: int = width()>` before `width`. Upstream emits the defaults on the first forward declaration, where
-  `alloc` is not yet declared.
+  before `alloc`, and `<W: int = width()>` before `width`. One whose
+  defaults need a Cpp2 type complete, `<N: int = Z::k>` or `sizeof(Z)`, is
+  declared with its definition, after that type's. A member template whose
+  defaults name a later nested type is defined after it. Upstream emits the
+  defaults on the first forward declaration, where `alloc` is not yet
+  declared, and members in source order.
 - Concepts are declared before the type forward declarations, so
   `boxed: <T> type requires hashable<T>` compiles. Upstream forward-declares
-  the type with its constraint before the concept (#1388).
+  the type with its constraint before the concept (#1388). A concept that
+  names a member of a Cpp2 type, `Z::k`, is defined after that type, where
+  upstream emits it before every type definition.
 - A namespace-scope function whose signature names a type, concept or function
   declared later is declared after it, so a function constrained by a later
   concept compiles. Upstream declares every function among the type
@@ -617,12 +629,15 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   deduced from a comparison of pointers, `same := p == q;`, is a `bool`.
   Upstream treats both as pointers and rejects arithmetic on them.
 - A `+` or `-` of a pointer and a name declared with a class type, such as
-  `p + s` for a `std::string s`, is an operator call, not pointer
-  arithmetic; upstream rejects `p + s`. A pointer after `+`, `1 + p`, is
+  `p + s` for a `std::string s` or `s := :std::string = "x"`, is an
+  operator call, not pointer arithmetic; upstream rejects `p + s`. A local
+  initialized with a typed value has its type, so `p := :*int = x&;` is a
+  pointer and `p++` is rejected; upstream accepts it. A pointer after `+`, `1 + p`, is
   pointer arithmetic after an integer literal or a name that is neither a
-  pointer nor of class type, not after a call, a subscript or a member, so
-  `name() + p` concatenates a returned string; upstream checks no pointer
-  after `+`.
+  pointer, of class type nor of a deduced type other than an integer
+  literal's, not after a call, a subscript or a member, so `name() + p` and
+  `s + p` for a generic parameter `s` or a local `s := name()` concatenate a
+  string; upstream checks no pointer after `+`.
 - `[]`, `+`, `-`, `++` and `--` on a `*T` data member, named in a member
   function with or without `this.`, are pointer arithmetic, as on a `*T` local
   or parameter. Upstream checks only locals and parameters.

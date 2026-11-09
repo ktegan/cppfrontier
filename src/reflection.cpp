@@ -2903,19 +2903,25 @@ auto make_forwarding_function(const ir_declaration& type, std::string_view membe
                               const ir_declaration& function,
                               const std::vector<const ir_declaration*>& path)
     -> ir_declaration {
-    auto call = "this." + std::string{member} + "." + function.name;
-    for (const auto& value : function.template_parameters) {
-        call += (&value == &function.template_parameters.front() ? "<" : ", ") + value.name +
-            (value.is_variadic ? "..." : "");
+    // `<T, Ts...>`, an unnamed template parameter by the name Cpp1 gives it.
+    auto arguments = std::string{};
+    for (std::size_t index = 0; index < function.template_parameters.size(); ++index) {
+        const auto& value = function.template_parameters[index];
+        arguments += std::string{index == 0 ? "<" : ", "} + (value.name.empty()
+            ? "UnnamedTemplateParam" + std::to_string(index + 1) + "_" + function.name
+            : value.name) + (value.is_variadic ? "..." : "");
     }
-    call += function.template_parameters.empty() ? "(" : ">(";
-    for (const auto& value : function.parameters) {
+    if (!arguments.empty()) arguments += ">";
+    auto call = "this." + std::string{member} + "." + function.name + arguments + "(";
+    for (std::size_t index = 0; index < function.parameters.size(); ++index) {
+        const auto& value = function.parameters[index];
         if (is_this_parameter(value)) continue;
         if (call.back() != '(') call += ", ";
-        // A `copy` or `move` parameter is moved as a definite last use.
+        // A `copy` or `move` parameter is moved as a definite last use. An
+        // unnamed one is named as Cpp1 names it.
         if (value.passing == passing_style::out) call += "out ";
         if (value.passing == passing_style::forward) call += "forward ";
-        call += value.name;
+        call += value.name == "_" ? "unnamed_param_" + std::to_string(index + 1) : value.name;
         if (value.is_variadic) call += "...";
     }
     call += ")";
@@ -2929,10 +2935,11 @@ auto make_forwarding_function(const ir_declaration& type, std::string_view membe
     auto forwarding = ir_declaration{};
     forwarding.kind = declaration_kind::function;
     forwarding.name = function.name;
-    // A function with named return values returns the struct `source` declares.
+    // A function with named return values returns the struct `source`
+    // declares, which takes a function template's template parameters.
     forwarding.type = function.named_returns.empty()
         ? qualified(function.type)
-        : parse_type(qualified_name(path) + "::" + function.type.text);
+        : parse_type(qualified_name(path) + "::" + function.type.text + arguments);
     forwarding.deduction = function.deduction;
     forwarding.template_parameters = function.template_parameters;
     forwarding.requires_clause = function.requires_clause;
