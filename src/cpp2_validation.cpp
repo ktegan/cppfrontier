@@ -112,6 +112,19 @@ auto validate_incomplete_statement(const token_list& tokens,
     }
 }
 
+// The `$` of the first capture in an interpolation of the string literal
+// `value`, also in a string literal there.
+auto interpolated_capture_span(const token& value) -> std::optional<source_span> {
+    for (const auto& part : parser_detail::interpolation_tokens(value)) {
+        for (const auto& inner : part) {
+            if (inner.text == "$") return inner.span;
+            if (inner.kind != token_kind::string_literal) continue;
+            if (const auto found = interpolated_capture_span(inner)) return found;
+        }
+    }
+    return std::nullopt;
+}
+
 auto validate_captures(const token_list& tokens,
                        std::vector<diagnostic>& diagnostics) -> void {
     // A postcondition `post(...)` captures with `$` as well.
@@ -137,7 +150,9 @@ auto validate_captures(const token_list& tokens,
             }) != value.text;
         if ((value.text != "$" && !interpolated) || position < post_end) continue;
         diagnostics.push_back({
-            "unsupported-capture", diagnostic_severity::error, value.span, interpolated
+            "unsupported-capture", diagnostic_severity::error,
+            interpolated ? interpolated_capture_span(value).value_or(value.span) : value.span,
+            interpolated
                 ? "a $ capture inside a string interpolation is supported only in unnamed "
                   "function expressions and postconditions - '(expr)$' already reads expr"
                 : "$ captures are supported only in unnamed function expressions, "

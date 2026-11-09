@@ -117,11 +117,13 @@ TEST_CASE("the capture diagnostic names every place a capture may appear",
 
 TEST_CASE("a capture inside an interpolation outside a function expression says so",
           "[validation][captures][hunt]") {
-    for (const auto* body : {"\"(value$)$\"", "\"((value)$)$\""}) {
-        const auto result = translates(std::string{"f: (value: int) -> std::string = "} + body + ";\n");
+    // Reported at the `$`, also in a string literal in the interpolation.
+    for (const auto& [body, column] : std::vector<std::pair<std::string, std::uint32_t>>{
+             {"\"(value$)$\"", 41}, {"\"((value)$)$\"", 43}, {"\"a (1)$ (\\\"[(value$)$]\\\")$\"", 52}}) {
+        const auto result = translates("f: (value: int) -> std::string = " + body + ";\n");
         INFO(body);
-        CHECK(std::any_of(result.diagnostics.begin(), result.diagnostics.end(), [](const auto& value) {
-            return value.code == "unsupported-capture" &&
+        CHECK(std::any_of(result.diagnostics.begin(), result.diagnostics.end(), [&](const auto& value) {
+            return value.code == "unsupported-capture" && value.span.begin.column == column &&
                 value.message == "a $ capture inside a string interpolation is supported only in "
                                  "unnamed function expressions and postconditions - '(expr)$' "
                                  "already reads expr";
