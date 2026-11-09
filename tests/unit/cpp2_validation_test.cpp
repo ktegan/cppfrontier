@@ -1181,9 +1181,14 @@ TEST_CASE("a problem in an interpolation is reported at its token",
     CHECK(rejects_once(in_body("s := \"(y;)$\";"), "incomplete-expression", 4, 13));
     CHECK(rejects_once(in_body("s := $R\"((:int = 4;)$)\";"), "incomplete-expression", 4, 23));
     CHECK_FALSE(translates(in_body("s := \"(:() -> int = 5;())$\";")).has_errors());
-    // A literal whose capture a function expression renames is reported at its start.
+    // In a literal whose capture or function expression is renamed, also after it.
     CHECK(rejects_once(in_body("f := :() -> std::string = \"(y$ y)$ (y y)$\";"),
-                       "juxtaposed-operands", 4, 31));
+                       "juxtaposed-operands", 4, 36));
+    CHECK(rejects_once(in_body("s := \"(:() = 1;() + \\\"(x y)$\\\")$\";"),
+                       "juxtaposed-operands", 4, 30));
+    // Between two renames, at the literal's start.
+    CHECK(rejects_once(in_body("s := \"(:() = 1;())$ (x y)$ (:() = 2;())$\";"),
+                       "juxtaposed-operands", 4, 10));
 }
 
 TEST_CASE("a diagnostic quotes a capture as written", "[validation][captures][hunt]") {

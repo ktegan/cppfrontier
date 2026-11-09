@@ -1405,9 +1405,26 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
         else if (word == tree.tokens[problem->token].text) {
             word = quoted(found);
         }
-        // A fault in an interpolation of a literal written as the tree spells it,
-        // not one whose captures a function expression renamed.
-        if (problem->offset && quoted(found) == tree.tokens[problem->token].text) {
+        // A fault in an interpolation of a literal, at its offset in the literal
+        // as the tree spells it. Where function expressions or captures were
+        // renamed, the text before the first rename and after the last is as
+        // written.
+        const auto written = quoted(found);
+        const auto& spelled = tree.tokens[problem->token].text;
+        auto offset = problem->offset;
+        if (offset && written != spelled) {
+            const auto shorter = std::min(written.size(), spelled.size());
+            auto prefix = std::size_t{0};
+            while (prefix < shorter && written[prefix] == spelled[prefix]) ++prefix;
+            auto suffix = std::size_t{0};
+            while (suffix < shorter - prefix &&
+                   written[written.size() - 1 - suffix] == spelled[spelled.size() - 1 - suffix]) {
+                ++suffix;
+            }
+            if (*offset >= spelled.size() - suffix) *offset += written.size() - spelled.size();
+            else if (*offset >= prefix) offset.reset();
+        }
+        if (offset) {
             const auto advance = [](source_position position, std::string_view text) {
                 for (const auto value : text) {
                     position.column = value == '\n' ? 1 : position.column + 1;
@@ -1415,8 +1432,7 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                 }
                 return position;
             };
-            span->begin = advance(found.span.begin,
-                                  std::string_view{found.text}.substr(0, *problem->offset));
+            span->begin = advance(found.span.begin, std::string_view{written}.substr(0, *offset));
             span->end = advance(span->begin, word);
         }
     }
