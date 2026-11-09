@@ -60,9 +60,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `_` names only an object, an object alias or a namespace, which is
   anonymous: a function, type, type alias or concept named `_` is
   `wildcard-name`.
-- **Own initializer.** An object, local or statement parameter whose
-  initializer names itself, `g: int = g + 1;`, is `own-initializer` in every
-  scope.
+- **Own initializer.** An object, `==` constant, local or statement parameter
+  whose initializer names itself, `g: int = g + 1;` or `k: int == k + 1;`, is
+  `own-initializer` in every scope.
 - **Namespace-scope objects** need a declared type unless they are `==`
   constants, since a deduced type cannot be declared before its definition,
   and their initializer is an expression: `x: int = { return 1; }` is

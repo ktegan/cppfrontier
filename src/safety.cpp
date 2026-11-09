@@ -4002,8 +4002,9 @@ auto check_namespace_object_reads(const ir_program& program, const scope_model& 
     }
 }
 
-// Rejects an object, local or statement parameter whose initializer uses its
-// own name: the mention finds the declaration being initialized.
+// Rejects an object, object alias, local or statement parameter whose
+// initializer uses its own name: the mention finds the declaration being
+// initialized.
 auto check_own_initializers(const ir_program& program, const scope_model& scopes,
                             std::vector<diagnostic>& diagnostics) -> void {
     const auto check = [&](const parsed_expression& initializer, const scope_entry* entry,
@@ -4028,11 +4029,15 @@ auto check_own_initializers(const ir_program& program, const scope_model& scopes
         }
         const auto point = scopes.inside(declaration.symbol);
         const auto* entry = point.valid() ? scopes.lookup(declaration.name, point) : nullptr;
-        check(declaration.body, entry, point, declaration.span);
+        check(declaration.alias.empty()
+                  ? declaration.body
+                  : parsed_expression{declaration.alias, false, false, false,
+                                      declaration.alias_begin},
+              entry, point, declaration.span);
     }, [&](const statement& value) {
         if (const auto* form = std::get_if<statement::declaration_form>(&value.form);
             form != nullptr && form->declaration &&
-            form->declaration->kind == declaration_kind::object && !form->declaration->is_alias) {
+            form->declaration->kind == declaration_kind::object) {
             check(form->declaration->initializer, scopes.declared_by(value), scopes.at(value),
                   value.span);
         }

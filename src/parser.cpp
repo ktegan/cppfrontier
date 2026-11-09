@@ -1363,6 +1363,7 @@ private:
                                : "expected a value after '=='");
             return false;
         }
+        output.body_span = {token_at(begin).span.begin, token_at(index_ - 1).span.end};
         expect_semicolon();
         output.alias = syntax_text(begin, index_);
         check_alias_value(output, begin, index_);

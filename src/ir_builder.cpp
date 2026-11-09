@@ -249,6 +249,7 @@ auto build_ir(const ast& tree, ir_program program) -> build_result {
         output.is_type_member = fallback_scope == declaration_scope::type_scope;
         output.span = input.span;
         output.alias = input.alias;
+        if (!input.alias.empty()) output.alias_begin = input.body_span.begin;
         output.using_name = input.using_name;
         output.special_member = ir_declaration::special_member_kind::none;
         const auto enclosing_names = template_names.size();

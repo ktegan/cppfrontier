@@ -600,8 +600,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   before `inner: type`), and a nested type may derive from or hold its
   enclosing type, being defined after it (`struct expr::lit : public expr`);
   upstream emits nested types in source order and in place.
-- An object whose initializer names itself, `g: int = g + 1;`, is
-  `own-initializer` in every scope; upstream rejects it only for a local.
+- An object or `==` constant whose initializer names itself, `g: int = g + 1;`,
+  is `own-initializer` in every scope; upstream rejects it only for a local
+  object.
 - A declaration name that is reserved in Cpp1 and outside the `cpp2_<name>`
   escape set, such as `namespace`, is `cpp1-keyword-name`; upstream emits it
   as is or reports a parse error. An operator name declares only a function,

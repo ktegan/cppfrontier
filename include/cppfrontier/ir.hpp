@@ -69,6 +69,8 @@ struct ir_declaration final : declaration_signature {
     source_span span;
     std::vector<ir_declaration> members;
     std::string alias;
+    // Where the alias's value begins, for a declaration read from the source.
+    std::optional<source_position> alias_begin;
     std::string using_name;
     // An object's initializer, or a function's single-expression body.
     parsed_expression body;
