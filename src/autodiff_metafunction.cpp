@@ -1358,12 +1358,7 @@ public:
             }
             const auto& text = value.as<statement::expression_form>().text;
             if (!text.empty()) {
-                if (const auto parsed = ctx.root(text)) {
-                    auto handler = expression_handler{ctx};
-                    handler.traverse(*parsed);
-                    handler.gen_assignment("r");
-                    diff.append(handler.diff);
-                }
+                if (const auto parsed = ctx.root(text)) return_value(*parsed);
             }
             if (&value != last) diff.add_forward("return;\n");
             return;
@@ -1417,6 +1412,13 @@ public:
         }
     }
 
+    // A function's `= value;` body, which is `{ return value; }`, or `{ value; }` in a
+    // function without a return value.
+    auto expression_body(const parsed_expression& text, bool returns) -> void {
+        if (!returns) return expression_statement(text);
+        if (const auto parsed = ctx.root(text)) return_value(*parsed);
+    }
+
     // A block's primal pass saves the variables declared before it that the
     // block overwrites; its backprop pass restores them, reruns the block to
     // record what the block's backprop needs, and runs that backprop.
@@ -1460,6 +1462,13 @@ public:
 
 private:
     const ir_declaration* function_;
+
+    auto return_value(node value) -> void {
+        auto handler = expression_handler{ctx};
+        handler.traverse(value);
+        handler.gen_assignment("r");
+        diff.append(handler.diff);
+    }
 
     static auto is_loop(const statement& value) -> bool {
         return value.kind == statement_kind::while_statement ||
@@ -1945,7 +1954,7 @@ private:
         diff.add_forward(") = {");
         diff.add_reverse_primal(") = {");
 
-        if (!f.function_statements) {
+        if (!f.function_statements && f.body.empty()) {
             ctx.error("temporary alpha limitation: a differentiable function must have a "
                       "{}-enclosed body");
             ctx.leave_function();
@@ -1955,9 +1964,14 @@ private:
         }
         auto body = statement_handler{ctx, f};
         body.overwrite_push_pop = true;
-        const auto& statements = f.function_statements->statements;
-        if (!statements.empty()) body.last = statements.back().get();
-        for (const auto& value : statements) body.traverse(*value);
+        if (f.function_statements) {
+            const auto& statements = f.function_statements->statements;
+            if (!statements.empty()) body.last = statements.back().get();
+            for (const auto& value : statements) body.traverse(*value);
+        }
+        else {
+            body.expression_body(f.body, unnamed_return);
+        }
         diff.add_forward(body.diff.fwd);
         diff.add_reverse_primal(body.diff.rws_primal);
         // The backprop pass restores overwritten values, so it keeps the returned ones,

@@ -1109,6 +1109,8 @@ these differences.
   expression has a zero derivative and a passive parenthesized
   operand keeps its parentheses, where upstream generates `r_d = ;` or
   computes `x * (n + 1)` as `x * n + 1`.
+  A function whose body is an expression, `= x * x;`, is differentiated as
+  `{ return x * x; }`.
   A passive argument of a called function's active parameter, such as `2`
   for a `double`, passes a copy with a zero derivative.
   A call of a function the program declares with the name of a special
