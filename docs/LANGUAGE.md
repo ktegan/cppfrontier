@@ -430,8 +430,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   derived destructor calls it.
 - **`operator=` and `that`.** `that` is the second and last parameter
   (`that-parameter-position`), and a second parameter of the type's own
-  name, `x: X` in `X`, is `that` (`operator-assignment-that`), as upstream
-  checks. An `operator=` sets `this`, so an `in this`
+  name, `x: X` in `X` or `x: X<T, Ts...>` in the template `X<T, Ts...>`, is
+  `that` (`operator-assignment-that`), as upstream checks for `x: X`. An `operator=` sets `this`, so an `in this`
   one is `operator-assignment-this`; a destructor has no template parameters
   (`destructor-template`); and the Cpp1 body `= default;` is
   `operator-assignment-default`, since the body `= { }` is memberwise.

@@ -471,6 +471,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   the storage for `set_n` to destroy the alternative it replaces
   (`union_converting_assignment` port). Upstream resets the storage and
   discriminator first, which leaks the alternative.
+- In a type template `X<T>`, an `operator=` parameter after `this` of type
+  `X<T>`, the type's own type, is `operator-assignment-that`, as `x: X` is.
+  Upstream accepts it and emits it beside the deleted copy constructor it
+  generates.
 - In a constructor, `member = _;` or `Base = _;` for a member or base
   without a default initializer is `member-not-initialized`: only an
   assignment may skip setting one. Upstream leaves it uninitialized.

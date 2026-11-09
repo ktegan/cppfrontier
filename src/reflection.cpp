@@ -143,13 +143,29 @@ auto classify_special_member(const ir_declaration& type, ir_declaration& member,
                 "operator-assignment-this", diagnostic_severity::error, self->name_span,
                 "an 'operator=' function's 'this' parameter must be inout, out, or move"});
         }
-        // types.md: the parameter after `this` of the type's own type is `that`.
+        // types.md: the parameter after `this` of the type's own type, `C` or,
+        // in a template, `C` with its own parameters, is `that`.
+        const auto names_type = [&](const type_id& value) {
+            const auto& components = value.components;
+            if (value.kind != type_kind::name || value.is_global || components.size() != 1 ||
+                components[0].identifier != type.name) {
+                return false;
+            }
+            const auto& arguments = components[0].arguments;
+            const auto& parameters = type.template_parameters;
+            if (!components[0].has_arguments) return true;
+            if (arguments.size() != parameters.size()) return false;
+            for (std::size_t index = 0; index < arguments.size(); ++index) {
+                if (arguments[index].text !=
+                    parameters[index].name + (parameters[index].is_variadic ? "..." : "")) {
+                    return false;
+                }
+            }
+            return true;
+        };
         if (const auto* self = receiver(member); self != nullptr && member.parameters.size() >= 2) {
             const auto& second = member.parameters[1];
-            const auto& components = second.type.components;
-            if (second.name != "that" && second.type.kind == type_kind::name &&
-                !second.type.is_global && components.size() == 1 &&
-                !components[0].has_arguments && components[0].identifier == type.name) {
+            if (second.name != "that" && names_type(second.type)) {
                 diagnostics.push_back({
                     "operator-assignment-that", diagnostic_severity::error, second.name_span,
                     "an 'operator=' parameter of its own type '" + type.name +
