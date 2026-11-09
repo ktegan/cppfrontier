@@ -2,8 +2,8 @@
 
 #include <algorithm>
 #include <cctype>
-#include <map>
 #include <optional>
+#include <set>
 #include <unordered_set>
 #include <utility>
 
@@ -511,26 +511,43 @@ auto build_ir(const ast& tree, ir_program program) -> build_result {
 }
 
 auto name_named_return_types(ir_program& program) -> void {
-    // The functions with named return values seen in each Cpp1 scope, by name.
-    // A namespace is one scope wherever it is reopened; each type is its own.
-    auto counts = std::map<std::pair<std::string, const ir_declaration*>, int>{};
-    const auto visit = [&](const auto& self, std::vector<ir_declaration>& members,
-                           const std::string& space, const ir_declaration* type) -> void {
+    // The names taken in each Cpp1 scope: a namespace is one scope wherever
+    // it is reopened; each type is its own.
+    using scope_name = std::pair<std::string, const ir_declaration*>;
+    auto taken = std::set<scope_name>{};
+    const auto walk = [&](const auto& self, std::vector<ir_declaration>& members,
+                          const std::string& space, const ir_declaration* type,
+                          const auto& action) -> void {
         for (auto& member : members) {
+            action(member, space, type);
             if (member.kind == declaration_kind::namespace_node && member.alias.empty()) {
-                self(self, member.members, space + "::" + member.name, nullptr);
+                self(self, member.members, space + "::" + member.name, nullptr, action);
             }
             else if (member.kind == declaration_kind::type && member.alias.empty()) {
-                self(self, member.members, {}, &member);
-            }
-            else if (member.kind == declaration_kind::function && !member.named_returns.empty() &&
-                     !is_function_expression_name(member.name)) {
-                const auto count = ++counts[{space + "::" + member.name, type}];
-                if (count > 1) member.type = parse_type(member.type.text + "_" + std::to_string(count));
+                self(self, member.members, {}, &member, action);
             }
         }
     };
-    visit(visit, program.declarations, {}, nullptr);
+    walk(walk, program.declarations, {}, nullptr,
+         [&](const ir_declaration& member, const std::string& space, const ir_declaration* type) {
+             taken.insert({space + "::" + member.name, type});
+         });
+    // Each result type is `f_ret`, else `f_ret_2`, `f_ret_3`, ..., the first
+    // name its scope does not declare or give an overload's result type.
+    walk(walk, program.declarations, {}, nullptr,
+         [&](ir_declaration& member, const std::string& space, const ir_declaration* type) {
+             if (member.kind != declaration_kind::function || member.named_returns.empty() ||
+                 is_function_expression_name(member.name)) {
+                 return;
+             }
+             const auto base = member.type.text;
+             auto name = base;
+             for (auto count = 2; taken.contains({space + "::" + name, type}); ++count) {
+                 name = base + "_" + std::to_string(count);
+             }
+             taken.insert({space + "::" + name, type});
+             if (name != base) member.type = parse_type(name);
+         });
 }
 
 }

@@ -481,7 +481,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   return value has is `duplicate-named-return`, since all are locals of one
   scope. The result type of `f`'s named return values is `f_ret`, and of
   each later overload of `f` with named return values in the same namespace
-  or type, `f_ret_2`, `f_ret_3`, and so on. Of the operators, `operator()`,
+  or type, `f_ret_2`, `f_ret_3`, and so on, skipping a name that the
+  namespace or type declares (a function `f_ret` beside `f`). Of the operators, `operator()`,
   `operator[]` and `operator*` may have named return values, returning
   `operator_call_ret`, `operator_subscript_ret` and
   `operator_dereference_ret` as upstream names them; any other operator's are
