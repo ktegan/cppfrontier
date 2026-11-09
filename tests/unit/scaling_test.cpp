@@ -246,3 +246,39 @@ TEST_CASE("deduced member functions that may call each other are ordered in quad
             "main: () = { }\n";
     }, 40) < 24);
 }
+
+TEST_CASE("a run of adjacent string literals is translated in linear time", "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{"main: () = { s: std::string = "};
+        for (auto index = 0; index < count; ++index) text += "\"a" + std::to_string(index) + "\" ";
+        return text + "; std::cout << s; }\n";
+    }, 1000) < 8);
+}
+
+TEST_CASE("many interpolated literals on one line are translated in linear time",
+          "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{"main: () = { x := 1;"};
+        for (auto index = 0; index < count; ++index) {
+            text += std::string(40, ' ') + "std::cout << \"(x)$\";";
+        }
+        return text + " }\n";
+    }, 250) < 8);
+}
+
+TEST_CASE("a literal of many interpolations is translated in linear time", "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        return "main: () = { x := 1; std::cout << \"" + repeat("(x)$ ", count) + "\"; }\n";
+    }, 250) < 8);
+}
+
+TEST_CASE("many function expressions on one line are translated in linear time",
+          "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto text = std::string{"main: () = { x := 1; y := 0"};
+        for (auto index = 0; index < count; ++index) {
+            text += " +" + std::string(120, ' ') + ":() -> int = x$;()";
+        }
+        return text + "; std::cout << y; }\n";
+    }, 100) < 8);
+}

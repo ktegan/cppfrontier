@@ -525,6 +525,26 @@ TEST_CASE("a statement keyword is never an operand", "[validation][expressions][
     }
 }
 
+TEST_CASE("a throw where an operand goes is reported at the throw", "[validation][expressions][hunt]") {
+    const auto result = translates(
+        "f: (a: int, b: int) = { }\n"
+        "g: (x: int) = {\n"
+        "    f(1, throw(2));\n"
+        "    y := inspect x -> int { is 1 = 2; is _ = throw(4); };\n"
+        "    throw(5);\n"
+        "}\n");
+    const auto at = [&](std::uint32_t line, std::uint32_t column) {
+        return std::any_of(result.diagnostics.begin(), result.diagnostics.end(),
+            [&](const auto& diagnostic) {
+                return diagnostic.code == "statement-as-initializer" &&
+                    diagnostic.span.begin.line == line && diagnostic.span.begin.column == column;
+            });
+    };
+    CHECK(at(3, 10));
+    CHECK(at(4, 46));
+    CHECK(result.diagnostics.size() == 2);
+}
+
 TEST_CASE("a contract after the requires constraint is rejected",
           "[validation][contracts][review]") {
     const auto result = translates(

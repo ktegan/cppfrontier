@@ -113,6 +113,8 @@ public:
     // or of a function's parameter other than `this` and `that` whose type is
     // deduced (not a range `for` or `catch` parameter).
     [[nodiscard]] auto in_template(scope_point point) const -> bool;
+    // Whether `value` is a template parameter of a function or function expression.
+    [[nodiscard]] auto is_function_template_parameter(const entry& value) const -> bool;
     // Whether `point` is in the initializer of the object `value` declares.
     [[nodiscard]] auto under_initialization(const entry& value, scope_point point) const -> bool;
     // Whether `value` is an automatic local of a function that a function

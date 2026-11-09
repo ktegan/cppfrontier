@@ -2,7 +2,8 @@
 // types, functions, objects and aliases at namespace or type scope are
 // templates, and a data member is not. Template parameters on a namespace or
 // a data member, a `requires` clause on an object or type that has no
-// template parameters, and any template declared in a function body, are diagnosed.
+// template parameters, and any template declared in a function body, are diagnosed,
+// so a local cannot have a `requires` clause.
 // Upstream rejects the namespace and emits the others, which the Cpp1
 // compiler rejects.
 // expect-error: a namespace or namespace alias cannot have template parameters or a 'requires' clause
@@ -11,6 +12,10 @@
 // expect-error: a 'requires' clause on an object or type needs its own template parameters
 // expect-error: a 'requires' clause on an object or type needs its own template parameters
 // expect-error: a 'requires' clause on an object or type needs its own template parameters
+// expect-error: (31,12): error: a 'requires' clause on an object or type needs its own template parameters, and a template cannot be declared in a function body
+// expect-error: (32,13): error: a 'requires' clause on an object or type needs its own template parameters, and a template cannot be declared in a function body
+// expect-error: (33,12): error: a 'requires' clause on an object or type needs its own template parameters, and a template cannot be declared in a function body
+// expect-error: (34,18): error: a namespace or namespace alias cannot have template parameters or a 'requires' clause
 n: <T> namespace = { x: int = 1; }
 s: <U> type = {
     v: <T> int = 1;
@@ -23,4 +28,8 @@ main: () = {
     a: <T> type == std::vector<T>;
     k: <T> int == 1;
     v: <T> int = 0;
+    c: int requires true == 3;
+    t: type requires true == int;
+    o: int requires true = 4;
+    m: namespace requires true == std;
 }

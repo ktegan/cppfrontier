@@ -763,8 +763,11 @@ auto validate_metafunction_markers(const token_list& tokens, const token_roles& 
         const auto follows_metafunction = previous >= 2 &&
             tokens[previous - 1].kind == token_kind::identifier &&
             tokens[previous - 2].text == "@";
+        // A misplaced `final`, as in `x: final @m type`, is the parser's to report.
+        const auto follows_final = index >= 2 && tokens[index - 1].text == "final" &&
+            tokens[index - 2].text == ":";
         if ((index != 0 && (tokens[index - 1].text == ":" || closes_parameters[index - 1])) ||
-            follows_metafunction) {
+            follows_metafunction || follows_final) {
             continue;
         }
         diagnostics.push_back({"unexpected-metafunction", diagnostic_severity::error,
@@ -1092,6 +1095,13 @@ auto cannot_follow_declaration_colon(const token& value) -> bool {
         std::find(words.begin(), words.end(), value.text) != words.end();
 }
 
+// `operator+` or another operator function's name.
+auto is_operator_name(const token& value) -> bool {
+    return !value.escaped_identifier && value.text.starts_with("operator") &&
+        value.text.size() > 8 && value.text[8] != '_' &&
+        std::isalnum(static_cast<unsigned char>(value.text[8])) == 0;
+}
+
 auto validate_declaration_names(const token_list& tokens,
                                 std::vector<diagnostic>& diagnostics) -> void {
     auto parentheses = 0;
@@ -1127,6 +1137,21 @@ auto validate_declaration_names(const token_list& tokens,
                     : "expected a type, not '" + word + "'"});
         }
         if (position != 0 && tokens[position - 1].text == ":") continue;
+        // An operator name declares only a function: its `:` begins a
+        // signature, after any template parameters.
+        if ((next == ":" || next == ":=") && is_operator_name(name)) {
+            auto signature = position + 2;
+            if (next == ":" && signature < tokens.size() && tokens[signature].text == "<") {
+                signature = parser_detail::angle_close(tokens, signature, tokens.size())
+                    .value_or(tokens.size()) + 1;
+            }
+            if (next == ":=" || signature >= tokens.size() || tokens[signature].text != "(") {
+                diagnostics.push_back({
+                    "operator-name", diagnostic_severity::error, name.span,
+                    "'" + name.text + "' can only be the name of a function"});
+                continue;
+            }
+        }
         // `inout x := y;` declares a statement's object outside a parameter list.
         if ((next == ":" || next == ":=") && name.kind == token_kind::identifier &&
             parentheses == 0 && position != 0 && is_style(tokens[position - 1]) &&
@@ -1149,7 +1174,8 @@ auto validate_declaration_names(const token_list& tokens,
                 "'" + name.text + "' is a Cpp1 keyword, so it cannot be declared as a name"});
             continue;
         }
-        if ((next == ":" || next == ":=") && name.escaped_identifier && name.text == "that") {
+        if ((next == ":" || next == ":=") && name.text == "that" &&
+            (name.escaped_identifier || (name.kind == token_kind::keyword && parentheses == 0))) {
             diagnostics.push_back({
                 "cpp1-keyword-name", diagnostic_severity::error, name.span,
                 "'that' names the source object of a copy or move, so it cannot be declared "

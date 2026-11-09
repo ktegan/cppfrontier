@@ -135,9 +135,10 @@ declaration it spells, and parses the block as a nested body.
 - The initializer is one `value as T`: an `as` cast at its top level.
 - The block's last statement is `return`, `throw`, `break`, `continue`, or
   a call to `std::terminate`, `std::abort`, `std::exit`, `std::quick_exit`
-  or `std::unreachable`, or an `if` with an `else` whose branches each end
-  so. The check is syntactic: a nested block, a loop or a call to any other
-  function does not count, since the translator cannot see `[[noreturn]]`.
+  or `std::unreachable`, or a block, an `if` with an `else`, or a `try`
+  whose body and handlers each end so. The check is syntactic: a loop or a
+  call to any other function does not count, since the translator cannot
+  see `[[noreturn]]`.
 - `name` is in scope after the statement only: not in its initializer and
   not in the block. The `defer` and `try-operator` rules apply in the block
   as in any block, so a `return` from a let-else inside a `defer` is

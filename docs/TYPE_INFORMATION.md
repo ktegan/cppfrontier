@@ -90,14 +90,18 @@ states the rules in full.
   checked.
 - **Pointers.** Null initialization and assignment, and pointer arithmetic,
   are checked for names declared `*T` (or deduced from an initializer that is
-  only `x&`, `x*` or a pointer-valued name or call) found by scope lookup,
+  only `x&`, `x*` or a pointer-valued name or call, or a typed value
+  `:*T = x&`) found by scope lookup,
   and for `*T` data members reached through `this` or an object of a type
   declared here, each also in grouping parentheses or dereferenced to a
   pointer (`pp*` for `pp: **int`), and for calls that return a pointer. A call through a function pointer gives the function's
   result type. A `+` or `-` whose other operand is a name declared with a
-  named type that is not a `<cstdint>` integer, such as `std::string`, is an
+  named type, or initialized with a typed value of one (`u := :std::string = "x"`), that is not a `<cstdint>` integer, such as `std::string`, is an
   operator call, so `p + i` for an `i` of an integer alias declared elsewhere
-  is not checked. A pointer from a Cpp1 call or a member of a Cpp1 type is
+  is not checked. A pointer after `+` is checked only after an integer
+  literal or a name visibly not of class type: a generic parameter or a local
+  deduced from anything but an integer literal may be a `std::string`, so
+  `s + p` is not checked. A pointer from a Cpp1 call or a member of a Cpp1 type is
   not checked.
 - **Null dereference.** `p*` stays a run-time `assert_not_null`, since writes
   from Cpp1 code, containers and smart pointers cannot be followed.

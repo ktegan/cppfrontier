@@ -21,6 +21,10 @@ struct expression_token final {
     std::string spelling;
     // Whitespace and comments between the previous token and this one.
     std::string leading;
+    // Where the token begins: lines after the first line of the text, and
+    // the column offset in its line (from the start of the text on the first).
+    std::uint32_t line = 0;
+    std::uint32_t column = 0;
 };
 
 // The text that keyword and operator rules compare: an escaped name's

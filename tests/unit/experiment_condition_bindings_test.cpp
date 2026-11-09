@@ -77,24 +77,25 @@ TEST_CASE("an if condition's pattern tests lower to nested ifs",
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
     CHECK(contains(result,
-        "    if (k) {\n"
-        "        if (auto&& __cpp2_subject_2_5_1 = v; cpp2::impl::is<int>(__cpp2_subject_2_5_1)) {\n"
-        "            if constexpr (requires{cpp2::impl::as<int>(__cpp2_subject_2_5_1);}) "
+        "    if (k) { if (auto&& __cpp2_subject_2_5_1 = v; "
+        "cpp2::impl::is<int>(__cpp2_subject_2_5_1)) { "
+        "if constexpr (requires{cpp2::impl::as<int>(__cpp2_subject_2_5_1);}) "
         "if constexpr (!std::is_same_v<CPP2_TYPEOF((cpp2::impl::as<int>(__cpp2_subject_2_5_1))), "
-        "cpp2::nonesuch_>) {\n"
-        "                [[maybe_unused]] auto&& n = cpp2::impl::as<int>(__cpp2_subject_2_5_1);\n"
-        "                if (cpp2::impl::cmp_greater(n,cpp2::impl::zero)) {\n"
+        "cpp2::nonesuch_>) { "
+        "[[maybe_unused]] auto&& n = cpp2::impl::as<int>(__cpp2_subject_2_5_1); "
+        "if (cpp2::impl::cmp_greater(n,cpp2::impl::zero)) {\n"
         "#line 2\n"
         "                    return CPP2_FORWARD(n);\n"));
     // A body that returns needs no flag: the else, or an else-if chain, follows it.
     CHECK(contains(result,
         "    {\n"
+        "#line 3\n"
         "        if (auto&& __cpp2_subject_3_5_0 = v; cpp2::impl::is<std::string>("
-        "__cpp2_subject_3_5_0)) {\n"
-        "            if constexpr (requires{cpp2::impl::as<std::string>(__cpp2_subject_3_5_0);}) "
+        "__cpp2_subject_3_5_0)) { "
+        "if constexpr (requires{cpp2::impl::as<std::string>(__cpp2_subject_3_5_0);}) "
         "if constexpr (!std::is_same_v<CPP2_TYPEOF((cpp2::impl::as<std::string>("
-        "__cpp2_subject_3_5_0))), cpp2::nonesuch_>) {\n"
-        "                [[maybe_unused]] auto&& s = cpp2::impl::as<std::string>("
+        "__cpp2_subject_3_5_0))), cpp2::nonesuch_>) { "
+        "[[maybe_unused]] auto&& s = cpp2::impl::as<std::string>("
         "__cpp2_subject_3_5_0);\n"
         "#line 3\n"
         "                return 1;\n"
@@ -102,6 +103,7 @@ TEST_CASE("an if condition's pattern tests lower to nested ifs",
         "        }\n"
         "        {\n"
         "            {\n"
+        "#line 4\n"
         "                if (auto&& __cpp2_subject_4_5_0 = v;"));
     CHECK_FALSE(contains(result, "__cpp2_matched"));
 }
@@ -161,13 +163,14 @@ TEST_CASE("a while condition's pattern tests leave the loop when one fails",
     REQUIRE_FALSE(result.has_errors());
     CHECK(contains(result,
         "    for (;; CPP2_UFCS(pop)(q)) {\n"
-        "        if (!(!CPP2_UFCS(empty)(q))) break;\n"
-        "        auto&& __cpp2_subject_3_5_1 = CPP2_UFCS(front)(q);\n"
-        "        if (!(cpp2::impl::is<int>(__cpp2_subject_3_5_1))) break;\n"
-        "        if constexpr (!(requires{cpp2::impl::as<int>(__cpp2_subject_3_5_1);})) break; "
+        "#line 3\n"
+        "        if (!(!CPP2_UFCS(empty)(q))) break; "
+        "auto&& __cpp2_subject_3_5_1 = CPP2_UFCS(front)(q); "
+        "if (!(cpp2::impl::is<int>(__cpp2_subject_3_5_1))) break; "
+        "if constexpr (!(requires{cpp2::impl::as<int>(__cpp2_subject_3_5_1);})) break; "
         "else if constexpr (!(!std::is_same_v<CPP2_TYPEOF((cpp2::impl::as<int>("
-        "__cpp2_subject_3_5_1))), cpp2::nonesuch_>)) break; else {\n"
-        "            [[maybe_unused]] auto&& x = cpp2::impl::as<int>(__cpp2_subject_3_5_1);\n"
+        "__cpp2_subject_3_5_1))), cpp2::nonesuch_>)) break; else { "
+        "[[maybe_unused]] auto&& x = cpp2::impl::as<int>(__cpp2_subject_3_5_1);\n"
         "#line 3\n"
         "            sum += CPP2_FORWARD(x);\n"
         "        }\n"

@@ -277,7 +277,8 @@ auto token_cursor::source_at(source_position begin, source_position end) const -
         }
         result += text;
     };
-    // Replacements are ordered by start; each one taken covers those nested in it.
+    // Replacements are ordered by start; each one taken covers those nested in it,
+    // and is followed by the line breaks it covers, so the text keeps its lines.
     const auto first = std::lower_bound(replacements_->begin(), replacements_->end(), begin,
         [&](const auto& replacement, source_position value) {
             return key(replacement.span.begin) < key(value);
@@ -290,6 +291,7 @@ auto token_cursor::source_at(source_position begin, source_position end) const -
         }
         append(source_->text_between(position, replacement.span.begin));
         append(replacement.text);
+        result.append(replacement.span.end.line - replacement.span.begin.line, '\n');
         position = replacement.span.end;
     }
     append(source_->text_between(position, end));
@@ -701,41 +703,58 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
     const auto word = [&](std::size_t at) -> std::string_view {
         return token_at(at).escaped_identifier ? std::string_view{} : token_at(at).text;
     };
-    // `implicit out this` keeps a default or converting constructor from being `explicit`.
-    if (word(position) == "implicit") {
-        if (position + 2 >= end || token_at(position + 1).text != "out" ||
-            token_at(position + 2).text != "this") {
-            add_diagnostic("invalid-implicit-parameter", diagnostic_severity::error,
-                           token_at(position).span,
-                           "only an 'out this' parameter may be declared implicit");
-            return false;
+    const auto is_virtual_word = [&](std::size_t at) {
+        const auto text = at < end ? word(at) : std::string_view{};
+        return text == "virtual" || text == "override" || text == "final";
+    };
+    // `implicit out this` keeps a default or converting constructor from being
+    // `explicit`; `virtual`, `override` or `final` marks a `this`. Each is
+    // written at most once, in either order, and a constructor taking both is
+    // the checks' to report.
+    for (auto specifiers = 0; specifiers < 2; ++specifiers) {
+        if (word(position) == "implicit" && !output.is_implicit) {
+            const auto out = is_virtual_word(position + 1) ? position + 2 : position + 1;
+            if (out + 1 >= end || token_at(out).text != "out" ||
+                token_at(out + 1).text != "this") {
+                add_diagnostic("invalid-implicit-parameter", diagnostic_severity::error,
+                               token_at(position).span,
+                               "only an 'out this' parameter may be declared implicit");
+                return false;
+            }
+            output.is_implicit = true;
+            ++position;
         }
-        output.is_implicit = true;
-        ++position;
-    }
-    else if (const auto text = std::string{word(position)};
-             text == "virtual" || text == "override" || text == "final") {
-        if (const auto& next = token_at(position + 1).text; position + 1 < end &&
-            (next == "virtual" || next == "override" || next == "final")) {
-            add_diagnostic("invalid-this-specifier", diagnostic_severity::error,
-                           token_at(position + 1).span,
-                           "a 'this' parameter takes one of virtual, override and final, "
-                           "where final also overrides");
-            return false;
+        else if (is_virtual_word(position) &&
+                 output.this_specifier == virtual_specifier::none) {
+            const auto text = std::string{word(position)};
+            if (is_virtual_word(position + 1)) {
+                add_diagnostic("invalid-this-specifier", diagnostic_severity::error,
+                               token_at(position + 1).span,
+                               "a 'this' parameter takes one of virtual, override and final, "
+                               "where final also overrides");
+                return false;
+            }
+            auto receiver_position = position + 1;
+            if (receiver_position < end && word(receiver_position) == "implicit") {
+                ++receiver_position;
+            }
+            if (receiver_position < end && parameter_passing_style(token_at(receiver_position))) {
+                ++receiver_position;
+            }
+            if (receiver_position >= end || token_at(receiver_position).text != "this") {
+                add_diagnostic("invalid-this-specifier", diagnostic_severity::error,
+                               token_at(position).span,
+                               "only a 'this' parameter may be declared " + text);
+                return false;
+            }
+            output.this_specifier = text == "virtual" ? virtual_specifier::virtual_function
+                : text == "override" ? virtual_specifier::override_function
+                                     : virtual_specifier::final_function;
+            ++position;
         }
-        const auto receiver_position = position + 1 < end &&
-                parameter_passing_style(token_at(position + 1))
-            ? position + 2 : position + 1;
-        if (receiver_position >= end || token_at(receiver_position).text != "this") {
-            add_diagnostic("invalid-this-specifier", diagnostic_severity::error,
-                           token_at(position).span,
-                           "only a 'this' parameter may be declared " + text);
-            return false;
+        else {
+            break;
         }
-        output.this_specifier = text == "virtual" ? virtual_specifier::virtual_function
-            : text == "override" ? virtual_specifier::override_function
-                                 : virtual_specifier::final_function;
-        ++position;
     }
     if (const auto passing = parameter_passing_style(token_at(position))) {
         output.passing = *passing;
@@ -896,6 +915,41 @@ auto token_cursor::diagnose_misplaced_access(std::size_t index) -> bool {
     return true;
 }
 
+auto token_cursor::diagnose_cpp1_specifier(std::size_t index) -> bool {
+    if (index + 2 >= token_count()) return false;
+    const auto& value = token_at(index);
+    const auto& word = value.text;
+    const auto is = [&](std::initializer_list<std::string_view> words) {
+        return std::find(words.begin(), words.end(), word) != words.end();
+    };
+    if (value.escaped_identifier ||
+        !is({"const", "volatile", "constexpr", "consteval", "constinit", "virtual", "override",
+             "final", "explicit", "inline", "extern", "mutable", "friend", "thread_local",
+             "register"}) ||
+        !is_declaration_name(token_at(index + 1)) ||
+        (token_at(index + 2).text != ":" && token_at(index + 2).text != ":=")) {
+        return false;
+    }
+    const auto quoted = "'" + word + "'";
+    add_diagnostic("cpp1-specifier", diagnostic_severity::error, value.span,
+        is({"const", "volatile"})
+            ? quoted + " is part of a type, written after the ':', as 'x: " + word + " int'"
+        : is({"constexpr", "consteval", "constinit"})
+            ? quoted + " is not Cpp2 - '==' declares a compile-time constant or function, "
+              "as 'x: int == 1;'"
+        : is({"virtual", "override"})
+            ? quoted + " is written on a member function's 'this' parameter, as 'f: (" + word +
+                " this)'"
+        : word == "final"
+            ? std::string{"'final' is written on a type after its ':', as 'S: final type', or "
+                          "on a member function's 'this' parameter, as 'f: (final this)'"}
+        : word == "explicit"
+            ? std::string{"a constructor is explicit unless its 'this' is 'implicit', as "
+                          "'operator=: (implicit out this, x: int)'"}
+            : quoted + " is a Cpp1 specifier, which a Cpp2 declaration does not take");
+    return true;
+}
+
 namespace {
 
 struct expression_problem final {
@@ -1043,6 +1097,14 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
             (text == "if" || text == "while" || text == "do" || text == "for");
     });
     if (keyword != brace) return problem("statement-as-initializer", *keyword);
+    // A `throw` after the first token is where an operand goes, as is one in
+    // the alternative of an inspect that does not parse.
+    const auto thrown = std::find_if(unparsed.begin(), unparsed.end(), [&](auto index) {
+        return index > 0 && tree.tokens[index].text == "throw" &&
+            tree.tokens[index].kind == expression_token_kind::identifier &&
+            tree.tokens[index].spelling.empty();
+    });
+    if (thrown != unparsed.end()) return problem("statement-as-initializer", *thrown);
     if (const auto postfix = find_misleading_postfix(tree)) {
         auto found = problem("misleading-postfix-spacing", *postfix);
         found.after = tree.tokens[*postfix + 1].text;
@@ -1366,8 +1428,9 @@ auto token_cursor::check_pattern_tests(const parsed_expression& value, std::size
     walk(walk, tree.root);
 }
 
-// The type of a typed value `:T = v`, which is not deduced, and an inspect's
-// result type `-> T {`, take the checks of a declared type. The tree's text may differ from the
+// The type of a typed value `:T = v`, which is not deduced nor a pointer to a
+// deduced type, and an inspect's result type `-> T {`, take the checks of a
+// declared type. The tree's text may differ from the
 // source's around the expression, so each type is found as the next `: T =`
 // or `-> T {` in the source with its spelling.
 auto token_cursor::check_typed_values(const parsed_expression& value, std::size_t begin,
@@ -1385,11 +1448,8 @@ auto token_cursor::check_typed_values(const parsed_expression& value, std::size_
             auto at = opener + 1;
             while (at < end && written.size() < spelling.size()) written += token_at(at++).text;
             if (written != spelling || at >= end || token_at(at).text != close) continue;
-            auto checked = syntax_type(opener + 1, at);
-            while (checked.kind == type_kind::constant && !checked.children.empty()) {
-                checked = std::move(checked.children.front());
-            }
-            if (open == ":" && checked.kind == type_kind::deduced) {
+            const auto checked = syntax_type(opener + 1, at);
+            if (open == ":" && checked.core().kind == type_kind::deduced) {
                 add_diagnostic("deduced-typed-value", diagnostic_severity::error,
                                token_at(opener + 1).span,
                                "an unnamed object cannot have a deduced type - write its type, "
@@ -1982,7 +2042,9 @@ auto token_cursor::using_declaration(std::size_t& index, std::string& target) co
         ++index;
         if (!append_component()) return using_parse_result::invalid;
     }
-    if (result.empty() || index >= tokens_->size() || (*tokens_)[index].text != ";") {
+    // A using-declaration or using-directive names a qualified name.
+    if (result.find("::") == std::string::npos || index >= tokens_->size() ||
+        (*tokens_)[index].text != ";") {
         return using_parse_result::invalid;
     }
     ++index;
@@ -1998,6 +2060,13 @@ auto token_cursor::diagnose_invalid_using(std::size_t index) -> void {
                        (*tokens_)[index].span,
                        "in Cpp2, write 'using the_namespace_name::_' to bring all names in the "
                        "namespace into scope using the '_' wildcard");
+    }
+    else if (value.kind == token_kind::identifier && next + 1 < tokens_->size() &&
+             (*tokens_)[next + 1].text == "=") {
+        add_diagnostic("invalid-using-declaration", diagnostic_severity::error,
+                       (*tokens_)[index].span,
+                       "'using " + value.text + " = ...' is Cpp1; a Cpp2 type alias is "
+                       "written '" + value.text + ": type == ...;'");
     }
     else if (value.kind != token_kind::identifier && value.kind != token_kind::keyword &&
              value.text != "::" && value.text != "_") {

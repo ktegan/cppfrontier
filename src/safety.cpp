@@ -150,11 +150,15 @@ struct local_use final {
     // children: an inspect alternative, and an operand after the first of
     // `&&` or `||`.
     std::vector<std::pair<const expression*, std::size_t>> choices;
-    // Where a mention in a capture `x$` or an interpolation is, which `token`
-    // does not say.
+    // Where a mention in a capture `x$` is, which `token` does not say.
     std::optional<source_span> span;
     // The token indices from the outermost text, as `mention::path`.
     std::vector<std::size_t> path;
+    // The text whose interpolation holds the mention, which `where` locates
+    // in it only when it is reported.
+    const parsed_expression* interpolated = nullptr;
+
+    [[nodiscard]] auto where() const -> std::optional<source_span>;
 };
 
 // The group of a contract as an expression, as in `assert<group*>(c)`; empty
@@ -427,14 +431,17 @@ struct initialization_access final {
     std::size_t assigned = std::numeric_limits<std::size_t>::max();
     // The token of the first read, and where it is when `read_position` does not say.
     std::size_t read_position = std::numeric_limits<std::size_t>::max();
-    std::optional<source_span> read_span;
+    const local_use* read_use = nullptr;
 
-    auto read_at(std::size_t token, std::optional<source_span> span = std::nullopt) -> void {
+    auto read_at(std::size_t token, const local_use* use = nullptr) -> void {
         if (!read || token < read_position) {
             read_position = token;
-            read_span = span;
+            read_use = use;
         }
         read = true;
+    }
+    [[nodiscard]] auto read_span() const -> std::optional<source_span> {
+        return read_use != nullptr ? read_use->where() : std::nullopt;
     }
 };
 
@@ -457,7 +464,7 @@ auto initialization_access_of(const std::vector<local_use>& uses, const expressi
         else if (std::none_of(outs.begin(), outs.end(), [&](const local_use* out) {
                      return evaluated_before(text, out->token, use.token, true);
                  })) {
-            result.read_at(use.token, use.span);
+            result.read_at(use.token, &use);
         }
     }
     result.out_argument = evaluated_on_every_path(outs);
@@ -514,6 +521,10 @@ auto mention_span(const parsed_expression& text, const mention& value, source_sp
     if (value.capture != nullptr) return token_span(*value.capture, value.token, fallback);
     return interpolated_span(text, value.path)
         .value_or(token_span(text, value.path.front(), fallback));
+}
+
+auto local_use::where() const -> std::optional<source_span> {
+    return interpolated != nullptr ? interpolated_span(*interpolated, path) : span;
 }
 
 // Joins the move state of another path into `result`.
@@ -810,7 +821,7 @@ auto uses_of_locals(const parsed_expression& text, const analysis_state& state,
         use.unmoved = passes && value.role != mention_role::moved && context.unmoved != nullptr &&
             context.unmoved->contains(entry);
         locate_use(text.tree(), value.path.front(), use);
-        if (value.capture == nullptr) use.span = interpolated_span(text, value.path);
+        if (value.capture == nullptr && value.path.size() >= 3) use.interpolated = &text;
         if (value.capture != nullptr) {
             if (const auto begin = value.capture->position_of(value.token)) {
                 auto end = *begin;
@@ -1130,7 +1141,7 @@ auto analyze_initialization(const statement& statement, const parsed_expression&
             access.out_argument = false;
             access.read_at(access.position);
         }
-        const auto read_at = access.read_span.value_or(at(access.read_position));
+        const auto read_at = access.read_span().value_or(at(access.read_position));
         if (access.assignment || access.out_argument) {
             if (loop_depth > local.loop_depth) {
                 report_once(local, context.diagnostics, "initialization-in-loop", at(access.position),
@@ -1284,7 +1295,7 @@ auto check_reads(const statement& statement, const std::vector<const parsed_expr
                                 statement.span, context);
             const auto access = initialization_access_of(local_uses, text->tree());
             if (access.read) {
-                reads.try_emplace(entry, access.read_span.value_or(
+                reads.try_emplace(entry, access.read_span().value_or(
                     token_span(*text, access.read_position, statement.span)));
             }
         }
@@ -1676,7 +1687,7 @@ auto analyze_expression_body(const ir_declaration& declaration, analysis_state& 
         const auto access = initialization_access_of(uses, declaration.body.tree());
         if (access.read) {
             report_once(local, context.diagnostics, "use-before-initialization",
-                        access.read_span.value_or(
+                        access.read_span().value_or(
                             token_span(declaration.body, access.read_position, declaration.span)),
                         described(local) + " is used before it was initialized" +
                             out_hint(local));
@@ -1708,7 +1719,7 @@ auto postcondition_reads(const ir_declaration& declaration, const analysis_state
             for (const auto& [entry, uses] : uses_of_locals(*text, state, context, point, false)) {
                 if (std::none_of(result.begin(), result.end(),
                                  [&](const auto& read) { return read.first == entry; })) {
-                    result.emplace_back(entry, uses.front().span.value_or(
+                    result.emplace_back(entry, uses.front().where().value_or(
                         token_span(*text, uses.front().token, declaration.span)));
                 }
             }
@@ -1760,7 +1771,7 @@ auto check_entry_contracts(const ir_declaration& declaration, analysis_state& st
                 const auto access = initialization_access_of(uses, text->tree());
                 if (access.read && is_pending(local)) {
                     report_once(local, context.diagnostics, "use-before-initialization",
-                                access.read_span.value_or(
+                                access.read_span().value_or(
                                     token_span(*text, access.read_position, declaration.span)),
                                 described(local) +
                                     " is used before it was initialized");
@@ -1933,6 +1944,15 @@ public:
         for (const auto& reference : program.references) {
             references_.try_emplace(key(reference.span), reference.symbol);
         }
+        for (const auto& member : program.symbols) {
+            const auto* type = find_symbol(program, member.parent);
+            if (member.kind != declaration_kind::object || type == nullptr ||
+                type->kind != declaration_kind::type) {
+                continue;
+            }
+            const auto [found, added] = members_.try_emplace({type->name, member.name}, &member);
+            if (!added) found->second = nullptr;
+        }
     }
 
     auto check() -> std::vector<diagnostic> {
@@ -2013,9 +2033,9 @@ private:
     auto name_token(const symbol& value) const -> std::optional<std::size_t> {
         const auto found = token_index_.find(key(value.span.begin));
         if (found == token_index_.end()) return std::nullopt;
-        for (auto index = found->second; index < (*tokens_).size() && index < found->second + 4;
+        for (auto index = found->second; index < (*all_tokens_).size() && index < found->second + 4;
              ++index) {
-            if ((*tokens_)[index].text == value.name) return index;
+            if ((*all_tokens_)[index].text == value.name) return index;
         }
         return std::nullopt;
     }
@@ -2040,25 +2060,39 @@ private:
             object->type.kind != type_kind::name) {
             return nullptr;
         }
-        const symbol* result = nullptr;
-        for (const auto& member : program_.symbols) {
-            const auto* type = find_symbol(program_, member.parent);
-            if (member.kind != declaration_kind::object || member.name != name_text(index) ||
-                type == nullptr || type->kind != declaration_kind::type ||
-                type->name != object->type.text) {
-                continue;
-            }
-            if (result != nullptr) return nullptr;
-            result = &member;
+        const auto found = members_.find({object->type.text, std::string{name_text(index)}});
+        return found == members_.end() ? nullptr : found->second;
+    }
+
+    // The type of `value`: its declared type, or that of the typed value that
+    // initializes it, `T` in `x := :T = v;`.
+    auto value_type(const symbol& value) const -> type_id {
+        if (!value.type.empty() && !value.type.is_cpp1_auto()) return value.type;
+        const auto name = name_token(value);
+        const auto& tokens = *all_tokens_;
+        const auto text = [&](std::size_t index) {
+            return index < tokens.size() ? std::string_view{tokens[index].text} : "";
+        };
+        if (!name || text(*name + 1) != ":=" || text(*name + 2) != ":") return value.type;
+        auto spelled = std::string{};
+        auto depth = 0;
+        for (auto index = *name + 3; index < tokens.size(); ++index) {
+            const auto token = text(index);
+            if (depth == 0 && (token == "=" || token == "==")) return parse_type(spelled);
+            if (depth == 0 && (token == ";" || token == ")")) break;
+            if (token == "(" || token == "[") ++depth;
+            if (token == ")" || token == "]") --depth;
+            spelled += token;
+            spelled += ' ';
         }
-        return result;
+        return value.type;
     }
 
     auto shape_of(const symbol& value) const -> shape {
         auto result = shape{};
-        if (value.kind == declaration_kind::function ||
-            (!value.type.empty() && !value.type.is_cpp1_auto())) {
-            result.stars = pointer_depth(value.type);
+        if (const auto type = value_type(value);
+            value.kind == declaration_kind::function || (!type.empty() && !type.is_cpp1_auto())) {
+            result.stars = pointer_depth(type);
             return result;
         }
         const auto name = name_token(value);
@@ -2148,9 +2182,23 @@ private:
             return false;
         }
         const auto* value = referenced(index);
-        return value != nullptr && value->kind == declaration_kind::object &&
-            pointer_depth(value->type) == 0 && value->type.core().kind == type_kind::name &&
-            !integer_signedness(value->type);
+        if (value == nullptr || value->kind != declaration_kind::object) return false;
+        const auto type = value_type(*value);
+        return pointer_depth(type) == 0 && type.core().kind == type_kind::name &&
+            !integer_signedness(type);
+    }
+
+    // Whether `value` has a deduced type that is not visibly an integer: a
+    // generic parameter, or a local not initialized with an integer literal.
+    auto is_deduced_non_integer(const symbol& value) const -> bool {
+        const auto type = value_type(value);
+        if (!type.empty() && !type.is_cpp1_auto() && !type.is_wildcard()) return false;
+        const auto name = name_token(value);
+        if (!name) return true;
+        const auto& tokens = *all_tokens_;
+        const auto index = tokens[*name + 1].text == ":=" ? *name + 2 : *name + 3;
+        return index + 1 >= tokens.size() || tokens[index].kind != token_kind::integer_literal ||
+            tokens[index + 1].text != ";";
     }
 
     auto add(std::size_t index, std::string code, std::string message) -> void {
@@ -2255,7 +2303,8 @@ private:
             grouped = true;
         }
         // The whole right operand of a binary `+`, after an integer literal or a
-        // name that is neither a pointer nor of class type, as in `1 + p`.
+        // name that is neither a pointer, of class type nor of a deduced type
+        // other than an integer literal's, as in `1 + p`.
         const auto next = text(last + 1);
         const auto whole = next != "." && next != ".." && next != "(" && next != "[" &&
             next != "->" && next != "*" && next != "&" && next != "$" && next != "::" &&
@@ -2266,7 +2315,9 @@ private:
               text(left - 1) != ".."))) {
             const auto* named = (*tokens_)[left].kind == token_kind::identifier
                 ? referenced(left) : nullptr;
-            if ((named == nullptr || !is_pointer(named, 0, 0)) && !is_class_object(left)) {
+            if ((named == nullptr || (!is_pointer(named, 0, 0) &&
+                                      !is_deduced_non_integer(*named))) &&
+                !is_class_object(left)) {
                 add(start - 1, "pointer-arithmetic",
                     "+ - pointer arithmetic is illegal - use std::span or gsl::span instead");
             }
@@ -2304,6 +2355,9 @@ private:
     const token_list* tokens_;
     std::unordered_map<std::uint64_t, std::size_t> token_index_;
     std::map<std::pair<std::uint64_t, std::uint64_t>, symbol_id> references_;
+    // The data member of each type name and member name, or null when
+    // several types of that name have such a member.
+    std::map<std::pair<std::string, std::string>, const symbol*> members_;
     std::unordered_map<const symbol*, shape> shapes_;
     std::vector<diagnostic> diagnostics_;
 };
@@ -3560,7 +3614,8 @@ private:
         if (node.kind == expression_kind::literal) {
             for (auto index = node.first; index < node.last; ++index) {
                 if (text.tokens[index].kind != expression_token_kind::string) continue;
-                const auto at = span_of(index, span);
+                // A nested literal is located only where it is reported.
+                const auto at = path_.empty() ? span_of(index, span) : span;
                 const auto nested = interpolated_expressions(text.tokens[index].text);
                 for (auto ordinal = std::size_t{0}; ordinal < nested.size(); ++ordinal) {
                     const auto interpolated = parse_expression_text(nested[ordinal]);
@@ -3978,30 +4033,37 @@ auto check_namespace_object_reads(const ir_program& program, const scope_model& 
             objects.push_back(&declaration);
         }
     });
+    // The position of the last object that declares each symbol.
+    auto last_of = std::unordered_map<symbol_id, std::size_t>{};
+    for (auto index = std::size_t{0}; index < objects.size(); ++index) {
+        last_of[objects[index]->symbol] = index;
+    }
     for (auto reader = objects.begin(); reader != objects.end(); ++reader) {
         const auto& text = (*reader)->body;
         if (text.empty()) continue;
         const auto point = scopes.inside((*reader)->symbol);
         if (!point.valid()) continue;
         auto reported = false;
-        // A read of `name`, at `at`, which ends before token `after` of `in`.
-        const auto read = [&](const expression_text& in, source_span at, std::size_t after,
+        // A read of `name`, at `at()`, which ends before token `after` of `in`.
+        const auto read = [&](const expression_text& in, const auto& at, std::size_t after,
                               const std::string& name) {
             if (reported || address_taken(in, after)) return;
             const auto* entry = scopes.lookup(name, point);
             if (entry == nullptr) return;
-            const auto later = std::find_if(std::next(reader), objects.end(),
-                [&](const ir_declaration* object) { return object->symbol == entry->symbol; });
-            if (later == objects.end()) return;
+            const auto last = last_of.find(entry->symbol);
+            if (last == last_of.end() ||
+                last->second <= static_cast<std::size_t>(reader - objects.begin())) {
+                return;
+            }
             reported = true;
-            diagnostics.push_back({"use-before-initialization", diagnostic_severity::error, at,
+            diagnostics.push_back({"use-before-initialization", diagnostic_severity::error, at(),
                 "'" + name + "' is used before it was initialized (namespace-scope "
                 "objects are initialized in the order they are declared)"});
         };
         for_each_mention(text.tree(), [&](const mention& value) {
             if (value.compile_time || value.function_name) return;
-            read(*value.text, mention_span(text, value, (*reader)->span), value.token + 1,
-                 value.name());
+            read(*value.text, [&] { return mention_span(text, value, (*reader)->span); },
+                 value.token + 1, value.name());
         }, &program.function_expressions);
         // A qualified name, `N::x`, is no mention, also in a capture. `located`
         // is the text that holds `in`'s tokens, or, with a `path` as a
@@ -4018,7 +4080,7 @@ auto check_namespace_object_reads(const ir_program& program, const scope_model& 
             if (node.kind == expression_kind::name) {
                 const auto name = name_spelling(in, node);
                 if (name.find("::") != name.npos) {
-                    read(in, span_of(node.first), node.last, name);
+                    read(in, [&] { return span_of(node.first); }, node.last, name);
                 }
                 else if (const auto* found = is_function_expression_name(name)
                              ? find_function_expression(program.function_expressions, name)
@@ -4034,11 +4096,13 @@ auto check_namespace_object_reads(const ir_program& program, const scope_model& 
                 for (auto index = node.first; index < node.last; ++index) {
                     if (in.tokens[index].kind != expression_token_kind::string) continue;
                     const auto nested = interpolated_expressions(in.tokens[index].text);
+                    // A nested literal is located only where it is reported.
+                    const auto literal = path.empty() ? span_of(index) : at;
                     for (auto ordinal = std::size_t{0}; ordinal < nested.size(); ++ordinal) {
                         const auto parsed = parse_expression_text(nested[ordinal]);
                         auto inner = path;
                         inner.insert(inner.end(), {index, ordinal});
-                        self(self, located, inner, parsed, parsed.root, span_of(index));
+                        self(self, located, inner, parsed, parsed.root, literal);
                     }
                 }
                 return;
@@ -4055,8 +4119,9 @@ auto check_namespace_object_reads(const ir_program& program, const scope_model& 
     }
 }
 
-// Rejects an object, local or statement parameter whose initializer uses its
-// own name: the mention finds the declaration being initialized.
+// Rejects an object, object alias, local or statement parameter whose
+// initializer uses its own name: the mention finds the declaration being
+// initialized.
 auto check_own_initializers(const ir_program& program, const scope_model& scopes,
                             std::vector<diagnostic>& diagnostics) -> void {
     const auto check = [&](const parsed_expression& initializer, const scope_entry* entry,
@@ -4081,11 +4146,15 @@ auto check_own_initializers(const ir_program& program, const scope_model& scopes
         }
         const auto point = scopes.inside(declaration.symbol);
         const auto* entry = point.valid() ? scopes.lookup(declaration.name, point) : nullptr;
-        check(declaration.body, entry, point, declaration.span);
+        check(declaration.alias.empty()
+                  ? declaration.body
+                  : parsed_expression{declaration.alias, false, false, false,
+                                      declaration.alias_begin},
+              entry, point, declaration.span);
     }, [&](const statement& value) {
         if (const auto* form = std::get_if<statement::declaration_form>(&value.form);
             form != nullptr && form->declaration &&
-            form->declaration->kind == declaration_kind::object && !form->declaration->is_alias) {
+            form->declaration->kind == declaration_kind::object) {
             check(form->declaration->initializer, scopes.declared_by(value), scopes.at(value),
                   value.span);
         }

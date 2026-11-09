@@ -1,0 +1,33 @@
+// Source: the #line mapping that runtime checks report in an expression body
+// on a later line than its signature: each `z(__LINE__, n)` is on source line
+// n, in a member, a member with a contract, a template with a requires
+// clause and function expressions.
+failures: int = 0;
+z: (got: int, want: int) -> int = {
+    if got != want { std::cout << "line " << want << " reported as " << got << "\n"; failures++; }
+    return 0;
+}
+X: type = {
+    f: (this,
+        a: int)
+        -> int =
+        a + z(__LINE__, 14);
+    g: (this, a: int) -> int
+        pre(a > 0)
+        = a + z(__LINE__, 17);
+}
+h: <T> (a: T,
+        b: T)
+    -> int
+    requires std::integral<T>
+    = z(__LINE__, 23);
+main: () = {
+    l := :(a: int,
+           b: int) -> int =
+        a + b + z(__LINE__, 27);
+    m := :(a: int) -> int = a +
+        z(__LINE__, 29);
+    x: X = ();
+    _ = l(1, 2) + m(1) + x.f(1) + x.g(1) + h(1, 2) + z(__LINE__, 31);
+    std::cout << "failures: " << failures << "\n";
+}

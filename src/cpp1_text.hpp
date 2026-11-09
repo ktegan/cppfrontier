@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -412,22 +413,41 @@ inline auto format_colon(std::string_view expression) -> std::size_t {
     return std::string_view::npos;
 }
 
-// The offset in `written` of `offset` in `spelled`, which renames parts of
-// it between a common prefix and suffix, or nullopt for one between them.
+// Maps an offset in `spelled` to one in `written`, which `spelled` renames
+// parts of between a common prefix and suffix: nullopt for one between them.
+class written_offsets final {
+public:
+    written_offsets(std::string_view written, std::string_view spelled)
+        : difference_{static_cast<std::ptrdiff_t>(written.size()) -
+                      static_cast<std::ptrdiff_t>(spelled.size())} {
+        const auto shorter = std::min(written.size(), spelled.size());
+        while (prefix_ < shorter && written[prefix_] == spelled[prefix_]) ++prefix_;
+        auto suffix = std::size_t{0};
+        while (suffix < shorter - prefix_ &&
+               written[written.size() - 1 - suffix] == spelled[spelled.size() - 1 - suffix]) {
+            ++suffix;
+        }
+        suffix_begin_ = spelled.size() - suffix;
+        same_ = written == spelled;
+    }
+    [[nodiscard]] auto operator()(std::size_t offset) const -> std::optional<std::size_t> {
+        if (same_ || offset < prefix_) return offset;
+        if (offset >= suffix_begin_) {
+            return static_cast<std::size_t>(static_cast<std::ptrdiff_t>(offset) + difference_);
+        }
+        return std::nullopt;
+    }
+
+private:
+    std::ptrdiff_t difference_;
+    std::size_t prefix_ = 0;
+    std::size_t suffix_begin_ = 0;
+    bool same_ = false;
+};
+
 inline auto written_offset(std::string_view written, std::string_view spelled,
                            std::size_t offset) -> std::optional<std::size_t> {
-    if (written == spelled) return offset;
-    const auto shorter = std::min(written.size(), spelled.size());
-    auto prefix = std::size_t{0};
-    while (prefix < shorter && written[prefix] == spelled[prefix]) ++prefix;
-    auto suffix = std::size_t{0};
-    while (suffix < shorter - prefix &&
-           written[written.size() - 1 - suffix] == spelled[spelled.size() - 1 - suffix]) {
-        ++suffix;
-    }
-    if (offset >= spelled.size() - suffix) return offset + written.size() - spelled.size();
-    if (offset >= prefix) return std::nullopt;
-    return offset;
+    return written_offsets{written, spelled}(offset);
 }
 
 // Splits `expression:format` at its format colon.

@@ -29,7 +29,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   as `namespace`, is `cpp1-keyword-name`, since it has no valid Cpp1
   spelling.
   Structural words (`this`, `that`, statement keywords) are never names, even
-  escaped, so `__identifier__that: int` is an error.
+  escaped, so `that: int` and `__identifier__that: int` are
+  `cpp1-keyword-name`.
+  An operator name such as `operator+` names only a function: an object,
+  parameter, type, namespace, alias or concept with one is `operator-name`.
 - **`: =`.** `:` and `=` with whitespace or comments between are `:=`
   everywhere, in the experiments' declarations as well.
 - **Reserved names.** Names beginning with `__cpp2_` belong to the translator
@@ -52,15 +55,15 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   would silently unlock with the other. `_: T = f();` declares an unnamed
   object; an unnamed data member is copied, moved, compared and hashed by
   the members metafunctions and `operator=` generate, as a named one is.
-  An unnamed object expression `:T = v` names its type, so `:_ = v` and
-  `:const _ = v` are `deduced-typed-value`, as in upstream; `return :T = v;`
+  An unnamed object expression `:T = v` names its type, so `:_ = v`,
+  `:const _ = v` and `:*_ = p` are `deduced-typed-value`, as in upstream; `return :T = v;`
   takes any type, `:*int = p` and `:type T::x = v` included.
   `_` names only an object, an object alias or a namespace, which is
   anonymous: a function, type, type alias or concept named `_` is
   `wildcard-name`.
-- **Own initializer.** An object, local or statement parameter whose
-  initializer names itself, `g: int = g + 1;`, is `own-initializer` in every
-  scope.
+- **Own initializer.** An object, `==` constant, local or statement parameter
+  whose initializer names itself, `g: int = g + 1;` or `k: int == k + 1;`, is
+  `own-initializer` in every scope.
 - **Namespace-scope objects** need a declared type unless they are `==`
   constants, since a deduced type cannot be declared before its definition,
   and their initializer is an expression: `x: int = { return 1; }` is
@@ -101,8 +104,13 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   one that is not, or such a concept, is defined in source order, and a type
   whose template head, `requires` clause or template parameter defaults name
   one is declared with its definition. A type template whose template parameter types or `requires` clause
-  name a Cpp2 type, as `<P: Point>` does, is declared with its definition,
-  which follows that type's.
+  name a Cpp2 type, as `<P: Point>` does, or whose template parameter
+  defaults may need one complete (a member `<N: int = Z::k>`, a nested type
+  `<T: type = Z::inner>` or any name in a default value, `sizeof(Z)`), is
+  declared with its definition, which follows that type's. A concept that
+  names a member of a Cpp2 type, `Z::k`, is defined in source order, after
+  that type's definition, and before an earlier type or function that it
+  constrains.
 - **Using and namespace aliases.** `using M::_;` may precede the definition of `M`: a
   namespace that a using-directive or a namespace alias names is declared
   first, and a namespace alias named earlier in its namespace is declared
@@ -154,7 +162,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   color::green;` follows a later nested `@enum` `color`'s enumerators; a
   nested type's aliases follow the enclosing type's aliases they name, and a
   nested type is defined after a later nested type whose constant a constant
-  defined in it names, at any depth (`first: type = { k: int == second::k; }`). A
+  defined in it names, at any depth (`first: type = { k: int == second::k; }`),
+  and a member template after a later nested type that its template parameter
+  defaults name (`box: <T: type = inner, N: int = inner::k> type`). A
   constexpr member function is defined in its type unless it names a type
   outside its outermost type that is declared after it or needs it complete
   (holding it whole, deriving from it or naming it in its template head,
@@ -197,18 +207,28 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   whose `=` has another value, `T: type = int;`, which suggests the alias
   `T: type == int;`. `final` and metafunctions apply to a type with a body,
   so a type alias with either, `T: final type == int;`, is
-  `type-alias-modifier`.
+  `type-alias-modifier`. `final` is written right before `type`, after any
+  metafunctions and template parameters, `S: @value <T> final type`; one
+  before a metafunction, a template parameter list or another type word,
+  `S: final @value type` or `x: final int`, is `misplaced-final`.
 - **Local declarations.** A function body declares objects and aliases: a
   function there is `local-function`, which suggests a local initialized
   with a function expression, `f := :(x) = x + 1;`, a type is `local-type`
   and a namespace is `local-namespace`.
 - **Access specifiers** begin only a type-scope declaration; on a namespace
   member or a local they are `misplaced-access`, and a Cpp1-style label
-  `private:` is `invalid-member-start`. A using-declaration in a
+  `private:` or a second one, `public public x: int`, is
+  `invalid-member-start`. A using-declaration in a
   type, `using Base::f;` or `using B<T>::f;`, is public, as the functions and
-  nested types it names are by default. A using-directive `using N::_;` in a
+  nested types it names are by default, so an access-specifier before one is
+  `invalid-member-start`. A using-directive `using N::_;` in a
   type is `using-directive-in-type`, since Cpp1 allows one only in a
   namespace or a function.
+- **Cpp1 specifiers.** A Cpp1 specifier before a declaration's name in a
+  namespace, type or function body, as `virtual f: (this)`, `const x: int`
+  or `constexpr k: int`, is `cpp1-specifier`, which names the Cpp2 spelling,
+  and the declaration after it is read on. At file scope such a line is
+  Cpp1.
 - **Conversion functions** `operator T: ...` are `conversion-function`, which
   suggests a named function or `operator=: (implicit out this, ...)`.
 - **Left to the Cpp1 compiler:** a parameter or local declared twice in one
@@ -286,7 +306,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `function-parameter`; it takes a pointer, `f: *(x: int) -> int`. In a
   function template, a function type's `in` parameter whose type names one
   of the template's parameters is `T const&`, as the template's own
-  parameters are, so `id<T>&` converts to `*(x: T) -> T`.
+  parameters are, so `id<T>&` converts to `*(x: T) -> T`, in every type
+  written there: a local's, an unnamed object's (`:*(x: T) -> T = f`), a
+  local alias and a template argument.
 - **Constraints.** For `_ is C<...>`, when `C` is declared in this
   translation unit, the translator checks what needs no C++ semantics: `C` is
   a concept, its first parameter takes a type, and it accepts the written
@@ -345,7 +367,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   parameter does, through a deduction guide for each number of arguments,
   unless a parameter's type names a member of the type or, without a
   default, is deduced, or a Cpp1 line declares a deduction guide for the
-  type (`box(T) -> box<T>;`).
+  type (`box(T) -> box<T>;`). A guide keeps the template parameter defaults
+  of the type and of a constructor template, `<U: type = int>`, except one
+  that names a member of the type.
 - **`forward` arguments.** `forward x` and `forward x.member` forward a
   `forward` parameter, of a function or a statement or loop, before its last
   use. An argument that does not begin with the name of one is
@@ -473,7 +497,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   return value has is `duplicate-named-return`, since all are locals of one
   scope. The result type of `f`'s named return values is `f_ret`, and of
   each later overload of `f` with named return values in the same namespace
-  or type, `f_ret_2`, `f_ret_3`, and so on. Of the operators, `operator()`,
+  or type, `f_ret_2`, `f_ret_3`, and so on, skipping a name that the
+  namespace or type declares (a function `f_ret` beside `f`). Of the operators, `operator()`,
   `operator[]` and `operator*` may have named return values, returning
   `operator_call_ret`, `operator_subscript_ret` and
   `operator_dereference_ret` as upstream names them; any other operator's are

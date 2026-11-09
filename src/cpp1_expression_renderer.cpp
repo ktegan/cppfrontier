@@ -346,8 +346,7 @@ public:
 
     auto render_condition(const expression_text& parsed, std::string_view name)
         -> std::vector<cpp1_condition_operand> {
-        const auto* saved = tokens_;
-        tokens_ = &parsed.tokens;
+        const auto* saved = use_tokens(&parsed.tokens);
         const auto& whole = parsed.root.children.front();
         const auto chain = whole.kind == expression_kind::binary &&
             token(whole.children.front().last) == "&&";
@@ -360,7 +359,7 @@ public:
         const auto depth = bound_names_.size();
         for (const auto* operand : operands) {
             if (operand->kind != expression_kind::pattern_test) {
-                result.push_back({{}, render(*operand), {}});
+                result.push_back({{}, render(*operand), {}, {}, operand->first});
                 continue;
             }
             const auto parts = inspect_alternative_of(*tokens_, operand->children[1]);
@@ -368,57 +367,70 @@ public:
             auto [test, bindings] = pattern_branch(parts, subject);
             while (!bindings.empty() && bindings.back() == ' ') bindings.pop_back();
             result.push_back({render(operand->children[0]), test.empty() ? "true" : test,
-                              std::move(bindings), binding_guards(parts, subject)});
+                              std::move(bindings), binding_guards(parts, subject),
+                              operand->first});
             const auto names = bound_names(parts);
             bound_names_.insert(bound_names_.end(), names.begin(), names.end());
         }
         bound_names_.resize(depth);
-        tokens_ = saved;
+        use_tokens(saved);
         return result;
     }
 
     auto render_let_else(const expression_text& parsed, std::string_view name)
         -> cpp1_condition_operand {
-        const auto* saved = tokens_;
-        tokens_ = &parsed.tokens;
+        const auto* saved = use_tokens(&parsed.tokens);
         const auto& cast = parsed.root.children.front();
         auto result = cpp1_condition_operand{render(cast.children[0]),
             render_is(std::string{name}, cast.children[1]),
             "cpp2::impl::as<" + render_cpp1_expression_type(type_of(cast.children[1])) + ">(" +
                 std::string{name} + ")"};
-        tokens_ = saved;
+        use_tokens(saved);
         return result;
     }
 
     auto render_parsed(const expression_text& parsed) -> std::string {
-        const auto* saved = tokens_;
-        tokens_ = &parsed.tokens;
+        const auto* saved = use_tokens(&parsed.tokens);
         auto result = parsed.tokens.empty() ? std::string{}
                                             : leading(0) + render(parsed.root);
         result += parsed.trailing;
-        tokens_ = saved;
+        use_tokens(saved);
         return result;
     }
 
     auto render_items(const expression_text& parsed) -> std::vector<std::string> {
         const auto* list = whole_list(parsed);
         if (list == nullptr) return {render_parsed(parsed)};
-        const auto* saved = tokens_;
-        tokens_ = &parsed.tokens;
+        const auto* saved = use_tokens(&parsed.tokens);
         auto result = render_children(*list);
-        tokens_ = saved;
+        use_tokens(saved);
         return result;
     }
 
     auto is_type_subject(const std::vector<expression_token>& tokens, const expression& node)
         -> bool {
-        tokens_ = &tokens;
+        use_tokens(&tokens);
         return subject_type(node).has_value();
     }
 
 private:
     const cpp1_expression_options& options_;
     const std::vector<cppfrontier::expression_token>* tokens_ = nullptr;
+    // The run of adjacent string literals in `tokens_` that `string_text`
+    // last rendered, and whether one of them interpolates.
+    struct string_run {
+        std::size_t first;
+        std::size_t last;
+        bool interpolates;
+    };
+    std::optional<string_run> string_run_;
+
+    // Renders `tokens` from now on, and returns the tokens rendered before.
+    auto use_tokens(const std::vector<cppfrontier::expression_token>* tokens)
+        -> const std::vector<cppfrontier::expression_token>* {
+        string_run_.reset();
+        return std::exchange(tokens_, tokens);
+    }
     // The path of the text being rendered within the top-level text; see `last_use`.
     std::vector<std::size_t> path_;
     // Positive while rendering an operand that must stay an lvalue.
@@ -428,6 +440,10 @@ private:
     // Positive while rendering a requires-expression, whose UFCS calls must
     // fail substitution rather than compilation.
     int requirements_ = 0;
+    // Positive while rendering an unevaluated copy of an inspect alternative's
+    // value, which stays on one line so that the evaluated copy after it keeps
+    // the value's source lines.
+    int one_line_ = 0;
     // Positive while rendering the body of an inspect expression's lambda, a
     // block scope where a lambda may capture.
     int inspect_bodies_ = 0;
@@ -450,6 +466,7 @@ private:
 
     [[nodiscard]] auto leading(std::size_t index) const -> std::string {
         const auto& value = (*tokens_)[index].leading;
+        if (one_line_ > 0 && value.find('\n') != std::string::npos) return " ";
         const auto blank = std::all_of(value.begin(), value.end(),
             [](char c) { return std::isspace(static_cast<unsigned char>(c)); });
         if (blank && (token(index) == "::" || (index > 0 && token(index - 1) == "::"))) return {};
@@ -515,12 +532,17 @@ private:
     // Adjacent string literals are one operand: when one interpolates, the
     // first renders them all, joined by `+` where a piece is no literal.
     auto string_text(std::size_t index) -> std::string {
-        auto first = index;
-        while (first > 0 && is_string(first - 1)) --first;
-        auto last = index;
-        while (is_string(last + 1)) ++last;
-        auto any = false;
-        for (auto at = first; at <= last; ++at) any = any || interpolates(at);
+        if (!string_run_ || index < string_run_->first || index > string_run_->last) {
+            auto run = string_run{index, index, false};
+            while (run.first > 0 && is_string(run.first - 1)) --run.first;
+            while (is_string(run.last + 1)) ++run.last;
+            for (auto at = run.first; at <= run.last && !run.interpolates; ++at) {
+                run.interpolates = interpolates(at);
+            }
+            string_run_ = run;
+        }
+        const auto run = *string_run_;
+        const auto [first, last, any] = run;
         if (!any) return (*tokens_)[index].text;
         if (index != first) return {};
         auto text = std::string{};
@@ -534,6 +556,8 @@ private:
             }
             text += piece;
         }
+        // Rendering an interpolation renders other tokens.
+        string_run_ = run;
         return concatenation_needs_parentheses(first, last) ? "(" + text + ")" : text;
     }
 
@@ -1331,7 +1355,9 @@ private:
             const auto value = alternative_value(*parts.value, result_type);
             // The checks of the value are unevaluated, where a UFCS call cannot capture.
             ++requirements_;
+            ++one_line_;
             const auto checked = alternative_value(*parts.value, result_type);
+            --one_line_;
             --requirements_;
             --inspect_values_;
             const auto guard = parts.guard != nullptr ? render(*parts.guard) : std::string{};
@@ -2193,6 +2219,9 @@ auto parse_dependent_type(const std::vector<expression_token>& tokens, std::size
                           std::vector<std::string> parameters, type_parse_options type_options)
     -> type_id {
     auto type = parse_type(tokens, first, last, type_options);
+    // The function template parameters named, which make a function type's
+    // parameter `T const&`, as in the function's own declarations.
+    auto function_parameters = std::vector<std::string>{};
     for (auto index = first; scopes != nullptr && index < last; ++index) {
         const auto& value = tokens[index];
         if (value.kind != expression_token_kind::identifier) continue;
@@ -2200,8 +2229,12 @@ auto parse_dependent_type(const std::vector<expression_token>& tokens, std::size
         if (is_dependent_scope(found, *scopes, 0) || is_nested_in_template(found, *scopes)) {
             parameters.push_back(value.text);
         }
+        if (found != nullptr && scopes->is_function_template_parameter(*found)) {
+            function_parameters.push_back(value.text);
+        }
     }
     mark_dependent_names(type, parameters);
+    mark_dependent_function_parameters(type, function_parameters);
     return type;
 }
 

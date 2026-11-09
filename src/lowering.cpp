@@ -405,6 +405,47 @@ auto template_head_names(const ir_declaration& declaration, bool roots = false)
     return names;
 }
 
+// Adds each qualifier in `tokens`, as `N` and `A` in `N::A::k`.
+auto add_qualifiers(const std::vector<expression_token>& tokens, std::set<std::string>& names)
+    -> void {
+    for (std::size_t index = 0; index + 1 < tokens.size(); ++index) {
+        if (tokens[index].kind == expression_token_kind::identifier &&
+            tokens[index + 1].text == "::") {
+            names.insert(tokens[index].text);
+        }
+    }
+}
+
+// The names in the template parameter defaults of `declaration` that may need
+// a type complete: each qualifier of a default type, as `A` in
+// `T: type = N::A::B`, the first part of each qualified name in its template
+// arguments, and each name in a default value, as `A` in `N: int = A::k` or
+// `sizeof(A)`.
+auto default_complete_names(const ir_declaration& declaration) -> std::set<std::string> {
+    auto names = std::set<std::string>{};
+    for (const auto& parameter : declaration.template_parameters) {
+        const auto& type = parameter.default_type;
+        if (type.kind == type_kind::name) {
+            for (std::size_t index = 0; index + 1 < type.components.size(); ++index) {
+                names.insert(type.components[index].identifier);
+            }
+        }
+        add_argument_qualifiers(type, names);
+        add_identifiers(parameter.default_value.tree().tokens, names, true);
+    }
+    return names;
+}
+
+// The names in the template parameter defaults of `declaration`.
+auto template_default_names(const ir_declaration& declaration) -> std::set<std::string> {
+    auto names = std::set<std::string>{};
+    for (const auto& parameter : declaration.template_parameters) {
+        add_type_names(parameter.default_type, names);
+        add_identifiers(parameter.default_value.tree().tokens, names);
+    }
+    return names;
+}
+
 auto mentions_template_parameter(const std::vector<template_parameter>& parameters,
                                  const type_id& type) -> bool {
     return std::any_of(parameters.begin(), parameters.end(), [&](const auto& parameter) {
@@ -1127,6 +1168,27 @@ auto has_pattern_test(const parsed_expression& condition) -> bool {
     return !condition.empty() && has_pattern_test(condition.tree().root);
 }
 
+// Begins the text of `operand` of `condition`, indented by `indent`: after the
+// operand before it, whose source line is `line`, when it is on that line too,
+// else on a line of its own at its source line.
+auto begin_condition_operand(const lowering_options& options, line_text& output,
+                             const statement& statement, const parsed_expression& condition,
+                             const cpp1_condition_operand& operand, std::uint32_t& line,
+                             const std::string& indent) -> void {
+    const auto begin = condition.position_of(operand.first);
+    const auto operand_line = begin ? begin->line : 0;
+    if (!output.ends_with_newline()) {
+        if (operand_line == line) {
+            output += " ";
+            return;
+        }
+        output += "\n";
+    }
+    place_on_line(options, output, statement, operand_line);
+    output += indent;
+    line = operand_line;
+}
+
 // An `if` whose condition binds (experiment `condition-bindings`): a nested
 // `if` for each pattern test and each run of other operands, and with an
 // `else`, a flag that the body sets. A body that ends with `return`, `break` or
@@ -1154,31 +1216,37 @@ auto render_bound_if(const statement& statement, const cpp1_expression_options& 
     const auto base = wrap ? depth + 1 : depth;
     if (flagged) output += indent(base) + "bool " + flag + " = false;\n";
     auto level = base;
+    auto line = std::uint32_t{0};
     auto pending = std::string{};
+    const cpp1_condition_operand* pending_first = nullptr;
     const auto flush = [&] {
         if (pending.empty()) return;
-        output += indent(level++) + "if (" + pending + ") {\n";
+        begin_condition_operand(expression_options, output, statement, form.condition,
+                                *pending_first, line, indent(level++));
+        output += "if (" + pending + ") {";
         pending.clear();
     };
     for (const auto& operand : operands) {
         if (operand.subject.empty()) {
+            if (pending.empty()) pending_first = &operand;
             pending += (pending.empty() ? "" : " && ") + operand.test;
             continue;
         }
         flush();
         const auto name = std::string{generated_name_prefix} + "subject_" + suffix + "_" +
             std::to_string(&operand - operands.data());
-        output += indent(level) + "if (auto&& " + name + " = " + operand.subject + "; " +
-            operand.test + ") {\n";
-        ++level;
+        begin_condition_operand(expression_options, output, statement, form.condition, operand,
+                                line, indent(level++));
+        output += "if (auto&& " + name + " = " + operand.subject + "; " + operand.test + ") {";
         if (!operand.guards.empty()) {
-            output += indent(level++);
-            for (const auto& guard : operand.guards) output += "if constexpr (" + guard + ") ";
-            output += "{\n";
+            ++level;
+            for (const auto& guard : operand.guards) output += " if constexpr (" + guard + ")";
+            output += " {";
         }
-        output += indent(level) + operand.bindings + "\n";
+        output += " " + operand.bindings;
     }
     flush();
+    output += "\n";
     if (flagged) output += indent(level) + flag + " = true;\n";
     auto then_options = expression_options;
     for (const auto& nested : form.body) {
@@ -1210,26 +1278,39 @@ auto render_bound_while(const statement& statement,
     const auto prefix = std::string{generated_name_prefix} + "subject_" +
         generated_suffix(statement) + "_";
     const auto operands = render_cpp1_condition(form.condition, condition_options, prefix);
-    output += std::string(depth * 4, ' ') + (next.empty() ? std::string{"while (true) {\n"}
-                                                          : "for (;; " + next + ") {\n");
+    if (next.empty()) {
+        output += std::string(depth * 4, ' ') + "while (true) {\n";
+    }
+    else {
+        // The next clause is on its line.
+        const auto begin = form.next.position_of(0);
+        output += std::string(depth * 4, ' ') + "for (;;";
+        output += continue_on_line(expression_options, output, statement,
+                                   begin ? begin->line : 0)
+            ? std::string((depth + 1) * 4, ' ') : std::string{" "};
+        output += next + ") {\n";
+    }
     auto level = depth + 1;
     const auto indent = [&] { return std::string(level * 4, ' '); };
+    auto line = std::uint32_t{0};
     for (const auto& operand : operands) {
+        begin_condition_operand(expression_options, output, statement, form.condition, operand,
+                                line, indent());
         if (!operand.subject.empty()) {
-            output += indent() + "auto&& " + prefix + std::to_string(&operand - operands.data()) +
-                " = " + operand.subject + ";\n";
+            output += "auto&& " + prefix + std::to_string(&operand - operands.data()) +
+                " = " + operand.subject + "; ";
         }
-        output += indent() + "if (!(" + operand.test + ")) break;\n";
+        output += "if (!(" + operand.test + ")) break;";
         if (!operand.guards.empty()) {
-            output += indent();
             for (const auto& guard : operand.guards) {
-                output += "if constexpr (!(" + guard + ")) break; else ";
+                output += " if constexpr (!(" + guard + ")) break; else";
             }
-            output += "{\n";
+            output += " {";
             ++level;
         }
-        if (!operand.bindings.empty()) output += indent() + operand.bindings + "\n";
+        if (!operand.bindings.empty()) output += " " + operand.bindings;
     }
+    output += "\n";
     auto loop_options = expression_options;
     render_labeled_iteration(cpp1_label(form), form.body, output, level, loop_options);
     while (level > depth) {
@@ -1541,7 +1622,13 @@ auto render_statement_text(const statement& statement, line_text& output, int de
             output += indent + "}\n";
         }
         else {
-            output += indent + "for (; " + condition + "; " + next + ") {\n";
+            // The next clause follows the condition, on its line.
+            const auto begin = form.next.position_of(0);
+            output += indent + "for (; " + condition + ";";
+            output += continue_on_line(expression_options, output, statement,
+                                       begin ? begin->line : 0)
+                ? indent + "    " : std::string{" "};
+            output += next + ") {\n";
             render_labeled_iteration(cpp1_label(form), form.body, output, depth + 1, loop_options);
             output += indent + "}\n";
         }
@@ -2182,7 +2269,8 @@ private:
 // A constructor's typed `forward` parameter naming the type's template
 // parameters is a constrained `auto&&`, from which class template argument
 // deduction deduces nothing, so deduction guides, in the scope that declares
-// the type, read it as `in`, and keep the type's template parameter defaults.
+// the type, read it as `in`, and keep the type's template parameter defaults
+// and the constructor's.
 // A default argument may name the type's members, so there is one guide for
 // each number of arguments instead, and none for a constructor whose
 // parameter types name a member or are deduced, nor for a type that a Cpp1
@@ -2236,8 +2324,21 @@ auto render_deduction_guides(const ir_declaration& type) -> std::string {
         for (auto count = required; count <= all.size(); ++count) {
             guide.parameters.assign(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(count));
             auto parameters = cpp1_template_parameters(type, true);
-            for (auto& own : cpp1_template_parameters(guide, false)) {
-                parameters.push_back(std::move(own));
+            // The constructor's own template parameters keep their defaults,
+            // unless one names a member, which is not found outside the type.
+            auto own = cpp1_template_parameters(guide, true);
+            for (std::size_t index = 0; index < own.size(); ++index) {
+                const auto* written = index < guide.template_parameters.size()
+                    ? &guide.template_parameters[index] : nullptr;
+                if (written == nullptr || std::ranges::any_of(type.members,
+                        [&](const ir_declaration& other) {
+                            return mentions_name(written->default_type, other.name) ||
+                                std::ranges::any_of(written->default_value.tree().tokens,
+                                    [&](const auto& token) { return token.text == other.name; });
+                        })) {
+                    own[index].default_argument.clear();
+                }
+                parameters.push_back(std::move(own[index]));
             }
             auto unnamed = guide;
             for (auto& parsed_parameter : unnamed.parameters) {
@@ -3299,6 +3400,17 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 }
                 prefix += "    " + prolog + (prolog.empty() ? "" : " ");
             }
+            // A body on a later line than the signature's end begins on its line.
+            else if (const auto begin = declaration.body.position_of(0);
+                     !declaration.is_generated && begin && begin->column < generated_column) {
+                const auto header = result + member_initializers;
+                const auto end = declaration.span.begin.line +
+                    static_cast<std::uint32_t>(std::count(header.begin(), header.end(), '\n'));
+                if (begin->line > end) {
+                    prefix = line_text{std::string(begin->line - end, '\n') + "    " +
+                                       std::string{prefix.pieces().front().text}};
+                }
+            }
             auto body_options = expression_options_with_out;
             if (body_options.plan != nullptr) {
                 body_options.last_uses = body_options.plan->last_uses_in(
@@ -3411,7 +3523,8 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         };
         // A member type alias or `==` constant that a member's declaration names
         // is declared before that member, and a nested type that a member needs
-        // complete is defined before it, each after the later ones it names.
+        // complete or its template parameter defaults name is defined before
+        // it, each after the later ones it names.
         auto aliases = std::multimap<std::string, const ir_declaration*>{};
         auto nested_types = std::multimap<std::string, const ir_declaration*>{};
         for (const auto& member : declaration.members) {
@@ -3426,10 +3539,12 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         }
         auto order = std::vector<const ir_declaration*>{};
         auto placed = std::set<const ir_declaration*>{};
-        // A nested type whose template head names another needs it complete,
-        // and is placed after it and before each member that names it.
+        // A nested type whose template head or template parameter defaults
+        // name another needs it complete, and is placed after it and before
+        // each member that names it.
         const auto head_names_nested = [&](const ir_declaration& member) {
-            const auto names = template_head_names(member);
+            auto names = template_head_names(member);
+            names.merge(template_default_names(member));
             return member.kind == declaration_kind::type && std::any_of(names.begin(),
                 names.end(), [&](const auto& name) { return nested_types.contains(name); });
         };
@@ -3446,6 +3561,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             }
             auto complete = complete_type_names(member);
             if (member.kind == declaration_kind::type) complete.merge(template_head_names(member));
+            complete.merge(template_default_names(member));
             // A constant's value, also one defined in a nested type, may name a
             // nested type's constant, `Inner::k`.
             if (member.kind == declaration_kind::object && !member.alias.empty()) {
@@ -3626,16 +3742,13 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 ? std::string{"constexpr "}
                 : std::string{"inline constexpr "};
             const auto name = render_name(declaration.name);
-            // A typed value is list-initialized, as a typed object is, so it
-            // may call an explicit constructor.
-            const auto braced = !declaration.type.is_wildcard();
+            // The value is list-initialized, as an object's is, so a typed one
+            // may call an explicit constructor and a list is never a comma.
             auto result = render_template_prefix(declaration) +
                 render_constraint(declaration, scopes) + storage + (declaration.type.is_wildcard()
                     ? render_deduced_type(declaration.type) + " " + name
                     : render_cpp1_type_declaration(declaration.type, name)) +
-                (braced ? " " + render_object_initializer(declaration.alias, expression_options)
-                        : " = " + render_cpp1_expression(declaration.alias, expression_options)) +
-                ";";
+                " " + render_object_initializer(declaration.alias, expression_options) + ";";
             if (const auto assertion = deduced_constraint_assertion(declaration.type, name);
                 !assertion.empty()) {
                 result += "\n" + assertion;
@@ -3862,16 +3975,23 @@ auto render_function_expression(const ir_declaration& declaration,
     return render_declaration(declaration, expression_options);
 }
 
+// A function expression's lambda, and the number of line breaks in its source.
+struct rendered_lambda final {
+    line_text text;
+    std::uint32_t lines = 0;
+};
+
 // Replaces each identifier in `text` that names a function expression with
 // its lambda, whose own function expressions are substituted in turn; `render`
 // is called after the text around the name has been rendered. Literals and
 // comments are copied unchanged, and each lambda is scanned once. The text
-// pads the lines a lambda spans with blank lines after the line it ends, which
-// its own lines, including its `#line` directives, replace. A line after a
-// lambda that the padding does not bring back to the line it had in `text`
+// follows the name with the line breaks the function expression spans, or
+// pads them with blank lines after the line it ends, which the lambda's own
+// lines, including its `#line` directives, replace. A line after a lambda, and
+// the text after it on its line, that does not have the line it had in `text`
 // begins with a `#line`. `text` begins on source line `line`, or 0 if unknown.
 auto substitute_function_expressions(const line_text& text,
-    const std::function<std::optional<line_text>(const std::string&)>& render,
+    const std::function<std::optional<rendered_lambda>(const std::string&)>& render,
     std::uint32_t line = 0) -> line_text {
     auto result = line_text{};
     auto padding = std::size_t{0};
@@ -3928,20 +4048,31 @@ auto substitute_function_expressions(const line_text& text,
                     const auto& tail = result.tail();
                     const auto previous = tail.find_last_not_of(" \t\n");
                     const auto subscript = previous != std::string::npos && tail[previous] == '[';
-                    auto lambda = substitute_function_expressions(*found, render,
+                    auto lambda = substitute_function_expressions(found->text, render,
                                                                   known ? actual : 0);
                     for (const auto& lambda_piece : lambda.pieces()) {
-                        padding += newlines(lambda_piece.text);
-                        if (lambda_piece.line != 0) {
-                            ++padding;
-                            actual = lambda_piece.line;
-                        }
+                        if (lambda_piece.line != 0) actual = lambda_piece.line;
                         actual += newlines(lambda_piece.text);
                     }
                     if (subscript) result += "(";
                     result.append(std::move(lambda));
                     if (subscript) result += ")";
                     position = end;
+                    auto covered = found->lines;
+                    for (; covered > 0 && position < source.size() && source[position] == '\n';
+                         --covered) {
+                        ++position;
+                        ++expected;
+                    }
+                    padding += covered;
+                    // The text after the lambda on its line keeps its line.
+                    const auto line_end = source.find('\n', position);
+                    if (known && actual != expected &&
+                        source.find_first_not_of(" \t", position) < line_end) {
+                        result += "\n";
+                        result.begin_line(expected);
+                        actual = expected;
+                    }
                     continue;
                 }
             }
@@ -4587,6 +4718,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             ? std::pair{UINT32_MAX, UINT32_MAX} : at(declaration.span.end));
         auto held = complete_type_names(declaration);
         held.merge(template_head_names(declaration));
+        held.merge(default_complete_names(declaration));
         for (auto& name : held) held_by.emplace(std::move(name), declaration.name);
     });
     // The names of the types that need `type` or one of its nested types
@@ -5092,9 +5224,15 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             add_identifiers(declaration.body.tree().tokens, names, true);
             auto own = std::set<std::string>{};
             for (const auto& parameter : declaration.template_parameters) own.insert(parameter.name);
+            // A member of a Cpp2 type, `Z::k`, needs that type complete.
+            auto qualifiers = default_complete_names(declaration);
+            add_qualifiers(declaration.body.tree().tokens, qualifiers);
             if (names_cpp1(declaration.span.begin.line, names, own) ||
                 std::ranges::any_of(names, [&](const auto& name) {
                     return unhoisted_functions.contains(name);
+                }) ||
+                std::ranges::any_of(qualifiers, [&](const auto& name) {
+                    return type_names.contains(name) && !own.contains(name);
                 })) {
                 late_concepts.insert(declaration.name);
             }
@@ -5127,7 +5265,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             })) {
             return true;
         }
-        const auto names = template_head_names(declaration);
+        auto names = template_head_names(declaration);
+        names.merge(default_complete_names(declaration));
         return !is_constrained_type(declaration) &&
             std::any_of(names.begin(), names.end(),
                         [&](const auto& name) { return type_names.contains(name); });
@@ -5239,12 +5378,11 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
              ++first) {
             add((*first)->text);
         }
-        for (const auto& expression : input.function_expressions) {
-            if (expression.name != lambda->name) continue;
-            for (const auto& capture : expression.captures) {
-                for (const auto& value : capture.expression.tree().tokens) {
-                    if (value.kind == expression_token_kind::identifier) add(value.text);
-                }
+        const auto* expression = find_function_expression(input.function_expressions, lambda->name);
+        if (expression == nullptr) continue;
+        for (const auto& capture : expression->captures) {
+            for (const auto& value : capture.expression.tree().tokens) {
+                if (value.kind == expression_token_kind::identifier) add(value.text);
             }
         }
     }
@@ -5307,7 +5445,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                           (is_defined_in_place(member) || !is_hoisted_function(member) ||
                            moves_defined(member))) ||
                          member.kind == declaration_kind::type ||
-                         member.kind == declaration_kind::namespace_node) {
+                         member.kind == declaration_kind::namespace_node ||
+                         (is_concept(member) && late_concepts.contains(member.name))) {
                     found->second.objects.emplace(member.name, named_object{&member, path});
                 }
             }
@@ -5524,7 +5663,10 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             // return struct.
             const auto needs_complete = [&](const auto& inner, const ir_declaration& type,
                                             const std::string& name) -> bool {
-                if (template_head_names(type, true).contains(name)) return true;
+                if (template_head_names(type, true).contains(name) ||
+                    default_complete_names(type).contains(name)) {
+                    return true;
+                }
                 return std::ranges::any_of(type.members, [&](const ir_declaration& member) {
                     if (member.kind == declaration_kind::function && member.named_returns.empty() &&
                         (!member.is_constexpr || members_defined_late.contains(&member))) {
@@ -6021,20 +6163,19 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         return innermost != nullptr && !in_default_argument(*inner) &&
             innermost->scope == declaration_scope::type_scope && receiver(*innermost) != nullptr;
     };
+    // The first lambda of each name.
+    auto lambdas_named = std::unordered_map<std::string_view, const ir_declaration*>{};
+    for (const auto* lambda : lambda_declarations) lambdas_named.emplace(lambda->name, lambda);
     for (const auto& expression : input.function_expressions) {
-        const auto declaration = std::find_if(lambda_declarations.begin(),
-            lambda_declarations.end(), [&](const auto* value) { return value->name == expression.name; });
-        if (expression.captures.empty() && declaration != lambda_declarations.end() &&
-            !in_member_with_this(**declaration)) {
+        const auto declaration = lambdas_named.find(expression.name);
+        if (expression.captures.empty() && declaration != lambdas_named.end() &&
+            !in_member_with_this(*declaration->second)) {
             capture_free_lambdas.insert(expression.name);
         }
     }
     const auto unsafe_blocks = options.experiments.enabled("unsafe")
         ? ir_detail::unsafe_spans(program.declarations) : std::vector<source_span>{};
-    // The first lambda of each name.
-    auto lambdas_named = std::unordered_map<std::string_view, const ir_declaration*>{};
-    for (const auto* lambda : lambda_declarations) lambdas_named.emplace(lambda->name, lambda);
-    const auto render_lambda = [&](const std::string& name) -> std::optional<line_text> {
+    const auto render_lambda = [&](const std::string& name) -> std::optional<rendered_lambda> {
         if (!is_function_expression_name(name)) return std::nullopt;
         const auto declaration = lambdas_named.find(name);
         const auto* expression = find_function_expression(input.function_expressions, name);
@@ -6053,8 +6194,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         // Captures outside any function body, or in a default argument, are nonlocal.
         lambda_options.nonlocal = enclosing_function(lambda) == nullptr ||
             in_default_argument(lambda);
-        return render_function_expression(lambda, *expression, lambda_options,
-                                          in_member_with_this(lambda));
+        return rendered_lambda{render_function_expression(lambda, *expression, lambda_options,
+                                                          in_member_with_this(lambda)),
+                               lambda.span.end.line - lambda.span.begin.line};
     };
     // The concepts in source order, each after the later ones it names, in its
     // namespaces.
