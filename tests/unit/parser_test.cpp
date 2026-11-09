@@ -669,6 +669,19 @@ TEST_CASE("Cpp1 using namespace syntax is diagnosed as invalid Cpp2", "[parser][
     CHECK(has_diagnostic(parsed, "invalid-using-declaration"));
 }
 
+TEST_CASE("a using names a qualified name at every scope", "[parser][using][diagnostics][hunt]") {
+    for (const auto* source : {"using M;\n", "N: namespace = { using M; }\n",
+                               "S: type = { using f; }\n", "main: () = { using M; }\n",
+                               "main: () = { using _; }\n"}) {
+        INFO(source);
+        CHECK(has_diagnostic(parse_source(source), "invalid-using-declaration"));
+    }
+    const auto alias = parse_source("main: () = { using T = int; }\n");
+    REQUIRE_FALSE(alias.diagnostics.empty());
+    CHECK(alias.diagnostics.front().message ==
+          "'using T = ...' is Cpp1; a Cpp2 type alias is written 'T: type == ...;'");
+}
+
 TEST_CASE("template parameters preserve kinds defaults and constraints", "[parser][templates]") {
     const auto parsed = parse_source(R"cpp2(
 f: <T, U: type, V: _, N: i32 = 42, Ts...: type> (t: T) requires std::regular<T> = t;

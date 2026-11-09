@@ -1,0 +1,7 @@
+violation: x small 200.000000
+violation: r small
+g: 8e+06
+g': 120000
+violation: loop r small
+h': 120000
+g'(2): 12

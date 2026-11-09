@@ -298,6 +298,46 @@ auto token_cursor::source_at(source_position begin, source_position end) const -
     return result;
 }
 
+auto token_cursor::locate_rewritten(parsed_expression& text, source_position begin) const
+    -> void {
+    if (replacements_ == nullptr || replacements_->empty()) return;
+    const auto key = [](source_position value) { return std::pair{value.line, value.column}; };
+    auto next = std::lower_bound(replacements_->begin(), replacements_->end(), begin,
+        [&](const auto& replacement, source_position value) {
+            return key(replacement.span.begin) < key(value);
+        });
+    auto at = begin;
+    const auto advance = [&](std::string_view spelled) {
+        for (const auto value : spelled) {
+            at.column = value == '\n' ? 1 : at.column + 1;
+            if (value == '\n') ++at.line;
+        }
+    };
+    auto rewritten = std::vector<rewritten_token>{};
+    const auto& tokens = text.tree().tokens;
+    for (auto index = std::size_t{0}; index < tokens.size() && next != replacements_->end();
+         ++index) {
+        const auto& value = tokens[index];
+        while (next != replacements_->end() && key(next->span.begin) < key(at)) ++next;
+        // The replacement may begin before the end of `leading`, which holds a
+        // space that `source_at` adds before it.
+        const auto before = at;
+        advance(value.leading);
+        if (next != replacements_->end() && next->text == value.text &&
+            key(before) <= key(next->span.begin) && key(next->span.begin) <= key(at)) {
+            rewritten.push_back({index, next->span,
+                                 value.kind == expression_token_kind::string
+                                     ? source_->text_between(next->span.begin, next->span.end)
+                                     : std::string{}});
+            at = next->span.end;
+            ++next;
+            continue;
+        }
+        advance(value.spelling.empty() ? value.text : value.spelling);
+    }
+    if (!rewritten.empty()) text.rewrite(std::move(rewritten));
+}
+
 auto token_cursor::quoted(const token& written) const -> std::string {
     auto text = source_->text_between(written.span.begin, written.span.end);
     return text.empty() ? written.text : text;
@@ -663,41 +703,58 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
     const auto word = [&](std::size_t at) -> std::string_view {
         return token_at(at).escaped_identifier ? std::string_view{} : token_at(at).text;
     };
-    // `implicit out this` keeps a default or converting constructor from being `explicit`.
-    if (word(position) == "implicit") {
-        if (position + 2 >= end || token_at(position + 1).text != "out" ||
-            token_at(position + 2).text != "this") {
-            add_diagnostic("invalid-implicit-parameter", diagnostic_severity::error,
-                           token_at(position).span,
-                           "only an 'out this' parameter may be declared implicit");
-            return false;
+    const auto is_virtual_word = [&](std::size_t at) {
+        const auto text = at < end ? word(at) : std::string_view{};
+        return text == "virtual" || text == "override" || text == "final";
+    };
+    // `implicit out this` keeps a default or converting constructor from being
+    // `explicit`; `virtual`, `override` or `final` marks a `this`. Each is
+    // written at most once, in either order, and a constructor taking both is
+    // the checks' to report.
+    for (auto specifiers = 0; specifiers < 2; ++specifiers) {
+        if (word(position) == "implicit" && !output.is_implicit) {
+            const auto out = is_virtual_word(position + 1) ? position + 2 : position + 1;
+            if (out + 1 >= end || token_at(out).text != "out" ||
+                token_at(out + 1).text != "this") {
+                add_diagnostic("invalid-implicit-parameter", diagnostic_severity::error,
+                               token_at(position).span,
+                               "only an 'out this' parameter may be declared implicit");
+                return false;
+            }
+            output.is_implicit = true;
+            ++position;
         }
-        output.is_implicit = true;
-        ++position;
-    }
-    else if (const auto text = std::string{word(position)};
-             text == "virtual" || text == "override" || text == "final") {
-        if (const auto& next = token_at(position + 1).text; position + 1 < end &&
-            (next == "virtual" || next == "override" || next == "final")) {
-            add_diagnostic("invalid-this-specifier", diagnostic_severity::error,
-                           token_at(position + 1).span,
-                           "a 'this' parameter takes one of virtual, override and final, "
-                           "where final also overrides");
-            return false;
+        else if (is_virtual_word(position) &&
+                 output.this_specifier == virtual_specifier::none) {
+            const auto text = std::string{word(position)};
+            if (is_virtual_word(position + 1)) {
+                add_diagnostic("invalid-this-specifier", diagnostic_severity::error,
+                               token_at(position + 1).span,
+                               "a 'this' parameter takes one of virtual, override and final, "
+                               "where final also overrides");
+                return false;
+            }
+            auto receiver_position = position + 1;
+            if (receiver_position < end && word(receiver_position) == "implicit") {
+                ++receiver_position;
+            }
+            if (receiver_position < end && parameter_passing_style(token_at(receiver_position))) {
+                ++receiver_position;
+            }
+            if (receiver_position >= end || token_at(receiver_position).text != "this") {
+                add_diagnostic("invalid-this-specifier", diagnostic_severity::error,
+                               token_at(position).span,
+                               "only a 'this' parameter may be declared " + text);
+                return false;
+            }
+            output.this_specifier = text == "virtual" ? virtual_specifier::virtual_function
+                : text == "override" ? virtual_specifier::override_function
+                                     : virtual_specifier::final_function;
+            ++position;
         }
-        const auto receiver_position = position + 1 < end &&
-                parameter_passing_style(token_at(position + 1))
-            ? position + 2 : position + 1;
-        if (receiver_position >= end || token_at(receiver_position).text != "this") {
-            add_diagnostic("invalid-this-specifier", diagnostic_severity::error,
-                           token_at(position).span,
-                           "only a 'this' parameter may be declared " + text);
-            return false;
+        else {
+            break;
         }
-        output.this_specifier = text == "virtual" ? virtual_specifier::virtual_function
-            : text == "override" ? virtual_specifier::override_function
-                                 : virtual_specifier::final_function;
-        ++position;
     }
     if (const auto passing = parameter_passing_style(token_at(position))) {
         output.passing = *passing;
@@ -855,6 +912,41 @@ auto token_cursor::diagnose_misplaced_access(std::size_t index) -> bool {
     }
     add_diagnostic("misplaced-access", diagnostic_severity::error, value.span,
                    "an access-specifier is only allowed on a type-scope (member) declaration");
+    return true;
+}
+
+auto token_cursor::diagnose_cpp1_specifier(std::size_t index) -> bool {
+    if (index + 2 >= token_count()) return false;
+    const auto& value = token_at(index);
+    const auto& word = value.text;
+    const auto is = [&](std::initializer_list<std::string_view> words) {
+        return std::find(words.begin(), words.end(), word) != words.end();
+    };
+    if (value.escaped_identifier ||
+        !is({"const", "volatile", "constexpr", "consteval", "constinit", "virtual", "override",
+             "final", "explicit", "inline", "extern", "mutable", "friend", "thread_local",
+             "register"}) ||
+        !is_declaration_name(token_at(index + 1)) ||
+        (token_at(index + 2).text != ":" && token_at(index + 2).text != ":=")) {
+        return false;
+    }
+    const auto quoted = "'" + word + "'";
+    add_diagnostic("cpp1-specifier", diagnostic_severity::error, value.span,
+        is({"const", "volatile"})
+            ? quoted + " is part of a type, written after the ':', as 'x: " + word + " int'"
+        : is({"constexpr", "consteval", "constinit"})
+            ? quoted + " is not Cpp2 - '==' declares a compile-time constant or function, "
+              "as 'x: int == 1;'"
+        : is({"virtual", "override"})
+            ? quoted + " is written on a member function's 'this' parameter, as 'f: (" + word +
+                " this)'"
+        : word == "final"
+            ? std::string{"'final' is written on a type after its ':', as 'S: final type', or "
+                          "on a member function's 'this' parameter, as 'f: (final this)'"}
+        : word == "explicit"
+            ? std::string{"a constructor is explicit unless its 'this' is 'implicit', as "
+                          "'operator=: (implicit out this, x: int)'"}
+            : quoted + " is a Cpp1 specifier, which a Cpp2 declaration does not take");
     return true;
 }
 
@@ -1159,15 +1251,8 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
                 inner = expression_problem{"incomplete-expression", at, parsed.tokens[at].text};
             }
             if (inner) {
-                auto at = inner->offset.value_or(0);
-                for (std::size_t token = 0; token <= inner->token; ++token) {
-                    const auto& value = parsed.tokens[token];
-                    at += value.leading.size();
-                    if (token < inner->token) {
-                        at += (value.spelling.empty() ? value.text : value.spelling).size();
-                    }
-                }
-                inner->offset = interpolated_offset(literal, ordinal, at);
+                inner->offset = interpolated_token_offset(literal, ordinal, parsed, inner->token,
+                                                          inner->offset.value_or(0));
                 inner->token = index;
                 return inner;
             }
@@ -1413,9 +1498,15 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
         else if (word == tree.tokens[problem->token].text) {
             word = quoted(found);
         }
-        // A fault in an interpolation of a literal written as the tree spells it,
-        // not one whose captures a function expression renamed.
-        if (problem->offset && quoted(found) == tree.tokens[problem->token].text) {
+        // A fault in an interpolation of a literal, at its offset in the literal
+        // as the tree spells it. Where function expressions or captures were
+        // renamed, the text before the first rename and after the last is as
+        // written.
+        const auto written = quoted(found);
+        const auto& spelled = tree.tokens[problem->token].text;
+        const auto offset = problem->offset
+            ? detail::written_offset(written, spelled, *problem->offset) : std::nullopt;
+        if (offset) {
             const auto advance = [](source_position position, std::string_view text) {
                 for (const auto value : text) {
                     position.column = value == '\n' ? 1 : position.column + 1;
@@ -1423,8 +1514,7 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                 }
                 return position;
             };
-            span->begin = advance(found.span.begin,
-                                  std::string_view{found.text}.substr(0, *problem->offset));
+            span->begin = advance(found.span.begin, std::string_view{written}.substr(0, *offset));
             span->end = advance(span->begin, word);
         }
     }
@@ -1729,6 +1819,7 @@ auto token_cursor::template_parameters(std::size_t& index,
 auto token_cursor::contract(std::size_t& index, contract_clause& output,
                             std::vector<function_contract::capture>* captures) -> bool {
     const auto& keyword = token_at(index);
+    output.begin = keyword.span.begin;
     // Whether a list in [begin, end) has an empty item, as `(, c)` or `<g, , f>`;
     // a trailing comma ends the list.
     const auto has_empty_item = [&](std::size_t begin, std::size_t end) {
@@ -1820,6 +1911,13 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
         for (auto position = begin; captures != nullptr && position < end; ++position) {
             const auto& value = token_at(position);
             if (value.kind == token_kind::string_literal) {
+                if (const auto problems = interpolated_capture_problems(value,
+                        "a '$' capture cannot contain another capture");
+                    !problems.empty()) {
+                    add_diagnostic(problems.front().code, problems.front().severity,
+                                   problems.front().span, problems.front().message);
+                    return std::nullopt;
+                }
                 auto literal = replace_interpolated_captures(value.text,
                     [&](const std::string& expression, bool) {
                         return add(expression, value.span.begin);
@@ -1945,7 +2043,9 @@ auto token_cursor::using_declaration(std::size_t& index, std::string& target) co
         ++index;
         if (!append_component()) return using_parse_result::invalid;
     }
-    if (result.empty() || index >= tokens_->size() || (*tokens_)[index].text != ";") {
+    // A using-declaration or using-directive names a qualified name.
+    if (result.find("::") == std::string::npos || index >= tokens_->size() ||
+        (*tokens_)[index].text != ";") {
         return using_parse_result::invalid;
     }
     ++index;
@@ -1961,6 +2061,13 @@ auto token_cursor::diagnose_invalid_using(std::size_t index) -> void {
                        (*tokens_)[index].span,
                        "in Cpp2, write 'using the_namespace_name::_' to bring all names in the "
                        "namespace into scope using the '_' wildcard");
+    }
+    else if (value.kind == token_kind::identifier && next + 1 < tokens_->size() &&
+             (*tokens_)[next + 1].text == "=") {
+        add_diagnostic("invalid-using-declaration", diagnostic_severity::error,
+                       (*tokens_)[index].span,
+                       "'using " + value.text + " = ...' is Cpp1; a Cpp2 type alias is "
+                       "written '" + value.text + ": type == ...;'");
     }
     else if (value.kind != token_kind::identifier && value.kind != token_kind::keyword &&
              value.text != "::" && value.text != "_") {

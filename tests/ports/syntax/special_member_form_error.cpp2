@@ -1,13 +1,18 @@
 // Source: a Cpp1 class whose assignment returns `*this` and whose constructor
 // is marked `virtual`, written in Cpp2. types.md: `operator=` generates its
-// return, so it declares none, and a constructor is not virtual (as upstream).
-// expect-error: (9,5): error: 'operator=' may not have a declared return type
-// expect-error: (10,5): error: 'operator=' may not have a declared return type
-// expect-error: (11,5): error: a constructor may not be declared virtual, override, or final
+// return, so it declares none, and a constructor is not virtual (as upstream),
+// also when its 'this' is implicit.
+// expect-error: (12,5): error: 'operator=' may not have a declared return type
+// expect-error: (13,5): error: 'operator=' may not have a declared return type
+// expect-error: (14,5): error: a constructor may not be declared virtual, override, or final
+// expect-error: (15,5): error: a constructor may not be declared virtual, override, or final
+// expect-error: (16,5): error: a constructor may not be declared virtual, override, or final
 widget: type = {
     value: int = 0;
     operator=: (inout this, that) -> forward widget = { value = that.value; return this; }
     operator=: (move this) -> void = { }
     operator=: (virtual out this, v: int) = { value = v; }
+    operator=: (virtual implicit out this, v: long) = { value = v; }
+    operator=: (implicit override out this, v: short) = { value = v; }
 }
 main: () = { }

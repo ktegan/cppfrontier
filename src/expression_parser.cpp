@@ -9,6 +9,7 @@
 #include <array>
 #include <cctype>
 #include <optional>
+#include <iterator>
 #include <utility>
 
 namespace cppfrontier {
@@ -38,6 +39,9 @@ auto is_identifier_start(char value) -> bool {
 auto tokenize(std::string_view text, expression_text& result) -> void {
     auto leading = std::string{};
     auto position = std::size_t{0};
+    auto located = std::size_t{0};
+    auto line = std::uint32_t{0};
+    auto column = std::uint32_t{0};
     while (position < text.size()) {
         const auto value = text[position];
         if (std::isspace(static_cast<unsigned char>(value))) {
@@ -78,6 +82,17 @@ auto tokenize(std::string_view text, expression_text& result) -> void {
         }
         token.text = std::string{text.substr(position, end - position)};
         token.leading = std::exchange(leading, {});
+        for (; located < position; ++located) {
+            if (text[located] == '\n') {
+                ++line;
+                column = 0;
+            }
+            else {
+                ++column;
+            }
+        }
+        token.line = line;
+        token.column = column;
         // `__identifier__name` is the name `name`.
         if (token.kind == expression_token_kind::identifier &&
             token.text.starts_with("__identifier__") && token.text.size() > 14) {
@@ -1320,25 +1335,48 @@ auto parse_expression_text(std::string_view text, bool try_operator, bool compre
 
 auto parsed_expression::position_of(std::size_t index) const -> std::optional<source_position> {
     if (!begin_ || index >= tree_.tokens.size()) return std::nullopt;
-    auto result = *begin_;
-    const auto advance = [&](std::string_view text) {
-        for (const auto value : text) {
+    const auto& token = tree_.tokens[index];
+    // From the end of the last token before it that stands for other source
+    // text, which is where that text ends, or from where the text begins.
+    auto from = *begin_;
+    auto line = std::uint32_t{0};
+    auto column = std::uint32_t{0};
+    const auto after = std::lower_bound(rewritten_.begin(), rewritten_.end(), index,
+        [](const rewritten_token& value, std::size_t at) { return value.token < at; });
+    if (after != rewritten_.begin()) {
+        const auto& rewritten = *std::prev(after);
+        const auto& spelled = tree_.tokens[rewritten.token];
+        from = rewritten.span.end;
+        line = spelled.line;
+        column = spelled.column;
+        for (const auto value : spelled.spelling.empty() ? spelled.text : spelled.spelling) {
             if (value == '\n') {
-                ++result.line;
-                result.column = 1;
+                ++line;
+                column = 0;
             }
             else {
-                ++result.column;
+                ++column;
             }
         }
-    };
-    for (auto token = std::size_t{0}; token < index; ++token) {
-        advance(tree_.tokens[token].leading);
-        const auto& spelled = tree_.tokens[token];
-        advance(spelled.spelling.empty() ? spelled.text : spelled.spelling);
+        // On the line it ends, a column counts from that end.
+        if (token.line == line) {
+            from.column += token.column - column;
+            return from;
+        }
     }
-    advance(tree_.tokens[index].leading);
-    return result;
+    else if (token.line == 0) {
+        from.column += token.column;
+        return from;
+    }
+    from.line += token.line - line;
+    from.column = 1 + token.column;
+    return from;
+}
+
+auto parsed_expression::rewritten(std::size_t index) const -> const rewritten_token* {
+    const auto found = std::lower_bound(rewritten_.begin(), rewritten_.end(), index,
+        [](const rewritten_token& value, std::size_t token) { return value.token < token; });
+    return found != rewritten_.end() && found->token == index ? &*found : nullptr;
 }
 
 }

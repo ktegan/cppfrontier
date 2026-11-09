@@ -154,6 +154,11 @@ struct local_use final {
     std::optional<source_span> span;
     // The token indices from the outermost text, as `mention::path`.
     std::vector<std::size_t> path;
+    // The text whose interpolation holds the mention, which `where` locates
+    // in it only when it is reported.
+    const parsed_expression* interpolated = nullptr;
+
+    [[nodiscard]] auto where() const -> std::optional<source_span>;
 };
 
 // The group of a contract as an expression, as in `assert<group*>(c)`; empty
@@ -426,14 +431,17 @@ struct initialization_access final {
     std::size_t assigned = std::numeric_limits<std::size_t>::max();
     // The token of the first read, and where it is when `read_position` does not say.
     std::size_t read_position = std::numeric_limits<std::size_t>::max();
-    std::optional<source_span> read_span;
+    const local_use* read_use = nullptr;
 
-    auto read_at(std::size_t token, std::optional<source_span> span = std::nullopt) -> void {
+    auto read_at(std::size_t token, const local_use* use = nullptr) -> void {
         if (!read || token < read_position) {
             read_position = token;
-            read_span = span;
+            read_use = use;
         }
         read = true;
+    }
+    [[nodiscard]] auto read_span() const -> std::optional<source_span> {
+        return read_use != nullptr ? read_use->where() : std::nullopt;
     }
 };
 
@@ -456,7 +464,7 @@ auto initialization_access_of(const std::vector<local_use>& uses, const expressi
         else if (std::none_of(outs.begin(), outs.end(), [&](const local_use* out) {
                      return evaluated_before(text, out->token, use.token, true);
                  })) {
-            result.read_at(use.token, use.span);
+            result.read_at(use.token, &use);
         }
     }
     result.out_argument = evaluated_on_every_path(outs);
@@ -475,11 +483,48 @@ auto token_span(const parsed_expression& text, std::size_t token, source_span fa
     return {*begin, end};
 }
 
-// The span of `value`, a mention in `text`: a capture's in the capture.
+// The span of the name that the mention `path` of `text` names in an
+// interpolation of a string literal, or nullopt for one outside a literal.
+auto interpolated_span(const parsed_expression& text, const std::vector<std::size_t>& path)
+    -> std::optional<source_span> {
+    const auto& tokens = text.tree().tokens;
+    if (path.size() < 3 || path.front() >= tokens.size() ||
+        tokens[path.front()].kind != expression_token_kind::string) {
+        return std::nullopt;
+    }
+    const auto begin = text.position_of(path.front());
+    const auto& literal = tokens[path.front()].text;
+    auto found = interpolated_path_offset(literal, std::span{path}.subspan(1));
+    // A literal that names function expressions or captures is written otherwise.
+    const auto* rewritten = text.rewritten(path.front());
+    const auto& written = rewritten != nullptr ? rewritten->written : literal;
+    if (found && written != literal) {
+        const auto at = detail::written_offset(written, literal, found->first);
+        if (at) found->first = *at;
+        else found.reset();
+    }
+    if (!begin || !found) return std::nullopt;
+    auto result = source_span{*begin, *begin};
+    for (const auto value : std::string_view{written}.substr(0, found->first)) {
+        result.begin.column = value == '\n' ? 1 : result.begin.column + 1;
+        if (value == '\n') ++result.begin.line;
+    }
+    result.end = result.begin;
+    result.end.column += static_cast<std::uint32_t>(found->second);
+    return result;
+}
+
+// The span of `value`, a mention in `text`: a capture's in the capture, and
+// one in an interpolation in it.
 auto mention_span(const parsed_expression& text, const mention& value, source_span fallback)
     -> source_span {
-    return value.capture != nullptr ? token_span(*value.capture, value.token, fallback)
-                                    : token_span(text, value.path.front(), fallback);
+    if (value.capture != nullptr) return token_span(*value.capture, value.token, fallback);
+    return interpolated_span(text, value.path)
+        .value_or(token_span(text, value.path.front(), fallback));
+}
+
+auto local_use::where() const -> std::optional<source_span> {
+    return interpolated != nullptr ? interpolated_span(*interpolated, path) : span;
 }
 
 // Joins the move state of another path into `result`.
@@ -776,6 +821,7 @@ auto uses_of_locals(const parsed_expression& text, const analysis_state& state,
         use.unmoved = passes && value.role != mention_role::moved && context.unmoved != nullptr &&
             context.unmoved->contains(entry);
         locate_use(text.tree(), value.path.front(), use);
+        if (value.capture == nullptr && value.path.size() >= 3) use.interpolated = &text;
         if (value.capture != nullptr) {
             if (const auto begin = value.capture->position_of(value.token)) {
                 auto end = *begin;
@@ -1095,7 +1141,7 @@ auto analyze_initialization(const statement& statement, const parsed_expression&
             access.out_argument = false;
             access.read_at(access.position);
         }
-        const auto read_at = access.read_span.value_or(at(access.read_position));
+        const auto read_at = access.read_span().value_or(at(access.read_position));
         if (access.assignment || access.out_argument) {
             if (loop_depth > local.loop_depth) {
                 report_once(local, context.diagnostics, "initialization-in-loop", at(access.position),
@@ -1249,7 +1295,7 @@ auto check_reads(const statement& statement, const std::vector<const parsed_expr
                                 statement.span, context);
             const auto access = initialization_access_of(local_uses, text->tree());
             if (access.read) {
-                reads.try_emplace(entry, access.read_span.value_or(
+                reads.try_emplace(entry, access.read_span().value_or(
                     token_span(*text, access.read_position, statement.span)));
             }
         }
@@ -1641,7 +1687,7 @@ auto analyze_expression_body(const ir_declaration& declaration, analysis_state& 
         const auto access = initialization_access_of(uses, declaration.body.tree());
         if (access.read) {
             report_once(local, context.diagnostics, "use-before-initialization",
-                        access.read_span.value_or(
+                        access.read_span().value_or(
                             token_span(declaration.body, access.read_position, declaration.span)),
                         described(local) + " is used before it was initialized" +
                             out_hint(local));
@@ -1673,7 +1719,7 @@ auto postcondition_reads(const ir_declaration& declaration, const analysis_state
             for (const auto& [entry, uses] : uses_of_locals(*text, state, context, point, false)) {
                 if (std::none_of(result.begin(), result.end(),
                                  [&](const auto& read) { return read.first == entry; })) {
-                    result.emplace_back(entry, uses.front().span.value_or(
+                    result.emplace_back(entry, uses.front().where().value_or(
                         token_span(*text, uses.front().token, declaration.span)));
                 }
             }
@@ -1725,7 +1771,7 @@ auto check_entry_contracts(const ir_declaration& declaration, analysis_state& st
                 const auto access = initialization_access_of(uses, text->tree());
                 if (access.read && is_pending(local)) {
                     report_once(local, context.diagnostics, "use-before-initialization",
-                                access.read_span.value_or(
+                                access.read_span().value_or(
                                     token_span(*text, access.read_position, declaration.span)),
                                 described(local) +
                                     " is used before it was initialized");
@@ -1898,6 +1944,15 @@ public:
         for (const auto& reference : program.references) {
             references_.try_emplace(key(reference.span), reference.symbol);
         }
+        for (const auto& member : program.symbols) {
+            const auto* type = find_symbol(program, member.parent);
+            if (member.kind != declaration_kind::object || type == nullptr ||
+                type->kind != declaration_kind::type) {
+                continue;
+            }
+            const auto [found, added] = members_.try_emplace({type->name, member.name}, &member);
+            if (!added) found->second = nullptr;
+        }
     }
 
     auto check() -> std::vector<diagnostic> {
@@ -2005,18 +2060,8 @@ private:
             object->type.kind != type_kind::name) {
             return nullptr;
         }
-        const symbol* result = nullptr;
-        for (const auto& member : program_.symbols) {
-            const auto* type = find_symbol(program_, member.parent);
-            if (member.kind != declaration_kind::object || member.name != name_text(index) ||
-                type == nullptr || type->kind != declaration_kind::type ||
-                type->name != object->type.text) {
-                continue;
-            }
-            if (result != nullptr) return nullptr;
-            result = &member;
-        }
-        return result;
+        const auto found = members_.find({object->type.text, std::string{name_text(index)}});
+        return found == members_.end() ? nullptr : found->second;
     }
 
     // The type of `value`: its declared type, or that of the typed value that
@@ -2310,6 +2355,9 @@ private:
     const token_list* tokens_;
     std::unordered_map<std::uint64_t, std::size_t> token_index_;
     std::map<std::pair<std::uint64_t, std::uint64_t>, symbol_id> references_;
+    // The data member of each type name and member name, or null when
+    // several types of that name have such a member.
+    std::map<std::pair<std::string, std::string>, const symbol*> members_;
     std::unordered_map<const symbol*, shape> shapes_;
     std::vector<diagnostic> diagnostics_;
 };
@@ -3547,7 +3595,7 @@ private:
                 ? "a comparison chain must be all < and <=, all > and >=, or all ==" : nullptr;
             if (!has('\0') && message != nullptr) {
                 diagnostics_.push_back({"comparison-chain", diagnostic_severity::error,
-                    located_ != nullptr ? token_span(*located_, node.first, span) : span,
+                    span_of(node.first, span),
                     message});
             }
         }
@@ -3566,14 +3614,15 @@ private:
         if (node.kind == expression_kind::literal) {
             for (auto index = node.first; index < node.last; ++index) {
                 if (text.tokens[index].kind != expression_token_kind::string) continue;
-                // A comparison in an interpolation is reported at the string.
-                const auto* located = std::exchange(located_, nullptr);
-                const auto at = located != nullptr ? token_span(*located, index, span) : span;
-                for (const auto& nested : interpolated_expressions(text.tokens[index].text)) {
-                    const auto interpolated = parse_expression_text(nested);
+                // A nested literal is located only where it is reported.
+                const auto at = path_.empty() ? span_of(index, span) : span;
+                const auto nested = interpolated_expressions(text.tokens[index].text);
+                for (auto ordinal = std::size_t{0}; ordinal < nested.size(); ++ordinal) {
+                    const auto interpolated = parse_expression_text(nested[ordinal]);
+                    path_.insert(path_.end(), {index, ordinal});
                     check(interpolated, interpolated.root, at, point);
+                    path_.resize(path_.size() - 2);
                 }
-                located_ = located;
             }
         }
         for (const auto& child : node.children) check(text, child, span, point);
@@ -3631,7 +3680,7 @@ private:
             return;
         }
         diagnostics_.push_back({"type-subject-value", diagnostic_severity::error,
-            located_ != nullptr ? token_span(*located_, pattern.first, span) : span,
+            span_of(pattern.first, span),
             "'" + text.tokens[subject.first].text + "' is a type, so it cannot be tested "
             "against a value - after 'is', write a type, a template or a concept"});
     }
@@ -3665,7 +3714,7 @@ private:
             ? "write '" + text.tokens[literal.first].text + "u' for an unsigned literal, "
             : std::string{};
         diagnostics_.push_back({"mixed-sign-comparison", diagnostic_severity::error,
-            located_ != nullptr ? token_span(*located_, left.first, span) : span,
+            span_of(left.first, span),
             "'" + text.tokens[left.first].text + " " + op + " " + text.tokens[right.first].text +
             "' is a mixed signed/unsigned comparison, which is unsafe - " + suffix +
             "use 'as' to change the signedness of one operand, or " + opt_out + " to opt out"});
@@ -3676,8 +3725,19 @@ private:
     bool literals_either_sign_;
     const std::map<symbol_id, std::string>& distinct_types_;
     std::vector<diagnostic>& diagnostics_;
-    // The text being checked, which locates its tokens; null in an interpolation.
+    // The text being checked, which locates its tokens, and the path from it
+    // to the interpolation being checked, as a mention's path.
     const parsed_expression* located_ = nullptr;
+    std::vector<std::size_t> path_;
+
+    // Where token `token` of the text or interpolation being checked is.
+    auto span_of(std::size_t token, source_span span) const -> source_span {
+        if (located_ == nullptr) return span;
+        if (path_.empty()) return token_span(*located_, token, span);
+        auto path = path_;
+        path.push_back(token);
+        return interpolated_span(*located_, path).value_or(span);
+    }
 };
 
 // The `@newtype`, `@quantity` and `@unit` types, which do not convert to each
@@ -3973,48 +4033,60 @@ auto check_namespace_object_reads(const ir_program& program, const scope_model& 
             objects.push_back(&declaration);
         }
     });
+    // The position of the last object that declares each symbol.
+    auto last_of = std::unordered_map<symbol_id, std::size_t>{};
+    for (auto index = std::size_t{0}; index < objects.size(); ++index) {
+        last_of[objects[index]->symbol] = index;
+    }
     for (auto reader = objects.begin(); reader != objects.end(); ++reader) {
         const auto& text = (*reader)->body;
         if (text.empty()) continue;
         const auto point = scopes.inside((*reader)->symbol);
         if (!point.valid()) continue;
         auto reported = false;
-        // A read of `name`, at `at`, which ends before token `after` of `in`.
-        const auto read = [&](const expression_text& in, source_span at, std::size_t after,
+        // A read of `name`, at `at()`, which ends before token `after` of `in`.
+        const auto read = [&](const expression_text& in, const auto& at, std::size_t after,
                               const std::string& name) {
             if (reported || address_taken(in, after)) return;
             const auto* entry = scopes.lookup(name, point);
             if (entry == nullptr) return;
-            const auto later = std::find_if(std::next(reader), objects.end(),
-                [&](const ir_declaration* object) { return object->symbol == entry->symbol; });
-            if (later == objects.end()) return;
+            const auto last = last_of.find(entry->symbol);
+            if (last == last_of.end() ||
+                last->second <= static_cast<std::size_t>(reader - objects.begin())) {
+                return;
+            }
             reported = true;
-            diagnostics.push_back({"use-before-initialization", diagnostic_severity::error, at,
+            diagnostics.push_back({"use-before-initialization", diagnostic_severity::error, at(),
                 "'" + name + "' is used before it was initialized (namespace-scope "
                 "objects are initialized in the order they are declared)"});
         };
         for_each_mention(text.tree(), [&](const mention& value) {
             if (value.compile_time || value.function_name) return;
-            read(*value.text, mention_span(text, value, (*reader)->span), value.token + 1,
-                 value.name());
+            read(*value.text, [&] { return mention_span(text, value, (*reader)->span); },
+                 value.token + 1, value.name());
         }, &program.function_expressions);
         // A qualified name, `N::x`, is no mention, also in a capture. `located`
-        // is the text that holds `in`'s tokens, or null in an interpolation,
-        // which `at` locates.
+        // is the text that holds `in`'s tokens, or, with a `path` as a
+        // mention's, the interpolation in it that does.
         const auto qualified = [&](const auto& self, const parsed_expression* located,
-                                   const expression_text& in, const expression& node,
-                                   source_span at) -> void {
+                                   const std::vector<std::size_t>& path, const expression_text& in,
+                                   const expression& node, source_span at) -> void {
+            const auto span_of = [&](std::size_t token) {
+                if (path.empty()) return token_span(*located, token, at);
+                auto inner = path;
+                inner.push_back(token);
+                return interpolated_span(*located, inner).value_or(at);
+            };
             if (node.kind == expression_kind::name) {
                 const auto name = name_spelling(in, node);
                 if (name.find("::") != name.npos) {
-                    read(in, located != nullptr ? token_span(*located, node.first, at) : at,
-                         node.last, name);
+                    read(in, [&] { return span_of(node.first); }, node.last, name);
                 }
                 else if (const auto* found = is_function_expression_name(name)
                              ? find_function_expression(program.function_expressions, name)
                              : nullptr) {
                     for (const auto& capture : found->captures) {
-                        self(self, &capture.expression, capture.expression.tree(),
+                        self(self, &capture.expression, {}, capture.expression.tree(),
                              capture.expression.tree().root, at);
                     }
                 }
@@ -4023,10 +4095,14 @@ auto check_namespace_object_reads(const ir_program& program, const scope_model& 
             if (node.kind == expression_kind::literal) {
                 for (auto index = node.first; index < node.last; ++index) {
                     if (in.tokens[index].kind != expression_token_kind::string) continue;
-                    for (const auto& nested : interpolated_expressions(in.tokens[index].text)) {
-                        const auto parsed = parse_expression_text(nested);
-                        self(self, nullptr, parsed, parsed.root,
-                             located != nullptr ? token_span(*located, index, at) : at);
+                    const auto nested = interpolated_expressions(in.tokens[index].text);
+                    // A nested literal is located only where it is reported.
+                    const auto literal = path.empty() ? span_of(index) : at;
+                    for (auto ordinal = std::size_t{0}; ordinal < nested.size(); ++ordinal) {
+                        const auto parsed = parse_expression_text(nested[ordinal]);
+                        auto inner = path;
+                        inner.insert(inner.end(), {index, ordinal});
+                        self(self, located, inner, parsed, parsed.root, literal);
                     }
                 }
                 return;
@@ -4035,16 +4111,17 @@ auto check_namespace_object_reads(const ir_program& program, const scope_model& 
                                                                         : node.children.size();
             for (auto index = std::size_t{0}; index < children; ++index) {
                 if (!compile_time_child(in, node, index)) {
-                    self(self, located, in, node.children[index], at);
+                    self(self, located, path, in, node.children[index], at);
                 }
             }
         };
-        qualified(qualified, &text, text.tree(), text.tree().root, (*reader)->span);
+        qualified(qualified, &text, {}, text.tree(), text.tree().root, (*reader)->span);
     }
 }
 
-// Rejects an object, local or statement parameter whose initializer uses its
-// own name: the mention finds the declaration being initialized.
+// Rejects an object, object alias, local or statement parameter whose
+// initializer uses its own name: the mention finds the declaration being
+// initialized.
 auto check_own_initializers(const ir_program& program, const scope_model& scopes,
                             std::vector<diagnostic>& diagnostics) -> void {
     const auto check = [&](const parsed_expression& initializer, const scope_entry* entry,
@@ -4069,11 +4146,15 @@ auto check_own_initializers(const ir_program& program, const scope_model& scopes
         }
         const auto point = scopes.inside(declaration.symbol);
         const auto* entry = point.valid() ? scopes.lookup(declaration.name, point) : nullptr;
-        check(declaration.body, entry, point, declaration.span);
+        check(declaration.alias.empty()
+                  ? declaration.body
+                  : parsed_expression{declaration.alias, false, false, false,
+                                      declaration.alias_begin},
+              entry, point, declaration.span);
     }, [&](const statement& value) {
         if (const auto* form = std::get_if<statement::declaration_form>(&value.form);
             form != nullptr && form->declaration &&
-            form->declaration->kind == declaration_kind::object && !form->declaration->is_alias) {
+            form->declaration->kind == declaration_kind::object) {
             check(form->declaration->initializer, scopes.declared_by(value), scopes.at(value),
                   value.span);
         }

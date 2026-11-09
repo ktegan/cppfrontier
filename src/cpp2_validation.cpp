@@ -112,8 +112,30 @@ auto validate_incomplete_statement(const token_list& tokens,
     }
 }
 
-auto validate_captures(const token_list& tokens,
-                       std::vector<diagnostic>& diagnostics) -> void {
+// How `source` spells the string literal `value`, when its text names function
+// expressions or captures instead, or empty.
+auto written_spelling(const token& value, const source_text* source) -> std::string {
+    if (source == nullptr) return {};
+    auto result = source->text_between(value.span.begin, value.span.end);
+    return result != value.text ? result : std::string{};
+}
+
+// The `$` of the first capture in an interpolation of the string literal
+// `value`, also in a string literal there.
+auto interpolated_capture_span(const token& value, std::string_view written = {})
+    -> std::optional<source_span> {
+    for (const auto& part : parser_detail::interpolation_tokens(value, written)) {
+        for (const auto& inner : part) {
+            if (inner.text == "$") return inner.span;
+            if (inner.kind != token_kind::string_literal) continue;
+            if (const auto found = interpolated_capture_span(inner)) return found;
+        }
+    }
+    return std::nullopt;
+}
+
+auto validate_captures(const token_list& tokens, std::vector<diagnostic>& diagnostics,
+                       const source_text* source) -> void {
     // A postcondition `post(...)` captures with `$` as well.
     auto post_end = std::size_t{0};
     for (auto position = std::size_t{0}; position < tokens.size(); ++position) {
@@ -137,7 +159,12 @@ auto validate_captures(const token_list& tokens,
             }) != value.text;
         if ((value.text != "$" && !interpolated) || position < post_end) continue;
         diagnostics.push_back({
-            "unsupported-capture", diagnostic_severity::error, value.span, interpolated
+            "unsupported-capture", diagnostic_severity::error,
+            interpolated
+                ? interpolated_capture_span(value, written_spelling(value, source))
+                      .value_or(value.span)
+                : value.span,
+            interpolated
                 ? "a $ capture inside a string interpolation is supported only in unnamed "
                   "function expressions and postconditions - '(expr)$' already reads expr"
                 : "$ captures are supported only in unnamed function expressions, "
@@ -736,8 +763,11 @@ auto validate_metafunction_markers(const token_list& tokens, const token_roles& 
         const auto follows_metafunction = previous >= 2 &&
             tokens[previous - 1].kind == token_kind::identifier &&
             tokens[previous - 2].text == "@";
+        // A misplaced `final`, as in `x: final @m type`, is the parser's to report.
+        const auto follows_final = index >= 2 && tokens[index - 1].text == "final" &&
+            tokens[index - 2].text == ":";
         if ((index != 0 && (tokens[index - 1].text == ":" || closes_parameters[index - 1])) ||
-            follows_metafunction) {
+            follows_metafunction || follows_final) {
             continue;
         }
         diagnostics.push_back({"unexpected-metafunction", diagnostic_severity::error,
@@ -1065,6 +1095,13 @@ auto cannot_follow_declaration_colon(const token& value) -> bool {
         std::find(words.begin(), words.end(), value.text) != words.end();
 }
 
+// `operator+` or another operator function's name.
+auto is_operator_name(const token& value) -> bool {
+    return !value.escaped_identifier && value.text.starts_with("operator") &&
+        value.text.size() > 8 && value.text[8] != '_' &&
+        std::isalnum(static_cast<unsigned char>(value.text[8])) == 0;
+}
+
 auto validate_declaration_names(const token_list& tokens,
                                 std::vector<diagnostic>& diagnostics) -> void {
     auto parentheses = 0;
@@ -1100,6 +1137,21 @@ auto validate_declaration_names(const token_list& tokens,
                     : "expected a type, not '" + word + "'"});
         }
         if (position != 0 && tokens[position - 1].text == ":") continue;
+        // An operator name declares only a function: its `:` begins a
+        // signature, after any template parameters.
+        if ((next == ":" || next == ":=") && is_operator_name(name)) {
+            auto signature = position + 2;
+            if (next == ":" && signature < tokens.size() && tokens[signature].text == "<") {
+                signature = parser_detail::angle_close(tokens, signature, tokens.size())
+                    .value_or(tokens.size()) + 1;
+            }
+            if (next == ":=" || signature >= tokens.size() || tokens[signature].text != "(") {
+                diagnostics.push_back({
+                    "operator-name", diagnostic_severity::error, name.span,
+                    "'" + name.text + "' can only be the name of a function"});
+                continue;
+            }
+        }
         // `inout x := y;` declares a statement's object outside a parameter list.
         if ((next == ":" || next == ":=") && name.kind == token_kind::identifier &&
             parentheses == 0 && position != 0 && is_style(tokens[position - 1]) &&
@@ -1122,7 +1174,8 @@ auto validate_declaration_names(const token_list& tokens,
                 "'" + name.text + "' is a Cpp1 keyword, so it cannot be declared as a name"});
             continue;
         }
-        if ((next == ":" || next == ":=") && name.escaped_identifier && name.text == "that") {
+        if ((next == ":" || next == ":=") && name.text == "that" &&
+            (name.escaped_identifier || (name.kind == token_kind::keyword && parentheses == 0))) {
             diagnostics.push_back({
                 "cpp1-keyword-name", diagnostic_severity::error, name.span,
                 "'that' names the source object of a copy or move, so it cannot be declared "
@@ -1274,11 +1327,14 @@ auto validate_expression(const token_list& tokens, const experiment_set& experim
                          std::vector<diagnostic>& diagnostics) -> void;
 
 // An interpolation's expression is checked as an expression outside a string.
+// `source` spells the tokens when they are the file's.
 auto validate_interpolations(const token_list& tokens, const experiment_set& experiments,
-                             std::vector<diagnostic>& diagnostics) -> void {
+                             std::vector<diagnostic>& diagnostics,
+                             const source_text* source = nullptr) -> void {
     for (const auto& value : tokens) {
         if (value.kind != token_kind::string_literal) continue;
-        for (const auto& part : parser_detail::interpolation_tokens(value)) {
+        for (const auto& part : parser_detail::interpolation_tokens(value,
+                 written_spelling(value, source))) {
             validate_expression(part, experiments, diagnostics);
         }
     }
@@ -1303,8 +1359,8 @@ auto validate_expression(const token_list& tokens, const experiment_set& experim
 }
 
 auto validate_cpp2(const token_list& tokens, const experiment_set& experiments,
-                   const std::vector<function_expression>& expressions)
-    -> std::vector<diagnostic> {
+                   const std::vector<function_expression>& expressions,
+                   const source_text* source) -> std::vector<diagnostic> {
     auto diagnostics = std::vector<diagnostic>{};
     // The parser reports nesting that is too deep, and nothing else.
     if (validate_nesting_depth(tokens)) return diagnostics;
@@ -1318,7 +1374,7 @@ auto validate_cpp2(const token_list& tokens, const experiment_set& experiments,
     validate_incomplete_statement(tokens, diagnostics);
     validate_contract_condition(tokens, diagnostics);
     validate_declaration_names(tokens, diagnostics);
-    validate_captures(tokens, diagnostics);
+    validate_captures(tokens, diagnostics, source);
     validate_cpp1_words(tokens, diagnostics);
     validate_legacy_types(tokens, diagnostics);
     validate_throw(tokens, diagnostics);
@@ -1327,7 +1383,7 @@ auto validate_cpp2(const token_list& tokens, const experiment_set& experiments,
     validate_function_type_colon(tokens, diagnostics);
     validate_typed_value_initializer(tokens, diagnostics);
     validate_inspect(tokens, experiments, diagnostics);
-    validate_interpolations(tokens, experiments, diagnostics);
+    validate_interpolations(tokens, experiments, diagnostics, source);
     for (const auto& expression : expressions) {
         for (const auto& capture : expression.captures) {
             validate_expression(parser_detail::source_tokens(capture.expression), experiments,
