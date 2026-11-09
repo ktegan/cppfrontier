@@ -1095,7 +1095,10 @@ these differences.
   derivatives upstream generates with mismatched Taylor orders. Upstream's
   other limitations and messages are kept.
 - `@autodiff` generates correct code where upstream's is invalid or different:
-  a literal has no backprop statement, a copy `r = x` propagates `x_b += r_b`,
+  a literal has no backprop statement, a discarded value `_ = x` has no
+  adjoint, a copy `r = x` propagates `x_b += r_b`, a call neither resets nor
+  aliases the adjoints its caller accumulates (an assigned `copy` parameter's
+  adjoint starts at zero, and a repeated argument is passed as a copy),
   an assignment that overwrites a value saves the old value for the backprop
   pass (a block saves only the variables declared before it), and in forward mode a `return` before the end of the function returns.
   An `@autodiff` type at file scope is differentiated as one in a namespace,

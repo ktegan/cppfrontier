@@ -681,6 +681,8 @@ public:
         diff.add_forward(lhs + " = " + rhs + ";\n");
         if (ctx.is_taylor()) diff.add_reverse_primal(lhs_d + " = " + rhs_d + ";\n");
         diff.add_reverse_primal(lhs + " = " + rhs + ";\n");
+        // A discarded value has no adjoint.
+        if (lhs == "_") return;
         diff.add_reverse_backprop(lhs_b + " = 0.0;\n");
         diff.add_reverse_backprop(prepare_backprop(rhs_b, lhs, lhs_d, lhs_b));
     }
@@ -808,6 +810,22 @@ public:
             }
         }
         if (handle_special_function(object, object_d, object_b, function_name, args)) return;
+        // A reverse call takes each adjoint `inout`; a repeated argument passes a copy, whose
+        // adjoint does not alias the first one's.
+        for (std::size_t index = 0; ctx.is_reverse() && index < args.size(); ++index) {
+            auto& arg = args[index];
+            if (!arg.active || std::none_of(args.begin(), args.begin() + index,
+                    [&](const names& other) { return other.active && other.rws == arg.rws; })) {
+                continue;
+            }
+            auto handler = expression_handler{ctx};
+            handler.primal_expr = arg.primal;
+            handler.rws_expr = arg.rws + " += _rb_;\n";
+            const auto temporary = ctx.gen_temporary();
+            handler.gen_declaration(temporary, "double");
+            append(handler);
+            arg = {temporary, temporary + ctx.fwd_suffix, temporary + ctx.rws_suffix, true};
+        }
         if (object.find('.') != std::string::npos) {
             ctx.error("AD: can not handle nested member function calls: " + text);
             return;
@@ -1884,8 +1902,28 @@ private:
             diff.add_reverse_primal(saved + " := " + name + ";\n");
             restore += name + " = " + saved + ";\n";
         }
+        // The adjoint argument of a `copy` parameter accumulates the caller's adjoint of a
+        // value the call does not change, so the backprop pass of the assignments to the
+        // parameter starts from zero and adds the caller's part back.
+        auto add_back = std::string{};
+        for (const auto& parameter : f.parameters) {
+            const auto& name = parameter.name;
+            if ((parameter.passing != passing_style::copy &&
+                 parameter.passing != passing_style::move) ||
+                std::find(body.overwritten.begin(), body.overwritten.end(), name) ==
+                    body.overwritten.end() ||
+                !ctx.is_variable_active(name) ||
+                ctx.get_rws_ad_type(type_or_wildcard(parameter.type)) != ctx.rws_ad_type) {
+                continue;
+            }
+            const auto saved = ctx.gen_temporary();
+            diff.add_reverse_primal(saved + " := " + name + ctx.rws_suffix + ";\n" + name +
+                                    ctx.rws_suffix + " = 0.0;\n");
+            add_back += name + ctx.rws_suffix + " += " + saved + ";\n";
+        }
         diff.add_reverse_primal(body.diff.rws_backprop);
         diff.add_reverse_primal(restore);
+        diff.add_reverse_primal(add_back);
         diff.add_forward("}");
         diff.add_reverse_primal("}");
         ctx.leave_function();
