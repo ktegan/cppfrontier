@@ -1313,6 +1313,7 @@ auto group_parse(parse_context& ctx) -> token_ptr {
     auto group_name_brackets = true;
     auto modifiers = std::string{};
     auto modifiers_change_to = ctx.get_modifiers();
+    auto at_modifier_colon = false;
     if (!ctx.next()) return ctx.error("Group without closing bracket.");
     if (ctx.current() == '?') {
         if (!ctx.next_no_skip()) return ctx.error("Missing character after group opening.");
@@ -1368,8 +1369,8 @@ auto group_parse(parse_context& ctx) -> token_ptr {
                 return ctx.error("Missing ending bracket for group.");
             }
             if (!ctx.parser_group_modifiers(modifiers, modifiers_change_to)) return nullptr;
-            if (ctx.current() == ')') has_pattern = false;
-            else if (!ctx.next()) return ctx.error("Missing ending bracket for group.");
+            has_pattern = ctx.current() != ')';
+            at_modifier_colon = has_pattern;
         }
     }
     else if (ctx.current() == '*') {
@@ -1395,6 +1396,8 @@ auto group_parse(parse_context& ctx) -> token_ptr {
     }
     auto old_state = ctx.start_group();
     ctx.set_modifiers(modifiers_change_to);
+    // After the `:` of `(?x:`, whitespace is skipped by the group's modifiers.
+    if (at_modifier_colon && !ctx.next()) return ctx.error("Missing ending bracket for group.");
     if (!ctx.parse_until(')')) return nullptr;
     result->inner = ctx.end_group(std::move(old_state));
     result->string_rep = group_string(group_name, group_name_brackets, !has_id, modifiers,

@@ -1040,7 +1040,10 @@ these differences.
   reads every digit of a longer number, a group may be referenced before it
   (`(?:\1b|(a))+`), which upstream rejects, and `\g0` is an error. With the
   `x` modifier, whitespace and comments at the start of a pattern are skipped,
-  where upstream matches them (`/ a/x` does not match `a`). As in Perl, an
+  where upstream matches them (`/ a/x` does not match `a`), and so are those at
+  the start of a group that sets `x` (`(?x: a)`), while a group that clears it
+  matches them (upstream reads the first character with the modifiers outside
+  the group). As in Perl, an
   unmatched `)` is an error (upstream matches it as a character), a group
   name must be a word that does not start with a digit, and the character set
   modifiers `a`, `aa` and `d`, which match ASCII as the default rules do, and
