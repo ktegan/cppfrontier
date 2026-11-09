@@ -2639,9 +2639,10 @@ private:
     }
 
     // A binding refers to its pattern test's subject, and an `in`, `inout` or
-    // `forward` statement parameter to its initializer, so a mention of it is
-    // also an unmoved use of the names the subject mentions. `seen` holds the
-    // bindings whose subjects were added.
+    // `forward` statement parameter and a local whose type is visibly a
+    // reference to its initializer, so a mention of it is also an unmoved use
+    // of the names the subject mentions. `seen` holds the bindings whose
+    // subjects were added.
     auto add_referents(const scope_entry& binding, const text_key& key,
                        std::vector<use_site>& output,
                        std::vector<const scope_entry*>& seen) -> void {
@@ -2653,10 +2654,16 @@ private:
                                                        : nullptr;
         const auto* parameter = declaring != nullptr
             ? referring_parameter(*declaring, binding) : nullptr;
-        if (condition == nullptr && initializer == nullptr && parameter == nullptr) return;
+        const auto* reference = declaring != nullptr && initializer == nullptr
+            ? reference_initializer(*declaring) : nullptr;
+        if (condition == nullptr && initializer == nullptr && parameter == nullptr &&
+            reference == nullptr) {
+            return;
+        }
         const auto& tree = (condition != nullptr ? condition
                             : initializer != nullptr ? initializer
-                                                     : &parameter->initializer)->tree();
+                            : reference != nullptr ? reference
+                                                   : &parameter->initializer)->tree();
         // A let-else name refers into the value its initializer casts.
         const auto* subject = condition != nullptr
             ? bound_subject(tree, tree.root, binding.name).first
@@ -2670,6 +2677,19 @@ private:
             output.push_back({key, value.path, value.name(), target, false, false, false, true});
             if (target != nullptr) add_referents(*target, key, output, seen);
         });
+    }
+
+    // The initializer of the local that `value` declares when its type is
+    // visibly a reference, which refers to the object the initializer names.
+    [[nodiscard]] auto reference_initializer(const statement& value) const
+        -> const parsed_expression* {
+        const auto* form = std::get_if<statement::declaration_form>(&value.form);
+        if (form == nullptr || !form->declaration) return nullptr;
+        const auto& data = *form->declaration;
+        return data.kind == declaration_kind::object && !data.is_alias &&
+                !data.initializer.empty() &&
+                is_reference_type(data.type, scopes_, scopes_.at(value))
+            ? &data.initializer : nullptr;
     }
 
     // The `in`, `inout` or `forward` statement parameter of `block` that
