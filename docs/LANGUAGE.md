@@ -344,6 +344,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   assignment from its parameter's type, except in a polymorphic type. So a
   type that writes its copy and move constructors, as `@copy_constructible`
   does, is not assignable, which Cpp2, without `= delete`, says no other way.
+  A `@copyable` type has a copy assignment, so one that declares
+  `(out this, that)` and a move function also declares `(inout this, that)`
+  (`value-partially-copyable`).
 
 ## Functions and parameters
 

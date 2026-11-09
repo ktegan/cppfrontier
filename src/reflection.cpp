@@ -848,6 +848,21 @@ auto apply_copyable(ir_program& program, ir_declaration& declaration, std::strin
         }
     }
     const auto declared = declared_value_set_of(declaration);
+    // A written move function keeps `(out this, that)` from generating the copy assignment.
+    if (const auto* move = declared.move_constructor ? declared.move_constructor
+                                                     : declared.move_assignment;
+        declared.copy_constructor && !declared.copy_assignment && move != nullptr) {
+        if (!move->generated_by.empty()) {
+            combination_error(diagnostics, declaration, name, *move);
+            return false;
+        }
+        diagnostics.push_back({
+            "value-partially-copyable", diagnostic_severity::error, declaration.span,
+            "this type is not copy assignable - when you provide (out this, that) and "
+            "a move operator= signature, you must also provide the copy assignment "
+            "(inout this, that)"});
+        return false;
+    }
     if (declared.copy_constructor) return true;
     if (declared.move_constructor || declared.copy_assignment || declared.move_assignment) {
         diagnostics.push_back({

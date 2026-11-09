@@ -455,6 +455,11 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   with a default initializer included, are initialized in declaration
   order, after the preconditions. Upstream emits the read of the
   uninitialized member.
+- A `@copyable` type, `@value` and `@basic_value` included, that declares
+  `(out this, that)` and `(out this, move that)` or `(inout this, move that)`
+  but not `(inout this, that)` is `value-partially-copyable`, since the move
+  function keeps the copy assignment from being generated and metafunctions.md
+  says a copyable type has one. Upstream accepts it.
 - In a constructor, `member = _;` or `Base = _;` for a member or base
   without a default initializer is `member-not-initialized`: only an
   assignment may skip setting one. Upstream leaves it uninitialized.
