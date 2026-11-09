@@ -5479,20 +5479,33 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         }
         return names;
     };
-    // Whether the Cpp1 text of `object`, an object, names another declaration
-    // by the object's own name: only qualified, as `::k` or `n::k`, since an
-    // unqualified one is its declarator or reads itself, which is an error.
-    const auto names_own_name = [&](const ir_declaration& object, const line_text& rendered) {
-        const auto qualified = "::" + object.name;
+    // The names by which `rendered`, the Cpp1 text of `declaration`, an object
+    // or a type, names only itself or its members: its own name, its
+    // declarator, since an object that reads itself is an error, and for a
+    // type its members' names, which hide an outer declaration in it, unless
+    // one is qualified as another declaration's, `::k` or `n::k`, not a type's
+    // member's, `t::k` or `v<int>::k`.
+    const auto own_names = [&](const ir_declaration& declaration, const line_text& rendered) {
+        auto names = std::set<std::string>{declaration.name};
+        if (is_type(declaration)) {
+            ir_detail::visit_declarations(declaration.members, [&](const ir_declaration& member) {
+                names.insert(member.name);
+            });
+        }
         for (const auto& piece : rendered.pieces()) {
             const auto& text = piece.text;
-            for (auto at = text.find(qualified); at != std::string::npos;
-                 at = text.find(qualified, at + 1)) {
-                const auto end = at + qualified.size();
-                if (end == text.size() || !detail::is_identifier_continue(text[end])) return true;
+            for (auto at = text.find("::"); at != std::string::npos; at = text.find("::", at + 2)) {
+                auto end = at + 2;
+                while (end < text.size() && detail::is_identifier_continue(text[end])) ++end;
+                auto begin = at;
+                while (begin > 0 && detail::is_identifier_continue(text[begin - 1])) --begin;
+                if ((at == 0 || text[at - 1] != '>') &&
+                    !type_names.contains(text.substr(begin, at - begin))) {
+                    names.erase(text.substr(at + 2, end - at - 2));
+                }
             }
         }
-        return false;
+        return names;
     };
     // Whether `rendered` names a member of `name`, as `name::m` or
     // `name<int>::m`, which needs that type complete.
@@ -5696,9 +5709,10 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 if (!is_type(*object) && !is_namespace(*object)) {
                     names.merge(called_operators(*object));
                 }
+                const auto checks_own = object->kind == declaration_kind::object || is_type(*object);
+                const auto own = checks_own ? own_names(*object, value.text) : std::set<std::string>{};
                 for (const auto& name : names) {
-                    if (name == object->name && (object->kind != declaration_kind::object ||
-                                                 !names_own_name(*object, value.text))) {
+                    if (checks_own ? own.contains(name) : name == object->name) {
                         continue;
                     }
                     for (auto [other, last] = entries.objects.equal_range(name); other != last;
@@ -5975,8 +5989,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         // A function names itself, as the identifiers of its declaration do
         // unless it is an operator.
         if (user.kind == declaration_kind::function) names.insert(user.name);
-        else if (user.kind == declaration_kind::object && !names_own_name(user, rendered)) {
-            names.erase(user.name);
+        else if (user.kind == declaration_kind::object || is_type(user)) {
+            const auto own = own_names(user, rendered);
+            std::erase_if(names, [&](const auto& name) { return own.contains(name); });
         }
         if (!is_type(user) && !is_namespace(user)) names.merge(called_operators(user));
         for (const auto& name : names) {

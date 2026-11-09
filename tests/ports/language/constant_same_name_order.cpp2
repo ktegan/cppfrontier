@@ -1,9 +1,12 @@
 // Source: hello-world.md "Order-independent by default": a namespace-scope
-// `==` constant moves before an earlier declaration that names it. A
-// constant's own name in its declaration is its declarator, and names another
-// constant of that name only qualified. So `k` does not pull `ns::k`, which
-// reads `::k`, ahead of itself, and `a` pulls `ns2::j`, which pulls the later
-// `::j`, ahead of it. Upstream emits `a` and `ns2::j` before what they read.
+// `==` constant moves before an earlier declaration that names it, and a type
+// before an earlier constant that names its member. A constant's own name in
+// its declaration is its declarator, and a type's member's name in it names
+// that member; either names another declaration of that name only qualified,
+// and not as a type's member. So `k` does not pull `ns::k`, which reads `::k`,
+// ahead of itself, `a` pulls `ns2::j`, which pulls the later `::j`, ahead of
+// it, and `t` and `u`, whose members are named `n`, move before `n`. Upstream
+// emits the declarations in source order, before what they read.
 k: int == 3;
 ns: namespace = {
     k: int == ::k + 1;
@@ -14,6 +17,15 @@ ns2: namespace = {
     j: int == ::j + 1;
 }
 j: int == 6;
+n: int == t::n + 1;
+t: type = {
+    public n: int == u::n * 2;
+}
+u: type = {
+    public n: int == 5;
+    public m: int == n * 3;
+}
 main: () = {
     std::cout << k << " " << ns::k << " " << ns::m << " " << a << " " << ns2::j << "\n";
+    std::cout << n << " " << t::n << " " << u::m << "\n";
 }
