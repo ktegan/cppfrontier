@@ -3677,16 +3677,13 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 ? std::string{"constexpr "}
                 : std::string{"inline constexpr "};
             const auto name = render_name(declaration.name);
-            // A typed value is list-initialized, as a typed object is, so it
-            // may call an explicit constructor.
-            const auto braced = !declaration.type.is_wildcard();
+            // The value is list-initialized, as an object's is, so a typed one
+            // may call an explicit constructor and a list is never a comma.
             auto result = render_template_prefix(declaration) +
                 render_constraint(declaration, scopes) + storage + (declaration.type.is_wildcard()
                     ? render_deduced_type(declaration.type) + " " + name
                     : render_cpp1_type_declaration(declaration.type, name)) +
-                (braced ? " " + render_object_initializer(declaration.alias, expression_options)
-                        : " = " + render_cpp1_expression(declaration.alias, expression_options)) +
-                ";";
+                " " + render_object_initializer(declaration.alias, expression_options) + ";";
             if (const auto assertion = deduced_constraint_assertion(declaration.type, name);
                 !assertion.empty()) {
                 result += "\n" + assertion;
