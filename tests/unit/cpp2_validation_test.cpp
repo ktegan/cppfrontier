@@ -1423,9 +1423,12 @@ TEST_CASE("a run of statements in a type or namespace body is reported at its fi
                    "    for v do (e) { }\n}\nN: namespace = {\n    f(1);\n    g(2);\n}\n"
                    "K: namespace = {\n    ::N::f(1);\n}\nL: namespace = {\n    p* = 1;\n"
                    "    N::p* = 1;\n}\n") ==
-          list{"3 statement-scope", "4 missing-declaration-separator", "5 statement-scope",
-               "8 cpp1-prefix-increment", "10 statement-scope", "13 statement-scope",
+          list{"3 statement-scope", "8 cpp1-prefix-increment", "10 statement-scope", "13 statement-scope",
                "17 statement-scope", "20 statement-scope"});
+    // `static_assert` begins a statement, and after one so does `name = value`.
+    CHECK(reported("t: type = {\n    static_assert(true);\n    x = 1;\n    static_assert(1 > 0);\n"
+                   "    y: int = 0;\n    y = 2;\n}\n") ==
+          list{"2 statement-scope", "6 missing-declaration-separator"});
     CHECK(translates("t: type = {\n    f(1);\n}\n").diagnostics.front().message ==
           "a statement must be inside a function body - a type body holds only declarations");
     // A name that a declaration's ':' does not follow is still reported as such.

@@ -147,10 +147,11 @@ private:
     auto skip_declaration() -> void { skip_member(index_); }
 
     // Whether a member begins a statement rather than a declaration: at a
-    // statement keyword, `++`, `--`, `::` or a dereference `p*`, or at a name
-    // that a call, subscript, member, scope or an operator other than `=`
-    // follows; `name = value` reads as a declaration missing its ':'.
-    auto begins_member_statement() const -> bool {
+    // statement keyword, `static_assert`, `++`, `--`, `::` or a dereference
+    // `p*`, or at a name that a call, subscript, member, scope or an operator
+    // other than `=` follows. `name = value` reads as a declaration missing its
+    // ':', except after a statement.
+    auto begins_member_statement(bool after_statement) const -> bool {
         if (at_eof()) return false;
         const auto& current = token_at(index_);
         constexpr auto keywords = std::array<std::string_view, 8>{
@@ -158,7 +159,7 @@ private:
         if (current.kind == token_kind::keyword && !current.escaped_identifier) {
             return std::ranges::find(keywords, current.text) != keywords.end();
         }
-        if (current.text == "++" || current.text == "--" || current.text == "::" ||
+        if (current.text == "static_assert" || current.text == "++" || current.text == "--" || current.text == "::" ||
             current.kind == token_kind::pointer_dereference) {
             return true;
         }
@@ -166,7 +167,8 @@ private:
         constexpr auto continuations = std::array<std::string_view, 18>{
             "(", "[", ".", "::", "->", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=",
             ">>=", "<<", "++", "--"};
-        return std::ranges::find(continuations, token_at(index_ + 1).text) != continuations.end();
+        return std::ranges::find(continuations, token_at(index_ + 1).text) != continuations.end() ||
+            (after_statement && token_at(index_ + 1).text == "=");
     }
 
     // An operator Cpp2 cannot declare is diagnosed and skipped, through its
@@ -856,7 +858,7 @@ private:
             }
             if (skip_unsupported_operator()) continue;
             if (skip_misplaced_statement()) continue;
-            if (begins_member_statement()) {
+            if (begins_member_statement(after_statement)) {
                 if (!std::exchange(after_statement, true)) {
                     add_diagnostic("statement-scope", token_at(index_).span,
                                    "a statement must be inside a function body - a " +
