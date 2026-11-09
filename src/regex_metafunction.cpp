@@ -603,7 +603,7 @@ auto is_quantified(const token_ptr& token) -> bool {
         dynamic_cast<const empty_token*>(list->tokens[1].get()) && is_quantified(list->tokens[0]);
 }
 
-// Merges adjacent characters into one token.
+// Merges adjacent characters of the same case sensitivity into one token.
 auto post_process_list(token_vec& list) -> void {
     for (auto merge = list.begin(); merge != list.end(); ++merge) {
         auto* target = dynamic_cast<char_token*>(merge->get());
@@ -611,7 +611,7 @@ auto post_process_list(token_vec& list) -> void {
         auto combine = merge + 1;
         while (combine != list.end()) {
             const auto* source = dynamic_cast<const char_token*>(combine->get());
-            if (!source) break;
+            if (!source || source->ignore_case != target->ignore_case) break;
             target->append(*source);
             combine = list.erase(combine);
         }

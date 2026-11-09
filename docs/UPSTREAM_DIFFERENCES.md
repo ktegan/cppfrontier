@@ -1058,6 +1058,8 @@ these differences.
   where upstream emits Cpp1 that does not compile, and the POSIX classes are
   Perl's: `[:digit:]` and negated ones such as `[:^alpha:]`, which upstream
   rejects. With `i`, `[:^upper:]` and `[:^lower:]` match no letter, as in Perl.
+- With `i`, `@regex` matches a letter after an escape such as `\n` in either
+  case (`/\na/i` matches `\nA`); upstream matches it in its own case only.
 - `@regex` objects' `search(str, start)`, `match(str, start)` and
   `find_all(f, str, start)`, also with a length, search `str` from `start` as
   Perl does from pos(): `\G` matches at `start`, `^`, `\A`, `\b` and

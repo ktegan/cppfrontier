@@ -2,9 +2,11 @@
 // perlrebackslash, "Octal escapes" and "Hexadecimal escapes": a group's
 // modifiers apply from its first character, so with `x` set inside a group
 // the whitespace at its start is skipped and with `x` cleared it is matched,
-// and blanks may surround the digits of `\x{...}` and `\o{...}`. Each line was
+// and blanks may surround the digits of `\x{...}` and `\o{...}`. With `i`, a
+// letter after an escape such as `\n` matches either case. Each line was
 // checked against perl 5.40. Upstream cppfront reads the first character of
-// such a group with the modifiers outside it, and rejects the blanks.
+// such a group with the modifiers outside it, rejects the blanks, and matches
+// the letter after `\n` in its case only.
 #include <iostream>
 
 show: (name: std::string, r) = {
@@ -26,6 +28,7 @@ m: @regex type = {
     regex_case := R"((?i: a))";
     regex_hex := R"(\x{ 41 }\x{	42	})";
     regex_octal := R"([\o{ 103 }-\x{ 45 }]+)";
+    regex_escape_case := R"(/\na\-b/i)";
 }
 
 main: () = {
@@ -39,4 +42,5 @@ main: () = {
     show("case", v.regex_case.search("A A"));
     show("hex", v.regex_hex.search("xAB"));
     show("octal", v.regex_octal.search("ABCDEF"));
+    show("escape case", v.regex_escape_case.search("x\nA-B"));
 }
