@@ -893,6 +893,9 @@ leaves open.
   default initializer, as in `x: int = y;` before `y` or
   `this: B = (b_member);`, is `use-before-initialization`; a mention in a
   compile-time context and a member function call are not reads.
+  A skipped `member = _;` or `Base = _;` takes the default initializer; one
+  without a default initializer is `member-not-initialized`, since only an
+  assignment (`inout this`) may leave a member as it is.
 - **`unevaluated` contracts** are never evaluated and emit nothing, so only
   their grammar is checked: nothing they mention is a read or a use, as in
   `pre<unevaluated>(x > 0)` on an `out` parameter `x`, or

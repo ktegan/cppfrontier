@@ -454,6 +454,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   with a default initializer included, are initialized in declaration
   order, after the preconditions. Upstream emits the read of the
   uninitialized member.
+- In a constructor, `member = _;` or `Base = _;` for a member or base
+  without a default initializer is `member-not-initialized`: only an
+  assignment may skip setting one. Upstream leaves it uninitialized.
 - A capture of `that` whole, `that$`, in a copy constructor
   (`operator=: (out this, that)`), in a function expression or a
   postcondition, is `copy-captures-that`: copying `that`

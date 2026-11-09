@@ -1618,7 +1618,22 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
             const auto value = statement == nullptr ? std::nullopt
                 : is_base_member(*object) ? base_initializer(*statement, object->type.text)
                 : member_initializer(*statement, object->name);
-            if (value) {
+            // A constructor sets a member it skips from its default initializer.
+            const auto skips_uninitialized = value && *value == "_" && !is_assignment &&
+                object->body.empty();
+            if (skips_uninitialized) {
+                ++next;
+                if (!function.is_generated && !object->is_generated) {
+                    const auto& base_or_name =
+                        is_base_member(*object) ? object->type.text : object->name;
+                    diagnostics.push_back({
+                        "member-not-initialized", diagnostic_severity::error, statement->span,
+                        "in operator=, '" + base_or_name + " = _;' leaves '" + base_or_name +
+                        "' uninitialized, since it does not have a default initializer - only "
+                        "an assignment ('inout this') may skip setting a member"});
+                }
+            }
+            else if (value) {
                 ++next;
                 if (*value != "_") {
                     initializers.push_back({as_base ? base_type(*object) : object->name,
