@@ -296,6 +296,46 @@ auto token_cursor::source_at(source_position begin, source_position end) const -
     return result;
 }
 
+auto token_cursor::locate_rewritten(parsed_expression& text, source_position begin) const
+    -> void {
+    if (replacements_ == nullptr || replacements_->empty()) return;
+    const auto key = [](source_position value) { return std::pair{value.line, value.column}; };
+    auto next = std::lower_bound(replacements_->begin(), replacements_->end(), begin,
+        [&](const auto& replacement, source_position value) {
+            return key(replacement.span.begin) < key(value);
+        });
+    auto at = begin;
+    const auto advance = [&](std::string_view spelled) {
+        for (const auto value : spelled) {
+            at.column = value == '\n' ? 1 : at.column + 1;
+            if (value == '\n') ++at.line;
+        }
+    };
+    auto rewritten = std::vector<rewritten_token>{};
+    const auto& tokens = text.tree().tokens;
+    for (auto index = std::size_t{0}; index < tokens.size() && next != replacements_->end();
+         ++index) {
+        const auto& value = tokens[index];
+        while (next != replacements_->end() && key(next->span.begin) < key(at)) ++next;
+        // The replacement may begin before the end of `leading`, which holds a
+        // space that `source_at` adds before it.
+        const auto before = at;
+        advance(value.leading);
+        if (next != replacements_->end() && next->text == value.text &&
+            key(before) <= key(next->span.begin) && key(next->span.begin) <= key(at)) {
+            rewritten.push_back({index, next->span,
+                                 value.kind == expression_token_kind::string
+                                     ? source_->text_between(next->span.begin, next->span.end)
+                                     : std::string{}});
+            at = next->span.end;
+            ++next;
+            continue;
+        }
+        advance(value.spelling.empty() ? value.text : value.spelling);
+    }
+    if (!rewritten.empty()) text.rewrite(std::move(rewritten));
+}
+
 auto token_cursor::quoted(const token& written) const -> std::string {
     auto text = source_->text_between(written.span.begin, written.span.end);
     return text.empty() ? written.text : text;
@@ -1149,15 +1189,8 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
                 inner = expression_problem{"incomplete-expression", at, parsed.tokens[at].text};
             }
             if (inner) {
-                auto at = inner->offset.value_or(0);
-                for (std::size_t token = 0; token <= inner->token; ++token) {
-                    const auto& value = parsed.tokens[token];
-                    at += value.leading.size();
-                    if (token < inner->token) {
-                        at += (value.spelling.empty() ? value.text : value.spelling).size();
-                    }
-                }
-                inner->offset = interpolated_offset(literal, ordinal, at);
+                inner->offset = interpolated_token_offset(literal, ordinal, parsed, inner->token,
+                                                          inner->offset.value_or(0));
                 inner->token = index;
                 return inner;
             }
@@ -1411,19 +1444,8 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
         // written.
         const auto written = quoted(found);
         const auto& spelled = tree.tokens[problem->token].text;
-        auto offset = problem->offset;
-        if (offset && written != spelled) {
-            const auto shorter = std::min(written.size(), spelled.size());
-            auto prefix = std::size_t{0};
-            while (prefix < shorter && written[prefix] == spelled[prefix]) ++prefix;
-            auto suffix = std::size_t{0};
-            while (suffix < shorter - prefix &&
-                   written[written.size() - 1 - suffix] == spelled[spelled.size() - 1 - suffix]) {
-                ++suffix;
-            }
-            if (*offset >= spelled.size() - suffix) *offset += written.size() - spelled.size();
-            else if (*offset >= prefix) offset.reset();
-        }
+        const auto offset = problem->offset
+            ? detail::written_offset(written, spelled, *problem->offset) : std::nullopt;
         if (offset) {
             const auto advance = [](source_position position, std::string_view text) {
                 for (const auto value : text) {

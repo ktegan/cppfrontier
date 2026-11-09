@@ -1189,6 +1189,10 @@ TEST_CASE("a problem in an interpolation is reported at its token",
     // Between two renames, at the literal's start.
     CHECK(rejects_once(in_body("s := \"(:() = 1;())$ (x y)$ (:() = 2;())$\";"),
                        "juxtaposed-operands", 4, 10));
+    // Each check of an interpolation, after a function expression.
+    CHECK(rejects_once(in_body("s := \"(:() = 1;())$ (static_cast<int>(y))$\";"), "cpp1-cast",
+                       4, 26));
+    CHECK(rejects_once(in_body("s := \"(:() = 1;())$ (y$)$\";"), "unsupported-capture", 4, 27));
 }
 
 TEST_CASE("a diagnostic quotes a capture as written", "[validation][captures][hunt]") {

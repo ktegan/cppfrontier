@@ -412,6 +412,24 @@ inline auto format_colon(std::string_view expression) -> std::size_t {
     return std::string_view::npos;
 }
 
+// The offset in `written` of `offset` in `spelled`, which renames parts of
+// it between a common prefix and suffix, or nullopt for one between them.
+inline auto written_offset(std::string_view written, std::string_view spelled,
+                           std::size_t offset) -> std::optional<std::size_t> {
+    if (written == spelled) return offset;
+    const auto shorter = std::min(written.size(), spelled.size());
+    auto prefix = std::size_t{0};
+    while (prefix < shorter && written[prefix] == spelled[prefix]) ++prefix;
+    auto suffix = std::size_t{0};
+    while (suffix < shorter - prefix &&
+           written[written.size() - 1 - suffix] == spelled[spelled.size() - 1 - suffix]) {
+        ++suffix;
+    }
+    if (offset >= spelled.size() - suffix) return offset + written.size() - spelled.size();
+    if (offset >= prefix) return std::nullopt;
+    return offset;
+}
+
 // Splits `expression:format` at its format colon.
 inline auto split_interpolation(std::string_view expression)
     -> std::pair<std::string_view, std::optional<std::string_view>> {

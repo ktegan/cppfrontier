@@ -705,8 +705,18 @@ auto offset_at(const token& value, source_position position) -> std::size_t {
 
 }
 
-auto parser_detail::interpolation_tokens(const token& value) -> std::vector<token_list> {
+auto parser_detail::interpolation_tokens(const token& value, std::string_view written)
+    -> std::vector<token_list> {
     auto result = std::vector<token_list>{};
+    // An offset in the text of `value` is mapped to one in its spelling, and a
+    // token between renamed parts is at the literal.
+    auto shown = value;
+    if (!written.empty()) shown.text = written;
+    const auto at = [&](std::size_t offset) {
+        const auto mapped = written.empty() ? std::optional{offset}
+                                            : detail::written_offset(written, value.text, offset);
+        return mapped ? position_at(shown, *mapped) : value.span.begin;
+    };
     const auto raw = value.text.starts_with("$R");
     for (const auto& [open, close] : detail::scan_interpolations(value.text).parts) {
         auto expression = std::string{};
@@ -720,20 +730,19 @@ auto parser_detail::interpolation_tokens(const token& value) -> std::vector<toke
         origin.push_back(close);
         expression.resize(detail::split_interpolation(expression).first.size());
         origin.resize(expression.size() + 1);
-        const auto begin = position_at(value, open + 1);
-        const auto source = source_text{std::string(begin.column - 1, ' ') + expression};
+        // Tokenized after spaces to the column the expression begins at.
+        const auto pad = std::size_t{position_at(value, open + 1).column - 1};
+        const auto source = source_text{std::string(pad, ' ') + expression};
         const auto lines = static_cast<std::uint32_t>(
             std::count(expression.begin(), expression.end(), '\n'));
         auto& tokens = result.emplace_back(tokenize(source, 1, lines + 2));
+        const auto place = [&](source_position position) {
+            const auto offset = source.line_starts()[position.line - 1] + position.column - 1;
+            return at(origin[std::min(offset - std::min(offset, pad), origin.size() - 1)]);
+        };
         for (auto& moved : tokens) {
-            moved.span.begin.line += begin.line - 1;
-            moved.span.end.line += begin.line - 1;
-            if (raw) continue;
-            const auto after = [&](std::uint32_t column) {
-                return position_at(value, origin[column - begin.column]).column;
-            };
-            moved.span.begin.column = after(moved.span.begin.column);
-            moved.span.end.column = after(moved.span.end.column);
+            moved.span.begin = place(moved.span.begin);
+            moved.span.end = place(moved.span.end);
         }
     }
     return result;

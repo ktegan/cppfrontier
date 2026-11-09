@@ -236,7 +236,7 @@ TEST_CASE("a constructor reads only the members initialized before",
     CHECK(reads("x = y; y = 2;") == std::vector<std::string>{"member y@43"});
     CHECK(reads("x = this.y; y = 2;") == std::vector<std::string>{"member y@43"});
     CHECK(reads("x = x + 1; y = 2;") == std::vector<std::string>{"member x@43"});
-    CHECK(reads("x = \"(y)$\"; y = 2;") == std::vector<std::string>{"member y@43"});
+    CHECK(reads("x = \"(y)$\"; y = 2;") == std::vector<std::string>{"member y@45"});
     CHECK(reads("x = 1; y = x + a; z = y; std::cout << y;").empty());
     // A member with a default initializer is initialized at its position too.
     CHECK(reads("x = 1; y = x + z + a; z = y;") == std::vector<std::string>{"member z@54"});
@@ -1013,9 +1013,30 @@ TEST_CASE("a mixed-sign comparison is reported at its left operand",
                   "    return s > 0 &&\n"
                   "        s < 10;\n"
                   "}\n") == "2:12 3:9 ");
-    // In an interpolation, at the string.
-    CHECK(columns("f: (s: std::size_t) = std::cout << \"(s > 0)$\";\n") == "1:36 ");
+    // In an interpolation, also in a string literal there, at the operand.
+    CHECK(columns("f: (s: std::size_t) = std::cout << \"(s > 0)$\";\n") == "1:38 ");
+    CHECK(columns("f: (s: std::size_t) = std::cout << \"a (\\\"b (s > 0)$\\\")$\";\n") ==
+          "1:45 ");
+    CHECK(columns("f: (s: std::size_t) = std::cout << \"(:() -> int = 1;())$ (s > 0)$\";\n") ==
+          "1:59 ");
     CHECK(columns("f: (s: std::size_t) pre(s >= 1) = { }\n") == "1:25 ");
+}
+
+TEST_CASE("a read in an interpolation is reported at its name",
+          "[safety][initializers][interpolation][hunt]") {
+    const auto column = [](const std::string& body) {
+        const auto result = cppfrontier::translator{}.translate_source(
+            "main: () = {\n    x: int;\n    " + body + "\n    x = 1;\n}\n");
+        REQUIRE(result.diagnostics.size() == 1);
+        CHECK(result.diagnostics.front().code == "use-before-initialization");
+        return result.diagnostics.front().span.begin.column;
+    };
+    CHECK(column("s := \"a (x)$\";") == 14);
+    CHECK(column("s := \"(1)$ (\\\"(x + 1)$\\\")$\";") == 20);
+    CHECK(column("s := $R\"((1)$ (x:>3)$)\";") == 20);
+    // After a function expression, which the text names.
+    CHECK(column("s := \"(:() -> int = 1;())$ (x)$\";") == 33);
+    CHECK(column("_ = std::max(:() -> int = 1;(), x);") == 37);
 }
 
 TEST_CASE("an uninitialized local is reported once, whichever path reports it",

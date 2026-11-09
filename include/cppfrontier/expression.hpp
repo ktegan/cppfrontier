@@ -220,8 +220,17 @@ struct type_operand_use final {
 
 [[nodiscard]] auto find_stray_for(const expression_text& text) -> std::optional<std::size_t>;
 
+// A token of an expression's text that stands for other source text: a
+// function expression's name, a capture's, or a string literal whose
+// interpolations name them, which keeps its spelling as written.
+struct rewritten_token final {
+    std::size_t token = 0;
+    source_span span;
+    std::string written;
+};
+
 // Expression source text and its parse. Text taken from the source as written
-// knows where it begins.
+// knows where it begins, and which of its tokens stand for other source text.
 class parsed_expression final {
 public:
     parsed_expression() = default;
@@ -238,12 +247,20 @@ public:
     // The source position of token `index` of the tree, when the text knows where it begins.
     [[nodiscard]] auto position_of(std::size_t index) const -> std::optional<source_position>;
     // Forgets where the text begins, as for generated text, whose source is not the file's.
-    auto forget_position() noexcept -> void { begin_.reset(); }
+    auto forget_position() noexcept -> void {
+        begin_.reset();
+        rewritten_.clear();
+    }
+    // The tokens that stand for other source text, in order.
+    auto rewrite(std::vector<rewritten_token> tokens) -> void { rewritten_ = std::move(tokens); }
+    // How token `index` is written when it stands for other source text, or null.
+    [[nodiscard]] auto rewritten(std::size_t index) const -> const rewritten_token*;
 
 private:
     std::string source_;
     expression_text tree_;
     std::optional<source_position> begin_;
+    std::vector<rewritten_token> rewritten_;
 };
 
 }

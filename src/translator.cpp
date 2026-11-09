@@ -320,7 +320,7 @@ translation_result translator::translate_source(const std::string& source_data,
         result.diagnostics.insert(result.diagnostics.end(), extracted.diagnostics.begin(),
                                   extracted.diagnostics.end());
         auto validation_issues = validate_cpp2(section_tokens, result.options.experiments,
-                                               extracted.expressions);
+                                               extracted.expressions, &source);
         result.diagnostics.insert(result.diagnostics.end(), validation_issues.begin(),
                                   validation_issues.end());
         all_tokens.insert(all_tokens.end(), section_tokens.begin(), section_tokens.end());

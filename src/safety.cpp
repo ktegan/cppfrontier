@@ -150,7 +150,8 @@ struct local_use final {
     // children: an inspect alternative, and an operand after the first of
     // `&&` or `||`.
     std::vector<std::pair<const expression*, std::size_t>> choices;
-    // Where a mention in a capture `x$` is, which `token` does not say.
+    // Where a mention in a capture `x$` or an interpolation is, which `token`
+    // does not say.
     std::optional<source_span> span;
     // The token indices from the outermost text, as `mention::path`.
     std::vector<std::size_t> path;
@@ -475,11 +476,44 @@ auto token_span(const parsed_expression& text, std::size_t token, source_span fa
     return {*begin, end};
 }
 
-// The span of `value`, a mention in `text`: a capture's in the capture.
+// The span of the name that the mention `path` of `text` names in an
+// interpolation of a string literal, or nullopt for one outside a literal.
+auto interpolated_span(const parsed_expression& text, const std::vector<std::size_t>& path)
+    -> std::optional<source_span> {
+    const auto& tokens = text.tree().tokens;
+    if (path.size() < 3 || path.front() >= tokens.size() ||
+        tokens[path.front()].kind != expression_token_kind::string) {
+        return std::nullopt;
+    }
+    const auto begin = text.position_of(path.front());
+    const auto& literal = tokens[path.front()].text;
+    auto found = interpolated_path_offset(literal, std::span{path}.subspan(1));
+    // A literal that names function expressions or captures is written otherwise.
+    const auto* rewritten = text.rewritten(path.front());
+    const auto& written = rewritten != nullptr ? rewritten->written : literal;
+    if (found && written != literal) {
+        const auto at = detail::written_offset(written, literal, found->first);
+        if (at) found->first = *at;
+        else found.reset();
+    }
+    if (!begin || !found) return std::nullopt;
+    auto result = source_span{*begin, *begin};
+    for (const auto value : std::string_view{written}.substr(0, found->first)) {
+        result.begin.column = value == '\n' ? 1 : result.begin.column + 1;
+        if (value == '\n') ++result.begin.line;
+    }
+    result.end = result.begin;
+    result.end.column += static_cast<std::uint32_t>(found->second);
+    return result;
+}
+
+// The span of `value`, a mention in `text`: a capture's in the capture, and
+// one in an interpolation in it.
 auto mention_span(const parsed_expression& text, const mention& value, source_span fallback)
     -> source_span {
-    return value.capture != nullptr ? token_span(*value.capture, value.token, fallback)
-                                    : token_span(text, value.path.front(), fallback);
+    if (value.capture != nullptr) return token_span(*value.capture, value.token, fallback);
+    return interpolated_span(text, value.path)
+        .value_or(token_span(text, value.path.front(), fallback));
 }
 
 // Joins the move state of another path into `result`.
@@ -776,6 +810,7 @@ auto uses_of_locals(const parsed_expression& text, const analysis_state& state,
         use.unmoved = passes && value.role != mention_role::moved && context.unmoved != nullptr &&
             context.unmoved->contains(entry);
         locate_use(text.tree(), value.path.front(), use);
+        if (value.capture == nullptr) use.span = interpolated_span(text, value.path);
         if (value.capture != nullptr) {
             if (const auto begin = value.capture->position_of(value.token)) {
                 auto end = *begin;
@@ -3506,7 +3541,7 @@ private:
                 ? "a comparison chain must be all < and <=, all > and >=, or all ==" : nullptr;
             if (!has('\0') && message != nullptr) {
                 diagnostics_.push_back({"comparison-chain", diagnostic_severity::error,
-                    located_ != nullptr ? token_span(*located_, node.first, span) : span,
+                    span_of(node.first, span),
                     message});
             }
         }
@@ -3525,14 +3560,14 @@ private:
         if (node.kind == expression_kind::literal) {
             for (auto index = node.first; index < node.last; ++index) {
                 if (text.tokens[index].kind != expression_token_kind::string) continue;
-                // A comparison in an interpolation is reported at the string.
-                const auto* located = std::exchange(located_, nullptr);
-                const auto at = located != nullptr ? token_span(*located, index, span) : span;
-                for (const auto& nested : interpolated_expressions(text.tokens[index].text)) {
-                    const auto interpolated = parse_expression_text(nested);
+                const auto at = span_of(index, span);
+                const auto nested = interpolated_expressions(text.tokens[index].text);
+                for (auto ordinal = std::size_t{0}; ordinal < nested.size(); ++ordinal) {
+                    const auto interpolated = parse_expression_text(nested[ordinal]);
+                    path_.insert(path_.end(), {index, ordinal});
                     check(interpolated, interpolated.root, at, point);
+                    path_.resize(path_.size() - 2);
                 }
-                located_ = located;
             }
         }
         for (const auto& child : node.children) check(text, child, span, point);
@@ -3590,7 +3625,7 @@ private:
             return;
         }
         diagnostics_.push_back({"type-subject-value", diagnostic_severity::error,
-            located_ != nullptr ? token_span(*located_, pattern.first, span) : span,
+            span_of(pattern.first, span),
             "'" + text.tokens[subject.first].text + "' is a type, so it cannot be tested "
             "against a value - after 'is', write a type, a template or a concept"});
     }
@@ -3624,7 +3659,7 @@ private:
             ? "write '" + text.tokens[literal.first].text + "u' for an unsigned literal, "
             : std::string{};
         diagnostics_.push_back({"mixed-sign-comparison", diagnostic_severity::error,
-            located_ != nullptr ? token_span(*located_, left.first, span) : span,
+            span_of(left.first, span),
             "'" + text.tokens[left.first].text + " " + op + " " + text.tokens[right.first].text +
             "' is a mixed signed/unsigned comparison, which is unsafe - " + suffix +
             "use 'as' to change the signedness of one operand, or " + opt_out + " to opt out"});
@@ -3635,8 +3670,19 @@ private:
     bool literals_either_sign_;
     const std::map<symbol_id, std::string>& distinct_types_;
     std::vector<diagnostic>& diagnostics_;
-    // The text being checked, which locates its tokens; null in an interpolation.
+    // The text being checked, which locates its tokens, and the path from it
+    // to the interpolation being checked, as a mention's path.
     const parsed_expression* located_ = nullptr;
+    std::vector<std::size_t> path_;
+
+    // Where token `token` of the text or interpolation being checked is.
+    auto span_of(std::size_t token, source_span span) const -> source_span {
+        if (located_ == nullptr) return span;
+        if (path_.empty()) return token_span(*located_, token, span);
+        auto path = path_;
+        path.push_back(token);
+        return interpolated_span(*located_, path).value_or(span);
+    }
 };
 
 // The `@newtype`, `@quantity` and `@unit` types, which do not convert to each
@@ -3958,22 +4004,27 @@ auto check_namespace_object_reads(const ir_program& program, const scope_model& 
                  value.name());
         }, &program.function_expressions);
         // A qualified name, `N::x`, is no mention, also in a capture. `located`
-        // is the text that holds `in`'s tokens, or null in an interpolation,
-        // which `at` locates.
+        // is the text that holds `in`'s tokens, or, with a `path` as a
+        // mention's, the interpolation in it that does.
         const auto qualified = [&](const auto& self, const parsed_expression* located,
-                                   const expression_text& in, const expression& node,
-                                   source_span at) -> void {
+                                   const std::vector<std::size_t>& path, const expression_text& in,
+                                   const expression& node, source_span at) -> void {
+            const auto span_of = [&](std::size_t token) {
+                if (path.empty()) return token_span(*located, token, at);
+                auto inner = path;
+                inner.push_back(token);
+                return interpolated_span(*located, inner).value_or(at);
+            };
             if (node.kind == expression_kind::name) {
                 const auto name = name_spelling(in, node);
                 if (name.find("::") != name.npos) {
-                    read(in, located != nullptr ? token_span(*located, node.first, at) : at,
-                         node.last, name);
+                    read(in, span_of(node.first), node.last, name);
                 }
                 else if (const auto* found = is_function_expression_name(name)
                              ? find_function_expression(program.function_expressions, name)
                              : nullptr) {
                     for (const auto& capture : found->captures) {
-                        self(self, &capture.expression, capture.expression.tree(),
+                        self(self, &capture.expression, {}, capture.expression.tree(),
                              capture.expression.tree().root, at);
                     }
                 }
@@ -3982,10 +4033,12 @@ auto check_namespace_object_reads(const ir_program& program, const scope_model& 
             if (node.kind == expression_kind::literal) {
                 for (auto index = node.first; index < node.last; ++index) {
                     if (in.tokens[index].kind != expression_token_kind::string) continue;
-                    for (const auto& nested : interpolated_expressions(in.tokens[index].text)) {
-                        const auto parsed = parse_expression_text(nested);
-                        self(self, nullptr, parsed, parsed.root,
-                             located != nullptr ? token_span(*located, index, at) : at);
+                    const auto nested = interpolated_expressions(in.tokens[index].text);
+                    for (auto ordinal = std::size_t{0}; ordinal < nested.size(); ++ordinal) {
+                        const auto parsed = parse_expression_text(nested[ordinal]);
+                        auto inner = path;
+                        inner.insert(inner.end(), {index, ordinal});
+                        self(self, located, inner, parsed, parsed.root, span_of(index));
                     }
                 }
                 return;
@@ -3994,11 +4047,11 @@ auto check_namespace_object_reads(const ir_program& program, const scope_model& 
                                                                         : node.children.size();
             for (auto index = std::size_t{0}; index < children; ++index) {
                 if (!compile_time_child(in, node, index)) {
-                    self(self, located, in, node.children[index], at);
+                    self(self, located, path, in, node.children[index], at);
                 }
             }
         };
-        qualified(qualified, &text, text.tree(), text.tree().root, (*reader)->span);
+        qualified(qualified, &text, {}, text.tree(), text.tree().root, (*reader)->span);
     }
 }
 

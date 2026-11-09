@@ -1332,13 +1332,25 @@ auto parsed_expression::position_of(std::size_t index) const -> std::optional<so
             }
         }
     };
+    auto rewritten = rewritten_.begin();
     for (auto token = std::size_t{0}; token < index; ++token) {
         advance(tree_.tokens[token].leading);
+        while (rewritten != rewritten_.end() && rewritten->token < token) ++rewritten;
+        if (rewritten != rewritten_.end() && rewritten->token == token) {
+            result = rewritten->span.end;
+            continue;
+        }
         const auto& spelled = tree_.tokens[token];
         advance(spelled.spelling.empty() ? spelled.text : spelled.spelling);
     }
     advance(tree_.tokens[index].leading);
     return result;
+}
+
+auto parsed_expression::rewritten(std::size_t index) const -> const rewritten_token* {
+    const auto found = std::lower_bound(rewritten_.begin(), rewritten_.end(), index,
+        [](const rewritten_token& value, std::size_t token) { return value.token < token; });
+    return found != rewritten_.end() && found->token == index ? &*found : nullptr;
 }
 
 }
