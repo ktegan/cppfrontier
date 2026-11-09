@@ -709,7 +709,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 
 ## Statements
 
-- **`throw;`** rethrows.
+- **`throw;`** rethrows. A function body `= throw(x);` is a `throw` statement,
+  not a returned value, so `f: () -> int = throw(1);` throws, and a path that
+  throws needs no `out` parameter initialized.
 - **Statement, loop and catch parameters** are passed as function
   parameters are, so only a `copy` one is declared `const`
   (`const-parameter`), and `copy` catches by value and `inout` by

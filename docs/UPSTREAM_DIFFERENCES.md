@@ -224,6 +224,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `T const&`; upstream adds the receiver's `const` again, `int const const&`,
   which does not compile.
 - `throw;` rethrows, as in Cpp1; upstream rejects it.
+- A function body `= throw(x);` throws, for any result type; upstream emits
+  `return throw(x);`, which does not compile in a function that returns a
+  value, and rejects `f: (out x: int) = throw(1);` as not initializing `x`.
 - A catch parameter may be `copy` or `inout`, `catch (inout e: E)`, but not
   `move` or `forward`; upstream requires `in`.
 - Loops of one function may share a name, and a nested loop's name hides an

@@ -2093,9 +2093,12 @@ auto has_typed_return(const ir_declaration& declaration) -> bool {
         (form == return_form::declared || form == return_form::declared_forwarding);
 }
 
+// An expression body that returns nothing, or a `throw` statement, is a statement.
 auto uses_expression_statement_body(const ir_declaration& declaration) -> bool {
+    const auto& tokens = declaration.body.tree().tokens;
     return has_void_return(declaration) || has_receiver(declaration, passing_style::out) ||
-        declaration.special_member == ir_declaration::special_member_kind::destructor;
+        declaration.special_member == ir_declaration::special_member_kind::destructor ||
+        (!tokens.empty() && tokens.front().text == "throw");
 }
 
 auto parameter_forward_constraint(const ir_declaration& declaration,

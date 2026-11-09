@@ -1700,6 +1700,13 @@ auto analyze_expression_body(const ir_declaration& declaration, analysis_state& 
             local.conditional_out = true;
         }
     }
+    // A body that throws needs no `out` parameter initialized.
+    const auto& tokens = declaration.body.tree().tokens;
+    if (!tokens.empty() && tokens.front().text == "throw") {
+        for (auto& [entry, local] : state.locals) {
+            local.initialization = initialization_state::initialized;
+        }
+    }
 }
 
 // The locals of `state` that the checked postconditions of `declaration`
