@@ -1,0 +1,18 @@
+// Experiment exclusivity (docs/EXPERIMENTS.md): a member that `d` inherits is
+// part of `this`, as its own members are, so `bump(v)` passes `this` inout to
+// the inherited `bump` while its argument reads `this.v`, through a base
+// with or without template arguments.
+// flags: -experiment=exclusivity
+// expect-error: 'this' is passed inout and also used by another argument of the same call
+
+c: @struct type = { v: int = 1; bump: (inout this, n: int) = { v += n; } }
+b: @struct <U> type = { w: U = 1; add: (inout this, n: U) = { w += n; } }
+d: @struct type = {
+    this: c = ();
+    go: (inout this) = { bump(v); }
+}
+e: @struct type = {
+    this: b<int> = ();
+    go: (inout this) = { add(w); }
+}
+main: () = { }
