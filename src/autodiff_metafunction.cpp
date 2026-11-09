@@ -930,8 +930,9 @@ public:
             if (types.empty()) {
                 ctx.error("AD: Could not find type declaration for `" + object + " with type " +
                           object_decl.decl + "`.\n"
-                          "    If cpp2 object: this is an alpha limitation, please declare it "
-                          "befor the current declaration.\n"
+                          "    If cpp2 object: this is an alpha limitation, please declare its "
+                          "type in this type or a namespace enclosing it, by its unqualified "
+                          "name.\n"
                           "    If cpp function: please add a special handling for this member "
                           "function.");
                 return;
@@ -949,7 +950,8 @@ public:
             if (functions.empty()) {
                 ctx.error("AD: Could not find function declaration for `" + function_name + "`.\n"
                           "    If cpp2 function: this is an alpha limitation, please declare it "
-                          "befor the current declaration.\n"
+                          "in this type or a namespace enclosing it, and call it by its "
+                          "unqualified name.\n"
                           "    If cpp function: please add a special handling for this "
                           "function.");
                 return;
