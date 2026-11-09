@@ -1043,7 +1043,8 @@ these differences.
   where upstream matches them (`/ a/x` does not match `a`), and so are those at
   the start of a group that sets `x` (`(?x: a)`), while a group that clears it
   matches them (upstream reads the first character with the modifiers outside
-  the group). As in Perl, an
+  the group). Whitespace is not skipped inside an escape, so `/\x 41/x` and
+  `/\k <n>/x` are errors, where upstream reads `\x41` and `\k<n>`. As in Perl, an
   unmatched `)` is an error (upstream matches it as a character), a group
   name must be a word that does not start with a digit, and the character set
   modifiers `a`, `aa` and `d`, which match ASCII as the default rules do, and

@@ -956,7 +956,7 @@ auto is_hex_digit(char c) -> bool { return std::isxdigit(static_cast<unsigned ch
 // Perl, `\x` without brackets takes at most two digits, so `\x4g` is `\x04` and `g`,
 // and blanks may surround the digits in brackets.
 auto hexadecimal_number(parse_context& ctx, int& number, bool& brackets) -> bool {
-    if (!ctx.next()) return ctx.fail("x escape without number.");
+    if (!ctx.next_no_skip()) return ctx.fail("x escape without number.");
     auto number_str = std::string{};
     brackets = ctx.current() == '{';
     if (brackets) {
@@ -981,7 +981,7 @@ auto hexadecimal_number(parse_context& ctx, int& number, bool& brackets) -> bool
 
 // The number of `\o{142}` or `\o{ 142 }`, at the `o`.
 auto octal_number(parse_context& ctx, int& number) -> bool {
-    if (!ctx.next()) return ctx.fail("o escape without number.");
+    if (!ctx.next_no_skip()) return ctx.fail("o escape without number.");
     if (ctx.current() != '{') return ctx.fail("Missing opening bracket for \\o.");
     auto number_str = std::string{};
     ctx.next();
@@ -1213,7 +1213,7 @@ auto group_ref_parse(parse_context& ctx) -> token_ptr {
     }
     else if (next_char == 'g') {
         ctx.next();
-        if (!ctx.next()) return ctx.error("Group escape without a following char.");
+        if (!ctx.next_no_skip()) return ctx.error("Group escape without a following char.");
         str += "g";
         if (ctx.current() == '{') {
             str += "{";
@@ -1227,7 +1227,7 @@ auto group_ref_parse(parse_context& ctx) -> token_ptr {
     }
     else if (next_char == 'k') {
         ctx.next();
-        if (!ctx.next()) return ctx.error("Group escape without a following char.");
+        if (!ctx.next_no_skip()) return ctx.error("Group escape without a following char.");
         str += "k";
         auto term = '\0';
         if (ctx.current() == '{') term = '}';
