@@ -813,6 +813,10 @@ private:
             // `static` declares only a function-local object; the declaration
             // after it is read on.
             const auto skip_static = [&] {
+                if (context_.diagnose_cpp1_specifier(index_)) {
+                    ++index_;
+                    return;
+                }
                 if (at_eof() || token_at(index_).text != "static" ||
                     token_at(index_).escaped_identifier ||
                     !is_declaration_name(token_at(index_ + 1))) {

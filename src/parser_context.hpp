@@ -295,6 +295,9 @@ public:
     // Reports an access specifier at `index` before a declaration outside a
     // type; returns whether there was one.
     auto diagnose_misplaced_access(std::size_t index) -> bool;
+    // Reports a Cpp1 specifier such as `virtual` or `constexpr` before a
+    // Cpp2 declaration's name.
+    auto diagnose_cpp1_specifier(std::size_t index) -> bool;
     // Reports the contract keyword `pre`, `post` or `assert` at `index` when
     // its condition follows without parentheses, as in `pre x > 0`.
     auto diagnose_unparenthesized_contract(std::size_t index) -> bool;

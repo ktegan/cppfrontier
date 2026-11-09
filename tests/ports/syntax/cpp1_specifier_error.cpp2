@@ -1,0 +1,29 @@
+// Source: declarations.md "Unified declarations": every declaration is
+// written `name : kind = statement`, so a Cpp1 specifier before the name is
+// reported with the Cpp2 spelling, at namespace, type and function scope, and
+// after an access specifier; the declaration after it is read on, so its own
+// errors are reported too.
+// expect-error: (16,5): error: 'constexpr' is not Cpp2 - '==' declares a compile-time constant or function, as 'x: int == 1;'
+// expect-error: (17,5): error: 'inline' is a Cpp1 specifier, which a Cpp2 declaration does not take
+// expect-error: (20,5): error: 'virtual' is written on a member function's 'this' parameter, as 'f: (virtual this)'
+// expect-error: (21,12): error: 'override' is written on a member function's 'this' parameter, as 'f: (override this)'
+// expect-error: (22,5): error: a constructor is explicit unless its 'this' is 'implicit', as 'operator=: (implicit out this, x: int)'
+// expect-error: (23,5): error: 'mutable' is a Cpp1 specifier, which a Cpp2 declaration does not take
+// expect-error: (26,5): error: 'const' is part of a type, written after the ':', as 'x: const int'
+// expect-error: (27,5): error: 'final' is written on a type after its ':', as 'S: final type', or on a member function's 'this' parameter, as 'f: (final this)'
+// expect-error: (28,5): error: 'volatile' is part of a type, written after the ':', as 'x: volatile int'
+N: namespace = {
+    constexpr k: int == 1;
+    inline f: () -> int = k;
+}
+B: type = {
+    virtual g: (this) -> int = 1;
+    public override h: (this) -> int = 2;
+    explicit operator=: (out this, x: int) = { }
+    mutable m: int = 0;
+}
+main: () = {
+    const x: int = 1;
+    final y := x;
+    volatile z: = y;
+}

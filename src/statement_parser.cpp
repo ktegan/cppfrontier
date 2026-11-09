@@ -536,7 +536,7 @@ auto block_parser::parse_statement(const token& current) -> step {
         return step::next;
     }
     if (statement_begin == index && !saw_expression_start &&
-        context.diagnose_misplaced_access(index)) {
+        (context.diagnose_misplaced_access(index) || context.diagnose_cpp1_specifier(index))) {
         statement_begin = ++index;
         return step::next;
     }

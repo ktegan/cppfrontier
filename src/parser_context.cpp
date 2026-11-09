@@ -858,6 +858,41 @@ auto token_cursor::diagnose_misplaced_access(std::size_t index) -> bool {
     return true;
 }
 
+auto token_cursor::diagnose_cpp1_specifier(std::size_t index) -> bool {
+    if (index + 2 >= token_count()) return false;
+    const auto& value = token_at(index);
+    const auto& word = value.text;
+    const auto is = [&](std::initializer_list<std::string_view> words) {
+        return std::find(words.begin(), words.end(), word) != words.end();
+    };
+    if (value.escaped_identifier ||
+        !is({"const", "volatile", "constexpr", "consteval", "constinit", "virtual", "override",
+             "final", "explicit", "inline", "extern", "mutable", "friend", "thread_local",
+             "register"}) ||
+        !is_declaration_name(token_at(index + 1)) ||
+        (token_at(index + 2).text != ":" && token_at(index + 2).text != ":=")) {
+        return false;
+    }
+    const auto quoted = "'" + word + "'";
+    add_diagnostic("cpp1-specifier", diagnostic_severity::error, value.span,
+        is({"const", "volatile"})
+            ? quoted + " is part of a type, written after the ':', as 'x: " + word + " int'"
+        : is({"constexpr", "consteval", "constinit"})
+            ? quoted + " is not Cpp2 - '==' declares a compile-time constant or function, "
+              "as 'x: int == 1;'"
+        : is({"virtual", "override"})
+            ? quoted + " is written on a member function's 'this' parameter, as 'f: (" + word +
+                " this)'"
+        : word == "final"
+            ? std::string{"'final' is written on a type after its ':', as 'S: final type', or "
+                          "on a member function's 'this' parameter, as 'f: (final this)'"}
+        : word == "explicit"
+            ? std::string{"a constructor is explicit unless its 'this' is 'implicit', as "
+                          "'operator=: (implicit out this, x: int)'"}
+            : quoted + " is a Cpp1 specifier, which a Cpp2 declaration does not take");
+    return true;
+}
+
 namespace {
 
 struct expression_problem final {

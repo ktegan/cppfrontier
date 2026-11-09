@@ -211,6 +211,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   nested types it names are by default. A using-directive `using N::_;` in a
   type is `using-directive-in-type`, since Cpp1 allows one only in a
   namespace or a function.
+- **Cpp1 specifiers.** A Cpp1 specifier before a declaration's name in a
+  namespace, type or function body, as `virtual f: (this)`, `const x: int`
+  or `constexpr k: int`, is `cpp1-specifier`, which names the Cpp2 spelling,
+  and the declaration after it is read on. At file scope such a line is
+  Cpp1.
 - **Conversion functions** `operator T: ...` are `conversion-function`, which
   suggests a named function or `operator=: (implicit out this, ...)`.
 - **Left to the Cpp1 compiler:** a parameter or local declared twice in one
