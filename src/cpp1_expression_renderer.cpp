@@ -360,7 +360,7 @@ public:
         const auto depth = bound_names_.size();
         for (const auto* operand : operands) {
             if (operand->kind != expression_kind::pattern_test) {
-                result.push_back({{}, render(*operand), {}});
+                result.push_back({{}, render(*operand), {}, {}, operand->first});
                 continue;
             }
             const auto parts = inspect_alternative_of(*tokens_, operand->children[1]);
@@ -368,7 +368,8 @@ public:
             auto [test, bindings] = pattern_branch(parts, subject);
             while (!bindings.empty() && bindings.back() == ' ') bindings.pop_back();
             result.push_back({render(operand->children[0]), test.empty() ? "true" : test,
-                              std::move(bindings), binding_guards(parts, subject)});
+                              std::move(bindings), binding_guards(parts, subject),
+                              operand->first});
             const auto names = bound_names(parts);
             bound_names_.insert(bound_names_.end(), names.begin(), names.end());
         }
@@ -428,6 +429,10 @@ private:
     // Positive while rendering a requires-expression, whose UFCS calls must
     // fail substitution rather than compilation.
     int requirements_ = 0;
+    // Positive while rendering an unevaluated copy of an inspect alternative's
+    // value, which stays on one line so that the evaluated copy after it keeps
+    // the value's source lines.
+    int one_line_ = 0;
     // Positive while rendering the body of an inspect expression's lambda, a
     // block scope where a lambda may capture.
     int inspect_bodies_ = 0;
@@ -450,6 +455,7 @@ private:
 
     [[nodiscard]] auto leading(std::size_t index) const -> std::string {
         const auto& value = (*tokens_)[index].leading;
+        if (one_line_ > 0 && value.find('\n') != std::string::npos) return " ";
         const auto blank = std::all_of(value.begin(), value.end(),
             [](char c) { return std::isspace(static_cast<unsigned char>(c)); });
         if (blank && (token(index) == "::" || (index > 0 && token(index - 1) == "::"))) return {};
@@ -1331,7 +1337,9 @@ private:
             const auto value = alternative_value(*parts.value, result_type);
             // The checks of the value are unevaluated, where a UFCS call cannot capture.
             ++requirements_;
+            ++one_line_;
             const auto checked = alternative_value(*parts.value, result_type);
+            --one_line_;
             --requirements_;
             --inspect_values_;
             const auto guard = parts.guard != nullptr ? render(*parts.guard) : std::string{};
