@@ -3023,6 +3023,8 @@ public:
         program_alias_decisions = &decided_;
     }
     ~program_aliases_scope() { program_alias_decisions = previous_; }
+    // Defines `member` out of line, after a late constant its value names.
+    auto define_out_of_line(const ir_declaration& member) -> void { decided_[&member] = true; }
     program_aliases_scope(const program_aliases_scope&) = delete;
     auto operator=(const program_aliases_scope&) -> program_aliases_scope& = delete;
 
@@ -4302,7 +4304,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             program.declarations.push_back(declaration);
         }
     }
-    const auto aliases_scope = program_aliases_scope{program};
+    auto aliases_scope = program_aliases_scope{program};
     const auto guides_scope = cpp1_guides_scope{source};
     auto expression_options = lowering_options{};
     expression_options.check_division_by_zero = options.check_division_by_zero;
@@ -5136,6 +5138,14 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 }
             }
             else if (alias_types.contains(&declaration)) aliases_defined_early.erase(&declaration);
+            else if (declaration.scope == declaration_scope::type_scope) {
+                // A typed constant defined in its class that names a late
+                // constant is defined out of line, with the late constants.
+                aliases_scope.define_out_of_line(declaration);
+                const auto* outermost = outermost_types.at(&declaration);
+                alias_types.emplace(&declaration, outermost);
+                type_aliases.emplace(outermost, &declaration);
+            }
             else constants_defined_late.insert(&declaration);
         };
         const auto index = [&](const ir_declaration& declaration) {
@@ -5166,7 +5176,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 alias_types.contains(&value) ||
                 (value.kind == declaration_kind::object && !value.alias.empty() &&
                  (value.scope == declaration_scope::file ||
-                  value.scope == declaration_scope::namespace_scope))) {
+                  value.scope == declaration_scope::namespace_scope ||
+                  (value.scope == declaration_scope::type_scope && !value.is_lazy &&
+                   !value.type.is_wildcard() && value.template_parameters.empty())))) {
                 index(value);
             }
         });

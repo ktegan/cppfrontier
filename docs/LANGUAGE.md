@@ -157,7 +157,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   other than as the qualifier of a constant defined in the class
   (`outer::k`, `inner::j` of a complete nested type), which it follows there,
   or as the operand of `sizeof` or `alignof` naming a complete nested type
-  (`sizeof(inner)`).
+  (`sizeof(inner)`). So is a typed one that names an alias of another type
+  defined after all type definitions (`k: int == point::origin.x;` when
+  `origin`'s value calls a function), and then what names it in turn.
   One defined after the type follows the constants its type and value name
   and the aliases of the nested types they name, as `pick: color ==
   color::green;` follows a later nested `@enum` `color`'s enumerators; a
