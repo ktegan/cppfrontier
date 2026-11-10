@@ -6,6 +6,7 @@
 #include "cpp1_type_renderer.hpp"
 #include "scope_model.hpp"
 
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <optional>
@@ -41,6 +42,11 @@ struct wrapped_parameter final {
 // each statement copy in constant time.
 class wrapped_parameter_list final {
 public:
+    wrapped_parameter_list() = default;
+    wrapped_parameter_list(std::initializer_list<wrapped_parameter> values) {
+        for (const auto& value : values) push_back(value);
+    }
+
     auto push_back(wrapped_parameter value) -> void {
         if (filter_) *this = materialized();
         if (!storage_) storage_ = std::make_shared<storage>();
