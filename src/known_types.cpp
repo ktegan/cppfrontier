@@ -228,10 +228,20 @@ auto known_types::callee_functions(const expression_text& text, const expression
     const auto* type = object ? declared_type(*object) : nullptr;
     auto members = overloads(type != nullptr ? scopes_.member(*type, name) : nullptr);
     if (!members.empty()) return {std::move(members), true};
-    // Another type, as of Cpp1 code, may have a member `f` that the call takes.
-    const auto unseen = type == nullptr &&
+    // Another type, as of Cpp1 code, or a type with such a base, may have a
+    // member `f` that the call takes.
+    auto unseen = type == nullptr &&
         (!object || (object->type.core().kind != type_kind::fundamental &&
                      pointer_depth(object->type) == 0));
+    auto types = std::vector<const scope_model::entry*>{type};
+    for (auto index = std::size_t{0}; type != nullptr && !unseen && index < types.size() &&
+         index < 16; ++index) {
+        for (const auto& base : types[index]->bases) {
+            const auto* found = declared_type({base, {types[index]->scope, types[index]->ordinal}});
+            if (found == nullptr) unseen = true;
+            else types.push_back(found);
+        }
+    }
     return {overloads(scopes_.lookup(name, point)), true, unseen};
 }
 

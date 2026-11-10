@@ -137,7 +137,8 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   in a type's `decltype`, which is rendered without lookup, where it is the
   member call `x.N::f()`. `inout-last-use` and the exclusivity check do not report
   `x.f()` for `x` of a type other than a fundamental or pointer type or one
-  declared here, which may have a member `f` they cannot see.
+  declared here with bases declared here, which may have a member `f` they
+  cannot see.
 - **Qualified UFCS.** `x.N::f(args)` is the free call `N::f(x, args)`,
   unless `N::f` is a function with a `this` parameter of a type declared
   here, or `N` is a base of the enclosing type (overloads with and without

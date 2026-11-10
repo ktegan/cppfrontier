@@ -3,8 +3,9 @@
 // as `std::string`, may call a member `f` that the translator cannot see,
 // which an rvalue may call, so a free `clear: (inout n: int)` or
 // `grow: (inout s: std::string)` of this file is not its only candidate and
-// the call is not `inout-last-use`. A receiver of a fundamental type has no
-// member, and one of a type of this file has only the members it declares.
+// the call is not `inout-last-use`, nor for a type of this file with such
+// a base. A receiver of a fundamental type has no member, and one of a type
+// of this file has only the members it and its bases declare.
 #include <iostream>
 #include <string>
 #include <vector>
@@ -13,6 +14,10 @@ clear: (inout n: int) = n = 0;
 grow: (inout s: std::string) = s += "!";
 grow: (inout v: std::vector<int>) = v.push_back(0);
 count: (s: std::string) -> std::size_t = s.size();
+text: type = {
+    this: std::string = ("text");
+    operator=: (out this) = { }
+}
 
 main: () = {
     s := std::string("abc");
@@ -24,6 +29,9 @@ main: () = {
     v := std::vector<int>(3);
     std::cout << v.size() << "\n";
     v.clear();
+    w := text();
+    std::cout << w.size() << "\n";
+    w.clear();
     n := 5;
     n.clear();
     std::cout << n << "\n";

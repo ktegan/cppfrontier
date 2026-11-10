@@ -823,8 +823,9 @@ leaves open.
   virtual function, which has no ref-qualifier, as `grow(x)` for
   `grow: (inout s: std::string)`, the call is `inout-last-use`, which
   names the fix. A UFCS call `x.f()` is diagnosed only for `x` of a
-  fundamental or pointer type or a type this translation unit declares:
-  another type, such as `std::string`, may have a member `f`. A
+  fundamental or pointer type or a type this translation unit declares
+  with bases it declares: another type, such as `std::string`, may have a
+  member `f`. A
   qualified call `x.N::f()` passes `x` to the `N::f` it names, as its
   `this` or first argument. In a `move this` function this includes the receiver, as
   in `grow()` or `this.grow()` for a member `grow: (inout this)`, and a
