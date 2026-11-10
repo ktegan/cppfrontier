@@ -9,7 +9,9 @@
 // captures by reference, so no member is moved, while one that names none, or
 // captures a member's value, leaves the moves alone. A postcondition that names
 // a member reads it after the body, so no member is moved, while one that
-// captures a member's value on entry does not.
+// captures a member's value on entry does not. A call of an `inout this`
+// member, `rename()`, passes the receiver, so `_ = this;` after it keeps it
+// from being the last use (`inout-last-use`).
 #include <iostream>
 #include <string>
 #include <vector>
@@ -96,6 +98,13 @@ box: type = {
         sink(a);
         std::cout << "  captured\n";
     }
+    rename: (inout this) = { a.name = "renamed"; }
+    renamed: (move this) = {
+        rename();
+        std::cout << "  (a.name)$\n";
+        rename();
+        _ = this;
+    }
 }
 
 main: () = {
@@ -125,4 +134,6 @@ main: () = {
     box().checked();
     std::cout << "postcondition capture\n";
     box().captured();
+    std::cout << "inout this\n";
+    box().renamed();
 }

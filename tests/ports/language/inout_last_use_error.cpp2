@@ -2,17 +2,52 @@
 // is not allowed": a definite last use is moved, and an rvalue does not bind
 // to an `inout` parameter, whose new value would be discarded. When every
 // candidate of a call in this file takes the argument in an `inout`
-// parameter other than `this` (a virtual one has no ref-qualifier), as `grow(a)`,
-// `b.grow()` and `pad(c, 1)` do, the call is diagnosed; `_ = d;` after the
-// call discards the value explicitly. `show(e)` has an `in` candidate.
+// parameter other than the `this` of a virtual function (which has no
+// ref-qualifier), as `grow(a)`, `b.grow()`, `pad(c, 1)` and `t.fill()` do, the
+// call is diagnosed; `_ = d;` after the call discards the value explicitly.
+// `show(e)` has an `in` candidate, and `v.poke()` a virtual `inout this`. In a
+// `move this` function, the receiver is passed to `fill()` and `this.fill()`,
+// and a member of a type of this file to `grow(m)` and `m.fill()`; a member
+// `s` of a Cpp1 type may be a reference, and is not diagnosed. A pack is
+// passed to an `inout` pack in `grow_all(xs...)` and in a fold, and is
+// discarded with `_ = (xs, ...);`.
 // Upstream reports a Cpp1 binding error, or the static assertion for a UFCS call.
 // expect-error: 'a' is passed 'inout' at its last use, so the value the call leaves in it is never used - to discard it, add '_ = a;' after the call
 // expect-error: 'b' is passed 'inout' at its last use, so the value the call leaves in it is never used - to discard it, add '_ = b;' after the call
 // expect-error: 'c' is passed 'inout' at its last use, so the value the call leaves in it is never used - to discard it, add '_ = c;' after the call
+// expect-error: inout_last_use_error.cpp2(64,5): error: 't' is passed 'inout' at its last use
+// expect-error: inout_last_use_error.cpp2(34,31): error: 'this' is passed 'inout' at its last use, so the value the call leaves in it is never used - to discard it, add '_ = this;' after the call
+// expect-error: inout_last_use_error.cpp2(35,32): error: 'this' is passed 'inout'
+// expect-error: inout_last_use_error.cpp2(36,35): error: 'm' is passed 'inout'
+// expect-error: inout_last_use_error.cpp2(37,27): error: 'm' is passed 'inout'
+// expect-error: inout_last_use_error.cpp2(49,44): error: 'xs' is passed 'inout' at its last use, so the value the call leaves in it is never used - to discard it, add '_ = (xs, ...);' after the call
+// expect-error: inout_last_use_error.cpp2(50,40): error: 'xs' is passed 'inout'
 grow: (inout s: std::string) = { s += "!"; }
 pad: (inout s: std::string, n: int) = { s += std::string(n, ' '); }
 show: (s: std::string) = { std::cout << s; }
 show: (inout s: std::string, _: bool) = { std::cout << s; }
+holder: type = {
+    public n: int = 0;
+    public m: holder2 = ();
+    public s: std::string = "s";
+    fill: (inout this) = { n++; }
+    implicit: (move this) = { fill(); }
+    qualified: (move this) = { this.fill(); }
+    member: (move this) = { grow2(m); }
+    ufcs: (move this) = { m.fill(); }
+    cpp1: (move this) = { grow(s); }
+}
+holder2: type = {
+    public n: int = 0;
+    fill: (inout this) = { n++; }
+}
+grow2: (inout h: holder2) = { h.n++; }
+virt: @polymorphic_base type = {
+    poke: (virtual inout this) = { }
+}
+grow_all: (inout xs...: holder2) = { (xs.fill(), ...); }
+spread: (copy xs...: holder2) = { grow_all(xs...); }
+fold: (copy xs...: holder2) = { (grow2(xs), ...); }
 main: () = {
     a := std::string("a");
     grow(a);
@@ -25,4 +60,8 @@ main: () = {
     _ = d;
     e := std::string("e");
     show(e);
+    t: holder = ();
+    t.fill();
+    v: virt = ();
+    v.poke();
 }

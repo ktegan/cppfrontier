@@ -754,8 +754,10 @@ cppfrontier follows upstream's backward scan for definite last uses, with
 these differences.
 
 - A definite last use passed to a function of this file whose every
-  candidate takes it in an `inout` parameter other than `this` is `inout-last-use`, since the moved argument
-  does not bind and the value the call leaves would be discarded. Upstream
+  candidate takes it in an `inout` parameter other than a virtual
+  function's `this` is `inout-last-use`, as is a `move this` receiver passed
+  to its `inout this` member `f()`, since the moved argument does not bind
+  and the value the call leaves would be discarded. Upstream
   reports this only for a UFCS call, as a static assertion in the Cpp1
   compile, and otherwise leaves a Cpp1 binding error.
 
@@ -810,8 +812,9 @@ these differences.
   when `take` takes a `move` parameter.
 - An `inout` statement parameter's initializer is never moved; upstream emits
   the ill-formed `auto& t{cpp2::move(x)}`.
-- A mention of an `in`, `inout` or `forward` statement parameter is a use of
-  the names its initializer mentions, so `(x := s) { sink(s); look(x); }`
+- A mention of an `in`, `inout` or `forward` statement parameter, or of a
+  local whose type is visibly a reference (`r: cpp1_ref<T> = s;`), is a use
+  of the names its initializer mentions, so `(x := s) { sink(s); look(x); }`
   does not move `s`; upstream moves it, and `look(x)` reads a moved-from
   value.
 - The last mention before a `return`, `throw`, `break` or `continue` that
