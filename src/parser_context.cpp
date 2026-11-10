@@ -1097,6 +1097,15 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
             (text == "if" || text == "while" || text == "do" || text == "for");
     });
     if (keyword != brace) return problem("statement-as-initializer", *keyword);
+    // A `try` is a statement, though its block reads as a braced list.
+    const auto attempt = std::find_if(tree.tokens.begin(), tree.tokens.end(), [](const auto& value) {
+        return value.text == "try" && value.kind == expression_token_kind::identifier &&
+            value.spelling.empty();
+    });
+    if (attempt != tree.tokens.end()) {
+        return problem("statement-as-initializer",
+                       static_cast<std::size_t>(attempt - tree.tokens.begin()));
+    }
     // A `throw` after the first token is where an operand goes, as is one in
     // the alternative of an inspect that does not parse.
     const auto thrown = std::find_if(unparsed.begin(), unparsed.end(), [&](auto index) {
