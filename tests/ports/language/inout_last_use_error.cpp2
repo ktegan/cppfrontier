@@ -3,7 +3,7 @@
 // to an `inout` parameter, whose new value would be discarded. When every
 // candidate of a call in this file takes the argument in an `inout`
 // parameter other than the `this` of a virtual function (which has no
-// ref-qualifier), as `grow(a)`, `b.grow()`, `pad(c, 1)` and `t.fill()` do, the
+// ref-qualifier), as `grow(a)`, `b.grow2()`, `pad(c, 1)` and `t.fill()` do, the
 // call is diagnosed; `_ = d;` after the call discards the value explicitly.
 // `show(e)` has an `in` candidate, and `v.poke()` a virtual `inout this`. In a
 // `move this` function, the receiver is passed to `fill()` and `this.fill()`,
@@ -51,8 +51,8 @@ fold: (copy xs...: holder2) = { (grow2(xs), ...); }
 main: () = {
     a := std::string("a");
     grow(a);
-    b := std::string("b");
-    b.grow();
+    b := holder2();
+    b.grow2();
     c := std::string("c");
     pad(c, 1);
     d := std::string("d");

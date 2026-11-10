@@ -816,9 +816,11 @@ leaves open.
   last use does not compile, and a later mention (`_ = x;`) keeps the call
   from being the last use. When every candidate of the call in this file
   takes the argument in an `inout` parameter, other than the `this` of a
-  virtual function, which has no ref-qualifier, as `grow(x)` or `x.grow()`
-  for `grow: (inout s: std::string)`, the call is `inout-last-use`, which
-  names the fix. In a `move this` function this includes the receiver, as
+  virtual function, which has no ref-qualifier, as `grow(x)` for
+  `grow: (inout s: std::string)`, the call is `inout-last-use`, which
+  names the fix. The candidates of a UFCS call `x.f()` are known only for
+  `x` of a fundamental or pointer type or a type this translation unit
+  declares: another type, such as `std::string`, may have a member `f`. In a `move this` function this includes the receiver, as
   in `grow()` or `this.grow()` for a member `grow: (inout this)`, and a
   member whose declared type is visibly an object type. A pack's last use
   `xs...` is diagnosed when every candidate takes it in an `inout` pack, and

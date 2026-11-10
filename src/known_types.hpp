@@ -75,7 +75,9 @@ public:
     // The functions of this translation unit that the call `call` of `text`
     // at `point` may name. The receiver of `x.f()` binds `this` of a member
     // function `f` of the type of `x` when it has one, or else the first
-    // parameter of a function `f` that unqualified lookup finds.
+    // parameter of a function `f` that unqualified lookup finds; for `x` of
+    // a type other than one declared here, a fundamental type or a pointer,
+    // the callees are unknown.
     [[nodiscard]] auto callees(const expression_text& text, const expression& call,
                                scope_point point) const -> call_candidates;
     // The functions of this translation unit, declared in one scope, that `found` names.

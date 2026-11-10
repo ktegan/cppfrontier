@@ -132,7 +132,9 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   a template's `requires` clause, a call named after the object it
   initializes or, in a function expression, after a local of an enclosing
   function, and calls in metafunction-generated members, the call is a
-  member call.
+  member call. The checks that ask how a call passes an argument, such as
+  `inout-last-use`, know the candidates of `x.f()` only for `x` of a
+  fundamental or pointer type or a type declared here.
 - **Qualified UFCS.** `x.N::f(args)` is the free call `N::f(x, args)`,
   unless `N::f` is a function with a `this` parameter of a type declared
   here, or `N` is a base of the enclosing type (overloads with and without

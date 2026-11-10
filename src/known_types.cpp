@@ -221,6 +221,11 @@ auto known_types::callee_functions(const expression_text& text, const expression
     const auto name = name_spelling(text, callee.children[1]);
     const auto object = type_of(text, callee.children[0], point, depth);
     const auto* type = object ? declared_type(*object) : nullptr;
+    // Another type, as of Cpp1 code, may have a member `f` that the call takes.
+    if (type == nullptr && (!object || (object->type.core().kind != type_kind::fundamental &&
+                                        pointer_depth(object->type) == 0))) {
+        return {{}, true};
+    }
     auto members = overloads(type != nullptr ? scopes_.member(*type, name) : nullptr);
     if (!members.empty()) return {std::move(members), true};
     return {overloads(scopes_.lookup(name, point)), true};

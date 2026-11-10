@@ -109,7 +109,9 @@ TEST_CASE("move-only-to-known-callees moves call arguments only into known param
         "consume: (move s: std::string) = { }\n"
         "h: (copy x: H) = x.release();\n"
         "i: (copy x: H) = x.peek();\n"
-        "j: (copy x: std::string) = x.consume();\n"};
+        "j: (copy x: std::string) = x.consume();\n"
+        "consume_h: (move h: H) = { }\n"
+        "k: (copy x: H) = x.consume_h();\n"};
     const auto standard = translate(source);
     REQUIRE_FALSE(standard.has_errors());
     for (const auto* text : {"by_copy(CPP2_FORWARD(x))", "by_ref(CPP2_FORWARD(x))",
@@ -125,7 +127,7 @@ TEST_CASE("move-only-to-known-callees moves call arguments only into known param
                              "std::exchange(x, \"\")", "CPP2_UFCS(size)(x)",
                              "CPP2_FORWARD(x) + \"\"", "(v, std::move(CPP2_FORWARD(x)))",
                              "CPP2_UFCS(release)(cpp2::move(x))", "CPP2_UFCS(peek)(x)",
-                             "CPP2_UFCS(consume)(CPP2_FORWARD(x))"}) {
+                             "CPP2_UFCS(consume)(x)", "CPP2_UFCS(consume_h)(cpp2::move(x))"}) {
         CAPTURE(text);
         CHECK(contains(experiment, text));
     }
