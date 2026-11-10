@@ -1,0 +1,179 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: checksums: a compile-time CRC-32 table from a ==
+// function, Adler-32, FNV-1a over a Word template parameter with requires
+// and if constexpr, Luhn check digits, a sieve, static_assert on the values,
+// and an algorithm<F: _> type implementing an @interface checksum. Upstream:
+// a == function called before its definition. Under -experiment=all the FNV
+// multiply is an unsigned overflow violation, as checked arithmetic intends.
+#include <iostream>
+#include <array>
+#include <string_view>
+#include <span>
+#include <cstdint>
+#include <concepts>
+#include <type_traits>
+#include <format>
+#include <vector>
+#include <string>
+
+// Compile-time tables and generic checksum algorithms.
+
+crc_table: (poly: u32) -> std::array<u32, 256> == {
+    table: std::array<u32, 256> = ();
+    for 0 ..< 256 do (i) {
+        c: u32 = i as u32;
+        for 0 ..< 8 do (_) {
+            if (c & 1u) != 0u {
+                c = poly ^ (c >> 1u);
+            } else {
+                c = c >> 1u;
+            }
+        }
+        table[i] = c;
+    }
+    return table;
+}
+
+crc32_table: std::array<u32, 256> == crc_table(0xEDB88320u);
+
+crc32: (data: std::string_view) -> u32 == {
+    c: u32 = 0xFFFFFFFFu;
+    for data do (ch) {
+        idx := (c ^ (ch as u8)) & 0xFFu;
+        c = crc32_table[idx] ^ (c >> 8u);
+    }
+    return c ^ 0xFFFFFFFFu;
+}
+
+adler32: (data: std::string_view) -> u32 == {
+    a: u32 = 1;
+    b: u32 = 0;
+    modulus: u32 == 65521;
+    for data do (ch) {
+        a = (a + (ch as u8)) % modulus;
+        b = (b + a) % modulus;
+    }
+    return (b << 16u) | a;
+}
+
+fnv1a: <Word: type> (data: std::string_view) -> Word
+    requires std::same_as<Word, u32> || std::same_as<Word, u64>
+== {
+    if constexpr std::same_as<Word, u32> {
+        h: u32 = 2166136261u;
+        for data do (ch) {
+            h ^= ch as u8;
+            h *= 16777619u;
+        }
+        return h;
+    } else {
+        h: u64 = 14695981039346656037u;
+        for data do (ch) {
+            h ^= ch as u8;
+            h *= 1099511628211u;
+        }
+        return h;
+    }
+}
+
+// Luhn check digit for a string of decimal digits.
+luhn_valid: (digits: std::string_view) -> bool == {
+    sum := 0;
+    double_it := false;
+    i := digits.ssize() - 1;
+    while i >= 0 next i-- {
+        c := digits[i];
+        if c < '0' || c > '9' { return false; }
+        d := c - '0';
+        if double_it {
+            d *= 2;
+            if d > 9 { d -= 9; }
+        }
+        sum += d;
+        double_it = !double_it;
+    }
+    return sum % 10 == 0;
+}
+
+primes_below: <N: int> () -> std::array<bool, N> == {
+    sieve: std::array<bool, N> = ();
+    for 2 ..< N do (i) { sieve[i] = true; }
+    i := 2;
+    while i * i < N next i++ {
+        if sieve[i] {
+            j := i * i;
+            while j < N next j += i { sieve[j] = false; }
+        }
+    }
+    return sieve;
+}
+
+count_true: <N: std::size_t> (a: std::array<bool, N>) -> int == {
+    n := 0;
+    for a do (b) { if b { n++; } }
+    return n;
+}
+
+// Checks the compile-time values.
+static_checks: () = {
+    static_assert(crc32("") == 0u);
+    static_assert(crc32("123456789") == 0xCBF43926u);
+    static_assert(adler32("Wikipedia") == 0x11E60398u);
+    static_assert(fnv1a<u32>("") == 2166136261u);
+    static_assert(luhn_valid("79927398713"));
+    static_assert(!luhn_valid("79927398710"));
+    static_assert(count_true(primes_below<100>()) == 25);
+}
+
+checksum: @interface type = {
+    name: (this) -> std::string_view;
+    compute: (this, data: std::string_view) -> u64;
+}
+
+algorithm: <F: _> type = {
+    this: checksum = ();
+    label: std::string_view;
+    operator=: (out this, l: std::string_view) = { label = l; }
+    name: (override this) -> std::string_view = label;
+    compute: (override this, data: std::string_view) -> u64 = F(data);
+}
+
+
+crc_fn: (d: std::string_view) -> u64 = crc32(d);
+adler_fn: (d: std::string_view) -> u64 = adler32(d);
+fnv_fn: (d: std::string_view) -> u64 = fnv1a<u64>(d);
+
+hex: <T: type> (v: T) -> std::string
+    requires std::unsigned_integral<T>
+= std::format("{:0{}x}", v, sizeof(T) * 2);
+
+main: () -> int = {
+    static_checks();
+    inputs: std::vector<std::string_view> = ("", "a", "abc", "123456789", "The quick brown fox jumps over the lazy dog");
+    crc: algorithm<crc_fn> = ("crc32");
+    adl: algorithm<adler_fn> = ("adler32");
+    fnv: algorithm<fnv_fn> = ("fnv1a64");
+    algos: std::vector<*checksum> = (crc&, adl&, fnv&);
+    for inputs do (s) {
+        std::cout << std::format("{:>12.12}", "\"" + std::string(s) + "\"");
+        for algos do (a) {
+            std::cout << " " << a*.name() << "=" << hex(a*.compute(s));
+        }
+        std::cout << "\n";
+    }
+    std::cout << "fnv32(\"a\") = (hex(fnv1a<u32>(\"a\")))$\n";
+
+    cards: std::array<std::string_view, 4> = ("4539578763621486", "4539578763621487", "0", "12a4");
+    for cards do (c) {
+        std::cout << "luhn (c)$: (luhn_valid(c))$\n";
+    }
+    sieve :== primes_below<60>();
+    std::cout << "primes below 60:";
+    for 0 ..< sieve.ssize() do (i) {
+        if sieve[i] { std::cout << " " << i; }
+    }
+    std::cout << " ((count_true(sieve)))$ total\n";
+    table_head := crc32_table[1];
+    std::cout << "crc table[1] = (hex(table_head))$\n";
+    return 0;
+}

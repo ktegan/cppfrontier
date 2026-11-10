@@ -1,0 +1,13 @@
+a = x + -1, b = x + 2
+a*b = x^2 + x + -2 degree 2
+a*b at 3 = 10, at 1/2 = -5/4
+d/dx = 2x + 1
+c = 2x^3 + 3x^2 + 1
+c / b = 2x^2 + -1x + 2 rem -3
+q*b + r == c: true
+gcd = x^4 + 1/2x^3 + -3/2x^2 + 1/2x + -1/2
+sum = 2x^3 + 3/2x^2 + x + 1/2, sum[2] = 3/2, sum[9] = 0
+sqrt 2 ~ 577/408 1.414216
+zero poly: 0 degree -1 empty true
+a == b: false, a < b: true
+-1/2 -1/2 0 3/4 

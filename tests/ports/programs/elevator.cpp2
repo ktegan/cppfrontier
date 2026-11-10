@@ -1,0 +1,268 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: an elevator controller: an @enum<u8> state machine, a
+// @flag_enum of sensors, a @union of events, inspect expressions with value
+// alternatives (is (state::idle)), a request queue and a step simulation.
+// Upstream: an inspect expression initializing a local, which upstream
+// reports as an unsupported inspect statement.
+#include <iostream>
+#include <string>
+#include <vector>
+#include <set>
+#include <deque>
+#include <optional>
+#include <algorithm>
+
+state: @enum<u8> type = {
+    idle;
+    moving_up;
+    moving_down;
+    doors_opening;
+    doors_open;
+    doors_closing;
+    halted := 100;
+
+    is_moving: (this) -> bool = this == moving_up || this == moving_down;
+}
+
+sensor: @flag_enum<u8> type = {
+    obstruction;
+    overload;
+    fire;
+    door_closed;
+}
+
+call_button: @struct type = {
+    floor: int;
+}
+
+tick: @struct type = {
+    count: int = 1;
+}
+
+emergency: @struct type = {
+    flags: sensor;
+}
+
+event: @union type = {
+    call: call_button;
+    time: tick;
+    alarm: emergency;
+    reset: bool;
+}
+
+elevator: type = {
+    public current: state = state::idle;
+    public floor: int = 0;
+    top: int;
+    stops: std::set<int> = ();
+    sensors: sensor = sensor::door_closed;
+    timer: int = 0;
+    public trace: std::vector<std::string> = ();
+
+    operator=: (out this, floors: int)
+        pre(floors > 1)
+    = {
+        top = floors - 1;
+    }
+
+    enter: (inout this, s: state) = {
+        if s != current {
+            trace.push_back("(floor)$:(current.to_string())$->(s.to_string())$");
+        }
+        current = s;
+        timer = 0;
+    }
+
+    next_direction: (this) -> std::optional<state> = {
+        if stops.empty() { return (); }
+        above := stops.upper_bound(floor) != stops.end();
+        below := !stops.empty() && stops.begin()* < floor;
+        if current == state::moving_down && below { return state::moving_down; }
+        if above { return state::moving_up; }
+        if below { return state::moving_down; }
+        return ();
+    }
+
+    handle: (inout this, e: event) = {
+        if e.is_reset() {
+            stops.clear();
+            sensors = sensor::door_closed;
+            enter(state::idle);
+            return;
+        }
+        if e.is_alarm() {
+            sensors |= e.alarm().flags;
+            if sensors.has(sensor::fire) {
+                stops.clear();
+                enter(state::halted);
+                return;
+            }
+            if sensors.has(sensor::obstruction) && current == state::doors_closing {
+                enter(state::doors_opening);
+            }
+            return;
+        }
+        if current == state::halted { return; }
+        if e.is_call() {
+            f := e.call().floor;
+            if f < 0 || f > top {
+                trace.push_back("ignored call (f)$");
+                return;
+            }
+            if f == floor && !current.is_moving() {
+                enter(state::doors_opening);
+            } else {
+                _ = stops.insert(f);
+            }
+            return;
+        }
+        for 1 ..= e.time().count do (_) {
+            step();
+        }
+    }
+
+    step: (inout this) = {
+        timer++;
+        _ = inspect current -> int {
+            is (state::idle) = idle_step();
+            is (state::moving_up) = move_one(1);
+            is (state::moving_down) = move_one(-1);
+            is (state::doors_opening) = open_doors();
+            is (state::doors_open) = wait_open();
+            is (state::doors_closing) = close_doors();
+            is _ = 0;
+        };
+    }
+
+    idle_step: (inout this) -> int = {
+        d := next_direction();
+        if d { enter(d*); }
+        return 1;
+    }
+
+    open_doors: (inout this) -> int = {
+        sensors.clear(sensor::door_closed);
+        enter(state::doors_open);
+        return 1;
+    }
+
+    wait_open: (inout this) -> int = {
+        if timer >= 2 && !sensors.has(sensor::overload) {
+            enter(state::doors_closing);
+        }
+        return 1;
+    }
+
+    close_doors: (inout this) -> int = {
+        if sensors.has(sensor::obstruction) {
+            sensors.clear(sensor::obstruction);
+            enter(state::doors_opening);
+        } else {
+            sensors.set(sensor::door_closed);
+            d := next_direction();
+            if d { enter(d*); } else { enter(state::idle); }
+        }
+        return 1;
+    }
+
+    move_one: (inout this, delta: int) -> int = {
+        floor += delta;
+        if stops.erase(floor) > 0u {
+            enter(state::doors_opening);
+        } else if floor == 0 || floor == top {
+            enter(state::idle);
+        }
+        return 1;
+    }
+
+    pending: (this) -> std::string = {
+        out: std::string = "[";
+        for stops do (s) {
+            if out.size() > 1u { out += " "; }
+            out += std::to_string(s);
+        }
+        return out + "]";
+    }
+}
+
+describe: (e: event) -> std::string = {
+    if e.is_call() { return "call((e.call().floor)$)"; }
+    if e.is_time() { return "tick((e.time().count)$)"; }
+    if e.is_alarm() { return "alarm((e.alarm().flags.to_string())$)"; }
+    return "reset";
+}
+
+make_call: (f: int) -> event = {
+    e: event = ();
+    e.set_call(:call_button = (f));
+    return e;
+}
+
+make_tick: (n: int) -> event = {
+    e: event = ();
+    e.set_time(:tick = (n));
+    return e;
+}
+
+make_alarm: (s: sensor) -> event = {
+    e: event = ();
+    e.set_alarm(:emergency = (s));
+    return e;
+}
+
+make_reset: () -> event = {
+    e: event = ();
+    e.set_reset(true);
+    return e;
+}
+
+main: () -> int = {
+    lift: elevator = (6);
+    script: std::vector<event> = (
+        make_call(3),
+        make_call(1),
+        make_tick(4),
+        make_call(9),
+        make_tick(6),
+        make_alarm(sensor::obstruction),
+        make_tick(3),
+        make_call(0),
+        make_tick(10),
+        make_alarm(sensor::fire | sensor::overload),
+        make_call(2),
+        make_tick(2),
+        make_reset(),
+        make_call(0),
+        make_tick(4)
+    );
+    for script do (e) {
+        lift.handle(e);
+        std::cout << "(describe(e):<12)$ floor (lift.floor)$ (lift.current.to_string())$ stops (lift.pending())$\n";
+    }
+    for lift.trace do (t) {
+        std::cout << "  " << t << "\n";
+    }
+
+    counts: std::vector<int> = (0, 0, 0, 0, 0, 0, 0);
+    for lift.trace do (t) {
+        arrow := t.find("->");
+        if arrow == std::string::npos { continue; }
+        name := t.substr(arrow + 2);
+        s := state::from_string(name);
+        idx := inspect s -> int {
+            is (state::halted) = 6;
+            is _ = s.get_raw_value() as int;
+        };
+        counts[idx]++;
+    }
+    for :std::vector<state> = (state::idle, state::moving_up, state::moving_down,
+            state::doors_opening, state::doors_open, state::doors_closing, state::halted) do (s) {
+        std::cout << "(s.to_code())$=(s.get_raw_value() as int)$ ";
+    }
+    std::cout << "\n";
+    for counts do (c) { std::cout << c << " "; }
+    std::cout << "\n";
+    all := sensor::obstruction | sensor::overload | sensor::fire;
+    std::cout << all.to_string() << " " << ((all & sensor::fire) == sensor::fire) << "\n";
+    return 0;
+}
