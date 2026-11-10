@@ -342,3 +342,28 @@ TEST_CASE("an inspect of a subject declared with an alias of a sum type can be e
     CHECK(result.diagnostics[0].message ==
           "inspect of 'Shape' does not cover Shape::Circle, Shape::Rect - add alternatives or 'is _'");
 }
+
+TEST_CASE("a type subject's alternative tests every pattern and binds nothing",
+          "[experiment][patterns][hunt]") {
+    auto options = patterns_options();
+    REQUIRE(options.experiments.enable("condition-bindings"));
+    const auto source = [](std::string_view body) {
+        return "#include <utility>\nf: <T> () -> int = " + std::string{body} + (body[0] == '{' ? "\n" : ";\n");
+    };
+    for (const auto* body : {"inspect T -> int { is int | (1) = 1; is _ = 2; }",
+                             "inspect T -> int { is int as v = 1; is _ = 2; }",
+                             "inspect T -> int { is _ as v = 1; }",
+                             "inspect T -> int { is (a, b) = 1; is _ = 2; }",
+                             "inspect T -> int { is std::pair(a, _) = 1; is _ = 2; }",
+                             "{ if T is std::pair as v { return 1; } return 0; }"}) {
+        INFO(body);
+        const auto result = cppfrontier::translator{}.translate_source(source(body), options);
+        REQUIRE(result.diagnostics.size() == 1);
+        CHECK(result.diagnostics[0].code == "type-subject-value");
+    }
+    for (const auto* body : {"inspect T -> int { is int | long = 1; is _ if true = 2; is _ = 3; }",
+                             "{ x: T = (); if x is int as v { return v; } return 0; }"}) {
+        INFO(body);
+        CHECK_FALSE(cppfrontier::translator{}.translate_source(source(body), options).has_errors());
+    }
+}

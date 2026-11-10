@@ -616,8 +616,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   unrelated polymorphic types. It lowers to the constant expression
   `std::is_same_v<decltype(cpp2::impl::is<X>(std::declval<T const&>())), std::true_type>`.
   An `inspect` on such a subject tests each alternative the same way. A value
-  or predicate after `is`, as in `T is 0` or `is (0) = ...`, is
-  `type-subject-value`. Any other subject is a value.
+  or predicate after `is`, as in `T is 0` or `is (0) = ...`, also after `|`,
+  is `type-subject-value`, and so is a binding or destructuring of the
+  `patterns` experiment, `is int as v` or `is (a, b)`, since a type has no
+  value. Any other subject is a value.
 - **`inspect` result type.** Each alternative's value converts to the
   result type, as `:T = value` does (expressions.md), so `-> _`,
   `-> *const _` and `-> void` are `invalid-inspect`, and a list value

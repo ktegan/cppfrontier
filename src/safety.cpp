@@ -4098,9 +4098,12 @@ private:
         }
         if (node.kind == expression_kind::inspect) {
             for (auto index = std::size_t{2}; index < node.children.size(); ++index) {
-                check_type_subject(text, node.children[0], node.children[index].children[0],
-                                   span, point);
+                check_type_subject_alternative(text, node.children[0], node.children[index],
+                                               span, point);
             }
+        }
+        if (node.kind == expression_kind::pattern_test) {
+            check_type_subject_alternative(text, node.children[0], node.children[1], span, point);
         }
         if (node.kind == expression_kind::literal) {
             for (auto index = node.first; index < node.last; ++index) {
@@ -4174,6 +4177,27 @@ private:
             span_of(pattern.first, span),
             "'" + text.tokens[subject.first].text + "' is a type, so it cannot be tested "
             "against a value - after 'is', write a type, a template or a concept"});
+    }
+
+    // An alternative's patterns, as `check_type_subject`, and its bindings:
+    // a type subject has no value to bind or take apart.
+    auto check_type_subject_alternative(const expression_text& text, const expression& subject,
+                                        const expression& alternative, source_span span,
+                                        scope_point point) -> void {
+        const auto parts = inspect_alternative_of(text.tokens, alternative);
+        const auto* bound = parts.destructuring != nullptr ? parts.destructuring : parts.binding;
+        if (bound == nullptr) {
+            for (const auto* pattern : parts.patterns) {
+                check_type_subject(text, subject, *pattern, span, point);
+            }
+            return;
+        }
+        if (!point.valid() || !is_type_subject(text.tokens, subject, scopes_, point)) return;
+        diagnostics_.push_back({"type-subject-value", diagnostic_severity::error,
+            span_of(bound->first, span),
+            "'" + text.tokens[subject.first].text + "' is a type, so it has no value to " +
+            (bound == parts.binding ? "bind" : "take apart") + " - remove the " +
+            (bound == parts.binding ? "'as' binding" : "destructuring")});
     }
 
     // `x as T` between two distinct value types: neither converts to the other.
