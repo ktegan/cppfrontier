@@ -1,0 +1,39 @@
+// Source: types.md "operator= can generalize (A)ssignment from construction"
+// and metafunctions.md "union". A converting constructor of a `@union` also
+// assigns. The assignment leaves the union's storage and discriminator to
+// its `set_` functions, which destroy the alternative it replaces, so no
+// alternative is lost without its destructor; a written assignment does too.
+#include <iostream>
+
+live: int = 0;
+
+tracked: type = {
+    public id: int = 0;
+    operator=: (out this, x: int) = { id = x; live++; }
+    operator=: (out this, that) = { id = that.id; live++; }
+    operator=: (inout this, that) = { id = that.id; }
+    operator=: (move this) = { live--; }
+}
+
+U: @union type = {
+    n: int;
+    t: tracked;
+    operator=: (implicit out this, x: int) = { set_n(x); }
+    operator=: (implicit out this, x: tracked) = { set_t(x); }
+    operator=: (inout this, x: double) = { set_n(unchecked_narrow<int>(x)); }
+}
+
+main: () = {
+    {
+        u: U = tracked(1);
+        u = 5;
+        std::cout << live << u.n() << "\n";
+        u = tracked(2);
+        u = tracked(3);
+        std::cout << live << u.t().id << "\n";
+        u = 2.0;
+        std::cout << live << u.n() << "\n";
+        u = tracked(4);
+    }
+    std::cout << live << "\n";
+}

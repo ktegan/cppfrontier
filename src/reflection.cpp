@@ -144,13 +144,29 @@ auto classify_special_member(const ir_declaration& type, ir_declaration& member,
                 "operator-assignment-this", diagnostic_severity::error, self->name_span,
                 "an 'operator=' function's 'this' parameter must be inout, out, or move"});
         }
-        // types.md: the parameter after `this` of the type's own type is `that`.
+        // types.md: the parameter after `this` of the type's own type, `C` or,
+        // in a template, `C` with its own parameters, is `that`.
+        const auto names_type = [&](const type_id& value) {
+            const auto& components = value.components;
+            if (value.kind != type_kind::name || value.is_global || components.size() != 1 ||
+                components[0].identifier != type.name) {
+                return false;
+            }
+            const auto& arguments = components[0].arguments;
+            const auto& parameters = type.template_parameters;
+            if (!components[0].has_arguments) return true;
+            if (arguments.size() != parameters.size()) return false;
+            for (std::size_t index = 0; index < arguments.size(); ++index) {
+                if (arguments[index].text !=
+                    parameters[index].name + (parameters[index].is_variadic ? "..." : "")) {
+                    return false;
+                }
+            }
+            return true;
+        };
         if (const auto* self = receiver(member); self != nullptr && member.parameters.size() >= 2) {
             const auto& second = member.parameters[1];
-            const auto& components = second.type.components;
-            if (second.name != "that" && second.type.kind == type_kind::name &&
-                !second.type.is_global && components.size() == 1 &&
-                !components[0].has_arguments && components[0].identifier == type.name) {
+            if (second.name != "that" && names_type(second.type)) {
                 diagnostics.push_back({
                     "operator-assignment-that", diagnostic_severity::error, second.name_span,
                     "an 'operator=' parameter of its own type '" + type.name +
@@ -754,10 +770,19 @@ auto mark_postfix_counterparts(ir_declaration& type) -> void {
     }
 }
 
+// A constructor callable without arguments, as one whose parameters all have
+// defaults or are a pack.
 auto has_default_constructor(const ir_declaration& declaration) -> bool {
     return std::any_of(declaration.members.begin(), declaration.members.end(),
         [](const auto& member) {
-            return member.special_member ==
+            const auto& parameters = member.parameters;
+            return (member.special_member ==
+                        ir_declaration::special_member_kind::converting_constructor &&
+                    std::all_of(parameters.begin() + 1, parameters.end(),
+                        [](const parameter& value) {
+                            return !value.default_value.empty() || value.is_variadic;
+                        })) ||
+                member.special_member ==
                     ir_declaration::special_member_kind::user_default_constructor ||
                 member.special_member ==
                     ir_declaration::special_member_kind::default_constructor ||
@@ -849,6 +874,21 @@ auto apply_copyable(ir_program& program, ir_declaration& declaration, std::strin
         }
     }
     const auto declared = declared_value_set_of(declaration);
+    // A written move function keeps `(out this, that)` from generating the copy assignment.
+    if (const auto* move = declared.move_constructor ? declared.move_constructor
+                                                     : declared.move_assignment;
+        declared.copy_constructor && !declared.copy_assignment && move != nullptr) {
+        if (!move->generated_by.empty()) {
+            combination_error(diagnostics, declaration, name, *move);
+            return false;
+        }
+        diagnostics.push_back({
+            "value-partially-copyable", diagnostic_severity::error, declaration.span,
+            "this type is not copy assignable - when you provide (out this, that) and "
+            "a move operator= signature, you must also provide the copy assignment "
+            "(inout this, that)"});
+        return false;
+    }
     if (declared.copy_constructor) return true;
     if (declared.move_constructor || declared.copy_assignment || declared.move_assignment) {
         diagnostics.push_back({
@@ -1618,7 +1658,22 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
             const auto value = statement == nullptr ? std::nullopt
                 : is_base_member(*object) ? base_initializer(*statement, object->type.text)
                 : member_initializer(*statement, object->name);
-            if (value) {
+            // A constructor sets a member it skips from its default initializer.
+            const auto skips_uninitialized = value && *value == "_" && !is_assignment &&
+                object->body.empty();
+            if (skips_uninitialized) {
+                ++next;
+                if (!function.is_generated && !object->is_generated) {
+                    const auto& base_or_name =
+                        is_base_member(*object) ? object->type.text : object->name;
+                    diagnostics.push_back({
+                        "member-not-initialized", diagnostic_severity::error, statement->span,
+                        "in operator=, '" + base_or_name + " = _;' leaves '" + base_or_name +
+                        "' uninitialized, since it does not have a default initializer - only "
+                        "an assignment ('inout this') may skip setting a member"});
+                }
+            }
+            else if (value) {
                 ++next;
                 if (*value != "_") {
                     initializers.push_back({as_base ? base_type(*object) : object->name,
@@ -1634,13 +1689,17 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
             }
             else if (!object->body.empty()) {
                 if (is_assignment) {
+                    // A data member a metafunction generated, such as a
+                    // union's storage, is left to the functions it generated.
                     // A parenthesized initializer becomes a typed temporary.
                     const auto& value = object->body.source();
-                    initializers.push_back(is_base_member(*object)
-                        ? ir_declaration::member_initializer{object->type.text, value, true}
-                        : ir_declaration::member_initializer{object->name,
-                              value.starts_with('(')
-                                  ? ":" + object->type.text + " = " + value : value});
+                    if (object->generated_by.empty()) {
+                        initializers.push_back(is_base_member(*object)
+                            ? ir_declaration::member_initializer{object->type.text, value, true}
+                            : ir_declaration::member_initializer{object->name,
+                                  value.starts_with('(')
+                                      ? ":" + object->type.text + " = " + value : value});
+                    }
                 }
                 else if (is_base_member(*object)) {
                     initializers.push_back({object->type.text, object->body.source(), true});
@@ -1692,17 +1751,22 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
             }
         }
         const auto initialized = next;
-        // A base is set only by a leading statement, in declaration order.
+        // A base is set, and a member skipped, only by a leading statement, in
+        // declaration order.
         for (auto index = initialized; statements != nullptr && !function.is_generated &&
                  index < statements->size(); ++index) {
             for (const auto* object : objects) {
-                if (is_base_member(*object) &&
-                    base_initializer(*(*statements)[index], object->type.text)) {
+                const auto& statement = *(*statements)[index];
+                const auto late = is_base_member(*object)
+                    ? base_initializer(statement, object->type.text).has_value()
+                    : member_initializer(statement, object->name) == "_";
+                if (late) {
                     diagnostics.push_back({"base-initialization-order",
-                        diagnostic_severity::error, (*statements)[index]->span,
-                        "in operator=, '" + object->type.text + " = ...' must be among the "
-                        "statements that begin the body, which set the bases and data members "
-                        "in declaration order"});
+                        diagnostic_severity::error, statement.span,
+                        "in operator=, '" + (is_base_member(*object)
+                            ? object->type.text + " = ..." : object->name + " = _;") +
+                        "' must be among the statements that begin the body, which set the "
+                        "bases and data members in declaration order"});
                 }
             }
         }

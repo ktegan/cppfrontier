@@ -2,7 +2,9 @@
 // named return value is returned as the value itself, here from function
 // expressions, whose lowered text names `_ret` and nested lambdas, and from a
 // template one, as its type `T`; a generic `==` function expression is a
-// generic lambda. A user name like a generated loop flag is not shadowed.
+// generic lambda. A user name like a generated loop flag is not shadowed. A
+// named return value's initializer is evaluated in the body, so it may read a
+// capture.
 // Upstream rejects a named return on a function expression ("currently cannot
 // return multiple values") even when there is only one.
 main: () = {
@@ -22,4 +24,7 @@ main: () = {
     std::cout << cpp2_for_break_19 << "\n";
     twice := :<T> (x: T) -> (r: T = x) = { r += x; };
     std::cout << twice(2) << " " << twice(std::string("ab")) << "\n";
+    base := 10;
+    offset := :(y: int) -> (r: int = base$ * 2) = { r += y; };
+    std::cout << offset(1) << "\n";
 }

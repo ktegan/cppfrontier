@@ -1,0 +1,21 @@
+// Source: types.md "Memberwise by default": an assignment ('inout this') may
+// skip setting a member with `member = _;`. A constructor sets a skipped
+// member from its default initializer, so skipping a base or data member
+// without one, in a converting or a copy constructor, would leave it
+// uninitialized. Upstream accepts both and leaves them uninitialized.
+// expect-error: (17,39): error: in operator=, 'base = _;' leaves 'base' uninitialized, since it does not have a default initializer - only an assignment ('inout this') may skip setting a member
+// expect-error: (17,49): error: in operator=, 'count = _;' leaves 'count' uninitialized, since it does not have a default initializer - only an assignment ('inout this') may skip setting a member
+// expect-error: (18,48): error: in operator=, 'count = _;' leaves 'count' uninitialized, since it does not have a default initializer - only an assignment ('inout this') may skip setting a member
+base: type = {
+    operator=: (out this) = { }
+}
+holder: type = {
+    this: base;
+    public count: int;
+    public label: std::string = "x";
+    operator=: (out this) = { base = (); count = 0; }
+    operator=: (out this, n: int) = { base = _; count = _; label = _; }
+    operator=: (out this, that) = { base = (); count = _; }
+    operator=: (inout this, n: int) = { base = _; count = _; label = _; }
+}
+main: () = { }

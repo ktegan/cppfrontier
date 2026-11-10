@@ -99,7 +99,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   or a type's template head or `requires` clause, may name a type alias or
   `==` constant, which is then defined before every type, with the aliases
   and constants it names, unless it names another object, a function, a
-  type declared after it or (for a constant) any type, or follows a Cpp1
+  type declared after it, a member of a type (`A: type == Z::inner`), or
+  (for a constant) any type, or follows a Cpp1
   line or directive that may declare what it names. A concept that names
   one that is not, or such a concept, is defined in source order, and a type
   whose template head, `requires` clause or template parameter defaults name
@@ -344,6 +345,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   assignment from its parameter's type, except in a polymorphic type. So a
   type that writes its copy and move constructors, as `@copy_constructible`
   does, is not assignable, which Cpp2, without `= delete`, says no other way.
+  A `@copyable` type has a copy assignment, so one that declares
+  `(out this, that)` and a move function also declares `(inout this, that)`
+  (`value-partially-copyable`).
 
 ## Functions and parameters
 
@@ -410,7 +414,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   expression, as in `f(:() = 0;)`; otherwise it ends the statement. An
   `is` that begins an inspect's next alternative does not keep it, so in
   `is 1 = :(a) = a;` the `;` ends the alternative too. A capture
-  in its signature outside its contracts, in its parameters `:(a: int = k$)`,
+  in its signature outside its contracts and its named return value's
+  initializer, which the body evaluates, in its parameters `:(a: int = k$)`,
   its return type or its `requires` clause, is `capture-in-signature`, since
   the lambda's signature cannot read its captures.
 - **Virtual functions** may have an expression body. One that deduces its
@@ -427,8 +432,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   derived destructor calls it.
 - **`operator=` and `that`.** `that` is the second and last parameter
   (`that-parameter-position`), and a second parameter of the type's own
-  name, `x: X` in `X`, is `that` (`operator-assignment-that`), as upstream
-  checks. An `operator=` sets `this`, so an `in this`
+  name, `x: X` in `X` or `x: X<T, Ts...>` in the template `X<T, Ts...>`, is
+  `that` (`operator-assignment-that`), as upstream checks for `x: X`. An `operator=` sets `this`, so an `in this`
   one is `operator-assignment-this`; a destructor has no template parameters
   (`destructor-template`); and the Cpp1 body `= default;` is
   `operator-assignment-default`, since the body `= { }` is memberwise.
@@ -893,6 +898,9 @@ leaves open.
   default initializer, as in `x: int = y;` before `y` or
   `this: B = (b_member);`, is `use-before-initialization`; a mention in a
   compile-time context and a member function call are not reads.
+  A skipped `member = _;` or `Base = _;` takes the default initializer; one
+  without a default initializer is `member-not-initialized`, since only an
+  assignment (`inout this`) may leave a member as it is.
 - **`unevaluated` contracts** are never evaluated and emit nothing, so only
   their grammar is checked: nothing they mention is a read or a use, as in
   `pre<unevaluated>(x > 0)` on an `out` parameter `x`, or
@@ -947,6 +955,10 @@ leaves open.
   accessors cannot name, is `union-anonymous-alternative`. A union generates
   its default, copy and move constructors and assignments and its destructor,
   so declaring one is `union-special-member`; converting ones are allowed.
+  An assignment, a written one or one generated from a converting
+  constructor, leaves the storage and discriminator to the `set_` function it
+  calls, which destroys the alternative it replaces; more generally, an
+  assignment does not reset a data member a metafunction generated.
   An alternative has a type and is not `const`, since `set_` assigns it
   (`union-alternative-type`).
   Any Cpp2 type can be an alternative, a pointer or function pointer

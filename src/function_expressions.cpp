@@ -402,8 +402,9 @@ struct entry_capture_set final {
     // The `)` that closes the parameter list, and the body's `=` or `==`.
     std::size_t parameters_close = 0;
     std::size_t signature_end = 0;
-    // The contracts' [begin, end) between them.
-    std::vector<std::pair<std::size_t, std::size_t>> contracts;
+    // The [begin, end) between them that the body evaluates: the contracts
+    // and a named return value's initializer.
+    std::vector<std::pair<std::size_t, std::size_t>> in_body;
 };
 
 auto entry_captures(const token_list& body) -> entry_capture_set {
@@ -430,6 +431,17 @@ auto entry_captures(const token_list& body) -> entry_capture_set {
         if (body[at].text == "(" || body[at].text == "[") {
             const auto close = detail::bracket_close(body, at, body.size());
             if (!close) break;
+            if (body[at].text == "(" && body[at - 1].text == "->") {
+                for (auto [item, end] : parser_detail::top_level_items(body, at + 1, *close)) {
+                    for (; item < end && body[item].text != "="; ++item) {
+                        if (!detail::is_open_bracket(body[item].text)) continue;
+                        const auto nested = detail::bracket_close(body, item, end);
+                        if (!nested) break;
+                        item = *nested;
+                    }
+                    if (item < end) result.in_body.emplace_back(item + 1, end);
+                }
+            }
             at = *close;
             continue;
         }
@@ -451,7 +463,7 @@ auto entry_captures(const token_list& body) -> entry_capture_set {
                 result.captures.insert(dollar);
             }
         }
-        result.contracts.emplace_back(at, *close + 1);
+        result.in_body.emplace_back(at, *close + 1);
         at = *close;
     }
     // Without a body, as in `:() x$`, the declaration parser reports the
@@ -1102,11 +1114,11 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
         };
         const auto on_entry = entry_captures(body);
         // A capture is a member of the lambda, which its signature cannot name
-        // outside its contracts, which the body checks.
+        // outside what the body evaluates.
         const auto check_outside_signature = [&](std::size_t at) {
             if (at >= on_entry.signature_end ||
-                std::ranges::any_of(on_entry.contracts, [&](const auto& contract) {
-                    return contract.first <= at && at < contract.second;
+                std::ranges::any_of(on_entry.in_body, [&](const auto& range) {
+                    return range.first <= at && at < range.second;
                 })) {
                 return;
             }
