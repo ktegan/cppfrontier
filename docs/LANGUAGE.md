@@ -150,14 +150,16 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   of one, also through a type alias (`inner: type = { k: point == 5; }`
   beside a nested `point`), is defined right after its outermost type when
   that type defines its constexpr functions in it (they name no type outside it) and the alias
-  names no function and nothing declared later, so a constant after the type
+  names no function, no member function defined after the type and nothing declared later, so a constant after the type
   can evaluate it; otherwise it is defined after all type definitions. So is
   a typed one whose value names its type, one of its nested types or a member
   function of either, which the class cannot evaluate before it is complete,
   other than as the qualifier of a constant defined in the class
   (`outer::k`, `inner::j` of a complete nested type), which it follows there,
   or as the operand of `sizeof` or `alignof` naming a complete nested type
-  (`sizeof(inner)`).
+  (`sizeof(inner)`). So is a typed one that names an alias of another type
+  defined after all type definitions (`k: int == point::origin.x;` when
+  `origin`'s value calls a function), and then what names it in turn.
   One defined after the type follows the constants its type and value name
   and the aliases of the nested types they name, as `pick: color ==
   color::green;` follows a later nested `@enum` `color`'s enumerators; a
@@ -174,7 +176,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   later (also a word that first appears in a later Cpp1 line or directive,
   other than its parameters, its locals and members after `.`), a function whose return type is deduced and that is not constexpr,
   or a later constexpr member function in its outermost type whose return
-  type is deduced or one that is defined after the types.
+  type is deduced or one that is defined after the types. One that names an
+  alias of its outermost type defined after that type, outside a template, is
+  defined after the alias (right after the type when the alias is), since GCC
+  cannot evaluate a function defined in the class that reads it, unless its
+  return type is deduced.
 - **Member names.** A member of a type cannot have the type's name
   (`member-named-type`), which in Cpp1 names its constructors; a function,
   nested type or data member with it does not compile there.

@@ -1,0 +1,43 @@
+// Source: types.md "object aliases": a type-scope constant whose value names
+// a constant of another type that is defined after all types, because its
+// value calls a function. The constant is defined out of line after it, as
+// are the constants and `==` members of its type that name it, at any depth
+// and in a template; a constant that names none stays in the class and sizes
+// a member. Upstream defines every typed type-scope constant out of line.
+#include <iostream>
+#include <array>
+
+early: type = {
+    k: int == point::origin.x;
+    next: () -> int == k + 1;
+}
+
+make: () -> int == 3;
+
+point: type = {
+    public x: int = 0;
+    operator=: (out this, v: int) == { x = v; }
+    origin: point == make();
+}
+
+user: type = {
+    k: int == point::origin.x;
+    twice: int == k * 2;
+    sum: () -> int == k + twice;
+    inner: type = { j: int == twice + point::origin.x; }
+    size: int == 2;
+    items: std::array<int, size> = ();
+    count: (this) -> int = unchecked_narrow<int>(items.ssize());
+}
+
+holder: <T: type> type = {
+    v: T == point::origin.x;
+}
+
+total: int == user::sum() + user::inner::j + early::next();
+
+main: () = {
+    static_assert(user::sum() == 9);
+    std::cout << early::k << " " << user::twice << " " << user::inner::j << "\n";
+    std::cout << total << " " << holder<long>::v << " " << user().count() << "\n";
+}

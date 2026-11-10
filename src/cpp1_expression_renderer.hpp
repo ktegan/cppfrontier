@@ -6,10 +6,14 @@
 #include "cpp1_type_renderer.hpp"
 #include "scope_model.hpp"
 
+#include <initializer_list>
+#include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace cppfrontier {
@@ -22,16 +26,109 @@ struct try_hoisting final {
     std::size_t count = 0;
 };
 
-struct cpp1_expression_options {
-    struct wrapped_parameter final {
-        std::string name;
-        // The Cpp1 type, or empty when deduced.
-        std::string type;
-        // An `out` parameter, which every assignment constructs.
-        bool out = false;
-        // The declaration, which applies only where `name` finds it.
-        const scope_model::entry* entry = nullptr;
+// A deferred local or `out` parameter, which rendered text uses through its wrapper.
+struct wrapped_parameter final {
+    std::string name;
+    // The Cpp1 type, or empty when deduced.
+    std::string type;
+    // An `out` parameter, which every assignment constructs.
+    bool out = false;
+    // The declaration, which applies only where `name` finds it.
+    const scope_model::entry* entry = nullptr;
+};
+
+// The wrapped parameters that rendered text may name, in the order they were
+// added. Copies share them until one adds another, so that the options of
+// each statement copy in constant time.
+class wrapped_parameter_list final {
+public:
+    wrapped_parameter_list() = default;
+    wrapped_parameter_list(std::initializer_list<wrapped_parameter> values) {
+        for (const auto& value : values) push_back(value);
+    }
+
+    auto push_back(wrapped_parameter value) -> void {
+        if (filter_) *this = materialized();
+        if (!storage_) storage_ = std::make_shared<storage>();
+        else if (storage_.use_count() > 1) storage_ = std::make_shared<storage>(*storage_);
+        storage_->positions[value.name].push_back(storage_->items.size());
+        storage_->items.push_back(std::move(value));
+    }
+
+    // The parameters that a text naming `names`, or any name when there is
+    // no set, can use at `point`: each it names that lookup finds there. It
+    // is found lazily, since a text that may name any, through a string or a
+    // function expression, names few.
+    [[nodiscard]] auto applied(std::optional<std::set<std::string, std::less<>>> names,
+                               const scope_model* scopes, scope_point point) const
+        -> wrapped_parameter_list {
+        auto result = filter_ ? materialized() : *this;
+        result.filter_ = std::make_shared<const filter>(filter{std::move(names), scopes, point});
+        return result;
+    }
+
+    [[nodiscard]] auto items() const -> const std::vector<wrapped_parameter>& {
+        static const auto none = std::vector<wrapped_parameter>{};
+        if (filter_) {
+            if (!filtered_) filtered_ = std::make_shared<const std::vector<wrapped_parameter>>(
+                materialized().items());
+            return *filtered_;
+        }
+        return storage_ ? storage_->items : none;
+    }
+    [[nodiscard]] auto begin() const { return items().begin(); }
+    [[nodiscard]] auto end() const { return items().end(); }
+
+    // The first parameter named `name`, or null.
+    [[nodiscard]] auto find(std::string_view name) const -> const wrapped_parameter* {
+        if (!storage_ || (filter_ && filter_->names && !filter_->names->contains(name))) {
+            return nullptr;
+        }
+        const auto found = storage_->positions.find(name);
+        if (found == storage_->positions.end()) return nullptr;
+        for (const auto position : found->second) {
+            const auto& value = storage_->items[position];
+            if (!filter_ || applies(value)) return &value;
+        }
+        return nullptr;
+    }
+
+private:
+    struct storage final {
+        std::vector<wrapped_parameter> items;
+        std::map<std::string, std::vector<std::size_t>, std::less<>> positions;
     };
+    struct filter final {
+        std::optional<std::set<std::string, std::less<>>> names;
+        const scope_model* scopes = nullptr;
+        scope_point point;
+    };
+
+    // Whether `value`, which the text names, is the declaration the name finds.
+    [[nodiscard]] auto applies(const wrapped_parameter& value) const -> bool {
+        return filter_->scopes == nullptr || value.entry == nullptr || !filter_->point.valid() ||
+            filter_->scopes->lookup(value.name, filter_->point) == value.entry;
+    }
+
+    // The parameters that apply, without a filter.
+    [[nodiscard]] auto materialized() const -> wrapped_parameter_list {
+        auto result = wrapped_parameter_list{};
+        if (!storage_) return result;
+        for (const auto& value : storage_->items) {
+            if ((!filter_->names || filter_->names->contains(value.name)) && applies(value)) {
+                result.push_back(value);
+            }
+        }
+        return result;
+    }
+
+    std::shared_ptr<storage> storage_;
+    std::shared_ptr<const filter> filter_;
+    mutable std::shared_ptr<const std::vector<wrapped_parameter>> filtered_;
+};
+
+struct cpp1_expression_options {
+    using wrapped_parameter = cppfrontier::wrapped_parameter;
 
     bool check_division_by_zero = true;
     bool check_subscripts = true;
@@ -55,7 +152,7 @@ struct cpp1_expression_options {
     // Name lookup for the rendered text, which appears at `point`.
     const scope_model* scopes = nullptr;
     scope_point point;
-    std::vector<wrapped_parameter> wrapped_parameters;
+    wrapped_parameter_list wrapped_parameters;
     // Definite last uses in the rendered text, which render as rvalues.
     const std::vector<last_use>* last_uses = nullptr;
     // The assignments in the rendered text that construct a deferred local;
@@ -150,7 +247,7 @@ struct cpp1_condition_operand final {
 // `type` with each `decltype(x)` of a deferred local or `out` parameter `x` in
 // `wrapped` replaced by `x`'s declared type, not that of its wrapper.
 [[nodiscard]] auto with_declared_types(
-    type_id type, const std::vector<cpp1_expression_options::wrapped_parameter>& wrapped)
+    type_id type, const wrapped_parameter_list& wrapped)
     -> type_id;
 // `type` with each `decltype(x)`, or `decltype(x)::member`, whose `x` finds a
 // deferred local or `out` parameter at `options.point` replaced by its declared

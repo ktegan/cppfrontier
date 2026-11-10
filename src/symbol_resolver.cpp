@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <optional>
 #include <set>
+#include <unordered_map>
 #include <utility>
 
 #include "parser_context.hpp"
@@ -77,6 +78,9 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
             open.push_back(index);
         }
     }
+    // The first capture of each name, of each function expression found.
+    auto capture_names = std::unordered_map<const function_expression*,
+        std::unordered_map<std::string_view, const function_expression::capture*>>{};
     // A capture `x$` reads as its name `_N` in the innermost function expression
     // containing it, and names what `x` names where that expression appears. A
     // capture of a longer expression, such as `p*$` or `v.size()$`, names nothing.
@@ -105,9 +109,14 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
         const auto* expression = find_function_expression(program.function_expressions,
                                                           innermost->name);
         if (expression == nullptr) return nullptr;
-        for (const auto& capture : expression->captures) {
-            if (capture.name != name) continue;
-            const auto& parsed = capture.expression.tree();
+        auto [names, added] = capture_names.try_emplace(expression);
+        if (added) {
+            for (const auto& capture : expression->captures) {
+                names->second.try_emplace(capture.name, &capture);
+            }
+        }
+        if (const auto found = names->second.find(name); found != names->second.end()) {
+            const auto& parsed = found->second->expression.tree();
             if (parsed.tokens.size() != 1 ||
                 parsed.tokens.front().kind != expression_token_kind::identifier) {
                 return nullptr;
