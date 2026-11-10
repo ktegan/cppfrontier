@@ -210,7 +210,8 @@ read as the binding only after a pattern.
   or `@enum` type (or an alias of one, `const` or not), or a `@sealed`
   base type with that experiment, the dereference `p*` of one declared as
   a pointer to such a type, or `this` in a member function of one, each
-  possibly parenthesized, as in `inspect (this)`, and the unguarded alternatives
+  possibly parenthesized, as in `inspect (this)` (a name an enclosing
+  alternative binds is not declared, so an inspect of it needs `is _`), and the unguarded alternatives
   name every case: a type case as a type, `is Event::Key`, and an
   enumerator as a value, `is (Light::red)`. `is Light::red` reads the
   enumerator as a type-id, so it does not cover it, and the

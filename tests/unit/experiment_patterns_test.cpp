@@ -367,3 +367,32 @@ TEST_CASE("a type subject's alternative tests every pattern and binds nothing",
         CHECK_FALSE(cppfrontier::translator{}.translate_source(source(body), options).has_errors());
     }
 }
+
+TEST_CASE("an inspect of a name an enclosing alternative binds needs a wildcard",
+          "[experiment][patterns][hunt]") {
+    const auto source = [](const std::string& outer) {
+        return std::string{types_source} +
+            "f: (v: std::pair<int, int>, k: Color) -> int = inspect v -> int {\n"
+            "    " + outer + " = inspect (k) -> int { is (Color::red) = 1; is (Color::green) = 2; };\n"
+            "    is _ = 0;\n"
+            "};\n";
+    };
+    for (const auto* outer : {"is std::pair<int, int> as k", "is (k, _)", "is (_, k) if k > 0",
+                              "is std::pair<int, int>(k, j)"}) {
+        INFO(outer);
+        const auto result = cppfrontier::translator{}.translate_source(source(outer),
+                                                                      patterns_options());
+        REQUIRE(result.diagnostics.size() == 1);
+        CHECK(result.diagnostics[0].code == "invalid-inspect");
+        CHECK(result.diagnostics[0].span.begin.line == 8);
+        CHECK(result.diagnostics[0].message.ends_with(
+            "'k' is bound by an enclosing alternative, so it is not declared with an @adt or "
+            "@enum type"));
+    }
+    // A binding of another name, and the alternative's pattern, keep the outer `k`.
+    for (const auto* outer : {"is std::pair<int, int> as j", "is (j, _)"}) {
+        INFO(outer);
+        CHECK(cppfrontier::translator{}.translate_source(source(outer), patterns_options())
+                  .diagnostics.empty());
+    }
+}
