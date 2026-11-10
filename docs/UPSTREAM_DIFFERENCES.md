@@ -1243,7 +1243,10 @@ these differences.
   upstream's overloads are ambiguous, and `x is T` is statically true, where
   upstream's is false for an optional or any (`as_same_type` port); and an integer
   or character literal `as` a class type converts as an object of its type
-  does, so `5 as S` compiles as `x as S` does (`as_literal_class` port). See
+  does, so `5 as S` compiles as `x as S` does (`as_literal_class` port); and
+  `pb as *D` for a pointer to a polymorphic base of `D` is
+  `dynamic_cast<D*>(pb)`, which upstream's runtime rejects as an unsafe
+  pointer conversion (`as_pointer_downcast` port). See
   [runtime/README.md](../runtime/README.md).
 - The runtime also carries additions and headers used only by experiments,
   listed in [runtime/README.md](../runtime/README.md). They do not change

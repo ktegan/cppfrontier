@@ -1897,6 +1897,16 @@ constexpr auto is_unsafe_pointer_conversion_v =
 #endif
     ;
 
+//  A pointer to a polymorphic base cast to a pointer to a type derived from
+//  it, which 'as' checks with dynamic_cast
+template< typename To, typename From >
+constexpr auto is_dynamic_pointer_downcast_v =
+    std::is_pointer_v<To>
+    && std::is_pointer_v<From>
+    && std::is_base_of_v<std::remove_cv_t<std::remove_pointer_t<From>>, std::remove_cv_t<std::remove_pointer_t<To>>>
+    && requires (From f) { dynamic_cast<To>(f); }
+    ;
+
 template <typename... Ts>
 constexpr auto program_violates_type_safety_guarantee = sizeof...(Ts) < 0;
 
@@ -2009,11 +2019,7 @@ constexpr auto as(auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS) -> declty
             return Dynamic_cast<C&>(CPP2_FORWARD(x));
         }
     }
-    else if constexpr (
-        std::is_pointer_v<C>
-        && std::is_pointer_v<CPP2_TYPEOF(x)>
-        && requires { requires std::is_base_of_v<deref_t<CPP2_TYPEOF(x)>, deref_t<C>>; }
-    )
+    else if constexpr (is_dynamic_pointer_downcast_v<C, CPP2_TYPEOF(x)>)
     {
         return Dynamic_cast<C>(CPP2_FORWARD(x));
     }
@@ -3141,7 +3147,10 @@ constexpr auto as_( auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS ) -> dec
             "'as' does not allow unsafe possibly-lossy narrowing conversions - if you're sure you want this, use 'unchecked_narrow<T>' to explicitly force the conversion and possibly lose information"
         );
     }
-    else if constexpr (is_unsafe_pointer_conversion_v<C, CPP2_TYPEOF(x)>)
+    else if constexpr (
+        is_unsafe_pointer_conversion_v<C, CPP2_TYPEOF(x)>
+        && !is_dynamic_pointer_downcast_v<C, CPP2_TYPEOF(x)>
+        )
     {
         static_assert(
             program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
