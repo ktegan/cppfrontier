@@ -1996,16 +1996,19 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
                  statement.kind == statement_kind::continue_statement) {
             if (!context.loops->empty()) {
                 const auto& label = statement.as<statement::jump_form>().label;
-                auto target = std::find_if(context.loops->rbegin(), context.loops->rend(),
+                auto found = std::find_if(context.loops->rbegin(), context.loops->rend(),
                     [&](const loop_frame& frame) { return frame.label == label; });
-                if (label.empty() || target == context.loops->rend()) {
-                    target = context.loops->rbegin();
+                if (label.empty() || found == context.loops->rend()) {
+                    found = context.loops->rbegin();
                 }
-                run_defers(state, target->defers, context);
-                (statement.kind == statement_kind::break_statement ? target->breaks
-                                                                   : target->continues)
+                // The defers may analyze loops of their own, which add frames.
+                const auto index = static_cast<std::size_t>(context.loops->rend() - found) - 1;
+                run_defers(state, (*context.loops)[index].defers, context);
+                auto& target = (*context.loops)[index];
+                (statement.kind == statement_kind::break_statement ? target.breaks
+                                                                   : target.continues)
                     .push_back(state);
-                report_unconsumed(state, context, target->depth);
+                report_unconsumed(state, context, target.depth);
             }
             state.leaves = true;
         }

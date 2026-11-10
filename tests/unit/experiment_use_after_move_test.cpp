@@ -189,6 +189,21 @@ TEST_CASE("a move inside a loop is diagnosed unless the name is reassigned",
     CHECK(count_of(result, "move-in-loop") == 3);
 }
 
+TEST_CASE("a break whose defers hold a loop reaches the end of its loop",
+          "[experiments][use-after-move]") {
+    const auto result = translate(take +
+        "f: (c: bool) = {\n"                                       // 3
+        "    s: std::string = \"s\";\n"                            // 4
+        "    while c {\n"                                          // 5
+        "        defer { while c { } }\n"                          // 6
+        "        take(move s);\n"                                  // 7
+        "        break;\n"                                         // 8
+        "    }\n"                                                  // 9
+        "    take(s);\n"                                           // 10
+        "}\n", true, {"defer"});
+    CHECK(has_diagnostic(result, "use-after-maybe-move", 10));
+}
+
 TEST_CASE("a path that throws out of a loop leaves the loop", "[experiments][use-after-move]") {
     const auto result = translate(take +
         "f: (c: bool, move p: std::string) = {\n"     // 3
