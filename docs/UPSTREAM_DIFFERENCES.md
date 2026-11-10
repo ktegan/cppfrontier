@@ -258,6 +258,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   (`f: (o) -> std::string = inspect o -> std::string { ... };`) and an
   alternative value, where upstream reports that only inspect expressions are
   supported.
+- The subject of `inspect constexpr` is a constexpr copy, so a literal, a
+  template parameter's value or a local constant may be inspected
+  (`inspect_constexpr` port); upstream binds a constexpr reference, which is
+  a constant expression only for an object of static storage duration.
 - An `inspect` alternative whose value is a list, `is 1 = (a, b);` or
   `is _ = ();`, initializes the result type, `T{a, b}` or `T{}`; upstream emits
   the comma operator.

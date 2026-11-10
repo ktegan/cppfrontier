@@ -1866,7 +1866,7 @@ TEST_CASE("inspect expressions lower to immediately invoked lambdas", "[pipeline
               "(std::string)) { __cpp2_result(std::to_string(cpp2::impl::as<int>(x))); } ) return "
               "std::to_string(cpp2::impl::as<int>(x)); }") != std::string::npos);
     CHECK(result.cpp1.find("\n        if (cpp2::impl::is(__cpp2_expr, (in(1, 2))))") != std::string::npos);
-    CHECK(result.cpp1.find("\n        return [&] () -> std::string { [[maybe_unused]] constexpr auto&& __cpp2_expr = 1; "
+    CHECK(result.cpp1.find("\n        return [&] () -> std::string { [[maybe_unused]] constexpr auto __cpp2_expr = 1; "
                            "if constexpr (cpp2::impl::is(__cpp2_expr, (1)))") != std::string::npos);
     CHECK(result.cpp1.find("else") == std::string::npos);
     CHECK(result.cpp1.find("}();") != std::string::npos);
