@@ -298,3 +298,18 @@ TEST_CASE("a copy constructor of many member assignments is translated in linear
             "    operator=: (out this, that) = {\n" + statements + "    }\n}\nmain: () = { }\n";
     }, 1000) < 8);
 }
+
+TEST_CASE("a function expression of many captures is translated in linear time",
+          "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto locals = std::string{};
+        auto sum = std::string{"0"};
+        for (auto index = 0; index < count; ++index) {
+            const auto number = std::to_string(index);
+            locals += "x" + number + " := " + number + "; ";
+            sum += " + x" + number + "$";
+        }
+        return "main: () = { " + locals + "f := :() -> int = " + sum +
+            "; std::cout << f(); }\n";
+    }, 1000) < 8);
+}

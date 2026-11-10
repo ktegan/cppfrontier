@@ -2580,7 +2580,12 @@ private:
     bool live_at_exit_ = false;
     // The mentions found, so that a probe can tell whether it found one.
     std::size_t mentions_found_ = 0;
-    std::map<text_key, std::vector<use_site>> sites_;
+    // The mentions in a text, and the indices of those of each declaration.
+    struct site_list final {
+        std::vector<use_site> sites;
+        std::unordered_map<const scope_entry*, std::vector<std::size_t>> by_target;
+    };
+    std::map<text_key, site_list> sites_;
     // For each statement list, the statements that may mention each declaration.
     std::unordered_map<const statement_list*,
                        std::unordered_map<const scope_entry*, std::vector<std::size_t>>>
@@ -2696,15 +2701,19 @@ private:
             const auto& captured = sites({symbol->second, text_key::part::capture,
                                           static_cast<std::uint32_t>(index)},
                                          found->captures[index].expression, point);
-            output.insert(output.end(), captured.begin(), captured.end());
+            output.insert(output.end(), captured.sites.begin(), captured.sites.end());
         }
     }
 
     auto sites(const text_key& key, const parsed_expression& text, scope_point point)
-        -> const std::vector<use_site>& {
+        -> const site_list& {
         if (const auto found = sites_.find(key); found != sites_.end()) return found->second;
         auto& result = sites_[key];
-        collect(text, key, point, result);
+        collect(text, key, point, result.sites);
+        for (auto index = std::size_t{0}; index < result.sites.size(); ++index) {
+            const auto* target = result.sites[index].target;
+            if (target != nullptr) result.by_target[target].push_back(index);
+        }
         return result;
     }
 
@@ -2718,17 +2727,30 @@ private:
     // Records the last mention in `sites` unless `live`, `returned` or it is not
     // safe to move. Returns whether the name is live before `sites`. A
     // postcondition does not use a returned name later, since it is checked first.
-    auto scan_sites(const std::vector<use_site>& sites, bool live, bool returned,
+    auto scan_sites(const site_list& listed, bool live, bool returned,
                     bool checked_before = false) -> bool {
+        const auto& sites = listed.sites;
         if (collecting_ != nullptr) {
             for (const auto& site : sites) {
                 if (site.target != nullptr) collecting_->push_back(site.target);
             }
             return false;
         }
+        static const auto none = std::vector<std::size_t>{};
+        const auto of_target = [&](const scope_entry* target) -> const std::vector<std::size_t>& {
+            const auto found = listed.by_target.find(target);
+            return found != listed.by_target.end() ? found->second : none;
+        };
         auto uses = std::vector<const use_site*>{};
-        for (const auto& site : sites) {
-            if (matches(site) && !site.compile_time) uses.push_back(&site);
+        if (candidate_->type == nullptr) {
+            for (const auto index : of_target(candidate_->target)) {
+                if (!sites[index].compile_time) uses.push_back(&sites[index]);
+            }
+        }
+        else {
+            for (const auto& site : sites) {
+                if (matches(site) && !site.compile_time) uses.push_back(&site);
+            }
         }
         if (uses.empty()) return live;
         ++mentions_found_;
@@ -2743,10 +2765,11 @@ private:
                             [&](const use_site* later) { return !exclusive(*later, *use); })) {
                 continue;
             }
-            const auto alone = std::ranges::none_of(sites, [&](const use_site& site) {
-                return &site != use && site.target == use->target && !site.compile_time &&
-                    !exclusive(site, *use);
-            });
+            const auto alone = std::ranges::none_of(of_target(use->target),
+                [&](std::size_t index) {
+                    const auto& site = sites[index];
+                    return &site != use && !site.compile_time && !exclusive(site, *use);
+                });
             // A pack parameter in its own expansion names each element once.
             const auto pack = use->target->declared_parameter != nullptr &&
                 use->target->declared_parameter->is_variadic;

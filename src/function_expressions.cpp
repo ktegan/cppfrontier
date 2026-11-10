@@ -7,9 +7,11 @@
 #include <algorithm>
 #include <cctype>
 #include <functional>
+#include <limits>
 #include <numeric>
 #include <optional>
 #include <set>
+#include <unordered_map>
 #include <vector>
 
 namespace cppfrontier {
@@ -489,6 +491,104 @@ auto in_expansion(const token_list& body, std::size_t begin, std::size_t end) ->
         end = right + 1;
     }
 }
+
+// `in_expansion` for a body rewritten from the back, in constant time: the
+// tokens left of the one being rewritten, which are as `body` has them, and
+// those `push`ed so far, the rewritten tokens right of it, nearest last.
+// Each search of `in_expansion` reads tokens on each side in rounds, each up
+// to a `,`, `;` or enclosing bracket, until a round finds a `...` or one side
+// reaches the end; each position keeps the round of its first `...` and of
+// its end, for a search that begins there.
+class expansion_finder final {
+public:
+    explicit expansion_finder(const token_list& body) {
+        auto opens = std::vector<std::size_t>{};
+        left_.reserve(body.size());
+        for (auto at = std::size_t{0}; at < body.size(); ++at) {
+            const auto& text = body[at].text;
+            auto scan = segment{};
+            if (is_close_bracket(text)) {
+                // The tokens within the brackets are not in the item.
+                if (!opens.empty()) {
+                    scan = opens.back() > 0 ? left_[opens.back() - 1].scan : segment{};
+                    opens.pop_back();
+                }
+            }
+            else if (detail::is_open_bracket(text) || text == "," || text == ";") {
+                if (detail::is_open_bracket(text)) opens.push_back(at);
+                scan = {at, false};
+            }
+            else {
+                if (at > 0) scan = left_[at - 1].scan;
+                scan.found = scan.found || text == "...";
+            }
+            left_.push_back({scan, rounds(scan, scan.stop && *scan.stop > 0
+                                                    ? &left_[*scan.stop - 1].rounds : nullptr)});
+        }
+    }
+
+    // Adds the next rewritten token, which is left of those added before.
+    auto push(const token& value) -> void {
+        const auto& text = value.text;
+        const auto at = right_.size();
+        auto scan = segment{};
+        if (detail::is_open_bracket(text)) {
+            if (!closes_.empty()) {
+                scan = closes_.back() > 0 ? right_[closes_.back() - 1].scan : segment{};
+                closes_.pop_back();
+            }
+        }
+        else if (is_close_bracket(text) || text == "," || text == ";") {
+            if (is_close_bracket(text)) closes_.push_back(at);
+            scan = {at, false};
+        }
+        else {
+            if (at > 0) scan = right_[at - 1].scan;
+            scan.found = scan.found || text == "...";
+        }
+        right_.push_back({scan, rounds(scan, scan.stop && *scan.stop > 0
+                                                 ? &right_[*scan.stop - 1].rounds : nullptr)});
+    }
+
+    // `in_expansion(body, begin, end)`, where the tokens from `end` are those pushed.
+    [[nodiscard]] auto in_expansion(std::size_t begin) const -> bool {
+        const auto left = begin > 0 ? left_[begin - 1].rounds : progress{};
+        const auto right = right_.empty() ? progress{} : right_.back().rounds;
+        return std::min(left.found, right.found) <= std::min(left.end, right.end);
+    }
+
+private:
+    static constexpr auto never = std::numeric_limits<std::size_t>::max();
+
+    // One round's read from a token: the `,`, `;` or bracket that ends it,
+    // if any, and whether it finds a `...` in the item.
+    struct segment final {
+        std::optional<std::size_t> stop;
+        bool found = false;
+    };
+    // The rounds of a search from a token: the first that finds a `...`, and
+    // the one that reaches the end.
+    struct progress final {
+        std::size_t found = never;
+        std::size_t end = 1;
+    };
+    struct position final {
+        segment scan;
+        progress rounds;
+    };
+
+    // The rounds of a search whose first round reads `scan` and whose next
+    // begins with `next`, or at the end when that is null.
+    static auto rounds(const segment& scan, const progress* next) -> progress {
+        if (!scan.stop) return {scan.found ? 1 : never, 1};
+        const auto rest = next != nullptr ? *next : progress{};
+        return {scan.found ? 1 : rest.found == never ? never : rest.found + 1, rest.end + 1};
+    }
+
+    std::vector<position> left_;
+    std::vector<position> right_;
+    std::vector<std::size_t> closes_;
+};
 
 // Whether the postfix expression ending just before the `$` at `position`
 // already holds a capture.
@@ -973,18 +1073,16 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
         // their first occurrence.
         // Captures are the same when their tokens are, `keys` holding each one's.
         auto sightings = std::vector<std::size_t>{};
-        auto keys = std::vector<std::string>{};
+        auto keys = std::unordered_map<std::string, std::size_t>{};
         auto sighting = std::size_t{0};
         const auto capture_name = [&](const std::string& key, bool expanded,
                                       std::optional<source_position> begin = std::nullopt,
                                       const std::string* spelled = nullptr) {
             const auto& text = spelled != nullptr ? *spelled : key;
-            const auto existing = std::find_if(expression.captures.begin(),
-                expression.captures.end(), [&](const auto& capture) {
-                    return keys[static_cast<std::size_t>(&capture - expression.captures.data())] ==
-                        key;
-                });
-            if (existing != expression.captures.end()) {
+            const auto found = keys.find(key);
+            if (found != keys.end()) {
+                const auto existing = expression.captures.begin() +
+                    static_cast<std::ptrdiff_t>(found->second);
                 if (begin) existing->expression = parsed_expression{text, false, false, false, begin};
                 existing->expanded = existing->expanded || expanded;
                 sightings[static_cast<std::size_t>(existing - expression.captures.begin())] =
@@ -998,7 +1096,7 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
             taken.insert(name);
             expression.captures.push_back(
                 {name, parsed_expression{text, false, false, false, begin}, expanded});
-            keys.push_back(key);
+            keys.try_emplace(key, expression.captures.size() - 1);
             sightings.push_back(sighting++);
             return name;
         };
@@ -1016,8 +1114,19 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
                 body[at].span, "a '$' capture cannot appear in its function expression's "
                 "parameters, return type or 'requires' clause, which cannot read a capture"});
         };
+        // The body is rewritten from the back into `rewritten_body`, nearest last.
+        auto rewritten_body = token_list{};
+        rewritten_body.reserve(body.size());
+        auto expansions = expansion_finder{body};
+        const auto keep = [&](const token& value) {
+            expansions.push(value);
+            rewritten_body.push_back(value);
+        };
         for (auto dollar = body.size(); dollar-- > 0;) {
-            if (on_entry.captures.contains(dollar)) continue;
+            if (on_entry.captures.contains(dollar)) {
+                keep(body[dollar]);
+                continue;
+            }
             if (body[dollar].kind == token_kind::string_literal) {
                 for (auto& problem : parser_detail::interpolated_capture_problems(body[dollar],
                          "a '$' capture cannot contain another capture - capture the value in a "
@@ -1036,7 +1145,7 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
                             }
                         }
                         return capture_name(captured,
-                                            expanded || in_expansion(body, dollar, dollar + 1));
+                                            expanded || expansions.in_expansion(dollar));
                     });
                 if (text != body[dollar].text) {
                     check_outside_signature(dollar);
@@ -1052,9 +1161,13 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
                     else result.replacements.push_back({span, text});
                     body[dollar].text = std::move(text);
                 }
+                keep(body[dollar]);
                 continue;
             }
-            if (body[dollar].text != "$") continue;
+            if (body[dollar].text != "$") {
+                keep(body[dollar]);
+                continue;
+            }
             const auto captured = capture_begin(body, 0, dollar);
             if (!captured) {
                 if (follows_capture(body, dollar)) {
@@ -1067,7 +1180,6 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
                         body[dollar].span, parser_detail::invalid_capture_message(body, 0, dollar,
                             "a '$' capture must follow the expression it captures")});
                 }
-                body.erase(body.begin() + static_cast<std::ptrdiff_t>(dollar));
                 continue;
             }
             // A capture is evaluated where its function expression is written,
@@ -1091,18 +1203,18 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
             check_outside_signature(*captured);
             const auto spelled = spaced_text(body, *captured, dollar);
             const auto name = capture_name(joined_text(body, *captured, dollar),
-                                           in_expansion(body, *captured, dollar + 1),
+                                           expansions.in_expansion(*captured),
                                            body[*captured].span.begin, &spelled);
             auto replacement = body[*captured];
             replacement.kind = token_kind::identifier;
             replacement.text = name;
             replacement.span.end = body[dollar].span.end;
             result.replacements.push_back({replacement.span, name});
-            body.erase(body.begin() + static_cast<std::ptrdiff_t>(*captured),
-                       body.begin() + static_cast<std::ptrdiff_t>(dollar) + 1);
-            body.insert(body.begin() + static_cast<std::ptrdiff_t>(*captured), replacement);
+            keep(replacement);
             dollar = *captured;
         }
+        body.assign(std::make_move_iterator(rewritten_body.rbegin()),
+                    std::make_move_iterator(rewritten_body.rend()));
         // A lambda's init-captures are evaluated in order.
         auto order = std::vector<std::size_t>(expression.captures.size());
         std::iota(order.begin(), order.end(), std::size_t{0});
