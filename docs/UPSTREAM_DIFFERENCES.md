@@ -185,8 +185,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `static const auto` declaration that does not compile. Such an alias, an
   `@enum`'s enumerators among them, is defined right after its outermost type
   when it can be, so a constant after the type, `k: color == color::blue;`,
-  can evaluate it; upstream defines it, and the type's constexpr functions,
-  after every type, where no constant can.
+  can evaluate it, and so are the type's constexpr functions that read it
+  (`constexpr_member_reads_constant` port); upstream defines it, and the
+  type's constexpr functions, after every type, where no constant can.
 - A file that begins with `module;` or a module declaration produces output
   that begins with `module;`, then the generated includes, the global module
   fragment, the module declaration and its imports (#1190, #1358).

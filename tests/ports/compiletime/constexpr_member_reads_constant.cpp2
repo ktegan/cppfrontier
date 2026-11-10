@@ -1,0 +1,75 @@
+// Source: types.md "object aliases" and functions.md "==" functions: `==`
+// member functions that read a constant of their own type or of a nested
+// type, which is defined after the type, evaluated in constants of the
+// program, of a later type and in `static_assert`. A member that reads one
+// is defined after it, outside the class, since GCC does not evaluate a
+// constexpr function defined in a class that is not a template that reads
+// a constant of class type defined after the class; in a template it stays
+// in the class. One whose result type is deduced is defined after all types,
+// as is a constant that calls one.
+#include <iostream>
+#include <array>
+
+color: @enum type = {
+    red; green; blue;
+    next: (this) -> color == {
+        if this == red { return green; }
+        if this == green { return blue; }
+        return red;
+    }
+    is_red: (this) -> bool == this == red;
+}
+
+point: type = {
+    public x: int = 0;
+    operator=: (out this, v: int) == { x = v; }
+    origin: point == 3;
+    from_origin: (this) -> int == x - origin.x;
+    inner: type = {
+        public y: int = 0;
+        operator=: (out this, v: int) == { y = v; }
+        seed: inner == 4;
+        mix: () -> int == seed.y + origin.x;
+    }
+    seeded: () -> int == inner::seed.y * 2;
+}
+
+user: type = {
+    k: int == point(7).from_origin() + point::inner::mix();
+    sizes: std::array<int, k> = ();
+    count: (this) -> int = unchecked_narrow<int>(sizes.ssize());
+}
+
+box: <T: type> type = {
+    public v: T = ();
+    operator=: (out this, x: T) == { v = x; }
+    unit: box == T(1);
+    plus_unit: (this) -> T == v + unit.v;
+}
+
+counter: type = {
+    public n: int = 0;
+    operator=: (out this, v: int) == { n = v; }
+    start: counter == 5;
+    after_start: () == start.n + 1;
+}
+
+switcher: type = {
+    mode: @enum type = { off; on; }
+    current: mode == mode::on;
+    flip: (m: mode) -> mode == { if m == mode::on { return mode::off; } return mode::on; }
+    flipped: mode == flip(current);
+}
+
+N: color == color::red.next().next();
+D: int == counter::after_start();
+
+main: () = {
+    static_assert(color::red.next() == color::green);
+    static_assert(point(5).from_origin() == 2);
+    static_assert(box<int>(2).plus_unit() == 3);
+    std::cout << N.to_string() << " " << color::blue.is_red() << "\n";
+    std::cout << point::seeded() << " " << user::k << " " << user().count() << "\n";
+    std::cout << box<long>(4).plus_unit() << " " << D << "\n";
+    std::cout << switcher::flipped.to_string() << "\n";
+}
