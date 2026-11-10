@@ -21,8 +21,9 @@ reference: `f` names functions of this program, and every overload viable
 for the argument count has a `copy`, `move` or `forward` parameter in that
 position. Under UFCS the object of `x.f()` is the first argument: it is
 moved when `f` is a member function of `x`'s type that takes `move this`,
-or a function whose first parameter is `copy`, `move` or `forward`. Any
-other call argument is a use that is not moved. `move x` still asks for a
+or a function whose first parameter is `copy`, `move` or `forward`, and so
+is the implicit `this` of an unqualified member call `f()` in a `move this`
+function. Any other call argument is a use that is not moved. `move x` still asks for a
 move. A last use that is
 not a call argument, such as `x + y`, `y := x;` or `return x;`, still
 moves.

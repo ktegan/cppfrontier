@@ -82,15 +82,19 @@ public:
     // Whether the call that `value` is a whole argument of passes it by
     // `copy`, `move` or `forward`: every candidate of the call, and at least
     // one, has such a parameter there, a parameter pack for `xs...`.
+    // The callee `f` of `f()` passes the implicit `this` of a member function.
     [[nodiscard]] auto passes_by_value(const mention& value, scope_point point) const -> bool {
+        const auto by_value = [&](const parameter& found) {
+            return (found.is_variadic || !value.spread) &&
+                (found.passing == passing_style::copy ||
+                 found.passing == passing_style::move ||
+                 found.passing == passing_style::forward);
+        };
+        if (value.callee_of != nullptr) {
+            return types_.callees(*value.text, *value.callee_of, point).all_bind(0, by_value);
+        }
         if (value.call == nullptr) return false;
-        return types_.callees(*value.text, *value.call, point).all_bind(value.argument,
-            [&](const parameter& found) {
-                return (found.is_variadic || !value.spread) &&
-                    (found.passing == passing_style::copy ||
-                     found.passing == passing_style::move ||
-                     found.passing == passing_style::forward);
-            });
+        return types_.callees(*value.text, *value.call, point).all_bind(value.argument, by_value);
     }
 
     // Whether every candidate of the call that `value` is a whole argument
@@ -2607,11 +2611,11 @@ private:
                 add_captures(value.name(), output);
             }
             else {
-                output.push_back({key, value.path, value.name(),
-                                  named_at(scopes_, value.name(), point), value.expanded,
+                const auto* target = named_at(scopes_, value.name(), point);
+                output.push_back({key, value.path, value.name(), target, value.expanded,
                                   value.function_name, false,
-                                  value.subject ||
-                                      (move_only_to_known_callees_ && unmoved(value, point)),
+                                  value.subject || (move_only_to_known_callees_ &&
+                                                    unmoved(value, target, point)),
                                   value.alternatives});
                 if (callees_.passes_inout(value, point)) {
                     if (const auto at = text.position_of(value.path.front())) {
@@ -2633,8 +2637,14 @@ private:
     // known to take it by value or rvalue reference: a function of this
     // program whose viable overloads all have a `copy`, `move` or `forward`
     // parameter there. The receiver of a UFCS call `x.f()` is its first
-    // argument, which a `move this` member function takes by value.
-    [[nodiscard]] auto unmoved(const mention& value, scope_point point) const -> bool {
+    // argument, which a `move this` member function takes by value, and so
+    // is the implicit `this` of an unqualified member call `f()`.
+    [[nodiscard]] auto unmoved(const mention& value, const scope_entry* target,
+                               scope_point point) const -> bool {
+        if (value.callee_of != nullptr) {
+            return target != nullptr && target->kind == scope_model::entry_kind::function &&
+                !callees_.passes_by_value(value, point);
+        }
         return value.call != nullptr && !callees_.passes_by_value(value, point);
     }
 
