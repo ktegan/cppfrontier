@@ -111,11 +111,9 @@ inline auto ends_pattern(std::string_view word) noexcept -> bool {
         word == "while" || word == "for" || word == "do" || word == "break" || word == "continue";
 }
 
-// Whether `next` is the suffix of the literal `previous`, as `s` in `"c"s`.
+// Whether `next` is the suffix of the string literal `previous`, as `s` in `"c"s`.
 inline auto is_literal_suffix(const token& previous, const token& next) noexcept -> bool {
-    return next.kind == token_kind::identifier &&
-        (previous.kind == token_kind::string_literal ||
-         previous.kind == token_kind::character_literal) &&
+    return next.kind == token_kind::identifier && previous.kind == token_kind::string_literal &&
         previous.span.end.line == next.span.begin.line &&
         previous.span.end.column == next.span.begin.column;
 }
@@ -123,8 +121,7 @@ inline auto is_literal_suffix(const token& previous, const token& next) noexcept
 inline auto is_literal_suffix(const expression_token& previous,
                               const expression_token& next) noexcept -> bool {
     return next.kind == expression_token_kind::identifier && next.leading.empty() &&
-        (previous.kind == expression_token_kind::string ||
-         previous.kind == expression_token_kind::character);
+        previous.kind == expression_token_kind::string;
 }
 
 // The text of tokens [begin, end) separated by spaces, except that a

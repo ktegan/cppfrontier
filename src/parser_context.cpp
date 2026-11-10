@@ -1000,9 +1000,8 @@ auto find_inspect_fault(const expression_text& tree, std::size_t start, bool try
     // The problem of the expression in [begin, end), or of its absence at `end`.
     const auto piece = [&](std::size_t begin, std::size_t end) -> std::optional<expression_problem> {
         if (begin == end) return expression_problem{"incomplete-expression", end, tokens[end].text};
-        auto source = std::string{};
-        for (auto at = begin; at < end; ++at) source += (source.empty() ? "" : " ") + tokens[at].text;
-        const auto parsed = parse_expression_text(source, try_operator, comprehension);
+        const auto parsed = parse_expression_text(spaced_text(tokens, begin, end), try_operator,
+                                                  comprehension);
         if (parsed.tokens.size() != end - begin) return std::nullopt;
         auto found = find_expression_problem(parsed, false, true, try_operator, comprehension);
         if (found) found->token += begin;
