@@ -204,7 +204,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `requires-comparison`. In it,
   `x.f()` is the member call `x.f()`, as in `decltype`, since the template is
   declared and defined separately and a UFCS call is a lambda, which would
-  differ between them; for the same reason a function expression or an
+  differ between them; a call that needs no lambda, of a support name, a
+  fundamental alias (`t.u8()`), `unique.new<T>()` or a qualified name, is
+  rendered as elsewhere, except that in `decltype` in a type, rendered
+  without lookup, `x.N::f()` is the member call. For the same reason a function expression or an
   inspect expression there is `requires-function-expression`. A template
   parameter that shadows an enclosing one, a fold or `sizeof...` over a
   non-pack, and an unexpanded pack are left to the Cpp1 compiler.
@@ -666,8 +669,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   enclosing function, which the function expression cannot name.
 - **Qualified UFCS.** When `N::f` resolves to a function with a `this`
   parameter of a type this translation unit declares (`N` may be an alias
-  of one, and the name may begin with `::`), or `N` is a base the
-  enclosing type declares with `this: N`, Cpp1 types included, `x.N::f(args)` is the member call `x.N::f(args)`, a
+  of one or of a specialization of one, and the name may begin with `::`), or `N` is a base the
+  enclosing type declares with `this: N`, Cpp1 types included, either
+  spelled through an alias of the other, `x.N::f(args)` is the member call `x.N::f(args)`, a
   non-virtual call of that class's function, as `this.Base::f()` in an
   override.
   Otherwise, as for a namespace or a static function, it is the free call
@@ -826,9 +830,14 @@ leaves open.
   last use does not compile, and a later mention (`_ = x;`) keeps the call
   from being the last use. When every candidate of the call in this file
   takes the argument in an `inout` parameter, other than the `this` of a
-  virtual function, which has no ref-qualifier, as `grow(x)` or `x.grow()`
-  for `grow: (inout s: std::string)`, the call is `inout-last-use`, which
-  names the fix. In a `move this` function this includes the receiver, as
+  virtual function, which has no ref-qualifier, as `grow(x)` for
+  `grow: (inout s: std::string)`, the call is `inout-last-use`, which
+  names the fix. A UFCS call `x.f()` is diagnosed only for `x` of a
+  fundamental or pointer type or a type this translation unit declares
+  with bases it declares: another type, such as `std::string`, may have a
+  member `f`. A
+  qualified call `x.N::f()` passes `x` to the `N::f` it names, as its
+  `this` or first argument. In a `move this` function this includes the receiver, as
   in `grow()` or `this.grow()` for a member `grow: (inout this)`, and a
   member whose declared type is visibly an object type. A pack's last use
   `xs...` is diagnosed when every candidate takes it in an `inout` pack, and

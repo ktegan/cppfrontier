@@ -1231,6 +1231,14 @@ private:
             name += (&component == &type.components.front() ? "" : "::") + component.identifier;
         }
         const auto* found = options_.scopes->lookup(name, options_.point);
+        // A member of an alias of a specialization, as `f` in `A<int>::f`.
+        if (found == nullptr && type.components.size() > 1) {
+            auto qualifier = type;
+            qualifier.components.pop_back();
+            if (const auto* owner = declaration_of(qualifier); owner != nullptr) {
+                found = options_.scopes->member(*owner, type.components.back().identifier);
+            }
+        }
         return found != nullptr ? options_.scopes->resolve(*found) : nullptr;
     }
 
@@ -1275,17 +1283,26 @@ private:
         if (options_.scopes == nullptr || !options_.point.valid()) return false;
         const auto* type = options_.scopes->enclosing_type(options_.point);
         if (type == nullptr || type->bases.empty()) return false;
-        // `::B` names the base `B` too.
-        const auto unqualified = [](std::string text) {
+        // `::B` names the base `B` too, as does an alias of it.
+        const auto spelling = [&](type_id type) {
+            for (auto step = 0; step < 8; ++step) {
+                const auto* found = declaration_of(type);
+                if (found == nullptr || found->kind != scope_model::entry_kind::type ||
+                    found->alias.empty() || found->is_template) {
+                    break;
+                }
+                type = parse_type(found->alias);
+            }
+            auto text = render_cpp1_expression_type(type);
             return text.starts_with("::") ? text.substr(2) : text;
         };
-        const auto qualifier = unqualified(render_cpp1_expression_type(with_declared_types(
+        const auto qualifier = spelling(with_declared_types(
             parse_dependent_type(*tokens_, node.first, separator, options_.scopes,
                                  options_.point, {}, type_options()),
-            options_)));
+            options_));
         return std::ranges::any_of(type->bases, [&](const type_id& base) {
-            return unqualified(render_cpp1_expression_type(
-                       base.kind == type_kind::pack ? base.children.front() : base)) == qualifier;
+            return spelling(base.kind == type_kind::pack ? base.children.front() : base) ==
+                qualifier;
         });
     }
 
@@ -1650,7 +1667,12 @@ private:
         const auto& member = callee.children[1];
         const auto templated = member.kind == expression_kind::name &&
             !last_separator(member) && has_template_arguments(member);
-        if (options_.member_calls) return templated ? call_kind::member_template : call_kind::member;
+        // A support name, and a qualified name that lookup can resolve, is
+        // called directly, not through a lambda.
+        if (options_.member_calls && !names_support(member) &&
+            (options_.scopes == nullptr || !last_separator(member))) {
+            return templated ? call_kind::member_template : call_kind::member;
+        }
         if (options_.scopes == nullptr || member.kind != expression_kind::name ||
             last_separator(member)) {
             return call_kind::ufcs;
@@ -1670,6 +1692,15 @@ private:
             return call_kind::member_template;
         }
         return call_kind::ufcs;
+    }
+
+    // Whether the name `member` of `x.member(args)` is a support name or a
+    // fundamental alias, which is never a member.
+    [[nodiscard]] auto names_support(const expression& member) const -> bool {
+        if (member.kind != expression_kind::name) return false;
+        if (is_fundamental_type_keyword(token(member.first))) return member.last == member.first + 1;
+        return is_support_name(token(member.first)) &&
+            (member.last == member.first + 1 || token(member.first + 1) == "<");
     }
 
     // `CPP2_UFCS(f)(x, args)`, with `_TEMPLATE` for template arguments,
@@ -1698,14 +1729,13 @@ private:
             // `x.unchecked_narrow<u8>()` is `cpp2::unchecked_narrow<std::uint8_t>(x)`,
             // and `123.u8()` is `cpp2::u8(123)`.
             object = receiver(callee.children[0]);
-            const auto alias = is_fundamental_type_keyword(token(member.first)) &&
-                member.last == member.first + 1;
-            const auto support = alias || (is_support_name(token(member.first)) &&
-                (member.last == member.first + 1 || token(member.first + 1) == "<"));
+            const auto support = names_support(member);
             const auto separator = last_separator(member);
             const auto overloads = separator ? member_function_overloads(member)
                                              : receiver_kind::none;
+            // Where the call is a member call, so is one of overloads of both kinds.
             if (separator && (overloads == receiver_kind::all ||
+                              (overloads == receiver_kind::some && options_.member_calls) ||
                               names_base_member(member, *separator))) {
                 return object + "." + name + "(" + call_arguments(node, false) + ")";
             }
@@ -1777,6 +1807,7 @@ private:
             }
             // `x.template f<T>()`, since `x` may be dependent and `f` is a member.
             if (kind == call_kind::member_template) {
+                if (is_allocation(callee.children[1])) return render(callee);
                 return member_object(callee.children[0]) + ".template " +
                     render(callee.children[1]);
             }

@@ -384,18 +384,19 @@ public:
 
     // Whether every candidate of the call that `value` is a whole argument
     // of, and at least one, takes it `inout`, other than as the `this` of a
-    // virtual function, which has no ref-qualifier. The callee `f` of `f()`
-    // passes the implicit `this` of a member function.
+    // virtual function, which has no ref-qualifier, and no unseen member may
+    // be called. The callee `f` of `f()` passes the implicit `this` of a
+    // member function.
     [[nodiscard]] auto passes_inout(const mention& value, scope_point point) const -> bool {
         const auto inout = [&](const parameter& found) {
             return found.passing == passing_style::inout && (found.is_variadic || !value.spread) &&
                 (found.name != "this" || found.this_specifier == virtual_specifier::none);
         };
-        if (value.callee_of != nullptr) {
-            return types_.callees(*value.text, *value.callee_of, point).all_bind(0, inout);
-        }
-        if (value.call == nullptr) return false;
-        return types_.callees(*value.text, *value.call, point).all_bind(value.argument, inout);
+        const auto* call = value.callee_of != nullptr ? value.callee_of : value.call;
+        if (call == nullptr) return false;
+        const auto candidates = types_.callees(*value.text, *call, point);
+        return !candidates.unseen_member &&
+            candidates.all_bind(value.callee_of != nullptr ? 0 : value.argument, inout);
     }
 
 private:
