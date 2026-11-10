@@ -188,10 +188,10 @@ TEST_CASE("an enumerator written as a type-id is pointed to its value form",
         std::string{types_source} +
         "g: (c: Color) -> int = inspect c -> int { is Color::red = 1; is (Color::green) = 2; };\n",
         patterns_options());
-    REQUIRE(result.diagnostics.size() == 1);
+    REQUIRE(result.diagnostics.size() == 2);
     CHECK(result.diagnostics[0].message ==
-          "inspect of 'Color' does not cover Color::red - add alternatives or 'is _'; "
-          "'is Color::red' tests a type, so write 'is (Color::red)' to match the value");
+          "inspect of 'Color' does not cover Color::red - add alternatives or 'is _'");
+    CHECK(result.diagnostics[1].code == "value-after-is");
 }
 
 TEST_CASE("patterns are rejected and inspect is unchanged without the experiment",

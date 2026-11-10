@@ -57,8 +57,6 @@ public:
         const sum_type* type = nullptr;
         // The cases not covered.
         std::string missing;
-        // An alternative names a case as a type-id, `is E::a`, which tests a type.
-        std::string as_type;
     };
 
     // The cases of its subject's sum type that `inspect` at `point` does not cover.
@@ -67,7 +65,6 @@ public:
         const auto* type = subject_type(text, inspect.children[0], point);
         if (type == nullptr) return {};
         auto covered = std::vector<symbol_id>{};
-        auto as_type = std::string{};
         for (auto index = std::size_t{2}; index < inspect.children.size(); ++index) {
             const auto parts = inspect_alternative_of(text.tokens, inspect.children[index]);
             if (parts.guard != nullptr) continue;
@@ -79,10 +76,6 @@ public:
                             pattern->children.front().kind == expression_kind::name
                         ? &pattern->children.front() : nullptr;
                 if (named != nullptr) covered.push_back(symbol_of(text, *named, point, is_type));
-                if (is_type && as_type.empty() && is_case(*type,
-                        symbol_of(text, *pattern, point, false))) {
-                    as_type = spelling(text, *pattern);
-                }
             }
         }
         auto result = std::string{};
@@ -92,17 +85,12 @@ public:
                     (type->nested ? type->name + "::" : "") + name;
             }
         }
-        return {type, result, as_type};
+        return {type, result};
     }
 
 private:
     const scope_model& scopes_;
     const std::unordered_map<symbol_id, sum_type>& sum_types_;
-
-    [[nodiscard]] static auto is_case(const sum_type& type, symbol_id symbol) -> bool {
-        return symbol != invalid_symbol && std::any_of(type.cases.begin(), type.cases.end(),
-            [&](const auto& value) { return value.second == symbol; });
-    }
 
     // The type (`is_type`) or value a type-id or a name in `node` names at
     // `point`, or `invalid_symbol`.
@@ -253,15 +241,13 @@ auto check_inspect_patterns(const ir_program& program, const scope_model& scopes
         const auto parsed = parse_inspect(*sections[found->second.first], found->second.second,
                                           experiments);
         if (!parsed) return false;
-        const auto [type, missing, as_type] = check.missing(
+        const auto [type, missing] = check.missing(
             *parsed, parsed->root.children.front(), scopes.at(value.span.begin));
         if (type == nullptr) return false;
         if (missing.empty()) return true;
         value.code = "inspect-not-exhaustive";
         value.message = "inspect of '" + type->name + "' does not cover " + missing +
-            " - add alternatives or 'is _'" + (as_type.empty() ? "" :
-                "; 'is " + as_type + "' tests a type, so write 'is (" + as_type +
-                ")' to match the value");
+            " - add alternatives or 'is _'";
         return false;
     });
 }
