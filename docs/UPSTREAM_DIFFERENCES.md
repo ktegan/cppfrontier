@@ -441,10 +441,11 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - In a `@cpp1_rule_of_zero` type without a constructor, a base initializer
   other than `()`, `this: B = (7);`, is `rule-of-zero-base-initializer`,
   since Cpp1's default constructor never runs it. Upstream drops it.
-- In a constructor or assignment, a `Base = value;` statement after the
-  leading statements that set the bases and data members in declaration
-  order (types.md "memberwise operator=") is `base-initialization-order`.
-  Upstream emits it as the statement `Base = value;`, which does not compile.
+- In a constructor or assignment, a `Base = value;` or `member = _;`
+  statement after the leading statements that set the bases and data members
+  in declaration order (types.md "memberwise operator=") is
+  `base-initialization-order`. Upstream emits it as a statement, which does
+  not compile.
 - In a constructor's preconditions and leading `member = value;` and
   `Base = value;` statements, and in a default member or base initializer, a
   read of a data member not yet initialized there, as in `x = y; y = 2;`,
@@ -454,6 +455,29 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   with a default initializer included, are initialized in declaration
   order, after the preconditions. Upstream emits the read of the
   uninitialized member.
+- A `@copyable` type, `@value` and `@basic_value` included, that declares
+  `(out this, that)` and `(out this, move that)` or `(inout this, move that)`
+  but not `(inout this, that)` is `value-partially-copyable`, since the move
+  function keeps the copy assignment from being generated and metafunctions.md
+  says a copyable type has one. Upstream accepts it.
+- `@basic_value` and `@value` generate no default constructor beside a
+  constructor callable without arguments, one whose parameters all have
+  defaults or are a pack (`value_default_arguments` port). Upstream
+  generates one beside it, which is ambiguous with a constructor whose
+  parameters have defaults.
+- An assignment does not reset a data member a metafunction generated from
+  its default initializer, so a `@union`'s converting assignment, such as
+  one generated from `operator=: (out this, x: int) = { set_n(x); }`, keeps
+  the storage for `set_n` to destroy the alternative it replaces
+  (`union_converting_assignment` port). Upstream resets the storage and
+  discriminator first, which leaks the alternative.
+- In a type template `X<T>`, an `operator=` parameter after `this` of type
+  `X<T>`, the type's own type, is `operator-assignment-that`, as `x: X` is.
+  Upstream accepts it and emits it beside the deleted copy constructor it
+  generates.
+- In a constructor, `member = _;` or `Base = _;` for a member or base
+  without a default initializer is `member-not-initialized`: only an
+  assignment may skip setting one. Upstream leaves it uninitialized.
 - A capture of `that` whole, `that$`, in a copy constructor
   (`operator=: (out this, that)`), in a function expression or a
   postcondition, is `copy-captures-that`: copying `that`

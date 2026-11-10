@@ -3170,8 +3170,9 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
     case ir_declaration::special_member_kind::converting_assignment:
         break;
     case ir_declaration::special_member_kind::destructor: {
-        auto result = render_function_signature(declaration, false,
-            mode == member_mode::definition ? qualifier : std::string_view{});
+        auto result = (declaration.is_constexpr ? "constexpr " : "") +
+            render_function_signature(declaration, false,
+                mode == member_mode::definition ? qualifier : std::string_view{});
         if (mode == member_mode::declaration) {
             return result + (is_pure_virtual_destructor(declaration) ? " = 0;" : ";");
         }
