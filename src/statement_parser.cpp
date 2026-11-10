@@ -277,6 +277,12 @@ auto escaping_jump(const statement_list& statements, std::vector<std::string> la
 auto check_statement_parameter(token_cursor& context, const parameter& value,
                                const token& head, std::string_view kind) -> void {
     context.check_parameter_constness(value);
+    if (value.is_variadic || !value.default_value.empty()) {
+        context.add_diagnostic("statement-parameter-pack", diagnostic_severity::error,
+                               value.name_span,
+                               "a " + std::string{kind} +
+                                   " parameter cannot be a pack or have a default");
+    }
     if (value.passing == passing_style::out) {
         context.add_diagnostic("statement-parameter-out", diagnostic_severity::error, head.span,
                                "a " + std::string{kind} + " parameter cannot be 'out'");

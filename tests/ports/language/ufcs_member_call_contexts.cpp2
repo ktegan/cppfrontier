@@ -1,0 +1,35 @@
+// Source: functions.md (UFCS, qualified UFCS) and common.md (`123.u8()`). In
+// a requires clause and in `decltype` in a type, `x.f()` is the member call
+// `x.f()`, since the UFCS macro's lambda would differ in each declaration of
+// a template. A call that needs no lambda is rendered as elsewhere: a
+// support name or fundamental alias is the free call `cpp2::u8(t)`,
+// `unique.new<T>(t)` is `cpp2::unique.cpp2_new<T>(t)`, and in a requires
+// clause, where lookup resolves it, a qualified namespace function is the
+// free call `N::twice(t)`. In `decltype` in a type, rendered without lookup,
+// a qualified call stays a member call, as `t.N::S::get()`. Upstream emits
+// `t.u8()` and `t.N::twice()`, which do not compile.
+#include <iostream>
+#include <memory>
+#include <type_traits>
+
+N: namespace = {
+    twice: (x: int) -> int = x * 2;
+    S: @value type = {
+        public v: int = 7;
+        get: (this) -> int = v;
+    }
+}
+
+narrow: <T> (t: T) -> int requires std::is_same_v<decltype(t.u8()), u8> = t.u8();
+checked: <T> (t: T) -> decltype(t.unchecked_narrow<u8>()) = t.unchecked_narrow<u8>();
+boxed: <T> (t: T) -> decltype(unique.new<T>(t)) = unique.new<T>(t);
+doubled: <T> (t: T) -> int requires std::is_same_v<decltype(t.N::twice()), int> = t.N::twice();
+got: <T> (t: T) -> decltype(t.N::S::get()) requires std::is_same_v<decltype(t.N::S::get()), int> =
+    t.N::S::get();
+sized: <T> (t: T) -> decltype(t.size()) = t.size();
+
+main: () = {
+    std::cout << narrow(300) << " " << (checked(65) as int) << " " << boxed(5)* << "\n";
+    s: N::S = ();
+    std::cout << doubled(4) << " " << got(s) << " " << sized(std::string("abc")) << "\n";
+}

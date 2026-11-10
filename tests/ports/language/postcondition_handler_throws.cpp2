@@ -3,7 +3,8 @@
 // every kind of return: of a value, `return x * 2;` and an expression body,
 // whose postconditions are checked after the value is computed, of a name,
 // of named return values, and falling off the end; the locals are destroyed
-// and the computed result is discarded.
+// and the computed result is discarded. A check at a return inside a `try`
+// throws out of the function, not to the function's own handlers.
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -29,6 +30,17 @@ name: (x: int) -> std::string post(x > 0, "name") = {
 }
 named: (x: int) -> (r: int) post(r > 0, "named") = { r = x; }
 falls_off: (inout v: std::vector<int>) post(v.ssize() < 2, "falls off") = { v.push_back(1); }
+in_try: (x: int) -> std::string post(x > 0, "in try") = {
+    s: std::string = "s";
+    try { return s; }
+    catch (e: std::exception) { std::cout << "own handler " << e.what() << "\n"; }
+    return "after";
+}
+named_in_try: (x: int) -> (r: int) post(r > 0, "named in try") = {
+    r = x;
+    try { return; }
+    catch (_) { std::cout << "own handler\n"; }
+}
 
 main: () = {
     cpp2::cpp2_default.set_handler(:(msg: * const char, copy _: std::source_location) = {
@@ -41,5 +53,8 @@ main: () = {
     try { _ = named(-1); } catch (e: std::exception) { std::cout << "caught " << e.what() << "\n"; }
     v: std::vector<int> = (0);
     try { falls_off(v); } catch (e: std::exception) { std::cout << "caught " << e.what() << "\n"; }
+    try { _ = in_try(-1); } catch (e: std::exception) { std::cout << "caught " << e.what() << "\n"; }
+    try { _ = named_in_try(-1); } catch (e: std::exception) { std::cout << "caught " << e.what() << "\n"; }
+    std::cout << in_try(1) << " " << named_in_try(1) << "\n";
     std::cout << v.ssize() << " " << value(2) << " " << expression(1) << " " << result(1).n << "\n";
 }

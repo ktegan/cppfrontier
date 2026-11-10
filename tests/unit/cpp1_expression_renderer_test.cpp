@@ -292,7 +292,7 @@ TEST_CASE("out parameters construct and explicit out arguments take addresses",
     CHECK(cppfrontier::render_cpp1_expression("value = 1;", options) ==
           "value.construct(1);");
     auto repeated = options;
-    repeated.wrapped_parameters.front().out = false;
+    repeated.wrapped_parameters = {{"value", {}, false}};
     CHECK(cppfrontier::render_cpp1_expression("value = 1; value = 2;", repeated) ==
           "value.value() = 1; value.value() = 2;");
     CHECK(cppfrontier::render_cpp1_expression("return value;", options) ==

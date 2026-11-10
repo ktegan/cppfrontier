@@ -488,9 +488,7 @@ private:
 
     [[nodiscard]] auto wrapped(std::string_view name) const
         -> const cpp1_expression_options::wrapped_parameter* {
-        const auto found = std::find_if(options_.wrapped_parameters.begin(),
-            options_.wrapped_parameters.end(), [&](const auto& value) { return value.name == name; });
-        return found == options_.wrapped_parameters.end() ? nullptr : &*found;
+        return options_.wrapped_parameters.find(name);
     }
 
     [[nodiscard]] auto constructs(std::size_t index) const -> bool {
@@ -1233,6 +1231,14 @@ private:
             name += (&component == &type.components.front() ? "" : "::") + component.identifier;
         }
         const auto* found = options_.scopes->lookup(name, options_.point);
+        // A member of an alias of a specialization, as `f` in `A<int>::f`.
+        if (found == nullptr && type.components.size() > 1) {
+            auto qualifier = type;
+            qualifier.components.pop_back();
+            if (const auto* owner = declaration_of(qualifier); owner != nullptr) {
+                found = options_.scopes->member(*owner, type.components.back().identifier);
+            }
+        }
         return found != nullptr ? options_.scopes->resolve(*found) : nullptr;
     }
 
@@ -1277,17 +1283,26 @@ private:
         if (options_.scopes == nullptr || !options_.point.valid()) return false;
         const auto* type = options_.scopes->enclosing_type(options_.point);
         if (type == nullptr || type->bases.empty()) return false;
-        // `::B` names the base `B` too.
-        const auto unqualified = [](std::string text) {
+        // `::B` names the base `B` too, as does an alias of it.
+        const auto spelling = [&](type_id type) {
+            for (auto step = 0; step < 8; ++step) {
+                const auto* found = declaration_of(type);
+                if (found == nullptr || found->kind != scope_model::entry_kind::type ||
+                    found->alias.empty() || found->is_template) {
+                    break;
+                }
+                type = parse_type(found->alias);
+            }
+            auto text = render_cpp1_expression_type(type);
             return text.starts_with("::") ? text.substr(2) : text;
         };
-        const auto qualifier = unqualified(render_cpp1_expression_type(with_declared_types(
+        const auto qualifier = spelling(with_declared_types(
             parse_dependent_type(*tokens_, node.first, separator, options_.scopes,
                                  options_.point, {}, type_options()),
-            options_)));
+            options_));
         return std::ranges::any_of(type->bases, [&](const type_id& base) {
-            return unqualified(render_cpp1_expression_type(
-                       base.kind == type_kind::pack ? base.children.front() : base)) == qualifier;
+            return spelling(base.kind == type_kind::pack ? base.children.front() : base) ==
+                qualifier;
         });
     }
 
@@ -1353,9 +1368,11 @@ private:
         const auto subject = type_subject.value_or("__cpp2_expr");
         auto result = "[" + capture_default() + "] () -> " + type + " {";
         ++inspect_bodies_;
+        // A constexpr subject is a copy, since a reference to a temporary or a
+        // local is not a constant expression.
         if (!type_subject) {
-            result += " [[maybe_unused]] " + qualifier + "auto&& __cpp2_expr = " +
-                render(node.children[0]) + ";";
+            result += " [[maybe_unused]] " + (qualifier.empty() ? std::string{"auto&&"} :
+                std::string{"constexpr auto"}) + " __cpp2_expr = " + render(node.children[0]) + ";";
         }
         auto wildcard = false;
         for (auto index = std::size_t{2}; index < node.children.size(); ++index) {
@@ -1638,7 +1655,12 @@ private:
         const auto& member = callee.children[1];
         const auto templated = member.kind == expression_kind::name &&
             !last_separator(member) && has_template_arguments(member);
-        if (options_.member_calls) return templated ? call_kind::member_template : call_kind::member;
+        // A support name, and a qualified name that lookup can resolve, is
+        // called directly, not through a lambda.
+        if (options_.member_calls && !names_support(member) &&
+            (options_.scopes == nullptr || !last_separator(member))) {
+            return templated ? call_kind::member_template : call_kind::member;
+        }
         if (options_.scopes == nullptr || member.kind != expression_kind::name ||
             last_separator(member)) {
             return call_kind::ufcs;
@@ -1658,6 +1680,15 @@ private:
             return call_kind::member_template;
         }
         return call_kind::ufcs;
+    }
+
+    // Whether the name `member` of `x.member(args)` is a support name or a
+    // fundamental alias, which is never a member.
+    [[nodiscard]] auto names_support(const expression& member) const -> bool {
+        if (member.kind != expression_kind::name) return false;
+        if (is_fundamental_type_keyword(token(member.first))) return member.last == member.first + 1;
+        return is_support_name(token(member.first)) &&
+            (member.last == member.first + 1 || token(member.first + 1) == "<");
     }
 
     // `CPP2_UFCS(f)(x, args)`, with `_TEMPLATE` for template arguments,
@@ -1686,14 +1717,13 @@ private:
             // `x.unchecked_narrow<u8>()` is `cpp2::unchecked_narrow<std::uint8_t>(x)`,
             // and `123.u8()` is `cpp2::u8(123)`.
             object = receiver(callee.children[0]);
-            const auto alias = is_fundamental_type_keyword(token(member.first)) &&
-                member.last == member.first + 1;
-            const auto support = alias || (is_support_name(token(member.first)) &&
-                (member.last == member.first + 1 || token(member.first + 1) == "<"));
+            const auto support = names_support(member);
             const auto separator = last_separator(member);
             const auto overloads = separator ? member_function_overloads(member)
                                              : receiver_kind::none;
+            // Where the call is a member call, so is one of overloads of both kinds.
             if (separator && (overloads == receiver_kind::all ||
+                              (overloads == receiver_kind::some && options_.member_calls) ||
                               names_base_member(member, *separator))) {
                 return object + "." + name + "(" + call_arguments(node, false) + ")";
             }
@@ -1765,6 +1795,7 @@ private:
             }
             // `x.template f<T>()`, since `x` may be dependent and `f` is a member.
             if (kind == call_kind::member_template) {
+                if (is_allocation(callee.children[1])) return render(callee);
                 return member_object(callee.children[0]) + ".template " +
                     render(callee.children[1]);
             }
@@ -2201,18 +2232,15 @@ auto applicable(const parsed_expression& expression, cpp1_expression_options opt
     // same name, does not apply. A string literal or a function expression may
     // name any through an interpolation or a capture.
     const auto& tokens = expression.tree().tokens;
-    auto named = std::unordered_set<std::string_view>{};
+    auto named = std::set<std::string, std::less<>>{};
     auto opaque = false;
     for (const auto& token : tokens) {
         opaque = opaque || token.kind == expression_token_kind::string ||
             token.text.starts_with("__cpp2_function_expression_");
-        if (token.kind == expression_token_kind::identifier) named.insert(token.text);
+        if (token.kind == expression_token_kind::identifier) named.emplace(token.text);
     }
-    std::erase_if(options.wrapped_parameters, [&](const auto& parameter) {
-        if (!opaque && !named.contains(parameter.name)) return true;
-        return options.scopes != nullptr && parameter.entry != nullptr && options.point.valid() &&
-            options.scopes->lookup(parameter.name, options.point) != parameter.entry;
-    });
+    options.wrapped_parameters = options.wrapped_parameters.applied(
+        opaque ? std::nullopt : std::optional{std::move(named)}, options.scopes, options.point);
     return options;
 }
 
@@ -2305,7 +2333,7 @@ auto decltype_operand(std::string_view text) -> std::optional<std::pair<std::str
 }
 
 auto declared_types(type_id type,
-                    const std::vector<cpp1_expression_options::wrapped_parameter>& wrapped,
+                    const wrapped_parameter_list& wrapped,
                     const scope_model* scopes, scope_point point, int depth) -> type_id {
     const auto operand = type.kind == type_kind::decltype_of || type.kind == type_kind::cpp1
         ? decltype_operand(type.text) : std::nullopt;
@@ -2323,9 +2351,8 @@ auto declared_types(type_id type,
             }
         }
         else {
-            const auto found = std::find_if(wrapped.begin(), wrapped.end(),
-                [&](const auto& value) { return value.name == name; });
-            if (found != wrapped.end() && found->type != "auto") declared = found->type;
+            const auto* found = wrapped.find(name);
+            if (found != nullptr && found->type != "auto") declared = found->type;
         }
         if (declared.empty()) return type;
         auto result = type_id{};
@@ -2348,7 +2375,7 @@ auto declared_types(type_id type,
 }
 
 auto with_declared_types(
-    type_id type, const std::vector<cpp1_expression_options::wrapped_parameter>& wrapped)
+    type_id type, const wrapped_parameter_list& wrapped)
     -> type_id {
     return declared_types(std::move(type), wrapped, nullptr, {}, 0);
 }

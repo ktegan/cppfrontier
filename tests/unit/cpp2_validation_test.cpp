@@ -545,6 +545,28 @@ TEST_CASE("a throw where an operand goes is reported at the throw", "[validation
     CHECK(result.diagnostics.size() == 2);
 }
 
+TEST_CASE("a try where a body or an operand goes is reported at the try",
+          "[validation][expressions][hunt]") {
+    const auto result = translates(
+        "f: () = try { } catch (_) { }\n"
+        "g: () -> int = try { throw(1); } catch (_) { return 0; }\n"
+        "h: () = {\n"
+        "    x := 1 + try { 2 };\n"
+        "    l := :() = { try { throw(3); } catch (_) { } };\n"
+        "}\n");
+    const auto at = [&](std::uint32_t line, std::uint32_t column) {
+        return std::any_of(result.diagnostics.begin(), result.diagnostics.end(),
+            [&](const auto& diagnostic) {
+                return diagnostic.code == "statement-as-initializer" &&
+                    diagnostic.span.begin.line == line && diagnostic.span.begin.column == column;
+            });
+    };
+    CHECK(at(1, 9));
+    CHECK(at(2, 16));
+    CHECK(at(4, 14));
+    CHECK(result.diagnostics.size() == 3);
+}
+
 TEST_CASE("a contract after the requires constraint is rejected",
           "[validation][contracts][review]") {
     const auto result = translates(

@@ -4,11 +4,14 @@
 #include "cpp1_text.hpp"
 
 #include <algorithm>
+#include <array>
 #include <functional>
 #include <limits>
 #include <map>
 #include <optional>
+#include <memory>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -72,6 +75,288 @@ struct local_state final {
 
 using scope_entry = scope_model::entry;
 
+// The states of the locals of a function, ordered by declaration, so that
+// diagnostics are reported in a stable order. A copy shares its nodes with
+// the original until either changes: a 16-way trie on the index of each
+// local's entry, whose branches keep the marks of the locals under them, so
+// that finding the locals with a mark skips the branches without one, and
+// comparing two maps skips the branches they share.
+class local_map final {
+public:
+    enum mark : std::uint8_t {
+        // A deferred local, not a named return value, not yet initialized,
+        // which must be initialized in declaration order.
+        ordered = 1,
+        not_initialized = 2,
+        // A deferred local initialized on some path, not yet known to be
+        // initialized on a path that left its scope.
+        unmarked_leaving = 4,
+        returned = 8,
+        named_return_moves = 16,
+        linear = 32,
+        // Carrying a move from the previous iteration of a loop.
+        carried_move = 64,
+    };
+
+    [[nodiscard]] auto find(const scope_entry* entry) const -> const local_state* {
+        const auto* found = item_of(entry);
+        return found != nullptr ? &found->state : nullptr;
+    }
+    [[nodiscard]] auto contains(const scope_entry* entry) const -> bool {
+        return item_of(entry) != nullptr;
+    }
+    [[nodiscard]] auto at(const scope_entry* entry) const -> const local_state& {
+        const auto* found = find(entry);
+        if (found == nullptr) throw std::out_of_range{"local_map::at"};
+        return *found;
+    }
+
+    // The state of `entry`, which must be in the map, to change; a
+    // reference is valid until the map is copied or searched by mark.
+    auto edit(const scope_entry* entry) -> local_state& {
+        auto* found = scopes_ != nullptr ? slot(scopes_->index_of(*entry), false) : nullptr;
+        if (found == nullptr) throw std::out_of_range{"local_map::edit"};
+        return found->state;
+    }
+
+    // The state of `entry` in `scopes`, added if it is not in the map, to change.
+    auto insert(const scope_model& scopes, const scope_entry& entry) -> local_state& {
+        scopes_ = &scopes;
+        const auto index = scopes.index_of(entry);
+        while (height_ == 0 || index >> (bits * height_) != 0) {
+            auto root = std::make_shared<branch>();
+            root->height = height_ + 1;
+            root->children[0] = std::move(root_);
+            root_ = std::move(root);
+            ++height_;
+        }
+        auto* found = slot(index, true);
+        found->entry = &entry;
+        return found->state;
+    }
+
+    auto erase(const scope_entry* entry) -> void {
+        if (item_of(entry) == nullptr) return;
+        const auto index = scopes_->index_of(*entry);
+        auto* node = unique_branch(root_);
+        for (auto level = height_; level > 1; --level) {
+            node = unique_branch(node->children[digit(index, level)]);
+        }
+        node->children[digit(index, 1)].reset();
+    }
+
+    template<class Function>
+    auto for_each(Function&& function) const -> void {
+        visit(root_.get(), height_, [](const branch&) { return true; },
+              [](const item&) { return true; }, function);
+    }
+
+    // The locals with a mark of `marks`, in order.
+    [[nodiscard]] auto marked(std::uint8_t marks) const -> std::vector<const scope_entry*> {
+        auto result = std::vector<const scope_entry*>{};
+        visit(root_.get(), height_,
+              [&](const branch& node) { return (summary(node).marks & marks) != 0; },
+              [&](const item& value) { return (marks_of(value.state) & marks) != 0; },
+              [&](const scope_entry* entry, const local_state&) { result.push_back(entry); });
+        return result;
+    }
+
+    // The locals marked `ordered` that are declared before `position`, in order.
+    [[nodiscard]] auto ordered_before(source_position position) const
+        -> std::vector<const scope_entry*> {
+        auto result = std::vector<const scope_entry*>{};
+        visit(root_.get(), height_,
+              [&](const branch& node) {
+                  const auto& marks = summary(node);
+                  return (marks.marks & ordered) != 0 && earlier(marks.earliest, position);
+              },
+              [&](const item& value) {
+                  return (marks_of(value.state) & ordered) != 0 &&
+                      earlier(value.state.declaration.begin, position);
+              },
+              [&](const scope_entry* entry, const local_state&) { result.push_back(entry); });
+        return result;
+    }
+
+    // The locals in either map whose states may differ, in order: the
+    // others are in both, with the same state.
+    [[nodiscard]] static auto differences(const local_map& first, const local_map& second)
+        -> std::vector<const scope_entry*> {
+        auto result = std::vector<const scope_entry*>{};
+        const auto height = std::max(first.height_, second.height_);
+        compare(first.root_.get(), first.height_, second.root_.get(), second.height_, height,
+                result);
+        return result;
+    }
+
+private:
+    static constexpr auto bits = 4;
+    static constexpr auto width = std::size_t{1} << bits;
+
+    struct item final {
+        const scope_entry* entry = nullptr;
+        local_state state;
+    };
+    struct marks_summary final {
+        std::uint8_t marks = 0;
+        // The earliest declaration of a local marked `ordered`.
+        source_position earliest{std::numeric_limits<std::uint32_t>::max(),
+                                 std::numeric_limits<std::uint32_t>::max()};
+    };
+    // The children of a branch at height 1 are items, and branches above.
+    struct branch final {
+        std::array<std::shared_ptr<void>, width> children;
+        // The marks under the branch, recomputed when `stale`.
+        mutable marks_summary marks;
+        mutable bool stale = true;
+        int height = 1;
+    };
+
+    const scope_model* scopes_ = nullptr;
+    std::shared_ptr<void> root_;
+    int height_ = 0;
+
+    static auto earlier(source_position left, source_position right) -> bool {
+        return left.line != right.line ? left.line < right.line : left.column < right.column;
+    }
+
+    static auto marks_of(const local_state& local) -> std::uint8_t {
+        auto result = std::uint8_t{0};
+        const auto initialized = local.initialization == initialization_state::initialized;
+        if (local.deferred && !local.named_return && !initialized) result |= ordered;
+        if (!initialized) result |= not_initialized;
+        if (local.deferred && local.initialization != initialization_state::uninitialized &&
+            !local.initialized_before_leaving) {
+            result |= unmarked_leaving;
+        }
+        if (local.returned) result |= returned;
+        if (local.named_return && local.tracks_moves) result |= named_return_moves;
+        if (local.linear_type != nullptr) result |= linear;
+        if (local.carried) result |= carried_move;
+        return result;
+    }
+
+    static auto digit(std::size_t index, int level) -> std::size_t {
+        return (index >> (bits * (level - 1))) & (width - 1);
+    }
+
+    static auto summary(const branch& node) -> const marks_summary& {
+        if (!node.stale) return node.marks;
+        auto result = marks_summary{};
+        for (const auto& child : node.children) {
+            if (!child) continue;
+            if (node.height == 1) {
+                const auto& value = static_cast<const item*>(child.get())->state;
+                const auto marks = marks_of(value);
+                result.marks |= marks;
+                if ((marks & ordered) != 0 && earlier(value.declaration.begin, result.earliest)) {
+                    result.earliest = value.declaration.begin;
+                }
+            }
+            else {
+                const auto& below = summary(*static_cast<const branch*>(child.get()));
+                result.marks |= below.marks;
+                if (earlier(below.earliest, result.earliest)) result.earliest = below.earliest;
+            }
+        }
+        node.marks = result;
+        node.stale = false;
+        return node.marks;
+    }
+
+    // The branch of `node`, copied first if it is shared, and marked stale.
+    static auto unique_branch(std::shared_ptr<void>& node) -> branch* {
+        if (node.use_count() > 1) {
+            node = std::make_shared<branch>(*static_cast<const branch*>(node.get()));
+        }
+        auto* result = static_cast<branch*>(node.get());
+        result->stale = true;
+        return result;
+    }
+
+    // The item of `index`, unshared, added with `add`, else null when absent.
+    auto slot(std::size_t index, bool add) -> item* {
+        if (height_ == 0 || index >> (bits * height_) != 0) return nullptr;
+        if (!add && item_of_index(index) == nullptr) return nullptr;
+        auto* node = unique_branch(root_);
+        for (auto level = height_; level > 1; --level) {
+            auto& child = node->children[digit(index, level)];
+            if (!child) {
+                auto created = std::make_shared<branch>();
+                created->height = level - 1;
+                child = std::move(created);
+            }
+            node = unique_branch(child);
+        }
+        auto& leaf = node->children[digit(index, 1)];
+        if (!leaf) leaf = std::make_shared<item>();
+        else if (leaf.use_count() > 1) {
+            leaf = std::make_shared<item>(*static_cast<const item*>(leaf.get()));
+        }
+        return static_cast<item*>(leaf.get());
+    }
+
+    [[nodiscard]] auto item_of_index(std::size_t index) const -> const item* {
+        if (height_ == 0 || index >> (bits * height_) != 0) return nullptr;
+        const auto* node = static_cast<const branch*>(root_.get());
+        for (auto level = height_; level > 1; --level) {
+            node = static_cast<const branch*>(node->children[digit(index, level)].get());
+            if (node == nullptr) return nullptr;
+        }
+        return static_cast<const item*>(node->children[digit(index, 1)].get());
+    }
+
+    [[nodiscard]] auto item_of(const scope_entry* entry) const -> const item* {
+        if (entry == nullptr || scopes_ == nullptr) return nullptr;
+        return item_of_index(scopes_->index_of(*entry));
+    }
+
+    // Calls `function` on the items under `node`, of height `height`, that
+    // `take` accepts, skipping the branches `enter` does not.
+    template<class Enter, class Take, class Function>
+    static auto visit(const void* node, int height, const Enter& enter, const Take& take,
+                      Function&& function) -> void {
+        if (node == nullptr) return;
+        const auto& value = *static_cast<const branch*>(node);
+        if (!enter(value)) return;
+        for (const auto& child : value.children) {
+            if (!child) continue;
+            if (height == 1) {
+                const auto& found = *static_cast<const item*>(child.get());
+                if (take(found)) function(found.entry, found.state);
+            }
+            else {
+                visit(child.get(), height - 1, enter, take, function);
+            }
+        }
+    }
+
+    // Adds the entries of the items that differ under `first` and `second`,
+    // of heights `first_height` and `second_height`, as the nodes of height
+    // `height` they stand for: a shorter node is the first child of each
+    // level above it.
+    static auto compare(const void* first, int first_height, const void* second,
+                        int second_height, int height, std::vector<const scope_entry*>& result)
+        -> void {
+        if (first == second) return;
+        if (height == 0) {
+            result.push_back(static_cast<const item*>(first != nullptr ? first : second)->entry);
+            return;
+        }
+        const auto child = [&](const void* node, int node_height, std::size_t index)
+            -> std::pair<const void*, int> {
+            if (node == nullptr) return {nullptr, 0};
+            if (node_height < height) return {index == 0 ? node : nullptr, node_height};
+            return {static_cast<const branch*>(node)->children[index].get(), height - 1};
+        };
+        for (auto index = std::size_t{0}; index < width; ++index) {
+            const auto [left, left_height] = child(first, first_height, index);
+            const auto [right, right_height] = child(second, second_height, index);
+            compare(left, left_height, right, right_height, height - 1, result);
+        }
+    }
+};
+
 // The functions of the program, to find how a call passes an argument.
 class known_callees final {
 public:
@@ -99,18 +384,19 @@ public:
 
     // Whether every candidate of the call that `value` is a whole argument
     // of, and at least one, takes it `inout`, other than as the `this` of a
-    // virtual function, which has no ref-qualifier. The callee `f` of `f()`
-    // passes the implicit `this` of a member function.
+    // virtual function, which has no ref-qualifier, and no unseen member may
+    // be called. The callee `f` of `f()` passes the implicit `this` of a
+    // member function.
     [[nodiscard]] auto passes_inout(const mention& value, scope_point point) const -> bool {
         const auto inout = [&](const parameter& found) {
             return found.passing == passing_style::inout && (found.is_variadic || !value.spread) &&
                 (found.name != "this" || found.this_specifier == virtual_specifier::none);
         };
-        if (value.callee_of != nullptr) {
-            return types_.callees(*value.text, *value.callee_of, point).all_bind(0, inout);
-        }
-        if (value.call == nullptr) return false;
-        return types_.callees(*value.text, *value.call, point).all_bind(value.argument, inout);
+        const auto* call = value.callee_of != nullptr ? value.callee_of : value.call;
+        if (call == nullptr) return false;
+        const auto candidates = types_.callees(*value.text, *call, point);
+        return !candidates.unseen_member &&
+            candidates.all_bind(value.callee_of != nullptr ? 0 : value.argument, inout);
     }
 
 private:
@@ -118,8 +404,7 @@ private:
 };
 
 struct analysis_state final {
-    // Ordered by declaration, so diagnostics are reported in a stable order.
-    std::map<const scope_entry*, local_state> locals;
+    local_map locals;
     // Set after a `return`, `throw`, `break` or `continue`; such a branch does
     // not reach the code after its if.
     bool leaves = false;
@@ -593,38 +878,76 @@ auto join(const analysis_state& before, const std::vector<const analysis_state*>
     result.leaves = true;
     const auto all_leave = std::all_of(paths.begin(), paths.end(),
                                        [](const analysis_state* path) { return path->leaves; });
-    auto first = true;
-    for (const auto* path : paths) {
-        // A local reported on any path is not reported again.
-        for (auto& [symbol, local] : result.locals) {
-            const auto found = path->locals.find(symbol);
-            if (found == path->locals.end()) continue;
-            local.reported = local.reported || found->second.reported;
-            local.initialized_before_leaving = local.initialized_before_leaving ||
-                found->second.initialized_before_leaving ||
-                (path->leaves && found->second.initialization != initialization_state::uninitialized);
+    // Each path is merged in order: a local reported or initialized before
+    // leaving on any path is so after them; the first path that reaches the
+    // join, unless every path leaves, gives each local's state, which each
+    // later one that reaches it merges into. Merging a state again changes
+    // nothing, so of a run of paths with the same state of a local, only
+    // whether one leaves, whether one reaches the join and whether the first
+    // does count. The runs of each local begin at the first path and at each
+    // path whose state of it may differ from the path before; a local of
+    // `before` with no other run, which every path leaves as it was, is only
+    // initialized before leaving if a path leaves.
+    const auto count = paths.size();
+    auto leaving = std::vector<std::size_t>(count + 1);
+    auto reaching = std::vector<std::size_t>(count + 1);
+    auto first = count;
+    for (auto index = std::size_t{0}; index < count; ++index) {
+        const auto reaches = !paths[index]->leaves || all_leave;
+        leaving[index + 1] = leaving[index] + (paths[index]->leaves ? 1 : 0);
+        reaching[index + 1] = reaching[index] + (reaches ? 1 : 0);
+        if (reaches && first == count) first = index;
+    }
+    if (first != count) result.leaves = all_leave;
+    auto runs = std::unordered_map<const scope_entry*, std::vector<std::size_t>>{};
+    for (auto index = std::size_t{0}; index < count; ++index) {
+        const auto& previous = index == 0 ? before.locals : paths[index - 1]->locals;
+        for (const auto* entry : local_map::differences(previous, paths[index]->locals)) {
+            if (!before.locals.contains(entry)) continue;
+            auto& begins = runs[entry];
+            if (begins.empty()) begins.push_back(0);
+            if (index > 0) begins.push_back(index);
         }
-        if (path->leaves && !all_leave) continue;
-        for (auto& [symbol, local] : result.locals) {
-            const auto found = path->locals.find(symbol);
-            if (found == path->locals.end()) continue;
-            if (first) {
-                local.initialization = found->second.initialization;
-                local.conditional_out = found->second.conditional_out;
-                local.moved = found->second.moved;
-                local.moved_at = found->second.moved_at;
-                local.carried = found->second.carried;
+    }
+    auto changed = std::vector<const scope_entry*>{};
+    for (const auto& run : runs) changed.push_back(run.first);
+    std::ranges::sort(changed, std::less<>{});
+    for (const auto* symbol : changed) {
+        const auto& begins = runs.at(symbol);
+        for (auto run = std::size_t{0}; run < begins.size(); ++run) {
+            const auto begin = begins[run];
+            const auto end = run + 1 < begins.size() ? begins[run + 1] : count;
+            const auto* found = paths[begin]->locals.find(symbol);
+            if (found == nullptr) continue;
+            auto& local = result.locals.edit(symbol);
+            // A local reported on any path is not reported again.
+            local.reported = local.reported || found->reported;
+            local.initialized_before_leaving = local.initialized_before_leaving ||
+                found->initialized_before_leaving ||
+                (leaving[end] > leaving[begin] &&
+                 found->initialization != initialization_state::uninitialized);
+            if (reaching[end] == reaching[begin]) continue;
+            if (first >= begin) {
+                local.initialization = found->initialization;
+                local.conditional_out = found->conditional_out;
+                local.moved = found->moved;
+                local.moved_at = found->moved_at;
+                local.carried = found->carried;
             }
             else {
                 local.initialization = merge_initialization(local.initialization,
-                                                            found->second.initialization);
-                local.conditional_out = local.conditional_out || found->second.conditional_out;
-                merge_moves(local, found->second);
-                if (!local.carried) local.carried = found->second.carried;
+                                                            found->initialization);
+                local.conditional_out = local.conditional_out || found->conditional_out;
+                merge_moves(local, *found);
+                if (!local.carried) local.carried = found->carried;
             }
         }
-        first = false;
-        result.leaves = all_leave;
+    }
+    // Only a deferred local's initialization before leaving is reported.
+    if (leaving[count] > 0) {
+        for (const auto* entry : before.locals.marked(local_map::unmarked_leaving)) {
+            if (!runs.contains(entry)) result.locals.edit(entry).initialized_before_leaving = true;
+        }
     }
     return result;
 }
@@ -634,16 +957,25 @@ auto join(const analysis_state& before, const std::vector<const analysis_state*>
 auto check_branch_initialization(analysis_state& before, const analysis_state& first,
                                  const analysis_state& second, source_span span,
                                  std::vector<diagnostic>& diagnostics) -> void {
-    for (auto& [symbol, local] : before.locals) {
-        const auto first_state = first.locals.find(symbol);
-        const auto second_state = second.locals.find(symbol);
-        if (first_state == first.locals.end() || second_state == second.locals.end()) continue;
+    // A local that neither branch changes is merged as it was.
+    auto changed = local_map::differences(before.locals, first.locals);
+    const auto second_changed = local_map::differences(before.locals, second.locals);
+    changed.insert(changed.end(), second_changed.begin(), second_changed.end());
+    std::ranges::sort(changed, std::less<>{});
+    changed.erase(std::unique(changed.begin(), changed.end()), changed.end());
+    for (const auto* symbol : changed) {
+        const auto* first_state = first.locals.find(symbol);
+        const auto* second_state = second.locals.find(symbol);
+        if (!before.locals.contains(symbol) || first_state == nullptr || second_state == nullptr) {
+            continue;
+        }
         const auto merged = merge_initialization(
-            first_state->second.initialization, second_state->second.initialization);
+            first_state->initialization, second_state->initialization);
+        const auto& local = before.locals.at(symbol);
         if (merged == initialization_state::partial &&
             local.initialization != initialization_state::partial &&
-            first_state->second.initialization != initialization_state::partial &&
-            second_state->second.initialization != initialization_state::partial) {
+            first_state->initialization != initialization_state::partial &&
+            second_state->initialization != initialization_state::partial) {
             diagnostics.push_back({
                 "initialization-branch-mismatch", diagnostic_severity::error, local.declaration,
                 described(local) +
@@ -651,7 +983,7 @@ auto check_branch_initialization(analysis_state& before, const analysis_state& f
             diagnostics.push_back({
                 "initialization-branch-mismatch", diagnostic_severity::error, span,
                 "\"if\" initializes " + local.name + " on one branch but not the other"});
-            local.reported = true;
+            before.locals.edit(symbol).reported = true;
         }
     }
 }
@@ -695,7 +1027,7 @@ struct analysis_context final {
     std::size_t throw_defers = 0;
     // In a defer body, the names declared outside it, which have no definite
     // last use there, so passing one on does not move it.
-    const std::set<const scope_entry*>* unmoved = nullptr;
+    const local_map* unmoved = nullptr;
     // The locals the postconditions read where they are checked, after every
     // return, each with its first mention there.
     const std::vector<std::pair<const scope_entry*, source_span>>* postcondition_reads = nullptr;
@@ -744,7 +1076,7 @@ auto declare(analysis_state& state, const scope_entry& entry, int loop_depth,
         ? parameter->passing != passing_style::out ||
             entry.kind == scope_model::entry_kind::statement_parameter
         : declaration == nullptr || !declaration->initializer.empty();
-    auto& local = state.locals[&entry];
+    auto& local = state.locals.insert(context.scopes, entry);
     local.declaration = entry.span;
     local.name = entry.name;
     local.initialization = initialized ? initialization_state::initialized
@@ -792,7 +1124,8 @@ auto report_unconsumed(const scope_entry& entry, const local_state& local,
 // scope the current path leaves.
 auto report_unconsumed(const analysis_state& state, const analysis_context& context,
                        int loop_depth) -> void {
-    for (const auto& [entry, local] : state.locals) {
+    for (const auto* entry : state.locals.marked(local_map::linear)) {
+        const auto& local = state.locals.at(entry);
         if (local.loop_depth >= loop_depth) report_unconsumed(*entry, local, context);
     }
 }
@@ -891,8 +1224,8 @@ auto analyze_moves(const statement& statement, const local_uses& uses, analysis_
                    const analysis_context& context, bool contract = false) -> void {
     if (!context.follows_moves()) return;
     for (const auto& [entry, local_uses] : uses) {
-        auto& local = state.locals.at(entry);
-        if (!local.tracks_moves) continue;
+        if (!state.locals.at(entry).tracks_moves) continue;
+        auto& local = state.locals.edit(entry);
         const auto linear = local.linear_type != nullptr;
         if (std::any_of(local_uses.begin(), local_uses.end(),
                         [](const local_use& use) { return use.unmoved; }) &&
@@ -972,13 +1305,14 @@ auto report_uninitialized(const local_state& local, std::vector<diagnostic>& dia
 // Reports and removes the locals of `inner` that a nested body declared after `outer`.
 auto close_scope(const analysis_state& outer, analysis_state& inner,
                  const analysis_context& context) -> void {
-    std::erase_if(inner.locals, [&](const auto& item) {
-        if (outer.locals.contains(item.first)) return false;
-        report_uninitialized(item.second, context.diagnostics);
+    for (const auto* entry : local_map::differences(outer.locals, inner.locals)) {
+        const auto* local = inner.locals.find(entry);
+        if (local == nullptr || outer.locals.contains(entry)) continue;
+        report_uninitialized(*local, context.diagnostics);
         // A path that leaves by a jump was checked at the jump.
-        if (!inner.leaves) report_unconsumed(*item.first, item.second, context);
-        return true;
-    });
+        if (!inner.leaves) report_unconsumed(*entry, *local, context);
+        inner.locals.erase(entry);
+    }
 }
 
 // Analyzes a nested body from `before`.
@@ -1102,9 +1436,10 @@ auto analyze_initialization(const statement& statement, const parsed_expression&
     const auto constructs = kind == text_kind::statement;
     const auto condition = kind == text_kind::condition;
     auto initialized = std::vector<local_state*>{};
+    auto initialized_entries = std::vector<const scope_entry*>{};
     auto positions = std::vector<std::size_t>{};
     for (const auto& [entry, local_uses] : uses) {
-        auto& local = state.locals.at(entry);
+        auto& local = state.locals.edit(entry);
         const auto at = [&](std::size_t token) { return token_span(text, token, statement.span); };
         // An assignment that constructs `local` on some paths only.
         const auto report_mixed = [&](std::size_t token) {
@@ -1158,6 +1493,7 @@ auto analyze_initialization(const statement& statement, const parsed_expression&
             }
             else if (local.initialization == initialization_state::uninitialized) {
                 initialized.push_back(&local);
+                initialized_entries.push_back(entry);
                 positions.push_back(access.position);
                 // A statement analyzed again, in a loop or a defer body, constructs once.
                 auto& constructions = context.plan.constructions[statement.id];
@@ -1200,11 +1536,9 @@ auto analyze_initialization(const statement& statement, const parsed_expression&
     // Deferred locals other than named return values are initialized in declaration order.
     for (auto index = std::size_t{0}; index < initialized.size(); ++index) {
         const auto* later = initialized[index];
-        for (auto& [entry, local] : state.locals) {
-            if (!local.deferred || local.named_return ||
-                local.initialization == initialization_state::initialized ||
-                std::find(initialized.begin(), initialized.end(), &local) != initialized.end() ||
-                !before(local.declaration.begin, later->declaration.begin) ||
+        for (const auto* entry : state.locals.ordered_before(later->declaration.begin)) {
+            auto& local = state.locals.edit(entry);
+            if (std::find(initialized.begin(), initialized.end(), &local) != initialized.end() ||
                 !names(context.scopes, entry, local, point)) {
                 continue;
             }
@@ -1235,7 +1569,9 @@ auto analyze_initialization(const statement& statement, const parsed_expression&
                 " (local variables must be initialized in the order they are declared)");
         }
     }
-    for (auto* local : initialized) local->initialization = initialization_state::initialized;
+    for (const auto* entry : initialized_entries) {
+        state.locals.edit(entry).initialization = initialization_state::initialized;
+    }
 }
 
 // Analyzes `text`, which `statement` evaluates at `point`, in the order of
@@ -1280,7 +1616,7 @@ auto initialize_on_outcome(const statement& statement, const parsed_expression& 
                     return use.role == mention_role::out &&
                         evaluated_on_outcome(condition.tree(), use.token, outcome);
                 })) {
-                auto& initialized = state->locals.at(entry);
+                auto& initialized = state->locals.edit(entry);
                 initialized.initialization = initialization_state::initialized;
                 initialized.conditional_out = false;
             }
@@ -1310,7 +1646,7 @@ auto check_reads(const statement& statement, const std::vector<const parsed_expr
         }
     }
     for (const auto& [entry, at] : reads) {
-        auto& local = state.locals.at(entry);
+        auto& local = state.locals.edit(entry);
         if (is_pending(local)) {
             report_once(local, context.diagnostics, "use-before-initialization", at,
                 described(local) + " is used before it was initialized" +
@@ -1332,8 +1668,7 @@ auto run_defers(analysis_state& state, std::size_t registered, const analysis_co
     for (auto index = pending.size(); index-- > 0;) {
         context.defers->resize(registered + index);
         const auto& [defer, loop_depth] = pending[index];
-        auto outer = std::set<const scope_entry*>{};
-        for (const auto& local : state.locals) outer.insert(local.first);
+        const auto outer = state.locals;
         body_context.unmoved = &outer;
         state = analyze_branch(defer->as<statement::block_form>().body, state, body_context,
                                loop_depth);
@@ -1351,10 +1686,10 @@ auto run_defers(analysis_state& state, std::size_t registered, const analysis_co
 auto leave_function(analysis_state& state, source_span at, const analysis_context& context,
                     bool end, const scope_entry* returned_name) -> void {
     const auto report_pending = [&](bool named_returns) {
-        for (auto& [entry, local] : state.locals) {
-            if (!local.returned || local.named_return != named_returns || !is_pending(local)) {
-                continue;
-            }
+        for (const auto* entry : state.locals.marked(local_map::returned)) {
+            const auto& found = state.locals.at(entry);
+            if (found.named_return != named_returns || !is_pending(found)) continue;
+            auto& local = state.locals.edit(entry);
             if (end) report_uninitialized(local, context.diagnostics);
             else report_once(local, context.diagnostics, "use-before-initialization", at,
                              local.name + " must be initialized before 'return'" +
@@ -1363,26 +1698,27 @@ auto leave_function(analysis_state& state, source_span at, const analysis_contex
         }
     };
     report_pending(true);
-    for (auto& [entry, local] : state.locals) {
-        if (local.named_return && local.tracks_moves && context.follows_moves()) {
-            report_moved_use(*entry, local, at, false, context);
+    if (context.follows_moves()) {
+        for (const auto* entry : state.locals.marked(local_map::named_return_moves)) {
+            report_moved_use(*entry, state.locals.at(entry), at, false, context);
         }
     }
     run_defers(state, 0, context);
     if (context.postcondition_reads != nullptr && context.follows_moves()) {
         for (const auto& [entry, mention] : *context.postcondition_reads) {
-            const auto found = state.locals.find(entry);
-            if (found != state.locals.end() && found->second.tracks_moves) {
-                report_moved_use(*entry, found->second, mention, false, context);
+            const auto* found = state.locals.find(entry);
+            if (found != nullptr && found->tracks_moves) {
+                report_moved_use(*entry, *found, mention, false, context);
             }
         }
     }
     // The defers may initialize an `out` parameter, which is the caller's.
     report_pending(false);
-    if (const auto found = state.locals.find(returned_name);
-        found != state.locals.end() && found->second.tracks_moves) {
-        found->second.moved = move_state::moved;
-        found->second.moved_at = at;
+    if (const auto* found = state.locals.find(returned_name);
+        found != nullptr && found->tracks_moves) {
+        auto& local = state.locals.edit(returned_name);
+        local.moved = move_state::moved;
+        local.moved_at = at;
     }
     report_unconsumed(state, context, 0);
     state.leaves = true;
@@ -1451,12 +1787,15 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
         if (context.throws == nullptr) return;
         auto thrown = state;
         thrown.leaves = false;
-        for (auto& [entry, local] : thrown.locals) {
-            const auto found = (from ? *from : *before).locals.find(entry);
-            if (found == (from ? *from : *before).locals.end()) continue;
-            local.initialization = found->second.initialization;
-            local.conditional_out = found->second.conditional_out;
-            merge_moves(local, found->second);
+        // A local the statement leaves as it was is restored as it is.
+        const auto& restored = from ? *from : *before;
+        for (const auto* entry : local_map::differences(state.locals, restored.locals)) {
+            const auto* found = restored.locals.find(entry);
+            if (found == nullptr || !thrown.locals.contains(entry)) continue;
+            auto& local = thrown.locals.edit(entry);
+            local.initialization = found->initialization;
+            local.conditional_out = found->conditional_out;
+            merge_moves(local, *found);
         }
         if (context.defers->size() > context.throw_defers) {
             auto dropped = std::vector<diagnostic>{};
@@ -1510,7 +1849,7 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
         }
         else if (const auto* block = std::get_if<statement::block_form>(&statement.form)) {
             // The parameters are locals of the body.
-            const auto outer = block->parameters.empty() ? analysis_state{} : state;
+            const auto outer = state;
             for (const auto& parameter : block->parameters) {
                 const auto at = context.scopes.at(parameter);
                 const auto passing = parameter.value.passing;
@@ -1562,6 +1901,7 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
                 record_throw();
             }
             const auto entered = state;
+            const auto thrown = context.throws != nullptr ? context.throws->size() : 0;
             auto paths = analyze_iteration(statement, *loop, state, context, loop_depth);
             // A second pass, from the paths that reach the loop and its next
             // iteration, finds the uses of a move made in the previous one. A
@@ -1571,12 +1911,16 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
             // second, one pass is enough.
             auto carries = false;
             if (context.follows_moves() && context.loop_diagnostics == nullptr) {
-                for (auto& [entry, before] : state.locals) {
-                    auto& local = paths.next.locals.at(entry);
+                // A local the iteration leaves as it was is not carried.
+                for (const auto* entry : local_map::differences(state.locals, paths.next.locals)) {
+                    const auto* before = state.locals.find(entry);
+                    if (before == nullptr) continue;
+                    const auto& local = paths.next.locals.at(entry);
                     if (local.tracks_moves && local.moved != move_state::not_moved &&
-                        (before.moved == move_state::not_moved ||
-                         !same_position(before.moved_at, local.moved_at))) {
-                        local.carried = local.moved_at;
+                        (before->moved == move_state::not_moved ||
+                         !same_position(before->moved_at, local.moved_at))) {
+                        auto& carried = paths.next.locals.edit(entry);
+                        carried.carried = carried.moved_at;
                         carries = true;
                     }
                 }
@@ -1595,7 +1939,23 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
             auto exits = std::vector<const analysis_state*>{};
             for (const auto& path : paths.exits) exits.push_back(&path);
             auto after = join(state, exits);
-            for (auto& [entry, local] : after.locals) local.carried = state.locals.at(entry).carried;
+            // A path that ends the loop or throws out of it leaves it.
+            const auto leave_loop = [&](analysis_state& path) {
+                auto carried = path.locals.marked(local_map::carried_move);
+                const auto before = state.locals.marked(local_map::carried_move);
+                carried.insert(carried.end(), before.begin(), before.end());
+                for (const auto* entry : carried) {
+                    if (path.locals.contains(entry) && state.locals.contains(entry)) {
+                        path.locals.edit(entry).carried = state.locals.at(entry).carried;
+                    }
+                }
+            };
+            leave_loop(after);
+            if (context.throws != nullptr) {
+                for (auto index = thrown; index < context.throws->size(); ++index) {
+                    leave_loop((*context.throws)[index]);
+                }
+            }
             state = std::move(after);
             record_throw(&entered);
         }
@@ -1628,8 +1988,8 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
             // A path that throws needs no local initialized.
             if (!tokens.empty() && tokens.front().text == "throw") {
                 state.leaves = true;
-                for (auto& [entry, local] : state.locals) {
-                    local.initialization = initialization_state::initialized;
+                for (const auto* entry : state.locals.marked(local_map::not_initialized)) {
+                    state.locals.edit(entry).initialization = initialization_state::initialized;
                 }
             }
         }
@@ -1637,16 +1997,19 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
                  statement.kind == statement_kind::continue_statement) {
             if (!context.loops->empty()) {
                 const auto& label = statement.as<statement::jump_form>().label;
-                auto target = std::find_if(context.loops->rbegin(), context.loops->rend(),
+                auto found = std::find_if(context.loops->rbegin(), context.loops->rend(),
                     [&](const loop_frame& frame) { return frame.label == label; });
-                if (label.empty() || target == context.loops->rend()) {
-                    target = context.loops->rbegin();
+                if (label.empty() || found == context.loops->rend()) {
+                    found = context.loops->rbegin();
                 }
-                run_defers(state, target->defers, context);
-                (statement.kind == statement_kind::break_statement ? target->breaks
-                                                                   : target->continues)
+                // The defers may analyze loops of their own, which add frames.
+                const auto index = static_cast<std::size_t>(context.loops->rend() - found) - 1;
+                run_defers(state, (*context.loops)[index].defers, context);
+                auto& target = (*context.loops)[index];
+                (statement.kind == statement_kind::break_statement ? target.breaks
+                                                                   : target.continues)
                     .push_back(state);
-                report_unconsumed(state, context, target->depth);
+                report_unconsumed(state, context, target.depth);
             }
             state.leaves = true;
         }
@@ -1679,7 +2042,9 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
 
 auto report_uninitialized(const analysis_state& state, std::vector<diagnostic>& diagnostics)
     -> void {
-    for (const auto& [entry, local] : state.locals) report_uninitialized(local, diagnostics);
+    state.locals.for_each([&](const scope_entry*, const local_state& local) {
+        report_uninitialized(local, diagnostics);
+    });
 }
 
 // An expression body, evaluated once, initializes the `out` parameters it
@@ -1690,7 +2055,7 @@ auto analyze_expression_body(const ir_declaration& declaration, analysis_state& 
     const auto point = context.scopes.inside(declaration.symbol);
     for (const auto& [entry, uses] : uses_of_locals(declaration.body, state, context, point,
                                                     false)) {
-        auto& local = state.locals.at(entry);
+        auto& local = state.locals.edit(entry);
         report_repeated_out(*entry, local, uses, declaration.body, declaration.span, context);
         if (!is_pending(local)) continue;
         const auto access = initialization_access_of(uses, declaration.body.tree());
@@ -1707,6 +2072,13 @@ auto analyze_expression_body(const ir_declaration& declaration, analysis_state& 
         else if (access.conditional_out) {
             local.initialization = initialization_state::partial;
             local.conditional_out = true;
+        }
+    }
+    // A body that throws needs no `out` parameter initialized.
+    const auto& tokens = declaration.body.tree().tokens;
+    if (!tokens.empty() && tokens.front().text == "throw") {
+        for (const auto* entry : state.locals.marked(local_map::not_initialized)) {
+            state.locals.edit(entry).initialization = initialization_state::initialized;
         }
     }
 }
@@ -1775,7 +2147,7 @@ auto check_entry_contracts(const ir_declaration& declaration, analysis_state& st
         texts.push_back(&group);
         for (const auto* text : texts) {
             for (const auto& [entry, uses] : uses_of_locals(*text, state, context, point, false)) {
-                auto& local = state.locals.at(entry);
+                auto& local = state.locals.edit(entry);
                 report_repeated_out(*entry, local, uses, *text, declaration.span, context);
                 const auto access = initialization_access_of(uses, text->tree());
                 if (access.read && is_pending(local)) {
@@ -2591,7 +2963,12 @@ private:
     bool live_at_exit_ = false;
     // The mentions found, so that a probe can tell whether it found one.
     std::size_t mentions_found_ = 0;
-    std::map<text_key, std::vector<use_site>> sites_;
+    // The mentions in a text, and the indices of those of each declaration.
+    struct site_list final {
+        std::vector<use_site> sites;
+        std::unordered_map<const scope_entry*, std::vector<std::size_t>> by_target;
+    };
+    std::map<text_key, site_list> sites_;
     // For each statement list, the statements that may mention each declaration.
     std::unordered_map<const statement_list*,
                        std::unordered_map<const scope_entry*, std::vector<std::size_t>>>
@@ -2739,15 +3116,19 @@ private:
             const auto& captured = sites({symbol->second, text_key::part::capture,
                                           static_cast<std::uint32_t>(index)},
                                          found->captures[index].expression, point);
-            output.insert(output.end(), captured.begin(), captured.end());
+            output.insert(output.end(), captured.sites.begin(), captured.sites.end());
         }
     }
 
     auto sites(const text_key& key, const parsed_expression& text, scope_point point)
-        -> const std::vector<use_site>& {
+        -> const site_list& {
         if (const auto found = sites_.find(key); found != sites_.end()) return found->second;
         auto& result = sites_[key];
-        collect(text, key, point, result);
+        collect(text, key, point, result.sites);
+        for (auto index = std::size_t{0}; index < result.sites.size(); ++index) {
+            const auto* target = result.sites[index].target;
+            if (target != nullptr) result.by_target[target].push_back(index);
+        }
         return result;
     }
 
@@ -2761,17 +3142,30 @@ private:
     // Records the last mention in `sites` unless `live`, `returned` or it is not
     // safe to move. Returns whether the name is live before `sites`. A
     // postcondition does not use a returned name later, since it is checked first.
-    auto scan_sites(const std::vector<use_site>& sites, bool live, bool returned,
+    auto scan_sites(const site_list& listed, bool live, bool returned,
                     bool checked_before = false) -> bool {
+        const auto& sites = listed.sites;
         if (collecting_ != nullptr) {
             for (const auto& site : sites) {
                 if (site.target != nullptr) collecting_->push_back(site.target);
             }
             return false;
         }
+        static const auto none = std::vector<std::size_t>{};
+        const auto of_target = [&](const scope_entry* target) -> const std::vector<std::size_t>& {
+            const auto found = listed.by_target.find(target);
+            return found != listed.by_target.end() ? found->second : none;
+        };
         auto uses = std::vector<const use_site*>{};
-        for (const auto& site : sites) {
-            if (matches(site) && !site.compile_time) uses.push_back(&site);
+        if (candidate_->type == nullptr) {
+            for (const auto index : of_target(candidate_->target)) {
+                if (!sites[index].compile_time) uses.push_back(&sites[index]);
+            }
+        }
+        else {
+            for (const auto& site : sites) {
+                if (matches(site) && !site.compile_time) uses.push_back(&site);
+            }
         }
         if (uses.empty()) return live;
         ++mentions_found_;
@@ -2786,10 +3180,11 @@ private:
                             [&](const use_site* later) { return !exclusive(*later, *use); })) {
                 continue;
             }
-            const auto alone = std::ranges::none_of(sites, [&](const use_site& site) {
-                return &site != use && site.target == use->target && !site.compile_time &&
-                    !exclusive(site, *use);
-            });
+            const auto alone = std::ranges::none_of(of_target(use->target),
+                [&](std::size_t index) {
+                    const auto& site = sites[index];
+                    return &site != use && !site.compile_time && !exclusive(site, *use);
+                });
             // A pack parameter in its own expansion names each element once.
             const auto pack = use->target->declared_parameter != nullptr &&
                 use->target->declared_parameter->is_variadic;
@@ -3129,7 +3524,7 @@ auto movable_name(std::string_view name) -> bool {
     return !name.empty() && name != "_" && name != "this" && !name.starts_with("guard");
 }
 
-// The locals and statement parameters declared in `statements`, with their scopes.
+// The locals and statement and catch parameters declared in `statements`, with their scopes.
 auto find_local_last_uses(last_use_finder& finder, const scope_model& scopes,
                           const statement_list& statements) -> void {
     for (auto index = std::size_t{0}; index < statements.size(); ++index) {
@@ -3173,6 +3568,13 @@ auto find_local_last_uses(last_use_finder& finder, const scope_model& scopes,
                 const auto* entry = scopes.declared_as(parameter.value);
                 if (entry != nullptr && kind && movable_name(parameter.value.name)) {
                     finder.find({entry, *kind, true, nullptr}, form->body, 0);
+                }
+            }
+            for (const auto& handler : form->handlers) {
+                const auto kind = movable_kind(handler.caught, scopes);
+                const auto* entry = scopes.declared_as(handler.caught);
+                if (entry != nullptr && kind && movable_name(handler.caught.name)) {
+                    finder.find({entry, *kind, true, nullptr}, handler.body, 0);
                 }
             }
         }
@@ -3260,9 +3662,25 @@ auto accessed_member(const expression_text& text, std::size_t index)
 // is not moved when a later generated initializer reads the same part of `that`.
 auto keep_generated_reads(const ir_declaration& function,
                           last_use_map& uses) -> void {
+    const auto sources = initializer_sources{function};
     for (const auto* list : {&function.member_initializers, &function.that_assignments}) {
-        for (auto initializer = list->begin(); initializer != list->end(); ++initializer) {
-            const auto* source = initializer_statement(function, *initializer);
+        // What the generated initializers after the current one read of `that`.
+        auto reads_base = false;
+        auto reads_member = false;
+        auto read_values = std::set<std::string, std::less<>>{};
+        for (auto initializer = list->rbegin(); initializer != list->rend(); ++initializer) {
+            if (!initializer->source) {
+                if (initializer->is_base) {
+                    reads_base = reads_base ||
+                        (initializer->value == "that" && !initializer->move_that);
+                }
+                else {
+                    reads_member = reads_member || initializer->value.starts_with("that.");
+                    read_values.insert(initializer->value);
+                }
+                continue;
+            }
+            const auto* source = sources.find(*initializer);
             if (source == nullptr) continue;
             const auto& text = source->as<statement::expression_form>().text;
             const auto found = uses.find(statement_key(*source));
@@ -3270,12 +3688,9 @@ auto keep_generated_reads(const ir_declaration& function,
             std::erase_if(found->second, [&](const last_use& use) {
                 const auto member = use.path.size() == 1
                     ? accessed_member(text.tree(), use.path.front()) : std::nullopt;
-                return std::any_of(initializer + 1, list->end(), [&](const auto& later) {
-                    if (later.source) return false;
-                    if (later.is_base) return later.value == "that" && !later.move_that;
-                    return member ? later.value == "that." + cpp1_identifier(*member)
-                                  : later.value.starts_with("that.");
-                });
+                return reads_base ||
+                    (member ? read_values.contains("that." + cpp1_identifier(*member))
+                            : reads_member);
             });
             if (found->second.empty()) uses.erase(found);
         }
@@ -3399,20 +3814,24 @@ public:
             // Moving a member in a leading `member = value;` statement that a later
             // generated initializer copies would leave that copy reading a
             // moved-from value.
-            generated_reads_.clear();
+            generated_reads_ = {};
+            sourced_initializers_.clear();
             if (parameter.name == "that") {
-                for (const auto* list :
+                auto list = std::size_t{0};
+                for (const auto* initializers :
                      {&function.member_initializers, &function.that_assignments}) {
-                    for (auto initializer = list->begin(); initializer != list->end();
-                         ++initializer) {
-                        if (!initializer->source) continue;
-                        auto& reads = generated_reads_[*initializer->source];
-                        for (auto later = initializer + 1; later != list->end(); ++later) {
-                            if (!later->source && !later->is_base) {
-                                reads.insert(later->value);
-                            }
+                    for (auto position = std::size_t{0}; position < initializers->size();
+                         ++position) {
+                        const auto& initializer = (*initializers)[position];
+                        if (initializer.source) {
+                            sourced_initializers_[*initializer.source].emplace_back(list,
+                                                                                   position);
+                        }
+                        else if (!initializer.is_base) {
+                            generated_reads_[list][initializer.value] = position;
                         }
                     }
+                    ++list;
                 }
             }
             check(function.function_statements->statements);
@@ -3426,7 +3845,23 @@ private:
     const parameter* parameter_ = nullptr;
     const last_use_map* that_uses_ = nullptr;
     const scope_model::entry* type_ = nullptr;
-    std::unordered_map<statement_id, std::set<std::string, std::less<>>> generated_reads_;
+    // The last position of each value that a generated initializer reads in
+    // the member initializers and in the `that` assignments, and the list and
+    // position of each initializer that a leading statement replaces.
+    std::array<std::map<std::string, std::size_t, std::less<>>, 2> generated_reads_;
+    std::unordered_map<statement_id, std::vector<std::pair<std::size_t, std::size_t>>>
+        sourced_initializers_;
+
+    // Whether a generated initializer after one that the statement `id`
+    // replaces reads `value`.
+    [[nodiscard]] auto read_later(statement_id id, const std::string& value) const -> bool {
+        const auto found = sourced_initializers_.find(id);
+        return found != sourced_initializers_.end() &&
+            std::any_of(found->second.begin(), found->second.end(), [&](const auto& at) {
+                const auto last = generated_reads_[at.first].find(value);
+                return last != generated_reads_[at.first].end() && last->second > at.second;
+            });
+    }
 
     // Moving a read in a loop would leave the member moved-from on the next iteration.
     auto check(const statement_list& statements) -> void {
@@ -3502,10 +3937,8 @@ private:
                         return use.path.size() == 1 && use.path.front() == node.first &&
                             use.name == parameter_->name;
                     });
-                const auto reads = generated_reads_.find(value.id);
                 if (!last && !copies_cheaply(member) &&
-                    (reads == generated_reads_.end() ||
-                     !reads->second.contains("that." + cpp1_identifier(member)))) {
+                    !read_later(value.id, "that." + cpp1_identifier(member))) {
                     report(value, parameter_->name + "." + member);
                 }
                 return;
@@ -3977,13 +4410,21 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& type) {
         if (type.kind != declaration_kind::type) return;
         // The data members, and with the bases, in declaration order.
-        auto members = std::vector<const ir_declaration*>{};
         auto objects = std::vector<const ir_declaration*>{};
+        auto bases = std::vector<const ir_declaration*>{};
+        // The first data member of each name and of each symbol.
+        auto members_by_name = std::unordered_map<std::string_view, const ir_declaration*>{};
+        auto members_by_symbol = std::unordered_map<symbol_id, const ir_declaration*>{};
         for (const auto& member : type.members) {
             if (member.kind == declaration_kind::object && member.alias.empty() &&
                 !member.is_lazy) {
                 objects.push_back(&member);
-                if (member.name != "this") members.push_back(&member);
+                if (member.name == "this") {
+                    bases.push_back(&member);
+                    continue;
+                }
+                members_by_name.try_emplace(member.name, &member);
+                members_by_symbol.try_emplace(member.symbol, &member);
             }
         }
         // The base that `object` declares holds the data member `entry`; a
@@ -4009,19 +4450,23 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
                 const auto through_this = value.name() == "this";
                 const auto* entry = through_this ? nullptr
                                                  : named_at(scopes, value.name(), point);
-                const auto read = std::find_if(members.begin(), members.end(),
-                    [&](const ir_declaration* member) {
-                        return through_this
-                            ? value.token + 2 < inner.size() &&
-                                inner[value.token + 1].text == "." &&
-                                inner[value.token + 2].text == member->name
-                            : entry != nullptr && entry->symbol == member->symbol;
-                    });
-                if (read != members.end()) {
-                    if (initialized.contains(*read) || !reported.insert(*read).second) return;
+                const auto* read = [&]() -> const ir_declaration* {
+                    if (through_this) {
+                        if (value.token + 2 >= inner.size() || inner[value.token + 1].text != ".") {
+                            return nullptr;
+                        }
+                        const auto found = members_by_name.find(inner[value.token + 2].text);
+                        return found == members_by_name.end() ? nullptr : found->second;
+                    }
+                    if (entry == nullptr) return nullptr;
+                    const auto found = members_by_symbol.find(entry->symbol);
+                    return found == members_by_symbol.end() ? nullptr : found->second;
+                }();
+                if (read != nullptr) {
+                    if (initialized.contains(read) || !reported.insert(read).second) return;
                     diagnostics.push_back({"use-before-initialization",
                         diagnostic_severity::error, mention_span(text, value, span),
-                        "member " + (*read)->name + " is used before it was initialized "
+                        "member " + read->name + " is used before it was initialized "
                         "(members are initialized in the order they are declared)"});
                     return;
                 }
@@ -4030,7 +4475,7 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
                     entry = named_at(scopes, inner[value.token + 2].text, point);
                 }
                 if (entry == nullptr) return;
-                for (const auto* base : objects) {
+                for (const auto* base : bases) {
                     if (initialized.contains(base) || !holds(*base, *entry, point)) continue;
                     if (!reported.insert(base).second) return;
                     diagnostics.push_back({"use-before-initialization",
@@ -4070,17 +4515,34 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
                 !analyzed.insert(function.function_statements.get()).second) {
                 continue;
             }
+            // The first initializer of each member or base, by name.
+            auto initializers = std::unordered_map<std::string_view,
+                                                   const ir_declaration::member_initializer*>{};
+            auto base_initializers = initializers;
+            for (const auto& value : function.member_initializers) {
+                initializers.try_emplace(value.member, &value);
+                if (value.is_base) base_initializers.try_emplace(value.member, &value);
+            }
+            const auto first = [](const auto& map, std::string_view name)
+                -> const ir_declaration::member_initializer* {
+                const auto found = map.find(name);
+                return found == map.end() ? nullptr : found->second;
+            };
+            const auto sources = initializer_sources{function};
             for (const auto* member : objects) {
-                const auto initializer = std::find_if(function.member_initializers.begin(),
-                    function.member_initializers.end(), [&](const auto& value) {
-                        return member->name == "this"
-                            ? value.is_base && value.member == member->type.text
-                            : value.member == member->name ||
-                                (!member->base_helper.empty() &&
-                                 value.member == member->base_helper);
-                    });
-                const auto* source = initializer == function.member_initializers.end()
-                    ? nullptr : initializer_statement(function, *initializer);
+                const auto* initializer = member->name == "this"
+                    ? first(base_initializers, member->type.text)
+                    : first(initializers, member->name);
+                if (member->name != "this" && !member->base_helper.empty()) {
+                    // The earlier of the initializers of the member and of its helper base.
+                    const auto* helper = first(initializers, member->base_helper);
+                    if (initializer == nullptr ||
+                        (helper != nullptr && helper < initializer)) {
+                        initializer = helper;
+                    }
+                }
+                const auto* source = initializer == nullptr ? nullptr
+                                                            : sources.find(*initializer);
                 if (source != nullptr) {
                     const auto& text = source->as<statement::expression_form>().text;
                     const auto& tokens = text.tree().tokens;

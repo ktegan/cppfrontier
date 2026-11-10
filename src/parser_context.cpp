@@ -1097,6 +1097,15 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
             (text == "if" || text == "while" || text == "do" || text == "for");
     });
     if (keyword != brace) return problem("statement-as-initializer", *keyword);
+    // A `try` is a statement, though its block reads as a braced list.
+    const auto attempt = std::find_if(tree.tokens.begin(), tree.tokens.end(), [](const auto& value) {
+        return value.text == "try" && value.kind == expression_token_kind::identifier &&
+            value.spelling.empty();
+    });
+    if (attempt != tree.tokens.end()) {
+        return problem("statement-as-initializer",
+                       static_cast<std::size_t>(attempt - tree.tokens.begin()));
+    }
     // A `throw` after the first token is where an operand goes, as is one in
     // the alternative of an inspect that does not parse.
     const auto thrown = std::find_if(unparsed.begin(), unparsed.end(), [&](auto index) {
@@ -1105,6 +1114,14 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
             tree.tokens[index].spelling.empty();
     });
     if (thrown != unparsed.end()) return problem("statement-as-initializer", *thrown);
+    // A leading `throw(value)` is the whole statement, so nothing applies to it.
+    if (tree.tokens.size() > 2 && tree.tokens[0].text == "throw" && tree.tokens[1].text == "(" &&
+        tree.tokens[0].kind == expression_token_kind::identifier) {
+        const auto close = detail::bracket_close(tree.tokens, 1, tree.tokens.size());
+        if (close && *close + 1 < tree.tokens.size() && tree.tokens[*close + 1].text != ";") {
+            return problem("throw-operand", *close + 1);
+        }
+    }
     if (const auto postfix = find_misleading_postfix(tree)) {
         auto found = problem("misleading-postfix-spacing", *postfix);
         found.after = tree.tokens[*postfix + 1].text;
@@ -1543,6 +1560,9 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                              " { ... }'"
                    : code == "statement-as-initializer"
                        ? "'" + word + "' begins a statement, not an expression"
+                   : code == "throw-operand"
+                       ? std::string{"'throw(value)' ends its statement: write the whole thrown "
+                                     "value in its parentheses"}
                    : code == "empty-interpolation"
                        ? std::string{"a string interpolation '(...)$' needs an expression "
                                      "inside its parentheses"}

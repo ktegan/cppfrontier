@@ -333,10 +333,11 @@ private:
                                 mentions_in(mentions, *node)};
         }
         const auto passed = [&](std::size_t index, passing_style passing) {
-            return candidates.all_bind(index, [&](const parameter& found) {
-                return found.passing == passing ||
-                    (passing == passing_style::inout && found.passing == passing_style::out);
-            });
+            return !candidates.unseen_member &&
+                candidates.all_bind(index, [&](const parameter& found) {
+                    return found.passing == passing ||
+                        (passing == passing_style::inout && found.passing == passing_style::out);
+                });
         };
         for (auto later = std::size_t{1}; later < arguments.size(); ++later) {
             for (auto earlier = std::size_t{0}; earlier < later; ++earlier) {

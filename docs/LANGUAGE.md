@@ -150,14 +150,16 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   of one, also through a type alias (`inner: type = { k: point == 5; }`
   beside a nested `point`), is defined right after its outermost type when
   that type defines its constexpr functions in it (they name no type outside it) and the alias
-  names no function and nothing declared later, so a constant after the type
+  names no function, no member function defined after the type and nothing declared later, so a constant after the type
   can evaluate it; otherwise it is defined after all type definitions. So is
   a typed one whose value names its type, one of its nested types or a member
   function of either, which the class cannot evaluate before it is complete,
   other than as the qualifier of a constant defined in the class
   (`outer::k`, `inner::j` of a complete nested type), which it follows there,
   or as the operand of `sizeof` or `alignof` naming a complete nested type
-  (`sizeof(inner)`).
+  (`sizeof(inner)`). So is a typed one that names an alias of another type
+  defined after all type definitions (`k: int == point::origin.x;` when
+  `origin`'s value calls a function), and then what names it in turn.
   One defined after the type follows the constants its type and value name
   and the aliases of the nested types they name, as `pick: color ==
   color::green;` follows a later nested `@enum` `color`'s enumerators; a
@@ -174,7 +176,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   later (also a word that first appears in a later Cpp1 line or directive,
   other than its parameters, its locals and members after `.`), a function whose return type is deduced and that is not constexpr,
   or a later constexpr member function in its outermost type whose return
-  type is deduced or one that is defined after the types.
+  type is deduced or one that is defined after the types. One that names an
+  alias of its outermost type defined after that type, outside a template, is
+  defined after the alias (right after the type when the alias is), since GCC
+  cannot evaluate a function defined in the class that reads it, unless its
+  return type is deduced.
 - **Member names.** A member of a type cannot have the type's name
   (`member-named-type`), which in Cpp1 names its constructors; a function,
   nested type or data member with it does not compile there.
@@ -198,7 +204,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `requires-comparison`. In it,
   `x.f()` is the member call `x.f()`, as in `decltype`, since the template is
   declared and defined separately and a UFCS call is a lambda, which would
-  differ between them; for the same reason a function expression or an
+  differ between them; a call that needs no lambda, of a support name, a
+  fundamental alias (`t.u8()`), `unique.new<T>()` or a qualified name, is
+  rendered as elsewhere, except that in `decltype` in a type, rendered
+  without lookup, `x.N::f()` is the member call. For the same reason a function expression or an
   inspect expression there is `requires-function-expression`. A template
   parameter that shadows an enclosing one, a fold or `sizeof...` over a
   non-pack, and an unexpanded pack are left to the Cpp1 compiler.
@@ -659,8 +668,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   enclosing function, which the function expression cannot name.
 - **Qualified UFCS.** When `N::f` resolves to a function with a `this`
   parameter of a type this translation unit declares (`N` may be an alias
-  of one, and the name may begin with `::`), or `N` is a base the
-  enclosing type declares with `this: N`, Cpp1 types included, `x.N::f(args)` is the member call `x.N::f(args)`, a
+  of one or of a specialization of one, and the name may begin with `::`), or `N` is a base the
+  enclosing type declares with `this: N`, Cpp1 types included, either
+  spelled through an alias of the other, `x.N::f(args)` is the member call `x.N::f(args)`, a
   non-virtual call of that class's function, as `this.Base::f()` in an
   override.
   Otherwise, as for a namespace or a static function, it is the free call
@@ -712,14 +722,21 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 
 ## Statements
 
-- **`throw;`** rethrows.
+- **`throw;`** rethrows. A function body `= throw(x);` is a `throw` statement,
+  not a returned value, so `f: () -> int = throw(1);` throws, and a path that
+  throws needs no `out` parameter initialized. Nothing applies to
+  `throw(value)`, which ends its statement, so `throw(a) + b;` and
+  `throw(e).what();` are `throw-operand`: the thrown value goes in the
+  parentheses.
 - **Statement, loop and catch parameters** are passed as function
   parameters are, so only a `copy` one is declared `const`
   (`const-parameter`), and `copy` catches by value and `inout` by
   reference. Each is initialized where it is declared, by the initializer,
   an element or the exception, so none can be `out`
   (`statement-parameter-out`), and a catch parameter, bound to the exception
-  object, cannot be `move` or `forward` (`catch-parameter-passing`). A
+  object, cannot be `move` or `forward` (`catch-parameter-passing`). A loop
+  or catch parameter names one element or exception, so it cannot be a pack
+  or have a default (`statement-parameter-pack`). A
   statement parameter is an object, not an alias, so `(n :== 3)` is
   `statement-parameter-declaration`. A deduced `move` one takes only an rvalue, so
   `for v do (move x)` over an lvalue `v` does not compile
@@ -788,7 +805,8 @@ leaves open.
   parameter refers to the object its initializer names, so a mention of it
   is a use of the names the initializer mentions that is never moved: in
   `(x := s) { sink(s); look(x); }`, `sink(s)` is not a last use. A `copy` or
-  `move` parameter is an object of its own. A local whose type is visibly a
+  `move` parameter is an object of its own, and so is a `copy` catch
+  parameter, which is moved at its last use. A local whose type is visibly a
   reference refers to its initializer's objects in the same way:
   `r: cpp1_ref<std::string> = s;`.
 - **Leaving the scope.** A `return`, `throw`, `break` or `continue` leaves the
@@ -800,7 +818,9 @@ leaves open.
   postcondition's mention is a use after every exit, so no mention in the
   body of a parameter that a postcondition mentions is its last use, nor in a
   `move this` function a member's when a postcondition mentions a member, and
-  `return s;` checks them before Cpp1 moves `s` into the result. A
+  `return s;` checks them before Cpp1 moves `s` into the result. What a
+  violation handler throws there leaves the function, also from a `return`
+  inside a `try`, whose handlers do not catch it. A
   constructor's member initializers run before its captures are taken, so
   `name = s;` does not move the `s` that `s$` reads. `(move s)` moves
   explicitly.
@@ -809,9 +829,14 @@ leaves open.
   last use does not compile, and a later mention (`_ = x;`) keeps the call
   from being the last use. When every candidate of the call in this file
   takes the argument in an `inout` parameter, other than the `this` of a
-  virtual function, which has no ref-qualifier, as `grow(x)` or `x.grow()`
-  for `grow: (inout s: std::string)`, the call is `inout-last-use`, which
-  names the fix. In a `move this` function this includes the receiver, as
+  virtual function, which has no ref-qualifier, as `grow(x)` for
+  `grow: (inout s: std::string)`, the call is `inout-last-use`, which
+  names the fix. A UFCS call `x.f()` is diagnosed only for `x` of a
+  fundamental or pointer type or a type this translation unit declares
+  with bases it declares: another type, such as `std::string`, may have a
+  member `f`. A
+  qualified call `x.N::f()` passes `x` to the `N::f` it names, as its
+  `this` or first argument. In a `move this` function this includes the receiver, as
   in `grow()` or `this.grow()` for a member `grow: (inout this)`, and a
   member whose declared type is visibly an object type. A pack's last use
   `xs...` is diagnosed when every candidate takes it in an `inout` pack, and

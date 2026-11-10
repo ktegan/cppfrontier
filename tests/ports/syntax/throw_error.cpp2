@@ -1,8 +1,12 @@
 // Source: Cpp1 `throw;` inside a handler, mistakenly ported as `throw()`,
 // and a Cpp1 `throw a, b;` comma expression. functions.md: `throw(x)` needs
-// parentheses around the one thrown value; `throw;` rethrows.
+// parentheses around the one thrown value; `throw;` rethrows. A Cpp1
+// `throw (a) + b;` or `throw (e).nested();` throws the whole expression,
+// which in Cpp2 goes in the parentheses.
 // expect-error: 'throw()' has no value: use 'throw(value)', or 'throw;' to rethrow the exception being handled
 // expect-error: 'throw' takes one value: use 'throw(value)'
+// expect-error: throw_error.cpp2(18,14): error: 'throw(value)' ends its statement: write the whole thrown value in its parentheses
+// expect-error: throw_error.cpp2(19,28): error: 'throw(value)' ends its statement: write the whole thrown value in its parentheses
 main: () = {
     try {
         throw(1);
@@ -11,4 +15,6 @@ main: () = {
         throw();
     }
     throw(1, 2);
+    throw(1) + 2;
+    throw(std::string("a")).size();
 }

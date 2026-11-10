@@ -13,6 +13,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -1641,11 +1642,10 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
             }
             return nullptr;
         };
+        auto set_members = std::unordered_set<std::string_view>{};
+        for (const auto& set : target) set_members.insert(set.member);
         for (const auto* object : objects) {
-            if (std::any_of(target.begin(), target.end(),
-                            [&](const auto& set) { return set.member == object->name; })) {
-                continue;
-            }
+            if (set_members.contains(object->name)) continue;
             while (const auto* statement = out_initialization()) {
                 initializers.push_back({{}, {}, false, statement->id});
                 ++next;

@@ -189,8 +189,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `static const auto` declaration that does not compile. Such an alias, an
   `@enum`'s enumerators among them, is defined right after its outermost type
   when it can be, so a constant after the type, `k: color == color::blue;`,
-  can evaluate it; upstream defines it, and the type's constexpr functions,
-  after every type, where no constant can.
+  can evaluate it, and so are the type's constexpr functions that read it
+  (`constexpr_member_reads_constant` port); upstream defines it, and the
+  type's constexpr functions, after every type, where no constant can.
 - A file that begins with `module;` or a module declaration produces output
   that begins with `module;`, then the generated includes, the global module
   fragment, the module declaration and its imports (#1190, #1358).
@@ -209,7 +210,11 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   parses it as a flat expression (#1426).
 - In a `requires` clause, `x.f()` is a member call and a function expression
   or an inspect expression is an error (`requires-member-calls` and `requires-function-expression-error`
-  ports); upstream emits UFCS lambdas, which do not compile there.
+  ports); upstream emits UFCS lambdas, which do not compile there. A
+  support name or fundamental alias (`t.u8()`), `unique.new<T>()` and a
+  qualified name (`t.N::f()`) are called as elsewhere, also in `decltype` in a
+  type, where, rendered without lookup, a qualified name is a member call
+  (`ufcs_member_call_contexts` port); upstream emits `t.u8()` and `t.N::f()`.
 - A constructor's leading statement may initialize a deduced `out`
   parameter, `operator=: (out this, out y) = { y = 5; a = y; }`, which is
   `auto y` there; upstream reads it in a member initializer before its prolog
@@ -228,8 +233,14 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `T const&`; upstream adds the receiver's `const` again, `int const const&`,
   which does not compile.
 - `throw;` rethrows, as in Cpp1; upstream rejects it.
+- A function body `= throw(x);` throws, for any result type; upstream emits
+  `return throw(x);`, which does not compile in a function that returns a
+  value, and rejects `f: (out x: int) = throw(1);` as not initializing `x`.
 - A catch parameter may be `copy` or `inout`, `catch (inout e: E)`, but not
   `move` or `forward`; upstream requires `in`.
+- A loop or catch parameter that is a pack or has a default is
+  `statement-parameter-pack`; upstream drops the default, and emits the
+  `...` of a loop parameter, which does not compile.
 - Loops of one function may share a name, and a nested loop's name hides an
   enclosing loop's (`loop_label_reuse` port); upstream emits the same Cpp1
   labels twice, which does not compile.
@@ -262,6 +273,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   (`f: (o) -> std::string = inspect o -> std::string { ... };`) and an
   alternative value, where upstream reports that only inspect expressions are
   supported.
+- The subject of `inspect constexpr` is a constexpr copy, so a literal, a
+  template parameter's value or a local constant may be inspected
+  (`inspect_constexpr` port); upstream binds a constexpr reference, which is
+  a constant expression only for an object of static storage duration.
 - An `inspect` alternative whose value is a list, `is 1 = (a, b);` or
   `is _ = ();`, initializes the result type, `T{a, b}` or `T{}`; upstream emits
   the comma operator.
@@ -738,6 +753,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - `throw()`, `throw(a, b)` and `throw((a, b))` are `invalid-throw`. Upstream
   emits `throw()`, the Cpp1 comma expression `throw(a, b)`, and
   `throw({a, b})`.
+- An operator after `throw(value)`, as in `throw(a) + b;` or
+  `throw(e).what();`, is `throw-operand`; upstream emits the Cpp1
+  `throw (a) + b`, which throws `a + b`, and applies a postfix operator to
+  the throw, which does not compile.
 - A declared type, parameter type, return type or alias value written as a
   Cpp1 declarator (`p: int* = x&;`, `-> int*`, `x: int const = 1;`) is
   `cpp1-declarator`, with the Cpp2 spelling. Upstream reports a missing `;`
@@ -783,7 +802,9 @@ these differences.
   checks them before the value is computed, though after an expression
   body's. A violation handler may throw from a check after the value is
   computed; upstream's guard checks there in a `noexcept` destructor, so such
-  a handler calls `std::terminate` in an expression body.
+  a handler calls `std::terminate` in an expression body. What a handler
+  throws from a check at a `return` inside a `try` leaves the function; in
+  upstream the `try`'s own handlers catch it.
 - A `==` function's contracts can be checked in a constant evaluation, where
   a violation makes it not a constant expression; upstream's checks read the
   contract group, which a constant evaluation cannot, so such a function

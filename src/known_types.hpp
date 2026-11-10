@@ -30,13 +30,16 @@ struct call_candidates final {
     std::vector<const ir_declaration*> functions;
     // The call has an explicit receiver, `x.f()`.
     bool receiver = false;
+    // The receiver's type, as one of Cpp1 code, may have a member that the
+    // call takes instead of `functions`.
+    bool unseen_member = false;
 
     // The parameter of `function` that argument `argument` binds, or null.
     [[nodiscard]] auto parameter_for(const ir_declaration& function, std::size_t argument) const
         -> const parameter*;
 
     // Whether every candidate, and at least one, binds `argument` to a
-    // parameter for which `test` holds.
+    // parameter for which `test` holds; `functions` may omit an unseen member.
     template<class Test>
     [[nodiscard]] auto all_bind(std::size_t argument, const Test& test) const -> bool {
         if (functions.empty()) return false;
@@ -75,7 +78,9 @@ public:
     // The functions of this translation unit that the call `call` of `text`
     // at `point` may name. The receiver of `x.f()` binds `this` of a member
     // function `f` of the type of `x` when it has one, or else the first
-    // parameter of a function `f` that unqualified lookup finds.
+    // parameter of a function `f` that unqualified lookup finds, which for `x`
+    // of a type other than one declared here, a fundamental type or a pointer
+    // may be `unseen_member` instead.
     [[nodiscard]] auto callees(const expression_text& text, const expression& call,
                                scope_point point) const -> call_candidates;
     // The functions of this translation unit, declared in one scope, that `found` names.
@@ -99,10 +104,9 @@ private:
         -> std::optional<known_type>;
     [[nodiscard]] auto type_of(const expression_text& text, const expression& node,
                                scope_point point, int depth) const -> std::optional<known_type>;
-    // The overloads a call's callee names, and whether it has an explicit receiver.
+    // The overloads a call's callee names, of any number of parameters.
     [[nodiscard]] auto callee_functions(const expression_text& text, const expression& callee,
-                                        scope_point point, int depth) const
-        -> std::pair<std::vector<const ir_declaration*>, bool>;
+                                        scope_point point, int depth) const -> call_candidates;
 };
 
 }
