@@ -776,8 +776,8 @@ leaves open.
 - **One mention per statement.** A statement that mentions a name twice, as
   in `f(x, x)`, is not its definite last use, except that the values of an
   inspect's alternatives are exclusive paths: in
-  `inspect v -> T { is 1 = take(x); is _ = x; }` each mention is a last use.
-  A mention in the subject, a pattern or a guard is evaluated with them.
+  `inspect v -> T { is 1 = take(x); is _ = x; }` each mention is a last use,
+  as is a capture `x$` in an alternative. A mention in the subject, a pattern or a guard is evaluated with them.
 - **Statement parameters.** An `in`, `inout` or `forward` statement
   parameter refers to the object its initializer names, so a mention of it
   is a use of the names the initializer mentions that is never moved: in
