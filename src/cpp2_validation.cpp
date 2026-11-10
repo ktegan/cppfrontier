@@ -846,10 +846,7 @@ struct alternative_match final {
 auto pattern_alternative(const token_list& tokens, std::size_t begin, std::size_t end,
                          const experiment_set& experiments)
     -> std::variant<alternative_match, std::string> {
-    auto text = std::string{};
-    for (auto index = begin; index < end && index < tokens.size(); ++index) {
-        text += (text.empty() ? "" : " ") + tokens[index].text;
-    }
+    const auto text = parser_detail::spaced_text(tokens, begin, end);
     const auto parsed = parse_inspect_alternative(text, experiments.enabled("try-operator"),
                                                   experiments.enabled("comprehension"));
     if (!parsed) {
