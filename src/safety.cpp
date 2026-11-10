@@ -82,26 +82,35 @@ public:
     // Whether the call that `value` is a whole argument of passes it by
     // `copy`, `move` or `forward`: every candidate of the call, and at least
     // one, has such a parameter there, a parameter pack for `xs...`.
+    // The callee `f` of `f()` passes the implicit `this` of a member function.
     [[nodiscard]] auto passes_by_value(const mention& value, scope_point point) const -> bool {
+        const auto by_value = [&](const parameter& found) {
+            return (found.is_variadic || !value.spread) &&
+                (found.passing == passing_style::copy ||
+                 found.passing == passing_style::move ||
+                 found.passing == passing_style::forward);
+        };
+        if (value.callee_of != nullptr) {
+            return types_.callees(*value.text, *value.callee_of, point).all_bind(0, by_value);
+        }
         if (value.call == nullptr) return false;
-        return types_.callees(*value.text, *value.call, point).all_bind(value.argument,
-            [&](const parameter& found) {
-                return (found.is_variadic || !value.spread) &&
-                    (found.passing == passing_style::copy ||
-                     found.passing == passing_style::move ||
-                     found.passing == passing_style::forward);
-            });
+        return types_.callees(*value.text, *value.call, point).all_bind(value.argument, by_value);
     }
 
     // Whether every candidate of the call that `value` is a whole argument
-    // of, and at least one, takes it `inout`, other than as `this`, which a
-    // virtual function takes without a ref-qualifier.
+    // of, and at least one, takes it `inout`, other than as the `this` of a
+    // virtual function, which has no ref-qualifier. The callee `f` of `f()`
+    // passes the implicit `this` of a member function.
     [[nodiscard]] auto passes_inout(const mention& value, scope_point point) const -> bool {
-        if (value.call == nullptr || value.spread) return false;
-        return types_.callees(*value.text, *value.call, point).all_bind(value.argument,
-            [](const parameter& found) {
-                return found.passing == passing_style::inout && found.name != "this";
-            });
+        const auto inout = [&](const parameter& found) {
+            return found.passing == passing_style::inout && (found.is_variadic || !value.spread) &&
+                (found.name != "this" || found.this_specifier == virtual_specifier::none);
+        };
+        if (value.callee_of != nullptr) {
+            return types_.callees(*value.text, *value.callee_of, point).all_bind(0, inout);
+        }
+        if (value.call == nullptr) return false;
+        return types_.callees(*value.text, *value.call, point).all_bind(value.argument, inout);
     }
 
 private:
@@ -1700,6 +1709,13 @@ auto analyze_expression_body(const ir_declaration& declaration, analysis_state& 
             local.conditional_out = true;
         }
     }
+    // A body that throws needs no `out` parameter initialized.
+    const auto& tokens = declaration.body.tree().tokens;
+    if (!tokens.empty() && tokens.front().text == "throw") {
+        for (auto& [entry, local] : state.locals) {
+            local.initialization = initialization_state::initialized;
+        }
+    }
 }
 
 // The locals of `state` that the checked postconditions of `declaration`
@@ -2498,6 +2514,9 @@ auto implicitly_moved_name(const parsed_expression& text) -> std::string_view {
         : std::string_view{};
 }
 
+auto may_be_reference(const type_id& type, const scope_model& scopes, scope_point point,
+                      int depth = 0) -> bool;
+
 struct last_use_candidate final {
     const scope_entry* target = nullptr;
     last_use_kind kind = last_use_kind::move;
@@ -2597,13 +2616,19 @@ private:
             const auto first = output.size();
             if (is_function_expression_name(value.name())) {
                 add_captures(value.name(), output);
+                // The captures are evaluated in the inspect alternatives holding the expression.
+                for (auto site = first; site < output.size(); ++site) {
+                    auto& alternatives = output[site].alternatives;
+                    alternatives.insert(alternatives.begin(), value.alternatives.begin(),
+                                        value.alternatives.end());
+                }
             }
             else {
-                output.push_back({key, value.path, value.name(),
-                                  named_at(scopes_, value.name(), point), value.expanded,
+                const auto* target = named_at(scopes_, value.name(), point);
+                output.push_back({key, value.path, value.name(), target, value.expanded,
                                   value.function_name, false,
-                                  value.subject ||
-                                      (move_only_to_known_callees_ && unmoved(value, point)),
+                                  value.subject || (move_only_to_known_callees_ &&
+                                                    unmoved(value, target, point)),
                                   value.alternatives});
                 if (callees_.passes_inout(value, point)) {
                     if (const auto at = text.position_of(value.path.front())) {
@@ -2625,15 +2650,22 @@ private:
     // known to take it by value or rvalue reference: a function of this
     // program whose viable overloads all have a `copy`, `move` or `forward`
     // parameter there. The receiver of a UFCS call `x.f()` is its first
-    // argument, which a `move this` member function takes by value.
-    [[nodiscard]] auto unmoved(const mention& value, scope_point point) const -> bool {
+    // argument, which a `move this` member function takes by value, and so
+    // is the implicit `this` of an unqualified member call `f()`.
+    [[nodiscard]] auto unmoved(const mention& value, const scope_entry* target,
+                               scope_point point) const -> bool {
+        if (value.callee_of != nullptr) {
+            return target != nullptr && target->kind == scope_model::entry_kind::function &&
+                !callees_.passes_by_value(value, point);
+        }
         return value.call != nullptr && !callees_.passes_by_value(value, point);
     }
 
     // A binding refers to its pattern test's subject, and an `in`, `inout` or
-    // `forward` statement parameter to its initializer, so a mention of it is
-    // also an unmoved use of the names the subject mentions. `seen` holds the
-    // bindings whose subjects were added.
+    // `forward` statement parameter and a local whose type is visibly a
+    // reference to its initializer, so a mention of it is also an unmoved use
+    // of the names the subject mentions. `seen` holds the bindings whose
+    // subjects were added.
     auto add_referents(const scope_entry& binding, const text_key& key,
                        std::vector<use_site>& output,
                        std::vector<const scope_entry*>& seen) -> void {
@@ -2645,10 +2677,16 @@ private:
                                                        : nullptr;
         const auto* parameter = declaring != nullptr
             ? referring_parameter(*declaring, binding) : nullptr;
-        if (condition == nullptr && initializer == nullptr && parameter == nullptr) return;
+        const auto* reference = declaring != nullptr && initializer == nullptr
+            ? reference_initializer(*declaring) : nullptr;
+        if (condition == nullptr && initializer == nullptr && parameter == nullptr &&
+            reference == nullptr) {
+            return;
+        }
         const auto& tree = (condition != nullptr ? condition
                             : initializer != nullptr ? initializer
-                                                     : &parameter->initializer)->tree();
+                            : reference != nullptr ? reference
+                                                   : &parameter->initializer)->tree();
         // A let-else name refers into the value its initializer casts.
         const auto* subject = condition != nullptr
             ? bound_subject(tree, tree.root, binding.name).first
@@ -2662,6 +2700,19 @@ private:
             output.push_back({key, value.path, value.name(), target, false, false, false, true});
             if (target != nullptr) add_referents(*target, key, output, seen);
         });
+    }
+
+    // The initializer of the local that `value` declares when its type is
+    // visibly a reference, which refers to the object the initializer names.
+    [[nodiscard]] auto reference_initializer(const statement& value) const
+        -> const parsed_expression* {
+        const auto* form = std::get_if<statement::declaration_form>(&value.form);
+        if (form == nullptr || !form->declaration) return nullptr;
+        const auto& data = *form->declaration;
+        return data.kind == declaration_kind::object && !data.is_alias &&
+                !data.initializer.empty() &&
+                is_reference_type(data.type, scopes_, scopes_.at(value))
+            ? &data.initializer : nullptr;
     }
 
     // The `in`, `inout` or `forward` statement parameter of `block` that
@@ -2754,22 +2805,37 @@ private:
                     use->target == candidate_->target
                 ? last_use_kind::move : candidate_->kind;
             // An rvalue does not bind to an `inout` parameter, and the value
-            // the callee leaves would be discarded. A member of a `move this`
-            // receiver may be a reference, which stays an lvalue.
-            if (use->inout_argument && candidate_->kind == last_use_kind::move) {
+            // the callee leaves would be discarded.
+            if (use->inout_argument && moves_object(*use)) {
                 const auto at = use->inout_argument->begin;
+                const auto& name = use->target->kind == scope_model::entry_kind::function
+                    ? std::string{"this"} : use->name;
                 if (reported_.insert({at.line, at.column}).second) {
                     diagnostics_.push_back({"inout-last-use", diagnostic_severity::error,
                         *use->inout_argument,
-                        "'" + use->name + "' is passed 'inout' at its last use, so the value "
+                        "'" + name + "' is passed 'inout' at its last use, so the value "
                         "the call leaves in it is never used - to discard it, add '_ = " +
-                        use->name + ";' after the call"});
+                        (pack ? "(" + name + ", ...)" : name) + ";' after the call"});
                 }
                 continue;
             }
             (*output_)[use->text].push_back({use->path, use->name, kind});
         }
         return true;
+    }
+
+    // Whether the last use `use` moves an object: a moved name, or a `move
+    // this` receiver, as itself, `f()` or a member whose declared type is
+    // visibly an object type. Another member may be a reference, which stays
+    // an lvalue.
+    [[nodiscard]] auto moves_object(const use_site& use) const -> bool {
+        if (candidate_->kind == last_use_kind::move) return true;
+        if (candidate_->kind != last_use_kind::this_member) return false;
+        const auto& target = *use.target;
+        using enum scope_model::entry_kind;
+        return &target == candidate_->target || target.kind == function ||
+            (target.kind == object &&
+             !may_be_reference(target.type, scopes_, {target.scope, target.ordinal}));
     }
 
     auto scan_text(const text_key& key, const parsed_expression& text, scope_point point,
@@ -3019,7 +3085,7 @@ private:
 // not declare, such as the Cpp1 alias `std::vector<T>::reference` or one a
 // using-declaration names, or an alias of these.
 auto may_be_reference(const type_id& type, const scope_model& scopes, scope_point point,
-                      int depth = 0) -> bool {
+                      int depth) -> bool {
     if (depth > 8) return false;
     if (type.kind == type_kind::reference || type.kind == type_kind::decltype_of ||
         type.kind == type_kind::cpp1) {
@@ -3070,7 +3136,7 @@ auto movable_name(std::string_view name) -> bool {
     return !name.empty() && name != "_" && name != "this" && !name.starts_with("guard");
 }
 
-// The locals and statement parameters declared in `statements`, with their scopes.
+// The locals and statement and catch parameters declared in `statements`, with their scopes.
 auto find_local_last_uses(last_use_finder& finder, const scope_model& scopes,
                           const statement_list& statements) -> void {
     for (auto index = std::size_t{0}; index < statements.size(); ++index) {
@@ -3114,6 +3180,13 @@ auto find_local_last_uses(last_use_finder& finder, const scope_model& scopes,
                 const auto* entry = scopes.declared_as(parameter.value);
                 if (entry != nullptr && kind && movable_name(parameter.value.name)) {
                     finder.find({entry, *kind, true, nullptr}, form->body, 0);
+                }
+            }
+            for (const auto& handler : form->handlers) {
+                const auto kind = movable_kind(handler.caught, scopes);
+                const auto* entry = scopes.declared_as(handler.caught);
+                if (entry != nullptr && kind && movable_name(handler.caught.name)) {
+                    finder.find({entry, *kind, true, nullptr}, handler.body, 0);
                 }
             }
         }

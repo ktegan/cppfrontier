@@ -90,11 +90,33 @@
  //-------------------------------------------------------------------------------------------------------------
  //  std::any is and as
  //
-@@ -2389,9 +2465,14 @@
-         invoke = false;
+@@ -2379,19 +2455,38 @@
+     }
+ 
+     //  In compiled Cpp2 code, this function will be called
+-    //  immediately before 'return' (both explicit and implicit)
++    //  immediately before 'return' (both explicit and implicit); what a
++    //  violation handler throws is held for the destructor to throw, so that
++    //  it leaves the function rather than reaching a handler in its body
+     constexpr auto run() {
+-        if (invoke && (std::is_constant_evaluated() || ecount == std::uncaught_exceptions())) {
+-            for (auto const* f : fs) {
+-                (*f)();
+-            }
++#ifndef CPP2_NO_EXCEPTIONS
++        if (!std::is_constant_evaluated()) {
++            try { run_checks(); }
++            catch (...) { thrown = new std::exception_ptr(std::current_exception()); }
++            return;
+         }
+-        invoke = false;
++#endif
++        run_checks();
      }
  
 -    constexpr ~finally_presuccess() noexcept {
+-        run();
+-        for (auto const* f : fs) { delete f; }
 +    //  A return with a value leaves the checks to the destructor, which runs
 +    //  after the value is computed; a violation handler may throw from it
 +    constexpr ~finally_presuccess() noexcept(false) {
@@ -102,12 +124,41 @@
 +            std::vector<check const*>& fs;
 +            constexpr ~release() { for (auto const* f : fs) { delete f; } }
 +        } checks{fs};
-         run();
--        for (auto const* f : fs) { delete f; }
++#ifndef CPP2_NO_EXCEPTIONS
++        if (thrown) {
++            struct release_thrown {
++                std::exception_ptr* thrown;
++                constexpr ~release_thrown() { delete thrown; }
++            } held{thrown};
++            if (ecount == std::uncaught_exceptions()) { std::rethrow_exception(*thrown); }
++            return;
++        }
++#endif
++        run_checks();
      }
  
      finally_presuccess(finally_presuccess const&) = delete;
-@@ -2962,6 +3043,28 @@
+@@ -2399,7 +2494,19 @@
+     void operator=    (finally_presuccess &&)     = delete;
+ 
+ private:
++    constexpr auto run_checks() -> void {
++        if (invoke && (std::is_constant_evaluated() || ecount == std::uncaught_exceptions())) {
++            for (auto const* f : fs) {
++                (*f)();
++            }
++        }
++        invoke = false;
++    }
++
+     std::vector<check const*> fs;
++#ifndef CPP2_NO_EXCEPTIONS
++    std::exception_ptr* thrown = nullptr;
++#endif
+     int  ecount = 0;
+     bool invoke = true;
+ };
+@@ -2962,6 +3069,28 @@
  }
  
  
@@ -136,7 +187,7 @@
  
  //  The literal 0 as an operand of a checked comparison, which a comparison
  //  category, such as the result of <=>, compares with only as a literal; any
-@@ -2992,6 +3095,10 @@
+@@ -2992,6 +3121,10 @@
  CPP2_CMP_ZERO(cmp_less_eq, <=)
  CPP2_CMP_ZERO(cmp_greater, >)
  CPP2_CMP_ZERO(cmp_greater_eq, >=)
@@ -147,7 +198,7 @@
  #undef CPP2_CMP_ZERO
  
  
-@@ -3001,6 +3108,7 @@
+@@ -3001,6 +3134,7 @@
          !std::is_arithmetic_v<C> && !std::is_same_v<C, std::string>
          && requires { as<C>(x); }
          && !std::is_same_v<CPP2_TYPEOF(as<C>(x)), nonesuch_>

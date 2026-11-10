@@ -715,14 +715,21 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 
 ## Statements
 
-- **`throw;`** rethrows.
+- **`throw;`** rethrows. A function body `= throw(x);` is a `throw` statement,
+  not a returned value, so `f: () -> int = throw(1);` throws, and a path that
+  throws needs no `out` parameter initialized. Nothing applies to
+  `throw(value)`, which ends its statement, so `throw(a) + b;` and
+  `throw(e).what();` are `throw-operand`: the thrown value goes in the
+  parentheses.
 - **Statement, loop and catch parameters** are passed as function
   parameters are, so only a `copy` one is declared `const`
   (`const-parameter`), and `copy` catches by value and `inout` by
   reference. Each is initialized where it is declared, by the initializer,
   an element or the exception, so none can be `out`
   (`statement-parameter-out`), and a catch parameter, bound to the exception
-  object, cannot be `move` or `forward` (`catch-parameter-passing`). A
+  object, cannot be `move` or `forward` (`catch-parameter-passing`). A loop
+  or catch parameter names one element or exception, so it cannot be a pack
+  or have a default (`statement-parameter-pack`). A
   statement parameter is an object, not an alias, so `(n :== 3)` is
   `statement-parameter-declaration`. A deduced `move` one takes only an rvalue, so
   `for v do (move x)` over an lvalue `v` does not compile
@@ -785,13 +792,16 @@ leaves open.
 - **One mention per statement.** A statement that mentions a name twice, as
   in `f(x, x)`, is not its definite last use, except that the values of an
   inspect's alternatives are exclusive paths: in
-  `inspect v -> T { is 1 = take(x); is _ = x; }` each mention is a last use.
-  A mention in the subject, a pattern or a guard is evaluated with them.
+  `inspect v -> T { is 1 = take(x); is _ = x; }` each mention is a last use,
+  as is a capture `x$` in an alternative. A mention in the subject, a pattern or a guard is evaluated with them.
 - **Statement parameters.** An `in`, `inout` or `forward` statement
   parameter refers to the object its initializer names, so a mention of it
   is a use of the names the initializer mentions that is never moved: in
   `(x := s) { sink(s); look(x); }`, `sink(s)` is not a last use. A `copy` or
-  `move` parameter is an object of its own.
+  `move` parameter is an object of its own, and so is a `copy` catch
+  parameter, which is moved at its last use. A local whose type is visibly a
+  reference refers to its initializer's objects in the same way:
+  `r: cpp1_ref<std::string> = s;`.
 - **Leaving the scope.** A `return`, `throw`, `break` or `continue` leaves the
   name's scope, so the last mention before it is a definite last use
   (`if b { g(x); return; }`), unless it is inside a loop the name outlives. A
@@ -801,7 +811,9 @@ leaves open.
   postcondition's mention is a use after every exit, so no mention in the
   body of a parameter that a postcondition mentions is its last use, nor in a
   `move this` function a member's when a postcondition mentions a member, and
-  `return s;` checks them before Cpp1 moves `s` into the result. A
+  `return s;` checks them before Cpp1 moves `s` into the result. What a
+  violation handler throws there leaves the function, also from a `return`
+  inside a `try`, whose handlers do not catch it. A
   constructor's member initializers run before its captures are taken, so
   `name = s;` does not move the `s` that `s$` reads. `(move s)` moves
   explicitly.
@@ -809,9 +821,16 @@ leaves open.
   to a non-const lvalue reference parameter, so `std::exchange(x, 0)` as a
   last use does not compile, and a later mention (`_ = x;`) keeps the call
   from being the last use. When every candidate of the call in this file
-  takes the argument in an `inout` parameter other than `this`, as `grow(x)` or `x.grow()` for
-  `grow: (inout s: std::string)`, the call is `inout-last-use`, which names
-  the fix.
+  takes the argument in an `inout` parameter, other than the `this` of a
+  virtual function, which has no ref-qualifier, as `grow(x)` or `x.grow()`
+  for `grow: (inout s: std::string)`, the call is `inout-last-use`, which
+  names the fix. In a `move this` function this includes the receiver, as
+  in `grow()` or `this.grow()` for a member `grow: (inout this)`, and a
+  member whose declared type is visibly an object type. A pack's last use
+  `xs...` is diagnosed when every candidate takes it in an `inout` pack, and
+  the fix for a pack is `_ = (xs, ...);`. A name that is forwarded rather
+  than moved, as `s: std::string` is, may be a reference, which binds, so
+  its call is left to the Cpp1 compiler.
 - **Packs.** A `move` or `forward` pack is moved or forwarded at its definite
   last use, in its own expansion: `g(CPP2_FORWARD(xs)...)`.
 - **Returned names.** Where the return type is deduced by `decltype`, a

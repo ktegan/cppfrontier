@@ -4,6 +4,10 @@
 // a `forward` argument) is forwarded at its last use, so it moves only what it
 // owns, and so is a `copy` parameter, statement parameter or range parameter
 // of type `cpp1_ref<T>`. Upstream moves them, which empties the caller's object.
+// A local whose type is visibly a reference refers to the objects its
+// initializer names, so a later mention of it keeps them from being moved:
+// `sink(o)` before `r` reads `o` copies. Upstream moves `o`, and `r` reads
+// the moved-from string.
 sink: (copy s: std::string) -> std::string = s;
 Ref: type == cpp1_ref<std::string>;
 through_ref: (inout s: std::string) -> std::string = {
@@ -39,7 +43,15 @@ ref_parameters: (inout v: std::vector<std::string>) -> std::string = {
     (copy e: cpp1_ref<std::string> = v[0]) { r += sink(e); }
     return r;
 }
+referred: () -> std::string = {
+    o: std::string = "o";
+    r: Ref = o;
+    r2: cpp1_ref<std::string> = r;
+    s := sink(o);
+    return s + r2;
+}
 main: () = {
+    std::cout << referred() << "\n";
     a: std::string = "a";
     b: std::string = "b";
     c: std::string = "c";
