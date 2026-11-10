@@ -1233,6 +1233,14 @@ private:
             name += (&component == &type.components.front() ? "" : "::") + component.identifier;
         }
         const auto* found = options_.scopes->lookup(name, options_.point);
+        // A member of an alias of a specialization, as `f` in `A<int>::f`.
+        if (found == nullptr && type.components.size() > 1) {
+            auto qualifier = type;
+            qualifier.components.pop_back();
+            if (const auto* owner = declaration_of(qualifier); owner != nullptr) {
+                found = options_.scopes->member(*owner, type.components.back().identifier);
+            }
+        }
         return found != nullptr ? options_.scopes->resolve(*found) : nullptr;
     }
 

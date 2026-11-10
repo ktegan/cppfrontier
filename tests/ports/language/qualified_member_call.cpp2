@@ -1,7 +1,8 @@
 // Source: Cpp1 `Base::name()` called from an override, and `obj.Base::f()`,
 // ported. A qualified UFCS call `x.N::f(args)` whose `N::f` is a function
 // with a `this` parameter of a type declared in this translation unit (a
-// base, a nested type, or an alias of one) is the member call
+// base, a nested type, or an alias of one, also of a specialization, as
+// `WI` and `WA<int>` for `N::W<int>`) is the member call
 // `x.N::f(args)`, a non-virtual call of that class's function, also when the
 // name begins with `::`; otherwise,
 // for a namespace or a static function, it is the free call `N::f(x, args)`.
@@ -27,6 +28,15 @@ N: namespace = {
     get: (x: Inner) -> int = x.v * 10;
 }
 A: type == N::Inner;
+N2: namespace = {
+    W: <T> type = {
+        public v: T = ();
+        get: (this) -> T = v;
+        add: (inout this, x: T) = v += x;
+    }
+}
+WA: <T> type == N2::W<T>;
+WI: type == N2::W<int>;
 Both: type = {
     public v: int = 3;
     f: (this) -> int = v;
@@ -47,4 +57,9 @@ main: () = {
     b: Both = ();
     std::cout << b.Both::f() << " " << b.Both::f(10) << " " << b.Both::t<long>() << " "
               << b.::Both::t<long>(20) << " " << both_value << "\n";
+    w: N2::W<int> = ();
+    w.N2::W<int>::add(1);
+    w.WA<int>::add(2);
+    w.WI::add(3);
+    std::cout << w.WA<int>::get() << " " << w.WI::get() << " " << w.::WI::get() << "\n";
 }
