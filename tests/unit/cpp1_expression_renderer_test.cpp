@@ -344,10 +344,10 @@ TEST_CASE("initializer-list assignments preserve brace construction",
 TEST_CASE("function types render with declarator placement", "[emitter][types][functions]") {
     CHECK(cppfrontier::render_cpp1_type(
               "*( _: int ) -> void") ==
-          "void(*)([[maybe_unused]] cpp2::impl::in<int> unnamed_param_1)");
+          "void(*)(cpp2::impl::in<int>)");
     CHECK(cppfrontier::render_cpp1_type_declaration(
               "*( _: int ) -> void", "intfuncptr") ==
-          "void(*intfuncptr)([[maybe_unused]] cpp2::impl::in<int> unnamed_param_1)");
+          "void(*intfuncptr)(cpp2::impl::in<int>)");
     CHECK(cppfrontier::render_cpp1_type_declaration(
               "*(i: i32) -> std::string", "pf2") ==
           "std::string(*pf2)(cpp2::impl::in<int> i)");

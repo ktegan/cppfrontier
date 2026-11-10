@@ -86,6 +86,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   an unnamed object's, a local alias or a template argument, as the
   template's own parameters are, so `g: *(y: T) -> T = id<T>&` converts.
   Upstream emits `cpp2::impl::in<T>`, which `id<T>&` does not convert to.
+- A function type's unnamed parameter is only its type,
+  `std::function<void(cpp2::impl::in<int>)>` for `std::function<(_: int) -> void>`.
+  Upstream writes `[[maybe_unused]] cpp2::impl::in<int> unnamed_param_1`,
+  which Clang rejects in a template argument.
 - A pack of bases, `this: Ts...`, is a Cpp1 base pack expansion. Its
   initializer `= ()` is `Ts{}...`, `Ts... = ts...;` in a constructor is
   `Ts{ts}...`, and an assignment, written or generated, is the fold

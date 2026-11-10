@@ -688,6 +688,7 @@ TEST_CASE("function types lower at every declaration scope", "[pipeline][types][
         "Widget: type = {\n"
         "    cb: *(_: int) -> void;\n"
         "    f: std::function< (i: int) -> int >;\n"
+        "    g: std::function< (inout _: int, _: std::string) -> int >;\n"
         "}\n"
         "global_cb: *(_: int) -> void = handler;\n"
         "run: (cb: *(_: int) -> void) -> void = {\n"
@@ -700,17 +701,19 @@ TEST_CASE("function types lower at every declaration scope", "[pipeline][types][
     }
     REQUIRE_FALSE(result.has_errors());
     CHECK(result.cpp1.find(
-        "using intfuncptr = void(*)([[maybe_unused]] cpp2::impl::in<int> unnamed_param_1);") !=
+        "using intfuncptr = void(*)(cpp2::impl::in<int>);") !=
         std::string::npos);
     CHECK(result.cpp1.find(
-        "auto run(void(*cb)([[maybe_unused]] cpp2::impl::in<int> unnamed_param_1)) -> void") !=
+        "auto run(void(*cb)(cpp2::impl::in<int>)) -> void") !=
         std::string::npos);
     CHECK(result.cpp1.find(
-        "void(*cb)([[maybe_unused]] cpp2::impl::in<int> unnamed_param_1);") != std::string::npos);
+        "void(*cb)(cpp2::impl::in<int>);") != std::string::npos);
     CHECK(result.cpp1.find(
         "std::function<int(cpp2::impl::in<int> i)> f;") != std::string::npos);
     CHECK(result.cpp1.find(
-        "void(*global_cb)([[maybe_unused]] cpp2::impl::in<int> unnamed_param_1)") !=
+        "std::function<int(int&, cpp2::impl::in<std::string>)> g;") != std::string::npos);
+    CHECK(result.cpp1.find(
+        "void(*global_cb)(cpp2::impl::in<int>)") !=
         std::string::npos);
 }
 
