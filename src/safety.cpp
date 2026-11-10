@@ -2609,6 +2609,12 @@ private:
             const auto first = output.size();
             if (is_function_expression_name(value.name())) {
                 add_captures(value.name(), output);
+                // The captures are evaluated in the inspect alternatives holding the expression.
+                for (auto site = first; site < output.size(); ++site) {
+                    auto& alternatives = output[site].alternatives;
+                    alternatives.insert(alternatives.begin(), value.alternatives.begin(),
+                                        value.alternatives.end());
+                }
             }
             else {
                 const auto* target = named_at(scopes_, value.name(), point);
