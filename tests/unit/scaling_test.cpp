@@ -313,3 +313,36 @@ TEST_CASE("a function expression of many captures is translated in linear time",
             "; std::cout << f(); }\n";
     }, 1000) < 8);
 }
+
+TEST_CASE("a function of many locals and branches is analyzed in linear time",
+          "[scaling][hunt]") {
+    // Each path's state of the locals shares what the path leaves unchanged.
+    CHECK(growth([](int count) {
+        auto locals = std::string{};
+        auto branches = std::string{};
+        for (auto index = 0; index < count; ++index) {
+            const auto name = "x" + std::to_string(index);
+            locals += name + " := " + std::to_string(index) + "; ";
+            branches += "if " + name + " > 5 { " + name + " = 1; } else { return; } ";
+            branches += "while " + name + " < 3 { " + name + "++; } ";
+            branches += "try { " + name + " = 2; } catch (_) { } ";
+        }
+        return "f: () = { " + locals + branches + "}\nmain: () = { }\n";
+    }, 250) < 8);
+}
+
+TEST_CASE("many deferred locals initialized in order are analyzed in linear time",
+          "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto locals = std::string{};
+        auto assignments = std::string{};
+        auto uses = std::string{};
+        for (auto index = 0; index < count; ++index) {
+            const auto name = "x" + std::to_string(index);
+            locals += name + ": int; ";
+            assignments += name + " = " + std::to_string(index) + "; ";
+            uses += "std::cout << " + name + "; ";
+        }
+        return "main: () = { " + locals + assignments + uses + "}\n";
+    }, 1000) < 8);
+}
