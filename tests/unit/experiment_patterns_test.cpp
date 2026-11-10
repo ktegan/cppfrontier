@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "test_support.hpp"
 
@@ -182,16 +183,30 @@ TEST_CASE("patterns require every case or a wildcard", "[experiments][patterns]"
           "an inspect expression must have an `is _` match-anything wildcard alternative");
 }
 
-TEST_CASE("an enumerator written as a type-id is pointed to its value form",
+TEST_CASE("a value written as a type-id after is is pointed to its value form",
           "[experiments][patterns][hunt]") {
-    const auto result = cppfrontier::translator{}.translate_source(
-        std::string{types_source} +
-        "g: (c: Color) -> int = inspect c -> int { is Color::red = 1; is (Color::green) = 2; };\n",
-        patterns_options());
-    REQUIRE(result.diagnostics.size() == 1);
-    CHECK(result.diagnostics[0].message ==
-          "inspect of 'Color' does not cover Color::red - add alternatives or 'is _'; "
-          "'is Color::red' tests a type, so write 'is (Color::red)' to match the value");
+    for (const auto& options : {adt_options(), patterns_options()}) {
+        const auto result = cppfrontier::translator{}.translate_source(
+            std::string{types_source} +
+            "pred: (c: Color) -> bool = true;\n"
+            "g: (c: Color, d: Color) -> int = inspect c -> int {\n"
+            "    is Color::red = 1; is (Color::green) = 2; is d = 3; is pred = 4; is _ = 0;\n"
+            "};\n"
+            "h: (c: Color, d: Color) -> bool = c is d || c is Color || c is (d);\n",
+            options);
+        auto found = std::vector<std::string>{};
+        for (const auto& value : result.diagnostics) {
+            CHECK(value.code == "value-after-is");
+            found.push_back(value.message);
+        }
+        CHECK(found == std::vector<std::string>{
+            "'Color::red' is a value, but a name after 'is' is a type - write 'is (Color::red)' "
+            "to test against it",
+            "'d' is a value, but a name after 'is' is a type - write 'is (d)' to test against it",
+            "'pred' is a function, but a name after 'is' is a type - write 'is (pred)' to test "
+            "against it",
+            "'d' is a value, but a name after 'is' is a type - write 'is (d)' to test against it"});
+    }
 }
 
 TEST_CASE("patterns are rejected and inspect is unchanged without the experiment",

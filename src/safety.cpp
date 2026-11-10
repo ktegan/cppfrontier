@@ -4169,14 +4169,40 @@ private:
     auto check_type_subject(const expression_text& text, const expression& subject,
                             const expression& pattern, source_span span, scope_point point)
         -> void {
-        if (pattern.kind == expression_kind::sequence || !point.valid() ||
-            !is_type_subject(text.tokens, subject, scopes_, point)) {
+        if (!point.valid()) return;
+        if (pattern.kind == expression_kind::sequence) {
+            check_value_after_is(text, pattern, span, point);
             return;
         }
+        if (!is_type_subject(text.tokens, subject, scopes_, point)) return;
         diagnostics_.push_back({"type-subject-value", diagnostic_severity::error,
             span_of(pattern.first, span),
             "'" + text.tokens[subject.first].text + "' is a type, so it cannot be tested "
             "against a value - after 'is', write a type, a template or a concept"});
+    }
+
+    // `x is y`: a name after `is` is a type-id, so one that names an object,
+    // a parameter or a function declared here does not compile.
+    auto check_value_after_is(const expression_text& text, const expression& pattern,
+                              source_span span, scope_point point) -> void {
+        auto name = std::string{};
+        for (auto index = pattern.first; index < pattern.last; ++index) {
+            const auto& value = text.tokens[index];
+            if (value.kind != expression_token_kind::identifier && value.text != "::") return;
+            name += value.text;
+        }
+        const auto* found = scopes_.lookup(name, point);
+        if (found != nullptr) found = scopes_.resolve(*found);
+        using kind = scope_model::entry_kind;
+        if (found == nullptr || (found->kind != kind::object && found->kind != kind::parameter &&
+                                 found->kind != kind::statement_parameter &&
+                                 found->kind != kind::function)) {
+            return;
+        }
+        diagnostics_.push_back({"value-after-is", diagnostic_severity::error,
+            span_of(pattern.first, span),
+            "'" + name + "' is a " + (found->kind == kind::function ? "function" : "value") +
+            ", but a name after 'is' is a type - write 'is (" + name + ")' to test against it"});
     }
 
     // An alternative's patterns, as `check_type_subject`, and its bindings:
@@ -4185,14 +4211,14 @@ private:
                                         const expression& alternative, source_span span,
                                         scope_point point) -> void {
         const auto parts = inspect_alternative_of(text.tokens, alternative);
+        for (const auto* pattern : parts.patterns) {
+            if (!parts.wildcard) check_type_subject(text, subject, *pattern, span, point);
+        }
         const auto* bound = parts.destructuring != nullptr ? parts.destructuring : parts.binding;
-        if (bound == nullptr) {
-            for (const auto* pattern : parts.patterns) {
-                check_type_subject(text, subject, *pattern, span, point);
-            }
+        if (bound == nullptr || !point.valid() ||
+            !is_type_subject(text.tokens, subject, scopes_, point)) {
             return;
         }
-        if (!point.valid() || !is_type_subject(text.tokens, subject, scopes_, point)) return;
         diagnostics_.push_back({"type-subject-value", diagnostic_severity::error,
             span_of(bound->first, span),
             "'" + text.tokens[subject.first].text + "' is a type, so it has no value to " +
