@@ -12,6 +12,9 @@ noisy: type = {
     operator=: (out this, that) = { std::cout << "copy "; }
     operator=: (out this, move that) = { std::cout << "move "; }
     consume: (move this) = { std::cout << "consumed"; }
+    touch: (inout this) = { std::cout << "touched"; }
+    // `touch` takes `inout this`, so `_ = this;` keeps the implicit receiver from moving.
+    done: (move this) = { touch(); _ = this; }
 }
 
 take: (copy n: noisy) = { _ = n; }
@@ -50,5 +53,7 @@ main: () = {
     swapped(1, 2);
     m: noisy = ();
     finish(m);
+    std::cout << "\n";
+    noisy().done();
     std::cout << "\n";
 }

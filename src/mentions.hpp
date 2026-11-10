@@ -120,6 +120,8 @@ struct mention final {
     // The inspect expressions whose alternative's value holds the mention,
     // each with that alternative, outermost first.
     std::vector<std::pair<const expression*, const expression*>> alternatives;
+    // The call whose callee is this unqualified name, `f()`.
+    const expression* callee_of = nullptr;
 
     [[nodiscard]] auto name() const -> const std::string& { return text->tokens[token].text; }
 };
@@ -163,7 +165,7 @@ auto for_each_mention(const expression_text& text, const Visit& visit,
         }
         visit(mention{&text, index, std::move(path), where.role, where.compile_time,
                       where.expanded, function_name, capture, where.call, where.argument,
-                      where.spread, subjects > 0, alternatives});
+                      where.spread, subjects > 0, alternatives, where.callee_of});
     };
     // The names bound by the enclosing for-comprehensions (experiment
     // `comprehension`), inspect alternatives (experiment `patterns`) and

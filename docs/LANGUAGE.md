@@ -786,14 +786,16 @@ leaves open.
 - **One mention per statement.** A statement that mentions a name twice, as
   in `f(x, x)`, is not its definite last use, except that the values of an
   inspect's alternatives are exclusive paths: in
-  `inspect v -> T { is 1 = take(x); is _ = x; }` each mention is a last use.
-  A mention in the subject, a pattern or a guard is evaluated with them.
+  `inspect v -> T { is 1 = take(x); is _ = x; }` each mention is a last use,
+  as is a capture `x$` in an alternative. A mention in the subject, a pattern or a guard is evaluated with them.
 - **Statement parameters.** An `in`, `inout` or `forward` statement
   parameter refers to the object its initializer names, so a mention of it
   is a use of the names the initializer mentions that is never moved: in
   `(x := s) { sink(s); look(x); }`, `sink(s)` is not a last use. A `copy` or
   `move` parameter is an object of its own, and so is a `copy` catch
-  parameter, which is moved at its last use.
+  parameter, which is moved at its last use. A local whose type is visibly a
+  reference refers to its initializer's objects in the same way:
+  `r: cpp1_ref<std::string> = s;`.
 - **Leaving the scope.** A `return`, `throw`, `break` or `continue` leaves the
   name's scope, so the last mention before it is a definite last use
   (`if b { g(x); return; }`), unless it is inside a loop the name outlives. A
@@ -813,9 +815,16 @@ leaves open.
   to a non-const lvalue reference parameter, so `std::exchange(x, 0)` as a
   last use does not compile, and a later mention (`_ = x;`) keeps the call
   from being the last use. When every candidate of the call in this file
-  takes the argument in an `inout` parameter other than `this`, as `grow(x)` or `x.grow()` for
-  `grow: (inout s: std::string)`, the call is `inout-last-use`, which names
-  the fix.
+  takes the argument in an `inout` parameter, other than the `this` of a
+  virtual function, which has no ref-qualifier, as `grow(x)` or `x.grow()`
+  for `grow: (inout s: std::string)`, the call is `inout-last-use`, which
+  names the fix. In a `move this` function this includes the receiver, as
+  in `grow()` or `this.grow()` for a member `grow: (inout this)`, and a
+  member whose declared type is visibly an object type. A pack's last use
+  `xs...` is diagnosed when every candidate takes it in an `inout` pack, and
+  the fix for a pack is `_ = (xs, ...);`. A name that is forwarded rather
+  than moved, as `s: std::string` is, may be a reference, which binds, so
+  its call is left to the Cpp1 compiler.
 - **Packs.** A `move` or `forward` pack is moved or forwarded at its definite
   last use, in its own expansion: `g(CPP2_FORWARD(xs)...)`.
 - **Returned names.** Where the return type is deduced by `decltype`, a
