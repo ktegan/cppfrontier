@@ -1351,9 +1351,11 @@ private:
         const auto subject = type_subject.value_or("__cpp2_expr");
         auto result = "[" + capture_default() + "] () -> " + type + " {";
         ++inspect_bodies_;
+        // A constexpr subject is a copy, since a reference to a temporary or a
+        // local is not a constant expression.
         if (!type_subject) {
-            result += " [[maybe_unused]] " + qualifier + "auto&& __cpp2_expr = " +
-                render(node.children[0]) + ";";
+            result += " [[maybe_unused]] " + (qualifier.empty() ? std::string{"auto&&"} :
+                std::string{"constexpr auto"}) + " __cpp2_expr = " + render(node.children[0]) + ";";
         }
         auto wildcard = false;
         for (auto index = std::size_t{2}; index < node.children.size(); ++index) {

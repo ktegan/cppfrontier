@@ -69,7 +69,8 @@ struct lowering_options final : cpp1_expression_options {
     std::string lambda_head;
     // The constexpr member functions defined after all types.
     const std::set<const ir_declaration*>* members_defined_late = nullptr;
-    // The out-of-line object aliases defined right after their outermost type.
+    // The out-of-line object aliases defined right after their outermost type,
+    // and after them the constexpr member functions that read them.
     const std::set<const ir_declaration*>* aliases_defined_early = nullptr;
     // In a `==` (constexpr) function, whose contracts may be checked in a
     // constant evaluation.
@@ -2827,7 +2828,8 @@ auto is_deferred_object(const ir_declaration& declaration) -> bool {
 
 // Whether a type member function is defined outside its type in `declaration`
 // mode. A constexpr one is defined in its type, so that a constant after the
-// type can evaluate it, unless it is in `options.members_defined_late`.
+// type can evaluate it, unless it is in `options.members_defined_late` or
+// `options.aliases_defined_early`.
 auto is_defined_out_of_line(const ir_declaration& declaration, const lowering_options& options)
     -> bool {
     using kind = ir_declaration::special_member_kind;
@@ -2835,7 +2837,9 @@ auto is_defined_out_of_line(const ir_declaration& declaration, const lowering_op
         declaration.scope == declaration_scope::type_scope && declaration.cpp1_text.empty() &&
         declaration.alias.empty() &&
         (!declaration.is_constexpr || (options.members_defined_late != nullptr &&
-                                       options.members_defined_late->contains(&declaration))) &&
+                                       options.members_defined_late->contains(&declaration)) ||
+         (options.aliases_defined_early != nullptr &&
+          options.aliases_defined_early->contains(&declaration))) &&
         declaration.special_member != kind::defaulted_default_constructor &&
         declaration.special_member != kind::deleted_copy_constructor &&
         declaration.special_member != kind::deleted_copy_assignment &&
@@ -3022,6 +3026,8 @@ public:
         program_alias_decisions = &decided_;
     }
     ~program_aliases_scope() { program_alias_decisions = previous_; }
+    // Defines `member` out of line, after a late constant its value names.
+    auto define_out_of_line(const ir_declaration& member) -> void { decided_[&member] = true; }
     program_aliases_scope(const program_aliases_scope&) = delete;
     auto operator=(const program_aliases_scope&) -> program_aliases_scope& = delete;
 
@@ -3850,8 +3856,8 @@ struct line_chunk final {
 };
 
 // The out-of-line definitions of the member functions of `type` and its nested
-// types, each at its own line, without the object aliases defined early, or
-// (`early`) only those; `heads` holds the template heads of the enclosing types,
+// types, each at its own line, without the object aliases and functions
+// defined early, or (`early`) only those; `heads` holds the template heads of the enclosing types,
 // and `enclosing` each of them with its qualifier.
 auto render_out_of_line_members(
     const ir_declaration& type, lowering_options expression_options,
@@ -4302,7 +4308,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             program.declarations.push_back(declaration);
         }
     }
-    const auto aliases_scope = program_aliases_scope{program};
+    auto aliases_scope = program_aliases_scope{program};
     const auto guides_scope = cpp1_guides_scope{source};
     auto expression_options = lowering_options{};
     expression_options.check_division_by_zero = options.check_division_by_zero;
@@ -4925,20 +4931,37 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     // called in its outermost type before its definition, so one naming a
     // later such member, or one defined late, is defined late too.
     auto members_defined_late = std::set<const ir_declaration*>{};
+    // A constexpr member function of a type that is not a template that names
+    // an alias of its outermost type defined after that type, which GCC does
+    // not let it read in the class, is defined after the alias, unless it is
+    // defined late. One whose result type is deduced, which a later member
+    // could not call, stays in the class.
+    auto members_after_type = std::set<const ir_declaration*>{};
     const auto in_type = [](const ir_declaration& member) {
         return member.kind == declaration_kind::function && member.is_constexpr &&
             member.scope == declaration_scope::type_scope;
     };
     const auto find_late_members = [&](const auto& self, const ir_declaration& declaration,
                                        const std::set<std::string>& complete,
-                                       const ir_declaration& outermost,
+                                       const std::set<std::string>& aliases_after,
+                                       const ir_declaration& outermost, bool templated,
                                        std::vector<const ir_declaration*>& functions) -> void {
+        templated = templated || !declaration.template_parameters.empty();
         for (const auto& member : declaration.members) {
             if (in_type(member)) {
+                const auto reads_alias = !templated && member.template_parameters.empty() &&
+                    names_any(member, [&](const std::string& part) {
+                        return aliases_after.contains(part);
+                    });
                 if (names_late(member, complete, &outermost)) members_defined_late.insert(&member);
+                else if (reads_alias && !deduces_result_type(member)) {
+                    members_after_type.insert(&member);
+                }
                 functions.push_back(&member);
             }
-            if (is_type(member)) self(self, member, complete, outermost, functions);
+            if (is_type(member)) {
+                self(self, member, complete, aliases_after, outermost, templated, functions);
+            }
         }
     };
     const auto find_late_calls = [&](const std::vector<const ir_declaration*>& functions) {
@@ -4990,8 +5013,19 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 }
             };
             collect(collect, declaration);
+            auto aliases_after = std::set<std::string>{};
+            const auto collect_aliases = [&](const auto& inner, const ir_declaration& type) -> void {
+                for (const auto& member : type.members) {
+                    if (is_type(member)) inner(inner, member);
+                    else if (!member.is_lazy && is_alias_defined_out_of_line(type, member)) {
+                        aliases_after.insert(member.name);
+                    }
+                }
+            };
+            collect_aliases(collect_aliases, declaration);
             auto functions = std::vector<const ir_declaration*>{};
-            find_late_members(find_late_members, declaration, complete, declaration, functions);
+            find_late_members(find_late_members, declaration, complete, aliases_after, declaration,
+                              false, functions);
             find_late_calls(functions);
             return;
         }
@@ -5013,12 +5047,15 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         if (declaration.is_defined_last) return;
         auto complete = std::set<std::string>{};
         auto aliases = std::vector<const ir_declaration*>{};
+        // The functions defined after the aliases, which they cannot call.
+        auto after_aliases = std::set<std::string>{};
         auto ready = true;
         const auto collect = [&](const auto& inner, const ir_declaration& type) -> void {
             complete.insert(type.name);
             for (const auto& member : type.members) {
                 if (is_type(member)) inner(inner, member);
                 else if (members_defined_late.contains(&member)) ready = false;
+                else if (members_after_type.contains(&member)) after_aliases.insert(member.name);
                 else if (!member.is_lazy && is_alias_defined_out_of_line(type, member)) {
                     aliases.push_back(&member);
                 }
@@ -5029,7 +5066,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         for (const auto* alias : aliases) {
             if (!names_late(*alias, complete) &&
                 !names_any(*alias, [&](const std::string& part) {
-                    return function_names.contains(part);
+                    return function_names.contains(part) || after_aliases.contains(part);
                 })) {
                 aliases_defined_early.insert(alias);
             }
@@ -5105,6 +5142,14 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 }
             }
             else if (alias_types.contains(&declaration)) aliases_defined_early.erase(&declaration);
+            else if (declaration.scope == declaration_scope::type_scope) {
+                // A typed constant defined in its class that names a late
+                // constant is defined out of line, with the late constants.
+                aliases_scope.define_out_of_line(declaration);
+                const auto* outermost = outermost_types.at(&declaration);
+                alias_types.emplace(&declaration, outermost);
+                type_aliases.emplace(outermost, &declaration);
+            }
             else constants_defined_late.insert(&declaration);
         };
         const auto index = [&](const ir_declaration& declaration) {
@@ -5135,7 +5180,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 alias_types.contains(&value) ||
                 (value.kind == declaration_kind::object && !value.alias.empty() &&
                  (value.scope == declaration_scope::file ||
-                  value.scope == declaration_scope::namespace_scope))) {
+                  value.scope == declaration_scope::namespace_scope ||
+                  (value.scope == declaration_scope::type_scope && !value.is_lazy &&
+                   !value.type.is_wildcard() && value.template_parameters.empty())))) {
                 index(value);
             }
         });
@@ -5191,6 +5238,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             });
             if (pending.empty()) break;
         }
+    }
+    for (const auto* member : members_after_type) {
+        if (!members_defined_late.contains(member)) aliases_defined_early.insert(member);
     }
     expression_options.aliases_defined_early = &aliases_defined_early;
     // The namespace members that `move_named_objects` declares or defines
@@ -6112,6 +6162,10 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                                               member_mode::declaration, result);
             auto aliases = std::vector<line_chunk>{};
             render_out_of_line_members(declaration, expression_options, aliases, true);
+            // The functions read the aliases.
+            std::ranges::stable_partition(aliases, [](const line_chunk& chunk) {
+                return chunk.declaration->kind != declaration_kind::function;
+            });
             for (auto& alias : aliases) {
                 result += "\n";
                 result.begin_line(alias.line, alias.end_line);

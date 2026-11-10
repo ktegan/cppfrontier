@@ -185,8 +185,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `static const auto` declaration that does not compile. Such an alias, an
   `@enum`'s enumerators among them, is defined right after its outermost type
   when it can be, so a constant after the type, `k: color == color::blue;`,
-  can evaluate it; upstream defines it, and the type's constexpr functions,
-  after every type, where no constant can.
+  can evaluate it, and so are the type's constexpr functions that read it
+  (`constexpr_member_reads_constant` port); upstream defines it, and the
+  type's constexpr functions, after every type, where no constant can.
 - A file that begins with `module;` or a module declaration produces output
   that begins with `module;`, then the generated includes, the global module
   fragment, the module declaration and its imports (#1190, #1358).
@@ -264,6 +265,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   (`f: (o) -> std::string = inspect o -> std::string { ... };`) and an
   alternative value, where upstream reports that only inspect expressions are
   supported.
+- The subject of `inspect constexpr` is a constexpr copy, so a literal, a
+  template parameter's value or a local constant may be inspected
+  (`inspect_constexpr` port); upstream binds a constexpr reference, which is
+  a constant expression only for an object of static storage duration.
 - An `inspect` alternative whose value is a list, `is 1 = (a, b);` or
   `is _ = ();`, initializes the result type, `T{a, b}` or `T{}`; upstream emits
   the comma operator.
