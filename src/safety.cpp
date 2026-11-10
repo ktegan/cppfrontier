@@ -1881,6 +1881,7 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
                 record_throw();
             }
             const auto entered = state;
+            const auto thrown = context.throws != nullptr ? context.throws->size() : 0;
             auto paths = analyze_iteration(statement, *loop, state, context, loop_depth);
             // A second pass, from the paths that reach the loop and its next
             // iteration, finds the uses of a move made in the previous one. A
@@ -1918,9 +1919,18 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
             auto exits = std::vector<const analysis_state*>{};
             for (const auto& path : paths.exits) exits.push_back(&path);
             auto after = join(state, exits);
-            for (const auto* entry : local_map::differences(after.locals, state.locals)) {
-                if (after.locals.contains(entry)) {
-                    after.locals.edit(entry).carried = state.locals.at(entry).carried;
+            // A path that ends the loop or throws out of it leaves it.
+            const auto leave_loop = [&](analysis_state& path) {
+                for (const auto* entry : local_map::differences(path.locals, state.locals)) {
+                    if (path.locals.contains(entry) && state.locals.contains(entry)) {
+                        path.locals.edit(entry).carried = state.locals.at(entry).carried;
+                    }
+                }
+            };
+            leave_loop(after);
+            if (context.throws != nullptr) {
+                for (auto index = thrown; index < context.throws->size(); ++index) {
+                    leave_loop((*context.throws)[index]);
                 }
             }
             state = std::move(after);
