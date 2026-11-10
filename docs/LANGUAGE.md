@@ -711,7 +711,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 
 - **`throw;`** rethrows. A function body `= throw(x);` is a `throw` statement,
   not a returned value, so `f: () -> int = throw(1);` throws, and a path that
-  throws needs no `out` parameter initialized.
+  throws needs no `out` parameter initialized. Nothing applies to
+  `throw(value)`, which ends its statement, so `throw(a) + b;` and
+  `throw(e).what();` are `throw-operand`: the thrown value goes in the
+  parentheses.
 - **Statement, loop and catch parameters** are passed as function
   parameters are, so only a `copy` one is declared `const`
   (`const-parameter`), and `copy` catches by value and `inout` by

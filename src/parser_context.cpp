@@ -1114,6 +1114,14 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
             tree.tokens[index].spelling.empty();
     });
     if (thrown != unparsed.end()) return problem("statement-as-initializer", *thrown);
+    // A leading `throw(value)` is the whole statement, so nothing applies to it.
+    if (tree.tokens.size() > 2 && tree.tokens[0].text == "throw" && tree.tokens[1].text == "(" &&
+        tree.tokens[0].kind == expression_token_kind::identifier) {
+        const auto close = detail::bracket_close(tree.tokens, 1, tree.tokens.size());
+        if (close && *close + 1 < tree.tokens.size() && tree.tokens[*close + 1].text != ";") {
+            return problem("throw-operand", *close + 1);
+        }
+    }
     if (const auto postfix = find_misleading_postfix(tree)) {
         auto found = problem("misleading-postfix-spacing", *postfix);
         found.after = tree.tokens[*postfix + 1].text;
@@ -1552,6 +1560,9 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                              " { ... }'"
                    : code == "statement-as-initializer"
                        ? "'" + word + "' begins a statement, not an expression"
+                   : code == "throw-operand"
+                       ? std::string{"'throw(value)' ends its statement: write the whole thrown "
+                                     "value in its parentheses"}
                    : code == "empty-interpolation"
                        ? std::string{"a string interpolation '(...)$' needs an expression "
                                      "inside its parentheses"}

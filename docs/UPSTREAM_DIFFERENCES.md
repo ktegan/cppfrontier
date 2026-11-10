@@ -736,6 +736,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - `throw()`, `throw(a, b)` and `throw((a, b))` are `invalid-throw`. Upstream
   emits `throw()`, the Cpp1 comma expression `throw(a, b)`, and
   `throw({a, b})`.
+- An operator after `throw(value)`, as in `throw(a) + b;` or
+  `throw(e).what();`, is `throw-operand`; upstream emits the Cpp1
+  `throw (a) + b`, which throws `a + b`, and applies a postfix operator to
+  the throw, which does not compile.
 - A declared type, parameter type, return type or alias value written as a
   Cpp1 declarator (`p: int* = x&;`, `-> int*`, `x: int const = 1;`) is
   `cpp1-declarator`, with the Cpp2 spelling. Upstream reports a missing `;`
