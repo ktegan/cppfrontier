@@ -130,12 +130,10 @@ in `store` again.
   every such overload takes that position in a `copy`, `move` or `forward`
   parameter pack.
 - The object `x` of a UFCS call `x.f()` is argument 0. It binds `this` of
-  a member function `f` of the type of `x` when that type is declared here
-  and has one, else the first parameter of the functions `f` that
-  unqualified lookup finds, so a `move this` member function such as
-  `release: (move this)` moves it. For `x` of a type other than one
-  declared here, a fundamental type or a pointer, such as `std::string`,
-  the callee is unknown, since that type may have a member `f`.
+  a member function `f` of the type of `x` when that type is known and has
+  one, else the first parameter of the functions `f` that unqualified
+  lookup finds, so a `move this` member function such as
+  `release: (move this)` moves it.
 - Otherwise the mention is a use that is not moved: a Cpp1 callee, a
   member function name, an `in`, `inout` or `out` parameter (or `this`),
   or overloads that disagree.

@@ -172,7 +172,7 @@ auto known_types::type_of(const expression_text& text, const expression& node, s
                 return known_type{parse_type(tokens, callee.first, callee.last), point};
             }
         }
-        const auto functions = callee_functions(text, callee, point, depth + 1).first;
+        const auto functions = callee_functions(text, callee, point, depth + 1).functions;
         if (functions.empty() || functions.front()->type.is_wildcard()) return std::nullopt;
         return known_type{functions.front()->type, scopes_.outside(functions.front()->symbol)};
     }
@@ -208,27 +208,31 @@ auto known_types::overloads(const scope_model::entry* found) const
 }
 
 auto known_types::callee_functions(const expression_text& text, const expression& callee,
-                                   scope_point point, int depth) const
-    -> std::pair<std::vector<const ir_declaration*>, bool> {
+                                   scope_point point, int depth) const -> call_candidates {
     const auto& tokens = text.tokens;
     if (callee.kind == expression_kind::name) {
-        return {overloads(scopes_.lookup(name_spelling(text, callee), point)), false};
+        return {overloads(scopes_.lookup(name_spelling(text, callee), point))};
     }
     if (callee.kind != expression_kind::member || tokens[callee.op].text != "." ||
-        callee.children.size() != 2 || !is_member_name(text, callee.children[1])) {
+        callee.children.size() != 2) {
         return {};
     }
     const auto name = name_spelling(text, callee.children[1]);
+    // `x.N::f()` calls the `N::f` that lookup finds, with `x` as its `this` or
+    // first argument.
+    if (!is_member_name(text, callee.children[1])) {
+        if (name.find("::") == std::string::npos) return {};
+        return {overloads(scopes_.lookup(name, point)), true};
+    }
     const auto object = type_of(text, callee.children[0], point, depth);
     const auto* type = object ? declared_type(*object) : nullptr;
-    // Another type, as of Cpp1 code, may have a member `f` that the call takes.
-    if (type == nullptr && (!object || (object->type.core().kind != type_kind::fundamental &&
-                                        pointer_depth(object->type) == 0))) {
-        return {{}, true};
-    }
     auto members = overloads(type != nullptr ? scopes_.member(*type, name) : nullptr);
     if (!members.empty()) return {std::move(members), true};
-    return {overloads(scopes_.lookup(name, point)), true};
+    // Another type, as of Cpp1 code, may have a member `f` that the call takes.
+    const auto unseen = type == nullptr &&
+        (!object || (object->type.core().kind != type_kind::fundamental &&
+                     pointer_depth(object->type) == 0));
+    return {overloads(scopes_.lookup(name, point)), true, unseen};
 }
 
 auto known_types::callees(const expression_text& text, const expression& call,
@@ -238,8 +242,11 @@ auto known_types::callees(const expression_text& text, const expression& call,
         text.tokens[call.op].text != "(") {
         return result;
     }
-    auto [functions, receiver] = callee_functions(text, call.children.front(), point, 0);
+    const auto found = callee_functions(text, call.children.front(), point, 0);
+    const auto receiver = found.receiver;
     result.receiver = receiver;
+    result.unseen_member = found.unseen_member;
+    const auto& functions = found.functions;
     const auto arguments = call.children.size() - 1;
     for (const auto* function : functions) {
         const auto& parameters = function->parameters;

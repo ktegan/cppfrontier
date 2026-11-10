@@ -135,9 +135,9 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   member call. A support name, a fundamental alias and `unique.new<T>()` are
   called as elsewhere there, and so is a qualified call `x.N::f()`, except
   in a type's `decltype`, which is rendered without lookup, where it is the
-  member call `x.N::f()`. The checks that ask how a call passes an argument, such as
-  `inout-last-use`, know the candidates of `x.f()` only for `x` of a
-  fundamental or pointer type or a type declared here.
+  member call `x.N::f()`. `inout-last-use` and the exclusivity check do not report
+  `x.f()` for `x` of a type other than a fundamental or pointer type or one
+  declared here, which may have a member `f` they cannot see.
 - **Qualified UFCS.** `x.N::f(args)` is the free call `N::f(x, args)`,
   unless `N::f` is a function with a `this` parameter of a type declared
   here, or `N` is a base of the enclosing type (overloads with and without

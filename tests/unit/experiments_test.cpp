@@ -127,7 +127,7 @@ TEST_CASE("move-only-to-known-callees moves call arguments only into known param
                              "std::exchange(x, \"\")", "CPP2_UFCS(size)(x)",
                              "CPP2_FORWARD(x) + \"\"", "(v, std::move(CPP2_FORWARD(x)))",
                              "CPP2_UFCS(release)(cpp2::move(x))", "CPP2_UFCS(peek)(x)",
-                             "CPP2_UFCS(consume)(x)", "CPP2_UFCS(consume_h)(cpp2::move(x))"}) {
+                             "CPP2_UFCS(consume)(CPP2_FORWARD(x))", "CPP2_UFCS(consume_h)(cpp2::move(x))"}) {
         CAPTURE(text);
         CHECK(contains(experiment, text));
     }
