@@ -699,6 +699,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A fundamental type name as an operand, as `double` in `v is int | double`,
   or parenthesized, as in `is (int)`, is `type-after-is` or
   `type-as-operand`; upstream emits Cpp1 that does not compile.
+- A name after `is` that names a value or function declared here, as
+  `is color::red` for an `@enum` enumerator or `x is k` for a local, is
+  `value-after-is`, which suggests `is (k)`; upstream emits
+  `cpp2::impl::is<k>(x)`, which does not compile.
 - An `inspect` result type that is deduced (`-> _`, `-> *const _`) or `void`
   is diagnosed, since each value converts to it; upstream emits Cpp1 that does
   not compile.

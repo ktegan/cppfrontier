@@ -1371,6 +1371,28 @@ TEST_CASE("a type subject of is is not tested against a value", "[validation][ty
     }
 }
 
+TEST_CASE("a name after is that names a value is reported", "[validation][types][hunt]") {
+    const auto code = std::string{"value-after-is"};
+    const auto source = [](const std::string& body) {
+        return translates("color: @enum type = { red; green; }\nk: int == 3;\n"
+                          "N: namespace = { m: int == 4; T: type == int; }\n"
+                          "p: (x: int) -> bool = x > 0;\n"
+                          "f: <V: int, U: type> (x: int, c: color) -> bool = " + body + ";\n");
+    };
+    for (const auto* body : {"c is color::red", "x is k", "x is N::m", "x is p", "x is V",
+                             "x is x", "inspect c -> bool { is color::green = true; is _ = false; }"}) {
+        INFO(body);
+        CHECK(has_diagnostic(source(body), code));
+    }
+    for (const auto* body : {"c is (color::red)", "x is (k)", "x is N::T", "x is U", "x is int",
+                             "x is std::string", "x is (p)",
+                             "inspect c -> bool { is (color::green) = true; is _ = false; }"}) {
+        INFO(body);
+        CHECK_FALSE(source(body).has_errors());
+    }
+    CHECK(rejects_once("main: () = {\n    y := 2;\n    _ = 1 is y;\n}\n", code, 3, 14));
+}
+
 TEST_CASE("a ':=' after a declared type is reported at it", "[validation][recovery][hunt]") {
     CHECK(rejects_once("main: () = {\n    x: int := 1;\n}\n", "unexpected-type-token", 2, 12));
     CHECK(rejects_once("main: () = {\n    x: std::string := \"a\";\n}\n",

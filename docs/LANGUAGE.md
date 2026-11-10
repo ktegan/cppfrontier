@@ -595,7 +595,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Values after `is`.** A parenthesized operand, a literal (`true`, `false`
   and `nullptr` among them), a function expression and an operand beginning
   with `-`, `+` or `!` are values; anything else is a type-id, so a variable
-  is parenthesized, `x is (y)`. The value is one prefix expression, like the
+  is parenthesized, `x is (y)`. A name there that this translation unit
+  declares as a value or a function, such as a local, an `==` constant or
+  an `@enum` enumerator (`is color::red`), is `value-after-is`. The value is one prefix expression, like the
   operands of binary operators, so `x is 1 + 1` is `(x is 1) + 1` and
   `x is 1 && y is 2` is two tests. Upstream takes the rest of the expression
   as the value. An unparenthesized function expression's expression body
