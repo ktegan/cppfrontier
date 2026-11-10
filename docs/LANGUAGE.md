@@ -179,8 +179,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   type is deduced or one that is defined after the types. One that names an
   alias of its outermost type defined after that type, outside a template, is
   defined after the alias (right after the type when the alias is), since GCC
-  cannot evaluate a function defined in the class that reads it, or after
-  the types when its return type is deduced.
+  cannot evaluate a function defined in the class that reads it, unless its
+  return type is deduced.
 - **Member names.** A member of a type cannot have the type's name
   (`member-named-type`), which in Cpp1 names its constructors; a function,
   nested type or data member with it does not compile there.

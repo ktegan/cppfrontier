@@ -5,8 +5,7 @@
 // is defined after it, outside the class, since GCC does not evaluate a
 // constexpr function defined in a class that is not a template that reads
 // a constant of class type defined after the class; in a template it stays
-// in the class. One whose result type is deduced is defined after all types,
-// as is a constant that calls one.
+// in the class. A constant that calls one is defined after all types.
 #include <iostream>
 #include <array>
 
@@ -51,7 +50,7 @@ counter: type = {
     public n: int = 0;
     operator=: (out this, v: int) == { n = v; }
     start: counter == 5;
-    after_start: () == start.n + 1;
+    after_start: () -> int == start.n + 1;
 }
 
 switcher: type = {

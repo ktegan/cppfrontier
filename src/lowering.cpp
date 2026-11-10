@@ -4930,7 +4930,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     // A constexpr member function of a type that is not a template that names
     // an alias of its outermost type defined after that type, which GCC does
     // not let it read in the class, is defined after the alias, unless it is
-    // defined late. One whose result type is deduced is defined late.
+    // defined late. One whose result type is deduced, which a later member
+    // could not call, stays in the class.
     auto members_after_type = std::set<const ir_declaration*>{};
     const auto in_type = [](const ir_declaration& member) {
         return member.kind == declaration_kind::function && member.is_constexpr &&
@@ -4948,11 +4949,10 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     names_any(member, [&](const std::string& part) {
                         return aliases_after.contains(part);
                     });
-                if (names_late(member, complete, &outermost) ||
-                    (reads_alias && deduces_result_type(member))) {
-                    members_defined_late.insert(&member);
+                if (names_late(member, complete, &outermost)) members_defined_late.insert(&member);
+                else if (reads_alias && !deduces_result_type(member)) {
+                    members_after_type.insert(&member);
                 }
-                else if (reads_alias) members_after_type.insert(&member);
                 functions.push_back(&member);
             }
             if (is_type(member)) {
