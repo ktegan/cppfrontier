@@ -1,0 +1,16 @@
+last use
+  copy a
+  move a
+  kept a
+used again
+  copy b
+  copy b
+  kept b
+  then b
+rethrown
+  copy c
+  move c2
+  caught c2
+in
+  copy d
+  kept d

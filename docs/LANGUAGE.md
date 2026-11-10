@@ -787,7 +787,8 @@ leaves open.
   parameter refers to the object its initializer names, so a mention of it
   is a use of the names the initializer mentions that is never moved: in
   `(x := s) { sink(s); look(x); }`, `sink(s)` is not a last use. A `copy` or
-  `move` parameter is an object of its own.
+  `move` parameter is an object of its own, and so is a `copy` catch
+  parameter, which is moved at its last use.
 - **Leaving the scope.** A `return`, `throw`, `break` or `continue` leaves the
   name's scope, so the last mention before it is a definite last use
   (`if b { g(x); return; }`), unless it is inside a loop the name outlives. A
