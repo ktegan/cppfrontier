@@ -94,6 +94,8 @@ public:
         returned = 8,
         named_return_moves = 16,
         linear = 32,
+        // Carrying a move from the previous iteration of a loop.
+        carried_move = 64,
     };
 
     [[nodiscard]] auto find(const scope_entry* entry) const -> const local_state* {
@@ -230,6 +232,7 @@ private:
         if (local.returned) result |= returned;
         if (local.named_return && local.tracks_moves) result |= named_return_moves;
         if (local.linear_type != nullptr) result |= linear;
+        if (local.carried) result |= carried_move;
         return result;
     }
 
@@ -874,35 +877,56 @@ auto join(const analysis_state& before, const std::vector<const analysis_state*>
     result.leaves = true;
     const auto all_leave = std::all_of(paths.begin(), paths.end(),
                                        [](const analysis_state* path) { return path->leaves; });
-    // The locals of `before` that some path changes or lacks. A path leaves
-    // each other local as it was, which joining keeps, except that one
-    // initialized is then initialized before leaving if a path leaves.
-    auto changed = std::vector<const scope_entry*>{};
-    for (const auto* path : paths) {
-        for (const auto* entry : local_map::differences(before.locals, path->locals)) {
-            if (before.locals.contains(entry)) changed.push_back(entry);
+    // Each path is merged in order: a local reported or initialized before
+    // leaving on any path is so after them; the first path that reaches the
+    // join, unless every path leaves, gives each local's state, which each
+    // later one that reaches it merges into. Merging a state again changes
+    // nothing, so of a run of paths with the same state of a local, only
+    // whether one leaves, whether one reaches the join and whether the first
+    // does count. The runs of each local begin at the first path and at each
+    // path whose state of it may differ from the path before; a local of
+    // `before` with no other run, which every path leaves as it was, is only
+    // initialized before leaving if a path leaves.
+    const auto count = paths.size();
+    auto leaving = std::vector<std::size_t>(count + 1);
+    auto reaching = std::vector<std::size_t>(count + 1);
+    auto first = count;
+    for (auto index = std::size_t{0}; index < count; ++index) {
+        const auto reaches = !paths[index]->leaves || all_leave;
+        leaving[index + 1] = leaving[index] + (paths[index]->leaves ? 1 : 0);
+        reaching[index + 1] = reaching[index] + (reaches ? 1 : 0);
+        if (reaches && first == count) first = index;
+    }
+    if (first != count) result.leaves = all_leave;
+    auto runs = std::unordered_map<const scope_entry*, std::vector<std::size_t>>{};
+    for (auto index = std::size_t{0}; index < count; ++index) {
+        const auto& previous = index == 0 ? before.locals : paths[index - 1]->locals;
+        for (const auto* entry : local_map::differences(previous, paths[index]->locals)) {
+            if (!before.locals.contains(entry)) continue;
+            auto& begins = runs[entry];
+            if (begins.empty()) begins.push_back(0);
+            if (index > 0) begins.push_back(index);
         }
     }
+    auto changed = std::vector<const scope_entry*>{};
+    for (const auto& run : runs) changed.push_back(run.first);
     std::ranges::sort(changed, std::less<>{});
-    changed.erase(std::unique(changed.begin(), changed.end()), changed.end());
-    auto first = true;
-    for (const auto* path : paths) {
-        // A local reported on any path is not reported again.
-        for (const auto* symbol : changed) {
-            const auto* found = path->locals.find(symbol);
+    for (const auto* symbol : changed) {
+        const auto& begins = runs.at(symbol);
+        for (auto run = std::size_t{0}; run < begins.size(); ++run) {
+            const auto begin = begins[run];
+            const auto end = run + 1 < begins.size() ? begins[run + 1] : count;
+            const auto* found = paths[begin]->locals.find(symbol);
             if (found == nullptr) continue;
             auto& local = result.locals.edit(symbol);
+            // A local reported on any path is not reported again.
             local.reported = local.reported || found->reported;
             local.initialized_before_leaving = local.initialized_before_leaving ||
                 found->initialized_before_leaving ||
-                (path->leaves && found->initialization != initialization_state::uninitialized);
-        }
-        if (path->leaves && !all_leave) continue;
-        for (const auto* symbol : changed) {
-            const auto* found = path->locals.find(symbol);
-            if (found == nullptr) continue;
-            auto& local = result.locals.edit(symbol);
-            if (first) {
+                (leaving[end] > leaving[begin] &&
+                 found->initialization != initialization_state::uninitialized);
+            if (reaching[end] == reaching[begin]) continue;
+            if (first >= begin) {
                 local.initialization = found->initialization;
                 local.conditional_out = found->conditional_out;
                 local.moved = found->moved;
@@ -917,16 +941,11 @@ auto join(const analysis_state& before, const std::vector<const analysis_state*>
                 if (!local.carried) local.carried = found->carried;
             }
         }
-        first = false;
-        result.leaves = all_leave;
     }
     // Only a deferred local's initialization before leaving is reported.
-    if (std::any_of(paths.begin(), paths.end(),
-                    [](const analysis_state* path) { return path->leaves; })) {
+    if (leaving[count] > 0) {
         for (const auto* entry : before.locals.marked(local_map::unmarked_leaving)) {
-            if (!std::ranges::binary_search(changed, entry, std::less<>{})) {
-                result.locals.edit(entry).initialized_before_leaving = true;
-            }
+            if (!runs.contains(entry)) result.locals.edit(entry).initialized_before_leaving = true;
         }
     }
     return result;
@@ -1921,7 +1940,10 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
             auto after = join(state, exits);
             // A path that ends the loop or throws out of it leaves it.
             const auto leave_loop = [&](analysis_state& path) {
-                for (const auto* entry : local_map::differences(path.locals, state.locals)) {
+                auto carried = path.locals.marked(local_map::carried_move);
+                const auto before = state.locals.marked(local_map::carried_move);
+                carried.insert(carried.end(), before.begin(), before.end());
+                for (const auto* entry : carried) {
                     if (path.locals.contains(entry) && state.locals.contains(entry)) {
                         path.locals.edit(entry).carried = state.locals.at(entry).carried;
                     }

@@ -346,3 +346,21 @@ TEST_CASE("many deferred locals initialized in order are analyzed in linear time
         return "main: () = { " + locals + assignments + uses + "}\n";
     }, 1000) < 8);
 }
+
+TEST_CASE("a try block and a loop of many statements that may leave are analyzed in linear time",
+          "[scaling][hunt]") {
+    // Joining the paths out of each visits the locals as the paths change them.
+    CHECK(growth([](int count) {
+        auto locals = std::string{};
+        auto tried = std::string{};
+        auto looped = std::string{};
+        for (auto index = 0; index < count; ++index) {
+            const auto name = "x" + std::to_string(index);
+            locals += name + " := " + std::to_string(index) + "; ";
+            tried += name + " = 1; ";
+            looped += name + " = 2; if " + name + " > 0 { break; } ";
+        }
+        return "f: () = { " + locals + "try { " + tried + "} catch (_) { } while true { " +
+            looped + "} }\nmain: () = { }\n";
+    }, 1000) < 8);
+}

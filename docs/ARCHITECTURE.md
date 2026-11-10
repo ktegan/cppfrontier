@@ -129,8 +129,11 @@ The project, its namespace, include paths and targets are named
   refers to the `f` that UFCS calls.
 - `src/safety.cpp`: `analyze_safety` (initialization, definite last uses,
   mixed-sign comparisons, and the `use-after-move` and `linear` flow
-  analyses) and `check_pointer_safety`. Default-on integer division and
-  modulo checks are emitted by the expression renderer, not by this analyzer.
+  analyses) and `check_pointer_safety`. The flow analysis keeps each path's
+  states of the locals in a persistent trie (`local_map`) that paths share
+  until they change it, so a join visits only the locals its paths change.
+  Default-on integer division and modulo checks are emitted by the
+  expression renderer, not by this analyzer.
 - `src/include_policy.cpp`: standard-header inference and shared `#include`
   parsing.
 - `src/parser_context.*`: shared token cursors, balanced-delimiter scans, and
