@@ -3,7 +3,8 @@
 // type declares with `this: Base` but which Cpp1 code declares, in this file
 // or a header: the call is the non-virtual member call `(*this).Base::f()`,
 // not the free call `Base::f(*this)`, also for a template base, in a type
-// template, in a function expression and written `this.::Base::f()`. A
+// template, in a function expression, written `this.::Base::f()`, and
+// through an alias of the base, in the base or in the qualifier. A
 // qualified namespace function stays a free call.
 #include <iostream>
 #include <stdexcept>
@@ -47,6 +48,18 @@ numbers: type = {
     count: (this) -> std::size_t = this.std::vector<int>::size();
 }
 
+ints: type == std::vector<int>;
+aliased: type = {
+    this: ints = (4, 5);
+    operator=: (out this) = { }
+    count: (this) -> std::size_t = this.ints::size() + this.std::vector<int>::size();
+}
+spelled: type = {
+    this: std::vector<int> = (6);
+    operator=: (out this) = { }
+    count: (this) -> std::size_t = this.ints::size();
+}
+
 boxed: <T> type = {
     this: holder<T> = ();
     operator=: (out this, v: T) = { holder<T> = (); this.held = v; }
@@ -60,6 +73,7 @@ main: () = {
     std::cout << f.message() << "\n";
     n: numbers = ();
     std::cout << n.count() << "\n";
+    std::cout << aliased().count() << " " << spelled().count() << "\n";
     b: boxed<int> = (21);
     std::cout << b.get() << "\n";
 }

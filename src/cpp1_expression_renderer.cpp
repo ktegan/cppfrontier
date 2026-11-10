@@ -1285,17 +1285,26 @@ private:
         if (options_.scopes == nullptr || !options_.point.valid()) return false;
         const auto* type = options_.scopes->enclosing_type(options_.point);
         if (type == nullptr || type->bases.empty()) return false;
-        // `::B` names the base `B` too.
-        const auto unqualified = [](std::string text) {
+        // `::B` names the base `B` too, as does an alias of it.
+        const auto spelling = [&](type_id type) {
+            for (auto step = 0; step < 8; ++step) {
+                const auto* found = declaration_of(type);
+                if (found == nullptr || found->kind != scope_model::entry_kind::type ||
+                    found->alias.empty() || found->is_template) {
+                    break;
+                }
+                type = parse_type(found->alias);
+            }
+            auto text = render_cpp1_expression_type(type);
             return text.starts_with("::") ? text.substr(2) : text;
         };
-        const auto qualifier = unqualified(render_cpp1_expression_type(with_declared_types(
+        const auto qualifier = spelling(with_declared_types(
             parse_dependent_type(*tokens_, node.first, separator, options_.scopes,
                                  options_.point, {}, type_options()),
-            options_)));
+            options_));
         return std::ranges::any_of(type->bases, [&](const type_id& base) {
-            return unqualified(render_cpp1_expression_type(
-                       base.kind == type_kind::pack ? base.children.front() : base)) == qualifier;
+            return spelling(base.kind == type_kind::pack ? base.children.front() : base) ==
+                qualifier;
         });
     }
 
