@@ -229,6 +229,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   value, and rejects `f: (out x: int) = throw(1);` as not initializing `x`.
 - A catch parameter may be `copy` or `inout`, `catch (inout e: E)`, but not
   `move` or `forward`; upstream requires `in`.
+- A loop or catch parameter that is a pack or has a default is
+  `statement-parameter-pack`; upstream drops the default, and emits the
+  `...` of a loop parameter, which does not compile.
 - Loops of one function may share a name, and a nested loop's name hides an
   enclosing loop's (`loop_label_reuse` port); upstream emits the same Cpp1
   labels twice, which does not compile.

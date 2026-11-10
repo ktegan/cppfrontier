@@ -1,0 +1,13 @@
+// Source: functions.md "throw, try, catch" and "for": a catch parameter is
+// the one exception and a loop parameter the one element, so neither can be
+// a pack or have a default, which were dropped from the Cpp1.
+// expect-error: statement_parameter_pack_error.cpp2(9,20): error: a catch parameter cannot be a pack or have a default
+// expect-error: statement_parameter_pack_error.cpp2(10,20): error: a catch parameter cannot be a pack or have a default
+// expect-error: statement_parameter_pack_error.cpp2(11,20): error: a loop parameter cannot be a pack or have a default
+// expect-error: statement_parameter_pack_error.cpp2(12,26): error: a loop parameter cannot be a pack or have a default
+main: () = {
+    try { } catch (e...: int) { _ = e; }
+    try { } catch (e: int = 3) { _ = e; }
+    for (1, 2) do (x...: int) { _ = x; }
+    for (1, 2) do (inout y: int = 3) { _ = y; }
+}

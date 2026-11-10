@@ -718,7 +718,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   reference. Each is initialized where it is declared, by the initializer,
   an element or the exception, so none can be `out`
   (`statement-parameter-out`), and a catch parameter, bound to the exception
-  object, cannot be `move` or `forward` (`catch-parameter-passing`). A
+  object, cannot be `move` or `forward` (`catch-parameter-passing`). A loop
+  or catch parameter names one element or exception, so it cannot be a pack
+  or have a default (`statement-parameter-pack`). A
   statement parameter is an object, not an alias, so `(n :== 3)` is
   `statement-parameter-declaration`. A deduced `move` one takes only an rvalue, so
   `for v do (move x)` over an lvalue `v` does not compile
