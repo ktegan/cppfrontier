@@ -224,8 +224,14 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `T const&`; upstream adds the receiver's `const` again, `int const const&`,
   which does not compile.
 - `throw;` rethrows, as in Cpp1; upstream rejects it.
+- A function body `= throw(x);` throws, for any result type; upstream emits
+  `return throw(x);`, which does not compile in a function that returns a
+  value, and rejects `f: (out x: int) = throw(1);` as not initializing `x`.
 - A catch parameter may be `copy` or `inout`, `catch (inout e: E)`, but not
   `move` or `forward`; upstream requires `in`.
+- A loop or catch parameter that is a pack or has a default is
+  `statement-parameter-pack`; upstream drops the default, and emits the
+  `...` of a loop parameter, which does not compile.
 - Loops of one function may share a name, and a nested loop's name hides an
   enclosing loop's (`loop_label_reuse` port); upstream emits the same Cpp1
   labels twice, which does not compile.
@@ -730,6 +736,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - `throw()`, `throw(a, b)` and `throw((a, b))` are `invalid-throw`. Upstream
   emits `throw()`, the Cpp1 comma expression `throw(a, b)`, and
   `throw({a, b})`.
+- An operator after `throw(value)`, as in `throw(a) + b;` or
+  `throw(e).what();`, is `throw-operand`; upstream emits the Cpp1
+  `throw (a) + b`, which throws `a + b`, and applies a postfix operator to
+  the throw, which does not compile.
 - A declared type, parameter type, return type or alias value written as a
   Cpp1 declarator (`p: int* = x&;`, `-> int*`, `x: int const = 1;`) is
   `cpp1-declarator`, with the Cpp2 spelling. Upstream reports a missing `;`
@@ -775,7 +785,9 @@ these differences.
   checks them before the value is computed, though after an expression
   body's. A violation handler may throw from a check after the value is
   computed; upstream's guard checks there in a `noexcept` destructor, so such
-  a handler calls `std::terminate` in an expression body.
+  a handler calls `std::terminate` in an expression body. What a handler
+  throws from a check at a `return` inside a `try` leaves the function; in
+  upstream the `try`'s own handlers catch it.
 - A `==` function's contracts can be checked in a constant evaluation, where
   a violation makes it not a constant expression; upstream's checks read the
   contract group, which a constant evaluation cannot, so such a function

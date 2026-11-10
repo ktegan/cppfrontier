@@ -1,0 +1,68 @@
+// Source: the #line mapping of `throw`, `try` and `catch`: each
+// `z(__LINE__, n)` is on source line n, in handlers whose parameter or block
+// begins on a later line, a multi-line thrown value, an expression body that
+// throws, nested handlers that rethrow and a function expression in an
+// inspect alternative; and a violation handler that throws reports the line
+// of an `assert` inside a `try`, and of a postcondition checked at a `return`
+// inside one.
+#include <stdexcept>
+failures: int = 0;
+z: (got: int, want: int) -> int = {
+    if got != want { std::cout << "line " << want << " reported as " << got << "\n"; failures++; }
+    return 0;
+}
+thrower: (a: int) -> int = throw(a +
+    z(__LINE__, 15));
+handlers: (x: int) -> int = {
+    try { if x > 0 { throw(z(__LINE__, 17)); } }
+    catch (e: int) { _ = z(__LINE__, 18); }
+    catch (_)
+    {
+        _ = z(__LINE__, 21);
+    }
+    try
+    {
+        throw(
+            z(__LINE__, 26));
+    }
+    catch (
+        e: int)
+    { _ = e + z(__LINE__, 30); }
+    l := :() = {
+        try { throw(z(__LINE__, 32)); } catch (_) { _ = z(__LINE__, 32); }
+    };
+    l();
+    try { _ = thrower(z(__LINE__, 35)); } catch (_) { _ = z(__LINE__, 35);
+        _ = z(__LINE__, 36); }
+    i := 1;
+    r := inspect i -> int {
+        is 1 = :() -> int = {
+            try { throw(1); } catch (_) { return z(__LINE__, 40); }
+        }();
+        is _ = 0;
+    };
+    try { try { throw(1); } catch (_) { _ = z(__LINE__, 44); throw; } } catch (_) { _ = z(__LINE__, 44); }
+    return r + z(__LINE__, 45);
+}
+checked: (a: int) -> int = {
+    try {
+        assert(a > 0,
+               "assert");
+    }
+    catch (e: std::runtime_error) { _ = z(std::stoi(e.what()), 49); }
+    return a + z(__LINE__, 53);
+}
+posted: (a: int) -> int
+    post(a > 0) = {
+    try { return a; } catch (_) { _ = z(0, 58); }
+    return 0;
+}
+main: () = {
+    cpp2::cpp2_default.set_handler(:(msg: * const char, copy where: std::source_location) = {
+        _ = msg;
+        throw(std::runtime_error(std::to_string(where.line())));
+    });
+    _ = handlers(1) + checked(0);
+    try { _ = posted(-1); } catch (e: std::runtime_error) { _ = z(std::stoi(e.what()), 56); }
+    std::cout << "failures: " << failures << "\n";
+}

@@ -2455,14 +2455,18 @@ public:
     }
 
     //  In compiled Cpp2 code, this function will be called
-    //  immediately before 'return' (both explicit and implicit)
+    //  immediately before 'return' (both explicit and implicit); what a
+    //  violation handler throws is held for the destructor to throw, so that
+    //  it leaves the function rather than reaching a handler in its body
     constexpr auto run() {
-        if (invoke && (std::is_constant_evaluated() || ecount == std::uncaught_exceptions())) {
-            for (auto const* f : fs) {
-                (*f)();
-            }
+#ifndef CPP2_NO_EXCEPTIONS
+        if (!std::is_constant_evaluated()) {
+            try { run_checks(); }
+            catch (...) { thrown = new std::exception_ptr(std::current_exception()); }
+            return;
         }
-        invoke = false;
+#endif
+        run_checks();
     }
 
     //  A return with a value leaves the checks to the destructor, which runs
@@ -2472,7 +2476,17 @@ public:
             std::vector<check const*>& fs;
             constexpr ~release() { for (auto const* f : fs) { delete f; } }
         } checks{fs};
-        run();
+#ifndef CPP2_NO_EXCEPTIONS
+        if (thrown) {
+            struct release_thrown {
+                std::exception_ptr* thrown;
+                constexpr ~release_thrown() { delete thrown; }
+            } held{thrown};
+            if (ecount == std::uncaught_exceptions()) { std::rethrow_exception(*thrown); }
+            return;
+        }
+#endif
+        run_checks();
     }
 
     finally_presuccess(finally_presuccess const&) = delete;
@@ -2480,7 +2494,19 @@ public:
     void operator=    (finally_presuccess &&)     = delete;
 
 private:
+    constexpr auto run_checks() -> void {
+        if (invoke && (std::is_constant_evaluated() || ecount == std::uncaught_exceptions())) {
+            for (auto const* f : fs) {
+                (*f)();
+            }
+        }
+        invoke = false;
+    }
+
     std::vector<check const*> fs;
+#ifndef CPP2_NO_EXCEPTIONS
+    std::exception_ptr* thrown = nullptr;
+#endif
     int  ecount = 0;
     bool invoke = true;
 };

@@ -709,14 +709,21 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 
 ## Statements
 
-- **`throw;`** rethrows.
+- **`throw;`** rethrows. A function body `= throw(x);` is a `throw` statement,
+  not a returned value, so `f: () -> int = throw(1);` throws, and a path that
+  throws needs no `out` parameter initialized. Nothing applies to
+  `throw(value)`, which ends its statement, so `throw(a) + b;` and
+  `throw(e).what();` are `throw-operand`: the thrown value goes in the
+  parentheses.
 - **Statement, loop and catch parameters** are passed as function
   parameters are, so only a `copy` one is declared `const`
   (`const-parameter`), and `copy` catches by value and `inout` by
   reference. Each is initialized where it is declared, by the initializer,
   an element or the exception, so none can be `out`
   (`statement-parameter-out`), and a catch parameter, bound to the exception
-  object, cannot be `move` or `forward` (`catch-parameter-passing`). A
+  object, cannot be `move` or `forward` (`catch-parameter-passing`). A loop
+  or catch parameter names one element or exception, so it cannot be a pack
+  or have a default (`statement-parameter-pack`). A
   statement parameter is an object, not an alias, so `(n :== 3)` is
   `statement-parameter-declaration`. A deduced `move` one takes only an rvalue, so
   `for v do (move x)` over an lvalue `v` does not compile
@@ -785,7 +792,8 @@ leaves open.
   parameter refers to the object its initializer names, so a mention of it
   is a use of the names the initializer mentions that is never moved: in
   `(x := s) { sink(s); look(x); }`, `sink(s)` is not a last use. A `copy` or
-  `move` parameter is an object of its own. A local whose type is visibly a
+  `move` parameter is an object of its own, and so is a `copy` catch
+  parameter, which is moved at its last use. A local whose type is visibly a
   reference refers to its initializer's objects in the same way:
   `r: cpp1_ref<std::string> = s;`.
 - **Leaving the scope.** A `return`, `throw`, `break` or `continue` leaves the
@@ -797,7 +805,9 @@ leaves open.
   postcondition's mention is a use after every exit, so no mention in the
   body of a parameter that a postcondition mentions is its last use, nor in a
   `move this` function a member's when a postcondition mentions a member, and
-  `return s;` checks them before Cpp1 moves `s` into the result. A
+  `return s;` checks them before Cpp1 moves `s` into the result. What a
+  violation handler throws there leaves the function, also from a `return`
+  inside a `try`, whose handlers do not catch it. A
   constructor's member initializers run before its captures are taken, so
   `name = s;` does not move the `s` that `s$` reads. `(move s)` moves
   explicitly.

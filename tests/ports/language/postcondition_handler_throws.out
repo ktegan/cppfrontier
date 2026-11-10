@@ -8,6 +8,9 @@ caught result
 caught name
 caught named
 caught falls off
+caught in try
+caught named in try
+s 1
 2 make value local
 drop value local
 4 3 make result

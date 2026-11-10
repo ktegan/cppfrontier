@@ -2048,6 +2048,13 @@ auto analyze_expression_body(const ir_declaration& declaration, analysis_state& 
             local.conditional_out = true;
         }
     }
+    // A body that throws needs no `out` parameter initialized.
+    const auto& tokens = declaration.body.tree().tokens;
+    if (!tokens.empty() && tokens.front().text == "throw") {
+        for (const auto* entry : state.locals.marked(local_map::not_initialized)) {
+            state.locals.edit(entry).initialization = initialization_state::initialized;
+        }
+    }
 }
 
 // The locals of `state` that the checked postconditions of `declaration`
@@ -3491,7 +3498,7 @@ auto movable_name(std::string_view name) -> bool {
     return !name.empty() && name != "_" && name != "this" && !name.starts_with("guard");
 }
 
-// The locals and statement parameters declared in `statements`, with their scopes.
+// The locals and statement and catch parameters declared in `statements`, with their scopes.
 auto find_local_last_uses(last_use_finder& finder, const scope_model& scopes,
                           const statement_list& statements) -> void {
     for (auto index = std::size_t{0}; index < statements.size(); ++index) {
@@ -3535,6 +3542,13 @@ auto find_local_last_uses(last_use_finder& finder, const scope_model& scopes,
                 const auto* entry = scopes.declared_as(parameter.value);
                 if (entry != nullptr && kind && movable_name(parameter.value.name)) {
                     finder.find({entry, *kind, true, nullptr}, form->body, 0);
+                }
+            }
+            for (const auto& handler : form->handlers) {
+                const auto kind = movable_kind(handler.caught, scopes);
+                const auto* entry = scopes.declared_as(handler.caught);
+                if (entry != nullptr && kind && movable_name(handler.caught.name)) {
+                    finder.find({entry, *kind, true, nullptr}, handler.body, 0);
                 }
             }
         }
