@@ -779,7 +779,9 @@ these differences.
   checks them before the value is computed, though after an expression
   body's. A violation handler may throw from a check after the value is
   computed; upstream's guard checks there in a `noexcept` destructor, so such
-  a handler calls `std::terminate` in an expression body.
+  a handler calls `std::terminate` in an expression body. What a handler
+  throws from a check at a `return` inside a `try` leaves the function; in
+  upstream the `try`'s own handlers catch it.
 - A `==` function's contracts can be checked in a constant evaluation, where
   a violation makes it not a constant expression; upstream's checks read the
   contract group, which a constant evaluation cannot, so such a function

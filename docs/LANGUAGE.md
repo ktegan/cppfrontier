@@ -800,7 +800,9 @@ leaves open.
   postcondition's mention is a use after every exit, so no mention in the
   body of a parameter that a postcondition mentions is its last use, nor in a
   `move this` function a member's when a postcondition mentions a member, and
-  `return s;` checks them before Cpp1 moves `s` into the result. A
+  `return s;` checks them before Cpp1 moves `s` into the result. What a
+  violation handler throws there leaves the function, also from a `return`
+  inside a `try`, whose handlers do not catch it. A
   constructor's member initializers run before its captures are taken, so
   `name = s;` does not move the `s` that `s$` reads. `(move s)` moves
   explicitly.
