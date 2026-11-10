@@ -396,3 +396,34 @@ TEST_CASE("an inspect of a name an enclosing alternative binds needs a wildcard"
                   .diagnostics.empty());
     }
 }
+
+TEST_CASE("a list pattern that is not a tuple pattern has no comma operator",
+          "[experiment][patterns][hunt]") {
+    const auto source = [](std::string_view alternative) {
+        return "#include <utility>\nf: (p: std::pair<int, int>, b: int) -> int = inspect p -> int {\n"
+               "    " + std::string{alternative} + "\n    is _ = 0;\n};\n";
+    };
+    for (const auto* alternative : {"is (1, 2) = 1;", "is (p.first, b) = 1;", "is int | (1, b) = 1;",
+                                    "is (a, b) if (a, b) = 1;"}) {
+        INFO(alternative);
+        const auto result = cppfrontier::translator{}.translate_source(source(alternative),
+                                                                      patterns_options());
+        REQUIRE(result.diagnostics.size() == 1);
+        CHECK(result.diagnostics[0].code == "comma-operator");
+    }
+    // Without the experiment a tuple pattern is one of its forms.
+    for (const auto* alternative : {"is (a, b) = 1;", "is (a, _) = 1;"}) {
+        INFO(alternative);
+        const auto result = cppfrontier::translator{}.translate_source(source(alternative),
+                                                                      adt_options());
+        REQUIRE(result.diagnostics.size() == 1);
+        CHECK(result.diagnostics[0].message == "destructuring, alternatives, bindings and guards "
+                                               "in an inspect alternative require "
+                                               "'-experiment=patterns'");
+        CHECK(cppfrontier::translator{}.translate_source(source(alternative), patterns_options())
+                  .diagnostics.empty());
+    }
+    CHECK(find_diagnostic(cppfrontier::translator{}.translate_source(source("is (1, 2) = 1;"),
+                                                                     adt_options()),
+                          "comma-operator") != nullptr);
+}

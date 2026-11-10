@@ -1067,9 +1067,13 @@ auto comma_list(const expression_text& text, const expression& node, bool list)
         const auto last = index + 1 == node.children.size();
         const auto assigned = node.kind == expression_kind::assignment &&
             text.tokens[node.op].text == "=" && last;
-        // An inspect alternative's patterns are checked as patterns; its value
-        // initializes the result type, so it may be a list.
-        if (node.kind == expression_kind::alternative && !last) continue;
+        // An inspect alternative's tuple pattern and destructuring are checked
+        // as patterns; its value initializes the result type, so it may be a list.
+        if (node.kind == expression_kind::alternative && !last &&
+            ((index == 0 && is_tuple_pattern(node.children[index])) ||
+             (index == 1 && node.children.size() == 6))) {
+            continue;
+        }
         // Parentheses around one value keep its context: `= ((1, 2))`.
         const auto child_list = is_list || assigned ||
             (node.kind == expression_kind::alternative && last) ||

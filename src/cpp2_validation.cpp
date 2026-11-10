@@ -1010,6 +1010,16 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
                                           : pattern + 1;
                 at = value ? top_level_end(tokens, at, {"|", "as", "if"}, index)
                            : top_level_end(tokens, at, {"(", "|", "as", "if"}, index);
+                // A tuple pattern `(a, b)` lists two or more names.
+                auto names = pattern + 1;
+                while (names + 2 < index && tokens[names].kind == token_kind::identifier &&
+                       text(names + 1) == ",") {
+                    names += 2;
+                }
+                if (operand == pattern && names > pattern + 1 && names + 1 < index &&
+                    tokens[names].kind == token_kind::identifier && text(names + 1) == ")") {
+                    at = pattern;
+                }
                 if (at < index) {
                     add(tokens[at], "destructuring, alternatives, bindings and guards in an "
                         "inspect alternative require '-experiment=patterns'");

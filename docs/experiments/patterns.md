@@ -178,7 +178,8 @@ is `alternative` in `src/expression_parser.cpp`, which reads the extra
 parts after the pattern in this fixed order. As in the default language, a pattern that
 starts with `(`, a sign or a literal is a value; otherwise it is a type-id.
 Each `pattern-alt` after `|` is read by the same rule. A parenthesized list of two or more plain names is a `tuple-pattern`
-rather than a value. The value is still `'=' expression ';'`.
+rather than a value; any other list, as `(1, b)`, is `comma-operator`, as
+elsewhere. The value is still `'=' expression ';'`.
 
 There is no lexing change: `|` and `if` are existing tokens, and `as` is
 read as the binding only after a pattern.
