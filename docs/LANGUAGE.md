@@ -198,7 +198,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `requires-comparison`. In it,
   `x.f()` is the member call `x.f()`, as in `decltype`, since the template is
   declared and defined separately and a UFCS call is a lambda, which would
-  differ between them; for the same reason a function expression or an
+  differ between them; a call that needs no lambda, of a support name, a
+  fundamental alias (`t.u8()`), `unique.new<T>()` or a qualified name, is
+  rendered as elsewhere, except that in `decltype` in a type, rendered
+  without lookup, `x.N::f()` is the member call. For the same reason a function expression or an
   inspect expression there is `requires-function-expression`. A template
   parameter that shadows an enclosing one, a fold or `sizeof...` over a
   non-pack, and an unexpanded pack are left to the Cpp1 compiler.

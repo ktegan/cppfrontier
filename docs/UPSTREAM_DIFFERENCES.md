@@ -205,7 +205,11 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   parses it as a flat expression (#1426).
 - In a `requires` clause, `x.f()` is a member call and a function expression
   or an inspect expression is an error (`requires-member-calls` and `requires-function-expression-error`
-  ports); upstream emits UFCS lambdas, which do not compile there.
+  ports); upstream emits UFCS lambdas, which do not compile there. A
+  support name or fundamental alias (`t.u8()`), `unique.new<T>()` and a
+  qualified name (`t.N::f()`) are called as elsewhere, also in `decltype` in a
+  type, where, rendered without lookup, a qualified name is a member call
+  (`ufcs_member_call_contexts` port); upstream emits `t.u8()` and `t.N::f()`.
 - A constructor's leading statement may initialize a deduced `out`
   parameter, `operator=: (out this, out y) = { y = 5; a = y; }`, which is
   `auto y` there; upstream reads it in a member initializer before its prolog
