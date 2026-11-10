@@ -400,8 +400,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Signature order.** After its parameters, a function declares `throws`,
   then `->` and its return type, then its contracts, then its `requires`
   clause; any other order is `signature-order` or `contract-after-requires`.
-- **Function expressions in member functions** capture `this` by reference,
-  for the members and member functions they name; a local or parameter of
+- **Function expressions in member functions** capture `this` by reference
+  when they name `this` or a non-static member, or a name that a base not
+  declared here may declare; a local or parameter of
   the member function needs `$`, as in any other function.
 - **Function expressions.** A function expression begins where an
   expression can begin, also after `is`, `inspect`, `if constexpr`, a loop's

@@ -20,6 +20,7 @@
 #include "cpp1_text.hpp"
 #include "generated_members.hpp"
 #include "mentions.hpp"
+#include "parser_context.hpp"
 
 namespace cppfrontier {
 
@@ -6281,13 +6282,103 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         return innermost != nullptr && !in_default_argument(*inner) &&
             innermost->scope == declaration_scope::type_scope && receiver(*innermost) != nullptr;
     };
+    // Whether every base of `type`, and of its bases, is a type declared here,
+    // whose members lookup finds.
+    const auto bases_known = [&](const scope_model::entry& type) {
+        auto pending = std::vector<const scope_model::entry*>{&type};
+        for (auto index = std::size_t{0}; index < pending.size(); ++index) {
+            if (index == 16) return false;
+            for (const auto& base : pending[index]->bases) {
+                auto name = std::string{base.is_global ? "::" : ""};
+                for (const auto& component : base.components) {
+                    name += (name.empty() || name == "::" ? "" : "::") + component.identifier;
+                }
+                const auto* found = name.empty() ? nullptr
+                    : scopes.lookup(name, {pending[index]->scope, pending[index]->ordinal});
+                if (found != nullptr) found = scopes.resolve(*found);
+                if (found == nullptr || found->kind != scope_model::entry_kind::type) return false;
+                pending.push_back(found);
+            }
+        }
+        return true;
+    };
+    // A lambda in a member function with `this` captures `this` when its text,
+    // its interpolations and the captures of the lambdas nested in it
+    // included, names `this`, a non-static data member or member function of
+    // a type, or a name that a base not declared here may declare. A name
+    // after `.` that is not called names a member of that object. Its own
+    // captures are evaluated outside it, and its text has none.
+    const auto captures_this = [&](const ir_declaration& lambda) {
+        if (!in_member_with_this(lambda)) return false;
+        if (lambda.is_generated) return true;
+        const auto* type = scopes.enclosing_type(scopes.inside(lambda.symbol));
+        if (type == nullptr) return true;
+        const auto known = bases_known(*type);
+        const auto names_member = [&](std::string_view text, source_position position) {
+            const auto* found = scopes.lookup(text, scopes.at(position));
+            if (found != nullptr) found = scopes.resolve(*found);
+            if (found == nullptr) return !known;
+            const auto* owner = scopes.enclosing_type({found->scope, found->ordinal});
+            if (owner == nullptr || !scopes.declared_in(*found, *owner)) return false;
+            return found->kind == scope_model::entry_kind::function
+                ? scopes.overload_has_this(*found)
+                : found->kind == scope_model::entry_kind::object && !found->is_static_or_alias;
+        };
+        const auto needs_this = [&](const token& value) {
+            if (value.text == "this") return true;
+            if (value.kind != token_kind::identifier) return false;
+            if (const auto* nested = value.text != lambda.name
+                    ? find_function_expression(input.function_expressions, value.text) : nullptr) {
+                for (const auto& capture : nested->captures) {
+                    const auto& tokens = capture.expression.tree().tokens;
+                    for (auto index = std::size_t{0}; index < tokens.size(); ++index) {
+                        if (tokens[index].text == "this") return true;
+                        if (tokens[index].kind != expression_token_kind::identifier) continue;
+                        if (names_member(tokens[index].text,
+                                         capture.expression.position_of(index)
+                                             .value_or(value.span.begin))) {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            }
+            return names_member(value.text, value.span.begin);
+        };
+        auto pending = std::vector<token>{};
+        const auto first = std::lower_bound(source_tokens.begin(), source_tokens.end(),
+            at(lambda.span.begin), [&](const token* value, const auto& position) {
+                return at(value->span.begin) < position;
+            });
+        for (auto current = first; current != source_tokens.end() &&
+             at((*current)->span.begin) <= at(lambda.span.end); ++current) {
+            const auto& value = **current;
+            const auto next = std::next(current);
+            if (current != first && (*std::prev(current))->text == "." &&
+                (next == source_tokens.end() ||
+                 ((*next)->text != "(" && (*next)->text != "<"))) {
+                continue;
+            }
+            if (needs_this(value)) return true;
+            if (value.kind == token_kind::string_literal) pending.push_back(value);
+        }
+        for (auto index = std::size_t{0}; index < pending.size(); ++index) {
+            for (auto& part : parser_detail::interpolation_tokens(pending[index])) {
+                for (auto& value : part) {
+                    if (needs_this(value)) return true;
+                    if (value.kind == token_kind::string_literal) pending.push_back(std::move(value));
+                }
+            }
+        }
+        return false;
+    };
     // The first lambda of each name.
     auto lambdas_named = std::unordered_map<std::string_view, const ir_declaration*>{};
     for (const auto* lambda : lambda_declarations) lambdas_named.emplace(lambda->name, lambda);
     for (const auto& expression : input.function_expressions) {
         const auto declaration = lambdas_named.find(expression.name);
         if (expression.captures.empty() && declaration != lambdas_named.end() &&
-            !in_member_with_this(*declaration->second)) {
+            !captures_this(*declaration->second)) {
             capture_free_lambdas.insert(expression.name);
         }
     }
@@ -6313,7 +6404,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         lambda_options.nonlocal = enclosing_function(lambda) == nullptr ||
             in_default_argument(lambda);
         return rendered_lambda{render_function_expression(lambda, *expression, lambda_options,
-                                                          in_member_with_this(lambda)),
+                                                          captures_this(lambda)),
                                lambda.span.end.line - lambda.span.begin.line};
     };
     // The concepts in source order, each after the later ones it names, in its

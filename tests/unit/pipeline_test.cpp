@@ -3147,7 +3147,7 @@ TEST_CASE("member functions are defined after all type definitions", "[misc-rema
     CHECK(cpp1.find("auto exx(cpp2::impl::in<int> count) const& -> void;") != std::string::npos);
     CHECK(cpp1.find("auto X::exx(cpp2::impl::in<int> count) const& -> void") != std::string::npos);
     CHECK(cpp1.find("y.construct(&((*this)));") != std::string::npos);
-    CHECK(cpp1.find("[[maybe_unused]] cpp2::finally auto_6_9 {[this, _0 = count]()") !=
+    CHECK(cpp1.find("[[maybe_unused]] cpp2::finally auto_6_9 {[_0 = count]()") !=
           std::string::npos);
     CHECK(cpp1.find("template<typename T> template<int I> template<typename V> [[nodiscard]] auto A<T>::B<I>::f(") !=
           std::string::npos);
@@ -4646,7 +4646,44 @@ TEST_CASE("a function expression in a member function captures only this by refe
     INFO(result.cpp1);
     // An uncaptured local `x` is rejected by the Cpp1 compiler, not captured by reference.
     CHECK(result.cpp1.find("[this, _0 = cpp2::move(x)]() mutable -> int {") != std::string::npos);
-    CHECK(result.cpp1.find("[this]() -> int { return x; }") != std::string::npos);
+    CHECK(result.cpp1.find("[]() -> int { return x; }") != std::string::npos);
+}
+
+TEST_CASE("a function expression in a member function captures this only to name a member",
+          "[pipeline][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "#include <string>\n"
+        "base: type = { public b: int = 1; get_b: (this) -> int = b; }\n"
+        "s: type = {\n"
+        "    this: base = ();\n"
+        "    n: int = 2;\n"
+        "    k: int == 3;\n"
+        "    twice: (x: int) -> int = 2 * x;\n"
+        "    f: (this) -> int = {\n"
+        "        a := :(x: int) -> int = x + 1;\n"
+        "        c := :(x: int) -> int = x + k + twice(x);\n"
+        "        d := :(x: int) -> std::string = \"(x)$ (n)$\";\n"
+        "        e := :(x: int) -> int = x + get_b();\n"
+        "        g := :(x: int) -> int = (:(y: int) -> int = y + b)(x);\n"
+        "        return a(1) + c(2) + d(3).ssize() + e(4) + g(5);\n"
+        "    }\n"
+        "}\n"
+        "t: <U: type> type = {\n"
+        "    this: U = ();\n"
+        "    f: (this) -> int = :(x: int) -> int = x;(1);\n"
+        "}\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    CHECK(result.cpp1.find("auto a {[](cpp2::impl::in<int> x)") != std::string::npos);
+    CHECK(result.cpp1.find("auto c {[](cpp2::impl::in<int> x)") != std::string::npos);
+    CHECK(result.cpp1.find("auto d {[this](cpp2::impl::in<int> x)") != std::string::npos);
+    CHECK(result.cpp1.find("auto e {[this](cpp2::impl::in<int> x)") != std::string::npos);
+    CHECK(result.cpp1.find("auto g {[this](cpp2::impl::in<int> x)") != std::string::npos);
+    CHECK(result.cpp1.find("[this](cpp2::impl::in<int> y)") != std::string::npos);
+    // A base that is a template parameter may declare any name.
+    CHECK(result.cpp1.find("[this](cpp2::impl::in<int> x) -> int { return x; }") !=
+          std::string::npos);
 }
 
 TEST_CASE("a deduced move statement or loop parameter takes only an rvalue, and a typed "

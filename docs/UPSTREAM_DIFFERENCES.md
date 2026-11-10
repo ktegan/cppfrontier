@@ -930,8 +930,11 @@ these differences.
   `v = { a, b }` and `v = {}`, which a converting assignment such as
   `operator=: (inout this, n: int)` takes as `0`.
 - A function expression in a member function with `this`, directly or
-  nested in others, captures `[this]`, so it reads members and calls member
-  functions by UFCS, and a local or parameter of the member function named
+  nested in others, captures `[this]` when its text names `this`, a
+  non-static data member or a member function with `this` (in an
+  interpolation too), or any name a base not declared here may declare, so
+  it reads members and calls member functions by UFCS; one that names none
+  captures nothing, which Clang's `-Wunused-lambda-capture` asks for. A local or parameter of the member function named
   without `$` is rejected by the Cpp1 compiler, as in any other function.
   Upstream captures `[&]` in the outermost one, which captures such a name by
   reference, so a stored lambda then dangles, and nothing in nested ones
