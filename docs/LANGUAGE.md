@@ -809,7 +809,9 @@ leaves open.
   in `grow()` or `this.grow()` for a member `grow: (inout this)`, and a
   member whose declared type is visibly an object type. A pack's last use
   `xs...` is diagnosed when every candidate takes it in an `inout` pack, and
-  the fix for a pack is `_ = (xs, ...);`.
+  the fix for a pack is `_ = (xs, ...);`. A name that is forwarded rather
+  than moved, as `s: std::string` is, may be a reference, which binds, so
+  its call is left to the Cpp1 compiler.
 - **Packs.** A `move` or `forward` pack is moved or forwarded at its definite
   last use, in its own expansion: `g(CPP2_FORWARD(xs)...)`.
 - **Returned names.** Where the return type is deduced by `decltype`, a
