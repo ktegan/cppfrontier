@@ -740,7 +740,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`statement-parameter-out`), and a catch parameter, bound to the exception
   object, cannot be `move` or `forward` (`catch-parameter-passing`). A loop
   or catch parameter names one element or exception, so it cannot be a pack
-  or have a default (`statement-parameter-pack`). A
+  or have a default, nor can a block's statement parameter be a pack
+  (`statement-parameter-pack`). A
   statement parameter is an object, not an alias, so `(n :== 3)` is
   `statement-parameter-declaration`. A deduced `move` one takes only an rvalue, so
   `for v do (move x)` over an lvalue `v` does not compile
