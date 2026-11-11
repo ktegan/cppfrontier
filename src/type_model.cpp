@@ -617,6 +617,12 @@ auto mark_dependent_names(type_id& type, const std::vector<std::string>& names) 
     case type_kind::cpp1:
         type.is_dependent = is_decltype_scope(type.text);
         break;
+    case type_kind::expression:
+    case type_kind::decltype_of:
+        for (const auto& name : names) {
+            if (token_mentions(type.text, name)) type.dependent_names.push_back(name);
+        }
+        break;
     case type_kind::pointer:
     case type_kind::constant:
     case type_kind::reference:

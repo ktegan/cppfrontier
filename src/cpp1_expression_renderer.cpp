@@ -966,15 +966,18 @@ private:
     [[nodiscard]] auto dependent_member_templates(const expression& node) const
         -> std::vector<std::size_t> {
         auto result = std::vector<std::size_t>{};
-        if (options_.scopes == nullptr) return result;
+        if (options_.scopes == nullptr && options_.dependent_names.empty()) return result;
         auto dependent = false;
         for (auto index = node.first; index + 2 < node.last; ++index) {
             const auto& value = (*tokens_)[index];
-            const auto* found = value.kind == expression_token_kind::identifier
+            const auto identifier = value.kind == expression_token_kind::identifier;
+            const auto* found = identifier && options_.scopes != nullptr
                 ? options_.scopes->lookup(value.text, options_.point) : nullptr;
             dependent = dependent || value.text == "decltype" ||
-                is_dependent_scope(found, *options_.scopes, 0) ||
-                is_nested_in_template(found, *options_.scopes);
+                (identifier && std::ranges::find(options_.dependent_names, value.text) !=
+                     options_.dependent_names.end()) ||
+                (found != nullptr && (is_dependent_scope(found, *options_.scopes, 0) ||
+                                      is_nested_in_template(found, *options_.scopes)));
             if (dependent && value.text == "::" &&
                 (*tokens_)[index + 1].kind == expression_token_kind::identifier &&
                 token(index + 2) == "<") {
@@ -1050,7 +1053,7 @@ private:
                 text += is_type(argument)
                     ? render_cpp1_expression_type(parse_dependent_type(
                           *tokens_, argument.first, argument.second, options_.scopes,
-                          options_.point, {}, type_options()))
+                          options_.point, options_.dependent_names, type_options()))
                     : render_text(spelling);
                 path_.pop_back();
             }
@@ -1209,8 +1212,8 @@ private:
         const auto& type_node = node.children.front();
         // A function type has no reference qualifier, and adjusts to a pointer.
         const auto type = parse_dependent_type(*tokens_, type_node.first, type_node.last,
-                                               options_.scopes, options_.point, {},
-                                               type_options());
+                                               options_.scopes, options_.point,
+                                               options_.dependent_names, type_options());
         return render_cpp1_type_declaration(type,
             std::string{type.core().is_function() ? "" : qualifier} +
                 (token(node.op + 1) == "..." ? "..." : "") + std::string{token(node.op)});
@@ -1367,7 +1370,7 @@ private:
 
     [[nodiscard]] auto type_of(const expression& node) const -> type_id {
         return with_declared_types(parse_dependent_type(*tokens_, node.first, node.last,
-            options_.scopes, options_.point, {}, type_options()), options_);
+            options_.scopes, options_.point, options_.dependent_names, type_options()), options_);
     }
 
     // An immediately invoked lambda, capturing by reference in a function,
