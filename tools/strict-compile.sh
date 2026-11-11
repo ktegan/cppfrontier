@@ -195,7 +195,7 @@ check() {
       fi
     done
   done
-  if ! timeout 120 $CXX $FLAGS -std=$std "${defines[@]}" -I"$RUNTIME" -x c++ test.cpp -o test.exe 2> cc; then
+  if ! timeout 120 $CXX $FLAGS -std=$std "${defines[@]}" -I"$RUNTIME" -I"$src" -x c++ test.cpp -o test.exe 2> cc; then
     result cfail "$(grep -m1 'error' cc)"; return
   fi
   # Warnings, each marked by whether upstream's Cpp1 has the same one.
