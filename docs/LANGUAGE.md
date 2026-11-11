@@ -492,7 +492,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Postcondition captures in a function expression.** A capture in a
   function expression's postcondition, in its condition, message, group or
   flags and also in an interpolation, whose expression names one of its
-  parameters (not as a member name, as `size` in `items.size()$`),
+  parameters or its named return value (not as a member name, as `size` in
+  `items.size()$`),
   `:(inout v: int) post(v == v$ + 1) = ...`, is taken on entry to each call,
   as in a named function. Any other capture there, such as an
   enclosing local `limit$`, is a capture of the function expression, whose

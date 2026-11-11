@@ -394,7 +394,7 @@ auto names_parameter(const token_list& tokens, std::size_t begin, std::size_t en
 
 // The postconditions' `$` captures, in their groups and flags too, and their
 // string literals, in the function expression `body`. A capture whose expression names one of its
-// `parameters` is taken on entry to each call, as in a named function.
+// `parameters` or named return values is taken on entry to each call, as in a named function.
 struct entry_capture_set final {
     std::set<std::size_t> captures;
     std::set<std::size_t> literals;
@@ -433,6 +433,8 @@ auto entry_captures(const token_list& body) -> entry_capture_set {
             if (!close) break;
             if (body[at].text == "(" && body[at - 1].text == "->") {
                 for (auto [item, end] : parser_detail::top_level_items(body, at + 1, *close)) {
+                    // A named return value is the function's own, as a parameter is.
+                    if (body[item].kind == token_kind::identifier) names.insert(body[item].text);
                     for (; item < end && body[item].text != "="; ++item) {
                         if (!detail::is_open_bracket(body[item].text)) continue;
                         const auto nested = detail::bracket_close(body, item, end);

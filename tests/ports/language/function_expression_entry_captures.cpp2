@@ -4,7 +4,9 @@
 // message's interpolations alike, and any other capture is the function
 // expression's, which keeps its value beside the entry captures. A member
 // named like a parameter, `items.size()$`, and a name in a parameter's
-// default argument, `seed`, do not name a parameter.
+// default argument, `seed`, do not name a parameter. A named return value
+// is the function expression's own, as a parameter is, so `total$` captures
+// it on entry, not an enclosing local `total`.
 #include <iostream>
 #include <vector>
 seed: int = 1;
@@ -34,4 +36,12 @@ main: () = {
     named(a);
     sized(4);
     std::cout << "a " << a << "\n";
+    total := 5;
+    counted := :(n: int) -> (total: int = 100) post(total == total$ + n) = { total += n; };
+    kept := :(n: int) -> (total: int = 100) post(total == total$, "total was (total$)$") = {
+        total += n;
+    };
+    c := counted(7);
+    k := kept(1);
+    std::cout << "counted " << c << " " << k << " " << total << "\n";
 }
