@@ -99,7 +99,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   or a type's template head or `requires` clause, may name a type alias or
   `==` constant, which is then defined before every type, with the aliases
   and constants it names, unless it names another object, a function, a
-  type declared after it, a member of a type (`A: type == Z::inner`), or
+  type declared after it, a member of a type (`A: type == Z::inner`, also
+  through an alias of the type), or
   (for a constant) any type, or follows a Cpp1
   line or directive that may declare what it names. A concept that names
   one that is not, or such a concept, is defined in source order, and a type

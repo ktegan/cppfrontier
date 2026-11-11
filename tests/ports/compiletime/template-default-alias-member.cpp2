@@ -3,22 +3,29 @@
 // only when it needs no type complete. An alias of a nested type of a later
 // type, `zs::inner` or `tz<int>::inner`, is defined after that type, and the
 // concept, the template and the function that name it follow it. An alias
-// of the type itself, `Z`, needs only its declaration. Upstream emits the
+// of the type itself, `Z`, needs only its declaration, but an alias of a
+// member through it, `Z::inner`, waits for the type, as does one in a
+// namespace, `ns::C`, with the template that names it. Upstream emits the
 // aliases in source order, before the types they name.
 A: type == zs::inner;
 T2: type == tz<int>::inner;
 Z: type == zs;
+B: type == Z::inner;
+ns: namespace = { C: type == ::zs::inner; }
 is_a: <T> concept = std::same_as<T, A>;
 hold: <T: is_a> type = { public t: T = (); }
 use_a: (a: A) -> int = a.v;
 box: <T: type = T2> type = { public t: T = (); }
 box_a: <T: type = A> type = { public t: T = (); }
+box_b: <T: type = B> type = { public t: T = (); }
+box_c: <T: type = ns::C> type = { public t: T = (); }
 is_null: (z: *Z) -> bool = z == nullptr;
 main: () = {
     h: hold<A> = ();
     b: box = ();
     c: box_a = ();
     std::cout << use_a(h.t) << " " << b.t.v << " " << c.t.v << " " << is_null(nullptr) << "\n";
+    std::cout << box_b().t.v << " " << box_c().t.v << "\n";
 }
 zs: type = { public inner: @struct type = { v: int = 7; } }
 tz: <U> type = { public inner: @struct type = { v: U = 2; } }
