@@ -1060,6 +1060,11 @@ leaves open.
   `=`), so its body may begin on the next line. Cpp1 code after it on the
   same line, as in `f: () = { } int g();`, is reported as Cpp1 that must
   begin a line of its own.
+- **Words of Cpp1 lines.** Where a rule asks whether a Cpp1 line or
+  directive may declare what a Cpp2 declaration names, the line holds its
+  own words and, for each macro it names, the words of that macro's
+  definition, and of the macros those name, so `DECLARE_FOO` may declare
+  `foo` when `#define DECLARE_FOO struct foo { };` defines it.
 - **Directives in Cpp2.** A line inside a Cpp2 declaration is Cpp2, so a
   preprocessor directive or an `import` there is diagnosed at that line.
 - **Nested Cpp2.** A Cpp2 declaration nested in a Cpp1 body is left to the
