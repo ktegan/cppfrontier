@@ -62,7 +62,38 @@ ports/experiments/checked_arithmetic_wrapping warning g++: user text: an unsuffi
 ports/experiments/checked_arithmetic_wrapping -Wimplicitly-unsigned-literal clang++: user text: an unsuffixed literal above INT64_MAX
 ports/language/assignment_early_return -Wself-assign-overloaded clang++: user text: `c = c;` tests self-assignment
 ports/syntax/mixed_cpp1_forms -Wtautological-compare clang++: user text: `green == Color::green` compares an enumerator with itself
-pure2-last-use cfail clang++: the Cpp1 does not compile with clang, as upstream's clang results show
+ports/compiletime/constexpr_member_reads_constant cfail clang++: Clang does not evaluate a class template's static constant defined after the class in a constant expression
+ports/language/constant_before_nested_type cfail clang++: Clang does not evaluate a class template's static constant defined after the class in a constant expression
+ports/language/enum_constants cfail clang++: Clang does not evaluate a class template's static constant defined after the class in a constant expression
+ports/language/nested_type_constants cfail clang++: Clang does not evaluate a class template's static constant defined after the class in a constant expression
+ports/language/nested_type_order cfail clang++: Clang loses a member template's default template argument, given where it is first declared, when it instantiates a use
+ports/language/qualified_member_call cfail clang++: Clang rejects a qualified call of a static member function in a lambda's requires clause when the name also finds a non-static one
+ports/language/postcondition_handler_throws wrong clang++: Clang does not destroy a returned object when a local's destructor throws (CWG2176)
+mixed-postexpression-with-capture -Wsign-compare clang++: user text: a postcondition compares a `length()` with the signed literal `5`
+ports/compiletime/fold-operators -Wunused-value: user text: a discarded fold
+ports/experiments/move_only_to_known_callees -Wunused-parameter: user text: an unused named parameter
+ports/experiments/move_only_to_known_callees_default -Wunused-parameter: user text: an unused named parameter
+ports/experiments/type_operators_metafunctions -Wunused-parameter: user text: an unused named parameter
+ports/language/is_type_subject_default -Wunused-parameter: user text: a parameter named only in a default argument
+ports/language/is_type_subject_requires -Wunused-parameter: user text: an unused named parameter
+ports/language/statement_parameter_last_use -Wunused-parameter: user text: an unused named parameter
+ports/language/throw_body -Wunused-parameter: user text: an unused named parameter
+ports/programs/event_bus -Wunused-parameter: user text: an unused named parameter
+ports/programs/mixed_scheduler -Wunused-parameter: user text: an unused named parameter
+ports/language/loop_jumps_nested -Wunused-variable: user text: an unused loop parameter
+ports/language/loop_label_reuse -Wunused-variable: user text: an unused loop parameter
+ports/language/inspect_value_lambda_members -Wunused-private-field clang++: user text: an unused member
+ports/language/metafunction_nesting -Wmissing-braces clang++: user text: `(4)` is grouping, so the member's braces are elided
+ports/experiments/condition_bindings_templates -Wmissing-field-initializers: `as` initializes an aggregate as `C{x}`, as upstream's does
+ports/experiments/patterns_templates -Wmissing-field-initializers: `as` initializes an aggregate as `C{x}`, as upstream's does
+ports/language/move_this_inspect -Wsign-compare clang++: user text: `is 5` compares an unsigned subject with a signed value, as `==` does
+ports/language/that_whole_captures -Wunused-lambda-capture clang++: `this` is captured for a member name whose object is not known
+ports/language/ufcs_cpp1_base -Wunused-lambda-capture clang++: `this` is captured where a base not declared here may declare the name
+ports/language/autodiff_declared_functions -Wunused-but-set-variable clang++: @autodiff's reverse mode declares an adjoint for each temporary, as upstream's does
+ports/language/autodiff_reverse_calls -Wunused-but-set-variable clang++: @autodiff's reverse mode declares an adjoint for each temporary, as upstream's does
+ports/language/autodiff_file_scope -Wunused-variable clang++: @autodiff's reverse mode declares an adjoint for each temporary, as upstream's does
+ports/language/autodiff_reverse_branches -Wunused-variable clang++: @autodiff's reverse mode declares an adjoint for each temporary, as upstream's does
+ports/language/autodiff_file_scope -Wunused-parameter: @autodiff gives a member's derivative a `this_d` parameter, as upstream's does
 EOF
 )
 
