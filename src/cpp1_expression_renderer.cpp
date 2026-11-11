@@ -1105,23 +1105,32 @@ private:
             }
             if (token(node.op) == "~") return "~" + render(node.children.front());
             return postfix_chain(node);
-        case expression_kind::argument:
-            if (token(node.op) == "move") return "std::move(" + render(node.children.front()) + ")";
+        case expression_kind::argument: {
+            // `move xs...` expands `std::move(xs)`.
+            const auto* operand = &node.children.front();
+            const auto expansion = operand->kind == expression_kind::postfix &&
+                token(operand->op) == "...";
+            if (expansion) operand = &operand->children.front();
+            const auto suffix = std::string{expansion ? "..." : ""};
+            if (token(node.op) == "move") return "std::move(" + render(*operand) + ")" + suffix;
             if (token(node.op) == "forward") {
                 // As upstream, `forward x.member` forwards its first identifier.
-                auto text = render_lvalue(node.children.front());
+                auto text = render_lvalue(*operand);
                 auto end = std::size_t{0};
                 while (end < text.size() && (std::isalnum(static_cast<unsigned char>(text[end])) ||
                                              text[end] == '_')) {
                     ++end;
                 }
-                if (end == 0 || std::isdigit(static_cast<unsigned char>(text.front()))) return text;
-                return "CPP2_FORWARD(" + text.substr(0, end) + ")" + text.substr(end);
+                if (end == 0 || std::isdigit(static_cast<unsigned char>(text.front()))) {
+                    return text + suffix;
+                }
+                return "CPP2_FORWARD(" + text.substr(0, end) + ")" + text.substr(end) + suffix;
             }
             if (token(node.op) == "out") {
-                return "cpp2::impl::out(&" + render_lvalue(node.children.front()) + ")";
+                return "cpp2::impl::out(&" + render_lvalue(*operand) + ")" + suffix;
             }
             return verbatim(node);
+        }
         case expression_kind::prefix:
             // `-x` on a known integer, other than a literal, is `cpp2::checked_neg(x)`.
             if (options_.check_arithmetic && node.children.front().first == node.first + 1 &&

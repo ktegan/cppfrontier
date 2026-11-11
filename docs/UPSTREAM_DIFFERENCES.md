@@ -90,6 +90,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `std::function<void(cpp2::impl::in<int>)>` for `std::function<(_: int) -> void>`.
   Upstream writes `[[maybe_unused]] cpp2::impl::in<int> unnamed_param_1`,
   which Clang rejects in a template argument.
+- `move xs...` moves each element of a pack, `std::move(xs)...`; upstream
+  emits `std::move(xs...)`, which does not compile for two or more elements.
 - A pack of bases, `this: Ts...`, is a Cpp1 base pack expansion. Its
   initializer `= ()` is `Ts{}...`, `Ts... = ts...;` in a constructor is
   `Ts{ts}...`, and an assignment, written or generated, is the fold
