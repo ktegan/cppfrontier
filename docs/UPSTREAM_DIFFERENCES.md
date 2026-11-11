@@ -553,6 +553,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   is `capture-in-signature`, since the lambda's signature cannot read its
   captures. Upstream emits a signature that names the capture, which does
   not compile.
+- A capture's expression is one value, checked as any other expression, in
+  a function expression and in a postcondition: `(x + )$`, `(a, b)$` and
+  `(x = 2)$` are errors. Upstream emits most of them, which then do not
+  compile, or runs the assignment where the capture is taken.
 - A capture that names a parameter or local of its own function expression,
   `:(y: int) = y$ + 1`, is `capture-own-name`, since the capture is evaluated
   where the function expression is written, outside it. Upstream emits a

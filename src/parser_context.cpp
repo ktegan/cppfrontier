@@ -1974,6 +1974,9 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
                                 token_at(*captured - 1).span.end.column ? " " : "");
             }
             text += add(syntax_text(*captured, position), token_at(*captured).span.begin);
+            if (diagnose_juxtaposition(captures->back().expression, *captured, position)) {
+                return std::nullopt;
+            }
             piece = position + 1;
             if (piece < end && token_at(piece).span.begin.column > value.span.end.column) {
                 text += " ";
