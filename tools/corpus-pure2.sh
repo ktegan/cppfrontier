@@ -11,10 +11,11 @@
 # on any failure other than the files named in $ALLOW (space-separated). Files
 # named in $REWRITTEN are rewritten first where the rules differ
 # (tools/upstream-rewrites.pl). A result in tests/corpus/ replaces upstream's where
-# the output deliberately differs (see docs/UPSTREAM_AUDIT.md).
+# the output deliberately differs (see docs/UPSTREAM_AUDIT.md and expected_execution
+# in common.sh).
 source "$(dirname "$0")/common.sh"
 OUT=${OUT:-$REPO/build/corpus/pure2}; mkdir -p "$OUT"; OUT=$(realpath "$OUT"); cd "$OUT" || exit 1
-export BIN CXX UPSTREAM RUNTIME REPO REWRITTEN R E=$R/test-results/$RESULTS
+export BIN CXX UPSTREAM RUNTIME REPO REWRITTEN R RESULTS
 rm -f ./*.result ./*.execution
 
 # Each file is checked in its own directory. As in upstream's harness, it is
@@ -41,8 +42,7 @@ check() {
     echo "cfail $n: $(grep -m1 'error' cc)" > "../$n.result"; cd ..; rm -rf "$dir"; return
   fi
   timeout 10 ./test.exe > execution 2>&1; status=$?
-  expected=$E/$n.cpp.execution
-  [ -f "$REPO/tests/corpus/$n.cpp.execution" ] && expected=$REPO/tests/corpus/$n.cpp.execution
+  expected=$(expected_execution "$n" "$RESULTS")
   # A program killed by a signal or by the timeout is wrong whatever it printed.
   if [ $status -ge 124 ] ||
      { [ -f "$expected" ] && ! diff -q <(sed -E 's/auto:[0-9]+/auto:N/g' "$expected") \
@@ -54,7 +54,7 @@ check() {
   fi
   cd ..; rm -rf "$dir"
 }
-export -f check
+export -f check expected_execution
 ls "$R"/pure2-*.cpp2 | xargs -P "${JOBS:-$(nproc)}" -I{} bash -c 'check {}'
 for kind in tfail cfail wrong accepted; do
   grep -h "^$kind " ./*.result | sed "s/^$kind //" | sort > "$kind.txt"

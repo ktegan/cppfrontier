@@ -170,10 +170,8 @@ check() {
     [[ $n == pure2-* ]] && defines=(-DCPP2_INCLUDE_STD=Yes)
     expected=()
     for results in $RESULTS; do
-      [ -f "$R/test-results/$results/$n.cpp.execution" ] &&
-        expected+=("$R/test-results/$results/$n.cpp.execution")
+      file=$(expected_execution "$n" "$results") && expected+=("$file")
     done
-    [ -f "$REPO/tests/corpus/$n.cpp.execution" ] && expected=("$REPO/tests/corpus/$n.cpp.execution")
   else
     src=$(dirname "$f") expected=${f%.cpp2}.out
     setting() { sed -n "s|^[[:space:]]*// $1:[[:space:]]*||p" "$f" | head -1; }
@@ -238,7 +236,7 @@ check() {
   # A program with a new warning keeps its Cpp1 and compiler output.
   if grep -qs '^new ' "$OUT/${n//\//-}.warnings"; then rm -f test.exe; else cd "$OUT" && rm -rf "${dir:?}"; fi
 }
-export -f check
+export -f check expected_execution
 
 if [ "${1:-}" = --fast ]; then
   for n in $FAST; do
