@@ -4301,11 +4301,13 @@ auto distinct_types_of(const ir_program& program) -> std::map<symbol_id, std::st
     return result;
 }
 
-// Calls `visit(text, span, point)` with each expression text of `program`:
-// statements, contracts and expression bodies, with the statement or
-// declaration that holds it and the scope point it is evaluated at.
+// Calls `visit(text, span, point)` with each expression text of
+// `declaration`, not of its members: statements, contracts and an expression
+// body, with the statement or declaration that holds it and the scope point
+// it is evaluated at. A body in `checked` is not visited, and is added to it.
 template<class Visit>
-auto visit_texts(const ir_program& program, const scope_model& scopes, const Visit& visit)
+auto visit_declaration_texts(const ir_declaration& declaration, const scope_model& scopes,
+                             const Visit& visit, std::set<const function_body*>& checked)
     -> void {
     auto point = scope_point{};
     const auto check = [&](const parsed_expression& text, source_span span) {
@@ -4349,27 +4351,35 @@ auto visit_texts(const ir_program& program, const scope_model& scopes, const Vis
             }
         }, value.form);
     };
+    if (!declaration.is_generated) {
+        for (const auto& contract : declaration.contracts) {
+            point = scopes.inside(declaration.symbol);
+            check_contract(contract, declaration.span);
+        }
+    }
+    if (declaration.function_statements) {
+        if (checked.insert(declaration.function_statements.get()).second) {
+            ir_detail::visit_statements(declaration.function_statements->statements,
+                                        check_statement);
+        }
+    }
+    else if (!declaration.is_generated && !declaration.body.empty() &&
+             (declaration.kind == declaration_kind::object ||
+              declaration.kind == declaration_kind::function)) {
+        point = scopes.inside(declaration.symbol);
+        check(expression_body_text(declaration.body), declaration.span);
+    }
+}
+
+// Calls `visit(text, span, point)` with each expression text of `program`, as
+// `visit_declaration_texts` does.
+template<class Visit>
+auto visit_texts(const ir_program& program, const scope_model& scopes, const Visit& visit)
+    -> void {
     // A generated member may share its source member's body, which is visited once.
     auto checked = std::set<const function_body*>{};
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
-        if (!declaration.is_generated) {
-            for (const auto& contract : declaration.contracts) {
-                point = scopes.inside(declaration.symbol);
-                check_contract(contract, declaration.span);
-            }
-        }
-        if (declaration.function_statements) {
-            if (checked.insert(declaration.function_statements.get()).second) {
-                ir_detail::visit_statements(declaration.function_statements->statements,
-                                            check_statement);
-            }
-        }
-        else if (!declaration.is_generated && !declaration.body.empty() &&
-                 (declaration.kind == declaration_kind::object ||
-                  declaration.kind == declaration_kind::function)) {
-            point = scopes.inside(declaration.symbol);
-            check(expression_body_text(declaration.body), declaration.span);
-        }
+        visit_declaration_texts(declaration, scopes, visit, checked);
     });
 }
 
@@ -4752,8 +4762,36 @@ auto check_capture_scopes(const ir_program& program, const scope_model& scopes,
                                                           declaration.name);
         if (expression == nullptr) return;
         const auto outside = scopes.outside(declaration.symbol);
+        // The names that a binding in the body's expressions hides where each
+        // capture's name `_N` is mentioned: a for-comprehension's, an inspect
+        // alternative's or a pattern test's.
+        auto hidden = std::unordered_map<std::string_view, std::vector<std::string_view>>{};
+        auto checked = std::set<const function_body*>{};
+        visit_declaration_texts(declaration, scopes,
+            [&](const parsed_expression& text, source_span, scope_point) {
+                for_each_mention(text.tree(), [&](const mention& value) {
+                    if (value.bound.empty()) return;
+                    auto& names = hidden[value.name()];
+                    names.insert(names.end(), value.bound.begin(), value.bound.end());
+                });
+            }, checked);
         for (const auto& capture : expression->captures) {
             auto reported = false;
+            if (const auto found = hidden.find(capture.name); found != hidden.end()) {
+                for_each_mention(capture.expression.tree(), [&](const mention& value) {
+                    if (reported || value.function_name ||
+                        std::ranges::find(found->second, value.name()) == found->second.end() ||
+                        scopes.lookup(value.name(), outside) != nullptr) {
+                        return;
+                    }
+                    reported = true;
+                    diagnostics.push_back({"capture-own-name", diagnostic_severity::error,
+                        mention_span(capture.expression, value, declaration.span),
+                        "'" + value.name() + "' is bound in this function expression, but a "
+                        "'$' capture is evaluated where the function expression is written - "
+                        "use '" + value.name() + "' without '$'"});
+                });
+            }
             for_each_mention(capture.expression.tree(), [&](const mention& value) {
                 if (reported || value.function_name ||
                     scopes.lookup(value.name(), outside) != nullptr) {

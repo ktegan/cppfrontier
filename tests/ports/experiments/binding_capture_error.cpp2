@@ -1,0 +1,22 @@
+// Source: expressions.md "Captures": a capture is evaluated where its function
+// expression is written, so it cannot name a name bound in the expression's
+// body, by an inspect alternative, a for-comprehension or a pattern test, unless
+// the name is also declared where the expression is written.
+// flags: -experiment=patterns -experiment=comprehension -experiment=condition-bindings
+// expect-error: (14,57): error: 'n' is bound in this function expression, but a '$' capture is evaluated where the function expression is written - use 'n' without '$'
+// expect-error: (15,60): error: 'e' is bound in this function expression
+// expect-error: (16,52): error: 'k' is declared in this function expression
+main: () = {
+    x: std::variant<int, std::string> = 3;
+    v: std::vector<int> = (1, 2, 3);
+    o: std::optional<int> = 4;
+    m := 10;
+    a := :() -> int = inspect x$ -> int { is int as n = n$ + 1; is _ = 0; };
+    b := :() -> std::vector<int> = for v$ do (e) yield e + e$;
+    c := :() -> int = { if o$ is int as k { return k$; } return 0; };
+    d := :() -> int = inspect x$ -> int { is int as m = m + m$; is _ = 0; };
+    _ = a;
+    _ = b;
+    _ = c;
+    _ = d;
+}
