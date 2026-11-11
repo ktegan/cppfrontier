@@ -272,6 +272,10 @@ auto categorize_lines(std::string_view text, const experiment_set& experiments)
     auto spliced = false;
     // A block comment that a Cpp2 line opened is still open.
     auto cpp2_comment = false;
+    // A block comment that a line holding Cpp1 code opened is still open.
+    auto cpp1_comment = false;
+    // The line that opened the block comment still open.
+    auto comment_line = std::size_t{0};
     // The last Cpp1 code line ends with an operator, so the next continues it.
     auto cpp1_continues = false;
     auto braces = declaration_braces{};
@@ -327,10 +331,16 @@ auto categorize_lines(std::string_view text, const experiment_set& experiments)
         }
         else {
             // Cpp2 is not nested inside Cpp1 braces, parentheses or brackets,
-            // and does not begin inside a comment.
-            if (!in_cpp2 && cpp1_depth == 0 && !comment_at_line_start && !cpp1_continues &&
+            // and does not begin inside a comment that a Cpp1 code line opened.
+            if (!in_cpp2 && cpp1_depth == 0 && !cpp1_comment && !cpp1_continues &&
                 begins_cpp2_declaration(line.substr(scanned.first_code), experiments)) {
                 in_cpp2 = true;
+                // The comment lines before it are Cpp2 text, from the `/*` it closes.
+                if (comment_at_line_start) {
+                    for (auto index = comment_line; index < lines.size(); ++index) {
+                        lines[index].category = source_category::cpp2;
+                    }
+                }
             }
             category = in_cpp2 ? source_category::cpp2 : source_category::cpp1;
         }
@@ -340,6 +350,9 @@ auto categorize_lines(std::string_view text, const experiment_set& experiments)
             cpp1_depth = std::max(0, cpp1_depth + scanned.depth_delta);
         }
         cpp2_comment = category == source_category::cpp2 && state.in_block_comment;
+        if (state.in_block_comment && !comment_at_line_start) comment_line = lines.size();
+        cpp1_comment = state.in_block_comment && !cpp2_comment &&
+            (comment_at_line_start ? cpp1_comment : category != source_category::comment);
         if (category == source_category::cpp1 && scanned.has_code()) {
             cpp1_continues = std::string_view{"?:=,+-*/%&|^<>!~"}.find(scanned.last_code) !=
                 std::string_view::npos;

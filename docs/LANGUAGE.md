@@ -1045,6 +1045,9 @@ leaves open.
   declaration when it begins with a name, or `operator` and its symbol,
   followed by `:`, with spaces, tabs or block comments between them, as in
   `g /* c */ : () = ...` and `operator == : (a: X, b: X) -> bool = ...`.
+  A line that begins inside a block comment begins one after the `*/` only
+  when a Cpp2 line or a line holding only comments opened the comment, not a
+  Cpp1 code line.
   A line `enum : int { ... };` or `struct : B { ... } b;`, where the name is
   `enum`, `struct`, `class` or `union` and a `{` follows the `:` before any
   `=` or `;`, is an unnamed Cpp1 enum or class, and `module :private;`

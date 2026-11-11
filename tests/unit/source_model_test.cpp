@@ -387,17 +387,23 @@ TEST_CASE("only the first branch of a conditional counts Cpp1 braces",
     CHECK(lines[12].category == source_category::cpp2);
 }
 
-TEST_CASE("a line that begins inside a block comment does not begin Cpp2",
+TEST_CASE("a line that begins inside a block comment a Cpp1 code line opened does not begin Cpp2",
           "[source][model][comments][review]") {
     using cppfrontier::source_category;
     const auto source = cppfrontier::source_text::from_bytes(
         "/* block\n"
         "   between */ h: () -> int = 5;\n"
-        "/* one line */ k: () -> int = 6;\n");
+        "/* one line */ k: () -> int = 6;\n"
+        "int x; /* code\n"
+        "   before */ m: () -> int = 7;\n");
     const auto& lines = source.lines();
-    REQUIRE(lines.size() == 3);
-    CHECK(lines[1].category == source_category::cpp1);
+    REQUIRE(lines.size() == 5);
+    CHECK(lines[0].category == source_category::cpp2);
+    CHECK(lines[1].category == source_category::cpp2);
     CHECK(lines[2].category == source_category::cpp2);
+    CHECK(lines[4].category == source_category::cpp1);
+    REQUIRE(source.cpp2_sections().size() == 1);
+    CHECK(source.cpp2_sections()[0].begin_line == 1);
 }
 
 TEST_CASE("a leading UTF-8 byte order mark is skipped", "[source][model][review]") {

@@ -1321,7 +1321,9 @@ these differences.
   a Cpp1 line, which does not compile.
 - A line whose name is followed by a block comment and `:`, as
   `g /* c */ : () = ...`, begins a Cpp2 declaration; upstream reads it as
-  Cpp1.
+  Cpp1. So does a line that begins inside a block comment that a Cpp2 line
+  or a line holding only comments opened, `/* a\n b */ f: () = ...`, where
+  upstream reads a line that begins inside any block comment as Cpp1.
 - A line `enum : int { ... };` or `struct : B { } b;`, an unnamed enum or
   class with a base, and `module :private;` are Cpp1; upstream reads them as
   Cpp2 declarations and rejects them.

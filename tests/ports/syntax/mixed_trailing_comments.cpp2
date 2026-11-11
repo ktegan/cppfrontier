@@ -1,7 +1,9 @@
 // Source: mixed.md side-by-side Cpp1 and Cpp2, with a block comment that
 // begins after a Cpp2 declaration and ends on a later line, where the next
 // declaration may begin. Upstream cppfront rejects a comment after a
-// definition's closing `;` or `}` as an alpha limitation.
+// definition's closing `;` or `}` as an alpha limitation. A comment that a
+// line holding only comments opens is as one on a single line: a declaration
+// may follow its `*/`, where upstream reads that line as Cpp1.
 #include <iostream>
 first: () -> int = 8; /* opened here
 
@@ -12,7 +14,12 @@ third: () -> int = { /* inside a body
 fourth: () -> int = 3; /* on one line */
 int cpp1_comment() { return 4; } /* a Cpp1
    comment */
+/* a comment
+   on its own */ fifth: () -> int = 5;
+/* lead */ /* two
+   */ /* three
+   */ sixth: () -> int = 6;
 main: () = {
     std::cout << first() << second() << cpp1_after() << third() << fourth()
-              << cpp1_comment() << "\n";
+              << cpp1_comment() << fifth() << sixth() << "\n";
 }
