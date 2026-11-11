@@ -516,12 +516,11 @@ auto token_cursor::check_alias_type(std::size_t begin, std::size_t end) -> void 
 
 auto token_cursor::check_namespace_alias(std::size_t begin, std::size_t end) -> void {
     auto at = begin + (token_at(begin).text == "::" ? 1 : 0);
-    while (at + 1 < end && token_at(at).kind == token_kind::identifier &&
-           token_at(at + 1).text == "::") {
+    while (at + 1 < end && is_declaration_name(token_at(at)) && token_at(at + 1).text == "::") {
         at += 2;
     }
-    if (at + 1 == end && token_at(at).kind == token_kind::identifier) return;
-    if (at + 1 < end && token_at(at).kind == token_kind::identifier) ++at;
+    if (at + 1 == end && is_declaration_name(token_at(at))) return;
+    if (at + 1 < end && is_declaration_name(token_at(at))) ++at;
     add_diagnostic("invalid-namespace-alias", diagnostic_severity::error,
                    token_at(std::min(at, end - 1)).span,
                    "a namespace alias's value is a namespace name, such as 'std' or 'a::b'");

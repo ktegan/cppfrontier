@@ -442,3 +442,21 @@ TEST_CASE("a list pattern that is not a tuple pattern has no comma operator",
                                                                      adt_options()),
                           "comma-operator") != nullptr);
 }
+
+TEST_CASE("an alternative's invalid value is reported at the value, as without the experiment",
+          "[experiment][patterns][hunt]") {
+    const auto source = [](std::string_view value) {
+        return "f: (x: int) -> int = inspect x -> int {\n    is 1 = 2;\n    is _ = " +
+               std::string{value} + ";\n};\n";
+    };
+    for (const auto* value : {"throw(1)", "1 +", "try 3"}) {
+        INFO(value);
+        const auto plain = cppfrontier::translator{}.translate_source(source(value), adt_options());
+        const auto result =
+            cppfrontier::translator{}.translate_source(source(value), patterns_options());
+        REQUIRE(plain.diagnostics.size() == 1);
+        REQUIRE(result.diagnostics.size() == 1);
+        CHECK(result.diagnostics[0].code == plain.diagnostics[0].code);
+        CHECK(result.diagnostics[0].span.begin.column == plain.diagnostics[0].span.begin.column);
+    }
+}

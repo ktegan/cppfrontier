@@ -5,8 +5,10 @@
 // that member; either names another declaration of that name only qualified,
 // and not as a type's member. So `k` does not pull `ns::k`, which reads `::k`,
 // ahead of itself, `a` pulls `ns2::j`, which pulls the later `::j`, ahead of
-// it, and `t` and `u`, whose members are named `n`, move before `n`. Upstream
+// it, and `t` and `u`, whose members are named `n`, move before `n`. A nested
+// type's member does not hide `z` in `w`, so `z` moves before `w`. Upstream
 // emits the declarations in source order, before what they read.
+#include <array>
 k: int == 3;
 ns: namespace = {
     k: int == ::k + 1;
@@ -25,7 +27,13 @@ u: type = {
     public n: int == 5;
     public m: int == n * 3;
 }
+w: type = {
+    public a: std::array<int, z> = ();
+    inner: type = { public z: int = 0; }
+}
+z: int == u::n + 2;
 main: () = {
     std::cout << k << " " << ns::k << " " << ns::m << " " << a << " " << ns2::j << "\n";
     std::cout << n << " " << t::n << " " << u::m << "\n";
+    std::cout << w().a.size() << "\n";
 }

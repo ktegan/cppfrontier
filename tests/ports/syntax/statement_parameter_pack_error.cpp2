@@ -1,13 +1,18 @@
 // Source: functions.md "throw, try, catch" and "for": a catch parameter is
 // the one exception and a loop parameter the one element, so neither can be
-// a pack or have a default, which were dropped from the Cpp1.
-// expect-error: statement_parameter_pack_error.cpp2(9,20): error: a catch parameter cannot be a pack or have a default
-// expect-error: statement_parameter_pack_error.cpp2(10,20): error: a catch parameter cannot be a pack or have a default
-// expect-error: statement_parameter_pack_error.cpp2(11,20): error: a loop parameter cannot be a pack or have a default
-// expect-error: statement_parameter_pack_error.cpp2(12,26): error: a loop parameter cannot be a pack or have a default
+// a pack or have a default, which were dropped from the Cpp1, and a block's
+// statement parameter is one object, so it cannot be a pack.
+// expect-error: statement_parameter_pack_error.cpp2(12,20): error: a catch parameter cannot be a pack or have a default
+// expect-error: statement_parameter_pack_error.cpp2(13,20): error: a catch parameter cannot be a pack or have a default
+// expect-error: statement_parameter_pack_error.cpp2(14,20): error: a loop parameter cannot be a pack or have a default
+// expect-error: statement_parameter_pack_error.cpp2(15,26): error: a loop parameter cannot be a pack or have a default
+// expect-error: statement_parameter_pack_error.cpp2(16,6): error: a statement parameter cannot be a pack or have a default
+// expect-error: statement_parameter_pack_error.cpp2(17,11): error: a statement parameter cannot be a pack or have a default
 main: () = {
     try { } catch (e...: int) { _ = e; }
     try { } catch (e: int = 3) { _ = e; }
     for (1, 2) do (x...: int) { _ = x; }
     for (1, 2) do (inout y: int = 3) { _ = y; }
+    (zs...: int = 1) { _ = 1; }
+    (copy ws... := 1) while false { _ = 1; }
 }

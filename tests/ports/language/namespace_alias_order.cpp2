@@ -3,7 +3,8 @@
 // name a namespace alias declared later, also one whose namespace holds only
 // objects and functions or is declared after it, past a declaration of that
 // namespace between them (`Late` past `R`). Upstream emits the alias in
-// source order, which does not compile.
+// source order, which does not compile. A namespace named by a contextual
+// word, `next` or `type`, may be aliased like any other.
 use: (x: int = Objects::k) -> int = x + Objects::f();
 Objects: namespace == N::Values;
 Holder: type = { public z: Types::Z = (); }
@@ -18,6 +19,10 @@ Later: namespace = { Z: @struct type = { q: int = 9; } }
 late_use: (x: int = Late::m) -> int = x;
 R: namespace = { S: namespace = { m: int = 6; } }
 Late: namespace == R::S;
+next: namespace = { type: namespace = { j: int = 8; } }
+Following: namespace == next::type;
+Kind: namespace == ::next;
 main: () = {
     std::cout << use() << " " << Holder().z.q << " " << late_use() << "\n";
+    std::cout << Following::j << " " << Kind::type::j << "\n";
 }

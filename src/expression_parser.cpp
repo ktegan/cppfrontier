@@ -247,7 +247,8 @@ private:
         const auto start = position_;
         if (contains(passing_words, text(start)) &&
             kind(start + 1) == expression_token_kind::identifier &&
-            !detail::is_statement_word(text(start + 1))) {
+            (!detail::is_statement_word(text(start + 1)) ||
+             contains(contextual_names, text(start + 1)))) {
             ++position_;
             if (auto operand = assignment()) {
                 return node(expression_kind::argument, start, operand->last, start,

@@ -23,6 +23,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   names before a declaration's `:` too, as `is: (x: int) = ...`, and the
   binary operators `is` and `as` are names where an operand is expected,
   `is >> v` or `as(4)`, unless a word or literal follows, as in `(is int)`.
+  A contextual word declared as a name, such as `next`, `type`, `in`, `pre`
+  or `post`, is that name wherever a name may be: a type after `:` (`pre`
+  and `post` before a `(` begin a contract), a capture `type$`, a marked
+  argument `move post`, a template `c.next<int>()` and a namespace alias's
+  value.
   Upstream's Cpp1 escape set (`class`, `default`, ...) lowers to
   `cpp2_<name>`, also in a using-declaration, using-directive or namespace
   alias. A name that is reserved in Cpp1 and outside that set, such
@@ -99,7 +104,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   or a type's template head or `requires` clause, may name a type alias or
   `==` constant, which is then defined before every type, with the aliases
   and constants it names, unless it names another object, a function, a
-  type declared after it, a member of a type (`A: type == Z::inner`), or
+  type declared after it, a member of a type (`A: type == Z::inner`, also
+  through an alias of the type), or
   (for a constant) any type, or follows a Cpp1
   line or directive that may declare what it names. A concept that names
   one that is not, or such a concept, is defined in source order, and a type
@@ -493,7 +499,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Postcondition captures in a function expression.** A capture in a
   function expression's postcondition, in its condition, message, group or
   flags and also in an interpolation, whose expression names one of its
-  parameters (not as a member name, as `size` in `items.size()$`),
+  parameters or its named return value (not as a member name, as `size` in
+  `items.size()$`),
   `:(inout v: int) post(v == v$ + 1) = ...`, is taken on entry to each call,
   as in a named function. Any other capture there, such as an
   enclosing local `limit$`, is a capture of the function expression, whose
@@ -757,7 +764,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`statement-parameter-out`), and a catch parameter, bound to the exception
   object, cannot be `move` or `forward` (`catch-parameter-passing`). A loop
   or catch parameter names one element or exception, so it cannot be a pack
-  or have a default (`statement-parameter-pack`). A
+  or have a default, nor can a block's statement parameter be a pack
+  (`statement-parameter-pack`). A
   statement parameter is an object, not an alias, so `(n :== 3)` is
   `statement-parameter-declaration`. A deduced `move` one takes only an rvalue, so
   `for v do (move x)` over an lvalue `v` does not compile
@@ -1017,7 +1025,9 @@ leaves open.
   An assignment, a written one or one generated from a converting
   constructor, leaves the storage and discriminator to the `set_` function it
   calls, which destroys the alternative it replaces; more generally, an
-  assignment does not reset a data member a metafunction generated.
+  assignment does not reset a data member a metafunction generated. A copy
+  or move assignment from a union that holds no alternative destroys the
+  one the target holds, leaving it empty.
   An alternative has a type and is not `const`, since `set_` assigns it
   (`union-alternative-type`).
   Any Cpp2 type can be an alternative, a pointer or function pointer

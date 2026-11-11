@@ -1,5 +1,7 @@
 // Experiment delegate (docs/EXPERIMENTS.md): the member's type is looked up
-// as a name is, in the type, then in each enclosing namespace outward.
+// as a name is, in the type, then in each enclosing namespace outward. A
+// forwarded signature's type declared in another block of a reopened
+// namespace, `Amount`, is qualified as one in the same block is.
 // flags: -experiment=delegate
 #include <iostream>
 
@@ -20,9 +22,24 @@ outer: namespace = {
     }
 }
 
+outer: namespace = { lib: namespace = { Amount: @struct type = { v: int = 2; } } }
+outer: namespace = {
+    lib: namespace = {
+        Meter: type = {
+            m: int = 10;
+            scaled: (this, a: Amount) -> Amount = Amount(a.v * m);
+        }
+    }
+}
+app: namespace = {
+    Gauge: @delegate<meter> type = { meter: outer::lib::Meter = (); }
+}
+
 main: () = {
     s: outer::inner::Service = ();
     s.add(3);
     s.add(4);
     std::cout << s.get() << " " << s.read() << "\n";
+    g: app::Gauge = ();
+    std::cout << g.scaled(outer::lib::Amount(3)).v << "\n";
 }

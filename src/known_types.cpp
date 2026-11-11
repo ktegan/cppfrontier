@@ -173,8 +173,11 @@ auto known_types::type_of(const expression_text& text, const expression& node, s
                 return known_type{parse_type(tokens, callee.first, callee.last), point};
             }
         }
-        const auto functions = callee_functions(text, callee, point, depth + 1).functions;
-        if (functions.empty() || functions.front()->type.is_wildcard()) return std::nullopt;
+        const auto found = callee_functions(text, callee, point, depth + 1);
+        const auto& functions = found.functions;
+        if (found.unseen_function || functions.empty() || functions.front()->type.is_wildcard()) {
+            return std::nullopt;
+        }
         return known_type{functions.front()->type, scopes_.outside(functions.front()->symbol)};
     }
     default:

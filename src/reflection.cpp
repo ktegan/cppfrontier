@@ -1461,13 +1461,13 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
         "operator=: (out this, that) = {\n_storage = ();\n_discriminator = -1;\n" + value_set +
         "}\n"
         "operator=: (inout this, that) = {\n_storage = _;\n_discriminator = _;\n" + value_set +
-        "}\n"
+        "if that._discriminator == -1 { _destroy(); }\n}\n"
         "operator=: (out this, move that) = {\n_storage = ();\n_discriminator = -1;\n"
         "_take(that);\n_ = that;\n}\n"
         "operator=: (inout this, move that) = {\n_storage = _;\n_discriminator = _;\n"
         "_take(that);\n_ = that;\n}\n"
         "private _take: (inout this, inout source: " + declaration.name + ") = {\n" + take +
-        "}\n";
+        "if source._discriminator == -1 { _destroy(); }\n}\n";
     add_generated_members(program, declaration, text, experiments, diagnostics);
     // Not `explicit`, so an array of unions can be list-initialized.
     add_member(program, declaration, make_defaulted_default_constructor(declaration));
@@ -1752,11 +1752,9 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
         }
         const auto initialized = next;
         // A base is set, and a member skipped, only by a leading statement, in
-        // declaration order.
-        for (auto index = initialized; statements != nullptr && !function.is_generated &&
-                 index < statements->size(); ++index) {
+        // declaration order, not by a later one or one in a nested block.
+        const auto check_late = [&](const statement& statement) {
             for (const auto* object : objects) {
-                const auto& statement = *(*statements)[index];
                 const auto late = is_base_member(*object)
                     ? base_initializer(statement, object->type.text).has_value()
                     : member_initializer(statement, object->name) == "_";
@@ -1769,6 +1767,14 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
                         "bases and data members in declaration order"});
                 }
             }
+        };
+        for (auto index = std::size_t{0}; statements != nullptr && !function.is_generated &&
+                 index < statements->size(); ++index) {
+            const auto& statement = *(*statements)[index];
+            if (index >= initialized) check_late(statement);
+            for_each_nested_list(statement, [&](const auto& nested) {
+                ir_detail::visit_statements(nested, check_late);
+            });
         }
         function.initializer_statements = initialized;
         target.insert(target.begin(), initializers.begin(), initializers.end());
@@ -2928,11 +2934,35 @@ auto qualified_name(std::span<const ir_declaration* const> path) -> std::string 
     return result;
 }
 
+// Every block of each declaration of `path`, as a namespace may be reopened.
+auto path_blocks(const std::vector<ir_declaration>& declarations,
+                 const std::vector<const ir_declaration*>& path)
+    -> std::vector<std::vector<const ir_declaration*>> {
+    auto result = std::vector<std::vector<const ir_declaration*>>{};
+    for (std::size_t scope = 0; scope < path.size(); ++scope) {
+        auto blocks = std::vector<const ir_declaration*>{};
+        const auto add = [&](const std::vector<ir_declaration>& within) {
+            for (const auto& candidate : within) {
+                if (candidate.kind == declaration_kind::namespace_node &&
+                    candidate.name == path[scope]->name) {
+                    blocks.push_back(&candidate);
+                }
+            }
+        };
+        if (path[scope]->kind != declaration_kind::namespace_node) blocks = {path[scope]};
+        else if (scope == 0) add(declarations);
+        else for (const auto* parent : result.back()) add(parent->members);
+        result.push_back(blocks.empty() ? std::vector{path[scope]} : std::move(blocks));
+    }
+    return result;
+}
+
 // `text` with each unqualified name of a type, namespace or alias declared in
-// a declaration of `path` qualified from the global namespace, as
-// `::lib::Point`, so it means the same outside `path`. The names `hidden`
-// are not qualified.
+// a declaration of `path`, in any of its `blocks`, qualified from the global
+// namespace, as `::lib::Point`, so it means the same outside `path`. The
+// names `hidden` are not qualified.
 auto qualify_names(const std::string& text, const std::vector<const ir_declaration*>& path,
+                   const std::vector<std::vector<const ir_declaration*>>& blocks,
                    const std::vector<template_parameter>& hidden) -> std::string {
     const auto parsed = parse_expression_text(text);
     auto result = std::string{};
@@ -2944,12 +2974,15 @@ auto qualify_names(const std::string& text, const std::vector<const ir_declarati
             std::none_of(hidden.begin(), hidden.end(),
                          [&](const template_parameter& value) { return value.name == token.text; });
         for (auto scope = path.size(); qualifies && scope-- > 0;) {
-            const auto& members = path[scope]->members;
-            if (std::any_of(members.begin(), members.end(), [&](const ir_declaration& member) {
+            const auto declares = [&](const ir_declaration* block) {
+                return std::any_of(block->members.begin(), block->members.end(),
+                                   [&](const ir_declaration& member) {
                     return member.name == token.text &&
                         (member.kind == declaration_kind::type ||
                          member.kind == declaration_kind::namespace_node || !member.alias.empty());
-                })) {
+                });
+            };
+            if (std::any_of(blocks[scope].begin(), blocks[scope].end(), declares)) {
                 result += qualified_name(std::span{path}.first(scope + 1)) + "::";
                 break;
             }
@@ -2961,11 +2994,13 @@ auto qualify_names(const std::string& text, const std::vector<const ir_declarati
 }
 
 // The forwarding function `name: (this, params...) -> R = { return this.member.name(args...); }`
-// of `type` for `function` of `source`, the type of `member`, at `path`. Its
-// parameter and return types are qualified to mean what they mean in `source`.
+// of `type` for `function` of `source`, the type of `member`, at `path`, whose
+// declarations' blocks are `blocks`. Its parameter and return types are
+// qualified to mean what they mean in `source`.
 auto make_forwarding_function(const ir_declaration& type, std::string_view member,
                               const ir_declaration& function,
-                              const std::vector<const ir_declaration*>& path)
+                              const std::vector<const ir_declaration*>& path,
+                              const std::vector<std::vector<const ir_declaration*>>& blocks)
     -> ir_declaration {
     // `<T, Ts...>`, an unnamed template parameter by the name Cpp1 gives it.
     auto arguments = std::string{};
@@ -2990,7 +3025,7 @@ auto make_forwarding_function(const ir_declaration& type, std::string_view membe
     }
     call += ")";
     const auto qualify = [&](const std::string& text) {
-        return qualify_names(text, path, function.template_parameters);
+        return qualify_names(text, path, blocks, function.template_parameters);
     };
     const auto qualified = [&](const type_id& value) {
         auto text = qualify(value.text);
@@ -3092,6 +3127,7 @@ auto apply_delegate(metafunction_context& context) -> void {
         }
     }
     const auto path = declaration_path(context.program.declarations, *source);
+    const auto blocks = path_blocks(context.program.declarations, path);
     const auto named = [](const std::vector<std::string>& values, std::string_view name) {
         return std::find(values.begin(), values.end(), name) != values.end();
     };
@@ -3117,7 +3153,7 @@ auto apply_delegate(metafunction_context& context) -> void {
             continue;
         }
         if (!named(forwarded, function.name)) forwarded.push_back(function.name);
-        pending.push_back(make_forwarding_function(type, member_name, function, path));
+        pending.push_back(make_forwarding_function(type, member_name, function, path, blocks));
     }
     for (auto& function : pending) add_member(context.program, type, std::move(function));
     context.delegated.insert(context.delegated.end(), forwarded.begin(), forwarded.end());

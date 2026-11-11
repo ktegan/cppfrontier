@@ -253,6 +253,15 @@ private:
             next.kind != token_kind::keyword) {
             return;
         }
+        // `final<int>` not followed by `type` names a template.
+        if (next.text == "<") {
+            const auto close =
+                parser_detail::angle_close(tokens_, index_ + 1, context_.token_count());
+            if (close && *close + 1 < context_.token_count() &&
+                !is_keyword(token_at(*close + 1), "type")) {
+                return;
+            }
+        }
         add_diagnostic("misplaced-final", token_at(index_).span,
                        "'final' marks a type, and is written right before 'type', as "
                        "'S: @value <T> final type'");
