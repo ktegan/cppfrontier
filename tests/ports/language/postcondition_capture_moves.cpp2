@@ -28,7 +28,7 @@ person: type = {
     operator=: (out this, move that) post(name == that.name$ && other == that.other$, "that") = {
         name = that.name;
     }
-    show: (this) = std::cout << name << " | " << other << "\n";
+    show: (this) = { std::cout << name << " | " << other << "\n"; }
 }
 
 // A capture in a function other than a constructor is taken on entry.
