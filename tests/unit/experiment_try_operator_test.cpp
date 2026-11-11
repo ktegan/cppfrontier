@@ -253,6 +253,12 @@ TEST_CASE("try operator is rejected where it would run once or in a lambda",
     expect_context("f: () -> std::optional<int> = {\n"
                    "    T: type == decltype(half(2)?);\n"
                    "    return T();\n}\n", "not in a local declaration");
+    expect_context("f: <Ts...: type> (xs...: Ts) -> std::optional<int> = {\n"
+                   "    return std::max(half(xs)?...);\n"
+                   "}\n", "not in a pack expansion or fold");
+    expect_context("f: <Ts...: type> (xs...: Ts) -> std::optional<int> = {\n"
+                   "    return (0 + ... + half(xs)?);\n"
+                   "}\n", "not in a pack expansion or fold");
 
     // The range is evaluated before the comprehension, in the statement.
     auto options = try_options();

@@ -1,0 +1,29 @@
+// Source: LANGUAGE.md "Dependent names": an expression in a declared type,
+// such as an array bound, names the template's dependent types and member
+// templates as an expression in a body does: `sizeof(*T::vt)` is
+// `sizeof(typename T::vt*)` and `T::size<2>()` is `T::template size<2>()`, in
+// a data member's type, a nested type's and a local's.
+sz: type = {
+    size: <N: int> () -> int == N * 2;
+    vt: type == long;
+}
+
+outer: <T> type = {
+    public a: std::array<int, T::size<2>()> = ();
+    public b: std::array<int, sizeof(*T::vt)> = ();
+    inner: type = {
+        public c: std::array<int, T::size<1>() + sizeof(std::type_identity_t<*T::vt>)> = ();
+    }
+}
+
+f: <T> () -> int = {
+    c: std::array<int, T::size<3>()> = ();
+    d: std::array<int, sizeof(*T::vt)> = ();
+    return c.ssize() + d.ssize();
+}
+
+main: () = {
+    o: outer<sz> = ();
+    std::cout << o.a.size() << " " << o.b.size() << " " << outer<sz>::inner().c.size() << " " <<
+        f<sz>() << "\n";
+}

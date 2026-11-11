@@ -186,7 +186,7 @@ auto parse_generated_members(std::string_view text, const ir_declaration& target
         if (auto error = first_error(parsed.diagnostics); !error.empty()) {
             return fail(scratch.symbols, std::move(error));
         }
-        auto built = build_ir(parsed.tree, std::move(scratch));
+        auto built = build_ir(parsed.tree, std::move(scratch), target.template_names_in_scope);
         if (auto error = first_error(built.diagnostics); !error.empty()) {
             return fail(built.program.symbols, std::move(error));
         }

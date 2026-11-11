@@ -1,0 +1,25 @@
+// Source: common.md: `...` expands a pack, and as in Cpp1 an expansion ends
+// the list item it expands, so `(xs + 1)...` adds 1 to each element. An
+// operator, call or member access after `xs...` would apply to the whole
+// expansion, which is not one value: `xs... is int` would pass every
+// element to one test, and `xs... + 1` does not compile. A parenthesized
+// expansion `(xs...)` is a list, which is not one value either. Upstream emits each
+// of these unchanged. A fold has its own parentheses, also as an argument;
+// upstream reads `f(xs + ...)` as `f((xs + ...))`.
+// expect-error: (17,12): error: a pack expansion '...' ends the list item it expands
+// expect-error: (18,20): error: a pack expansion '...' ends the list item it expands
+// expect-error: (19,20): error: a pack expansion '...' ends the list item it expands
+// expect-error: (20,20): error: a pack expansion '...' ends the list item it expands
+// expect-error: (21,18): error: Cpp2 has no comma operator, and a list '(a, b)' is not one value here
+// expect-error: (22,14): error: Cpp2 has no comma operator, and a list '(a, b)' is not one value here
+// expect-error: (23,17): error: a fold expression has its own parentheses, also as an argument
+f: <Ts...: type> (xs...: Ts) = {
+    _ = (xs... is int, 0);
+    _ = std::max(xs... + 1);
+    _ = std::max(xs....size());
+    _ = std::max(xs... as long);
+    _ = std::max((xs...).size());
+    std::max((xs...));
+    _ = std::max(xs + ...);
+}
+main: () = f(1, 2);

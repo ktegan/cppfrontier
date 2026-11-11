@@ -1,0 +1,31 @@
+// Source: LANGUAGE.md "Members of a base": in a template, a dependent base's
+// member is named `this->name` or `base<T>::name`. A member template called
+// with template arguments then takes `template`, as Cpp1 [temp.names]/4
+// requires after a dependent qualifier: `this->template get<1>()`, through
+// the moved object at a `move this` last use, and `base<T>::template make<int>()`
+// in a static function, a default argument and a `requires` clause.
+base: <T> type = {
+    public v: T = ();
+    public s: std::string = "abc";
+    get: <N: int> (this) -> T = v + N;
+    conv: <U> (this) -> U = v as U;
+    take: <N: int> (move this) -> std::string = s + std::to_string(N);
+    make: <U> () -> U == U(7);
+    K: <U> U == 7;
+}
+
+derived: <T> type = {
+    this: base<T> = ();
+    run: (this) -> T = get<1>() + this.get<2>() + conv<T>() + base<T>::K<T>;
+    run_move: (move this) -> std::string = take<3>();
+    smake: () -> int = make<int>();
+    dflt: (this, n: int = make<int>()) -> int = n + get<4>();
+    req: <N: int> (this) -> int requires (make<int>() > N) = N;
+}
+
+main: () = {
+    d: derived<int> = ();
+    std::cout << d.run() << " " << d.dflt() << " " << d.req<3>() << " " <<
+        derived<int>::smake() << "\n";
+    std::cout << (move d).run_move() << "\n";
+}

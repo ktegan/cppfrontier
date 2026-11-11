@@ -1,0 +1,10 @@
+// Experiment comprehension (docs/EXPERIMENTS.md): an empty list `()` has no
+// element type, so it is not a comprehension's range, also in grouping
+// parentheses (comprehension_list_ranges).
+// flags: -experiment=comprehension
+// expect-error: (8,14): error: an empty list '()' has no type here
+// expect-error: (9,15): error: an empty list '()' has no type here
+main: () = {
+    a := for () do (e) yield e;
+    b := for (()) do (e) yield e;
+}

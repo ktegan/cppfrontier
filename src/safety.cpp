@@ -2256,10 +2256,7 @@ auto refers_into_function(std::string_view name, const ir_declaration& function,
 auto is_returned_list(const parsed_expression& text) -> bool {
     const auto& tree = text.tree();
     const auto* value = whole_expression(tree);
-    return value != nullptr && value->kind == expression_kind::group &&
-        (value->children.size() != 1 ||
-         (value->children.front().kind == expression_kind::postfix &&
-          tree.tokens[value->children.front().op].text == "..."));
+    return value != nullptr && is_list_group(tree.tokens, *value);
 }
 
 // The forwarding returns of `function` that refer into it: an error when the
@@ -2292,6 +2289,26 @@ auto check_forward_returns(const statement_list& statements, const ir_declaratio
         for_each_nested_list(statement, [&](const statement_list& nested) {
             check_forward_returns(nested, function, scopes, referents, reference, plan,
                                   diagnostics);
+        });
+    }
+}
+
+constexpr auto deduced_list_message = std::string_view{
+    "a list '(...)' has no type to deduce the return type from - declare the return type, "
+    "as '-> T'"};
+
+// The returns of a list in `statements` of a function that deduces its return type.
+auto check_deduced_list_returns(const statement_list& statements,
+                                std::vector<diagnostic>& diagnostics) -> void {
+    for (const auto& statement_ptr : statements) {
+        const auto& statement = *statement_ptr;
+        if (statement.kind == statement_kind::return_statement &&
+            is_returned_list(statement.as<statement::expression_form>().text)) {
+            diagnostics.push_back({"deduced-return-list", diagnostic_severity::error,
+                statement.span, std::string{deduced_list_message}});
+        }
+        for_each_nested_list(statement, [&](const statement_list& nested) {
+            check_deduced_list_returns(nested, diagnostics);
         });
     }
 }
@@ -4952,6 +4969,17 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
         // A discard `_ = value` returns nothing.
         const auto discards = expression_body &&
             expression_body_text(declaration.body).source() != declaration.body.source();
+        if (!reference && !declaration.is_generated && deduces_result_type(declaration)) {
+            if (expression_body && !discards && is_returned_list(declaration.body)) {
+                diagnostics.push_back({"deduced-return-list", diagnostic_severity::error,
+                    token_span(declaration.body, 0, declaration.span),
+                    std::string{deduced_list_message}});
+            }
+            else if (!expression_body && declaration.function_statements) {
+                check_deduced_list_returns(declaration.function_statements->statements,
+                                           diagnostics);
+            }
+        }
         if (reference && expression_body && is_returned_list(declaration.body)) {
             diagnostics.push_back({"forward-return-reference", diagnostic_severity::error,
                 token_span(declaration.body, 0, declaration.span),

@@ -77,6 +77,9 @@ struct type_id final {
     // An expression or `decltype` parsed with the `type-operators` experiment,
     // which its rendering follows.
     bool type_operators = false;
+    // The template parameters in scope that an expression or `decltype` names,
+    // whose qualified names it renders as dependent.
+    std::vector<std::string> dependent_names;
 
     [[nodiscard]] auto empty() const noexcept -> bool { return kind == type_kind::none; }
     // No type, `_`, `auto`, or a constrained `_ is C`: the type is deduced.
