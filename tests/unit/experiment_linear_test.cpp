@@ -393,3 +393,17 @@ TEST_CASE("the early return of a hoisted try operator must consume linear values
     CHECK(early->message == "Token t is not consumed on every path");
     CHECK(count_of(result, "linear") == 1);
 }
+
+TEST_CASE("a call on a receiver of a type with unseen members has no known result type",
+          "[experiments][linear][hunt]") {
+    // `o.value()` calls std::optional's member, not the free `value`.
+    const auto result = translate(prelude +
+        "#include <optional>\n"                                                   // 8
+        "key: type = { }\n"                                                       // 9
+        "value: (k: key) -> Token = Token(1);\n"                                  // 10
+        "f: (o: std::optional<int>) -> int = {\n"                                 // 11
+        "    v := o.value();\n"                                                   // 12
+        "    return v;\n"                                                         // 13
+        "}\n");
+    CHECK(count_of(result, "linear") == 0);
+}
