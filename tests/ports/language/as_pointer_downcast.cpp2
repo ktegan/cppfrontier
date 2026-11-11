@@ -1,0 +1,39 @@
+// Source: expressions.md "as": `pb as *D` is `dynamic_cast<D*>(pb)` for a
+// pointer to a polymorphic base, null when the object is not a `D`; a const
+// pointer casts to a pointer to const. Upstream: rejects the cast as an
+// unsafe pointer conversion.
+#include <memory>
+#include <vector>
+
+shape: @polymorphic_base type = {
+    name: (virtual this) -> std::string = "shape";
+}
+
+square: type = {
+    this: shape = ();
+    side: int = 2;
+    name: (override this) -> std::string = "square";
+    area: (this) -> int = side * side;
+}
+
+circle: type = {
+    this: shape = ();
+    name: (override this) -> std::string = "circle";
+}
+
+main: () = {
+    shapes: std::vector<std::unique_ptr<shape>> = ();
+    shapes.push_back(std::make_unique<square>());
+    shapes.push_back(std::make_unique<circle>());
+    for shapes do (s) {
+        sq := s.get() as *square;
+        if sq != nullptr {
+            std::cout << "(s*.name())$ area (sq*.area())$\n";
+        } else {
+            std::cout << "(s*.name())$ is not a square: (s.get() is *square)$\n";
+        }
+    }
+    c: circle = ();
+    pc: *const shape = c&;
+    std::cout << "((pc as *const circle)*.name())$ (pc as *const square == nullptr)$\n";
+}

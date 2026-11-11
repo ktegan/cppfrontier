@@ -184,6 +184,19 @@ check() {
   if ! (cd "$src" && timeout 60 "$BIN" "${tflags[@]}" "$base.cpp2" -o "$dir/test.cpp") > tr 2>&1; then
     result tfail "$(grep -m1 ': error:' tr)"; return
   fi
+  # The .h2 headers a port includes, translated beside test.cpp, as tools/run-port.sh does.
+  pending=("$f") translated=()
+  while [ "$kind" != reg ] && (( ${#pending[@]} )); do
+    file=${pending[0]} pending=("${pending[@]:1}")
+    for header in $(sed -n 's|^[[:space:]]*#[[:space:]]*include[[:space:]]*"\([^"]*\.h2\)".*|\1|p' "$file"); do
+      header=$src/$header
+      [[ -f $header && " ${translated[*]-} " != *" $header "* ]] || continue
+      translated+=("$header") pending+=("$header")
+      if ! timeout 60 "$BIN" "${tflags[@]}" "$header" > tr 2>&1; then
+        result tfail "$(grep -m1 ': error:' tr)"; return
+      fi
+    done
+  done
   if ! timeout 120 $CXX $FLAGS -std=$std "${defines[@]}" -I"$RUNTIME" -x c++ test.cpp -o test.exe 2> cc; then
     result cfail "$(grep -m1 'error' cc)"; return
   fi

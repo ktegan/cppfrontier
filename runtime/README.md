@@ -7,7 +7,7 @@ change the runtime too; the others are this project's own. `cpp2try.h` holds
 the `try-operator` experiment's `cpp2::try_hold` and `cpp2::try_failure`
 (docs/EXPERIMENTS.md), included when lowering hoists a `?` operand.
 
-Differences from upstream in `cpp2util.h`. The first twelve are collected in
+Differences from upstream in `cpp2util.h`. The first thirteen are collected in
 `upstream.patch` for submission upstream, the rest in `experiments.patch`;
 `tools/runtime-patches.sh` checks that the patches reproduce the headers:
 
@@ -60,6 +60,10 @@ Differences from upstream in `cpp2util.h`. The first twelve are collected in
   both bounds to, so `start ..< 5` for an `i64 start` compiles; upstream's
   template constructor delegates to itself when the last's type is not the
   common type.
+- `pb as *D` for a pointer `pb` to a polymorphic base of `D` is
+  `dynamic_cast<D*>(pb)`, as expressions.md's table says; upstream's `as_`
+  rejects it as an unsafe pointer conversion, and its `as` compares the
+  pointees as references, which `std::is_base_of_v` never relates.
 - `as<C, literal>()` constructs a type `C` that declares `cpp2_newtype_rep`
   (a `@newtype`, `@quantity` or `@unit` type of experiment `newtype`) from a
   literal when `C{literal}` is valid, so `7 as Count` works. No other type

@@ -1,0 +1,367 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a tiny SQL-like query engine: a tokenizer, a
+// recursive-descent parser for SELECT, WHERE, ORDER BY and LIMIT, a
+// polymorphic predicate AST owned by std::unique_ptr, std::variant cell
+// values with is and as, and std::ranges sorting by a parsed key. Upstream:
+// same output.
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <vector>
+#include <variant>
+#include <memory>
+#include <map>
+#include <optional>
+#include <cctype>
+#include <algorithm>
+#include <sstream>
+
+tok_kind: @enum type = {
+    ident;
+    number;
+    str;
+    op;
+    lparen;
+    rparen;
+    comma;
+    star;
+    end;
+}
+
+token: @struct type = {
+    kind: tok_kind = tok_kind::end;
+    text: std::string = ();
+}
+
+tokenize: (src: std::string_view) -> std::vector<token> = {
+    out: std::vector<token> = ();
+    i: std::size_t = 0;
+    while i < src.size() {
+        c := src[i];
+        if std::isspace(c as u8) != 0 {
+            i++;
+            continue;
+        }
+        if std::isalpha(c as u8) != 0 || c == '_' {
+            start := i;
+            while i < src.size() && (std::isalnum(src[i] as u8) != 0 || src[i] == '_') { i++; }
+            out.push_back(:token = (tok_kind::ident, std::string(src.substr(start, i - start))));
+            continue;
+        }
+        if std::isdigit(c as u8) != 0 {
+            start := i;
+            while i < src.size() && std::isdigit(src[i] as u8) != 0 { i++; }
+            out.push_back(:token = (tok_kind::number, std::string(src.substr(start, i - start))));
+            continue;
+        }
+        if c == '\'' {
+            i++;
+            start := i;
+            while i < src.size() && src[i] != '\'' { i++; }
+            out.push_back(:token = (tok_kind::str, std::string(src.substr(start, i - start))));
+            i++;
+            continue;
+        }
+        if c == '(' { out.push_back(:token = (tok_kind::lparen, "(")); i++; continue; }
+        if c == ')' { out.push_back(:token = (tok_kind::rparen, ")")); i++; continue; }
+        if c == ',' { out.push_back(:token = (tok_kind::comma, ",")); i++; continue; }
+        if c == '*' { out.push_back(:token = (tok_kind::star, "*")); i++; continue; }
+        // two-character operators first
+        if i + 1 < src.size() {
+            two := std::string(src.substr(i, 2));
+            if two == "<=" || two == ">=" || two == "!=" {
+                out.push_back(:token = (tok_kind::op, two));
+                i += 2;
+                continue;
+            }
+        }
+        out.push_back(:token = (tok_kind::op, std::string(1, c)));
+        i++;
+    }
+    out.push_back(:token = (tok_kind::end, ""));
+    return out;
+}
+
+value: type == std::variant<i64, std::string>;
+
+show: (v: value) -> std::string = {
+    return inspect v -> std::string {
+        is i64 = std::to_string(v as i64);
+        is std::string = "'" + (v as std::string) + "'";
+        is _ = "?";
+    };
+}
+
+row: type == std::map<std::string, value>;
+
+// Predicate AST
+expr: @polymorphic_base type = {
+    eval: (virtual this, r: row) -> bool;
+    describe: (virtual this) -> std::string;
+}
+
+compare: type = {
+    this: expr = ();
+    column: std::string;
+    oper: std::string;
+    rhs: value;
+
+    operator=: (out this, c: std::string, o: std::string, v: value) = {
+        column = c;
+        oper = o;
+        rhs = v;
+    }
+
+    eval: (override this, r: row) -> bool = {
+        it := r.find(column);
+        if it == r.end() { return false; }
+        lhs := it*.second;
+        if lhs.index() != rhs.index() { return false; }
+        if oper == "="  { return lhs == rhs; }
+        if oper == "!=" { return lhs != rhs; }
+        if oper == "<"  { return lhs <  rhs; }
+        if oper == ">"  { return lhs >  rhs; }
+        if oper == "<=" { return lhs <= rhs; }
+        if oper == ">=" { return lhs >= rhs; }
+        return false;
+    }
+
+    describe: (override this) -> std::string = "(column)$ (oper)$ (show(rhs))$";
+}
+
+logical: type = {
+    this: expr = ();
+    is_and: bool;
+    left: std::unique_ptr<expr>;
+    right: std::unique_ptr<expr>;
+
+    operator=: (out this, a: bool, move l: std::unique_ptr<expr>, move r: std::unique_ptr<expr>) = {
+        is_and = a;
+        left = l;
+        right = r;
+    }
+
+    eval: (override this, r: row) -> bool = {
+        if is_and { return left*.eval(r) && right*.eval(r); }
+        return left*.eval(r) || right*.eval(r);
+    }
+
+    describe: (override this) -> std::string = {
+        word: std::string = "OR";
+        if is_and { word = "AND"; }
+        return "((left*.describe())$ (word)$ (right*.describe())$)";
+    }
+}
+
+query: @struct type = {
+    columns: std::vector<std::string> = ();
+    table: std::string = ();
+    where: std::unique_ptr<expr> = ();
+    order_by: std::optional<std::string> = ();
+    limit: std::optional<int> = ();
+}
+
+parse_error: @struct type = {
+    message: std::string;
+}
+
+parser: type = {
+    toks: std::vector<token>;
+    public pos: std::size_t = 0;
+
+    operator=: (out this, move t: std::vector<token>) = {
+        toks = t;
+    }
+
+    peek: (this) -> forward token = toks[pos];
+    next: (inout this) -> token = {
+        t := toks[pos];
+        if pos + 1 < toks.size() { pos++; }
+        return t;
+    }
+
+    keyword: (this, w: std::string_view) -> bool = {
+        t := peek();
+        if t.kind != tok_kind::ident || t.text.size() != w.size() { return false; }
+        for 0 ..< w.size() do (i) {
+            if std::toupper(t.text[i] as u8) != w[i] { return false; }
+        }
+        return true;
+    }
+
+    expect_keyword: (inout this, w: std::string_view) = {
+        if !keyword(w) {
+            throw(parse_error("expected (w)$ near '(peek().text)$'"));
+        }
+        _ = next();
+    }
+
+    parse_value: (inout this) -> value = {
+        t := next();
+        if t.kind == tok_kind::number { return std::stoll(t.text) as i64; }
+        if t.kind == tok_kind::str { return t.text; }
+        throw(parse_error("expected a value, got '(t.text)$'"));
+    }
+
+    parse_primary: (inout this) -> std::unique_ptr<expr> = {
+        if peek().kind == tok_kind::lparen {
+            _ = next();
+            e := parse_or();
+            if next().kind != tok_kind::rparen { throw(parse_error("expected )")); }
+            return e;
+        }
+        col := next();
+        if col.kind != tok_kind::ident { throw(parse_error("expected a column, got '(col.text)$'")); }
+        o := next();
+        if o.kind != tok_kind::op { throw(parse_error("expected an operator after (col.text)$")); }
+        v := parse_value();
+        return std::make_unique<compare>(col.text, o.text, v);
+    }
+
+    parse_and: (inout this) -> std::unique_ptr<expr> = {
+        l := parse_primary();
+        while keyword("AND") {
+            _ = next();
+            r := parse_primary();
+            l = std::make_unique<logical>(true, (move l), (move r));
+        }
+        return l;
+    }
+
+    parse_or: (inout this) -> std::unique_ptr<expr> = {
+        l := parse_and();
+        while keyword("OR") {
+            _ = next();
+            r := parse_and();
+            l = std::make_unique<logical>(false, (move l), (move r));
+        }
+        return l;
+    }
+
+    parse_query: (inout this) -> query = {
+        q: query = ();
+        expect_keyword("SELECT");
+        if peek().kind == tok_kind::star {
+            _ = next();
+        } else {
+            q.columns.push_back(next().text);
+            while peek().kind == tok_kind::comma {
+                _ = next();
+                q.columns.push_back(next().text);
+            }
+        }
+        expect_keyword("FROM");
+        q.table = next().text;
+        if keyword("WHERE") {
+            _ = next();
+            q.where = parse_or();
+        }
+        if keyword("ORDER") {
+            _ = next();
+            expect_keyword("BY");
+            q.order_by = next().text;
+        }
+        if keyword("LIMIT") {
+            _ = next();
+            q.limit = std::stoi(next().text);
+        }
+        if peek().kind != tok_kind::end {
+            throw(parse_error("unexpected '(peek().text)$'"));
+        }
+        return q;
+    }
+}
+
+database: type = {
+    tables: std::map<std::string, std::vector<row>> = ();
+
+    insert: (inout this, table: std::string, r: row) = {
+        tables[table].push_back(r);
+    }
+
+    run: (this, text: std::string_view) -> std::vector<row> = {
+        p: parser = (tokenize(text));
+        q := p.parse_query();
+        _ = p;
+        it := tables.find(q.table);
+        if it == tables.end() { throw(parse_error("no table (q.table)$")); }
+        result: std::vector<row> = ();
+        for it*.second do (r) {
+            if !q.where || q.where*.eval(r) {
+                if q.columns.empty() {
+                    result.push_back(r);
+                } else {
+                    projected: row = ();
+                    for q.columns do (c) {
+                        if r.contains(c) { projected[c] = r.at(c); }
+                    }
+                    result.push_back(projected);
+                }
+            }
+        }
+        if q.order_by.has_value() {
+            key := q.order_by*;
+            std::stable_sort(result.begin(), result.end(), :(a: row, b: row) -> bool = {
+                return a.at(key$) < b.at(key$);
+            });
+        }
+        if q.limit.has_value() && result.ssize() > q.limit* {
+            result.resize(q.limit* as std::size_t);
+        }
+        return result;
+    }
+}
+
+print_rows: (rows: std::vector<row>) = {
+    for rows do (r) {
+        line: std::string = ();
+        for r do (kv) {
+            (copy k := kv.first, copy v := kv.second) {
+                if !line.empty() { line += ", "; }
+                line += k + "=" + show(v);
+            }
+        }
+        std::cout << "  { (line)$ }\n";
+    }
+    std::cout << "  ((rows.size())$ rows)\n";
+}
+
+main: () -> int = {
+    db: database = ();
+    add := :(name: std::string, age: i64, city: std::string) = {
+        r: row = ();
+        r["name"] = name;
+        r["age"] = age;
+        r["city"] = city;
+        db&$*.insert("people", r);
+    };
+    add("ada", 36, "london");
+    add("bob", 25, "paris");
+    add("cyd", 41, "london");
+    add("dee", 19, "rome");
+    add("eve", 25, "london");
+
+    queries: std::vector<std::string> = (
+        "SELECT * FROM people",
+        "SELECT name, age FROM people WHERE age >= 25 ORDER BY age",
+        "select name from people where city = 'london' and (age < 30 or age > 40)",
+        "SELECT name FROM people WHERE city != 'london' ORDER BY name LIMIT 1",
+        "SELECT name FROM people WHERE age = 'x'",
+        "SELECT name FROM people WHERE age",
+        "SELECT name FROM nowhere",
+        "SELECT name FROM people LIMIT 2 extra"
+    );
+    for queries do (text) {
+        std::cout << text << "\n";
+        try {
+            print_rows(db.run(text));
+        } catch (e: parse_error) {
+            std::cout << "  error: (e.message)$\n";
+        }
+    }
+
+    p: parser = (tokenize("a = 1 and b = 'x' or c > 3"));
+    e := p.parse_or();
+    std::cout << e*.describe() << " from (p.pos)$ tokens\n";
+    return 0;
+}

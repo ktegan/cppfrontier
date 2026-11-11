@@ -195,25 +195,28 @@ auto render_base(const type_id& type, bool aliases) -> std::string {
     }
 }
 
-// `in`, `copy`, ... parameters of a function type, as in a declaration.
+// `in`, `copy`, ... parameters of a function type, as in a declaration. An
+// unnamed one is only its type: Clang rejects an attribute in a function type
+// in a template argument, `std::function<void([[maybe_unused]] int)>`.
 auto render_function_parameter(const type_parameter& parameter, const type_id& type,
-                               std::size_t ordinal, bool aliases) -> std::string {
+                               bool aliases) -> std::string {
     const auto unnamed = parameter.name.empty() || parameter.name == "_";
-    const auto name = unnamed ? "unnamed_param_" + std::to_string(ordinal) : parameter.name;
+    const auto name = unnamed ? std::string{} : " " + parameter.name;
     const auto parsed = spell(type, aliases);
     const auto spelled = spelling(parsed);
-    auto result = std::string{unnamed ? "[[maybe_unused]] " : ""};
+    auto result = std::string{};
     // A `forward` parameter is diagnosed.
     switch (parameter.passing) {
     case passing_style::in:
-        if (parameter.dependent) return result + named_spelling(parsed, "const& " + name);
-        return result + "cpp2::impl::in<" + spelled + "> " + name;
-    case passing_style::in_ref: return result + named_spelling(parsed, "const& " + name);
-    case passing_style::copy: return result + named_spelling(parsed, name);
-    case passing_style::inout: return result + named_spelling(parsed, "& " + name);
-    case passing_style::out: return result + "cpp2::impl::out<" + spelled + "> " + name;
+        result = parameter.dependent ? named_spelling(parsed, "const&" + name)
+                                     : "cpp2::impl::in<" + spelled + ">" + name;
+        break;
+    case passing_style::in_ref: result = named_spelling(parsed, "const&" + name); break;
+    case passing_style::copy: result = unnamed ? spelled : named_spelling(parsed, parameter.name); break;
+    case passing_style::inout: result = named_spelling(parsed, "&" + name); break;
+    case passing_style::out: result = "cpp2::impl::out<" + spelled + ">" + name; break;
     case passing_style::move:
-    case passing_style::forward: return result + named_spelling(parsed, "&& " + name);
+    case passing_style::forward: result = named_spelling(parsed, "&&" + name); break;
     }
     return result;
 }
@@ -225,7 +228,7 @@ auto spell_function(const type_id& type, const std::string& pointers, bool alias
     for (std::size_t index = 0; index + 1 < type.children.size(); ++index) {
         if (!parameters.empty()) parameters += ", ";
         parameters += render_function_parameter(type.parameters[index], type.children[index],
-                                                index + 1, aliases);
+                                                aliases);
     }
     // The function's declarator goes where the return type's declarator names
     // its declaration, so a returned function pointer nests around it. A

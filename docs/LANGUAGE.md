@@ -409,8 +409,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Signature order.** After its parameters, a function declares `throws`,
   then `->` and its return type, then its contracts, then its `requires`
   clause; any other order is `signature-order` or `contract-after-requires`.
-- **Function expressions in member functions** capture `this` by reference,
-  for the members and member functions they name; a local or parameter of
+- **Function expressions in member functions** capture `this` by reference
+  when they name `this` or a non-static member, or a name that a base not
+  declared here may declare; a local or parameter of
   the member function needs `$`, as in any other function.
 - **Function expressions.** A function expression begins where an
   expression can begin, also after `is`, `inspect`, `if constexpr`, a loop's
@@ -605,7 +606,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   and `nullptr` among them), a function expression and an operand beginning
   with `-`, `+` or `!` are values; anything else is a type-id, so a variable
   is parenthesized, `x is (y)`: a name after `is` that names an object, a
-  parameter, an enumerator or a function declared here is `value-after-is`.
+  parameter, a value template parameter, an enumerator or a function
+  declared here is `value-after-is`.
   The value is one prefix expression, like the
   operands of binary operators, so `x is 1 + 1` is `(x is 1) + 1` and
   `x is 1 && y is 2` is two tests. Upstream takes the rest of the expression

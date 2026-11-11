@@ -4183,7 +4183,8 @@ private:
     }
 
     // `x is y`: a name after `is` is a type-id, so one that names an object,
-    // a parameter or a function declared here does not compile.
+    // a parameter, a value template parameter or a function declared here
+    // does not compile.
     auto check_value_after_is(const expression_text& text, const expression& pattern,
                               source_span span, scope_point point) -> void {
         auto name = std::string{};
@@ -4197,7 +4198,9 @@ private:
         using kind = scope_model::entry_kind;
         if (found == nullptr || (found->kind != kind::object && found->kind != kind::parameter &&
                                  found->kind != kind::statement_parameter &&
-                                 found->kind != kind::function)) {
+                                 found->kind != kind::function &&
+                                 (found->kind != kind::template_parameter ||
+                                  found->type.empty()))) {
             return;
         }
         diagnostics_.push_back({"value-after-is", diagnostic_severity::error,

@@ -86,6 +86,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   an unnamed object's, a local alias or a template argument, as the
   template's own parameters are, so `g: *(y: T) -> T = id<T>&` converts.
   Upstream emits `cpp2::impl::in<T>`, which `id<T>&` does not convert to.
+- A function type's unnamed parameter is only its type,
+  `std::function<void(cpp2::impl::in<int>)>` for `std::function<(_: int) -> void>`.
+  Upstream writes `[[maybe_unused]] cpp2::impl::in<int> unnamed_param_1`,
+  which Clang rejects in a template argument.
 - A pack of bases, `this: Ts...`, is a Cpp1 base pack expansion. Its
   initializer `= ()` is `Ts{}...`, `Ts... = ts...;` in a constructor is
   `Ts{ts}...`, and an assignment, written or generated, is the fold
@@ -714,8 +718,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A fundamental type name as an operand, as `double` in `v is int | double`,
   or parenthesized, as in `is (int)`, is `type-after-is` or
   `type-as-operand`; upstream emits Cpp1 that does not compile.
-- A name after `is` that names an object, a parameter, an enumerator or a
-  function declared here, as `y` in `x is y`, is `value-after-is`, which
+- A name after `is` that names an object, a parameter, a value template
+  parameter, an enumerator or a function declared here, as `y` in `x is y`, is `value-after-is`, which
   suggests `x is (y)`; upstream emits `is<y>(x)`, which does not compile.
 - An `inspect` result type that is deduced (`-> _`, `-> *const _`) or `void`
   is diagnosed, since each value converts to it; upstream emits Cpp1 that does
@@ -946,8 +950,11 @@ these differences.
   `v = { a, b }` and `v = {}`, which a converting assignment such as
   `operator=: (inout this, n: int)` takes as `0`.
 - A function expression in a member function with `this`, directly or
-  nested in others, captures `[this]`, so it reads members and calls member
-  functions by UFCS, and a local or parameter of the member function named
+  nested in others, captures `[this]` when its text names `this`, a
+  non-static data member or a member function with `this` (in an
+  interpolation too), or any name a base not declared here may declare, so
+  it reads members and calls member functions by UFCS; one that names none
+  captures nothing, which Clang's `-Wunused-lambda-capture` asks for. A local or parameter of the member function named
   without `$` is rejected by the Cpp1 compiler, as in any other function.
   Upstream captures `[&]` in the outermost one, which captures such a name by
   reference, so a stored lambda then dangles, and nothing in nested ones
@@ -1263,7 +1270,10 @@ these differences.
   upstream's overloads are ambiguous, and `x is T` is statically true, where
   upstream's is false for an optional or any (`as_same_type` port); and an integer
   or character literal `as` a class type converts as an object of its type
-  does, so `5 as S` compiles as `x as S` does (`as_literal_class` port). See
+  does, so `5 as S` compiles as `x as S` does (`as_literal_class` port); and
+  `pb as *D` for a pointer to a polymorphic base of `D` is
+  `dynamic_cast<D*>(pb)`, which upstream's runtime rejects as an unsafe
+  pointer conversion (`as_pointer_downcast` port). See
   [runtime/README.md](../runtime/README.md).
 - The runtime also carries additions and headers used only by experiments,
   listed in [runtime/README.md](../runtime/README.md). They do not change
