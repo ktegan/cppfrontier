@@ -439,7 +439,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   expression's own parameter or local, `:(y: int) = y$ + 1`, or a name
   bound in its body by an inspect alternative, a for-comprehension or a
   pattern test, is `capture-own-name`, unless the name is also declared
-  where the expression is written, whose declaration it then captures.
+  where the expression is written, whose declaration it then captures. In
+  a function expression nested in another, a capture of a parameter or
+  local of a function outside the outer expression is `invalid-capture`,
+  since it is not in scope where the capture is evaluated; the outer
+  expression captures it first, `y := y$;`.
 - **Virtual functions** may have an expression body. One that deduces its
   return type is `virtual-deduced-return`, since Cpp1 forbids it, and one
   with named returns is `virtual-named-returns`: each class would declare

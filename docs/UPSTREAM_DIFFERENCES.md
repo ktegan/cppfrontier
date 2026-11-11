@@ -560,8 +560,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   compile, or runs the assignment where the capture is taken.
 - A capture that names a parameter or local of its own function expression,
   `:(y: int) = y$ + 1`, is `capture-own-name`, since the capture is evaluated
-  where the function expression is written, outside it. Upstream emits a
-  capture of a name that is not declared there, which does not compile.
+  where the function expression is written, outside it. In a function
+  expression nested in another, a capture of a parameter or local of a
+  function outside the outer one is `invalid-capture`, since it is not in
+  scope there. Upstream emits both captures, which do not compile.
 - Contracts on a function without a body (a pure virtual or `@interface`
   function, a defaulted `operator==`) are `contract-without-body`, since
   they are checked in the body; upstream drops them silently.
