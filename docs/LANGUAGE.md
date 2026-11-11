@@ -304,7 +304,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `this->name` (`Base::name` for a static member, which may appear in a
   constant expression, and in a function without `this`, a default argument
   or a `requires` clause), since
-  Cpp1 does not look into a dependent base. A base is named where its type
+  Cpp1 does not look into a dependent base; a member template called with
+  template arguments takes `template` there, `this->template f<1>()`. A base is named where its type
   is declared, so a local or parameter with the base's name does not hide
   it. A name in a type, as `k` in
   `std::array<int, k>`, and a dependent base's nested type or type alias are

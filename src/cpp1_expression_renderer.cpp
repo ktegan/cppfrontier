@@ -453,6 +453,9 @@ private:
     // The names bound by the for-comprehension generators and inspect
     // alternatives (experiment `patterns`) enclosing the text being rendered.
     std::vector<std::string> bound_names_;
+    // The token of the name being rendered when template arguments follow it,
+    // which a base's qualifier names with `template`: `this->template f<1>`.
+    std::size_t template_name_ = std::string::npos;
 
     // The capture-default of a lambda in the rendered text, none outside a function.
     [[nodiscard]] auto capture_default() const -> std::string {
@@ -686,7 +689,9 @@ private:
             return "CPP2_TYPEOF";
         }
         if (!member && previous != "::" && next != "::") {
-            return base_member_qualifier(value.text) + cpp1_identifier(value.text);
+            auto qualifier = base_member_qualifier(value.text);
+            if (!qualifier.empty() && index == template_name_) qualifier += "template ";
+            return qualifier + cpp1_identifier(value.text);
         }
         return cpp1_identifier(value.text);
     }
@@ -981,8 +986,13 @@ private:
 
     auto render_name(const expression& node) -> std::string {
         if (is_marked_type(node.first)) return render_cpp1_expression_type(type_of(node));
-        return splice(node.first, node.last, node.children, name_texts(node),
-                      dependent_member_templates(node));
+        const auto saved = template_name_;
+        template_name_ = node.first + 1 < node.last && token(node.first + 1) == "<"
+            ? node.first : std::string::npos;
+        auto result = splice(node.first, node.last, node.children, name_texts(node),
+                             dependent_member_templates(node));
+        template_name_ = saved;
+        return result;
     }
 
     // The rendered template argument lists of a name. Template arguments

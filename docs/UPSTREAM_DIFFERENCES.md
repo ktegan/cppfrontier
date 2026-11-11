@@ -39,9 +39,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - In a template, an unqualified name of a data member or function of a
   Cpp2 base is `this->name`, or `Base::name` for a static one, as Cpp1 does
   not look into a dependent base, so
-  it hides a namespace's name as a base that is not dependent does;
+  it hides a namespace's name as a base that is not dependent does, and a
+  member template called with template arguments is `this->template f<1>()`;
   upstream emits the bare name, which does not compile or names the
-  namespace's (`dependent_base_members` port).
+  namespace's (`dependent_base_members`, `template_base_member_templates` ports).
 - The value of a type alias marks dependent names as other type positions do:
   `a: <H> type == H::rebind<int>;` is
   `using a = typename H::template rebind<int>;`, where upstream emits
