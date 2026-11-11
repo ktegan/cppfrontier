@@ -3699,18 +3699,20 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                     render_cpp1_type(member.type);
                 continue;
             }
-            // A helper base compares as its member does, for the type's
+            // A helper base compares as its member does, where the type has
             // defaulted comparisons. Each constructor of the type gives the
             // helper its member's default initializer, which may name the
             // type's members; without one, Cpp1's default constructor uses
             // the helper's own.
             if (!member.base_helper.empty()) {
+                const auto compared = std::ranges::any_of(declaration.members, is_defaulted_comparison);
                 helpers += "struct " + member.base_helper + " { " +
                     render_cpp1_type_declaration(member.type, render_name(member.name)) +
                     (member.body.empty() || has_constructor ? "" : " " +
                         render_object_initializer(member.body, expression_options)) +
-                    "; auto operator<=>(" + member.base_helper +
-                    " const&) const = default; };\n";
+                    (compared ? "; auto operator<=>(" + member.base_helper +
+                                    " const&) const = default; };\n"
+                              : "; };\n");
                 bases += (bases.empty() ? " : public " : ", public ") + member.base_helper;
             }
             const auto member_rendered = member.special_member !=
