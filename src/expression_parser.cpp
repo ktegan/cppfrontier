@@ -1061,10 +1061,16 @@ auto comma_list(const expression_text& text, const expression& node, bool list)
     -> std::optional<std::size_t> {
     // The parenthesized value of `throw` is checked by validation.
     if (node.first > 0 && text.tokens[node.first - 1].text == "throw") return std::nullopt;
-    const auto is_list = node.kind == expression_kind::group && node.children.size() > 1;
+    const auto is_list = node.kind == expression_kind::group && node.children.size() != 1;
     if (is_list && !list) return node.first;
     for (std::size_t index = 0; index < node.children.size(); ++index) {
         const auto last = index + 1 == node.children.size();
+        // An argument `()` is the parameter's default value.
+        const auto& child = node.children[index];
+        if (node.kind == expression_kind::call && index > 0 &&
+            child.kind == expression_kind::group && child.children.empty()) {
+            continue;
+        }
         const auto assigned = node.kind == expression_kind::assignment &&
             text.tokens[node.op].text == "=" && last;
         // An inspect alternative's tuple pattern and destructuring are checked

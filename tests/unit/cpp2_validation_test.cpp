@@ -329,6 +329,7 @@ TEST_CASE("a parenthesized for range is grouping unless it lists two or more ele
         "    for (v) do (e) { _ = e; }\n"
         "    for (v,) do (e) { _ = e; }\n"
         "    for ((v)) do (e) { _ = e; }\n"
+        "    for (((3, 4))) do (e) { _ = e; }\n"
         "    for (0, 1, 2) do (e) { _ = e; }\n"
         "    for (0, 1, 2,) do (e) { _ = e; }\n"
         "    x := (1 + 2,) * 3;\n"
@@ -339,7 +340,7 @@ TEST_CASE("a parenthesized for range is grouping unless it lists two or more ele
     CHECK(result.cpp1.find(": (v)) {") != std::string::npos);
     CHECK(result.cpp1.find(": { v }") == std::string::npos);
     CHECK(result.cpp1.find(": { v, }") == std::string::npos);
-    CHECK(result.cpp1.find(": ((v))) {") != std::string::npos);
+    CHECK(result.cpp1.find(": { 3, 4 }) {") != std::string::npos);
     CHECK(result.cpp1.find(": { 0, 1, 2 }) {") != std::string::npos);
     CHECK(result.cpp1.find(": { 0, 1, 2, }) {") != std::string::npos);
     CHECK(result.cpp1.find("auto x {(1 + 2) * 3};") != std::string::npos);

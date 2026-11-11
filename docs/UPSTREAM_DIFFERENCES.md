@@ -768,6 +768,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A list `(a, b)` used as an operand, argument, condition or index, including
   a Cpp1 comma fold `(e, ...)`, is `comma-operator`; upstream emits the Cpp1
   comma operator. See also nested lists below.
+- An empty list `()` is a value where a list is, and as an argument; as an
+  operand, condition or index (`1 + ()`, `x is ()`, `if ()`) it is
+  `empty-list`, and so is an empty `for` range, `for ()`. Upstream emits
+  `()`, which does not compile.
 - A loop's `next` clause is one expression, so `next (a += 1, b++)` is
   `next-clause-list`; upstream emits the Cpp1 comma operator. Experiment
   `next-list` runs each item in order.
@@ -991,7 +995,8 @@ these differences.
   it names the parameter.
 - `(x)` in expression position is grouping everywhere, including a `for`
   range, so `for (v) do` iterates over `v`; a list needs two or more elements,
-  or is a pack expansion, so `for (xs...) do` iterates the pack.
+  or is a pack expansion, so `for (xs...) do` iterates the pack, and
+  `for ((1, 2)) do` iterates the list `(1, 2)`.
   Upstream lowers any parenthesized range to a braced list, so `for (v) do`
   runs once over `{ v }`.
 - Cpp2 has no comma operator, so a parenthesized list inside a list is a

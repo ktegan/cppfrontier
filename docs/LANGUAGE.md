@@ -550,8 +550,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 
 ## Expressions
 
-- **`(x)` is grouping** everywhere, including a `for` range; a list needs two
-  or more elements, or is a pack expansion `(xs...)`. So in a function that
+- **`(x)` is grouping** everywhere, including a `for` range, so
+  `for ((1, 2))` iterates the list `(1, 2)`; a list needs two or more
+  elements, or is a pack expansion `(xs...)`. So in a function that
   deduces its return type, `return (x);` and `= (x);` return what `return x;`
   does: the parentheses never make a `-> forward _` return a reference. (A
   declared return type is initialized from `(x)` as `T{x}`; see "Constructors
@@ -561,6 +562,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   it is `comma-operator`, and inside a list it is a nested initializer. A
   sequence in one expression is a function expression, as in the fold
   `((:(_) = f(x$))(Is), ...)`.
+- **`()` is a default value** where a list goes, and as an argument, where
+  it takes the parameter's type. As an operand, condition or index it has
+  no type, and as a `for` range no element type: `1 + ()`, `x is ()`,
+  `if ()` and `for ()` are `empty-list`.
 - **Assignment is a statement**, never a value: `a = b = 3`, `x := a = 3`,
   `x := (b = 3)` and `g(a = 3)` are `chained-assignment`, and an `if`,
   `while` or `do` condition is never an assignment

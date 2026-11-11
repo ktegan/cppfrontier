@@ -1203,18 +1203,38 @@ auto block_parser::parse_loop_or_branch(const token& current, bool is_labeled_lo
                                    context.token_at(index).span, "expected a range after 'for'");
         }
         if (condition_begin != index) {
-            const auto condition_end = index - 1;
+            const auto range = current_statement->kind == statement_kind::for_statement;
+            auto first = condition_begin;
+            auto last = index - 1;
+            // Parentheses around a parenthesized range group it: `for ((1, 2))`
+            // iterates the list `(1, 2)`.
+            const auto encloses = [&](std::size_t open, std::size_t close) {
+                return context.token_at(open).text == "(" &&
+                    bracket_close(tokens, open, close + 1) == close;
+            };
+            while (range && first + 2 < last && encloses(first, last) &&
+                   encloses(first + 1, last - 1)) {
+                ++first;
+                --last;
+            }
             condition = context.expression(context.source_at(
-                context.token_at(condition_begin).span.begin, context.token_at(condition_end).span.end),
-                context.token_at(condition_begin).span.begin);
+                context.token_at(first).span.begin, context.token_at(last).span.end),
+                context.token_at(first).span.begin);
             // A range is a value, possibly a list; a root assignment condition
             // is reported above. An `if constexpr` condition binds nothing.
-            const auto range = current_statement->kind == statement_kind::for_statement;
             const auto binds = !range &&
                 !(current_statement->is<statement::if_form>() &&
                   current_statement->as<statement::if_form>().is_constexpr);
-            context.diagnose_juxtaposition(condition, condition_begin, index, !range, range,
-                                           binds ? &bindings : nullptr);
+            if (range && last == first + 1 && context.token_at(first).text == "(") {
+                context.add_diagnostic("empty-list", diagnostic_severity::error,
+                                       context.token_at(first).span,
+                                       "an empty list '()' has no elements to iterate, nor "
+                                       "an element type - write the range");
+            }
+            else {
+                context.diagnose_juxtaposition(condition, first, last + 1, !range, range,
+                                               binds ? &bindings : nullptr);
+            }
         }
         if (context.token_at(index).text == "next") {
             ++index;

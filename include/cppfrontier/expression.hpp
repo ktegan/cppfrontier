@@ -181,6 +181,7 @@ struct inspect_alternative final {
 // comma operator, takes one value: an operand, argument, condition or index.
 // A list is a value after an assignment's or a typed value's `=`, as a list
 // item, as a for range, as a tuple pattern, and as `text` itself when `list`.
+// So is an empty list `()`, which is also a value as an argument.
 [[nodiscard]] auto find_comma_list(const expression_text& text, bool list)
     -> std::optional<std::size_t>;
 

@@ -1239,7 +1239,9 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
         return found;
     }
     if (const auto group = find_comma_list(tree, list)) {
-        auto found = problem("comma-operator", *group);
+        auto found = problem(tree.tokens[*group + 1].text == ")" ? "empty-list"
+                                                                  : "comma-operator",
+                             *group);
         if (*group > 0 && (tree.tokens[*group - 1].text == "*" ||
                            tree.tokens[*group - 1].text == "&")) {
             found.after = tree.tokens[*group - 1].text;
@@ -1608,6 +1610,10 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                                          "or a ';' after it?"}
                            : std::string{"a braced list '{...}' is not Cpp2; write '(...)' or a "
                                          "typed value ':T = (...)'"}
+                   : code == "empty-list"
+                       ? std::string{"an empty list '()' is a default value, which goes only "
+                                     "where a list or an argument does - write a typed value "
+                                     "':T = ()'"}
                    : code == "comma-operator"
                        ? problem->after.empty()
                            ? std::string{"Cpp2 has no comma operator, and a list '(a, b)' is "
