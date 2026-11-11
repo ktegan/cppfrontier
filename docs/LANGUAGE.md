@@ -668,7 +668,14 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **UFCS member-only calls.** `x.f(args)` is the member call `x.f(args)`
   when `f` finds an object it cannot call: the object `x.f()` initializes,
   or, in a function expression, an automatic local or parameter of an
-  enclosing function, which the function expression cannot name.
+  enclosing function, which the function expression cannot name. It is also
+  the member call when `f` finds member functions of an enclosing type that
+  all have `this` and none of which takes `x, args` by count: there the
+  fallback `f(x, args)` could only call one of them, since Cpp1 lookup that
+  finds a member skips argument-dependent lookup. So
+  `size: (this) -> _ = items.size();` is `items.size()`, which Clang also
+  compiles, where the fallback would name the `size` being deduced, and
+  `m.scale()` stays a UFCS call where `scale: (this, x: int)` is a member.
 - **Qualified UFCS.** When `N::f` resolves to a function with a `this`
   parameter of a type this translation unit declares (`N` may be an alias
   of one or of a specialization of one, and the name may begin with `::`), or `N` is a base the

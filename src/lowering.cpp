@@ -6395,8 +6395,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     // its interpolations and the captures of the lambdas nested in it
     // included, names `this`, a non-static data member or member function of
     // a type, or a name that a base not declared here may declare, outside an
-    // unevaluated operand. A name after `.` that is not called names a member
-    // of that object. Its own
+    // unevaluated operand. A name after `.` that is not called, or that the
+    // call makes a member call, names a member of that object. Its own
     // captures are evaluated outside it, and its text has none.
     const auto captures_this = [&](const ir_declaration& lambda) {
         if (!in_member_with_this(lambda)) return false;
@@ -6435,6 +6435,30 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             }
             return names_member(value.text, value.span.begin);
         };
+        // `x.f(args)`, with `call` at its `(`, is the member call when `f`
+        // finds only member functions with `this` that do not take `x, args`.
+        const auto only_member_calls = [&](const token& value, auto call) {
+            if ((*call)->text != "(") return false;
+            auto count = std::size_t{1};
+            auto depth = 0;
+            auto empty = true;
+            for (auto current = std::next(call); current != source_tokens.end(); ++current) {
+                const auto& text = (*current)->text;
+                if (depth == 0 && (text == ")" || text == "]" || text == "}")) break;
+                if (text == "(" || text == "[" || text == "{") ++depth;
+                else if (text == ")" || text == "]" || text == "}") --depth;
+                else if (depth == 0 && text == "...") return false;
+                if (depth == 0 && text == ",") {
+                    empty = true;
+                    continue;
+                }
+                if (empty) ++count;
+                empty = false;
+            }
+            const auto* found = scopes.lookup(value.text, scopes.at(value.span.begin));
+            if (found != nullptr) found = scopes.resolve(*found);
+            return found != nullptr && scopes.no_member_takes(*found, count);
+        };
         auto pending = std::vector<token>{};
         const auto first = std::lower_bound(source_tokens.begin(), source_tokens.end(),
             at(lambda.span.begin), [&](const token* value, const auto& position) {
@@ -6446,7 +6470,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             const auto next = std::next(current);
             if (current != first && (*std::prev(current))->text == "." &&
                 (next == source_tokens.end() ||
-                 ((*next)->text != "(" && (*next)->text != "<"))) {
+                 ((*next)->text != "(" && (*next)->text != "<") ||
+                 only_member_calls(value, next))) {
                 continue;
             }
             // An unevaluated operand needs no capture.

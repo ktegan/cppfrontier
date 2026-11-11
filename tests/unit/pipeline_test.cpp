@@ -2884,8 +2884,8 @@ TEST_CASE("member calls lower to UFCS macros", "[ufcs]") {
         "    std::cout << a << b << c << d << e << p << x.size();\n"
         "}\n");
     INFO(cpp1);
-    CHECK(cpp1.find("return CPP2_UFCS(f)((*this)) + f();") != std::string::npos);
-    CHECK(cpp1.find("CPP2_UFCS(f)(o) + o.f()") != std::string::npos);
+    CHECK(cpp1.find("return (*this).f() + f();") != std::string::npos);
+    CHECK(cpp1.find("o.f() + o.f()") != std::string::npos);
     CHECK(cpp1.find("CPP2_UFCS(push_back)(x, 3);") != std::string::npos);
     CHECK(cpp1.find("CPP2_UFCS_TEMPLATE(front<int>)(x)") != std::string::npos);
     CHECK(cpp1.find("ns::g(x)") != std::string::npos);
@@ -3521,6 +3521,40 @@ TEST_CASE("UFCS calls an operator function by its full name", "[review][ufcs]") 
     CHECK(cpp1.find("CPP2_UFCS(operator==)(x, y)") != std::string::npos);
 }
 
+TEST_CASE("a UFCS call of a name that finds only member functions with this is a member call",
+          "[pipeline][hunt]") {
+    // The fallback `f(x)` could only call the enclosing type's `f`, which Clang
+    // rejects before its deduced return type is deduced, unless an `f` takes `x`.
+    const auto result = cppfrontier::translator{}.translate_source(
+        "owner: type = { get: (this, h: int) -> int = h; }\n"
+        "handle: type = {\n"
+        "    o: owner = ();\n"
+        "    items: std::vector<int> = ();\n"
+        "    get: (this) -> _ = o.get(1);\n"
+        "    size: (this) -> _ = items.size();\n"
+        "    make: (x: int) -> handle = { _ = x; return (); }\n"
+        "    make: (this) -> handle = (1).make();\n"
+        "    count: (this) -> _ = :(v: std::vector<int>) -> _ = v.size();(items);\n"
+        "    scale: (this, x: int, y: int = 1) -> int = x * y;\n"
+        "    scaled: (this, m: int) -> int = m.scale() + m.scale(2) + :(n: int) -> _ = n.scale();(m);\n"
+        "    sum: (this, xs...: int) -> int = (0 + ... + xs);\n"
+        "    summed: (this, m: int) -> int = m.sum(1, 2);\n"
+        "}\n");
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    CHECK(result.cpp1.find("{ return o.get(1); }") != std::string::npos);
+    CHECK(result.cpp1.find("{ return items.size(); }") != std::string::npos);
+    // An overload without `this` keeps the fallback.
+    CHECK(result.cpp1.find("CPP2_UFCS(make)((1))") != std::string::npos);
+    // The function expression calls `v.size()` and needs no `this`.
+    CHECK(result.cpp1.find("[](cpp2::impl::in<std::vector<int>> v) -> auto { return v.size(); }") !=
+          std::string::npos);
+    // `scale(m)`, `scale(m, 2)` and `sum(m, 1, 2)` call the members.
+    CHECK(result.cpp1.find("CPP2_UFCS(scale)(m) + CPP2_UFCS(scale)(m, 2) + [this](cpp2::impl::in<int> n) "
+                           "-> auto { return CPP2_UFCS(scale)(n); }(m)") != std::string::npos);
+    CHECK(result.cpp1.find("return CPP2_UFCS(sum)(m, 1, 2);") != std::string::npos);
+}
+
 TEST_CASE("a UFCS function name is not a member of a move this receiver", "[review][last-use]") {
     const auto cpp1 = last_use_output(
         "X: type = {\n"
@@ -3530,8 +3564,8 @@ TEST_CASE("a UFCS function name is not a member of a move this receiver", "[revi
         "    h: (move this) -> int = this.g();\n"
         "}\n");
     INFO(cpp1);
-    CHECK(cpp1.find("return CPP2_UFCS(size)(o);") != std::string::npos);
-    CHECK(cpp1.find("return CPP2_UFCS(g)(cpp2::move((*this)));") != std::string::npos);
+    CHECK(cpp1.find("return o.size();") != std::string::npos);
+    CHECK(cpp1.find("return cpp2::move((*this)).g();") != std::string::npos);
 }
 
 TEST_CASE("postconditions are checked after a returned value is computed", "[review][last-use]") {

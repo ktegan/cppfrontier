@@ -359,6 +359,11 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   free-call test names uncaptured. When `f` in `y.f<T>()` finds an object,
   the call is `y.template f<T>()`, where upstream's
   `CPP2_UFCS_TEMPLATE(f<T>)` does not compile (#889).
+- `x.f(args)` is the member call `x.f(args)` when `f` finds member functions
+  of an enclosing type that all have `this` and none of which takes `x, args`
+  by count, so that the fallback `f(x, args)` could not call them. Upstream
+  emits `CPP2_UFCS(f)(x, args)`, which Clang rejects when that `f` has a
+  deduced return type not yet deduced, as in `size: (this) -> _ = items.size();`.
 - A constructor or destructor with an expression body emits the expression as
   a statement, not a `return` (#822).
 - A body-less virtual destructor, `operator=: (virtual move this);`, is pure

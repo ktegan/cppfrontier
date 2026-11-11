@@ -528,7 +528,7 @@ TEST_CASE("a move function moves only at the definite last use of that",
         REQUIRE_FALSE(result.has_errors());
         // A use of `that` as a whole keeps the generated defaults copies.
         CHECK(result.cpp1.find(": a{that.a}, b{that.b}, id{that.id}") != std::string::npos);
-        CHECK(result.cpp1.find("auto x {CPP2_UFCS(get)(cpp2::move(that))};") !=
+        CHECK(result.cpp1.find("auto x {cpp2::move(that).get()};") !=
               std::string::npos);
         CHECK(compile_check(result.cpp1));
     }

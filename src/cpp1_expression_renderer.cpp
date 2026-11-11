@@ -1658,7 +1658,9 @@ private:
     // the member can be meant when `f` finds an object whose initializer this
     // is (#550, #863, #864), or a local of a function outside the enclosing
     // function expression, which cannot name it, or when `f<T>` names an
-    // object, which is not a template (#889).
+    // object, which is not a template (#889), or when `f` finds member
+    // functions with `this` of an enclosing type, none of which takes `x,
+    // args`: `f(x, args)` could only call one of them.
     [[nodiscard]] auto call_kind_of(const expression& node) const -> call_kind {
         const auto& callee = node.children.front();
         if (callee.kind != expression_kind::member || token(callee.op) != "." ||
@@ -1691,6 +1693,13 @@ private:
             (found->kind == kind::object || found->kind == kind::parameter ||
              found->kind == kind::statement_parameter)) {
             return call_kind::member_template;
+        }
+        const auto expands = std::any_of(node.children.begin() + 1, node.children.end(),
+            [&](const expression& argument) {
+                return argument.kind == expression_kind::postfix && token(argument.op) == "...";
+            });
+        if (!expands && options_.scopes->no_member_takes(*found, node.children.size())) {
+            return templated ? call_kind::member_template : call_kind::member;
         }
         return call_kind::ufcs;
     }
