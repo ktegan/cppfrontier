@@ -3,7 +3,9 @@
 // `T const&`, as the template's own parameters are. That holds for every type
 // written in the template: a local's type, an unnamed object's type
 // `:*(y: T) -> T = f`, a local alias and a template argument in an
-// expression, also in a function expression's own template.
+// expression, also in a function expression's own template. A function
+// expression written in the template passes such a parameter the same way, in
+// its own parameters and in the function types written in it.
 id: <T> (x: T) -> T = x;
 twice: <T> (x: T) -> T = x * 2;
 call: <T> (x: T, f: *(y: T) -> T = id<T>&) -> T = {
@@ -16,7 +18,17 @@ call: <T> (x: T, f: *(y: T) -> T = id<T>&) -> T = {
     return g(x) + h(x) + k[1](x) + m(x) + n[0](x) +
         std::function<(y: T) -> T>(f)(x);
 }
+nested: <T> (x: T) -> T = {
+    l := :() -> T = {
+        p: *(y: T) -> T = id<T>&;
+        return p(x$);
+    };
+    m := :(g: *(y: T) -> T) -> T = g(x$);
+    q: *(y: T) -> T = :(y: T) -> T = y + 1;
+    return l() + m(twice<T>&) + q(x);
+}
 main: () = {
+    std::cout << nested(3) << "\n";
     std::cout << call(1) << " " << call<long>(2, twice<long>&) << "\n";
     l := :<U> (u: U) -> U = {
         p := :*(y: U) -> U = id<U>&;

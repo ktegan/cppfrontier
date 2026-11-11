@@ -291,7 +291,7 @@ TEST_CASE("a function expression in a template names its dependent types with ty
         "    h := :() -> T::value_type = 3;\n"
         "    return g(v.front()) + h();\n"
         "}\n");
-    CHECK(cpp1.find("[](cpp2::impl::in<typename T::value_type> x) -> int") != std::string::npos);
+    CHECK(cpp1.find("[](typename T::value_type const& x) -> int") != std::string::npos);
     CHECK(cpp1.find("[]() -> typename T::value_type") != std::string::npos);
 }
 

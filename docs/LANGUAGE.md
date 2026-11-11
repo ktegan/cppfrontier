@@ -325,7 +325,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   of the template's parameters is `T const&`, as the template's own
   parameters are, so `id<T>&` converts to `*(x: T) -> T`, in every type
   written there: a local's, an unnamed object's (`:*(x: T) -> T = f`), a
-  local alias and a template argument.
+  local alias and a template argument. A function expression written there
+  passes such an `in` parameter as `T const&` too, in its own parameters and
+  in the function types written in it, so `:(x: T) -> T = x` converts to
+  `*(x: T) -> T`.
 - **Constraints.** For `_ is C<...>`, when `C` is declared in this
   translation unit, the translator checks what needs no C++ semantics: `C` is
   a concept, its first parameter takes a type, and it accepts the written

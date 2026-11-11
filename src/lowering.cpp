@@ -467,6 +467,16 @@ auto is_dependent_parameter_type(const declaration_signature& declaration, const
         mentions_template_parameter(declaration.template_parameters, type);
 }
 
+// A function expression's type naming a template parameter of a function
+// template it is written in, which is `T const&` as in that function and in
+// every function type written there.
+auto names_enclosing_function_template_parameter(const ir_declaration& declaration,
+                                                 const type_id& type) -> bool {
+    const auto& names = declaration.enclosing_function_template_names;
+    return std::any_of(names.begin(), names.end(),
+        [&](const std::string& name) { return mentions_name(type, name); });
+}
+
 auto is_member_that(const ir_declaration& declaration, std::size_t index) -> bool {
     return declaration.scope == declaration_scope::type_scope && index == 1 &&
         that_parameter(declaration) != nullptr;
@@ -1984,6 +1994,7 @@ auto render_function_parameters(const ir_declaration& declaration, bool with_def
             !is_dependent_parameter_type(declaration, parsed_parameter.type) &&
             !mentions_template_parameter(declaration.owner_template_parameters,
                                          parsed_parameter.type) &&
+            !names_enclosing_function_template_parameter(declaration, parsed_parameter.type) &&
             !is_member_that(declaration, index)) {
             result += prefix + "cpp2::impl::in<" + type + "> " + name;
             continue;

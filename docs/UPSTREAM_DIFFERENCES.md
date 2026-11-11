@@ -84,8 +84,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - In a function template, a function type's `in` parameter that names a
   template parameter is `T const&` in every type written there, a local's,
   an unnamed object's, a local alias or a template argument, as the
-  template's own parameters are, so `g: *(y: T) -> T = id<T>&` converts.
-  Upstream emits `cpp2::impl::in<T>`, which `id<T>&` does not convert to.
+  template's own parameters are, so `g: *(y: T) -> T = id<T>&` converts. A
+  function expression written there passes its own such parameters the same
+  way, so `:(y: T) -> T = y` converts too. Upstream emits
+  `cpp2::impl::in<T>`, which `id<T>&` does not convert to.
 - A function type's unnamed parameter is only its type,
   `std::function<void(cpp2::impl::in<int>)>` for `std::function<(_: int) -> void>`.
   Upstream writes `[[maybe_unused]] cpp2::impl::in<int> unnamed_param_1`,
