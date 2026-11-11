@@ -6394,8 +6394,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     // A lambda in a member function with `this` captures `this` when its text,
     // its interpolations and the captures of the lambdas nested in it
     // included, names `this`, a non-static data member or member function of
-    // a type, or a name that a base not declared here may declare. A name
-    // after `.` that is not called names a member of that object. Its own
+    // a type, or a name that a base not declared here may declare, outside an
+    // unevaluated operand. A name after `.` that is not called names a member
+    // of that object. Its own
     // captures are evaluated outside it, and its text has none.
     const auto captures_this = [&](const ir_declaration& lambda) {
         if (!in_member_with_this(lambda)) return false;
@@ -6446,6 +6447,18 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             if (current != first && (*std::prev(current))->text == "." &&
                 (next == source_tokens.end() ||
                  ((*next)->text != "(" && (*next)->text != "<"))) {
+                continue;
+            }
+            // An unevaluated operand needs no capture.
+            if (next != source_tokens.end() && (*next)->text == "(" &&
+                (value.text == "decltype" || value.text == "type_of" || value.text == "sizeof" ||
+                 value.text == "alignof" || value.text == "noexcept")) {
+                current = next;
+                for (auto depth = 0; current != source_tokens.end(); ++current) {
+                    depth += (*current)->text == "(" ? 1 : (*current)->text == ")" ? -1 : 0;
+                    if (depth == 0) break;
+                }
+                if (current == source_tokens.end()) break;
                 continue;
             }
             if (needs_this(value)) return true;

@@ -4686,6 +4686,23 @@ TEST_CASE("a function expression in a member function captures this only to name
           std::string::npos);
 }
 
+TEST_CASE("a function expression that names a member only in an unevaluated operand "
+          "captures nothing", "[pipeline][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "s: type = {\n"
+        "    n: int = 2;\n"
+        "    f: (this) -> int = {\n"
+        "        a := :(x: int) -> int = x + unchecked_narrow<int>(sizeof(n) + alignof(decltype(n)));\n"
+        "        b := :(x: int) -> type_of(n) = x + unchecked_narrow<int>(sizeof(n)) + n;\n"
+        "        return a(1) + b(2);\n"
+        "    }\n"
+        "}\n");
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    CHECK(result.cpp1.find("auto a {[](cpp2::impl::in<int> x)") != std::string::npos);
+    CHECK(result.cpp1.find("auto b {[this](cpp2::impl::in<int> x)") != std::string::npos);
+}
+
 TEST_CASE("a deduced move statement or loop parameter takes only an rvalue, and a typed "
           "forward one a value convertible to its type", "[pipeline][hunt]") {
     const auto result = cppfrontier::translator{}.translate_source(
