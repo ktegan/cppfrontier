@@ -7,7 +7,7 @@
 
 f: <N: int> (a: std::array<int, 12 / N>) -> int = a.ssize();
 k: <T> (x: T) -> decltype(x as int) = x as int;
-m: <T> (x: T) -> int requires (sizeof(T) as std::size_t) > 1u = 2;
+m: <T> (x: T) -> int requires (sizeof(T) as std::size_t) > 1u = { _ = x; return 2; }
 n: <N: i64> (a: std::array<int, N as std::size_t>) -> i64 = N * a.ssize();
 
 main: () = {
