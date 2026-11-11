@@ -566,6 +566,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   it takes the parameter's type. As an operand, condition or index it has
   no type, and as a `for` range no element type: `1 + ()`, `x is ()`,
   `if ()` and `for ()` are `empty-list`.
+  A list has no type of its own, so a function that deduces its return type
+  (`-> _`, `-> forward _`, or none with an expression body) cannot return
+  one: `f: () -> _ = (1, 2);` and `return ();` there are
+  `deduced-return-list`. A declared return type, `-> T`, takes it.
 - **Assignment is a statement**, never a value: `a = b = 3`, `x := a = 3`,
   `x := (b = 3)` and `g(a = 3)` are `chained-assignment`, and an `if`,
   `while` or `do` condition is never an assignment
