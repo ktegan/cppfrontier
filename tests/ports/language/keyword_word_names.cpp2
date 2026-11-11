@@ -1,6 +1,9 @@
 // Source: declarations.md "Names": `type`, `in`, `next`, `move` and
 // `forward` can name objects, and such a name is an operand, so a `*` or `&`
-// after it is binary, as in upstream.
+// after it is binary, as in upstream. Such a name may be captured, `type$`
+// and `next&$`, in a function expression and in a postcondition, and a
+// function expression's parameter or named return value so named is its own.
+bump: (inout type: int) post(type == type$ + 1) = { type += 1; }
 main: () = {
     move := 3;
     forward := 4;
@@ -9,4 +12,15 @@ main: () = {
     next := 7;
     std::cout << move * 2 << " " << forward * 2 << " " << (move & forward) << " ";
     std::cout << type * in << " " << (next & 3) << " " << move - 1 << "\n";
+    bump(type);
+    sum := :() = type$ + in$ + next$;
+    step := :() = { next&$*++; };
+    step();
+    said := :() -> std::string = "(type$)$ (next$)$";
+    std::cout << sum() << " " << next << " " << said() << "\n";
+    inc := :(inout type: int) post(type == type$ + 1, "type was (type$)$") = { type += 1; };
+    add := :(n: int) -> (next: int = 100) post(next == next$ + n) = { next += n; };
+    a := 1;
+    inc(a);
+    std::cout << a << " " << add(5) << " " << type << " " << next << "\n";
 }
