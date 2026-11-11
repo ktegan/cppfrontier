@@ -1039,8 +1039,9 @@ leaves open.
   comment follows it on its line. Every `#include` line is copied, each
   repetition included, except one of a header the generated code already
   includes, such as `"cpp2util.h"` or an inferred standard header.
-- **`#if` branches.** Only the first branch of an `#if` counts Cpp1 braces,
-  as if it were taken. Cpp2 declarations inside `#if` branches are
+- **`#if` branches.** Each branch of an `#if` counts Cpp1 braces from the
+  depth at the `#if`, and the first branch's set the depth after the
+  `#endif`, as if it were taken. Cpp2 declarations inside `#if` branches are
   unconditional.
 - **Declaration starts.** A line outside Cpp1 braces begins a Cpp2
   declaration when it begins with a name, or `operator` and its symbol,

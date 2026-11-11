@@ -360,7 +360,7 @@ TEST_CASE("only a one-line using-declaration begins Cpp2", "[source][model][usin
     }
 }
 
-TEST_CASE("only the first branch of a conditional counts Cpp1 braces",
+TEST_CASE("only the first branch of a conditional sets the Cpp1 braces after it",
           "[source][model][preprocessor][review]") {
     using cppfrontier::source_category;
     const auto source = cppfrontier::source_text::from_bytes(
@@ -385,6 +385,32 @@ TEST_CASE("only the first branch of a conditional counts Cpp1 braces",
     CHECK(lines[8].in_later_branch);
     CHECK_FALSE(lines[10].in_later_branch);
     CHECK(lines[12].category == source_category::cpp2);
+}
+
+TEST_CASE("each branch of a conditional counts its Cpp1 braces from the #if",
+          "[source][model][preprocessor][hunt]") {
+    using cppfrontier::source_category;
+    const auto source = cppfrontier::source_text::from_bytes(
+        "#if A\n"
+        "int g() { return 1; }\n"
+        "#else\n"
+        "int g() {\n"
+        "  retry: return 2;\n"
+        "}\n"
+        "#endif\n"
+        "#ifdef B\n"
+        "namespace n {\n"
+        "#else\n"
+        "struct s {\n"
+        "  more: int b;\n"
+        "#endif\n"
+        "}\n"
+        "f: () -> int = g();\n");
+    const auto& lines = source.lines();
+    REQUIRE(lines.size() == 15);
+    CHECK(lines[4].category == source_category::cpp1);
+    CHECK(lines[11].category == source_category::cpp1);
+    CHECK(lines[14].category == source_category::cpp2);
 }
 
 TEST_CASE("a line that begins inside a block comment a Cpp1 code line opened does not begin Cpp2",

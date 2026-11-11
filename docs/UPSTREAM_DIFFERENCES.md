@@ -1313,8 +1313,9 @@ these differences.
   documented forms `using a::b;` and `using a::_;` on one line. Other forms
   (`using a = b;`, `using namespace n;`, `using enum E;`, `using a::b, c::d;`)
   are Cpp1. Upstream treats every `using` line as Cpp1.
-- Only the first branch of an `#if`/`#elif`/`#else` counts Cpp1 braces, as
-  if it were taken. Upstream counts every branch, and counts once when every
+- Each branch of an `#if`/`#elif`/`#else` counts Cpp1 braces from the depth
+  at the `#if`, and only the first branch's set the depth after the
+  `#endif`, as if it were taken. Upstream counts every branch, and counts once when every
   branch, `#else` included, opens the same number.
 - A line that declares a qualified name as Cpp2, `a::b: namespace = { }`,
   is Cpp2 and diagnosed (`qualified-declaration-name`); upstream copies it as

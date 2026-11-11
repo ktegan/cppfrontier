@@ -1,0 +1,26 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2: each branch of an `#if` reads
+// its Cpp1 braces from the depth at the `#if`, so a label in a function of a
+// later branch stays Cpp1, and the first branch sets the depth after it.
+#include <iostream>
+#if 1
+int g() { return 1; }
+#else
+int g() {
+  retry: return 2;
+}
+#endif
+#if 1
+namespace n {
+#elif defined(NOT_DEFINED)
+struct s {
+  int a;
+  more: int b;
+#else
+struct t {
+#endif
+  inline int h() { return 3; }
+}
+f: () -> int = g() + n::h();
+main: () = {
+    std::cout << f() << "\n";
+}
