@@ -4,13 +4,13 @@
 // operand, condition or index it has no type, and an empty `for` range has
 // no element type. Upstream emits `()`, `1 + ()` or `{}`, which does not
 // compile.
-// expect-error: (15,14): error: an empty list '()' is a default value, which goes only where a list or an argument does
-// expect-error: (16,16): error: an empty list '()' is a default value, which goes only where a list or an argument does
-// expect-error: (17,10): error: an empty list '()' is a default value, which goes only where a list or an argument does
-// expect-error: (18,8): error: an empty list '()' is a default value, which goes only where a list or an argument does
-// expect-error: (19,14): error: an empty list '()' is a default value, which goes only where a list or an argument does
-// expect-error: (20,10): error: an empty list '()' is a default value, which goes only where a list or an argument does
-// expect-error: (21,10): error: an empty list '()' has no elements to iterate, nor an element type
+// expect-error: (15,14): error: an empty list '()' has no type here
+// expect-error: (16,16): error: an empty list '()' has no type here
+// expect-error: (17,10): error: an empty list '()' has no type here
+// expect-error: (18,8): error: an empty list '()' has no type here
+// expect-error: (19,14): error: an empty list '()' has no type here
+// expect-error: (20,10): error: an empty list '()' has no type here
+// expect-error: (21,10): error: an empty list '()' has no type here
 main: () = {
     x := 1 + ();
     b := x is (());

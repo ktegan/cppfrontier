@@ -770,6 +770,13 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A list `(a, b)` used as an operand, argument, condition or index, including
   a Cpp1 comma fold `(e, ...)`, is `comma-operator`; upstream emits the Cpp1
   comma operator. See also nested lists below.
+- An operator, call or member access after a pack expansion, `xs... is int`
+  or `xs... + 1`, is `expansion-operand`, and a parenthesized expansion
+  `(xs...)` as an operand or argument is `comma-operator`; upstream emits
+  them, so `xs... is int` passes every element to one `is` test and the
+  rest do not compile.
+  A fold written as a call's argument list, `f(xs + ...)`, is
+  `fold-argument`; upstream emits `f((xs + ...))`.
 - An empty list `()` is a value where a list is, and as an argument; as an
   operand, condition or index (`1 + ()`, `x is ()`, `if ()`) it is
   `empty-list`, and so is an empty `for` range, `for ()`. Upstream emits

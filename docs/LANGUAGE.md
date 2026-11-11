@@ -596,6 +596,15 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `misleading-postfix-spacing`. A fold over `*` or `&` is a left fold,
   `(... * xs)`; with an initial value, fold the compound assignment,
   `(r *= ... *= xs)`.
+- **An expansion ends its list item.** `xs...` expands the whole list item
+  before the `...`, as in Cpp1, so `f(1 + xs...)` and `f(-xs...)` are
+  `f((1 + xs)...)` and `f((-xs)...)`. An operator, call or member access
+  after it, `xs... + 1`, `xs... is int` or `xs....size()`, is
+  `expansion-operand`, and a parenthesized expansion `(xs...)` is a list,
+  which an operand or argument is not (`comma-operator`). `xs...[i]` indexes
+  the pack. `move xs...` and `forward xs...` pass each element so.
+- **A fold has its own parentheses**, also as the only argument of a call:
+  `f(xs + ...)` is `fold-argument`; write `f((xs + ...))`.
 - **Arithmetic on an address.** `x&` is a pointer, so `x& + 1`, `1 + x&`,
   `x&[i]`, `x&++` and the parenthesized `(x&) - 1` are `pointer-arithmetic`,
   as on a pointer object. So are `(p) + 1` and `pp* - 1` for a `**int pp`,

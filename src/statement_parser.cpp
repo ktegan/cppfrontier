@@ -1228,8 +1228,9 @@ auto block_parser::parse_loop_or_branch(const token& current, bool is_labeled_lo
             if (range && last == first + 1 && context.token_at(first).text == "(") {
                 context.add_diagnostic("empty-list", diagnostic_severity::error,
                                        context.token_at(first).span,
-                                       "an empty list '()' has no elements to iterate, nor "
-                                       "an element type - write the range");
+                                       "an empty list '()' has no type here - it is a "
+                                       "default value where a list of a known type or an "
+                                       "argument goes; write a typed value ':T = ()'");
             }
             else {
                 context.diagnose_juxtaposition(condition, first, last + 1, !range, range,

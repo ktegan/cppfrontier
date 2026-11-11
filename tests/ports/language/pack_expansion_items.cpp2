@@ -1,0 +1,20 @@
+// Source: common.md: `...` expands a pack, and the expansion ends the list
+// item it expands, so an operator before it applies to each element:
+// `1 + xs...` and `-xs...` are `(1 + xs)...` and `(-xs)...`, as in Cpp1.
+// A parenthesized expansion `(xs...)` is a list, which a list nested in it
+// initializes, `((xs...), (xs..., 3))`. `xs...[i]` indexes the pack.
+print: (forward a...: _) = {
+    (std::cout << ... << (std::to_string(a) + " "));
+    std::cout << "\n";
+}
+f: <Ts...: type> (xs...: Ts) = {
+    print((xs is int)...);
+    print(1 + xs...);
+    print(-xs...);
+    print((xs * 2)...);
+    v: std::vector<std::vector<int>> = ((xs...), (xs..., 3));
+    print(v.size(), v[0].size(), v[1].size());
+    w: std::vector<int> = ((xs...));
+    print(w.size(), (:std::vector<int> = (xs...)).size(), sizeof...(xs));
+}
+main: () = f(1, 2);

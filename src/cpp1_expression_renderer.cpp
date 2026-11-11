@@ -1584,9 +1584,20 @@ private:
                 body + "; }";
         };
         ++lvalue_operands_;
+        // A list range `(a, b)`, also in grouping parentheses, is an array the
+        // view holds.
+        const auto* range = &node.children[0];
+        while (range->kind == expression_kind::group && range->children.size() == 1 &&
+               range->children.front().kind == expression_kind::group) {
+            range = &range->children.front();
+        }
+        auto source = render(*range);
+        if (is_list_group(*tokens_, *range) && !range->children.empty() && source.size() >= 2) {
+            source = "std::array{" + source.substr(1, source.size() - 2) + "}";
+        }
         auto result = std::string{value.kind == expression_kind::comprehension
                                       ? "cpp2::comprehend_bind(" : "cpp2::comprehend("} +
-            spacing(node.children[0].first) + render(node.children[0]);
+            spacing(node.children[0].first) + source;
         bound_names_.push_back(name);
         if (node.children.size() == 4) {
             result += ", " + lambda(node.children[2].first - 1, render(node.children[2]));
@@ -1636,7 +1647,8 @@ private:
             }
         }
         // Cpp2 has no comma operator, so a list inside a list is a nested
-        // initializer: `(("a", 1), ("b", 2))` is `{{"a", 1}, {"b", 2}}`.
+        // initializer: `(("a", 1), ("b", 2))` is `{{"a", 1}, {"b", 2}}`, and
+        // `((xs...))` is `{{xs...}}`.
         auto texts = render_children(node);
         // A trailing comma is ignored, so `(x,)` is the grouping `(x)`.
         if (node.children.size() == 1 && token(node.last - 2) == ",") {
@@ -1646,7 +1658,7 @@ private:
             const auto& child = node.children[index];
             auto& text = texts[index];
             const auto open = text.find('(');
-            if (child.kind == expression_kind::group && child.children.size() > 1 &&
+            if (is_list_group(*tokens_, child) && !child.children.empty() &&
                 open != std::string::npos && text.back() == ')') {
                 text[open] = '{';
                 text.back() = '}';

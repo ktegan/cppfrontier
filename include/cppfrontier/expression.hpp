@@ -147,6 +147,10 @@ struct inspect_alternative final {
 // Whether `node` is a tuple pattern `(a, b)`: a group of two or more names.
 [[nodiscard]] auto is_tuple_pattern(const expression& node) -> bool;
 
+// Whether `node` is a list `()`, `(a, b)` or `(xs...)`; `(x)` is grouping.
+[[nodiscard]] auto is_list_group(const std::vector<expression_token>& tokens,
+                                 const expression& node) -> bool;
+
 // Whether `node` is the pattern `_`.
 [[nodiscard]] auto is_wildcard_pattern(const std::vector<expression_token>& tokens,
                                        const expression& node) -> bool;
@@ -194,6 +198,13 @@ struct inspect_alternative final {
 // The operator of the first pointer arithmetic on an address `x&` in `text`:
 // a binary `+` or `-` operand, `x&[i]`, `x&++` or `x&--`, also parenthesized.
 [[nodiscard]] auto find_address_arithmetic(const expression_text& text)
+    -> std::optional<std::size_t>;
+
+// The `...` of the first pack expansion `xs...` in `text` that an operator,
+// call or member access follows, as in `xs... + 1`: an expansion ends the
+// list item it expands. Pack indexing `xs...[i]` and `sizeof...` are not
+// expansions.
+[[nodiscard]] auto find_expansion_operand(const expression_text& text)
     -> std::optional<std::size_t>;
 
 // An operand of a binary or prefix operator that is a fundamental type name.
