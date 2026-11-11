@@ -1,0 +1,24 @@
+// Source: Cpp1 keywords after a member access: a Cpp1 keyword that has no
+// `cpp2_` spelling, such as `this`, `true` or `int`, cannot name a member, so
+// `x.this()` is an error at its `.`, also in a capture or an interpolation;
+// `x.class` names the member `cpp2_class`. Upstream emits Cpp1 that does not
+// parse.
+// expect-error: (16,15): error: '.' must be followed by a member name
+// expect-error: (17,15): error: '.' must be followed by a member name
+// expect-error: (18,15): error: '.' must be followed by a member name
+// expect-error: (19,28): error: '.' must be followed by a member name
+// expect-error: (20,38): error: '.' must be followed by a member name
+// expect-error: (21,29): error: '.' must be followed by a member name
+X: type = {
+    n: int = 1;
+    f: (this) -> int = {
+        x := this;
+        a := x.this().n;
+        b := x.true;
+        c := x..int();
+        g := :() -> int = x.this$.n;
+        h := :() -> std::string = "(x.this)$";
+        k := :() -> int = (x.)$;
+        return a + b + c + g() + h.ssize() + k();
+    }
+}

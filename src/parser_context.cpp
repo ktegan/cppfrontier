@@ -1567,6 +1567,8 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                    : code == "unmatched-open-parenthesis" ? std::string{"expected ')'"}
                    : code == "unmatched-open-bracket" ? std::string{"expected ']'"}
                    : code == "unmatched-open-brace" ? std::string{"expected '}'"}
+                   : code == "incomplete-expression" && (word == "." || word == "..")
+                       ? "'" + word + "' must be followed by a member name"
                    : code == "incomplete-expression"
                        ? "'" + word + "' is not part of an expression - is an operand missing?"
                    : code == "type-as-operand" ? "'" + word + "' is a type, not a value"
