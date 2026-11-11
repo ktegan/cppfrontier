@@ -23,6 +23,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   names before a declaration's `:` too, as `is: (x: int) = ...`, and the
   binary operators `is` and `as` are names where an operand is expected,
   `is >> v` or `as(4)`, unless a word or literal follows, as in `(is int)`.
+  A contextual word declared as a name, such as `next`, `type`, `in`, `pre`
+  or `post`, is that name wherever a name may be: a type after `:` (`pre`
+  and `post` before a `(` begin a contract), a capture `type$`, a marked
+  argument `move post`, a template `c.next<int>()` and a namespace alias's
+  value.
   Upstream's Cpp1 escape set (`class`, `default`, ...) lowers to
   `cpp2_<name>`, also in a using-declaration, using-directive or namespace
   alias. A name that is reserved in Cpp1 and outside that set, such
