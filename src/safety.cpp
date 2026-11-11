@@ -4741,6 +4741,42 @@ auto check_own_initializers(const ir_program& program, const scope_model& scopes
     });
 }
 
+// Rejects a capture that names a parameter or local of its own function
+// expression, which is not in scope where the capture is evaluated, outside it.
+auto check_capture_scopes(const ir_program& program, const scope_model& scopes,
+                          std::vector<diagnostic>& diagnostics) -> void {
+    const auto key = [](source_position at) { return std::pair{at.line, at.column}; };
+    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
+        if (!is_function_expression_name(declaration.name)) return;
+        const auto* expression = find_function_expression(program.function_expressions,
+                                                          declaration.name);
+        if (expression == nullptr) return;
+        const auto outside = scopes.outside(declaration.symbol);
+        for (const auto& capture : expression->captures) {
+            auto reported = false;
+            for_each_mention(capture.expression.tree(), [&](const mention& value) {
+                if (reported || value.function_name ||
+                    scopes.lookup(value.name(), outside) != nullptr) {
+                    return;
+                }
+                const auto span = mention_span(capture.expression, value, declaration.span);
+                const auto* entry = scopes.lookup(value.name(),
+                    capture.expression.position_of(0) ? scopes.at(span.begin)
+                                                      : scopes.inside(declaration.symbol));
+                if (entry == nullptr || key(entry->span.begin) < key(declaration.span.begin) ||
+                    key(declaration.span.end) < key(entry->span.end)) {
+                    return;
+                }
+                reported = true;
+                diagnostics.push_back({"capture-own-name", diagnostic_severity::error, span,
+                    "'" + value.name() + "' is declared in this function expression, but a "
+                    "'$' capture is evaluated where the function expression is written - "
+                    "use '" + value.name() + "' without '$'"});
+            });
+        }
+    });
+}
+
 // Rejects a local without an initializer whose type is visibly a reference,
 // which must be bound where it is declared.
 auto check_deferred_references(const ir_program& program, const scope_model& scopes,
@@ -4805,6 +4841,7 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
     // A generated member may share its source member's body, which is analyzed once.
     auto analyzed = std::set<const function_body*>{};
     check_own_initializers(program, scopes, diagnostics);
+    check_capture_scopes(program, scopes, diagnostics);
     check_deferred_references(program, scopes, diagnostics);
     check_member_reads(program, scopes, diagnostics);
     check_namespace_object_reads(program, scopes, diagnostics);

@@ -428,7 +428,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   in its signature outside its contracts and its named return value's
   initializer, which the body evaluates, in its parameters `:(a: int = k$)`,
   its return type or its `requires` clause, is `capture-in-signature`, since
-  the lambda's signature cannot read its captures.
+  the lambda's signature cannot read its captures. A capture is evaluated
+  where its function expression is written, so one that names the
+  expression's own parameter or local, `:(y: int) = y$ + 1`, is
+  `capture-own-name`, unless the name is also declared where the expression
+  is written, whose declaration it then captures.
 - **Virtual functions** may have an expression body. One that deduces its
   return type is `virtual-deduced-return`, since Cpp1 forbids it, and one
   with named returns is `virtual-named-returns`: each class would declare

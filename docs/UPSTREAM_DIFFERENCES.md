@@ -552,6 +552,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   is `capture-in-signature`, since the lambda's signature cannot read its
   captures. Upstream emits a signature that names the capture, which does
   not compile.
+- A capture that names a parameter or local of its own function expression,
+  `:(y: int) = y$ + 1`, is `capture-own-name`, since the capture is evaluated
+  where the function expression is written, outside it. Upstream emits a
+  capture of a name that is not declared there, which does not compile.
 - Contracts on a function without a body (a pure virtual or `@interface`
   function, a defaulted `operator==`) are `contract-without-body`, since
   they are checked in the body; upstream drops them silently.

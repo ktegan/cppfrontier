@@ -1,0 +1,22 @@
+// Source: expressions.md "Captures": a capture is evaluated where its function
+// expression is written, so it cannot name the expression's own parameter,
+// local, loop parameter or template parameter, also in an interpolation, where
+// it is reported at the function expression. Upstream captures a name that is
+// not declared there, which does not compile.
+// expect-error: (12,22): error: 'y' is declared in this function expression, but a '$' capture is evaluated where the function expression is written - use 'y' without '$'
+// expect-error: (13,45): error: 'q' is declared in this function expression
+// expect-error: (14,65): error: 'e' is declared in this function expression
+// expect-error: (15,20): error: 'T' is declared in this function expression
+// expect-error: (16,10): error: 'n' is declared in this function expression
+main: () = {
+    a := :(y: int) = y$ + 1;
+    b := :() -> int = { q := 3; return q + (q + 1)$; };
+    c := :(v: std::vector<int>) = { for v do (e) { std::cout << e$; } };
+    d := :<T> () = T()$;
+    g := :(n: int) -> std::string = "(n$)$";
+    _ = a;
+    _ = b;
+    _ = c;
+    _ = d;
+    _ = g;
+}
