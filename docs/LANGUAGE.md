@@ -998,7 +998,9 @@ leaves open.
   An assignment, a written one or one generated from a converting
   constructor, leaves the storage and discriminator to the `set_` function it
   calls, which destroys the alternative it replaces; more generally, an
-  assignment does not reset a data member a metafunction generated.
+  assignment does not reset a data member a metafunction generated. A copy
+  or move assignment from a union that holds no alternative destroys the
+  one the target holds, leaving it empty.
   An alternative has a type and is not `const`, since `set_` assigns it
   (`union-alternative-type`).
   Any Cpp2 type can be an alternative, a pointer or function pointer

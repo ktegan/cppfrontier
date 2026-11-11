@@ -490,6 +490,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   the storage for `set_n` to destroy the alternative it replaces
   (`union_converting_assignment` port). Upstream resets the storage and
   discriminator first, which leaks the alternative.
+- A `@union`'s copy or move assignment from a union that holds no
+  alternative leaves the target empty, destroying the alternative it held
+  (`union_empty_assignment` port). Upstream's sets only an alternative the
+  source holds, so the target keeps its own.
 - In a type template `X<T>`, an `operator=` parameter after `this` of type
   `X<T>`, the type's own type, is `operator-assignment-that`, as `x: X` is.
   Upstream accepts it and emits it beside the deleted copy constructor it
