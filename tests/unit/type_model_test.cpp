@@ -167,11 +167,23 @@ TEST_CASE("is and as before a global qualified name are operators", "[hunt][type
     CHECK(cpp1.find("cpp2::impl::is<::std::int32_t>(x)") != std::string::npos);
 }
 
+TEST_CASE("a signature checks no division and passes as no source location",
+          "[hunt][type-model]") {
+    // Clang cannot mangle the default std::source_location::current() of a
+    // runtime check in a template's signature.
+    const auto cpp1 = translate(
+        "f: <N: int> (a: std::array<int, 12 / N>) -> int = a.ssize();\n"
+        "m: <T> (x: T) -> int requires (sizeof(T) as std::size_t) > 1u = 1;\n");
+    CHECK(cpp1.find("auto f(std::array<int, 12 / N> const& a) -> int") != std::string::npos);
+    CHECK(cpp1.find("requires (cpp2::impl::cmp_greater((cpp2::impl::as_<std::size_t>(sizeof(T) "
+                    "CPP2_SOURCE_LOCATION_NONE_AS)),1u))") != std::string::npos);
+}
+
 TEST_CASE("a template argument that is not a type-id is an expression", "[type-model][review]") {
     const auto cpp1 = translate(
         "a: std::array<int, (1 > 0) as int> = ();\n"
         "b: std::vector<*int> = ();\n");
-    CHECK(cpp1.find("std::array<int, cpp2::impl::as_<int>((cpp2::impl::cmp_greater(1,cpp2::impl::zero)))> a {};") != std::string::npos);
+    CHECK(cpp1.find("std::array<int, cpp2::impl::as_<int>((cpp2::impl::cmp_greater(1,cpp2::impl::zero)) CPP2_SOURCE_LOCATION_NONE_AS)> a {};") != std::string::npos);
     CHECK(cpp1.find("std::vector<int*> b {};") != std::string::npos);
 }
 

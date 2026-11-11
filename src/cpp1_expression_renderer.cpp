@@ -1144,7 +1144,8 @@ private:
                 if (is_as_literal(node.children[0])) {
                     return as + type + ", " + raw(node.children[0]) + ">()";
                 }
-                return as + type + ">(" + render(node.children[0]) + ")";
+                return as + type + ">(" + render(node.children[0]) +
+                    (options_.constant ? " CPP2_SOURCE_LOCATION_NONE_AS)" : ")");
             }
             if (raw(node.children[1]) == "_") return "true";
             if (const auto subject = subject_type(node.children[0])) {
@@ -2048,7 +2049,7 @@ private:
                 continue;
             }
             auto text = texts[index];
-            if ((op == "/" || op == "%") && options_.check_division_by_zero) {
+            if ((op == "/" || op == "%") && options_.check_division_by_zero && !options_.constant) {
                 text = checked_denominator(result, operand, text);
             }
             result += leading(node.children[index - 1].last) + op + leading(operand.first) + text;
@@ -2064,7 +2065,7 @@ private:
         if (options_.check_arithmetic) {
             if (auto chain = render_checked_arithmetic(node, texts)) return *std::move(chain);
         }
-        if (options_.check_division_by_zero) {
+        if (options_.check_division_by_zero && !options_.constant) {
             // The numerator is everything before the operator: `a * b / c` divides `a * b`.
             auto numerator = texts.front();
             for (auto index = std::size_t{1}; index < node.children.size(); ++index) {

@@ -64,6 +64,10 @@ Differences from upstream in `cpp2util.h`. The first thirteen are collected in
   `dynamic_cast<D*>(pb)`, as expressions.md's table says; upstream's `as_`
   rejects it as an unsafe pointer conversion, and its `as` compares the
   pointees as references, which `std::is_base_of_v` never relates.
+- `CPP2_SOURCE_LOCATION_NONE_AS` passes an empty location to `as_`, which
+  lowering emits for an `as` in a `requires` clause or a type: Clang cannot
+  mangle the default `std::source_location::current()` in a template's
+  signature ("cannot yet mangle expression type SourceLocExpr").
 - `as<C, literal>()` constructs a type `C` that declares `cpp2_newtype_rep`
   (a `@newtype`, `@quantity` or `@unit` type of experiment `newtype`) from a
   literal when `C{literal}` is valid, so `7 as Count` works. No other type

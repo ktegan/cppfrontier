@@ -1960,6 +1960,14 @@ constexpr auto as() -> auto
     #define CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS    CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT
     #define CPP2_SOURCE_LOCATION_ARG_AS                   CPP2_SOURCE_LOCATION_ARG
 #endif
+
+//  An `as` in a requires clause or a type passes no location: Clang cannot
+//  mangle a default `std::source_location::current()` in a template's signature
+#if defined(CPP2_USE_SOURCE_LOCATION) && !(defined(_MSC_VER) && defined(CPP2_IMPORT_STD))
+    #define CPP2_SOURCE_LOCATION_NONE_AS                  , std::source_location{}
+#else
+    #define CPP2_SOURCE_LOCATION_NONE_AS
+#endif
 template< typename C >
 constexpr auto as(auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS) -> decltype(auto)
     //  This "requires" list may need to be tweaked further. The idea is to have

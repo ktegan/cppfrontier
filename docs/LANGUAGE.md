@@ -970,7 +970,11 @@ leaves open.
   (`pointer-null-initialization`, `pointer-null-assignment`).
 - **Division by zero.** A `/` or `%` is checked when its numerator, everything
   before the operator, and its denominator are integers. A fold over `/` or
-  `%` is not checked, since its denominators are not single operands.
+  `%` is not checked, since its denominators are not single operands, and
+  neither is one in a `requires` clause or a type, which is a constant, where
+  dividing by zero is an error, or unevaluated. There `x as T` passes no
+  source location (`CPP2_SOURCE_LOCATION_NONE_AS`), whose default argument
+  Clang cannot mangle in a template's signature.
 - **Constant expressions.** A bounds-checked subscript works in a constant
   expression: the runtime builds the failure message only on failure.
 
