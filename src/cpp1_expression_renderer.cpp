@@ -2094,21 +2094,13 @@ private:
                 if (!reassigned && value.kind == expression_kind::group && value.children.empty()) {
                     return cpp1_identifier(name) + ".construct()";
                 }
-                // A list, and a literal of arithmetic type, is converted before it
-                // is forwarded, so a constant such as `42` does not narrow and a
-                // list initializes an aggregate; a list constructs the object from
-                // a returned prvalue and another single value initializes it in
+                // A list, and a value of arithmetic type, is converted before it is
+                // forwarded, so a constant such as `42` or `sizeof(T)` does not narrow
+                // and a list initializes an aggregate; a list constructs the object
+                // from a returned prvalue and another single value initializes it in
                 // place, either of which needs no copy or move constructor.
-                const auto has_literal = std::any_of(
-                    tokens_->begin() + static_cast<std::ptrdiff_t>(value.first),
-                    tokens_->begin() + static_cast<std::ptrdiff_t>(value.last),
-                    [](const expression_token& token) {
-                        return token.kind == expression_token_kind::number ||
-                            token.kind == expression_token_kind::character ||
-                            token.kind == expression_token_kind::string;
-                    });
                 if (!parameter->type.empty() && (value.kind == expression_kind::group ||
-                        (has_literal && is_arithmetic_type(parameter->type) && !reassigned))) {
+                        (is_arithmetic_type(parameter->type) && !reassigned))) {
                     text = "std::type_identity_t<" +
                         parameter->type + ">{" +
                         (value.kind == expression_kind::group ? text.substr(1, text.size() - 2)

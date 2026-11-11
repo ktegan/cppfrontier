@@ -129,7 +129,13 @@ TEST_CASE("deferred initializers are rendered once with the active options", "[g
         "    x.construct(std::type_identity_t<int>{cpp2::move(a) / 2});\n"
         "}\n");
     CHECK(emitted_body("S: type = { v: int = 1; f: (this) -> int = { x: int; x = this.v; return x; } }\n").find(
-        "x.construct((*this).v);") != std::string::npos);
+        "x.construct(std::type_identity_t<int>{(*this).v});") != std::string::npos);
+}
+
+TEST_CASE("a deferred arithmetic value is converted where it is written", "[golden][initialization][hunt]") {
+    // A constant such as `sizeof...(xs)` that fits does not narrow.
+    CHECK(emitted_body("f: <Ts...> (xs...: Ts) -> (a: i32) = { a = sizeof...(xs); }\n").find(
+        "a.construct(std::type_identity_t<int>{sizeof...(xs)});") != std::string::npos);
 }
 
 TEST_CASE("inner declarations shadow deferred locals", "[golden][initialization]") {

@@ -9,7 +9,7 @@
 #include <vector>
 
 parse: (s: std::string, out n: int) -> bool = {
-    n = s.ssize();
+    n = unchecked_narrow<int>(s.ssize());
     return s.front() != 'x';
 }
 

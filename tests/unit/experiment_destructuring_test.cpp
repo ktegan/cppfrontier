@@ -126,7 +126,7 @@ TEST_CASE("destructured names are forwarded at their definite last use and are i
     REQUIRE_FALSE(result.has_errors());
     CHECK(result.cpp1.find("f(CPP2_FORWARD(a));") != std::string::npos);
     CHECK(result.cpp1.find("f(CPP2_FORWARD(b));") != std::string::npos);
-    CHECK(result.cpp1.find("total.construct(CPP2_FORWARD(m) + CPP2_FORWARD(n));") !=
+    CHECK(result.cpp1.find("total.construct(std::type_identity_t<int>{CPP2_FORWARD(m) + CPP2_FORWARD(n)});") !=
           std::string::npos);
     CHECK(run(result, "last_use") == "hello\nworld\n30\n");
 }

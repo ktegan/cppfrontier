@@ -880,10 +880,11 @@ leaves open.
 - **Deferred locals.** An uninitialized typed local lowers to
   `cpp2::impl::deferred_init<T>`, which constructs once. Its first direct
   assignment of a list constructs from the prvalue
-  `std::type_identity_t<T>{elements}` with `.construct_from`; of an
-  arithmetic literal, with `.construct(std::type_identity_t<T>{value})`; and
+  `std::type_identity_t<T>{elements}` with `.construct_from`; of any value to
+  an arithmetic `T`, with `.construct(std::type_identity_t<T>{value})`; and
   otherwise with `.construct(value)`. List initialization keeps narrowing
-  diagnostics. Later reads use `.value()` and later assignments assign to
+  diagnostics, and a constant such as `sizeof...(xs)` that fits `T` does not
+  narrow. Later reads use `.value()` and later assignments assign to
   `.value()`. `decltype(x)` of a deferred local or an `out` parameter is its
   declared type `T` wherever `x` finds it, in a type and an expression alike,
   in a statement or `for` parameter, a local alias, the signature, `requires`

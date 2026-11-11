@@ -4617,7 +4617,7 @@ TEST_CASE("each contract check keeps the line of its clause", "[pipeline][contra
     REQUIRE(pre != std::string::npos);
     // The postcondition follows on line 3, and the statement on line 5.
     CHECK(result.cpp1.find("\n    cpp2_finally_presuccess.add(", pre) != std::string::npos);
-    CHECK(result.cpp1.find("\n\n    r.construct(x);", pre) != std::string::npos);
+    CHECK(result.cpp1.find("\n\n    r.construct(std::type_identity_t<int>{x});", pre) != std::string::npos);
 }
 
 TEST_CASE("positions after not are those of the source", "[pipeline][names]") {

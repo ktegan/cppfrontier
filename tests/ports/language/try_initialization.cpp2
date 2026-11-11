@@ -15,7 +15,7 @@ parse: (s: std::string) -> int = {
 }
 
 parse_into: (out x: int, s: std::string) = {
-    x = s.ssize();
+    x = unchecked_narrow<int>(s.ssize());
     _ = parse(s);
 }
 

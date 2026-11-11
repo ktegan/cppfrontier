@@ -1350,7 +1350,7 @@ TEST_CASE("a constructor checks its preconditions before its member initializers
                            "} }(), CPP2_FORWARD(n))}, v{1, 2}") != std::string::npos);
     CHECK(result.cpp1.find("name{}, v{([&]{ if (cpp2::cpp2_default.is_active() && "
                            "!(cpp2::impl::cmp_greater(a,cpp2::impl::zero)) ) { cpp2::cpp2_default."
-                           "report_violation(\"\"); } }(), r.construct(a), a), 2}") !=
+                           "report_violation(\"\"); } }(), r.construct(std::type_identity_t<int>{a}), a), 2}") !=
           std::string::npos);
     // With no member initializer, the body checks them first.
     const auto bare = result.cpp1.find("X::X(cpp2::impl::in<int> a)  {\n");
