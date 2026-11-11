@@ -3521,6 +3521,21 @@ TEST_CASE("UFCS calls an operator function by its full name", "[review][ufcs]") 
     CHECK(cpp1.find("CPP2_UFCS(operator==)(x, y)") != std::string::npos);
 }
 
+TEST_CASE("a type-scope constant defined after its type finds names in the type",
+          "[pipeline][hunt]") {
+    // `twice` finds only the member with `this`, so the call is a member call.
+    const auto result = cppfrontier::translator{}.translate_source(
+        "P: type = {\n"
+        "    public v: int = 0;\n"
+        "    operator=: (out this, x: int) == { v = x; }\n"
+        "    twice: (this) -> int == v * 2;\n"
+        "    k: int == P(3).twice();\n"
+        "}\n");
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    CHECK(result.cpp1.find("inline constexpr int P::k {P(3).twice()};") != std::string::npos);
+}
+
 TEST_CASE("an inspect value that holds a capture in a template is checked for convertibility",
           "[pipeline][inspect][hunt]") {
     // Clang rejects a lambda that captures in a requires-expression, in a template too.

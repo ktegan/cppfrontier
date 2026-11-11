@@ -3909,12 +3909,15 @@ auto render_out_of_line_members(
                                  parse_type(scope->second + nested.name), in_template);
                 }
             }
+            // The value's names are found where the member is declared.
+            const auto member_options = scopes == nullptr ? expression_options
+                : options_at(expression_options, scopes->inside(member.symbol));
             if (member.is_lazy) {
                 result.push_back({member.span.begin.line,
                     heads + "inline " +
                     render_lazy_declarator(alias_type, qualifier + render_name(member.name)) +
                     render_lazy_initializer(alias_type, member.body,
-                                            nonlocal_options(expression_options)) + ";",
+                                            nonlocal_options(member_options)) + ";",
                     member.span.end.line});
                 continue;
             }
@@ -3923,7 +3926,7 @@ auto render_out_of_line_members(
             result.push_back({member.span.begin.line,
                 heads + render_template_prefix(member, scopes) + render_constraint(member, scopes) +
                 "inline constexpr " + declarator + " " +
-                render_object_initializer(member.alias, nonlocal_options(expression_options)) +
+                render_object_initializer(member.alias, nonlocal_options(member_options)) +
                 ";", member.span.end.line, &member});
         }
     }
