@@ -4760,7 +4760,7 @@ auto check_capture_scopes(const ir_program& program, const scope_model& scopes,
         if (!is_function_expression_name(declaration.name)) return;
         const auto* expression = find_function_expression(program.function_expressions,
                                                           declaration.name);
-        if (expression == nullptr) return;
+        if (expression == nullptr || expression->captures.empty()) return;
         const auto outside = scopes.outside(declaration.symbol);
         // The names that a binding in the body's expressions hides where each
         // capture's name `_N` is mentioned: a for-comprehension's, an inspect
