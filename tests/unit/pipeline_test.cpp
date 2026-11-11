@@ -3521,6 +3521,21 @@ TEST_CASE("UFCS calls an operator function by its full name", "[review][ufcs]") 
     CHECK(cpp1.find("CPP2_UFCS(operator==)(x, y)") != std::string::npos);
 }
 
+TEST_CASE("a qualified member template call takes template before its name", "[pipeline][hunt]") {
+    // The object may be dependent, where Clang requires `template`.
+    const auto result = cppfrontier::translator{}.translate_source(
+        "ns: namespace = { S: type = { gt: <T> (this) -> T = 2; } }\n"
+        "f: <X> (x: X) -> long = x.ns::S::gt<long>();\n"
+        "g: (x: ns::S) -> long = x.ns::S::gt<long>();\n"
+        "W: <T> type = { get: (this) -> int = 1; }\n"
+        "h: (w: W<int>) -> int = w.W<int>::get();\n");
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    CHECK(result.cpp1.find("{ return x.ns::S::template gt<long>(); }") != std::string::npos);
+    CHECK(result.cpp1.find("x.ns::S::template template") == std::string::npos);
+    CHECK(result.cpp1.find("{ return w.W<int>::get(); }") != std::string::npos);
+}
+
 TEST_CASE("a type-scope constant defined after its type finds names in the type",
           "[pipeline][hunt]") {
     // `twice` finds only the member with `this`, so the call is a member call.

@@ -1742,22 +1742,27 @@ private:
             const auto separator = last_separator(member);
             const auto overloads = separator ? member_function_overloads(member)
                                              : receiver_kind::none;
-            // Where the call is a member call, so is one of overloads of both kinds.
+            // The qualifier ends at the last `::` outside template arguments.
+            auto end = std::size_t{0};
+            auto depth = 0;
+            for (auto index = std::size_t{0}; separator && index + 1 < name.size(); ++index) {
+                if (name[index] == '<') ++depth;
+                else if (name[index] == '>') --depth;
+                else if (depth == 0 && name.compare(index, 2, "::") == 0) end = index;
+            }
+            // Where the call is a member call, so is one of overloads of both kinds;
+            // `x.N::template f<T>()`, since `x` may be dependent.
             if (separator && (overloads == receiver_kind::all ||
                               (overloads == receiver_kind::some && options_.member_calls) ||
                               names_base_member(member, *separator))) {
+                const auto last = name.substr(end + 2);
+                if (last.find('<') != std::string::npos && !last.starts_with("template ")) {
+                    name.insert(end + 2, "template ");
+                }
                 return object + "." + name + "(" + call_arguments(node, false) + ")";
             }
             // Member and non-member overloads: the call tries each, as upstream.
             if (overloads == receiver_kind::some) {
-                // The qualifier ends at the last `::` outside template arguments.
-                auto end = std::size_t{0};
-                auto depth = 0;
-                for (auto index = std::size_t{0}; index + 1 < name.size(); ++index) {
-                    if (name[index] == '<') ++depth;
-                    else if (name[index] == '>') --depth;
-                    else if (depth == 0 && name.compare(index, 2, "::") == 0) end = index;
-                }
                 const auto qualifier = name.substr(0, end);
                 const auto nonlocal = options_.nonlocal || requirements_ > 0 ? "_NONLOCAL" : "";
                 return (has_template_arguments(member)
