@@ -1668,7 +1668,8 @@ private:
     }
 
     [[nodiscard]] auto has_trailing_comma(const expression& node) const -> bool {
-        return token(node.op) == "(" && node.children.size() > 1 && node.last >= node.first + 3 &&
+        return (token(node.op) == "(" || token(node.op) == "[") && node.children.size() > 1 &&
+            node.last >= node.first + 3 &&
             token(node.last - 2) == "," && node.children.back().last == node.last - 2;
     }
 
@@ -1858,6 +1859,10 @@ private:
         auto texts = render_children(node, receiver(node.children.front()));
         if (texts.size() > 1 && (texts[1].starts_with('[') || texts[1].starts_with("CPP2_UFCS"))) {
             texts[1] = "(" + texts[1] + ")";
+        }
+        // Cpp1 subscripts do not allow a trailing comma.
+        if (has_trailing_comma(node)) {
+            return splice(node.first, node.last - 2, node.children, texts) + "]";
         }
         return verbatim(node, texts);
     }
