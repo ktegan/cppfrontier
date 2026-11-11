@@ -4769,9 +4769,10 @@ auto check_own_initializers(const ir_program& program, const scope_model& scopes
 }
 
 // Rejects a capture that names a parameter or local of its own function
-// expression, which is not in scope where the capture is evaluated, outside it.
-// Rejects a capture of a member function of a type declared here, `x.f$()`,
-// which is not a value.
+// expression, or of a function outside an enclosing function expression,
+// neither of which is in scope where the capture is evaluated, and a capture
+// of a member function, `x.f$()`, or of a type, namespace or concept declared
+// here, none of which is a value.
 auto check_capture_scopes(const ir_program& program, const scope_model& scopes,
                           const known_types& types, std::vector<diagnostic>& diagnostics)
     -> void {
@@ -4828,6 +4829,16 @@ auto check_capture_scopes(const ir_program& program, const scope_model& scopes,
                         "'" + name + "' is a member function, which a '$' capture cannot copy - "
                         "call it, '" + name + "()', or capture the result of the call, '" +
                         name + "()$'"});
+                    continue;
+                }
+                using enum scope_model::entry_kind;
+                if (found != nullptr &&
+                    (found->kind == type || found->kind == namespace_node ||
+                     found->kind == concept_declaration)) {
+                    diagnostics.push_back({"invalid-capture", diagnostic_severity::error,
+                        token_span(capture.expression, 0, declaration.span),
+                        "'" + name + "' is not a value, which a '$' capture copies - use '" +
+                        name + "' without '$'"});
                     continue;
                 }
             }

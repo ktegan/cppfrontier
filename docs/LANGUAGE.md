@@ -742,7 +742,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `x$.show$()` and `v$[0]$` are `repeated-capture`, a capture's expression
   is one value, checked as any other, so `(x + )$`, `(a, b)$` and `(x = 2)$`
   are errors, as is `x.get$()` for a member function `get` of a type declared
-  here, also `get$()` in one of its member functions (`invalid-capture`),
+  here, also `get$()` in one of its member functions, and `T$` for a type,
+  namespace or concept `T` declared here (`invalid-capture`),
   and a capture's
   expression holds no capture, also in an interpolation, so `(n$)$` and
   `("(n$)$")$` are `nested-capture`: every capture is evaluated where its
