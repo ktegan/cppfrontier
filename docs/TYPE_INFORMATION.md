@@ -138,7 +138,8 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   member call `x.N::f()`. `inout-last-use` and the exclusivity check do not report
   `x.f()` for `x` of a type other than a fundamental or pointer type or one
   declared here with bases declared here, which may have a member `f` they
-  cannot see.
+  cannot see, nor a call of a namespace function whose name a Cpp1 line or
+  directive holds, which may declare another overload.
 - **Qualified UFCS.** `x.N::f(args)` is the free call `N::f(x, args)`,
   unless `N::f` is a function with a `this` parameter of a type declared
   here, or `N` is a base of the enclosing type (overloads with and without
@@ -276,8 +277,8 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   name, else by the name, a constructor by its type's name and an operator
   by its token, as above, but for the `==` that declares it.
 - **Moving a constant or a type ahead** of an earlier use follows the names
-  in their Cpp1 text. A constant's own name there, and a type's member's
-  name in the type, name that declaration or member unless qualified other
+  in their Cpp1 text. A constant's own name there, and the name of a
+  type's own member (not a nested type's) in the type, name that declaration or member unless qualified other
   than by a type, as `::k` or `n::k` and not `t::k`, so a constant `k` and a
   member `t::k` do not pull a same-named constant in another namespace.
 - **Namespace-scope objects** need a declared type unless they are `==`

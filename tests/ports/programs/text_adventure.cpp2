@@ -1,0 +1,285 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a text adventure: an @enum direction with
+// from_string, out parameters, an @ordered item in a std::set, rooms in a
+// std::map, a command table of std::function values taking (inout _: world,
+// _: std::vector<std::string>), named returns, and a scripted session.
+// Upstream: an out parameter set in an if branch that returns and again
+// after it, which upstream reports as initialized on one branch only.
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <vector>
+#include <map>
+#include <set>
+#include <sstream>
+#include <functional>
+#include <algorithm>
+#include <optional>
+
+direction: @enum type = {
+    north;
+    south;
+    east;
+    west;
+    up;
+    down;
+
+    opposite: (this) -> direction = {
+        if this == north { return south; }
+        if this == south { return north; }
+        if this == east { return west; }
+        if this == west { return east; }
+        if this == up { return down; }
+        return up;
+    }
+}
+
+parse_direction: (word: std::string_view, out d: direction) -> bool = {
+    names: std::vector<std::pair<std::string_view, direction>> = (
+        ("n", direction::north), ("s", direction::south),
+        ("e", direction::east), ("w", direction::west),
+        ("u", direction::up), ("d", direction::down)
+    );
+    match := std::ranges::find_if(names, :(entry: std::pair<std::string_view, direction>) -> bool = {
+        return word$ == entry.first || word$ == entry.second.to_string();
+    });
+    if match == names.end() {
+        d = direction::north;
+        return false;
+    }
+    d = match*.second;
+    return true;
+}
+
+item: @ordered type = {
+    public name: std::string;
+    public weight: int;
+    public portable: bool = true;
+
+    operator=: (out this, n: std::string, w: int, p: bool) = {
+        name = n;
+        weight = w;
+        portable = p;
+    }
+    operator=: (out this, n: std::string, w: int) = {
+        name = n;
+        weight = w;
+    }
+    operator=: (out this, that) = {
+        name = that.name;
+        weight = that.weight;
+        portable = that.portable;
+    }
+}
+
+room: @struct type = {
+    title: std::string;
+    text: std::string;
+    exits: std::map<direction, std::string> = ();
+    items: std::vector<item> = ();
+    locked: std::set<direction> = ();
+}
+
+world: type = {
+    rooms: std::map<std::string, room> = ();
+    public here: std::string = "hall";
+    inventory: std::vector<item> = ();
+    public moves: int = 0;
+    public score: int = 0;
+    public done: bool = false;
+    commands: std::map<std::string, std::function<(inout _: world, _: std::vector<std::string>) -> std::string>> = ();
+
+    operator=: (out this) = {
+        add_room("hall", "Great Hall", "A draughty hall.");
+        add_room("library", "Library", "Dusty shelves line the walls.");
+        add_room("vault", "Vault", "Gold glitters in the dark.");
+        add_room("tower", "Tower", "Wind howls through the arrow slits.");
+        connect("hall", direction::north, "library");
+        connect("hall", direction::up, "tower");
+        connect("library", direction::east, "vault");
+        _ = rooms["library"].locked.insert(direction::east);
+        rooms["hall"].items.push_back(item("lamp", 2));
+        rooms["library"].items.push_back(item("book", 1));
+        rooms["library"].items.push_back(item("desk", 50, false));
+        rooms["tower"].items.push_back(item("key", 1));
+        rooms["vault"].items.push_back(item("gold", 10));
+
+        commands["look"] = :(inout w: world, _: std::vector<std::string>) -> std::string = w.describe();
+        commands["go"] = :(inout w: world, args: std::vector<std::string>) -> std::string = {
+            if args.empty() { return "Go where?"; }
+            return w.go(args[0]);
+        };
+        commands["take"] = :(inout w: world, args: std::vector<std::string>) -> std::string = {
+            if args.empty() { return "Take what?"; }
+            return w.take(args[0]);
+        };
+        commands["drop"] = :(inout w: world, args: std::vector<std::string>) -> std::string = {
+            if args.empty() { return "Drop what?"; }
+            return w.drop(args[0]);
+        };
+        commands["unlock"] = :(inout w: world, args: std::vector<std::string>) -> std::string = {
+            d: direction;
+            if args.empty() || !parse_direction(args[0], out d) { return "Unlock which way?"; }
+            return w.unlock(d);
+        };
+        commands["inventory"] = :(inout w: world, _: std::vector<std::string>) -> std::string = w.list_inventory();
+        commands["quit"] = :(inout w: world, _: std::vector<std::string>) -> std::string = {
+            w.done = true;
+            return "Bye.";
+        };
+    }
+
+    add_room: (inout this, key: std::string, title: std::string, text: std::string) = {
+        rooms[key] = :room = (title, text);
+    }
+
+    connect: (inout this, from: std::string, d: direction, to: std::string) = {
+        rooms[from].exits[d] = to;
+        rooms[to].exits[d.opposite()] = from;
+    }
+
+    current: (inout this) -> forward room = rooms[here];
+
+    describe: (inout this) -> std::string = {
+        r := current()&;
+        out: std::string = "(r*.title)$: (r*.text)$";
+        if !r*.items.empty() {
+            out += " You see:";
+            for r*.items do (i) { out += " " + i.name; }
+            out += ".";
+        }
+        out += " Exits:";
+        for r*.exits do (e) {
+            out += " (e.first.to_string())$";
+            if r*.locked.contains(e.first) { out += "(locked)"; }
+        }
+        return out;
+    }
+
+    go: (inout this, word: std::string) -> std::string = {
+        d: direction;
+        if !parse_direction(word, out d) { return "'(word)$' is not a direction."; }
+        r := current()&;
+        it := r*.exits.find(d);
+        if it == r*.exits.end() { return "You can't go (d.to_string())$."; }
+        if r*.locked.contains(d) { return "The door is locked."; }
+        here = it*.second;
+        moves++;
+        return describe();
+    }
+
+    find_item: (items: std::vector<item>, name: std::string) -> (found: bool, index: std::size_t) = {
+        found = false;
+        index = 0;
+        for items do (i) {
+            if i.name == name {
+                found = true;
+                return;
+            }
+            index++;
+        }
+    }
+
+    carried_weight: (this) -> int = {
+        total := 0;
+        for inventory do (i) { total += i.weight; }
+        return total;
+    }
+
+    take: (inout this, name: std::string) -> std::string = {
+        r := current()&;
+        res := find_item(r*.items, name);
+        if !res.found { return "There is no (name)$ here."; }
+        index := res.index;
+        thing := r*.items[index];
+        if !thing.portable { return "The (name)$ will not budge."; }
+        if carried_weight() + thing.weight > 12 { return "The (name)$ is too heavy to carry as well."; }
+        _ = r*.items.erase(r*.items.begin() + index as std::ptrdiff_t);
+        inventory.push_back(thing);
+        if name == "gold" { score += 100; }
+        return "Taken: (name)$.";
+    }
+
+    drop: (inout this, name: std::string) -> std::string = {
+        res := find_item(inventory, name);
+        if !res.found { return "You have no (name)$."; }
+        thing := inventory[res.index];
+        _ = inventory.erase(inventory.begin() + res.index as std::ptrdiff_t);
+        current().items.push_back(thing);
+        return "Dropped: (name)$.";
+    }
+
+    unlock: (inout this, d: direction) -> std::string = {
+        r := current()&;
+        if !r*.locked.contains(d) { return "Nothing to unlock there."; }
+        if !find_item(inventory, "key").found { return "You need a key."; }
+        _ = r*.locked.erase(d);
+        score += 10;
+        return "Click.";
+    }
+
+    list_inventory: (this) -> std::string = {
+        if inventory.empty() { return "You carry nothing."; }
+        sorted := inventory;
+        std::ranges::sort(sorted);
+        out: std::string = "You carry:";
+        for sorted do (i) { out += " (i.name)$((i.weight)$)"; }
+        return out;
+    }
+
+    run: (inout this, line: std::string) -> std::string = {
+        words: std::vector<std::string> = ();
+        in: std::istringstream = (line);
+        w: std::string = ();
+        while in >> w { words.push_back(w); }
+        if words.empty() { return "Pardon?"; }
+        verb := words.front();
+        _ = words.erase(words.begin());
+        // shorthand: a bare direction means go
+        d: direction;
+        if parse_direction(verb, out d) {
+            _ = words.insert(words.begin(), verb);
+            verb = "go";
+        }
+        it := commands.find(verb);
+        if it == commands.end() { return "I don't know how to (verb)$."; }
+        return it*.second(this, words);
+    }
+}
+
+main: () -> int = {
+    w: world = ();
+    script: std::string_view = R"(look
+take lamp
+n
+take desk
+take book
+e
+unlock east
+dance
+s
+up
+take key
+d
+drop lamp
+north
+unlock e
+east
+take gold
+inventory
+west
+go sideways
+
+quit
+look)";
+    lines: std::istringstream = (std::string(script));
+    line: std::string = ();
+    while !w.done && std::getline(lines, line) {
+        std::cout << "> (line)$\n(w.run(line))$\n";
+    }
+    std::cout << "score (w.score)$ in (w.moves)$ moves\n";
+    a: item = ("a", 1);
+    b: item = ("b", 1);
+    std::cout << (a < b) << (a <=> a == 0) << "\n";
+    return 0;
+}

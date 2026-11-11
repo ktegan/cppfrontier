@@ -841,12 +841,13 @@ struct alternative_match final {
     std::vector<std::string> names;
 };
 
-// The `patterns` experiment's alternative in tokens [begin, end): what it
-// matches, or why it is invalid.
+// The `patterns` experiment's alternative whose `is ... =` is tokens
+// [begin, end): what it matches, or why it is invalid. Its value is left to
+// the expression's diagnostics.
 auto pattern_alternative(const token_list& tokens, std::size_t begin, std::size_t end,
                          const experiment_set& experiments)
     -> std::variant<alternative_match, std::string> {
-    const auto text = parser_detail::spaced_text(tokens, begin, end);
+    const auto text = parser_detail::spaced_text(tokens, begin, end) + " 0;";
     const auto parsed = parse_inspect_alternative(text, experiments.enabled("try-operator"),
                                                   experiments.enabled("comprehension"));
     if (!parsed) {
@@ -1063,7 +1064,7 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
                 valid = false;
             }
             if (valid && patterns) {
-                const auto parts = pattern_alternative(tokens, pattern - 1, end + 1, experiments);
+                const auto parts = pattern_alternative(tokens, pattern - 1, index + 1, experiments);
                 if (std::holds_alternative<std::string>(parts)) {
                     add(keyword, std::get<std::string>(parts));
                     valid = false;

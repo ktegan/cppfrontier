@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -264,6 +265,9 @@ struct ir_program final {
     std::vector<ir_declaration> declarations;
     std::vector<symbol_reference> references;
     std::vector<function_expression> function_expressions;
+    // The words of the Cpp1 lines and directives, which may declare
+    // overloads of a Cpp2 function.
+    std::set<std::string, std::less<>> cpp1_words;
 };
 
 // Appends a symbol; ids are dense, so symbol `n` is `program.symbols[n - 1]`.

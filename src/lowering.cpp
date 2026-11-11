@@ -20,6 +20,7 @@
 #include "cpp1_text.hpp"
 #include "generated_members.hpp"
 #include "mentions.hpp"
+#include "parser_context.hpp"
 
 namespace cppfrontier {
 
@@ -4507,9 +4508,42 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     // such a line before it other than `std`, which only a header may
     // declare, or after an `#include` or import there any name but its own
     // parameters' and those of Cpp2 and the runtime, stays in source order.
-    // Each word with the lines that hold it, in order.
+    // Each word with the lines that hold it, in order. A line that names a
+    // macro holds the words of its definition too, which it may declare.
     auto cpp1_words = std::map<std::string, std::vector<std::uint32_t>, std::less<>>{};
     auto include_lines = std::vector<std::uint32_t>{};
+    const auto for_each_word = [](std::string_view text, const auto& function) {
+        for (auto position = std::size_t{0}; position < text.size();) {
+            auto end = position;
+            while (end < text.size() && detail::is_identifier_continue(text[end])) ++end;
+            if (end == position) ++end;
+            else if (!std::isdigit(static_cast<unsigned char>(text[position]))) {
+                function(text.substr(position, end - position));
+            }
+            position = end;
+        }
+    };
+    auto macro_words = std::map<std::string, std::vector<std::string>, std::less<>>{};
+    for (std::size_t index = 0; index < source.lines().size(); ++index) {
+        auto text = std::string_view{source.lines()[index].text};
+        if (source.lines()[index].category != source_category::preprocessor ||
+            continues_line(source, index)) {
+            continue;
+        }
+        text.remove_prefix(std::min(text.size(), text.find_first_not_of(" \t#")));
+        if (!text.starts_with("define")) continue;
+        text.remove_prefix(6);
+        text.remove_prefix(std::min(text.size(), text.find_first_not_of(" \t")));
+        auto end = std::size_t{0};
+        while (end < text.size() && detail::is_identifier_continue(text[end])) ++end;
+        if (end == 0) continue;
+        auto& words = macro_words[std::string{text.substr(0, end)}];
+        for (auto line = index;; ++line) {
+            for_each_word(line == index ? text.substr(end) : source.lines()[line].text,
+                          [&](std::string_view word) { words.emplace_back(word); });
+            if (!continues_line(source, line + 1)) break;
+        }
+    }
     for (auto index = prologue ? prologue->end : code_begin_index(source);
          index < source.lines().size(); ++index) {
         const auto& line = source.lines()[index];
@@ -4522,17 +4556,15 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         if (line.category == source_category::import || !include_header(line.text).empty()) {
             include_lines.push_back(number);
         }
-        const auto text = std::string_view{line.text};
-        for (auto position = std::size_t{0}; position < text.size();) {
-            auto end = position;
-            while (end < text.size() && detail::is_identifier_continue(text[end])) ++end;
-            if (end == position) ++end;
-            else if (!std::isdigit(static_cast<unsigned char>(text[position]))) {
-                auto& lines = cpp1_words[std::string{text.substr(position, end - position)}];
-                if (lines.empty() || lines.back() != number) lines.push_back(number);
-            }
-            position = end;
-        }
+        auto expanded = std::set<std::string_view>{};
+        const auto add = [&](const auto& self, std::string_view word) -> void {
+            auto& lines = cpp1_words[std::string{word}];
+            if (lines.empty() || lines.back() != number) lines.push_back(number);
+            const auto macro = macro_words.find(word);
+            if (macro == macro_words.end() || !expanded.insert(macro->first).second) return;
+            for (const auto& inner : macro->second) self(self, inner);
+        };
+        for_each_word(line.text, [&](std::string_view word) { add(add, word); });
     }
     auto cpp2_names = std::set<std::string>{"cpp2"};
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
@@ -5543,9 +5575,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     const auto own_names = [&](const ir_declaration& declaration, const line_text& rendered) {
         auto names = std::set<std::string>{declaration.name};
         if (is_type(declaration)) {
-            ir_detail::visit_declarations(declaration.members, [&](const ir_declaration& member) {
-                names.insert(member.name);
-            });
+            for (const auto& member : declaration.members) names.insert(member.name);
         }
         for (const auto& piece : rendered.pieces()) {
             const auto& text = piece.text;
@@ -6339,13 +6369,103 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         return innermost != nullptr && !in_default_argument(*inner) &&
             innermost->scope == declaration_scope::type_scope && receiver(*innermost) != nullptr;
     };
+    // Whether every base of `type`, and of its bases, is a type declared here,
+    // whose members lookup finds.
+    const auto bases_known = [&](const scope_model::entry& type) {
+        auto pending = std::vector<const scope_model::entry*>{&type};
+        for (auto index = std::size_t{0}; index < pending.size(); ++index) {
+            if (index == 16) return false;
+            for (const auto& base : pending[index]->bases) {
+                auto name = std::string{base.is_global ? "::" : ""};
+                for (const auto& component : base.components) {
+                    name += (name.empty() || name == "::" ? "" : "::") + component.identifier;
+                }
+                const auto* found = name.empty() ? nullptr
+                    : scopes.lookup(name, {pending[index]->scope, pending[index]->ordinal});
+                if (found != nullptr) found = scopes.resolve(*found);
+                if (found == nullptr || found->kind != scope_model::entry_kind::type) return false;
+                pending.push_back(found);
+            }
+        }
+        return true;
+    };
+    // A lambda in a member function with `this` captures `this` when its text,
+    // its interpolations and the captures of the lambdas nested in it
+    // included, names `this`, a non-static data member or member function of
+    // a type, or a name that a base not declared here may declare. A name
+    // after `.` that is not called names a member of that object. Its own
+    // captures are evaluated outside it, and its text has none.
+    const auto captures_this = [&](const ir_declaration& lambda) {
+        if (!in_member_with_this(lambda)) return false;
+        if (lambda.is_generated) return true;
+        const auto* type = scopes.enclosing_type(scopes.inside(lambda.symbol));
+        if (type == nullptr) return true;
+        const auto known = bases_known(*type);
+        const auto names_member = [&](std::string_view text, source_position position) {
+            const auto* found = scopes.lookup(text, scopes.at(position));
+            if (found != nullptr) found = scopes.resolve(*found);
+            if (found == nullptr) return !known;
+            const auto* owner = scopes.enclosing_type({found->scope, found->ordinal});
+            if (owner == nullptr || !scopes.declared_in(*found, *owner)) return false;
+            return found->kind == scope_model::entry_kind::function
+                ? scopes.overload_has_this(*found)
+                : found->kind == scope_model::entry_kind::object && !found->is_static_or_alias;
+        };
+        const auto needs_this = [&](const token& value) {
+            if (value.text == "this") return true;
+            if (value.kind != token_kind::identifier) return false;
+            if (const auto* nested = value.text != lambda.name
+                    ? find_function_expression(input.function_expressions, value.text) : nullptr) {
+                for (const auto& capture : nested->captures) {
+                    const auto& tokens = capture.expression.tree().tokens;
+                    for (auto index = std::size_t{0}; index < tokens.size(); ++index) {
+                        if (tokens[index].text == "this") return true;
+                        if (tokens[index].kind != expression_token_kind::identifier) continue;
+                        if (names_member(tokens[index].text,
+                                         capture.expression.position_of(index)
+                                             .value_or(value.span.begin))) {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            }
+            return names_member(value.text, value.span.begin);
+        };
+        auto pending = std::vector<token>{};
+        const auto first = std::lower_bound(source_tokens.begin(), source_tokens.end(),
+            at(lambda.span.begin), [&](const token* value, const auto& position) {
+                return at(value->span.begin) < position;
+            });
+        for (auto current = first; current != source_tokens.end() &&
+             at((*current)->span.begin) <= at(lambda.span.end); ++current) {
+            const auto& value = **current;
+            const auto next = std::next(current);
+            if (current != first && (*std::prev(current))->text == "." &&
+                (next == source_tokens.end() ||
+                 ((*next)->text != "(" && (*next)->text != "<"))) {
+                continue;
+            }
+            if (needs_this(value)) return true;
+            if (value.kind == token_kind::string_literal) pending.push_back(value);
+        }
+        for (auto index = std::size_t{0}; index < pending.size(); ++index) {
+            for (auto& part : parser_detail::interpolation_tokens(pending[index])) {
+                for (auto& value : part) {
+                    if (needs_this(value)) return true;
+                    if (value.kind == token_kind::string_literal) pending.push_back(std::move(value));
+                }
+            }
+        }
+        return false;
+    };
     // The first lambda of each name.
     auto lambdas_named = std::unordered_map<std::string_view, const ir_declaration*>{};
     for (const auto* lambda : lambda_declarations) lambdas_named.emplace(lambda->name, lambda);
     for (const auto& expression : input.function_expressions) {
         const auto declaration = lambdas_named.find(expression.name);
         if (expression.captures.empty() && declaration != lambdas_named.end() &&
-            !in_member_with_this(*declaration->second)) {
+            !captures_this(*declaration->second)) {
             capture_free_lambdas.insert(expression.name);
         }
     }
@@ -6371,7 +6491,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         lambda_options.nonlocal = enclosing_function(lambda) == nullptr ||
             in_default_argument(lambda);
         return rendered_lambda{render_function_expression(lambda, *expression, lambda_options,
-                                                          in_member_with_this(lambda)),
+                                                          captures_this(lambda)),
                                lambda.span.end.line - lambda.span.begin.line};
     };
     // The concepts in source order, each after the later ones it names, in its
@@ -6447,6 +6567,21 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         };
         for (const auto& declaration : program.declarations) collect(collect, declaration);
     }
+    // Whether the type alias `alias` names a type declared here, directly or
+    // through other aliases, whose members it then needs complete.
+    const auto aliases_type_here = [&](const auto& self, const ir_declaration& alias,
+                                       int depth) -> bool {
+        if (depth > 16) return true;
+        for (const auto& name : names_in(render_type_definitions(render_type_definitions, alias))) {
+            if (name == alias.name) continue;
+            if (type_names.contains(name)) return true;
+            for (auto [other, last] = early_candidates.equal_range(name); other != last; ++other) {
+                const auto& named = *other->second.declaration;
+                if (named.kind == declaration_kind::type && self(self, named, depth + 1)) return true;
+            }
+        }
+        return false;
+    };
     // Each with whether it is defined early; one being decided is not.
     auto early = std::map<const ir_declaration*, bool>{};
     const auto is_early = [&](const auto& self, const ir_declaration& declaration) -> bool {
@@ -6464,6 +6599,14 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             if (name == declaration.name) continue;
             const auto [first, last] = early_candidates.equal_range(name);
             if (first != last) {
+                // `Z::m` for an alias `Z` of a type declared here needs it complete.
+                if (names_member_of(text, name) && std::any_of(first, last, [&](const auto& entry) {
+                        const auto& named = *entry.second.declaration;
+                        return named.kind == declaration_kind::type &&
+                            aliases_type_here(aliases_type_here, named, 0);
+                    })) {
+                    return false;
+                }
                 if (std::any_of(first, last,
                         [&](const auto& entry) { return self(self, *entry.second.declaration); })) {
                     continue;
@@ -6542,10 +6685,10 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     // defaults name such an alias or constant is declared with its definition.
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
         if (!is_type(declaration)) return;
-        auto names = template_head_names(declaration, true);
+        auto names = template_head_names(declaration);
         for (const auto& parameter : declaration.template_parameters) {
-            add_type_names(parameter.default_type, names, true);
-            add_identifiers(parameter.default_value.tree().tokens, names, true);
+            add_type_names(parameter.default_type, names);
+            add_identifiers(parameter.default_value.tree().tokens, names);
         }
         if (std::ranges::any_of(names, [&](const auto& name) {
                 const auto [first, last] = early_candidates.equal_range(name);

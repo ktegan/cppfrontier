@@ -104,7 +104,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   or a type's template head or `requires` clause, may name a type alias or
   `==` constant, which is then defined before every type, with the aliases
   and constants it names, unless it names another object, a function, a
-  type declared after it, a member of a type (`A: type == Z::inner`), or
+  type declared after it, a member of a type (`A: type == Z::inner`, also
+  through an alias of the type), or
   (for a constant) any type, or follows a Cpp1
   line or directive that may declare what it names. A concept that names
   one that is not, or such a concept, is defined in source order, and a type
@@ -414,8 +415,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Signature order.** After its parameters, a function declares `throws`,
   then `->` and its return type, then its contracts, then its `requires`
   clause; any other order is `signature-order` or `contract-after-requires`.
-- **Function expressions in member functions** capture `this` by reference,
-  for the members and member functions they name; a local or parameter of
+- **Function expressions in member functions** capture `this` by reference
+  when they name `this` or a non-static member, or a name that a base not
+  declared here may declare; a local or parameter of
   the member function needs `$`, as in any other function.
 - **Function expressions.** A function expression begins where an
   expression can begin, also after `is`, `inspect`, `if constexpr`, a loop's
@@ -611,7 +613,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   and `nullptr` among them), a function expression and an operand beginning
   with `-`, `+` or `!` are values; anything else is a type-id, so a variable
   is parenthesized, `x is (y)`: a name after `is` that names an object, a
-  parameter, an enumerator or a function declared here is `value-after-is`.
+  parameter, a value template parameter, an enumerator or a function
+  declared here is `value-after-is`.
   The value is one prefix expression, like the
   operands of binary operators, so `x is 1 + 1` is `(x is 1) + 1` and
   `x is 1 && y is 2` is two tests. Upstream takes the rest of the expression
@@ -743,7 +746,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`statement-parameter-out`), and a catch parameter, bound to the exception
   object, cannot be `move` or `forward` (`catch-parameter-passing`). A loop
   or catch parameter names one element or exception, so it cannot be a pack
-  or have a default (`statement-parameter-pack`). A
+  or have a default, nor can a block's statement parameter be a pack
+  (`statement-parameter-pack`). A
   statement parameter is an object, not an alias, so `(n :== 3)` is
   `statement-parameter-declaration`. A deduced `move` one takes only an rvalue, so
   `for v do (move x)` over an lvalue `v` does not compile
@@ -838,7 +842,8 @@ leaves open.
   takes the argument in an `inout` parameter, other than the `this` of a
   virtual function, which has no ref-qualifier, as `grow(x)` for
   `grow: (inout s: std::string)`, the call is `inout-last-use`, which
-  names the fix. A UFCS call `x.f()` is diagnosed only for `x` of a
+  names the fix, unless a Cpp1 line or directive holds the function's name,
+  which may declare an overload that takes the moved argument. A UFCS call `x.f()` is diagnosed only for `x` of a
   fundamental or pointer type or a type this translation unit declares
   with bases it declares: another type, such as `std::string`, may have a
   member `f`. A
@@ -1002,7 +1007,9 @@ leaves open.
   An assignment, a written one or one generated from a converting
   constructor, leaves the storage and discriminator to the `set_` function it
   calls, which destroys the alternative it replaces; more generally, an
-  assignment does not reset a data member a metafunction generated.
+  assignment does not reset a data member a metafunction generated. A copy
+  or move assignment from a union that holds no alternative destroys the
+  one the target holds, leaving it empty.
   An alternative has a type and is not `const`, since `set_` assigns it
   (`union-alternative-type`).
   Any Cpp2 type can be an alternative, a pointer or function pointer
@@ -1044,13 +1051,17 @@ leaves open.
   comment follows it on its line. Every `#include` line is copied, each
   repetition included, except one of a header the generated code already
   includes, such as `"cpp2util.h"` or an inferred standard header.
-- **`#if` branches.** Only the first branch of an `#if` counts Cpp1 braces,
-  as if it were taken. Cpp2 declarations inside `#if` branches are
+- **`#if` branches.** Each branch of an `#if` counts Cpp1 braces from the
+  depth at the `#if`, and the first branch's set the depth after the
+  `#endif`, as if it were taken. Cpp2 declarations inside `#if` branches are
   unconditional.
 - **Declaration starts.** A line outside Cpp1 braces begins a Cpp2
   declaration when it begins with a name, or `operator` and its symbol,
   followed by `:`, with spaces, tabs or block comments between them, as in
   `g /* c */ : () = ...` and `operator == : (a: X, b: X) -> bool = ...`.
+  A line that begins inside a block comment begins one after the `*/` only
+  when a Cpp2 line or a line holding only comments opened the comment, not a
+  Cpp1 code line.
   A line `enum : int { ... };` or `struct : B { ... } b;`, where the name is
   `enum`, `struct`, `class` or `union` and a `{` follows the `:` before any
   `=` or `;`, is an unnamed Cpp1 enum or class, and `module :private;`
@@ -1061,6 +1072,11 @@ leaves open.
   `=`), so its body may begin on the next line. Cpp1 code after it on the
   same line, as in `f: () = { } int g();`, is reported as Cpp1 that must
   begin a line of its own.
+- **Words of Cpp1 lines.** Where a rule asks whether a Cpp1 line or
+  directive may declare what a Cpp2 declaration names, the line holds its
+  own words and, for each macro it names, the words of that macro's
+  definition, and of the macros those name, so `DECLARE_FOO` may declare
+  `foo` when `#define DECLARE_FOO struct foo { };` defines it.
 - **Directives in Cpp2.** A line inside a Cpp2 declaration is Cpp2, so a
   preprocessor directive or an `import` there is diagnosed at that line.
 - **Nested Cpp2.** A Cpp2 declaration nested in a Cpp1 body is left to the

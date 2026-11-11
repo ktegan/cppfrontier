@@ -14,6 +14,7 @@
 #include <thread>
 
 #include "autodiff_metafunction.hpp"
+#include "cpp1_text.hpp"
 #include "cpp1_expression_renderer.hpp"
 #include "generated_members.hpp"
 #include "ir_walk.hpp"
@@ -492,6 +493,21 @@ translation_result translator::translate_source(const std::string& source_data,
     result.diagnostics.insert(result.diagnostics.end(), reflected.diagnostics.begin(),
                               reflected.diagnostics.end());
     result.program = std::move(reflected.program);
+    for (const auto& line : source.lines()) {
+        if (line.category != source_category::cpp1 &&
+            line.category != source_category::preprocessor &&
+            line.category != source_category::import) {
+            continue;
+        }
+        const auto text = std::string_view{line.text};
+        for (auto position = std::size_t{0}; position < text.size();) {
+            auto end = position;
+            while (end < text.size() && detail::is_identifier_continue(text[end])) ++end;
+            if (end == position) ++end;
+            else result.program.cpp1_words.emplace(text.substr(position, end - position));
+            position = end;
+        }
+    }
     name_named_return_types(result.program);
     const auto scopes = scope_model{result.program};
     result.program.references = resolve_symbols(result.program, scopes, result.tokens);

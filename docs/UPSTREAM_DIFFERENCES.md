@@ -86,6 +86,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   an unnamed object's, a local alias or a template argument, as the
   template's own parameters are, so `g: *(y: T) -> T = id<T>&` converts.
   Upstream emits `cpp2::impl::in<T>`, which `id<T>&` does not convert to.
+- A function type's unnamed parameter is only its type,
+  `std::function<void(cpp2::impl::in<int>)>` for `std::function<(_: int) -> void>`.
+  Upstream writes `[[maybe_unused]] cpp2::impl::in<int> unnamed_param_1`,
+  which Clang rejects in a template argument.
 - A pack of bases, `this: Ts...`, is a Cpp1 base pack expansion. Its
   initializer `= ()` is `Ts{}...`, `Ts... = ts...;` in a constructor is
   `Ts{ts}...`, and an assignment, written or generated, is the fold
@@ -487,6 +491,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   the storage for `set_n` to destroy the alternative it replaces
   (`union_converting_assignment` port). Upstream resets the storage and
   discriminator first, which leaks the alternative.
+- A `@union`'s copy or move assignment from a union that holds no
+  alternative leaves the target empty, destroying the alternative it held
+  (`union_empty_assignment` port). Upstream's sets only an alternative the
+  source holds, so the target keeps its own.
 - In a type template `X<T>`, an `operator=` parameter after `this` of type
   `X<T>`, the type's own type, is `operator-assignment-that`, as `x: X` is.
   Upstream accepts it and emits it beside the deleted copy constructor it
@@ -715,8 +723,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A fundamental type name as an operand, as `double` in `v is int | double`,
   or parenthesized, as in `is (int)`, is `type-after-is` or
   `type-as-operand`; upstream emits Cpp1 that does not compile.
-- A name after `is` that names an object, a parameter, an enumerator or a
-  function declared here, as `y` in `x is y`, is `value-after-is`, which
+- A name after `is` that names an object, a parameter, a value template
+  parameter, an enumerator or a function declared here, as `y` in `x is y`, is `value-after-is`, which
   suggests `x is (y)`; upstream emits `is<y>(x)`, which does not compile.
 - An `inspect` result type that is deduced (`-> _`, `-> *const _`) or `void`
   is diagnosed, since each value converts to it; upstream emits Cpp1 that does
@@ -947,8 +955,11 @@ these differences.
   `v = { a, b }` and `v = {}`, which a converting assignment such as
   `operator=: (inout this, n: int)` takes as `0`.
 - A function expression in a member function with `this`, directly or
-  nested in others, captures `[this]`, so it reads members and calls member
-  functions by UFCS, and a local or parameter of the member function named
+  nested in others, captures `[this]` when its text names `this`, a
+  non-static data member or a member function with `this` (in an
+  interpolation too), or any name a base not declared here may declare, so
+  it reads members and calls member functions by UFCS; one that names none
+  captures nothing, which Clang's `-Wunused-lambda-capture` asks for. A local or parameter of the member function named
   without `$` is rejected by the Cpp1 compiler, as in any other function.
   Upstream captures `[&]` in the outermost one, which captures such a name by
   reference, so a stored lambda then dangles, and nothing in nested ones
@@ -1267,7 +1278,10 @@ these differences.
   upstream's overloads are ambiguous, and `x is T` is statically true, where
   upstream's is false for an optional or any (`as_same_type` port); and an integer
   or character literal `as` a class type converts as an object of its type
-  does, so `5 as S` compiles as `x as S` does (`as_literal_class` port). See
+  does, so `5 as S` compiles as `x as S` does (`as_literal_class` port); and
+  `pb as *D` for a pointer to a polymorphic base of `D` is
+  `dynamic_cast<D*>(pb)`, which upstream's runtime rejects as an unsafe
+  pointer conversion (`as_pointer_downcast` port). See
   [runtime/README.md](../runtime/README.md).
 - The runtime also carries additions and headers used only by experiments,
   listed in [runtime/README.md](../runtime/README.md). They do not change
@@ -1317,15 +1331,18 @@ these differences.
   documented forms `using a::b;` and `using a::_;` on one line. Other forms
   (`using a = b;`, `using namespace n;`, `using enum E;`, `using a::b, c::d;`)
   are Cpp1. Upstream treats every `using` line as Cpp1.
-- Only the first branch of an `#if`/`#elif`/`#else` counts Cpp1 braces, as
-  if it were taken. Upstream counts every branch, and counts once when every
+- Each branch of an `#if`/`#elif`/`#else` counts Cpp1 braces from the depth
+  at the `#if`, and only the first branch's set the depth after the
+  `#endif`, as if it were taken. Upstream counts every branch, and counts once when every
   branch, `#else` included, opens the same number.
 - A line that declares a qualified name as Cpp2, `a::b: namespace = { }`,
   is Cpp2 and diagnosed (`qualified-declaration-name`); upstream copies it as
   a Cpp1 line, which does not compile.
 - A line whose name is followed by a block comment and `:`, as
   `g /* c */ : () = ...`, begins a Cpp2 declaration; upstream reads it as
-  Cpp1.
+  Cpp1. So does a line that begins inside a block comment that a Cpp2 line
+  or a line holding only comments opened, `/* a\n b */ f: () = ...`, where
+  upstream reads a line that begins inside any block comment as Cpp1.
 - A line `enum : int { ... };` or `struct : B { } b;`, an unnamed enum or
   class with a base, and `module :private;` are Cpp1; upstream reads them as
   Cpp2 declarations and rejects them.

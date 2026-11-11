@@ -1,0 +1,22 @@
+observers: ma3, alert[ACME], tally, tally
+with temp: 5
+temp avg ACME = 99.500000
+after temp left: 4
+ ACME avg 100.833
+ INIT avg 45.500
+ NONE avg 0.000
+alert: ACME crossed above 101.000000 at 102.000000
+alert: ACME crossed below 101.000000 at 100.000000
+ACME: 4 quotes, volume 700
+INIT: 3 quotes, volume 100
+bucket 0..50: 2
+bucket 50..100: 2
+bucket 100..150: 3
+ACME@99.50 -> 5
+INIT@42.00 -> 4
+ACME@100.50 -> 4
+ACME@102.00 -> 4
+INIT@43.50 -> 4
+ACME@100.00 -> 4
+INIT@51.00 -> 4
+q1 < q2: true, q1 == q1: true

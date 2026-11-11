@@ -1,0 +1,229 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: an undoable text editor: a command base with a
+// virtual move destructor and a that copy constructor, insert, erase and
+// macro commands that clone themselves, merging consecutive inserts through
+// next& as *const insert_text, undo and redo stacks of std::unique_ptr, and
+// exceptions from a rejected command. Upstream: as on a pointer to a
+// polymorphic base, which upstream's runtime rejects as an unsafe pointer
+// conversion.
+#include <iostream>
+#include <string>
+#include <vector>
+#include <memory>
+#include <stdexcept>
+#include <algorithm>
+
+// A text buffer with commands that can be undone, redone, merged and cloned.
+
+buffer: @copyable type = {
+    public text: std::string = ();
+    public cursor: std::size_t = 0;
+
+    operator=: (out this) = { }
+    operator=: (out this, s: std::string) = {
+        text = s;
+        cursor = s.size();
+    }
+
+    show: (this) -> std::string = {
+        s := text;
+        _ = s.insert(cursor, "|");
+        return "\"(s)$\"";
+    }
+}
+
+command: type = {
+    protected label: std::string = "command";
+
+    operator=: (virtual move this) = { }
+
+    operator=: (out this, l: std::string) = { label = l; }
+    operator=: (out this, that) = { label = that.label; }
+
+    apply: (virtual inout this, inout b: buffer);
+    revert: (virtual inout this, inout b: buffer);
+    clone: (virtual this) -> std::unique_ptr<command>;
+    // Merges a following command into this one when possible.
+    merge: (virtual inout this, next: command) -> bool = {
+        _ = next;
+        return false;
+    }
+    name: (this) -> std::string = label;
+}
+
+insert_text: type = {
+    this: command = ("insert");
+    public at: std::size_t;
+    public what: std::string;
+
+    operator=: (out this, pos: std::size_t, s: std::string) = {
+        at = pos;
+        what = s;
+    }
+    operator=: (out this, that) = {
+        command = that;
+        at = that.at;
+        what = that.what;
+    }
+
+    apply: (override inout this, inout b: buffer) = {
+        _ = b.text.insert(at, what);
+        b.cursor = at + what.size();
+    }
+    revert: (override inout this, inout b: buffer) = {
+        _ = b.text.erase(at, what.size());
+        b.cursor = at;
+    }
+    clone: (override this) -> std::unique_ptr<command> = std::make_unique<insert_text>(this);
+    merge: (override inout this, next: command) -> bool = {
+        other := next& as *const insert_text;
+        if other == nullptr || other*.at != at + what.size() { return false; }
+        what += other*.what;
+        return true;
+    }
+}
+
+erase_text: type = {
+    this: command = ("erase");
+    public at: std::size_t;
+    public count: std::size_t;
+    removed: std::string = ();
+
+    operator=: (out this, pos: std::size_t, n: std::size_t) = {
+        at = pos;
+        count = n;
+    }
+    operator=: (out this, that) = {
+        command = that;
+        at = that.at;
+        count = that.count;
+        removed = that.removed;
+    }
+
+    apply: (override inout this, inout b: buffer) = {
+        if at > b.text.size() { throw(std::out_of_range("erase past the end")); }
+        removed = b.text.substr(at, count);
+        _ = b.text.erase(at, count);
+        b.cursor = at;
+    }
+    revert: (override inout this, inout b: buffer) = {
+        _ = b.text.insert(at, removed);
+        b.cursor = at + removed.size();
+    }
+    clone: (override this) -> std::unique_ptr<command> = std::make_unique<erase_text>(this);
+}
+
+// Applies its parts in order and reverts them in reverse order.
+macro: type = {
+    this: command = ("macro");
+    parts: std::vector<std::unique_ptr<command>> = ();
+
+    operator=: (out this) = { }
+    operator=: (out this, that) = {
+        command = that;
+        parts = ();
+        for that.parts do (p) { parts.push_back(p*.clone()); }
+    }
+
+    add: (inout this, move c: std::unique_ptr<command>) -> forward macro = {
+        parts.push_back(c);
+        return this;
+    }
+
+    apply: (override inout this, inout b: buffer) = {
+        for parts do (p) { p*.apply(b); }
+    }
+    revert: (override inout this, inout b: buffer) = {
+        for std::views::reverse(parts) do (p) { p*.revert(b); }
+    }
+    clone: (override this) -> std::unique_ptr<command> = std::make_unique<macro>(this);
+    size: (this) -> std::size_t = parts.size();
+}
+
+editor: type = {
+    public doc: buffer = ();
+    done: std::vector<std::unique_ptr<command>> = ();
+    undone: std::vector<std::unique_ptr<command>> = ();
+
+    run: (inout this, move c: std::unique_ptr<command>) -> bool = {
+        try {
+            c*.apply(doc);
+        } catch (e: std::exception) {
+            std::cout << "  rejected (c*.name())$: (e.what())$\n";
+            return false;
+        }
+        undone.clear();
+        if !done.empty() && done.back()*.merge(c*) { return true; }
+        done.push_back(c);
+        return true;
+    }
+
+    undo: (inout this) -> bool = {
+        if done.empty() { return false; }
+        c := (move done.back());
+        done.pop_back();
+        c*.revert(doc);
+        undone.push_back(c);
+        return true;
+    }
+
+    redo: (inout this) -> bool = {
+        if undone.empty() { return false; }
+        c := (move undone.back());
+        undone.pop_back();
+        c*.apply(doc);
+        done.push_back(c);
+        return true;
+    }
+
+    history: (this) -> std::string = {
+        out: std::string = ();
+        for done do (c) { out += c*.name() + " "; }
+        return "[(out)$] redo (undone.size())$";
+    }
+}
+
+main: () -> int = {
+    ed: editor = ();
+    step := :(what: std::string) = {
+        std::cout << "(what)$: (ed&$*.doc.show())$ (ed&$*.history())$\n";
+    };
+    _ = ed.run(std::make_unique<insert_text>(0u, "Hello"));
+    _ = ed.run(std::make_unique<insert_text>(5u, ","));
+    _ = ed.run(std::make_unique<insert_text>(6u, " world"));
+    step("typed");
+    _ = ed.run(std::make_unique<erase_text>(5u, 1u));
+    step("erased comma");
+    _ = ed.undo();
+    step("undo");
+    _ = ed.undo();
+    step("undo");
+    _ = ed.redo();
+    step("redo");
+    _ = ed.run(std::make_unique<erase_text>(99u, 1u));
+    step("bad erase");
+
+    m: macro = ();
+    _ = m.add(std::make_unique<insert_text>(0u, ">> ")).add(std::make_unique<erase_text>(8u, 1u));
+    copy_of := m.clone();
+    _ = ed.run(std::make_unique<macro>(m));
+    step("macro");
+    _ = ed.undo();
+    step("undo macro");
+    _ = ed.run((move copy_of));
+    step("cloned macro");
+    end := ed.doc.text.size();
+    _ = ed.run(std::make_unique<insert_text>(end, "!"));
+    step("append");
+    count := 0;
+    while ed.undo() { count++; }
+    step("undo all ((count)$)");
+    while ed.redo() { }
+    step("redo all");
+
+    snapshot: buffer = ed.doc;
+    snapshot.cursor = 0;
+    std::cout << "snapshot (snapshot.show())$ original (ed.doc.show())$\n";
+    std::cout << "macro parts (m.size())$\n";
+    return 0;
+}

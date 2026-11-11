@@ -1,0 +1,204 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: rate limiters over a simulated clock: an @interface
+// limiter with token bucket, fixed window and sliding log implementations,
+// std::chrono durations and literals, a precondition, a per-client keyed<L>
+// template built from a factory function expression, and std::format
+// columns. Upstream: same output.
+#include <iostream>
+#include <chrono>
+#include <deque>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+#include <algorithm>
+#include <format>
+
+// Rate limiters over a simulated clock: token bucket, fixed window and
+// sliding log, compared on the same request trace.
+
+using namespace std::chrono_literals;
+
+ms: type == std::chrono::milliseconds;
+
+sim_clock: type = {
+    now_: ms = 0ms;
+    now: (this) -> ms = now_;
+    advance: (inout this, d: ms)
+        pre(d >= 0ms)
+    = {
+        now_ += d;
+    }
+}
+
+limiter: @interface type = {
+    allow: (inout this, now: ms) -> bool;
+    name: (this) -> std::string;
+}
+
+token_bucket: type = {
+    this: limiter = ();
+    capacity: double;
+    refill_per_ms: double;
+    tokens: double;
+    last: ms = 0ms;
+
+    operator=: (out this, cap: double, per_second: double)
+        pre(cap >= 1.0 && per_second > 0.0)
+    = {
+        capacity = cap;
+        refill_per_ms = per_second / 1000.0;
+        tokens = cap;
+    }
+
+    allow: (override inout this, now: ms) -> bool = {
+        elapsed := (now - last).count();
+        last = now;
+        tokens = std::min(capacity, tokens + unchecked_narrow<double>(elapsed) * refill_per_ms);
+        if tokens >= 1.0 {
+            tokens -= 1.0;
+            return true;
+        }
+        return false;
+    }
+
+    name: (override this) -> std::string = "bucket";
+}
+
+fixed_window: type = {
+    this: limiter = ();
+    limit: int;
+    window: ms;
+    window_start: ms = 0ms;
+    used: int = 0;
+
+    operator=: (out this, l: int, w: ms) = {
+        limit = l;
+        window = w;
+    }
+
+    allow: (override inout this, now: ms) -> bool = {
+        if now - window_start >= window {
+            window_start = now - (now % window);
+            used = 0;
+        }
+        if used < limit {
+            used++;
+            return true;
+        }
+        return false;
+    }
+
+    name: (override this) -> std::string = "fixed";
+}
+
+sliding_log: type = {
+    this: limiter = ();
+    limit: std::size_t;
+    window: ms;
+    log: std::deque<ms> = ();
+
+    operator=: (out this, l: std::size_t, w: ms) = {
+        limit = l;
+        window = w;
+    }
+
+    allow: (override inout this, now: ms) -> bool = {
+        while !log.empty() && now - log.front() >= window {
+            log.pop_front();
+        }
+        if log.size() < limit {
+            log.push_back(now);
+            return true;
+        }
+        return false;
+    }
+
+    name: (override this) -> std::string = "sliding";
+}
+
+// Per-client limiters created on first use from a factory.
+keyed: <L: type> type = {
+    factory: std::function<() -> std::unique_ptr<L>>;
+    clients: std::map<std::string, std::unique_ptr<L>> = ();
+
+    operator=: (out this, move f: std::function<() -> std::unique_ptr<L>>) = {
+        factory = f;
+    }
+
+    allow: (inout this, client: std::string, now: ms) -> bool = {
+        it := clients.find(client);
+        if it == clients.end() {
+            it = clients.emplace(client, factory()).first;
+        }
+        return it*.second*.allow(now);
+    }
+
+    size: (this) -> std::size_t = clients.size();
+}
+
+request: @struct type = {
+    at: ms;
+    client: std::string;
+}
+
+trace: () -> std::vector<request> = {
+    out: std::vector<request> = ();
+    t: ms = 0ms;
+    // a burst, a pause, a steady trickle, and a second client
+    for 0 ..< 6 do (_) {
+        out.push_back(:request = (t, "a"));
+        t += 50ms;
+    }
+    t += 700ms;
+    for 0 ..< 8 do (i) {
+        out.push_back(:request = (t, "a"));
+        if i % 2 == 0 { out.push_back(:request = (t + 10ms, "b")); }
+        t += 250ms;
+    }
+    return out;
+}
+
+main: () -> int = {
+    clock: sim_clock = ();
+    limiters: std::vector<std::unique_ptr<limiter>> = ();
+    limiters.push_back(std::make_unique<token_bucket>(3, 2.0));
+    limiters.push_back(std::make_unique<fixed_window>(3, 1000ms));
+    limiters.push_back(std::make_unique<sliding_log>(3u, 1000ms));
+
+    reqs := trace();
+    std::cout << std::format("{:>6} {:>3}", "t(ms)", "who");
+    for limiters do (l) { std::cout << std::format(" {:>8}", l*.name()); }
+    std::cout << "\n";
+
+    allowed: std::vector<int> = ();
+    allowed.resize(limiters.size());
+    for reqs do (r) {
+        step := r.at - clock.now();
+        clock.advance(step);
+        line := std::format("{:>6} {:>3}", clock.now().count(), r.client);
+        for 0 ..< limiters.size() do (i) {
+            ok := limiters[i]*.allow(clock.now());
+            if ok { allowed[i]++; }
+            line += std::format(" {:>8}", ok as int);
+        }
+        std::cout << line << "\n";
+    }
+    std::cout << std::format("{:>10}", "allowed");
+    for allowed do (n) { std::cout << std::format(" {:>8}", n); }
+    std::cout << " of (reqs.size())$\n";
+
+    per_client: keyed<sliding_log> = (:() -> std::unique_ptr<sliding_log> = std::make_unique<sliding_log>(2u, 500ms));
+    counts: std::map<std::string, std::pair<int, int>> = ();
+    for reqs do (r) {
+        entry := counts[r.client]&;
+        if per_client.allow(r.client, r.at) { entry*.first++; } else { entry*.second++; }
+    }
+    for counts do (kv) {
+        std::cout << "client (kv.first)$: (kv.second.first)$ allowed, (kv.second.second)$ denied\n";
+    }
+    std::cout << "clients tracked: (per_client.size())$\n";
+    total := std::chrono::duration_cast<std::chrono::seconds>(reqs.back().at - reqs.front().at);
+    std::cout << "trace spans (total.count())$ s\n";
+    return 0;
+}

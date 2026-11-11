@@ -1,0 +1,215 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a stock ticker: an @interface observer, a subject
+// holding std::weak_ptr observers that expire, a moving average, threshold
+// alerts with callbacks, a template tally over a key projection, a
+// @partially_ordered_value quote, std::format and an iterator range for.
+// Upstream: a for over an unnamed std::vector of strings, whose list
+// upstream lowers to a comma expression, so it iterates only the last
+// string.
+#include <iostream>
+#include <string>
+#include <vector>
+#include <memory>
+#include <map>
+#include <functional>
+#include <algorithm>
+#include <numeric>
+#include <cmath>
+#include <format>
+
+quote: @partially_ordered_value type = {
+    public symbol: std::string = ();
+    public price: double = 0.0;
+    public volume: int = 0;
+
+    operator=: (out this, s: std::string, p: double, v: int) = {
+        symbol = s;
+        price = p;
+        volume = v;
+    }
+}
+
+observer: @interface type = {
+    on_quote: (inout this, q: quote);
+    name: (this) -> std::string;
+}
+
+subject: @polymorphic_base type = {
+    watchers: std::vector<std::weak_ptr<observer>> = ();
+
+    attach: (inout this, w: std::shared_ptr<observer>) = {
+        watchers.push_back(w);
+    }
+
+    notify: (inout this, q: quote) -> int = {
+        delivered := 0;
+        // drop observers that have gone away
+        _ = std::erase_if(watchers, :(w: std::weak_ptr<observer>) -> bool = w.expired());
+        for watchers do (w) {
+            sp := w.lock();
+            if sp {
+                sp*.on_quote(q);
+                delivered++;
+            }
+        }
+        on_notified(q, delivered);
+        return delivered;
+    }
+
+    on_notified: (virtual inout this, q: quote, n: int) = {
+        _ = q;
+        _ = n;
+    }
+
+    observer_count: (this) -> std::size_t = watchers.size();
+}
+
+exchange: type = {
+    this: subject = ();
+    public log: std::vector<std::string> = ();
+
+    on_notified: (override inout this, q: quote, n: int) = {
+        log.push_back("(q.symbol)$@(q.price:.2f)$ -> (n)$");
+    }
+}
+
+// Keeps a moving average per symbol over a window.
+moving_average: type = {
+    this: observer = ();
+    window: std::size_t;
+    history: std::map<std::string, std::vector<double>> = ();
+    label: std::string;
+
+    operator=: (out this, l: std::string, w: std::size_t) = {
+        window = w;
+        label = l;
+    }
+
+    on_quote: (override inout this, q: quote) = {
+        h := history[q.symbol]&;
+        h*.push_back(q.price);
+        if h*.size() > window { _ = h*.erase(h*.begin()); }
+    }
+
+    name: (override this) -> std::string = label;
+
+    average: (this, s: std::string) -> double = {
+        it := history.find(s);
+        if it == history.end() || it*.second.empty() { return 0.0; }
+        v := it*.second&;
+        return std::accumulate(v*.begin(), v*.end(), 0.0) / unchecked_narrow<double>(v*.ssize());
+    }
+}
+
+// Fires a callback when a price crosses a threshold.
+alert: type = {
+    this: observer = ();
+    symbol: std::string;
+    threshold: double;
+    above: bool = false;
+    callback: std::function<void(std::string_view)>;
+
+    operator=: (out this, s: std::string, t: double, move cb: std::function<void(std::string_view)>) = {
+        symbol = s;
+        threshold = t;
+        callback = cb;
+    }
+
+    on_quote: (override inout this, q: quote) = {
+        if q.symbol != symbol { return; }
+        now_above := q.price > threshold;
+        if now_above != above {
+            above = now_above;
+            dir: std::string = "below";
+            if above { dir = "above"; }
+            callback("(symbol)$ crossed (dir)$ (threshold)$ at (q.price)$");
+        }
+    }
+
+    name: (override this) -> std::string = "alert[(symbol)$]";
+}
+
+// Counts quotes and total volume, generic over a key projection.
+tally: <Key: type> type = {
+    this: observer = ();
+    project: std::function<Key(quote)>;
+    public counts: std::map<Key, int> = ();
+    public volume: std::map<Key, long> = ();
+
+    operator=: (out this, move p: std::function<Key(quote)>) = {
+        project = p;
+    }
+
+    on_quote: (override inout this, q: quote) = {
+        k := project(q);
+        counts[k]++;
+        volume[k] += q.volume;
+    }
+
+    name: (override this) -> std::string = "tally";
+}
+
+describe_all: (watchers: std::vector<std::shared_ptr<observer>>) -> std::string = {
+    out: std::string = ();
+    for watchers do (w) {
+        if !out.empty() { out += ", "; }
+        out += w*.name();
+    }
+    return out;
+}
+
+main: () -> int = {
+    ex: exchange = ();
+    alerts: std::vector<std::string> = ();
+
+    avg := std::make_shared<moving_average>("ma3", 3u);
+    hi := std::make_shared<alert>("ACME", 101.0, :(msg: std::string_view) = {
+        alerts&$*.push_back(std::string(msg));
+    });
+    by_symbol := std::make_shared<tally<std::string>>(:(q: quote) -> std::string = q.symbol);
+    by_bucket := std::make_shared<tally<int>>(:(q: quote) -> int = unchecked_narrow<int>(q.price / 50.0));
+
+    all: std::vector<std::shared_ptr<observer>> = (avg, hi, by_symbol, by_bucket);
+    for all do (w) { ex.attach(w); }
+    std::cout << "observers: (describe_all(all))$\n";
+
+    feed: std::vector<quote> = (
+        quote("ACME", 99.5, 100),
+        quote("INIT", 42.0, 10),
+        quote("ACME", 100.5, 250),
+        quote("ACME", 102.0, 300),
+        quote("INIT", 43.5, 20),
+        quote("ACME", 100.0, 50),
+        quote("INIT", 51.0, 70)
+    );
+
+    {
+        temp := std::make_shared<moving_average>("temp", 2u);
+        ex.attach(temp);
+        std::cout << "with temp: (ex.observer_count())$\n";
+        _ = ex.notify(feed[0]);
+        std::cout << "temp avg ACME = (temp*.average(\"ACME\"))$\n";
+    }
+    for (feed.begin() + 1) ..< feed.end() do (it) {
+        _ = ex.notify(it*);
+    }
+    std::cout << "after temp left: (ex.observer_count())$\n";
+
+    for :std::vector<std::string> = ("ACME", "INIT", "NONE") do (s) {
+        std::cout << std::format("{:>5} avg {:.3f}\n", s, avg*.average(s));
+    }
+    for alerts do (a) { std::cout << "alert: (a)$\n"; }
+    for by_symbol*.counts do (kv) {
+        std::cout << "(kv.first)$: (kv.second)$ quotes, volume (by_symbol*.volume[kv.first])$\n";
+    }
+    for by_bucket*.counts do (kv) {
+        std::cout << "bucket (kv.first * 50)$..((kv.first + 1) * 50)$: (kv.second)$\n";
+    }
+    for ex.log do (line) { std::cout << line << "\n"; }
+
+    q1: quote = ("X", 1.0, 1);
+    q2 := q1;
+    q2.volume = 2;
+    std::cout << "q1 < q2: (q1 < q2)$, q1 == q1: (q1 == q1)$\n";
+    return 0;
+}

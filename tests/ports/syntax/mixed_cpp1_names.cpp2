@@ -2,7 +2,9 @@
 // lines may name what they declare or include in any form, here a type
 // declared by a macro, types with attributes and `alignas`, a constexpr
 // variable, a macro that names a type, a template alias and a standard type
-// from a later #include; each such function is declared in source order. A
+// from a later #include, and a type that a macro without parameters declares,
+// whose definition's words its invocation holds, also through another macro;
+// each such function is declared in source order. A
 // function naming only Cpp2 names and fundamental types is declared ahead, so
 // the Cpp1 function before it may call it, which upstream rejects.
 #include <iostream>
@@ -18,6 +20,11 @@ aligned: (a: Aligned) -> int = a.value;
 constexpr int width = 3;
 sized: (a: std::array<int, width>) -> i64 = a.ssize();
 #define NUMBER long
+#define DECLARE_HIDDEN struct Hidden { int value = 11; };
+#define DECLARE_BOTH DECLARE_HIDDEN \
+    constexpr int depth = 2;
+DECLARE_BOTH
+hidden: (h: Hidden, a: std::array<int, depth>) -> int = h.value + a.ssize();
 widened: (n: NUMBER) -> NUMBER = n * 2;
 template<class T> using Pair = std::pair<T, T>;
 pair_sum: (p: Pair<int>) -> int = p.first + p.second;
@@ -29,6 +36,6 @@ main: () = {
     std::cout << first() << " " << call_later() << " " << from_macro(made) << " "
               << marked(:Marked = (6)) << " " << aligned(Aligned()) << " "
               << sized(:std::array<int, width> = ()) << " " << widened(7) << " "
-              << pair_sum(:Pair<int> = (4, 5)) << " "
+              << pair_sum(:Pair<int> = (4, 5)) << " " << hidden(Hidden(), ()) << " "
               << real_part(:std::complex<double> = (8.0, 1.0)) << "\n";
 }

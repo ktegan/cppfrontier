@@ -367,3 +367,12 @@ TEST_CASE("a violation is located in its own text even when the name is used ear
     CHECK(at(result, 9, 45));
     CHECK(violations(result).size() == 4);
 }
+
+TEST_CASE("a call of a function that a Cpp1 line may overload is not checked",
+          "[experiments][exclusivity][hunt]") {
+    const auto source = std::string{
+        "two: (inout a: int, inout b: int) = { a += b; }\n"
+        "f: (inout x: int) = { two(x, x); }\n"};
+    CHECK(violations(translate(source)).size() == 1);
+    CHECK(violations(translate("int two(int&, int);\n" + source)).empty());
+}

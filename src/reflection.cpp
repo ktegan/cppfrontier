@@ -1461,13 +1461,13 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
         "operator=: (out this, that) = {\n_storage = ();\n_discriminator = -1;\n" + value_set +
         "}\n"
         "operator=: (inout this, that) = {\n_storage = _;\n_discriminator = _;\n" + value_set +
-        "}\n"
+        "if that._discriminator == -1 { _destroy(); }\n}\n"
         "operator=: (out this, move that) = {\n_storage = ();\n_discriminator = -1;\n"
         "_take(that);\n_ = that;\n}\n"
         "operator=: (inout this, move that) = {\n_storage = _;\n_discriminator = _;\n"
         "_take(that);\n_ = that;\n}\n"
         "private _take: (inout this, inout source: " + declaration.name + ") = {\n" + take +
-        "}\n";
+        "if source._discriminator == -1 { _destroy(); }\n}\n";
     add_generated_members(program, declaration, text, experiments, diagnostics);
     // Not `explicit`, so an array of unions can be list-initialized.
     add_member(program, declaration, make_defaulted_default_constructor(declaration));

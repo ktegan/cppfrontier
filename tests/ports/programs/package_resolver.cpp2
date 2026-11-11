@@ -1,0 +1,274 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a package resolver: a semantic version type with a
+// custom operator<=> where a pre-release sorts first, std::from_chars,
+// constraints with an @enum and an inspect, requirement parsing with
+// std::views::split, a backtracking resolver, and an install order from a
+// recursive std::function capturing itself. Upstream: a member named pre,
+// which upstream reads as a precondition.
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <vector>
+#include <map>
+#include <set>
+#include <optional>
+#include <charconv>
+#include <compare>
+#include <algorithm>
+#include <ranges>
+
+// Semantic versions, version constraints, and a resolver that picks the
+// newest version of each package satisfying every constraint, then orders
+// the packages so dependencies come first.
+
+version: type = {
+    public major: int = 0;
+    public minor: int = 0;
+    public patch: int = 0;
+    public pre: std::string = ();
+
+    operator=: (out this) = { }
+    operator=: (out this, a: int, b: int, c: int) = {
+        major = a;
+        minor = b;
+        patch = c;
+    }
+    operator=: (out this, a: int, b: int, c: int, p: std::string) = {
+        major = a;
+        minor = b;
+        patch = c;
+        pre = p;
+    }
+    operator=: (out this, that) = {
+        major = that.major;
+        minor = that.minor;
+        patch = that.patch;
+        pre = that.pre;
+    }
+
+    // A pre-release sorts before the release it precedes.
+    operator<=>: (this, that) -> std::strong_ordering = {
+        if (major <=> that.major) != 0 { return major <=> that.major; }
+        if (minor <=> that.minor) != 0 { return minor <=> that.minor; }
+        if (patch <=> that.patch) != 0 { return patch <=> that.patch; }
+        if pre.empty() != that.pre.empty() {
+            if pre.empty() { return std::strong_ordering::greater; }
+            return std::strong_ordering::less;
+        }
+        return pre <=> that.pre;
+    }
+    operator==: (this, that) -> bool = (this <=> that) == 0;
+
+    to_string: (this) -> std::string = {
+        s := "(major)$.(minor)$.(patch)$";
+        if !pre.empty() { s += "-" + pre; }
+        return s;
+    }
+}
+
+parse_int: (text: std::string_view, out value: int) -> bool = {
+    value = 0;
+    r := std::from_chars(text.data(), text.data() + text.size(), value);
+    return r.ec == std::errc() && r.ptr == text.data() + text.size();
+}
+
+parse_version: (text: std::string_view) -> std::optional<version> = {
+    dash := text.find('-');
+    core := text.substr(0, dash);
+    pre: std::string = ();
+    if dash != std::string_view::npos { pre = std::string(text.substr(dash + 1)); }
+    parts: std::vector<int> = ();
+    start: std::size_t = 0;
+    while true {
+        dot := core.find('.', start);
+        n: int;
+        if !parse_int(core.substr(start, dot - start), out n) { return (); }
+        parts.push_back(n);
+        if dot == std::string_view::npos { break; }
+        start = dot + 1;
+    }
+    if parts.size() != 3u { return (); }
+    return :version = (parts[0], parts[1], parts[2], pre);
+}
+
+op_kind: @enum type = {
+    exact;
+    at_least;
+    below;
+    caret;
+    tilde;
+}
+
+constraint: @struct type = {
+    op: op_kind = op_kind::exact;
+    v: version = ();
+
+    allows: (this, x: version) -> bool = {
+        if !x.pre.empty() && op != op_kind::exact { return false; }
+        if op == op_kind::exact { return x == v; }
+        if op == op_kind::at_least { return x >= v; }
+        if op == op_kind::below { return x < v; }
+        if op == op_kind::caret {
+            upper: version = (v.major + 1, 0, 0);
+            if v.major == 0 { upper = :version = (0, v.minor + 1, 0); }
+            return x >= v && x < upper;
+        }
+        return x >= v && x < :version = (v.major, v.minor + 1, 0);
+    }
+
+    to_string: (this) -> std::string = {
+        prefix := inspect op -> std::string {
+            is (op_kind::exact) = "=";
+            is (op_kind::at_least) = ">=";
+            is (op_kind::below) = "<";
+            is (op_kind::caret) = "^";
+            is _ = "~";
+        };
+        return prefix + v.to_string();
+    }
+}
+
+parse_constraint: (text: std::string_view) -> std::optional<constraint> = {
+    c: constraint = ();
+    rest := text;
+    if rest.starts_with(">=") { c.op = op_kind::at_least; rest.remove_prefix(2); }
+    else if rest.starts_with("<") { c.op = op_kind::below; rest.remove_prefix(1); }
+    else if rest.starts_with("^") { c.op = op_kind::caret; rest.remove_prefix(1); }
+    else if rest.starts_with("~") { c.op = op_kind::tilde; rest.remove_prefix(1); }
+    else if rest.starts_with("=") { rest.remove_prefix(1); }
+    v := parse_version(rest);
+    if !v { return (); }
+    c.v = v*;
+    return c;
+}
+
+requirement: type == std::pair<std::string, constraint>;
+
+// Parses "name:constraint name:constraint ...".
+parse_requirements: (text: std::string_view) -> std::vector<requirement> = {
+    out: std::vector<requirement> = ();
+    for text | std::views::split(' ') do (word) {
+        w: std::string_view = (word.begin(), word.end());
+        if w.empty() { continue; }
+        colon := w.find(':');
+        out.push_back(:requirement = (std::string(w.substr(0, colon)), parse_constraint(w.substr(colon + 1)).value()));
+    }
+    return out;
+}
+
+release: @struct type = {
+    v: version;
+    deps: std::vector<std::pair<std::string, constraint>> = ();
+}
+
+registry: type = {
+    packages: std::map<std::string, std::vector<release>> = ();
+
+    publish: (inout this, name: std::string, v: std::string_view, deps: std::string_view) = {
+        r: release = (parse_version(v).value());
+        r.deps = parse_requirements(deps);
+        packages[name].push_back(r);
+        std::ranges::sort(packages[name], :(a: release, b: release) -> bool = a.v > b.v);
+    }
+
+    // Depth-first search with backtracking over each package's versions,
+    // newest first.
+    resolve: (this, roots: std::vector<std::pair<std::string, constraint>>) -> std::optional<std::map<std::string, version>> = {
+        chosen: std::map<std::string, version> = ();
+        if search(roots, 0, chosen) { return chosen; }
+        return ();
+    }
+
+    search: (this, pending: std::vector<std::pair<std::string, constraint>>, index: std::size_t,
+             inout chosen: std::map<std::string, version>) -> bool = {
+        if index == pending.size() { return true; }
+        name := pending[index].first;
+        rule := pending[index].second;
+        if chosen.contains(name) {
+            return rule.allows(chosen.at(name)) && search(pending, index + 1, chosen);
+        }
+        it := packages.find(name);
+        if it == packages.end() { return false; }
+        for it*.second do (r) {
+            if !rule.allows(r.v) { continue; }
+            saved := chosen;
+            chosen[name] = r.v;
+            more := pending;
+            for r.deps do (d) { more.push_back(d); }
+            if search(more, index + 1, chosen) { return true; }
+            chosen = saved;
+        }
+        return false;
+    }
+
+    deps_of: (this, name: std::string, v: version) -> std::vector<std::string> = {
+        out: std::vector<std::string> = ();
+        for packages.at(name) do (r) {
+            if r.v == v {
+                for r.deps do (d) { out.push_back(d.first); }
+            }
+        }
+        return out;
+    }
+
+    install_order: (this, picked: std::map<std::string, version>) -> std::vector<std::string> = {
+        order: std::vector<std::string> = ();
+        visited: std::set<std::string> = ();
+        visit: std::function<(n: std::string) -> void> = ();
+        visit = :(n: std::string) = {
+            if !visited&$*.insert(n).second { return; }
+            for this&$*.deps_of(n, picked$.at(n)) do (d) { (visit&$*)(d); }
+            order&$*.push_back(n);
+        };
+        for picked do (kv) { visit(kv.first); }
+        return order;
+    }
+}
+
+
+main: () -> int = {
+    for :std::vector<std::string_view> = ("1.2.3", "0.9.0-beta", "1.2", "x.1.2", "10.20.30") do (s) {
+        v := parse_version(s);
+        std::cout << "parse (s)$: ";
+        if v { std::cout << v*.to_string(); } else { std::cout << "invalid"; }
+        std::cout << "\n";
+    }
+    a: version = (1, 0, 0, "rc1");
+    b: version = (1, 0, 0);
+    std::cout << "(a.to_string())$ < (b.to_string())$: (a < b)$\n";
+
+    for :std::vector<std::pair<std::string_view, std::string_view>> = (("^1.2.0", "1.9.9"), ("^1.2.0", "2.0.0"), ("^0.3.1", "0.3.9"),
+            ("^0.3.1", "0.4.0"), ("~1.2.0", "1.2.7"), ("~1.2.0", "1.3.0"), (">=2.0.0", "2.0.0-rc1"), ("<2.0.0", "1.99.0")) do (t) {
+        c := parse_constraint(t.first).value();
+        std::cout << "(c.to_string())$ allows (t.second)$: (c.allows(parse_version(t.second).value()))$\n";
+    }
+
+    reg: registry = ();
+    reg.publish("log", "1.0.0", "");
+    reg.publish("log", "1.4.2", "");
+    reg.publish("log", "2.0.0", "");
+    reg.publish("fmt", "3.1.0", "log:^1.0.0");
+    reg.publish("fmt", "4.0.0", "log:^2.0.0");
+    reg.publish("net", "0.5.0", "fmt:^3.0.0 log:>=1.2.0");
+    reg.publish("app-core", "1.0.0", "net:~0.5.0  fmt:>=3.0.0");
+
+    scenarios: std::vector<std::pair<std::string, std::string>> = (
+        ("app", "app-core:^1.0.0"),
+        ("fmt only", "fmt:>=3.0.0"),
+        ("conflict", "net:^0.5.0 log:^2.0.0"),
+        ("missing", "db:^1.0.0")
+    );
+    for scenarios do (sc) {
+        std::cout << sc.first << ":";
+        picked := reg.resolve(parse_requirements(sc.second));
+        if !picked {
+            std::cout << " unresolvable\n";
+            continue;
+        }
+        for picked* do (kv) { std::cout << " (kv.first)$@(kv.second.to_string())$"; }
+        std::cout << "\n  install:";
+        for reg.install_order(picked*) do (n) { std::cout << " " << n; }
+        std::cout << "\n";
+    }
+    return 0;
+}

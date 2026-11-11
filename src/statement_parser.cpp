@@ -1766,15 +1766,18 @@ auto block_parser::parse_statement_parameters(const token& current) -> step {
         const auto head = position;
         if (context.parameter_passing_style(tokens[position])) ++position;
         if (position >= close || !is_declaration_name(tokens[position])) return step::unhandled;
-        const auto separator = position + 1 < close ? tokens[position + 1].text : ")";
+        // A pack, `xs...`, is diagnosed by check_statement_parameter.
+        const auto name_end = position + 1 < close && tokens[position + 1].text == "..."
+            ? position + 2 : position + 1;
+        const auto separator = name_end < close ? tokens[name_end].text : ")";
         if ((separator == "," || separator == ")") && before_statement) {
             auto value = parameter{};
-            if (!context.parse_parameter_range(head, position + 1, value)) return step::unhandled;
+            if (!context.parse_parameter_range(head, name_end, value)) return step::unhandled;
             context.add_diagnostic("statement-parameter-initializer",
                                    diagnostic_severity::error, value.name_span,
                                    "a statement parameter requires an initializer");
             parameters.push_back({std::move(value), {}});
-            position += 2;
+            position = name_end + 1;
             continue;
         }
         // Only `out`, `move` and `forward` mark an argument, so `(copy i = 0)`
@@ -1782,7 +1785,7 @@ auto block_parser::parse_statement_parameters(const token& current) -> step {
         if (separator == "=" && position != head && tokens[head].text != "out" &&
             tokens[head].text != "move" && tokens[head].text != "forward") {
             context.add_diagnostic("statement-parameter-declaration",
-                                   diagnostic_severity::error, tokens[position + 1].span,
+                                   diagnostic_severity::error, tokens[name_end].span,
                                    "a statement parameter is declared 'name := value' or "
                                    "'name: type = value'");
         }
@@ -1790,7 +1793,7 @@ auto block_parser::parse_statement_parameters(const token& current) -> step {
             return step::unhandled;
         }
         // The type, for `name: type =`, ends at the top-level `=`.
-        auto equals = position + 1;
+        auto equals = name_end;
         if (separator == ":") {
             auto angles = 0;
             auto groups = 0;
@@ -1820,9 +1823,9 @@ auto block_parser::parse_statement_parameters(const token& current) -> step {
         }
         // `name :== value` lexes as `:=` `=`.
         if (separator == ":=" && equals + 1 < close && tokens[equals + 1].text == "=") ++equals;
-        if (tokens[equals].text == "==" || (separator == ":=" && equals != position + 1)) {
+        if (tokens[equals].text == "==" || (separator == ":=" && equals != name_end)) {
             context.add_diagnostic("statement-parameter-declaration",
-                                   diagnostic_severity::error, tokens[position + 1].span,
+                                   diagnostic_severity::error, tokens[name_end].span,
                                    "a statement parameter is an object, declared 'name := value' "
                                    "or 'name: type = value', not an alias with '=='");
         }
@@ -1835,7 +1838,7 @@ auto block_parser::parse_statement_parameters(const token& current) -> step {
         }
         if (end == equals + 1) return step::unhandled;
         auto value = parameter{};
-        if (!context.parse_parameter_range(head, separator == ":" ? equals : position + 1, value)) {
+        if (!context.parse_parameter_range(head, separator == ":" ? equals : name_end, value)) {
             return step::unhandled;
         }
         context.check_anonymous_object(value.name, value.type, value.name_span);

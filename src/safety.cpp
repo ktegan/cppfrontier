@@ -384,7 +384,7 @@ public:
 
     // Whether every candidate of the call that `value` is a whole argument
     // of, and at least one, takes it `inout`, other than as the `this` of a
-    // virtual function, which has no ref-qualifier, and no unseen member may
+    // virtual function, which has no ref-qualifier, and no unseen function may
     // be called. The callee `f` of `f()` passes the implicit `this` of a
     // member function.
     [[nodiscard]] auto passes_inout(const mention& value, scope_point point) const -> bool {
@@ -395,7 +395,7 @@ public:
         const auto* call = value.callee_of != nullptr ? value.callee_of : value.call;
         if (call == nullptr) return false;
         const auto candidates = types_.callees(*value.text, *call, point);
-        return !candidates.unseen_member &&
+        return !candidates.unseen_function &&
             candidates.all_bind(value.callee_of != nullptr ? 0 : value.argument, inout);
     }
 
@@ -4183,7 +4183,8 @@ private:
     }
 
     // `x is y`: a name after `is` is a type-id, so one that names an object,
-    // a parameter or a function declared here does not compile.
+    // a parameter, a value template parameter or a function declared here
+    // does not compile.
     auto check_value_after_is(const expression_text& text, const expression& pattern,
                               source_span span, scope_point point) -> void {
         auto name = std::string{};
@@ -4197,7 +4198,9 @@ private:
         using kind = scope_model::entry_kind;
         if (found == nullptr || (found->kind != kind::object && found->kind != kind::parameter &&
                                  found->kind != kind::statement_parameter &&
-                                 found->kind != kind::function)) {
+                                 found->kind != kind::function &&
+                                 (found->kind != kind::template_parameter ||
+                                  found->type.empty()))) {
             return;
         }
         diagnostics_.push_back({"value-after-is", diagnostic_severity::error,

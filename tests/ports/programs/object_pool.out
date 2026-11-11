@@ -1,0 +1,12 @@
+capacity 4, slot size 56
+after 3 creates: [0:orc/30 1:elf/12 2:imp/5] live=3, objects 3
+release elf: true, again: false
+stale handle resolves to null: true
+troll reuses slot 1 (same as elf 1), gen 1 vs 0
+pool full: true, [0:orc/30 1:troll/80 2:imp/5 3:bat/2] live=4
+scoped create failed while full: true
+inside scope: [0:orc/30 1:troll/80 2:imp/5 3:ghost/9] live=4 ghost hp 9
+after scope: [0:orc/30 1:troll/80 2:imp/5] live=3, objects 3
+doubled: [0:orc/60 1:troll/160 2:imp/10] live=3
+peak 4
+int pool: 42

@@ -22,7 +22,8 @@ struct source_line final {
     std::string text;
     source_category category = source_category::cpp1;
     // Whether the line is in an `#elif` or `#else` branch, at any depth of
-    // `#if`. Only the first branch's braces are counted, as if it were taken.
+    // `#if`. Each branch counts braces from the depth at the `#if`, and the
+    // first one's set the depth after the `#endif`, as if it were taken.
     bool in_later_branch = false;
     // The line continues the one before it across a line splice.
     bool spliced = false;

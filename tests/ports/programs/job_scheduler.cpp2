@@ -1,0 +1,208 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a job scheduler: jobs with priorities in a
+// std::priority_queue with a lambda comparator, dependencies resolved in
+// order, results as std::expected, an @enum status, completion callbacks and
+// retries. Upstream: an empty list () as a constructor argument, which
+// upstream emits as () and does not compile.
+#include <iostream>
+#include <string>
+#include <vector>
+#include <map>
+#include <queue>
+#include <functional>
+#include <expected>
+#include <memory>
+#include <algorithm>
+#include <format>
+
+status: @enum type = {
+    pending;
+    ready;
+    running;
+    done;
+    failed;
+    skipped;
+}
+
+job_result: type == std::expected<int, std::string>;
+
+job: @struct type = {
+    name: std::string;
+    priority: int = 0;
+    deps: std::vector<std::string> = ();
+    attempts_allowed: int = 1;
+    action: std::function<(attempt: int) -> job_result> = ();
+}
+
+scheduler: type = {
+    jobs: std::map<std::string, job> = ();
+    state: std::map<std::string, status> = ();
+    results: std::map<std::string, int> = ();
+    attempts: std::map<std::string, int> = ();
+    public log: std::vector<std::string> = ();
+    on_finish: std::vector<std::function<(name: std::string, s: status) -> void>> = ();
+    clock: int = 0;
+
+    add: (inout this, j: job) -> bool = {
+        if jobs.contains(j.name) { return false; }
+        state[j.name] = status::pending;
+        jobs[j.name] = j;
+        return true;
+    }
+
+    subscribe: (inout this, move f: std::function<(name: std::string, s: status) -> void>) = {
+        on_finish.push_back(f);
+    }
+
+    result_of: (this, name: std::string) -> std::optional<int> = {
+        it := results.find(name);
+        if it == results.end() { return (); }
+        return it*.second;
+    }
+
+    status_of: (this, name: std::string) -> status = {
+        it := state.find(name);
+        if it == state.end() { return status::skipped; }
+        return it*.second;
+    }
+
+    // A job is ready when all its dependencies are done; skipped when one failed
+    // or is unknown.
+    refresh: (inout this) -> bool = {
+        changed := false;
+        for jobs do (kv) {
+            name := kv.first;
+            if state[name] != status::pending { continue; }
+            all_done := true;
+            blocked := false;
+            for kv.second.deps do (d) {
+                s := status_of(d);
+                if s == status::failed || s == status::skipped {
+                    blocked = true;
+                } else if s != status::done {
+                    all_done = false;
+                }
+            }
+            if blocked {
+                finish(name, status::skipped);
+                changed = true;
+            } else if all_done {
+                state[name] = status::ready;
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    finish: (inout this, name: std::string, s: status) = {
+        state[name] = s;
+        log.push_back(std::format("t={} {} {}", clock, name, s.to_string()));
+        for on_finish do (f) { f(name, s); }
+    }
+
+    entry: @struct type = {
+        priority: int;
+        order: int;
+        name: std::string;
+    }
+
+    run: (inout this) -> int = {
+        by_priority := :(a: entry, b: entry) -> bool = {
+            if a.priority != b.priority { return a.priority < b.priority; }
+            return a.order > b.order;
+        };
+        queue: std::priority_queue<entry, std::vector<entry>, decltype(by_priority)> = (by_priority);
+        order := 0;
+        queued: std::map<std::string, bool> = ();
+        loop: while true {
+            while refresh() { }
+            for state do (kv) {
+                if kv.second == status::ready && !queued[kv.first] {
+                    queue.push(:entry = (jobs[kv.first].priority, order, kv.first));
+                    order++;
+                    queued[kv.first] = true;
+                }
+            }
+            if queue.empty() { break loop; }
+            top := queue.top();
+            queue.pop();
+            clock++;
+            name := top.name;
+            state[name] = status::running;
+            attempts[name]++;
+            n := attempts[name];
+            j := jobs[name]&;
+            r := j*.action(n);
+            if r.has_value() {
+                results[name] = r.value();
+                finish(name, status::done);
+            } else {
+                log.push_back("  (name)$ attempt (n)$ failed: (r.error())$");
+                if n < j*.attempts_allowed {
+                    state[name] = status::ready;
+                    queued[name] = false;
+                } else {
+                    finish(name, status::failed);
+                }
+            }
+        }
+        return clock;
+    }
+}
+
+totals_map: type == std::shared_ptr<std::map<std::string, int>>;
+
+// A job whose result is its value plus the results of its dependencies.
+make_job: (totals: totals_map, name: std::string, prio: int, deps: std::vector<std::string>, value: int) -> job = {
+    return :job = (name, prio, deps, 1, :(attempt: int) -> job_result = {
+        _ = attempt;
+        sum := value$;
+        for deps$ do (d) { sum += totals$*[d]; }
+        totals$*[name$] = sum;
+        return sum;
+    });
+}
+
+main: () -> int = {
+    s: scheduler = ();
+    finished: std::vector<std::string> = ();
+    failures := 0;
+    s.subscribe(:(name: std::string, st: status) = {
+        finished&$*.push_back(name);
+        if st != status::done { failures&$*++; }
+    });
+
+    totals := std::make_shared<std::map<std::string, int>>();
+    make := :(name: std::string, prio: int, deps: std::vector<std::string>, value: int) -> job = {
+        return make_job(totals$, name, prio, deps, value);
+    };
+
+    _ = s.add(make("fetch", 5, (), 10));
+    _ = s.add(make("parse", 3, :std::vector<std::string> = ("fetch"), 1));
+    _ = s.add(make("index", 9, :std::vector<std::string> = ("fetch"), 2));
+    _ = s.add(make("report", 1, :std::vector<std::string> = ("parse", "index"), 100));
+    flaky: job = ("flaky", 4, (), 3, :(attempt: int) -> job_result = {
+        if attempt < 3 { return std::unexpected("timeout #(attempt)$"); }
+        return 7;
+    });
+    _ = s.add(flaky);
+    _ = s.add(:job = ("doomed", 8, (), 2, :(attempt: int) -> job_result = std::unexpected("boom (attempt)$")));
+    _ = s.add(make("after_doom", 2, :std::vector<std::string> = ("doomed"), 0));
+    _ = s.add(make("orphan", 2, :std::vector<std::string> = ("missing"), 0));
+    dup := s.add(make("fetch", 0, (), 0));
+    std::cout << "duplicate accepted: (dup)$\n";
+
+    ticks := s.run();
+    std::cout << "ran in (ticks)$ ticks\n";
+    for s.log do (line) { std::cout << line << "\n"; }
+    std::cout << "finish order:";
+    for finished do (f) { std::cout << " " << f; }
+    std::cout << "\nfailures (failures)$\n";
+    for :std::vector<std::string> = ("fetch", "parse", "index", "report", "flaky", "doomed", "orphan") do (n) {
+        r := s.result_of(n);
+        text: std::string = "-";
+        if r { text = std::to_string(r*); }
+        std::cout << std::format("{:>10} {:<8} {}\n", n, s.status_of(n).to_string(), text);
+    }
+    return 0;
+}

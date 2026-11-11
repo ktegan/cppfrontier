@@ -1,0 +1,208 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a pull-based stream library in a namespace: a @union
+// template step<T> of an item, skip, error or end, an @interface source<T>,
+// mapped, filtered and windowed stages owning their upstream through
+// std::unique_ptr, parsing with std::stod in a try, a labeled break, and
+// function expressions capturing by pointer. Upstream: same output.
+#include <iostream>
+#include <string>
+#include <vector>
+#include <optional>
+#include <variant>
+#include <functional>
+#include <memory>
+#include <numeric>
+#include <sstream>
+#include <cmath>
+
+// A pull-based stream library: sources, stages and sinks connected by
+// templates, with each step yielding an item, a skip, an error or the end.
+
+streams: namespace = {
+
+kind: @enum type = {
+    item;
+    skip;
+    error;
+    end;
+}
+
+step: @union <T: type> type = {
+    item: T;
+    skip: bool;
+    error: std::string;
+    end: bool;
+}
+
+make_item: <T: type> (v: T) -> step<T> = { s: step<T> = (); s.set_item(v); return s; }
+make_skip: <T: type> () -> step<T> = { s: step<T> = (); s.set_skip(true); return s; }
+make_error: <T: type> (m: std::string) -> step<T> = { s: step<T> = (); s.set_error(m); return s; }
+make_end: <T: type> () -> step<T> = { s: step<T> = (); s.set_end(true); return s; }
+
+kind_of: <T: type> (s: step<T>) -> kind = {
+    if s.is_item() { return kind::item; }
+    if s.is_skip() { return kind::skip; }
+    if s.is_error() { return kind::error; }
+    return kind::end;
+}
+
+source: @interface <T: type> type = {
+    next: (inout this) -> step<T>;
+}
+
+from_vector: <T: type> type = {
+    this: source<T> = ();
+    data: std::vector<T>;
+    pos: std::size_t = 0;
+
+    operator=: (out this, d: std::vector<T>) = { data = d; }
+
+    next: (override inout this) -> step<T> = {
+        if pos == data.size() { return make_end<T>(); }
+        v := data[pos];
+        pos++;
+        return make_item(v);
+    }
+}
+
+// Parses each line of text as a number; a bad line is an error step.
+parse_numbers: type = {
+    this: source<double> = ();
+    in: std::istringstream;
+
+    operator=: (out this, text: std::string) = { in = (text); }
+
+    next: (override inout this) -> step<double> = {
+        line: std::string = ();
+        if !std::getline(in, line) { return make_end<double>(); }
+        if line.empty() { return make_skip<double>(); }
+        try {
+            used: std::size_t = 0;
+            v := std::stod(line, used&);
+            if used != line.size() { return make_error<double>("trailing text in '(line)$'"); }
+            return make_item(v);
+        } catch (_) {
+            return make_error<double>("not a number: '(line)$'");
+        }
+    }
+}
+
+mapped: <In: type, Out: type> type = {
+    this: source<Out> = ();
+    upstream: std::unique_ptr<source<In>>;
+    f: std::function<(x: In) -> Out>;
+
+    operator=: (out this, move u: std::unique_ptr<source<In>>, move fn: std::function<(x: In) -> Out>) = {
+        upstream = u;
+        f = fn;
+    }
+
+    next: (override inout this) -> step<Out> = {
+        s := upstream*.next();
+        k := kind_of(s);
+        if k == kind::item { return make_item(f(s.item())); }
+        if k == kind::skip { return make_skip<Out>(); }
+        if k == kind::error { return make_error<Out>(s.error()); }
+        return make_end<Out>();
+    }
+}
+
+filtered: <T: type> type = {
+    this: source<T> = ();
+    upstream: std::unique_ptr<source<T>>;
+    keep: std::function<(x: T) -> bool>;
+
+    operator=: (out this, move u: std::unique_ptr<source<T>>, move k: std::function<(x: T) -> bool>) = {
+        upstream = u;
+        keep = k;
+    }
+
+    next: (override inout this) -> step<T> = {
+        s := upstream*.next();
+        if s.is_item() && !keep(s.item()) { return make_skip<T>(); }
+        return s;
+    }
+}
+
+// Pairs consecutive items: (a, b), (b, c), ...
+windowed: <T: type> type = {
+    this: source<std::pair<T, T>> = ();
+    upstream: std::unique_ptr<source<T>>;
+    prev: std::optional<T> = ();
+
+    operator=: (out this, move u: std::unique_ptr<source<T>>) = { upstream = u; }
+
+    next: (override inout this) -> step<std::pair<T, T>> = {
+        while true {
+            s := upstream*.next();
+            if s.is_end() { return make_end<std::pair<T, T>>(); }
+            if s.is_error() { return make_error<std::pair<T, T>>(s.error()); }
+            if s.is_item() {
+                if prev {
+                    p: std::pair<T, T> = (prev*, s.item());
+                    prev = s.item();
+                    return make_item(p);
+                }
+                prev = s.item();
+            }
+        }
+    }
+}
+
+stats: @struct type = {
+    items: int = 0;
+    skips: int = 0;
+    errors: std::vector<std::string> = ();
+}
+
+// Drains a source, calling f on each item.
+drain: <T: type> (inout s: source<T>, forward f) -> stats = {
+    result: stats = ();
+    loop: while true {
+        st := s.next();
+        k := kind_of(st);
+        if k == kind::item { result.items++; f(st.item()); }
+        else if k == kind::skip { result.skips++; }
+        else if k == kind::error { result.errors.push_back(st.error()); }
+        else { break loop; }
+    }
+    return result;
+}
+
+}
+
+using streams::drain;
+
+print_stats: (name: std::string, s: streams::stats) = {
+    std::cout << "(name)$: (s.items)$ items, (s.skips)$ skipped, (s.errors.size())$ errors\n";
+    for s.errors do (e) { std::cout << "  error: (e)$\n"; }
+}
+
+main: () -> int = {
+    text: std::string = "3\n4.5\n\nabc\n-2\n10\n7x\n16\n";
+    numbers := std::make_unique<streams::parse_numbers>(text);
+    positive := std::make_unique<streams::filtered<double>>(move numbers, :(x: double) -> bool = x > 0.0);
+    roots := std::make_unique<streams::mapped<double, double>>(move positive, :(x: double) -> double = std::sqrt(x));
+    collected: std::vector<double> = ();
+    st := drain(roots*, :(x: double) = collected&$*.push_back(x));
+    print_stats("roots", st);
+    for collected do (x) { std::cout << " " << x; }
+    std::cout << "\n";
+
+    words := std::make_unique<streams::from_vector<std::string>>(:std::vector<std::string> = ("pipe", "lines", "are", "fun", "to", "build"));
+    lengths := std::make_unique<streams::mapped<std::string, int>>(move words, :(s: std::string) -> int = unchecked_narrow<int>(s.size()));
+    pairs := std::make_unique<streams::windowed<int>>(move lengths);
+    total := 0;
+    st2 := drain(pairs*, :(p: std::pair<int, int>) = {
+        std::cout << "(p.first)$->(p.second)$ ";
+        total&$* += p.second - p.first;
+    });
+    std::cout << "\n";
+    print_stats("pairs", st2);
+    std::cout << "net change (total)$\n";
+
+    empty := std::make_unique<streams::from_vector<int>>(:std::vector<int> = ());
+    st3 := drain(empty*, :(x: int) = { _ = x; });
+    print_stats("empty", st3);
+    return 0;
+}
