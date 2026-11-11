@@ -1042,6 +1042,10 @@ TEST_CASE("a Cpp1 local declaration is named as one", "[validation][recovery][hu
     CHECK(message("f(1)\n    x = 2;") == "invalid statement expression");
     CHECK(message("std::string s;") ==
           "to define a variable s of type std::string, write 's: std::string = /* initializer */'");
+    CHECK(message("std::vector<int> v;") == "to define a variable v of type std::vector<int>, "
+                                            "write 'v: std::vector<int> = /* initializer */'");
+    CHECK(message("std::array<int, 3> a{};") == "to define a variable a of type std::array<int, 3>, "
+                                               "write 'a: std::array<int, 3> = /* initializer */'");
 }
 
 TEST_CASE("a template parameter is a name before its ':' or '='", "[validation][recovery][hunt]") {

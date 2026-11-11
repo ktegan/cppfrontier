@@ -106,6 +106,16 @@ auto malformed_statement_operand(const token_list& tokens, std::size_t begin,
             position = *close + 1;
             continue;
         }
+        // A template's type in a Cpp1 declaration, `std::vector<int> v;`.
+        if (tokens[position].text == "<") {
+            const auto close = angle_close(tokens, position, end);
+            if (close && *close + 2 < end && is_declaration_name(tokens[*close + 1])) {
+                const auto& after = tokens[*close + 2].text;
+                if (after == ";" || after == "=" || after == "{" || after == "(") {
+                    return *close + 1;
+                }
+            }
+        }
         break;
     }
     if (position >= end) return std::nullopt;
@@ -620,9 +630,13 @@ auto block_parser::flush() -> void {
         const auto& name = tokens[*operand];
         const auto& next = context.token_at(*operand + 1).text;
         const auto type = context.syntax_text(statement_begin, *operand);
-        // The type is a name, as `T` or `N::T`, not a call or member access.
-        const auto type_is_name = std::all_of(tokens.begin() + statement_begin,
-            tokens.begin() + *operand, [](const token& value) {
+        // The type is a name, as `T`, `N::T` or `T<int>`, not a call or member
+        // access.
+        const auto arguments = std::find_if(tokens.begin() + statement_begin,
+            tokens.begin() + *operand, [](const token& value) { return value.text == "<"; });
+        const auto templated = arguments != tokens.begin() + *operand;
+        const auto type_is_name = std::all_of(tokens.begin() + statement_begin, arguments,
+            [](const token& value) {
                 return value.kind == token_kind::identifier || value.kind == token_kind::keyword;
             });
         const auto arguments_close = next == "("
@@ -630,7 +644,7 @@ auto block_parser::flush() -> void {
         const auto cpp1_declaration = type_is_name && is_declaration_name(name) &&
             (next == "=" || next == "{" ||
              (arguments_close && context.token_at(*arguments_close + 1).text == ";") ||
-             (next == ";" && (is_builtin_type_name(type) ||
+             (next == ";" && (is_builtin_type_name(type) || templated ||
                               type.find("::") != std::string::npos)));
         // `while c { } next i++;` writes a loop's next clause after its body.
         const auto misplaced_next = tokens[statement_begin].text == "next" &&
