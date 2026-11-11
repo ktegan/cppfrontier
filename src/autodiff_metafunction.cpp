@@ -608,10 +608,17 @@ public:
     // The number of assignments recorded, for `was_assigned`.
     [[nodiscard]] auto assigned_count() const -> std::size_t { return assigned_.size(); }
 
-    // Whether a variable held a value when `count` assignments were recorded.
-    [[nodiscard]] auto was_assigned(const std::string& name, std::size_t count) const -> bool {
+    // Whether a variable held a value when `count` assignments were recorded; a member
+    // always holds one.
+    [[nodiscard]] auto was_assigned(const std::string& name, std::size_t count) -> bool {
         const auto end = assigned_.begin() + static_cast<std::ptrdiff_t>(count);
-        return std::find(assigned_.begin(), end, name) != end;
+        return std::find(assigned_.begin(), end, name) != end ||
+            lookup_variable_declaration(name).is_member;
+    }
+
+    // Forgets the assignments recorded after the first `count`.
+    auto restore_assigned(std::size_t count) -> void {
+        assigned_.resize(std::min(count, assigned_.size()));
     }
 
     auto leave_function() -> void { stack.back().variables.pop_back(); }
@@ -1463,8 +1470,11 @@ public:
         rerun.checks = false;
         const auto assigned = assigned_before.value_or(ctx.assigned_count());
         // The rerun is traversed even when unused, which numbers temporaries as upstream.
+        // Each statement's rerun sees the assignments recorded before it, as its primal does.
         for (const auto& value : statements) {
+            const auto before = ctx.assigned_count();
             handler.traverse(*value);
+            ctx.restore_assigned(before);
             rerun.traverse(*value);
         }
         ir_detail::visit_statements(statements, [&](const statement& value) {
