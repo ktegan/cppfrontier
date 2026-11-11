@@ -301,7 +301,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   bound, names dependent types and member templates as an expression in a
   body does, and the members a metafunction generates for a template name
   its dependent types as the source members do (`@union`'s accessors and
-  storage, `@hashable`'s `std::hash<T::x>`).
+  storage, `@hashable`'s `std::hash<T::x>`, and an underlying type,
+  `@enum<T::x>`).
 - **Members of a base.** As types.md says, a member's name means
   `this.member`, an inherited one included. In a template, an unqualified
   name that no lookup finds, or finds only outside the type, and that is a

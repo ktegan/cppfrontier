@@ -4,8 +4,9 @@
 // members do: @union's accessors, setters and storage for alternatives
 // `C::vt`, `*C::it` and `std::map<int, type C::it>`, also in a type nested in
 // a template, @hashable's `std::hash<C::it>`, and the memberwise constructor
-// of a @struct with a base initializer.
-tr: @struct <T> type = { vt: type == std::vector<T>; it: type == T; }
+// of a @struct with a base initializer, and the underlying type of an @enum
+// and a @flag_enum, `@enum<C::ut>`.
+tr: @struct <T> type = { vt: type == std::vector<T>; it: type == T; ut: type == u8; }
 
 u: @union <C> type = {
     vec: C::vt;
@@ -27,6 +28,8 @@ outer: <C> type = {
     h: @hashable @value type = {
         public a: C::it = ();
     }
+    e: @enum<C::ut> type = { a; b; c; }
+    f: @flag_enum<C::ut> type = { x; y; }
 }
 
 main: () = {
@@ -45,4 +48,7 @@ main: () = {
     std::cout << s.m.ssize() << s.n << s.k << "\n";
     h: outer<tr<int>>::h = ();
     std::cout << (h.hash() == outer<tr<int>>::h().hash()) << "\n";
+    e := outer<tr<int>>::e::b;
+    f := outer<tr<int>>::f::x | outer<tr<int>>::f::y;
+    std::cout << e.to_string() << " " << f.to_string() << " " << int(e.get_raw_value()) << "\n";
 }

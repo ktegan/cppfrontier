@@ -1066,6 +1066,26 @@ auto add_generated_members(ir_program& program, ir_declaration& type, const std:
     }
 }
 
+// A dependent name, `T::x`, which a template argument names as a type only
+// when marked `type`.
+auto is_dependent_name(const type_id& type) -> bool {
+    return type.kind == type_kind::name && type.is_dependent;
+}
+
+// `type` written as a template argument in generated code.
+auto template_argument_text(const type_id& type) -> std::string {
+    return (is_dependent_name(type) ? "type " : "") + type.text;
+}
+
+// The type a metafunction argument names, `@enum<T::x>`, whose names are
+// dependent as in the templates around `type`.
+auto argument_type(std::string_view text, const ir_declaration& type, bool type_operators)
+    -> type_id {
+    auto result = parse_type(text, {}, {type_operators});
+    mark_dependent_names(result, type.template_names_in_scope);
+    return result;
+}
+
 struct enumerator final {
     std::string name;
     // A Cpp2 expression.
@@ -1302,9 +1322,12 @@ auto apply_enum(ir_program& program, ir_declaration& declaration,
             : fits(range_of<std::int8_t>()) ? "i8" : fits(range_of<std::int16_t>()) ? "i16" :
                 fits(range_of<std::int32_t>()) ? "i32" : "i64";
     }
+    const auto underlying_type =
+        argument_type(underlying, declaration, experiments.enabled("type-operators"));
     const auto first_generated = declaration.members.size();
     add_generated_members(program, declaration,
-                          enum_members(declaration.name, underlying, enumerators, flags),
+                          enum_members(declaration.name, template_argument_text(underlying_type),
+                                       enumerators, flags),
                           experiments, diagnostics);
     // The enumerators are written where the user declared them, in order, so a
     // clash with a generated name is reported there.
@@ -1336,20 +1359,9 @@ auto apply_enum(ir_program& program, ir_declaration& declaration,
     conversion.access = access_kind::public_access;
     conversion.span = declaration.span;
     conversion.is_generated = true;
-    conversion.cpp1_text = "constexpr explicit operator " + render_cpp1_type(underlying) +
+    conversion.cpp1_text = "constexpr explicit operator " + render_cpp1_type(underlying_type) +
         "() const { return _value; }";
     add_member(program, declaration, std::move(conversion));
-}
-
-// A dependent name, `T::x`, which a template argument names as a type only
-// when marked `type`.
-auto is_dependent_name(const type_id& type) -> bool {
-    return type.kind == type_kind::name && type.is_dependent;
-}
-
-// `type` written as a template argument in generated code.
-auto template_argument_text(const type_id& type) -> std::string {
-    return (is_dependent_name(type) ? "type " : "") + type.text;
 }
 
 // `@union`: each object member is an alternative held in shared storage with a
@@ -2471,7 +2483,7 @@ auto apply_newtype(metafunction_context& context) -> void {
     // an explicit conversion function, so `t as U` is a hidden friend `as<U>`
     // that `cpp2::impl::as_` finds by argument-dependent lookup.
     const auto cpp1_underlying = render_cpp1_type(
-        parse_type(underlying, {}, {context.experiments.enabled("type-operators")}));
+        argument_type(underlying, declaration, context.experiments.enabled("type-operators")));
     auto conversions = ir_declaration{};
     conversions.kind = declaration_kind::function;
     conversions.name = "operator " + underlying;
@@ -2481,7 +2493,7 @@ auto apply_newtype(metafunction_context& context) -> void {
     conversions.is_generated = true;
     conversions.cpp1_text = "constexpr explicit operator " + cpp1_underlying +
         "() const { return value; }\n"
-        "template<typename C> requires std::same_as<C, " + cpp1_underlying +
+        "template<typename __cpp2_target> requires std::same_as<__cpp2_target, " + cpp1_underlying +
         "> friend constexpr auto as(" + name + " const& x) -> " + cpp1_underlying +
         " { return x.value; }";
     add_member(context.program, declaration, std::move(conversions));
