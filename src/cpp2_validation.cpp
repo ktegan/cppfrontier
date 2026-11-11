@@ -1116,18 +1116,20 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
 // A name before `:` or `:=` is declared, so is not qualified; a conversion
 // function `operator std::string:` names its type, and a name after `:` is a
 // type, as in `x: int := 1`, which the type's check reports.
-// Whether `value` cannot follow the `:` after a declared name.
-auto cannot_follow_declaration_colon(const token& value) -> bool {
+// Whether `value`, followed by `next`, cannot follow the `:` after a declared
+// name. `pre` and `post` may name a type, but not before a contract's `(`.
+auto cannot_follow_declaration_colon(const token& value, const token& next) -> bool {
     static constexpr auto punctuation = std::array<std::string_view, 11>{
         "(", "<", "@", "*", "&", "=", "==", "::", "{", "...", ";"};
-    static constexpr auto words = std::array<std::string_view, 18>{
+    static constexpr auto words = std::array<std::string_view, 16>{
         "return", "throw", "else", "is", "as", "inspect", "break", "continue", "using",
-        "pre", "post", "assert", "catch", "try", "in", "out", "inout", "move"};
+        "assert", "catch", "try", "in", "out", "inout", "move"};
     if (value.kind == token_kind::punctuation) {
         return std::find(punctuation.begin(), punctuation.end(), value.text) == punctuation.end();
     }
-    return !value.escaped_identifier &&
-        std::find(words.begin(), words.end(), value.text) != words.end();
+    if (value.escaped_identifier) return false;
+    if (value.text == "pre" || value.text == "post") return next.text == "(";
+    return std::find(words.begin(), words.end(), value.text) != words.end();
 }
 
 // `operator+` or another operator function's name.
@@ -1162,7 +1164,9 @@ auto validate_declaration_names(const token_list& tokens,
         };
         if (next == ":" && name.kind == token_kind::identifier && !omitted &&
             position + 2 < tokens.size() &&
-            (passing_style() || cannot_follow_declaration_colon(tokens[position + 2]))) {
+            (passing_style() || cannot_follow_declaration_colon(
+                                       tokens[position + 2],
+                                       tokens[std::min(position + 3, tokens.size() - 1)]))) {
             const auto& word = tokens[position + 2].text;
             diagnostics.push_back({
                 "unexpected-type-token", diagnostic_severity::error, tokens[position + 2].span,

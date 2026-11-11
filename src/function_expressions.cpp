@@ -333,8 +333,8 @@ auto postfix_begin(const token_list& tokens, std::size_t begin, std::size_t posi
             continue;
         }
         const auto& value = tokens[current - 1];
-        // The lexer reads `p*` as one token.
-        if (value.kind == token_kind::identifier || value.kind == token_kind::pointer_dereference ||
+        // The lexer reads `p*` as one token. A contextual word, as `type`, may name an object.
+        if (is_declaration_name(value) || value.kind == token_kind::pointer_dereference ||
             value.text == "this" || value.text == "that") {
             --current;
             if (current > begin && tokens[current - 1].text == "::") {
@@ -394,7 +394,7 @@ auto names_parameter(const token_list& tokens, std::size_t begin, std::size_t en
 
 // The postconditions' `$` captures, in their groups and flags too, and their
 // string literals, in the function expression `body`. A capture whose expression names one of its
-// `parameters` is taken on entry to each call, as in a named function.
+// `parameters` or named return values is taken on entry to each call, as in a named function.
 struct entry_capture_set final {
     std::set<std::size_t> captures;
     std::set<std::size_t> literals;
@@ -422,7 +422,7 @@ auto entry_captures(const token_list& body) -> entry_capture_set {
     auto& names = result.parameters;
     for (auto [at, end] : parser_detail::top_level_items(body, open + 1, *parameters_close)) {
         if (at + 1 < end && is_passing_word(body[at].text)) ++at;
-        if (body[at].kind == token_kind::identifier) names.insert(body[at].text);
+        if (is_declaration_name(body[at])) names.insert(body[at].text);
     }
     // The signature ends at the body's `=` or `==`, outside its brackets and
     // contracts.
@@ -433,6 +433,8 @@ auto entry_captures(const token_list& body) -> entry_capture_set {
             if (!close) break;
             if (body[at].text == "(" && body[at - 1].text == "->") {
                 for (auto [item, end] : parser_detail::top_level_items(body, at + 1, *close)) {
+                    // A named return value is the function's own, as a parameter is.
+                    if (is_declaration_name(body[item])) names.insert(body[item].text);
                     for (; item < end && body[item].text != "="; ++item) {
                         if (!detail::is_open_bracket(body[item].text)) continue;
                         const auto nested = detail::bracket_close(body, item, end);

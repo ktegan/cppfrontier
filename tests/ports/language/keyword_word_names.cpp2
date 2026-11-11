@@ -1,6 +1,23 @@
 // Source: declarations.md "Names": `type`, `in`, `next`, `move` and
 // `forward` can name objects, and such a name is an operand, so a `*` or `&`
-// after it is binary, as in upstream.
+// after it is binary, as in upstream. Such a name may be captured, `type$`
+// and `next&$`, in a function expression and in a postcondition, and a
+// function expression's parameter or named return value so named is its own.
+// A passing word may mark it, `move post` and `out as`, and template
+// arguments may follow it, `c.next<int, int>(1, 2)`.
+bump: (inout type: int) post(type == type$ + 1) = { type += 1; }
+take: (copy s: std::string) -> std::string = s;
+join: (copy post: std::string, copy pre: std::string, copy type: std::string) -> std::string = {
+    a := take(move post);
+    b := (move pre);
+    return a + b + (move type);
+}
+set: (out post: int, out as: int) = { post = 1; as = 2; }
+counter: type = {
+    public n: int = 0;
+    next: <A, B> (inout this, a: A, b: B) -> int = { n += a + b; return n; }
+}
+type: <A, B> (a: A, b: B) -> int = a * b;
 main: () = {
     move := 3;
     forward := 4;
@@ -9,4 +26,22 @@ main: () = {
     next := 7;
     std::cout << move * 2 << " " << forward * 2 << " " << (move & forward) << " ";
     std::cout << type * in << " " << (next & 3) << " " << move - 1 << "\n";
+    bump(type);
+    sum := :() = type$ + in$ + next$;
+    step := :() = { next&$*++; };
+    step();
+    said := :() -> std::string = "(type$)$ (next$)$";
+    std::cout << sum() << " " << next << " " << said() << "\n";
+    inc := :(inout type: int) post(type == type$ + 1, "type was (type$)$") = { type += 1; };
+    add := :(n: int) -> (next: int = 100) post(next == next$ + n) = { next += n; };
+    a := 1;
+    inc(a);
+    std::cout << a << " " << add(5) << " " << type << " " << next << "\n";
+    pre: int;
+    is: int;
+    set(out pre, out is);
+    std::cout << join("x", "y", "z") << pre << is << "\n";
+    c: counter = ();
+    first := c.next<int, int>(1, 2);
+    std::cout << first << " " << c.n << " " << ::type<int, long>(3, 4) << "\n";
 }

@@ -23,6 +23,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   names before a declaration's `:` too, as `is: (x: int) = ...`, and the
   binary operators `is` and `as` are names where an operand is expected,
   `is >> v` or `as(4)`, unless a word or literal follows, as in `(is int)`.
+  A contextual word declared as a name, such as `next`, `type`, `in`, `pre`
+  or `post`, is that name wherever a name may be: a type after `:` (`pre`
+  and `post` before a `(` begin a contract), a capture `type$`, a marked
+  argument `move post`, a template `c.next<int>()` and a namespace alias's
+  value.
   Upstream's Cpp1 escape set (`class`, `default`, ...) lowers to
   `cpp2_<name>`, also in a using-declaration, using-directive or namespace
   alias. A name that is reserved in Cpp1 and outside that set, such
@@ -498,7 +503,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Postcondition captures in a function expression.** A capture in a
   function expression's postcondition, in its condition, message, group or
   flags and also in an interpolation, whose expression names one of its
-  parameters (not as a member name, as `size` in `items.size()$`),
+  parameters or its named return value (not as a member name, as `size` in
+  `items.size()$`),
   `:(inout v: int) post(v == v$ + 1) = ...`, is taken on entry to each call,
   as in a named function. Any other capture there, such as an
   enclosing local `limit$`, is a capture of the function expression, whose

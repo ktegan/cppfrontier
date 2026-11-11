@@ -462,7 +462,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   since Cpp1's default constructor never runs it. Upstream drops it.
 - In a constructor or assignment, a `Base = value;` or `member = _;`
   statement after the leading statements that set the bases and data members
-  in declaration order (types.md "memberwise operator=") is
+  in declaration order (types.md "memberwise operator="), or in a nested
+  block, is
   `base-initialization-order`. Upstream emits it as a statement, which does
   not compile.
 - In a constructor's preconditions and leading `member = value;` and
@@ -1188,7 +1189,10 @@ these differences.
   the function gives them, a forward derivative initializes an `out`
   parameter before its derivative, and in forward mode a `return` before the end of the function returns.
   An `@autodiff` type at file scope is differentiated as one in a namespace,
-  with its data members and the file-scope functions it calls. A `==`
+  with its data members and the file-scope functions it calls. A member
+  function may read a data member declared after it, and a type in a
+  reopened namespace may use what the namespace's other blocks declare,
+  which upstream cannot find. A `==`
   constant is passive, and an `operator=` has no derivative, where upstream
   cannot find the constant and generates `operator=_d`. A passive
   expression has a zero derivative and a passive parenthesized
