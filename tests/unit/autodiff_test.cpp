@@ -75,6 +75,19 @@ TEST_CASE("@autodiff generates forward, Taylor, and reverse derivatives", "[auto
           std::string::npos);
 }
 
+TEST_CASE("@autodiff converts a passive argument as a call does", "[autodiff][hunt]") {
+    // `double temp {k}` narrows the `int` `k`, which Clang rejects.
+    const auto result = cppfrontier::translator{}.translate_source(
+        "fw: @autodiff type = {\n"
+        "    hq: (a: double, b: double) -> (q: double) = { q = a * b; }\n"
+        "    f: (x: double) -> (r: double) = { k: int = 3; r = hq(k, x); }\n"
+        "}\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    INFO(result.cpp1);
+    REQUIRE_FALSE(result.has_errors());
+    CHECK(result.cpp1.find("double temp_1 {cpp2::unchecked_narrow<double>(cpp2::move(k))};") != std::string::npos);
+}
+
 TEST_CASE("@autodiff derivatives compute upstream's values", "[autodiff][runtime]") {
     const auto result = cppfrontier::translator{}.translate_source(modes_program);
     REQUIRE_FALSE(result.has_errors());
