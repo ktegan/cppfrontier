@@ -4753,8 +4753,11 @@ auto check_own_initializers(const ir_program& program, const scope_model& scopes
 
 // Rejects a capture that names a parameter or local of its own function
 // expression, which is not in scope where the capture is evaluated, outside it.
+// Rejects a capture of a member function of a type declared here, `x.f$()`,
+// which is not a value.
 auto check_capture_scopes(const ir_program& program, const scope_model& scopes,
-                          std::vector<diagnostic>& diagnostics) -> void {
+                          const known_types& types, std::vector<diagnostic>& diagnostics)
+    -> void {
     const auto key = [](source_position at) { return std::pair{at.line, at.column}; };
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
         if (!is_function_expression_name(declaration.name)) return;
@@ -4776,6 +4779,41 @@ auto check_capture_scopes(const ir_program& program, const scope_model& scopes,
                 });
             }, checked);
         for (const auto& capture : expression->captures) {
+            const auto& tree = capture.expression.tree();
+            if (tree.root.children.size() == 1 &&
+                tree.root.children.front().kind == expression_kind::member) {
+                const auto& member = tree.root.children.front();
+                const auto object = types.type_of(tree, member.children[0], outside);
+                const auto* type = object ? types.declared_type(*object) : nullptr;
+                const auto* found = type != nullptr && is_single_name(member.children[1])
+                    ? scopes.member(*type, tree.tokens[member.children[1].first].text) : nullptr;
+                if (found != nullptr && found->kind == scope_model::entry_kind::function) {
+                    const auto& written = capture.expression.source();
+                    auto object_text = written.substr(0, written.rfind('.'));
+                    while (!object_text.empty() && object_text.back() == ' ') object_text.pop_back();
+                    diagnostics.push_back({"invalid-capture", diagnostic_severity::error,
+                        token_span(capture.expression, member.first, declaration.span),
+                        "'" + written + "' is a member function, which a '$' capture cannot "
+                        "copy - capture the object, '" + object_text + "$." + found->name +
+                        "()', or the result of the call, '" + written + "()$'"});
+                    continue;
+                }
+            }
+            if (tree.root.children.size() == 1 && is_single_name(tree.root.children.front())) {
+                const auto& name = tree.tokens[tree.root.children.front().first].text;
+                const auto* found = scopes.lookup(name, outside);
+                if (found != nullptr) found = scopes.resolve(*found);
+                if (found != nullptr && found->kind == scope_model::entry_kind::function &&
+                    scopes.enclosing_type({found->scope, found->ordinal}) != nullptr &&
+                    scopes.overload_has_this(*found)) {
+                    diagnostics.push_back({"invalid-capture", diagnostic_severity::error,
+                        token_span(capture.expression, 0, declaration.span),
+                        "'" + name + "' is a member function, which a '$' capture cannot copy - "
+                        "call it, '" + name + "()', or capture the result of the call, '" +
+                        name + "()$'"});
+                    continue;
+                }
+            }
             auto reported = false;
             if (const auto found = hidden.find(capture.name); found != hidden.end()) {
                 for_each_mention(capture.expression.tree(), [&](const mention& value) {
@@ -4879,7 +4917,7 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
     // A generated member may share its source member's body, which is analyzed once.
     auto analyzed = std::set<const function_body*>{};
     check_own_initializers(program, scopes, diagnostics);
-    check_capture_scopes(program, scopes, diagnostics);
+    check_capture_scopes(program, scopes, types, diagnostics);
     check_deferred_references(program, scopes, diagnostics);
     check_member_reads(program, scopes, diagnostics);
     check_namespace_object_reads(program, scopes, diagnostics);

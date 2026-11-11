@@ -555,7 +555,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   not compile.
 - A capture's expression is one value, checked as any other expression, in
   a function expression and in a postcondition: `(x + )$`, `(a, b)$` and
-  `(x = 2)$` are errors. Upstream emits most of them, which then do not
+  `(x = 2)$` are errors, and so is `x.get$()` for a member function `get`
+  of a type declared here. Upstream emits most of them, which then do not
   compile, or runs the assignment where the capture is taken.
 - A capture that names a parameter or local of its own function expression,
   `:(y: int) = y$ + 1`, is `capture-own-name`, since the capture is evaluated

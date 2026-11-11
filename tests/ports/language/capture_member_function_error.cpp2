@@ -1,0 +1,27 @@
+// Source: expressions.md "Captures": a capture copies a value, which a member
+// function of a type declared here is not, so `x.get$()`, and `get$()` in a
+// member function, are errors that show the captures meant, `x$.get()` and
+// `x.get()$`; a data member that holds a callable, and a function without
+// `this`, may be captured and called. Upstream emits the capture
+// `_0 = x.get`, which does not compile.
+// expect-error: (15,35): error: 'get' is a member function, which a '$' capture cannot copy - call it, 'get()', or capture the result of the call, 'get()$'
+// expect-error: (21,16): error: 'x.get' is a member function, which a '$' capture cannot copy - capture the object, 'x$.get()', or the result of the call, 'x.get()$'
+// expect-error: (22,16): error: 'h.x.get' is a member function
+Item: @basic_value type = {
+    public n: int = 2;
+    public callback: std::function<int()> = :() = 3;
+    get: (this) -> int = n;
+    make: () -> int = 4;
+    twice: (this) -> int = (:() = get$() + make$();)();
+}
+Holder: @struct type = { x: Item = (); }
+main: () = {
+    x: Item = ();
+    h: Holder = ();
+    a := :() = x.get$();
+    b := :() = h.x.get$();
+    c := :() = x.callback$() + x$.get() + x.get()$;
+    std::cout << c() << "\n";
+    _ = a;
+    _ = b;
+}

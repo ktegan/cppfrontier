@@ -709,7 +709,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `x is k$` is an error and `x is (k$)` captures `k`, and appears at most once in a postfix expression, so
   `x$.show$()` and `v$[0]$` are `repeated-capture`, a capture's expression
   is one value, checked as any other, so `(x + )$`, `(a, b)$` and `(x = 2)$`
-  are errors, and a capture's
+  are errors, as is `x.get$()` for a member function `get` of a type declared
+  here, also `get$()` in one of its member functions (`invalid-capture`),
+  and a capture's
   expression holds no capture, also in an interpolation, so `(n$)$` and
   `("(n$)$")$` are `nested-capture`: every capture is evaluated where its
   function expression or postcondition is written. A capture in an
