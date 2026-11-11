@@ -377,10 +377,28 @@ public:
     auto lookup_declaration(const std::string& name) -> std::vector<ir_declaration*> {
         auto result = std::vector<ir_declaration*>{};
         for (auto item = stack.rbegin(); item != stack.rend(); ++item) {
-            for (auto& member : item->decl->members) {
-                if (member.name == name) result.push_back(&member);
+            for (auto* block : blocks(*item->decl)) {
+                for (auto& member : block->members) {
+                    if (member.name == name) result.push_back(&member);
+                }
             }
             if (!result.empty()) break;
+        }
+        return result;
+    }
+
+    // Every declaration of a scope, since a namespace may be reopened.
+    auto blocks(ir_declaration& scope) const -> std::vector<ir_declaration*> {
+        auto* parent = parent_of(scope);
+        if (scope.kind != declaration_kind::namespace_node || parent == nullptr) return {&scope};
+        auto result = std::vector<ir_declaration*>{};
+        for (auto* block : blocks(*parent)) {
+            for (auto& member : block->members) {
+                if (member.kind == declaration_kind::namespace_node && member.alias.empty() &&
+                    member.name == scope.name) {
+                    result.push_back(&member);
+                }
+            }
         }
         return result;
     }
@@ -545,7 +563,8 @@ public:
             return;
         }
         for (auto item = stack.rbegin(); item != stack.rend(); ++item) {
-            if (parent != nullptr && item->decl == parent) {
+            const auto scope = blocks(*item->decl);
+            if (parent != nullptr && std::find(scope.begin(), scope.end(), parent) != scope.end()) {
                 if (std::find(item->diff_request.begin(), item->diff_request.end(), &value) ==
                     item->diff_request.end()) {
                     item->diff_request.push_back(&value);
@@ -2124,13 +2143,13 @@ private:
 };
 
 auto context::pop_stack() -> void {
-    auto& top = stack.back();
-    auto handler = declaration_handler{*this, *top.decl};
-    // Differentiating a request may add more.
+    // Differentiating a request may add more. Each derivative is added to the block of a
+    // reopened namespace that holds the request.
     for (std::size_t index = 0; index < stack.back().diff_request.size(); ++index) {
         auto* request = stack.back().diff_request[index];
         const auto& done = stack.back().diff_done;
         if (std::find(done.begin(), done.end(), request) == done.end()) {
+            auto handler = declaration_handler{*this, *parent_of(*request)};
             handler.traverse(*request);
         }
     }
