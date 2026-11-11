@@ -1062,10 +1062,26 @@ auto comma_list(const expression_text& text, const expression& node, bool list)
     -> std::optional<std::size_t> {
     // The parenthesized value of `throw` is checked by validation.
     if (node.first > 0 && text.tokens[node.first - 1].text == "throw") return std::nullopt;
-    const auto is_list = node.kind == expression_kind::group && node.children.size() > 1;
+    const auto is_list = is_list_group(text.tokens, node);
     if (is_list && !list) return node.first;
     for (std::size_t index = 0; index < node.children.size(); ++index) {
         const auto last = index + 1 == node.children.size();
+        // An argument `()` is the parameter's default value, and a
+        // comprehension's range `()` has no element type.
+        const auto& child = node.children[index];
+        if (node.kind == expression_kind::call && index > 0 &&
+            child.kind == expression_kind::group && child.children.empty()) {
+            continue;
+        }
+        if (node.kind == expression_kind::comprehension && index == 0) {
+            const auto* range = &child;
+            while (range->kind == expression_kind::group && range->children.size() == 1) {
+                range = &range->children.front();
+            }
+            if (range->kind == expression_kind::group && range->children.empty()) {
+                return range->first;
+            }
+        }
         const auto assigned = node.kind == expression_kind::assignment &&
             text.tokens[node.op].text == "=" && last;
         // An inspect alternative's tuple pattern and destructuring are checked
@@ -1210,6 +1226,25 @@ auto address_arithmetic(const expression_text& text, const expression& node)
     return std::nullopt;
 }
 
+auto expansion_operand(const expression_text& text, const expression& node)
+    -> std::optional<std::size_t> {
+    const auto followed = node.kind == expression_kind::binary ||
+        node.kind == expression_kind::is_as || node.kind == expression_kind::range ||
+        node.kind == expression_kind::member || node.kind == expression_kind::postfix ||
+        node.kind == expression_kind::call;
+    if (followed && !node.children.empty()) {
+        const auto& operand = node.children.front();
+        if (operand.kind == expression_kind::postfix && text.tokens[operand.op].text == "..." &&
+            text.tokens[operand.first].text != "sizeof") {
+            return operand.op;
+        }
+    }
+    for (const auto& child : node.children) {
+        if (const auto found = expansion_operand(text, child)) return found;
+    }
+    return std::nullopt;
+}
+
 }
 
 auto find_misleading_postfix(const expression_text& text) -> std::optional<std::size_t> {
@@ -1222,6 +1257,10 @@ auto find_type_operand(const expression_text& text) -> std::optional<type_operan
 
 auto find_address_arithmetic(const expression_text& text) -> std::optional<std::size_t> {
     return address_arithmetic(text, text.root);
+}
+
+auto find_expansion_operand(const expression_text& text) -> std::optional<std::size_t> {
+    return expansion_operand(text, text.root);
 }
 
 auto find_value_assignment(const expression_text& text, bool statement)
@@ -1298,6 +1337,13 @@ auto is_tuple_pattern(const expression& node) -> bool {
         std::all_of(node.children.begin(), node.children.end(), [](const expression& item) {
             return item.kind == expression_kind::name && item.last == item.first + 1;
         });
+}
+
+auto is_list_group(const std::vector<expression_token>& tokens, const expression& node) -> bool {
+    return node.kind == expression_kind::group &&
+        (node.children.size() != 1 ||
+         (node.children.front().kind == expression_kind::postfix &&
+          tokens[node.children.front().op].text == "..."));
 }
 
 auto inspect_alternative_of(const std::vector<expression_token>& tokens,

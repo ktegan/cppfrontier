@@ -1115,23 +1115,32 @@ private:
             }
             if (token(node.op) == "~") return "~" + render(node.children.front());
             return postfix_chain(node);
-        case expression_kind::argument:
-            if (token(node.op) == "move") return "std::move(" + render(node.children.front()) + ")";
+        case expression_kind::argument: {
+            // `move xs...` expands `std::move(xs)`.
+            const auto* operand = &node.children.front();
+            const auto expansion = operand->kind == expression_kind::postfix &&
+                token(operand->op) == "...";
+            if (expansion) operand = &operand->children.front();
+            const auto suffix = std::string{expansion ? "..." : ""};
+            if (token(node.op) == "move") return "std::move(" + render(*operand) + ")" + suffix;
             if (token(node.op) == "forward") {
                 // As upstream, `forward x.member` forwards its first identifier.
-                auto text = render_lvalue(node.children.front());
+                auto text = render_lvalue(*operand);
                 auto end = std::size_t{0};
                 while (end < text.size() && (std::isalnum(static_cast<unsigned char>(text[end])) ||
                                              text[end] == '_')) {
                     ++end;
                 }
-                if (end == 0 || std::isdigit(static_cast<unsigned char>(text.front()))) return text;
-                return "CPP2_FORWARD(" + text.substr(0, end) + ")" + text.substr(end);
+                if (end == 0 || std::isdigit(static_cast<unsigned char>(text.front()))) {
+                    return text + suffix;
+                }
+                return "CPP2_FORWARD(" + text.substr(0, end) + ")" + text.substr(end) + suffix;
             }
             if (token(node.op) == "out") {
-                return "cpp2::impl::out(&" + render_lvalue(node.children.front()) + ")";
+                return "cpp2::impl::out(&" + render_lvalue(*operand) + ")" + suffix;
             }
             return verbatim(node);
+        }
         case expression_kind::prefix:
             // `-x` on a known integer, other than a literal, is `cpp2::checked_neg(x)`.
             if (options_.check_arithmetic && node.children.front().first == node.first + 1 &&
@@ -1585,9 +1594,20 @@ private:
                 body + "; }";
         };
         ++lvalue_operands_;
+        // A list range `(a, b)`, also in grouping parentheses, is an array the
+        // view holds.
+        const auto* range = &node.children[0];
+        while (range->kind == expression_kind::group && range->children.size() == 1 &&
+               range->children.front().kind == expression_kind::group) {
+            range = &range->children.front();
+        }
+        auto source = render(*range);
+        if (is_list_group(*tokens_, *range) && !range->children.empty() && source.size() >= 2) {
+            source = "std::array{" + source.substr(1, source.size() - 2) + "}";
+        }
         auto result = std::string{value.kind == expression_kind::comprehension
                                       ? "cpp2::comprehend_bind(" : "cpp2::comprehend("} +
-            spacing(node.children[0].first) + render(node.children[0]);
+            spacing(node.children[0].first) + source;
         bound_names_.push_back(name);
         if (node.children.size() == 4) {
             result += ", " + lambda(node.children[2].first - 1, render(node.children[2]));
@@ -1637,7 +1657,8 @@ private:
             }
         }
         // Cpp2 has no comma operator, so a list inside a list is a nested
-        // initializer: `(("a", 1), ("b", 2))` is `{{"a", 1}, {"b", 2}}`.
+        // initializer: `(("a", 1), ("b", 2))` is `{{"a", 1}, {"b", 2}}`, and
+        // `((xs...))` is `{{xs...}}`.
         auto texts = render_children(node);
         // A trailing comma is ignored, so `(x,)` is the grouping `(x)`.
         if (node.children.size() == 1 && token(node.last - 2) == ",") {
@@ -1647,7 +1668,7 @@ private:
             const auto& child = node.children[index];
             auto& text = texts[index];
             const auto open = text.find('(');
-            if (child.kind == expression_kind::group && child.children.size() > 1 &&
+            if (is_list_group(*tokens_, child) && !child.children.empty() &&
                 open != std::string::npos && text.back() == ')') {
                 text[open] = '{';
                 text.back() = '}';
@@ -1657,7 +1678,8 @@ private:
     }
 
     [[nodiscard]] auto has_trailing_comma(const expression& node) const -> bool {
-        return token(node.op) == "(" && node.children.size() > 1 && node.last >= node.first + 3 &&
+        return (token(node.op) == "(" || token(node.op) == "[") && node.children.size() > 1 &&
+            node.last >= node.first + 3 &&
             token(node.last - 2) == "," && node.children.back().last == node.last - 2;
     }
 
@@ -1847,6 +1869,10 @@ private:
         auto texts = render_children(node, receiver(node.children.front()));
         if (texts.size() > 1 && (texts[1].starts_with('[') || texts[1].starts_with("CPP2_UFCS"))) {
             texts[1] = "(" + texts[1] + ")";
+        }
+        // Cpp1 subscripts do not allow a trailing comma.
+        if (has_trailing_comma(node)) {
+            return splice(node.first, node.last - 2, node.children, texts) + "]";
         }
         return verbatim(node, texts);
     }

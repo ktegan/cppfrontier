@@ -397,7 +397,9 @@ entry here is the reference for its exact rules and implementation.
   `.and_then` and `.transform` (`std::optional`, `std::expected`) a monadic
   chain; a guard on an `expected` is a `static_assert`. An lvalue range the
   view cannot hold, such as a move-only view passed `in`, is referred to by
-  `std::ranges::ref_view`. A view that outlives
+  `std::ranges::ref_view`. A list range `(a, b)` or `(xs...)`, also in
+  grouping parentheses, is a `std::array` the view holds; an empty one,
+  `()`, is `empty-list`. A view that outlives
   the locals its lambdas mention dangles, as any Cpp1 view would. The bound
   name hides outer names: it is not a mention for the safety analyses and is
   rendered as is. Nothing inside a comprehension is moved from. A `for` in an

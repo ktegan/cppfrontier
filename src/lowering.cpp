@@ -543,10 +543,7 @@ auto is_list_expression(const parsed_expression& text) -> bool {
         root.last != tree.tokens.size()) {
         return false;
     }
-    const auto expansion = root.children.size() == 1 &&
-        root.children.front().kind == expression_kind::postfix &&
-        tree.tokens[root.children.front().op].text == "...";
-    return root.children.size() > 1 || expansion;
+    return !root.children.empty() && is_list_group(tree.tokens, root);
 }
 
 // Whether `text` is list-initialized where a braced list is expected: `()`, or

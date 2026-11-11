@@ -1126,6 +1126,9 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
         return found;
     }
     if (const auto step = find_address_arithmetic(tree)) return problem("pointer-arithmetic", *step);
+    if (const auto expansion = find_expansion_operand(tree)) {
+        return problem("expansion-operand", *expansion);
+    }
     if (const auto type = find_type_operand(tree)) {
         return problem(type->after_is ? "type-after-is" : "type-as-operand", type->token);
     }
@@ -1157,6 +1160,17 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
         auto marked = problem("argument-passing", *found - 1);
         marked.after = tree.tokens[*found].text;
         return marked;
+    }
+    // `f(xs + ...)`: a fold after a callee lacks its own parentheses.
+    if (found && code == "juxtaposed-operands" && *found >= 1 &&
+        tree.tokens[*found - 1].kind != expression_token_kind::punctuation) {
+        const auto fold = [&](const auto& self, const expression& node) -> bool {
+            if (node.first == *found && node.kind == expression_kind::fold) return true;
+            return node.first <= *found && *found < node.last &&
+                std::ranges::any_of(node.children,
+                                    [&](const expression& child) { return self(self, child); });
+        };
+        if (fold(fold, tree.root)) return problem("fold-argument", *found);
     }
     if (found) return problem(code, *found);
     // Otherwise the first token outside every parsed expression. An
@@ -1238,7 +1252,9 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
         return found;
     }
     if (const auto group = find_comma_list(tree, list)) {
-        auto found = problem("comma-operator", *group);
+        auto found = problem(tree.tokens[*group + 1].text == ")" ? "empty-list"
+                                                                  : "comma-operator",
+                             *group);
         if (*group > 0 && (tree.tokens[*group - 1].text == "*" ||
                            tree.tokens[*group - 1].text == "&")) {
             found.after = tree.tokens[*group - 1].text;
@@ -1607,6 +1623,17 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                                          "or a ';' after it?"}
                            : std::string{"a braced list '{...}' is not Cpp2; write '(...)' or a "
                                          "typed value ':T = (...)'"}
+                   : code == "fold-argument"
+                       ? std::string{"a fold expression has its own parentheses, also as an "
+                                     "argument: write 'f((xs + ...))'"}
+                   : code == "expansion-operand"
+                       ? std::string{"a pack expansion '...' ends the list item it expands, so "
+                                     "no operator, call or member access follows it - expand "
+                                     "the whole item, as '(xs + 1)...'"}
+                   : code == "empty-list"
+                       ? std::string{"an empty list '()' has no type here - it is a default "
+                                     "value where a list of a known type or an argument goes; "
+                                     "write a typed value ':T = ()'"}
                    : code == "comma-operator"
                        ? problem->after.empty()
                            ? std::string{"Cpp2 has no comma operator, and a list '(a, b)' is "

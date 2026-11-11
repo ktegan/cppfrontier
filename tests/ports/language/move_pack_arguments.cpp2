@@ -1,0 +1,13 @@
+// Source: functions.md "Passing arguments": `move x` passes `x` as an rvalue,
+// and common.md: `...` expands a pack. `move xs...` moves each element of
+// the pack, `std::move(xs)...`, so a move-only type passes; upstream emits
+// `std::move(xs...)`, which does not compile for two or more elements.
+take: (move a: std::unique_ptr<int>, move b: std::unique_ptr<int>) -> int = a* + b*;
+total: (forward a...: _) -> int = (0 + ... + a);
+moving: <Ts...: type> (move xs...: Ts) -> int = take(move xs...);
+copying: <Ts...: type> (copy xs...: Ts) -> int = total(move xs...);
+forwarding: (forward xs...: _) -> int = total(forward xs...);
+main: () = {
+    std::cout << moving(std::make_unique<int>(1), std::make_unique<int>(2)) << " "
+              << copying(3, 4) << " " << forwarding(5, 6) << "\n";
+}

@@ -184,7 +184,9 @@ operand, as in `return ? n;`, is `try-operator-context`.
   function, so `?` there is `try-operator-context`. A `static` local's
   initializer runs once, not on every call, so `?` there is also
   `try-operator-context`. The comprehension's range is evaluated in the
-  statement and may hold `?`.
+  statement and may hold `?`. A pack expansion `f(g(xs)?...)` or a fold
+  `(g(xs)? + ...)` evaluates its operand once per element, which hoisting
+  cannot, so `?` there is `try-operator-context` too.
 - In a string interpolation, a `:` after `?` begins the format
   specification, as in `"(half(n)?:>3)$"`.
 - The flow analyses evaluate the operands in the order they are hoisted,
@@ -200,7 +202,7 @@ Diagnostics:
 
 - `try-operator-context`: `?` in an `if`, loop condition, `for` range or
   `next` clause, a contract, a `defer` body, an inspect alternative, a
-  comprehension's guard or value, a `static` local, a statement parameter, a parameter default, a requires clause, a named
+  comprehension's guard or value, a pack expansion or fold, a `static` local, a statement parameter, a parameter default, a requires clause, a named
   return value, a local function or type declaration, or an initializer
   outside a function; or a `?` that follows no operand.
 - `try-operator-return-type`: the function's declared return type is not

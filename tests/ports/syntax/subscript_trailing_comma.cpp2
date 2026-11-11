@@ -1,0 +1,14 @@
+// Source: common.md "Lists and commas": a list may end with a comma, also a
+// subscript's, which Cpp1 does not allow, so it is dropped: `m[1, 2, ]`
+// calls the two-index `operator[]` (C++23), as upstream.
+grid: type = {
+    w: int = 3;
+    operator[]: (this, r: int, c: int) -> int = r * w + c;
+}
+main: () = {
+    g: grid = ();
+    v: std::vector<int> = (5, 6, 7, );
+    std::cout << g[1, 2, ] << " " << g[2,
+                                          0,
+                                         ] << " " << v[1, ] << "\n";
+}
