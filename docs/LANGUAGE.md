@@ -836,7 +836,8 @@ leaves open.
   takes the argument in an `inout` parameter, other than the `this` of a
   virtual function, which has no ref-qualifier, as `grow(x)` for
   `grow: (inout s: std::string)`, the call is `inout-last-use`, which
-  names the fix. A UFCS call `x.f()` is diagnosed only for `x` of a
+  names the fix, unless a Cpp1 line or directive holds the function's name,
+  which may declare an overload that takes the moved argument. A UFCS call `x.f()` is diagnosed only for `x` of a
   fundamental or pointer type or a type this translation unit declares
   with bases it declares: another type, such as `std::string`, may have a
   member `f`. A
@@ -1044,13 +1045,17 @@ leaves open.
   comment follows it on its line. Every `#include` line is copied, each
   repetition included, except one of a header the generated code already
   includes, such as `"cpp2util.h"` or an inferred standard header.
-- **`#if` branches.** Only the first branch of an `#if` counts Cpp1 braces,
-  as if it were taken. Cpp2 declarations inside `#if` branches are
+- **`#if` branches.** Each branch of an `#if` counts Cpp1 braces from the
+  depth at the `#if`, and the first branch's set the depth after the
+  `#endif`, as if it were taken. Cpp2 declarations inside `#if` branches are
   unconditional.
 - **Declaration starts.** A line outside Cpp1 braces begins a Cpp2
   declaration when it begins with a name, or `operator` and its symbol,
   followed by `:`, with spaces, tabs or block comments between them, as in
   `g /* c */ : () = ...` and `operator == : (a: X, b: X) -> bool = ...`.
+  A line that begins inside a block comment begins one after the `*/` only
+  when a Cpp2 line or a line holding only comments opened the comment, not a
+  Cpp1 code line.
   A line `enum : int { ... };` or `struct : B { ... } b;`, where the name is
   `enum`, `struct`, `class` or `union` and a `{` follows the `:` before any
   `=` or `;`, is an unnamed Cpp1 enum or class, and `module :private;`
@@ -1061,6 +1066,11 @@ leaves open.
   `=`), so its body may begin on the next line. Cpp1 code after it on the
   same line, as in `f: () = { } int g();`, is reported as Cpp1 that must
   begin a line of its own.
+- **Words of Cpp1 lines.** Where a rule asks whether a Cpp1 line or
+  directive may declare what a Cpp2 declaration names, the line holds its
+  own words and, for each macro it names, the words of that macro's
+  definition, and of the macros those name, so `DECLARE_FOO` may declare
+  `foo` when `#define DECLARE_FOO struct foo { };` defines it.
 - **Directives in Cpp2.** A line inside a Cpp2 declaration is Cpp2, so a
   preprocessor directive or an `import` there is diagnosed at that line.
 - **Nested Cpp2.** A Cpp2 declaration nested in a Cpp1 body is left to the

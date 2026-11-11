@@ -1327,15 +1327,18 @@ these differences.
   documented forms `using a::b;` and `using a::_;` on one line. Other forms
   (`using a = b;`, `using namespace n;`, `using enum E;`, `using a::b, c::d;`)
   are Cpp1. Upstream treats every `using` line as Cpp1.
-- Only the first branch of an `#if`/`#elif`/`#else` counts Cpp1 braces, as
-  if it were taken. Upstream counts every branch, and counts once when every
+- Each branch of an `#if`/`#elif`/`#else` counts Cpp1 braces from the depth
+  at the `#if`, and only the first branch's set the depth after the
+  `#endif`, as if it were taken. Upstream counts every branch, and counts once when every
   branch, `#else` included, opens the same number.
 - A line that declares a qualified name as Cpp2, `a::b: namespace = { }`,
   is Cpp2 and diagnosed (`qualified-declaration-name`); upstream copies it as
   a Cpp1 line, which does not compile.
 - A line whose name is followed by a block comment and `:`, as
   `g /* c */ : () = ...`, begins a Cpp2 declaration; upstream reads it as
-  Cpp1.
+  Cpp1. So does a line that begins inside a block comment that a Cpp2 line
+  or a line holding only comments opened, `/* a\n b */ f: () = ...`, where
+  upstream reads a line that begins inside any block comment as Cpp1.
 - A line `enum : int { ... };` or `struct : B { } b;`, an unnamed enum or
   class with a base, and `module :private;` are Cpp1; upstream reads them as
   Cpp2 declarations and rejects them.

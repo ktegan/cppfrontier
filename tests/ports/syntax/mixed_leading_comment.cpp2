@@ -1,0 +1,9 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2: the first code line closes a
+// block comment that lines of their own open, which are copied with it.
+#include <iostream>
+/* a block comment
+   whose last line */ int first_value = 1;
+second: () -> int = first_value + 1;
+main: () = {
+    std::cout << first_value << second() << "\n";
+}

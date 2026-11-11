@@ -30,9 +30,9 @@ struct call_candidates final {
     std::vector<const ir_declaration*> functions;
     // The call has an explicit receiver, `x.f()`.
     bool receiver = false;
-    // The receiver's type, as one of Cpp1 code, may have a member that the
-    // call takes instead of `functions`.
-    bool unseen_member = false;
+    // The call may take a function that `functions` omits: a member of a
+    // receiver's type of Cpp1 code, or an overload that a Cpp1 line may declare.
+    bool unseen_function = false;
 
     // The parameter of `function` that argument `argument` binds, or null.
     [[nodiscard]] auto parameter_for(const ir_declaration& function, std::size_t argument) const
@@ -80,7 +80,7 @@ public:
     // function `f` of the type of `x` when it has one, or else the first
     // parameter of a function `f` that unqualified lookup finds, which for `x`
     // of a type other than one declared here, a fundamental type or a pointer
-    // may be `unseen_member` instead.
+    // may be `unseen_function` instead.
     [[nodiscard]] auto callees(const expression_text& text, const expression& call,
                                scope_point point) const -> call_candidates;
     // The functions of this translation unit, declared in one scope, that `found` names.
@@ -94,6 +94,7 @@ private:
     };
 
     const scope_model& scopes_;
+    const std::set<std::string, std::less<>>& cpp1_words_;
     // The functions by the scope they are declared in and their name.
     std::map<std::pair<std::size_t, std::string>, std::vector<const ir_declaration*>> functions_;
     // The initializers of statement parameters, and the ranges of range-for parameters.

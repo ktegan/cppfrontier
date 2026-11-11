@@ -4508,9 +4508,42 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     // such a line before it other than `std`, which only a header may
     // declare, or after an `#include` or import there any name but its own
     // parameters' and those of Cpp2 and the runtime, stays in source order.
-    // Each word with the lines that hold it, in order.
+    // Each word with the lines that hold it, in order. A line that names a
+    // macro holds the words of its definition too, which it may declare.
     auto cpp1_words = std::map<std::string, std::vector<std::uint32_t>, std::less<>>{};
     auto include_lines = std::vector<std::uint32_t>{};
+    const auto for_each_word = [](std::string_view text, const auto& function) {
+        for (auto position = std::size_t{0}; position < text.size();) {
+            auto end = position;
+            while (end < text.size() && detail::is_identifier_continue(text[end])) ++end;
+            if (end == position) ++end;
+            else if (!std::isdigit(static_cast<unsigned char>(text[position]))) {
+                function(text.substr(position, end - position));
+            }
+            position = end;
+        }
+    };
+    auto macro_words = std::map<std::string, std::vector<std::string>, std::less<>>{};
+    for (std::size_t index = 0; index < source.lines().size(); ++index) {
+        auto text = std::string_view{source.lines()[index].text};
+        if (source.lines()[index].category != source_category::preprocessor ||
+            continues_line(source, index)) {
+            continue;
+        }
+        text.remove_prefix(std::min(text.size(), text.find_first_not_of(" \t#")));
+        if (!text.starts_with("define")) continue;
+        text.remove_prefix(6);
+        text.remove_prefix(std::min(text.size(), text.find_first_not_of(" \t")));
+        auto end = std::size_t{0};
+        while (end < text.size() && detail::is_identifier_continue(text[end])) ++end;
+        if (end == 0) continue;
+        auto& words = macro_words[std::string{text.substr(0, end)}];
+        for (auto line = index;; ++line) {
+            for_each_word(line == index ? text.substr(end) : source.lines()[line].text,
+                          [&](std::string_view word) { words.emplace_back(word); });
+            if (!continues_line(source, line + 1)) break;
+        }
+    }
     for (auto index = prologue ? prologue->end : code_begin_index(source);
          index < source.lines().size(); ++index) {
         const auto& line = source.lines()[index];
@@ -4523,17 +4556,15 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         if (line.category == source_category::import || !include_header(line.text).empty()) {
             include_lines.push_back(number);
         }
-        const auto text = std::string_view{line.text};
-        for (auto position = std::size_t{0}; position < text.size();) {
-            auto end = position;
-            while (end < text.size() && detail::is_identifier_continue(text[end])) ++end;
-            if (end == position) ++end;
-            else if (!std::isdigit(static_cast<unsigned char>(text[position]))) {
-                auto& lines = cpp1_words[std::string{text.substr(position, end - position)}];
-                if (lines.empty() || lines.back() != number) lines.push_back(number);
-            }
-            position = end;
-        }
+        auto expanded = std::set<std::string_view>{};
+        const auto add = [&](const auto& self, std::string_view word) -> void {
+            auto& lines = cpp1_words[std::string{word}];
+            if (lines.empty() || lines.back() != number) lines.push_back(number);
+            const auto macro = macro_words.find(word);
+            if (macro == macro_words.end() || !expanded.insert(macro->first).second) return;
+            for (const auto& inner : macro->second) self(self, inner);
+        };
+        for_each_word(line.text, [&](std::string_view word) { add(add, word); });
     }
     auto cpp2_names = std::set<std::string>{"cpp2"};
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {

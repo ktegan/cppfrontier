@@ -360,7 +360,7 @@ TEST_CASE("only a one-line using-declaration begins Cpp2", "[source][model][usin
     }
 }
 
-TEST_CASE("only the first branch of a conditional counts Cpp1 braces",
+TEST_CASE("only the first branch of a conditional sets the Cpp1 braces after it",
           "[source][model][preprocessor][review]") {
     using cppfrontier::source_category;
     const auto source = cppfrontier::source_text::from_bytes(
@@ -387,17 +387,58 @@ TEST_CASE("only the first branch of a conditional counts Cpp1 braces",
     CHECK(lines[12].category == source_category::cpp2);
 }
 
-TEST_CASE("a line that begins inside a block comment does not begin Cpp2",
+TEST_CASE("each branch of a conditional counts its Cpp1 braces from the #if",
+          "[source][model][preprocessor][hunt]") {
+    using cppfrontier::source_category;
+    const auto source = cppfrontier::source_text::from_bytes(
+        "#if A\n"
+        "int g() { return 1; }\n"
+        "#else\n"
+        "int g() {\n"
+        "  retry: return 2;\n"
+        "}\n"
+        "#endif\n"
+        "#ifdef B\n"
+        "namespace n {\n"
+        "#else\n"
+        "struct s {\n"
+        "  more: int b;\n"
+        "#endif\n"
+        "}\n"
+        "f: () -> int = g();\n");
+    const auto& lines = source.lines();
+    REQUIRE(lines.size() == 15);
+    CHECK(lines[4].category == source_category::cpp1);
+    CHECK(lines[11].category == source_category::cpp1);
+    CHECK(lines[14].category == source_category::cpp2);
+}
+
+TEST_CASE("a line that begins inside a block comment a Cpp1 code line opened does not begin Cpp2",
           "[source][model][comments][review]") {
     using cppfrontier::source_category;
     const auto source = cppfrontier::source_text::from_bytes(
         "/* block\n"
         "   between */ h: () -> int = 5;\n"
-        "/* one line */ k: () -> int = 6;\n");
+        "/* one line */ k: () -> int = 6;\n"
+        "int x; /* code\n"
+        "   before */ m: () -> int = 7;\n");
     const auto& lines = source.lines();
-    REQUIRE(lines.size() == 3);
-    CHECK(lines[1].category == source_category::cpp1);
+    REQUIRE(lines.size() == 5);
+    CHECK(lines[0].category == source_category::cpp2);
+    CHECK(lines[1].category == source_category::cpp2);
     CHECK(lines[2].category == source_category::cpp2);
+    CHECK(lines[4].category == source_category::cpp1);
+    REQUIRE(source.cpp2_sections().size() == 1);
+    CHECK(source.cpp2_sections()[0].begin_line == 1);
+}
+
+TEST_CASE("the first code line begins with the comment lines that open its comment",
+          "[source][model][comments][hunt]") {
+    const auto source = cppfrontier::source_text::from_bytes(
+        "#include <iostream>\n"
+        "/* a\n"
+        "   b */ int x = 1;\n");
+    CHECK(cppfrontier::code_begin_index(source) == 1);
 }
 
 TEST_CASE("a leading UTF-8 byte order mark is skipped", "[source][model][review]") {
