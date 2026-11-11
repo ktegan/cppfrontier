@@ -550,6 +550,18 @@ auto code_begin_index(const source_text& source) -> std::size_t {
     };
     auto first = std::size_t{0};
     while (first < lines.size() && !is_code(first)) ++first;
+    // A first code line that begins inside a block comment that comment lines
+    // open begins with them, so that they are copied with it.
+    auto scanner = detail::line_scanner{};
+    auto opened = first;
+    for (auto index = std::size_t{0}; index < first; ++index) {
+        const auto before = scanner.in_block_comment;
+        static_cast<void>(scan_line(lines[index].text, scanner));
+        if (!before && scanner.in_block_comment) opened = index;
+    }
+    if (scanner.in_block_comment && lines[opened].category == source_category::comment) {
+        first = opened;
+    }
     auto open = std::vector<std::size_t>{};
     for (auto index = std::size_t{0}; index < first; ++index) {
         const auto name = directive(index);

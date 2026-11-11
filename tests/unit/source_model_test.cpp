@@ -432,6 +432,15 @@ TEST_CASE("a line that begins inside a block comment a Cpp1 code line opened doe
     CHECK(source.cpp2_sections()[0].begin_line == 1);
 }
 
+TEST_CASE("the first code line begins with the comment lines that open its comment",
+          "[source][model][comments][hunt]") {
+    const auto source = cppfrontier::source_text::from_bytes(
+        "#include <iostream>\n"
+        "/* a\n"
+        "   b */ int x = 1;\n");
+    CHECK(cppfrontier::code_begin_index(source) == 1);
+}
+
 TEST_CASE("a leading UTF-8 byte order mark is skipped", "[source][model][review]") {
     const auto source = cppfrontier::source_text::from_bytes("\xEF\xBB\xBFmain: () = { }\n");
     REQUIRE(source.lines().size() == 1);
