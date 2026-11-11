@@ -3,7 +3,15 @@
 // after it is binary, as in upstream. Such a name may be captured, `type$`
 // and `next&$`, in a function expression and in a postcondition, and a
 // function expression's parameter or named return value so named is its own.
+// A passing word may mark it, `move post` and `out as`.
 bump: (inout type: int) post(type == type$ + 1) = { type += 1; }
+take: (copy s: std::string) -> std::string = s;
+join: (copy post: std::string, copy pre: std::string, copy type: std::string) -> std::string = {
+    a := take(move post);
+    b := (move pre);
+    return a + b + (move type);
+}
+set: (out post: int, out as: int) = { post = 1; as = 2; }
 main: () = {
     move := 3;
     forward := 4;
@@ -23,4 +31,8 @@ main: () = {
     a := 1;
     inc(a);
     std::cout << a << " " << add(5) << " " << type << " " << next << "\n";
+    pre: int;
+    is: int;
+    set(out pre, out is);
+    std::cout << join("x", "y", "z") << pre << is << "\n";
 }
