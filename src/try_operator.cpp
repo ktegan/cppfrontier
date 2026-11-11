@@ -93,6 +93,8 @@ struct text_uses final {
     bool inspect = false;
     // A `?` in a comprehension's guard or value, which run in a lambda.
     bool comprehension = false;
+    // A `?` in a pack expansion `e...` or a fold, which runs once per element.
+    bool expansion = false;
     // A `?` that follows no operand.
     bool stray = false;
 };
@@ -104,6 +106,16 @@ auto collect_uses(const expression_text& text, const expression& node, bool cond
         operators.insert(node.op);
         uses.question = true;
         if (conditional) uses.short_circuit = true;
+    }
+    if ((node.kind == expression_kind::postfix && tokens[node.op].text == "...") ||
+        node.kind == expression_kind::fold) {
+        auto deferred = text_uses{};
+        for (const auto& child : node.children) {
+            collect_uses(text, child, conditional, operators, deferred);
+        }
+        uses.question = uses.question || deferred.question;
+        uses.expansion = uses.expansion || deferred.question;
+        return;
     }
     for (auto index = std::size_t{0}; index < node.children.size(); ++index) {
         auto nested = conditional;
@@ -142,6 +154,7 @@ auto uses_of(const parsed_expression& text) -> text_uses {
                 uses.short_circuit = uses.short_circuit || inner.short_circuit;
                 uses.inspect = uses.inspect || inner.inspect;
                 uses.comprehension = uses.comprehension || inner.comprehension;
+                uses.expansion = uses.expansion || inner.expansion;
                 uses.stray = uses.stray || inner.stray;
             }
         }
@@ -311,6 +324,10 @@ private:
         }
         if (uses.comprehension) {
             context_error(span, "not in a comprehension's guard or value");
+            return;
+        }
+        if (uses.expansion) {
+            context_error(span, "not in a pack expansion or fold");
             return;
         }
         if (uses.short_circuit) {
