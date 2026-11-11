@@ -189,7 +189,8 @@ auto template_list_close(const Tokens& tokens, std::size_t open, std::size_t end
     if (type || (open != 0 && tokens[open - 1].text == ":") || follows_typed_name(tokens, open)) {
         return angle_close(tokens, open, end);
     }
-    if (open == 0 || tokens[open - 1].kind != token_kind::identifier) return std::nullopt;
+    // A contextual word, as `next` in `w.next<int>()`, may name a template.
+    if (open == 0 || !is_declaration_name(tokens[open - 1])) return std::nullopt;
     const auto close = detail::template_argument_close(token_text(tokens), token_operand(tokens),
                                                        open, tokens.size());
     return close && *close < end ? close : std::nullopt;
