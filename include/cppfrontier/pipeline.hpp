@@ -100,7 +100,9 @@ struct build_result final {
     std::vector<diagnostic> diagnostics;
 };
 
-[[nodiscard]] auto build_ir(const ast& tree, ir_program program = {}) -> build_result;
+// `template_names` are the template parameters in scope around `tree`.
+[[nodiscard]] auto build_ir(const ast& tree, ir_program program = {},
+                            std::vector<std::string> template_names = {}) -> build_result;
 
 // Gives the overloads of a function in one Cpp1 scope distinct named return
 // types: `f_ret`, then `f_ret_2`, `f_ret_3`, ...

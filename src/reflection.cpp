@@ -1341,6 +1341,17 @@ auto apply_enum(ir_program& program, ir_declaration& declaration,
     add_member(program, declaration, std::move(conversion));
 }
 
+// A dependent name, `T::x`, which a template argument names as a type only
+// when marked `type`.
+auto is_dependent_name(const type_id& type) -> bool {
+    return type.kind == type_kind::name && type.is_dependent;
+}
+
+// `type` written as a template argument in generated code.
+auto template_argument_text(const type_id& type) -> std::string {
+    return (is_dependent_name(type) ? "type " : "") + type.text;
+}
+
 // `@union`: each object member is an alternative held in shared storage with a
 // discriminator, with the accessors and special members upstream's `union`
 // generates, except that a move moves the alternative.
@@ -1353,6 +1364,8 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
     struct alternative final {
         std::string name;
         std::string type;
+        // A template argument marks it as a type; see `template_argument_text`.
+        bool dependent = false;
     };
     auto alternatives = std::vector<alternative>{};
     const auto first_diagnostic = diagnostics.size();
@@ -1404,7 +1417,7 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
             error("union-duplicate-alternative", member.span,
                   "'" + member.name + "' is already an alternative of " + declaration.name);
         }
-        alternatives.push_back({member.name, member.type.text});
+        alternatives.push_back({member.name, member.type.text, is_dependent_name(member.type)});
         return true;
     });
     if (alternatives.empty()) {
@@ -1423,9 +1436,9 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
     };
     // `std::type_identity_t` makes each type a template argument, where any Cpp2
     // type can be written, as `*const char` cannot be in `sizeof(...)`.
-    for (const auto& [name, type] : alternatives) {
+    for (const auto& [name, type, dependent] : alternatives) {
         const auto identity = "(std::type_identity_t<" +
-            std::string{type_operators ? "type " : ""} + grouped(type) + ">)";
+            std::string{type_operators || dependent ? "type " : ""} + grouped(type) + ">)";
         sizes += (sizes.empty() ? "sizeof" : ", sizeof") + identity;
         alignments += (alignments.empty() ? "alignof" : ", alignof") + identity;
     }
@@ -1437,7 +1450,7 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
     auto value_set = std::string{};
     auto take = std::string{};
     for (std::size_t index = 0; index < count; ++index) {
-        const auto& [name, type] = alternatives[index];
+        const auto& [name, type, dependent] = alternatives[index];
         const auto value = std::to_string(index);
         const auto storage = "reinterpret_cast<*" + grouped(type) + ">(_storage&)";
         text += "is_" + name + ": (this) -> bool = _discriminator == " + value + ";\n" +
@@ -2137,7 +2150,8 @@ auto apply_hashable(ir_program& program, ir_declaration& declaration,
         }
         add_statement(statement_kind::expression, "cpp2::hash_combine(ret, " +
             (is_base_member(member) ? member.type.text + "::hash()"
-                                    : "std::hash<" + member.type.text + ">()(this." + member.name + ")") +
+                                    : "std::hash<" + template_argument_text(member.type) +
+                                          ">()(this." + member.name + ")") +
             ")");
     }
     if (body->statements.size() == 1) {

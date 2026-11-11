@@ -219,11 +219,11 @@ auto add_symbol(ir_program& program, symbol value) -> symbol_id {
     return program.symbols.back().id;
 }
 
-auto build_ir(const ast& tree, ir_program program) -> build_result {
+auto build_ir(const ast& tree, ir_program program, std::vector<std::string> template_names)
+    -> build_result {
     auto result = build_result{std::move(program), {}};
     // The template parameters of the declarations being built, and the packs
     // of the types among them.
-    auto template_names = std::vector<std::string>{};
     auto type_packs = std::vector<std::string>{};
     // The template parameters of each written declaration. A function
     // expression is built at file scope, but its types may name those of the
@@ -283,6 +283,7 @@ auto build_ir(const ast& tree, ir_program program) -> build_result {
         for (auto& name : template_parameter_names(output)) {
             template_names.push_back(std::move(name));
         }
+        if (output.kind == declaration_kind::type) output.template_names_in_scope = template_names;
         // A base is not a dependent name: Cpp1 base lists do not take `typename`.
         if (output.name != "this") mark_dependent_names(output.type, template_names);
         for (auto& parameter : output.parameters) {

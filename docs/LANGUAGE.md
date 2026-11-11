@@ -297,6 +297,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   not say whether `T::x` there is a type or a value; the `type` marker
   decides. A marked name that is not qualified, `type T` or `type int`,
   lowers without `typename`, which Cpp1 allows only before a qualified name.
+  An expression in a type, as `sizeof(*T::x)` or `T::n<2>()` in an array
+  bound, names dependent types and member templates as an expression in a
+  body does, and the members a metafunction generates for a template name
+  its dependent types as the source members do (`@union`'s accessors and
+  storage, `@hashable`'s `std::hash<T::x>`).
 - **Members of a base.** As types.md says, a member's name means
   `this.member`, an inherited one included. In a template, an unqualified
   name that no lookup finds, or finds only outside the type, and that is a

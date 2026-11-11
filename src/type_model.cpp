@@ -96,7 +96,11 @@ public:
             if (!uncombined) {
                 if (auto combined = combination(begin, last)) return std::move(*combined);
             }
-            if (begin != first && text(begin) == "(") return parse(begin, last);
+            if (begin != first && text(begin) == "(") {
+                auto grouped = parse(begin, last);
+                grouped.core().has_type_marker = true;
+                return grouped;
+            }
             // A parenthesized operand groups.
             if (text(first) == "(" && first + 2 < last && matching(first, last) == last - 1) {
                 return parse(first + 1, last - 1);
