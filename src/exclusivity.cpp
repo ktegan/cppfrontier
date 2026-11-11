@@ -333,7 +333,7 @@ private:
                                 mentions_in(mentions, *node)};
         }
         const auto passed = [&](std::size_t index, passing_style passing) {
-            return !candidates.unseen_member &&
+            return !candidates.unseen_function &&
                 candidates.all_bind(index, [&](const parameter& found) {
                     return found.passing == passing ||
                         (passing == passing_style::inout && found.passing == passing_style::out);

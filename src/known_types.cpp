@@ -52,7 +52,8 @@ auto call_candidates::parameter_for(const ir_declaration& function, std::size_t 
     return !parameters.empty() && parameters.back().is_variadic ? &parameters.back() : nullptr;
 }
 
-known_types::known_types(const ir_program& program, const scope_model& scopes) : scopes_{scopes} {
+known_types::known_types(const ir_program& program, const scope_model& scopes)
+    : scopes_{scopes}, cpp1_words_{program.cpp1_words} {
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
         if (value.kind != declaration_kind::function || value.symbol == invalid_symbol) return;
         const auto scope = scopes.outside(value.symbol).scope;
@@ -255,8 +256,10 @@ auto known_types::callees(const expression_text& text, const expression& call,
     const auto found = callee_functions(text, call.children.front(), point, 0);
     const auto receiver = found.receiver;
     result.receiver = receiver;
-    result.unseen_member = found.unseen_member;
     const auto& functions = found.functions;
+    result.unseen_function = found.unseen_function ||
+        (!functions.empty() && functions.front()->scope != declaration_scope::type_scope &&
+         cpp1_words_.contains(functions.front()->name));
     const auto arguments = call.children.size() - 1;
     for (const auto* function : functions) {
         const auto& parameters = function->parameters;
