@@ -589,7 +589,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   so `x / i / 0` with a `double x` divides a `double` and is not checked.
   Upstream takes the type of the operand just before it, `i`, and reports a
   division by zero. A fold over `/` or `%` is not checked; upstream's check
-  of `(... / xs)` does not compile.
+  of `(... / xs)` does not compile. Nor is a division in a `requires` clause
+  or a type, a constant or unevaluated, and an `as` there passes no source
+  location; upstream checks it, and Clang cannot mangle the check's default
+  source location in a template's signature (`signature_checks` port).
 - An operand of a division, a subscript or `type_of` that holds a comma
   outside parentheses, such as `f<a, b>()`, is parenthesized in its checking
   macro; upstream passes it as two macro arguments, which does not compile.
