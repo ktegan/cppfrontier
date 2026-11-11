@@ -1752,11 +1752,9 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
         }
         const auto initialized = next;
         // A base is set, and a member skipped, only by a leading statement, in
-        // declaration order.
-        for (auto index = initialized; statements != nullptr && !function.is_generated &&
-                 index < statements->size(); ++index) {
+        // declaration order, not by a later one or one in a nested block.
+        const auto check_late = [&](const statement& statement) {
             for (const auto* object : objects) {
-                const auto& statement = *(*statements)[index];
                 const auto late = is_base_member(*object)
                     ? base_initializer(statement, object->type.text).has_value()
                     : member_initializer(statement, object->name) == "_";
@@ -1769,6 +1767,14 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
                         "bases and data members in declaration order"});
                 }
             }
+        };
+        for (auto index = std::size_t{0}; statements != nullptr && !function.is_generated &&
+                 index < statements->size(); ++index) {
+            const auto& statement = *(*statements)[index];
+            if (index >= initialized) check_late(statement);
+            for_each_nested_list(statement, [&](const auto& nested) {
+                ir_detail::visit_statements(nested, check_late);
+            });
         }
         function.initializer_statements = initialized;
         target.insert(target.begin(), initializers.begin(), initializers.end());

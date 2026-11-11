@@ -458,7 +458,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   since Cpp1's default constructor never runs it. Upstream drops it.
 - In a constructor or assignment, a `Base = value;` or `member = _;`
   statement after the leading statements that set the bases and data members
-  in declaration order (types.md "memberwise operator=") is
+  in declaration order (types.md "memberwise operator="), or in a nested
+  block, is
   `base-initialization-order`. Upstream emits it as a statement, which does
   not compile.
 - In a constructor's preconditions and leading `member = value;` and
