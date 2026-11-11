@@ -276,8 +276,8 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   name, else by the name, a constructor by its type's name and an operator
   by its token, as above, but for the `==` that declares it.
 - **Moving a constant or a type ahead** of an earlier use follows the names
-  in their Cpp1 text. A constant's own name there, and a type's member's
-  name in the type, name that declaration or member unless qualified other
+  in their Cpp1 text. A constant's own name there, and the name of a
+  type's own member (not a nested type's) in the type, name that declaration or member unless qualified other
   than by a type, as `::k` or `n::k` and not `t::k`, so a constant `k` and a
   member `t::k` do not pull a same-named constant in another namespace.
 - **Namespace-scope objects** need a declared type unless they are `==`

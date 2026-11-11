@@ -5544,9 +5544,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     const auto own_names = [&](const ir_declaration& declaration, const line_text& rendered) {
         auto names = std::set<std::string>{declaration.name};
         if (is_type(declaration)) {
-            ir_detail::visit_declarations(declaration.members, [&](const ir_declaration& member) {
-                names.insert(member.name);
-            });
+            for (const auto& member : declaration.members) names.insert(member.name);
         }
         for (const auto& piece : rendered.pieces()) {
             const auto& text = piece.text;
