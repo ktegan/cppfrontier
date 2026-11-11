@@ -1881,15 +1881,17 @@ public:
     auto traverse(ir_declaration& value) -> void {
         if (value.kind == declaration_kind::function) return function(value);
         if (value.kind == declaration_kind::type) return type(value);
-        if (value.kind == declaration_kind::object && value.alias.empty() &&
-            value.name != "this") {
-            return object(value);
-        }
+        if (is_data_member(value)) return object(value);
     }
 
 private:
     ir_declaration* decl_;
     diff_code diff;
+
+    static auto is_data_member(const ir_declaration& value) -> bool {
+        return value.kind == declaration_kind::object && value.alias.empty() &&
+            value.name != "this";
+    }
 
     // In a namespace, where order matters, a derivative follows the declaration it
     // comes from, which is where it is reported; in a type it is added at the end.
@@ -2105,6 +2107,12 @@ private:
         ctx.push_stack(t);
         auto handler = declaration_handler{ctx, t};
         handler.is_type_context = true;
+        // A member function may read a data member declared after it.
+        for (const auto& member : t.members) {
+            if (is_data_member(member)) {
+                ctx.add_variable_declaration(member.name, type_or_wildcard(member.type), true, true);
+            }
+        }
         for (auto& member : t.members) handler.traverse(member);
         ctx.pop_stack();
         ctx.add_as_differentiated(t);
