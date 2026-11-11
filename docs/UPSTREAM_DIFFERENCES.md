@@ -288,13 +288,11 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - In an `inspect` alternative whose value is a function expression with an
   expression body, `is 1 = :(a) = a;`, the `;` ends the alternative too;
   upstream reads the next alternative as part of the function expression.
-- Outside a template, an `inspect` alternative whose value holds a function
-  expression that may capture, or another `inspect`, also in a string
-  interpolation, keeps only its convertibility check, since a requires-expression there cannot hold a
-  lambda that captures; in a template (a template parameter or a parameter
-  whose type is deduced is in scope) its value is checked in the
-  requires-expression as any other. Upstream puts the value in
-  `requires{...}`, which the Cpp1 compiler rejects outside a template.
+- An `inspect` alternative whose value holds a function expression that may
+  capture, or another `inspect`, also in a string interpolation, keeps only
+  its convertibility check, since a requires-expression cannot hold a lambda
+  that captures. Upstream puts the value in `requires{...}`, which GCC
+  rejects outside a template and Clang rejects everywhere.
 - When an `inspect` result type is not a simple name (a pointer, reference,
   array, function or multi-word type), its fallback value is
   `std::type_identity_t<T>{}`; upstream emits `return char const*{};` for

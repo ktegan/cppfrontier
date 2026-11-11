@@ -3521,6 +3521,20 @@ TEST_CASE("UFCS calls an operator function by its full name", "[review][ufcs]") 
     CHECK(cpp1.find("CPP2_UFCS(operator==)(x, y)") != std::string::npos);
 }
 
+TEST_CASE("an inspect value that holds a capture in a template is checked for convertibility",
+          "[pipeline][inspect][hunt]") {
+    // Clang rejects a lambda that captures in a requires-expression, in a template too.
+    const auto result = cppfrontier::translator{}.translate_source(
+        "g: <T> (k: T, j: int) -> std::string = inspect k -> std::string {\n"
+        "    is int = \"(:() -> int = j$ + 1;())$\";\n"
+        "    is _ = \"other\";\n"
+        "};\n");
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    CHECK(result.cpp1.find("if constexpr( std::is_convertible_v<CPP2_TYPEOF((") != std::string::npos);
+    CHECK(result.cpp1.find("requires (void (&__cpp2_result)") == std::string::npos);
+}
+
 TEST_CASE("a UFCS call of a name that finds only member functions with this is a member call",
           "[pipeline][hunt]") {
     // The fallback `f(x)` could only call the enclosing type's `f`, which Clang

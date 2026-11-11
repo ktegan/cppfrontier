@@ -1403,11 +1403,10 @@ private:
             const auto guard = parts.guard != nullptr ? render(*parts.guard) : std::string{};
             bound_names_.resize(bound_names_.size() - names.size());
             // The value is used when it initializes the result as `return` does,
-            // as a parameter of the result type. A requires-expression outside
-            // a template cannot hold a lambda that captures, so there a value
-            // holding one is only checked for convertibility.
-            const auto returns = "if constexpr( " + (holds_capture(*parts.value) &&
-                    (options_.scopes == nullptr || !options_.scopes->in_template(options_.point))
+            // as a parameter of the result type. A requires-expression cannot
+            // hold a lambda that captures, so a value holding one is only
+            // checked for convertibility.
+            const auto returns = "if constexpr( " + (holds_capture(*parts.value)
                 ? "std::is_convertible_v<CPP2_TYPEOF((" + checked + "))," + type + ">"
                 : "requires (void (&__cpp2_result)(" + type + ")) { __cpp2_result(" + checked +
                       "); }") + " ) return " + value + ";";
