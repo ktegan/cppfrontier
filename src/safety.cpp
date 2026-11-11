@@ -4096,14 +4096,15 @@ private:
         }
         if (node.kind == expression_kind::is_as && text.tokens[node.op].text == "is") {
             check_type_subject(text, node.children[0], node.children[1], span, point);
-            check_value_pattern(text, node.children[1], span, point);
         }
         if (node.kind == expression_kind::inspect) {
             for (auto index = std::size_t{2}; index < node.children.size(); ++index) {
-                check_type_subject(text, node.children[0], node.children[index].children[0],
-                                   span, point);
-                check_value_pattern(text, node.children[index].children[0], span, point);
+                check_type_subject_alternative(text, node.children[0], node.children[index],
+                                               span, point);
             }
+        }
+        if (node.kind == expression_kind::pattern_test) {
+            check_type_subject_alternative(text, node.children[0], node.children[1], span, point);
         }
         if (node.kind == expression_kind::literal) {
             for (auto index = node.first; index < node.last; ++index) {
@@ -4169,46 +4170,64 @@ private:
     auto check_type_subject(const expression_text& text, const expression& subject,
                             const expression& pattern, source_span span, scope_point point)
         -> void {
-        if (pattern.kind == expression_kind::sequence || !point.valid() ||
-            !is_type_subject(text.tokens, subject, scopes_, point)) {
+        if (!point.valid()) return;
+        if (pattern.kind == expression_kind::sequence) {
+            check_value_after_is(text, pattern, span, point);
             return;
         }
+        if (!is_type_subject(text.tokens, subject, scopes_, point)) return;
         diagnostics_.push_back({"type-subject-value", diagnostic_severity::error,
             span_of(pattern.first, span),
             "'" + text.tokens[subject.first].text + "' is a type, so it cannot be tested "
             "against a value - after 'is', write a type, a template or a concept"});
     }
 
-    // `x is k`: an unparenthesized name after `is` is a type-id, so one that
-    // names a value or a function declared here is a mistake for `x is (k)`.
-    auto check_value_pattern(const expression_text& text, const expression& pattern,
-                             source_span span, scope_point point) -> void {
-        if (!point.valid()) return;
-        // An id-expression: names separated by `::`, without template arguments.
+    // `x is y`: a name after `is` is a type-id, so one that names an object,
+    // a parameter, a value template parameter or a function declared here
+    // does not compile.
+    auto check_value_after_is(const expression_text& text, const expression& pattern,
+                              source_span span, scope_point point) -> void {
         auto name = std::string{};
         for (auto index = pattern.first; index < pattern.last; ++index) {
-            const auto& token = text.tokens[index];
-            const auto expect_name = (index - pattern.first) % 2 == 0;
-            if (expect_name ? token.kind != expression_token_kind::identifier
-                            : token.text != "::") {
-                return;
-            }
-            name += token.text;
+            const auto& value = text.tokens[index];
+            if (value.kind != expression_token_kind::identifier && value.text != "::") return;
+            name += value.text;
         }
-        if (name.empty() || name.ends_with("::")) return;
         const auto* found = scopes_.lookup(name, point);
         if (found != nullptr) found = scopes_.resolve(*found);
         using kind = scope_model::entry_kind;
-        if (found == nullptr ||
-            (found->kind != kind::object && found->kind != kind::parameter &&
-             found->kind != kind::statement_parameter && found->kind != kind::function &&
-             (found->kind != kind::template_parameter || found->type.empty()))) {
+        if (found == nullptr || (found->kind != kind::object && found->kind != kind::parameter &&
+                                 found->kind != kind::statement_parameter &&
+                                 found->kind != kind::function &&
+                                 (found->kind != kind::template_parameter ||
+                                  found->type.empty()))) {
             return;
         }
         diagnostics_.push_back({"value-after-is", diagnostic_severity::error,
             span_of(pattern.first, span),
-            "'" + name + "' is " + (found->kind == kind::function ? "a function" : "a value") +
-            ", but a name after 'is' is a type - to test against it, write 'is (" + name + ")'"});
+            "'" + name + "' is a " + (found->kind == kind::function ? "function" : "value") +
+            ", but a name after 'is' is a type - write 'is (" + name + ")' to test against it"});
+    }
+
+    // An alternative's patterns, as `check_type_subject`, and its bindings:
+    // a type subject has no value to bind or take apart.
+    auto check_type_subject_alternative(const expression_text& text, const expression& subject,
+                                        const expression& alternative, source_span span,
+                                        scope_point point) -> void {
+        const auto parts = inspect_alternative_of(text.tokens, alternative);
+        for (const auto* pattern : parts.patterns) {
+            if (!parts.wildcard) check_type_subject(text, subject, *pattern, span, point);
+        }
+        const auto* bound = parts.destructuring != nullptr ? parts.destructuring : parts.binding;
+        if (bound == nullptr || !point.valid() ||
+            !is_type_subject(text.tokens, subject, scopes_, point)) {
+            return;
+        }
+        diagnostics_.push_back({"type-subject-value", diagnostic_severity::error,
+            span_of(bound->first, span),
+            "'" + text.tokens[subject.first].text + "' is a type, so it has no value to " +
+            (bound == parts.binding ? "bind" : "take apart") + " - remove the " +
+            (bound == parts.binding ? "'as' binding" : "destructuring")});
     }
 
     // `x as T` between two distinct value types: neither converts to the other.

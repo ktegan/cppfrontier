@@ -183,11 +183,7 @@ auto parse_inspect(const token_list& tokens, std::size_t start, const experiment
     if (brace == tokens.size() || tokens[brace].text != "{") return std::nullopt;
     const auto close = detail::bracket_close(tokens, brace, tokens.size());
     if (!close) return std::nullopt;
-    auto source = std::string{};
-    for (auto index = start; index <= *close; ++index) {
-        source += (source.empty() ? "" : " ") + tokens[index].text;
-    }
-    auto parsed = parse_expression_text(source, experiments.enabled("try-operator"),
+    auto parsed = parse_expression_text(parser_detail::spaced_text(tokens, start, *close + 1), experiments.enabled("try-operator"),
                                         experiments.enabled("comprehension"));
     const auto& root = parsed.root;
     if (root.children.size() != 1 || root.children.front().kind != expression_kind::inspect ||

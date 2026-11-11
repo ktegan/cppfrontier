@@ -1917,3 +1917,12 @@ TEST_CASE("a Cpp2 declaration ends at a '}' that closes no '{' of it",
     CHECK(rejects_once("Speed: type = using }\n\nmain: () -> int = {\n    c := 7;\n    return c;\n}\n",
                        "incomplete-expression", 1, 15));
 }
+
+TEST_CASE("an inspect alternative keeps a literal's suffix", "[validation][inspect][hunt]") {
+    CHECK(rejects_once("f: (s: std::string) -> int = inspect s -> int {\n"
+                       "    is \"c\"s = \"x\"s +;\n    is _ = 0;\n};\n",
+                       "incomplete-expression", 2, 20));
+    CHECK_FALSE(translates("f: (s: std::string) -> int = inspect s -> int {\n"
+                           "    is \"c\"s = 1;\n    is _ = 0;\n};\n")
+                    .has_errors());
+}

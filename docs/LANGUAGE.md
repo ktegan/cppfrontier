@@ -605,9 +605,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Values after `is`.** A parenthesized operand, a literal (`true`, `false`
   and `nullptr` among them), a function expression and an operand beginning
   with `-`, `+` or `!` are values; anything else is a type-id, so a variable
-  is parenthesized, `x is (y)`. A name there that this translation unit
-  declares as a value or a function, such as a local, an `==` constant or
-  an `@enum` enumerator (`is color::red`), is `value-after-is`. The value is one prefix expression, like the
+  is parenthesized, `x is (y)`: a name after `is` that names an object, a
+  parameter, a value template parameter, an enumerator or a function
+  declared here is `value-after-is`.
+  The value is one prefix expression, like the
   operands of binary operators, so `x is 1 + 1` is `(x is 1) + 1` and
   `x is 1 && y is 2` is two tests. Upstream takes the rest of the expression
   as the value. An unparenthesized function expression's expression body
@@ -628,8 +629,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   unrelated polymorphic types. It lowers to the constant expression
   `std::is_same_v<decltype(cpp2::impl::is<X>(std::declval<T const&>())), std::true_type>`.
   An `inspect` on such a subject tests each alternative the same way. A value
-  or predicate after `is`, as in `T is 0` or `is (0) = ...`, is
-  `type-subject-value`. Any other subject is a value.
+  or predicate after `is`, as in `T is 0` or `is (0) = ...`, also after `|`,
+  is `type-subject-value`, and so is a binding or destructuring of the
+  `patterns` experiment, `is int as v` or `is (a, b)`, since a type has no
+  value. Any other subject is a value.
 - **`inspect` result type.** Each alternative's value converts to the
   result type, as `:T = value` does (expressions.md), so `-> _`,
   `-> *const _` and `-> void` are `invalid-inspect`, and a list value

@@ -111,6 +111,31 @@ inline auto ends_pattern(std::string_view word) noexcept -> bool {
         word == "while" || word == "for" || word == "do" || word == "break" || word == "continue";
 }
 
+// Whether `next` is the suffix of the string literal `previous`, as `s` in `"c"s`.
+inline auto is_literal_suffix(const token& previous, const token& next) noexcept -> bool {
+    return next.kind == token_kind::identifier && previous.kind == token_kind::string_literal &&
+        previous.span.end.line == next.span.begin.line &&
+        previous.span.end.column == next.span.begin.column;
+}
+
+inline auto is_literal_suffix(const expression_token& previous,
+                              const expression_token& next) noexcept -> bool {
+    return next.kind == expression_token_kind::identifier && next.leading.empty() &&
+        previous.kind == expression_token_kind::string;
+}
+
+// The text of tokens [begin, end) separated by spaces, except that a
+// literal's suffix stays attached.
+template<class Tokens>
+auto spaced_text(const Tokens& tokens, std::size_t begin, std::size_t end) -> std::string {
+    auto result = std::string{};
+    for (auto at = begin; at < end && at < tokens.size(); ++at) {
+        const auto attached = at == begin || is_literal_suffix(tokens[at - 1], tokens[at]);
+        result += (attached ? "" : " ") + tokens[at].text;
+    }
+    return result;
+}
+
 // The end of the longest start of the pattern in [begin, end) after an
 // inspect alternative's `is` that parses as a pattern, as in `is pattern = 0;`:
 // `end` when all of it does and `begin` when none does.
@@ -118,9 +143,8 @@ template<class Tokens>
 auto inspect_pattern_end(const Tokens& tokens, std::size_t begin, std::size_t end,
                          bool try_operator, bool comprehension) -> std::size_t {
     const auto parses = [&](std::size_t last) {
-        auto source = std::string{"is"};
-        for (auto at = begin; at < last; ++at) source += " " + tokens[at].text;
-        return parse_inspect_alternative(source + " = 0 ;", try_operator, comprehension)
+        return parse_inspect_alternative("is " + spaced_text(tokens, begin, last) + " = 0 ;",
+                                         try_operator, comprehension)
             .has_value();
     };
     if (parses(end)) return end;

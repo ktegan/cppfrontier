@@ -12,6 +12,7 @@
 #include <queue>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -836,6 +837,8 @@ auto validate_throw(const token_list& tokens, std::vector<diagnostic>& diagnosti
 struct alternative_match final {
     bool anything = false;
     bool wildcard = false;
+    // The names the alternative binds, other than `_`.
+    std::vector<std::string> names;
 };
 
 // The `patterns` experiment's alternative in tokens [begin, end): what it
@@ -843,10 +846,7 @@ struct alternative_match final {
 auto pattern_alternative(const token_list& tokens, std::size_t begin, std::size_t end,
                          const experiment_set& experiments)
     -> std::variant<alternative_match, std::string> {
-    auto text = std::string{};
-    for (auto index = begin; index < end && index < tokens.size(); ++index) {
-        text += (text.empty() ? "" : " ") + tokens[index].text;
-    }
+    const auto text = parser_detail::spaced_text(tokens, begin, end);
     const auto parsed = parse_inspect_alternative(text, experiments.enabled("try-operator"),
                                                   experiments.enabled("comprehension"));
     if (!parsed) {
@@ -867,12 +867,13 @@ auto pattern_alternative(const token_list& tokens, std::size_t begin, std::size_
         (parts.destructuring != nullptr && parts.patterns.size() > (tuple ? 0U : 1U))) {
         return std::string{"a destructuring cannot be combined with '|' patterns"};
     }
-    if (parts.destructuring == nullptr) {
-        return alternative_match{parts.matches_anything(),
-                                 parts.wildcard && parts.guard == nullptr};
-    }
     auto names = std::vector<std::string_view>{};
     if (parts.binding != nullptr) names.push_back(parsed_tokens[parts.binding->first].text);
+    if (parts.destructuring == nullptr) {
+        return alternative_match{parts.matches_anything(),
+                                 parts.wildcard && parts.guard == nullptr,
+                                 {names.begin(), names.end()}};
+    }
     for (const auto& item : parts.destructuring->children) {
         if (item.kind != expression_kind::name || item.last != item.first + 1) {
             return std::string{"a destructuring lists names and '_', as in 'is T(a, _)'"};
@@ -887,7 +888,7 @@ auto pattern_alternative(const token_list& tokens, std::size_t begin, std::size_
     if (parts.destructuring->children.empty()) {
         return std::string{"a destructuring lists one or more names and '_'"};
     }
-    return alternative_match{parts.matches_anything(), false};
+    return alternative_match{parts.matches_anything(), false, {names.begin(), names.end()}};
 }
 
 // cppfront accepts `inspect` only as an expression with a result type whose
@@ -909,6 +910,9 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
     const auto text = [&](std::size_t position) -> std::string_view {
         return position < tokens.size() ? std::string_view{tokens[position].text} : "";
     };
+    // The tokens [begin, end) of each alternative's guard and value, where a
+    // name it binds is in scope.
+    auto bound = std::vector<std::tuple<std::string, std::size_t, std::size_t>>{};
     for (auto position = std::size_t{0}; position < tokens.size(); ++position) {
         const auto& start = tokens[position];
         if (!is_word(start, "inspect")) continue;
@@ -959,6 +963,7 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
                     "never be chosen"});
             }
             index = top_level_end(tokens, pattern, {"=", ";", "{", "}", "if"});
+            const auto scope = index;
             // A guard may hold braces, as in `if n == T{1}`.
             if (text(index) == "if") index = top_level_end(tokens, index + 1, {"=", ";", "}"});
             if (!is_word(keyword, "is") && !is_word(keyword, "as")) {
@@ -1002,6 +1007,16 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
                                           : pattern + 1;
                 at = value ? top_level_end(tokens, at, {"|", "as", "if"}, index)
                            : top_level_end(tokens, at, {"(", "|", "as", "if"}, index);
+                // A tuple pattern `(a, b)` lists two or more names.
+                auto names = pattern + 1;
+                while (names + 2 < index && tokens[names].kind == token_kind::identifier &&
+                       text(names + 1) == ",") {
+                    names += 2;
+                }
+                if (operand == pattern && names > pattern + 1 && names + 1 < index &&
+                    tokens[names].kind == token_kind::identifier && text(names + 1) == ")") {
+                    at = pattern;
+                }
                 if (at < index) {
                     add(tokens[at], "destructuring, alternatives, bindings and guards in an "
                         "inspect alternative require '-experiment=patterns'");
@@ -1054,9 +1069,10 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
                     valid = false;
                 }
                 else {
-                    const auto match = std::get<alternative_match>(parts);
+                    const auto& match = std::get<alternative_match>(parts);
                     wildcard = wildcard || match.anything;
                     ended = ended || match.wildcard;
+                    for (const auto& name : match.names) bound.emplace_back(name, scope, end);
                 }
             }
             ++alternatives;
@@ -1071,7 +1087,25 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
             add(tokens[open], "inspect body cannot be empty - add at least one alternative");
         }
         else if (!wildcard) {
-            add(start, std::string{inspect_wildcard_message});
+            // A subject bound by an enclosing alternative is not declared with
+            // a sum type, so it is not proven exhaustive.
+            auto first = position + 1;
+            auto last = top_level_end(tokens, first, {"->"});
+            while (text(first) == "(" && last > first + 1 && text(last - 1) == ")" &&
+                   top_level_end(tokens, first + 1, {")"}) == last - 1) {
+                ++first;
+                --last;
+            }
+            const auto binding = last == first + 1 || (last == first + 2 && text(first + 1) == "*")
+                ? std::find_if(bound.begin(), bound.end(), [&](const auto& value) {
+                      return std::get<0>(value) == text(first) && std::get<1>(value) < position &&
+                          position < std::get<2>(value);
+                  })
+                : bound.end();
+            add(start, binding == bound.end() ? std::string{inspect_wildcard_message}
+                : std::string{inspect_wildcard_message} + " - '" + std::get<0>(*binding) +
+                      "' is bound by an enclosing alternative, so it is not declared with an "
+                      "@adt or @enum type");
         }
     }
 }

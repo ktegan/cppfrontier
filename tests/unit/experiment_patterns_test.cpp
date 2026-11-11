@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "test_support.hpp"
 
@@ -182,16 +183,30 @@ TEST_CASE("patterns require every case or a wildcard", "[experiments][patterns]"
           "an inspect expression must have an `is _` match-anything wildcard alternative");
 }
 
-TEST_CASE("an enumerator written as a type-id is pointed to its value form",
+TEST_CASE("a value written as a type-id after is is pointed to its value form",
           "[experiments][patterns][hunt]") {
-    const auto result = cppfrontier::translator{}.translate_source(
-        std::string{types_source} +
-        "g: (c: Color) -> int = inspect c -> int { is Color::red = 1; is (Color::green) = 2; };\n",
-        patterns_options());
-    REQUIRE(result.diagnostics.size() == 2);
-    CHECK(result.diagnostics[0].message ==
-          "inspect of 'Color' does not cover Color::red - add alternatives or 'is _'");
-    CHECK(result.diagnostics[1].code == "value-after-is");
+    for (const auto& options : {adt_options(), patterns_options()}) {
+        const auto result = cppfrontier::translator{}.translate_source(
+            std::string{types_source} +
+            "pred: (c: Color) -> bool = true;\n"
+            "g: (c: Color, d: Color) -> int = inspect c -> int {\n"
+            "    is Color::red = 1; is (Color::green) = 2; is d = 3; is pred = 4; is _ = 0;\n"
+            "};\n"
+            "h: (c: Color, d: Color) -> bool = c is d || c is Color || c is (d);\n",
+            options);
+        auto found = std::vector<std::string>{};
+        for (const auto& value : result.diagnostics) {
+            CHECK(value.code == "value-after-is");
+            found.push_back(value.message);
+        }
+        CHECK(found == std::vector<std::string>{
+            "'Color::red' is a value, but a name after 'is' is a type - write 'is (Color::red)' "
+            "to test against it",
+            "'d' is a value, but a name after 'is' is a type - write 'is (d)' to test against it",
+            "'pred' is a function, but a name after 'is' is a type - write 'is (pred)' to test "
+            "against it",
+            "'d' is a value, but a name after 'is' is a type - write 'is (d)' to test against it"});
+    }
 }
 
 TEST_CASE("patterns are rejected and inspect is unchanged without the experiment",
@@ -341,4 +356,89 @@ TEST_CASE("an inspect of a subject declared with an alias of a sum type can be e
     CHECK(result.diagnostics[0].span.begin.line == 10);
     CHECK(result.diagnostics[0].message ==
           "inspect of 'Shape' does not cover Shape::Circle, Shape::Rect - add alternatives or 'is _'");
+}
+
+TEST_CASE("a type subject's alternative tests every pattern and binds nothing",
+          "[experiment][patterns][hunt]") {
+    auto options = patterns_options();
+    REQUIRE(options.experiments.enable("condition-bindings"));
+    const auto source = [](std::string_view body) {
+        return "#include <utility>\nf: <T> () -> int = " + std::string{body} + (body[0] == '{' ? "\n" : ";\n");
+    };
+    for (const auto* body : {"inspect T -> int { is int | (1) = 1; is _ = 2; }",
+                             "inspect T -> int { is int as v = 1; is _ = 2; }",
+                             "inspect T -> int { is _ as v = 1; }",
+                             "inspect T -> int { is (a, b) = 1; is _ = 2; }",
+                             "inspect T -> int { is std::pair(a, _) = 1; is _ = 2; }",
+                             "{ if T is std::pair as v { return 1; } return 0; }"}) {
+        INFO(body);
+        const auto result = cppfrontier::translator{}.translate_source(source(body), options);
+        REQUIRE(result.diagnostics.size() == 1);
+        CHECK(result.diagnostics[0].code == "type-subject-value");
+    }
+    for (const auto* body : {"inspect T -> int { is int | long = 1; is _ if true = 2; is _ = 3; }",
+                             "{ x: T = (); if x is int as v { return v; } return 0; }"}) {
+        INFO(body);
+        CHECK_FALSE(cppfrontier::translator{}.translate_source(source(body), options).has_errors());
+    }
+}
+
+TEST_CASE("an inspect of a name an enclosing alternative binds needs a wildcard",
+          "[experiment][patterns][hunt]") {
+    const auto source = [](const std::string& outer) {
+        return std::string{types_source} +
+            "f: (v: std::pair<int, int>, k: Color) -> int = inspect v -> int {\n"
+            "    " + outer + " = inspect (k) -> int { is (Color::red) = 1; is (Color::green) = 2; };\n"
+            "    is _ = 0;\n"
+            "};\n";
+    };
+    for (const auto* outer : {"is std::pair<int, int> as k", "is (k, _)", "is (_, k) if k > 0",
+                              "is std::pair<int, int>(k, j)"}) {
+        INFO(outer);
+        const auto result = cppfrontier::translator{}.translate_source(source(outer),
+                                                                      patterns_options());
+        REQUIRE(result.diagnostics.size() == 1);
+        CHECK(result.diagnostics[0].code == "invalid-inspect");
+        CHECK(result.diagnostics[0].span.begin.line == 8);
+        CHECK(result.diagnostics[0].message.ends_with(
+            "'k' is bound by an enclosing alternative, so it is not declared with an @adt or "
+            "@enum type"));
+    }
+    // A binding of another name, and the alternative's pattern, keep the outer `k`.
+    for (const auto* outer : {"is std::pair<int, int> as j", "is (j, _)"}) {
+        INFO(outer);
+        CHECK(cppfrontier::translator{}.translate_source(source(outer), patterns_options())
+                  .diagnostics.empty());
+    }
+}
+
+TEST_CASE("a list pattern that is not a tuple pattern has no comma operator",
+          "[experiment][patterns][hunt]") {
+    const auto source = [](std::string_view alternative) {
+        return "#include <utility>\nf: (p: std::pair<int, int>, b: int) -> int = inspect p -> int {\n"
+               "    " + std::string{alternative} + "\n    is _ = 0;\n};\n";
+    };
+    for (const auto* alternative : {"is (1, 2) = 1;", "is (p.first, b) = 1;", "is int | (1, b) = 1;",
+                                    "is (a, b) if (a, b) = 1;"}) {
+        INFO(alternative);
+        const auto result = cppfrontier::translator{}.translate_source(source(alternative),
+                                                                      patterns_options());
+        REQUIRE(result.diagnostics.size() == 1);
+        CHECK(result.diagnostics[0].code == "comma-operator");
+    }
+    // Without the experiment a tuple pattern is one of its forms.
+    for (const auto* alternative : {"is (a, b) = 1;", "is (a, _) = 1;"}) {
+        INFO(alternative);
+        const auto result = cppfrontier::translator{}.translate_source(source(alternative),
+                                                                      adt_options());
+        REQUIRE(result.diagnostics.size() == 1);
+        CHECK(result.diagnostics[0].message == "destructuring, alternatives, bindings and guards "
+                                               "in an inspect alternative require "
+                                               "'-experiment=patterns'");
+        CHECK(cppfrontier::translator{}.translate_source(source(alternative), patterns_options())
+                  .diagnostics.empty());
+    }
+    CHECK(find_diagnostic(cppfrontier::translator{}.translate_source(source("is (1, 2) = 1;"),
+                                                                     adt_options()),
+                          "comma-operator") != nullptr);
 }

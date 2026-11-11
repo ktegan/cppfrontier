@@ -178,7 +178,8 @@ is `alternative` in `src/expression_parser.cpp`, which reads the extra
 parts after the pattern in this fixed order. As in the default language, a pattern that
 starts with `(`, a sign or a literal is a value; otherwise it is a type-id.
 Each `pattern-alt` after `|` is read by the same rule. A parenthesized list of two or more plain names is a `tuple-pattern`
-rather than a value. The value is still `'=' expression ';'`.
+rather than a value; any other list, as `(1, b)`, is `comma-operator`, as
+elsewhere. The value is still `'=' expression ';'`.
 
 There is no lexing change: `|` and `if` are existing tokens, and `as` is
 read as the binding only after a pattern.
@@ -210,11 +211,11 @@ read as the binding only after a pattern.
   or `@enum` type (or an alias of one, `const` or not), or a `@sealed`
   base type with that experiment, the dereference `p*` of one declared as
   a pointer to such a type, or `this` in a member function of one, each
-  possibly parenthesized, as in `inspect (this)`, and the unguarded alternatives
+  possibly parenthesized, as in `inspect (this)` (a name an enclosing
+  alternative binds is not declared, so an inspect of it needs `is _`), and the unguarded alternatives
   name every case: a type case as a type, `is Event::Key`, and an
   enumerator as a value, `is (Light::red)`. `is Light::red` reads the
-  enumerator as a type-id, so it does not cover it, and the
-  `inspect-not-exhaustive` message suggests `is (Light::red)`. A guarded alternative does not count toward coverage. A
+  enumerator as a type-id, which is `value-after-is`. A guarded alternative does not count toward coverage. A
   `@flag_enum` has no recorded cases, since its values combine, so an
   inspect of one needs `is _`.
 - Without the experiment the new forms are `invalid-inspect`.

@@ -289,8 +289,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   expression body, `is 1 = :(a) = a;`, the `;` ends the alternative too;
   upstream reads the next alternative as part of the function expression.
 - Outside a template, an `inspect` alternative whose value holds a function
-  expression that may capture, or another `inspect`, keeps only its
-  convertibility check, since a requires-expression there cannot hold a
+  expression that may capture, or another `inspect`, also in a string
+  interpolation, keeps only its convertibility check, since a requires-expression there cannot hold a
   lambda that captures; in a template (a template parameter or a parameter
   whose type is deduced is in scope) its value is checked in the
   requires-expression as any other. Upstream puts the value in
@@ -718,10 +718,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A fundamental type name as an operand, as `double` in `v is int | double`,
   or parenthesized, as in `is (int)`, is `type-after-is` or
   `type-as-operand`; upstream emits Cpp1 that does not compile.
-- A name after `is` that names a value or function declared here, as
-  `is color::red` for an `@enum` enumerator or `x is k` for a local, is
-  `value-after-is`, which suggests `is (k)`; upstream emits
-  `cpp2::impl::is<k>(x)`, which does not compile.
+- A name after `is` that names an object, a parameter, a value template
+  parameter, an enumerator or a function declared here, as `y` in `x is y`, is `value-after-is`, which
+  suggests `x is (y)`; upstream emits `is<y>(x)`, which does not compile.
 - An `inspect` result type that is deduced (`-> _`, `-> *const _`) or `void`
   is diagnosed, since each value converts to it; upstream emits Cpp1 that does
   not compile.

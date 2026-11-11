@@ -1444,13 +1444,25 @@ private:
     // Whether `node` holds an inspect expression or a function expression
     // that may capture, which render as capturing lambdas.
     [[nodiscard]] auto holds_capture(const expression& node) const -> bool {
-        for (auto index = node.first; index < node.last; ++index) {
-            const auto& text = token(index);
-            if (text == "inspect") return true;
-            if (text.starts_with("__cpp2_function_expression_") &&
+        return holds_capture(*tokens_, node.first, node.last);
+    }
+
+    // Whether tokens [first, last), or an interpolation in one of them, hold
+    // an inspect expression or a function expression that may capture.
+    [[nodiscard]] auto holds_capture(const std::vector<expression_token>& tokens,
+                                     std::size_t first, std::size_t last) const -> bool {
+        for (auto index = first; index < last; ++index) {
+            const auto& value = tokens[index];
+            if (value.text == "inspect") return true;
+            if (value.text.starts_with("__cpp2_function_expression_") &&
                 (options_.capture_free_lambdas == nullptr ||
-                 !options_.capture_free_lambdas->contains(text))) {
+                 !options_.capture_free_lambdas->contains(value.text))) {
                 return true;
+            }
+            if (value.kind != expression_token_kind::string) continue;
+            for (const auto& nested : interpolated_expressions(value.text)) {
+                const auto parsed = parse_expression_text(nested);
+                if (holds_capture(parsed.tokens, 0, parsed.tokens.size())) return true;
             }
         }
         return false;
