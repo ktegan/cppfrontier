@@ -1,0 +1,75 @@
+// Source: the #line mapping of a constructor's member initializers, each on
+// the line of its value, an assignment's leading member assignments, each on
+// the line of its statement, and a precondition checked in the first
+// initializer, on the line of its `pre`, so a failing check there reports
+// that line. Each `z(__LINE__, n)` is on source line n.
+failures: int = 0;
+z: (got: int, want: int) -> int = {
+    if got != want { std::cout << "line " << want << " reported as " << got << "\n"; failures++; }
+    return 0;
+}
+record: (msg: *const char, copy where: std::source_location) = {
+    _ = msg;
+    throw(cpp2::unchecked_narrow<int>(where.line()));
+}
+expect: (want: int, f: std::function<() -> void>) = {
+    try { f(); std::cout << "line " << want << " did not fail\n"; failures++; }
+    catch (got: int) { _ = z(got, want); }
+}
+v: std::vector<int> = (1, 2);
+holder: type = {
+    a: int;
+    b: int;
+    c: int = 0;
+    operator=: (out this, x: int) = {
+        a = v[x] + z(__LINE__, 25);
+
+        b = v[x - 1] +
+            z(__LINE__, 28);
+        // c takes its default
+        _ = z(__LINE__, 30);
+    }
+    operator=: (out this, x: int, y: int)
+        pre(v[y] > 0)
+    = {
+        a = v[x] + z(__LINE__, 35);
+        b = 0;
+        c = v[x + 1];
+    }
+    operator=: (out this, out n: int, x: int) = {
+        n = v[x];
+        a = z(__LINE__, 41);
+        b = 0;
+    }
+    operator=: (inout this, x: int) = {
+        a = v[x] + z(__LINE__, 45);
+
+        b = v[x - 1];
+        c = z(__LINE__, 48);
+    }
+}
+split: type = {
+    m: int;
+    operator=: (out this, x: int) = {
+        m =
+            v[x];
+    }
+}
+main: () = {
+    cpp2::bounds_safety.set_handler(record);
+    cpp2::cpp2_default.set_handler(record);
+    h: holder = 1;
+    expect(25, :() = { _ = holder(2); });
+    expect(27, :() = { _ = holder(0); });
+    expect(33, :() = { _ = holder(0, 5); });
+    expect(35, :() = { _ = holder(5, 0); });
+    expect(37, :() = { _ = holder(1, 0); });
+    n := 0;
+    _ = holder(out n, 1);
+    expect(40, :() = { m := 0; _ = holder(out m, 2); });
+    h = 1;
+    expect(45, :() = { k: holder = 1; k = 2; });
+    expect(47, :() = { k: holder = 1; k = 0; });
+    expect(55, :() = { _ = split(2); });
+    std::cout << n << " failures: " << failures << "\n";
+}
