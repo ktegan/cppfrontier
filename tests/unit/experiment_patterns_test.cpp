@@ -482,3 +482,13 @@ TEST_CASE("an alternative's invalid value is reported at the value, as without t
         CHECK(result.diagnostics[0].span.begin.column == plain.diagnostics[0].span.begin.column);
     }
 }
+
+TEST_CASE("a binding 'as _' in an inspect pattern is not a deduced conversion type",
+          "[experiments][patterns][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "f: (v: std::variant<int, long>) -> int = inspect v -> int {\n"
+        "    is int | long as _ = 1; is _ = 0; };\n",
+        patterns_options());
+    for (const auto& issue : result.diagnostics) UNSCOPED_INFO(issue.code << ": " << issue.message);
+    CHECK_FALSE(result.has_errors());
+}

@@ -5,11 +5,11 @@
 // inspect alternative and an interpolation. Upstream rejects `as _` and
 // `as *_`, emits `true` for `is *_`, and emits Cpp1 that does not compile
 // for the others.
-// expect-error: (18,14): error: 'as' needs a type, but this one is deduced
+// expect-error: (18,11): error: 'as' needs a type, but this one is deduced
 // expect-error: (19,16): error: 'as' needs a type, but this one is deduced
 // expect-error: (20,26): error: 'as' needs a type, but this one is deduced
 // expect-error: (21,16): error: 'is' needs a type, but this one is deduced; name the type, as in 'x is int'; only a whole 'is _' matches any type
-// expect-error: (22,14): error: 'is' needs a type, but this one is deduced
+// expect-error: (22,11): error: 'is' needs a type, but this one is deduced
 // expect-error: (23,43): error: 'is' needs a type, but this one is deduced
 // expect-error: (24,31): error: 'as' needs a type, but this one is deduced
 main: () = {

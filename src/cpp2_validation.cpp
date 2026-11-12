@@ -772,8 +772,9 @@ auto check_named_pattern(const token_list& tokens, std::size_t op,
     }
     if (!found) return;
     const auto& word = tokens[op].text;
+    // A whole `as _` is reported at `as`, which a binding `is T as _` shares.
     diagnostics.push_back({"deduced-type-operand", diagnostic_severity::error,
-        tokens[*found].span,
+        tokens[*found == begin ? op : *found].span,
         "'" + word + "' needs a type, but this one is deduced; name the type, as in 'x " + word +
         " int'" + (word == "is" ? "; only a whole 'is _' matches any type" : "")});
 }
@@ -800,7 +801,8 @@ auto validate_is_as_chains(const token_list& tokens, const token_roles& roles,
         }
         auto& current = chains.back();
         if (roles.is_as[index]) {
-            check_named_pattern(tokens, index, diagnostics);
+            // An `as` after `is` is mixed, or a binding `is T as name`.
+            if (!current.is || text != "as") check_named_pattern(tokens, index, diagnostics);
             if (current.is && text == "is") {
                 diagnostics.push_back({"repeated-is", diagnostic_severity::error,
                                        tokens[index].span, "repeated 'is' are not allowed"});
@@ -1073,6 +1075,15 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
             const auto scope = index;
             // A guard may hold braces, as in `if n == T{1}`.
             if (text(index) == "if") index = top_level_end(tokens, index + 1, {"=", ";", "}"});
+            // A top-level `as` in a pattern binds a name; it is not a conversion.
+            for (auto at = top_level_end(tokens, pattern, {"as"}, scope); at < scope;
+                 at = top_level_end(tokens, at + 1, {"as"}, scope)) {
+                std::erase_if(diagnostics, [&](const diagnostic& value) {
+                    return value.code == "deduced-type-operand" &&
+                        value.span.begin.line == tokens[at].span.begin.line &&
+                        value.span.begin.column == tokens[at].span.begin.column;
+                });
+            }
             if (!is_word(keyword, "is") && !is_word(keyword, "as")) {
                 add(keyword, "invalid alternative in inspect");
                 valid = false;
