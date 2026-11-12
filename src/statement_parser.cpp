@@ -458,6 +458,7 @@ struct block_parser final {
     auto parse_jump(const token& current) -> step;
     auto expect_semicolon(std::string_view what) -> void;
     auto missing_body_braces(std::string_view what, std::size_t condition_begin) -> step;
+    auto diagnose_cpp1_for(std::size_t open) -> bool;
     auto missing_body(std::string_view code, const std::string& message,
                       std::size_t condition_begin) -> step;
     auto parse_return(const token& current) -> step;
@@ -558,6 +559,31 @@ auto block_parser::parse_statement(const token& current) -> step {
     }
     if (current.text == "return") return parse_return(current);
     if (current.kind == token_kind::keyword && current.text == "try") return parse_try(current);
+    // Cpp1 `switch (x) { ... }` and `goto label;`, which are reported and skipped.
+    if ((current.text == "switch" || current.text == "goto") && !current.escaped_identifier &&
+        statement_begin == index && !saw_expression_start) {
+        context.add_diagnostic(
+            "cpp1-statement", diagnostic_severity::error, current.span,
+            current.text == "switch"
+                ? "'switch' is not supported in Cpp2 - use an 'inspect' expression or 'if' "
+                  "statements"
+                : "'goto' is not supported in Cpp2 - name a loop and 'break' or 'continue' "
+                  "it, as 'outer: while c { break outer; }'");
+        index = find_top_level(tokens, index, tokens.size() - 1, angle_rule::expression,
+            [&](std::size_t position) {
+                return is_terminator(tokens[position]) || tokens[position].text == ";" ||
+                    tokens[position].text == "{";
+            });
+        if (const auto& text = context.token_at(index).text; text == "{") {
+            const auto close = bracket_close(tokens, index, tokens.size() - 1);
+            index = close ? *close + 1 : tokens.size() - 1;
+        }
+        else if (text == ";") {
+            ++index;
+        }
+        statement_begin = index;
+        return step::next;
+    }
     // A contextual word that may begin a statement; an escaped name is none.
     const auto statement_word =
         current.kind == token_kind::identifier && !current.escaped_identifier;
@@ -625,27 +651,12 @@ auto block_parser::flush() -> void {
     }
     // A statement with a diagnostic is left out of the tree.
     const auto reported = context.diagnostic_count();
+    if (context.diagnose_cpp1_declaration(statement_begin, index)) {
+        statement_begin = index;
+        saw_expression_start = false;
+        return;
+    }
     if (const auto operand = malformed_statement_operand(tokens, statement_begin, index)) {
-        // `T name = value;` declares as Cpp1 does.
-        const auto& name = tokens[*operand];
-        const auto& next = context.token_at(*operand + 1).text;
-        const auto type = context.syntax_text(statement_begin, *operand);
-        // The type is a name, as `T`, `N::T` or `T<int>`, not a call or member
-        // access.
-        const auto arguments = std::find_if(tokens.begin() + statement_begin,
-            tokens.begin() + *operand, [](const token& value) { return value.text == "<"; });
-        const auto templated = arguments != tokens.begin() + *operand;
-        const auto type_is_name = std::all_of(tokens.begin() + statement_begin, arguments,
-            [](const token& value) {
-                return value.kind == token_kind::identifier || value.kind == token_kind::keyword;
-            });
-        const auto arguments_close = next == "("
-            ? bracket_close(tokens, *operand + 1, index) : std::nullopt;
-        const auto cpp1_declaration = type_is_name && is_declaration_name(name) &&
-            (next == "=" || next == "{" ||
-             (arguments_close && context.token_at(*arguments_close + 1).text == ";") ||
-             (next == ";" && (is_builtin_type_name(type) || templated ||
-                              type.find("::") != std::string::npos)));
         // `while c { } next i++;` writes a loop's next clause after its body.
         const auto misplaced_next = tokens[statement_begin].text == "next" &&
             *operand == statement_begin + 1 && !statements.empty() &&
@@ -658,13 +669,7 @@ auto block_parser::flush() -> void {
                       (statements.back()->kind == statement_kind::for_statement
                            ? "'for r next i++ do (x) { ... }'"
                            : "'while i < n next i++ { ... }'")
-                : !cpp1_declaration
-                ? std::string{"invalid statement expression"}
-                : type == "auto"
-                ? "to define a variable " + name.text + " with deduced type, write '" +
-                      name.text + " := /* initializer */'"
-                : "to define a variable " + name.text + " of type " + type + ", write '" +
-                      name.text + ": " + type + " = /* initializer */'");
+                : std::string{"invalid statement expression"});
         statement_begin = index;
         saw_expression_start = false;
         return;
@@ -1160,6 +1165,10 @@ auto block_parser::parse_loop_or_branch(const token& current, bool is_labeled_lo
     }
     else {
         const auto condition_begin = index;
+        if (current_statement->kind == statement_kind::for_statement &&
+            diagnose_cpp1_for(index)) {
+            return step::next;
+        }
         // `next` before the range is a misplaced next clause, unless what
         // follows it continues an operand: `for next do (x)` iterates `next`.
         const auto& after = context.token_at(index + 1);
@@ -1482,6 +1491,41 @@ auto block_parser::missing_body_braces(std::string_view what, std::size_t condit
 // Reports `message` at the statement after the condition or clause that
 // begins at `condition_begin` and ends at the `;` or `}` at `index`, which the
 // parse moves past.
+// Reports a Cpp1 `for (init; condition; step)` or `for (x : range)` at
+// `open`, with its Cpp2 spelling, and skips it and its body. A `:` there
+// follows the declared name or bindings, where a typed value's or function
+// expression's `:` begins an operand.
+auto block_parser::diagnose_cpp1_for(std::size_t open) -> bool {
+    if (context.token_at(open).text != "(") return false;
+    const auto close = bracket_close(tokens, open, tokens.size() - 1);
+    if (!close) return false;
+    const auto found = find_top_level(tokens, open + 1, *close, angle_rule::expression,
+        [&](std::size_t at) {
+            return tokens[at].text == ";" ||
+                (tokens[at].text == ":" && (tokens[at - 1].kind == token_kind::identifier ||
+                                            tokens[at - 1].text == "]"));
+        });
+    if (found == *close) return false;
+    const auto range = context.syntax_text(found + 1, *close);
+    context.add_diagnostic(
+        "cpp1-for", diagnostic_severity::error, tokens[open].span,
+        tokens[found].text == ";"
+            ? std::string{"a Cpp1 'for (init; condition; step)' loop is written with a "
+                          "statement parameter and a 'next' clause, as "
+                          "'(copy i := 0) while i < n next i++ { ... }'"}
+            : "a range 'for' is written 'for " + (range.empty() ? "/* range */" : range) +
+                  " do (" + (tokens[found - 1].text == "]" ? "x" : tokens[found - 1].text) +
+                  ") { ... }'");
+    index = *close + 1;
+    if (context.token_at(index).text == "{") {
+        const auto body = bracket_close(tokens, index, tokens.size() - 1);
+        index = body ? *body + 1 : tokens.size() - 1;
+    }
+    statement_begin = index;
+    saw_expression_start = false;
+    return true;
+}
+
 auto block_parser::missing_body(std::string_view code, const std::string& message,
                                 std::size_t condition_begin) -> step {
     const auto body = condition_begin == index ? index
@@ -1628,12 +1672,20 @@ auto block_parser::parse_try(const token& current) -> step {
             return step::stop;
         }
         auto caught = parameter{};
+        const auto reported = context.diagnostic_count();
         if (!context.parse_parameter_range(index + 1, *parameter_close, caught) ||
             caught.name == "this" || caught.name == "that") {
-            context.add_diagnostic(
-                "invalid-catch-parameter", diagnostic_severity::error,
-                parameter_open.span,
-                "expected a parameter declaration in 'catch(...)'");
+            // `catch (...)` catches all as `catch (_)`.
+            const auto ellipsis = *parameter_close == index + 2 &&
+                context.token_at(index + 1).text == "...";
+            if (ellipsis || context.diagnostic_count() != reported ||
+                !context.diagnose_cpp1_declaration(index + 1, *parameter_close, true)) {
+                context.add_diagnostic(
+                    "invalid-catch-parameter", diagnostic_severity::error,
+                    parameter_open.span,
+                    ellipsis ? "a catch-all is written 'catch (_)'"
+                             : "expected a parameter declaration in 'catch(...)'");
+            }
             handler_failed = true;
             return step::stop;
         }

@@ -246,6 +246,24 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   or `constexpr k: int`, is `cpp1-specifier`, which names the Cpp2 spelling,
   and the declaration after it is read on. At file scope such a line is
   Cpp1.
+- **Cpp1 declarations.** In a namespace, type or function body, a Cpp1
+  declaration, Cpp1 specifiers, a type and a declarator before the name, is
+  `cpp1-declaration`, which names the Cpp2 spelling: `const int c = 1;`,
+  `static int c;`, `constexpr int c = 1;` (`c: int == ...`), `S* p;`,
+  `auto& r = s;`, `int a[3];`, `typedef int* P;` (`P: type == *int;`) and
+  `int f(int x) { ... }`; so is a Cpp1 parameter, in a function, function
+  expression or `catch`, with its passing style: `const std::string& s` is
+  `s: std::string`, `T& v` is `inout v: T` and `T&& s` is `move s: T`. A `*`, `&` or `&&`
+  between two names declares as in Cpp1, which reads `S * p;` and
+  `S * p = q;` as declarations when `S` is a type, so `a * b;` and
+  `a * b = c;` are reported too; a product is discarded as `_ = a * b;`. A
+  name followed by a name and `;`, as `S s;`, is `invalid-statement-expression`
+  unless the type is qualified, a template or fundamental, since it is as
+  often a misspelled keyword. In a function body, a Cpp1 `for (init;
+  condition; step)` or `for (x : range)` is `cpp1-for`, which names the Cpp2
+  loop, a Cpp1 `new T` is `cpp1-new` (`new` is otherwise a name, as in
+  `unique.new<T>(args)`), `switch` and `goto` are `cpp1-statement`, and
+  `catch (...)` is `invalid-catch-parameter`, suggesting `catch (_)`.
 - **Conversion functions** `operator T: ...` are `conversion-function`, which
   suggests a named function or `operator=: (implicit out this, ...)`.
 - **Left to the Cpp1 compiler:** a parameter or local declared twice in one
@@ -625,8 +643,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `&` before it is postfix: `f(xs*...)` and `(xs* + ...)` dereference each
   element, and `(xs * ...)` and `(1 * ... * xs)` are
   `misleading-postfix-spacing`. A fold over `*` or `&` is a left fold,
-  `(... * xs)`; with an initial value, fold the compound assignment,
-  `(r *= ... *= xs)`.
+  `(... * xs)`; with an initial value, fold the pack alone, `(... * xs) * 2`,
+  or the compound assignment, `(r *= ... *= xs)`.
 - **An expansion ends its list item.** `xs...` expands the whole list item
   before the `...`, as in Cpp1, so `f(1 + xs...)` and `f(-xs...)` are
   `f((1 + xs)...)` and `f((-xs)...)`. An operator, call or member access
@@ -642,11 +660,14 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   and `f() + 1` for a function returning a pointer.
 - **A fundamental type is not an operand.** `i32`, `int`, `double` and the
   other fundamental type names are types, so as an operand of a binary or
-  prefix operator, or alone in parentheses as in the value pattern
-  `is (int)`, they are `type-as-operand`: `v is int | double` tests
+  prefix operator, an assigned value, an index, a whole initializer,
+  discarded or returned value, or alone in parentheses as in the value
+  pattern `is (int)`, they are `type-as-operand`: `v is int | double` tests
   `is int` and then uses `double` as a value (`type-after-is`, suggesting
-  `v is int || v is double`). Template arguments, `sizeof(int)`, `int(3)`
-  and the type of a typed value are unaffected.
+  `v is int || v is double`), and `(double) x` is a C cast, for which the
+  message suggests `x as double`. Template arguments, call arguments (which
+  may be a function type's parameters, as in `std::function<int(bool)>`),
+  `sizeof(int)`, `int(3)` and the type of a typed value are unaffected.
 - **Values after `is`.** A parenthesized operand, a literal (`true`, `false`
   and `nullptr` among them), a function expression and an operand beginning
   with `-`, `+` or `!` are values; anything else is a type-id, so a variable
@@ -1038,6 +1059,10 @@ leaves open.
 
 ## Metafunctions
 
+- **Placement.** Metafunctions follow a declaration's `:` and are
+  separated by spaces, `x: @a @b type`; one before the name, as in a line
+  `@value S: type = ...`, is `unexpected-metafunction`, as is one after a
+  `,`, whose message says to separate them by spaces.
 - **Repeated metafunctions.** A metafunction written twice on one type with
   the same arguments is `metafunction-repeated`, since it would generate its
   members twice; `@autodiff<"suffix=_d2">` after `@autodiff` is another use.

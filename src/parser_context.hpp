@@ -307,8 +307,23 @@ public:
     // have: a `_` where Cpp1 has no `auto` (unless `placeholder`), a Cpp1
     // reference `T&` or `T&&`, and a function type with named returns.
     auto check_type_parts(const type_id& type, bool placeholder, bool top) -> void;
+    // A Cpp1 type in [begin, end) that ends in a declarator's `*`, `&`, `&&`,
+    // `const` or `volatile`, as written and in its Cpp2 spelling.
+    struct cpp1_declarator_spelling final {
+        std::string written;
+        std::string cpp2;
+        bool reference = false;
+    };
+    [[nodiscard]] auto cpp1_declarator(std::size_t begin, std::size_t end) const
+        -> std::optional<cpp1_declarator_spelling>;
     // Reports a type in [begin, end) that ends in a Cpp1 declarator.
     auto diagnose_cpp1_declarator(std::size_t begin, std::size_t end) -> bool;
+    // Reports the Cpp1 declaration of an object or a function that begins
+    // [begin, end), as `const int c = 1;`, `S* p;` or `int f() { }`, or the
+    // `parameter` [begin, end), as `const std::string& s`, with its Cpp2
+    // spelling, and returns the index of its name.
+    auto diagnose_cpp1_declaration(std::size_t begin, std::size_t end, bool parameter = false)
+        -> std::optional<std::size_t>;
     // Reports a parameter declared with a function type, which declares a function.
     auto check_function_parameter(const type_id& type) -> void;
     // Reports the expression problems of the value template arguments in
