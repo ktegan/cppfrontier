@@ -1,0 +1,25 @@
+// Source: metafunctions.md @autodiff and notes/autodiff_status.md (member
+// access in forward mode): a local whose type is an alias of a Cpp2 type,
+// also through another alias, is differentiated as one of that type, with
+// the `point_t_d` type of member derivatives, as a local of `point_t` is.
+// The derivatives are checked against central finite differences. Upstream
+// cppfront treats such a local as passive, so its derivative is zero.
+#include <cmath>
+#include <iostream>
+
+point_t: type = { public x: double = 0.0; }
+point: type == point_t;
+spot: type == point;
+fw: @autodiff type = {
+    h: (x: double) -> (r: double) = { p: point = (); p.x = x; r = p.x * x; }
+    k: (x: double) -> (r: double) = { p: spot = (); p.x = x * x; r = p.x * x; }
+}
+main: () = {
+    x := 2.0;
+    e := 1e-6;
+    fd_h := (fw::h(x + e) - fw::h(x - e)) / (2.0 * e);
+    fd_k := (fw::k(x + e) - fw::k(x - e)) / (2.0 * e);
+    std::cout << fw::h_d(x, 1.0).r_d << " " << fw::k_d(x, 1.0).r_d << " "
+              << (std::abs(fw::h_d(x, 1.0).r_d - fd_h) < 1e-5)
+              << (std::abs(fw::k_d(x, 1.0).r_d - fd_k) < 1e-5) << "\n";
+}

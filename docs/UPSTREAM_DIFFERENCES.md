@@ -1248,7 +1248,8 @@ these differences.
   with its data members and the file-scope functions it calls. A member
   function may read a data member declared after it, and a type in a
   reopened namespace may use what the namespace's other blocks declare,
-  which upstream cannot find. A `==`
+  which upstream cannot find. A local of an alias of a type's name,
+  `point: type == point_t;`, is differentiated as one of that type. A `==`
   constant is passive, and an `operator=` has no derivative, where upstream
   cannot find the constant and generates `operator=_d`. A passive
   expression has a zero derivative and a passive parenthesized

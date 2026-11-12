@@ -3,6 +3,7 @@
 #include <cppfrontier/pipeline.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <list>
 #include <optional>
 #include <set>
@@ -438,8 +439,26 @@ public:
         return result;
     }
 
-    auto is_type_active(const std::string& type) -> bool {
+    // The type that an alias `type` names, through aliases of a plain name,
+    // or `type`.
+    auto aliased(const std::string& type) -> std::string {
+        auto result = type;
+        for (auto depth = 0; depth < 8; ++depth) {
+            const auto declarations = lookup_type_declaration(result);
+            if (declarations.empty() || declarations.front()->alias.empty() ||
+                !std::ranges::all_of(declarations.front()->alias, [](char c) {
+                    return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
+                })) {
+                break;
+            }
+            result = declarations.front()->alias;
+        }
+        return result;
+    }
+
+    auto is_type_active(const std::string& written) -> bool {
         auto result = false;
+        const auto type = aliased(written);
         const auto declarations = lookup_type_declaration(type);
         if (!declarations.empty()) {
             for (const auto& member : declarations.front()->members) {
@@ -671,11 +690,12 @@ private:
         -> std::string {
         auto result = type;
         if (type != "double") {
-            const auto declarations = lookup_type_declaration(type);
-            if (!declarations.empty()) {
-                // A Cpp2 type: differentiate it too.
+            const auto target = aliased(type);
+            const auto declarations = lookup_type_declaration(target);
+            if (!declarations.empty() && declarations.front()->alias.empty()) {
+                // A Cpp2 type, or an alias of one: differentiate it too.
                 add_for_differentiation(*declarations.front());
-                result += suffix;
+                result = target + suffix;
             }
         }
         return replace_all(result, "double", ad);
