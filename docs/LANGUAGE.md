@@ -202,6 +202,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Member names.** A member of a type cannot have the type's name
   (`member-named-type`), which in Cpp1 names its constructors; a function,
   nested type or data member with it does not compile there.
+- **Types and functions.** A name cannot declare both a type (or type
+  alias) and a function in one scope, a namespace across its blocks or a
+  type (`type-and-function`, at the later one), since in Cpp1 the function
+  hides the type. Overloaded functions, and a type and a function with one
+  name in different scopes, are accepted.
 - **Templates.** Metafunctions come before template parameters, and a
   trailing comma in `<...>` is dropped, as in every list; any other empty
   template parameter or argument is diagnosed, as is a `=` without a

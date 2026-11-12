@@ -1,0 +1,28 @@
+// Source: hello-world.md "Order-independent by default": overloads, a
+// constructor and a member function of a type, a function in a type or
+// namespace named like a type elsewhere, templates and Cpp1 declarations are
+// not a type and a function with one name in one scope.
+#include <string>
+f: (x: int) -> int = x;
+f: (x: std::string) -> int = x.ssize();
+item: type = {
+    public v: int = 1;
+    operator=: (out this, x: int) = { v = x; }
+    value: (this) -> int = v;
+}
+value: type = { public w: int = 3; }
+N: namespace = { item: () -> int = 7; inner: type = { } }
+M: namespace = { inner: () -> int = 8; }
+T: <U: type> type = { public u: U = (); get: (this) -> U = u; }
+get: <U: type> (t: T<U>) -> U = t.u;
+P: type = { item: () -> int = 9; }
+struct legacy { int v = 4; };
+int legacy_fn() { return 5; }
+main: () = {
+    x: item = 2;
+    v: value = ();
+    t: T<int> = ();
+    l: legacy = ();
+    std::cout << f(1) << f(std::string("ab")) << x.value() << v.w << N::item() << M::inner()
+              << get(t) << P::item() << l.v << legacy_fn() << "\n";
+}
