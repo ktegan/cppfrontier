@@ -197,6 +197,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   can evaluate it, and so are the type's constexpr functions that read it
   (`constexpr_member_reads_constant` port); upstream defines it, and the
   type's constexpr functions, after every type, where no constant can.
+- A data member may hold a nested type defined after it (`a: inner = ();`
+  before `inner: type`), and a nested type may derive from or hold its
+  enclosing type, being defined after it (`struct expr::lit : public expr`);
+  upstream emits nested types in source order and in place.
 - A file that begins with `module;` or a module declaration produces output
   that begins with `module;`, then the generated includes, the global module
   fragment, the module declaration and its imports (#1190, #1358).
@@ -417,6 +421,28 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `c = (x);`, in a constructor or its default initializer. Upstream
   initializes its helper base as an aggregate from the value, which is too
   many initializers or no conversion.
+- A `@union` alternative, a typed temporary `:T = (x)` and a `-> forward`
+  return may have any Cpp2 type, such as `*const char` or a function
+  pointer. Upstream's `@union` cannot parse its `sizeof(*const char)`, its
+  `char const*{x}` does not compile, and it rejects `-> forward` before a
+  function type.
+- A call through a function pointer, `fp(3)`, is what the function returns,
+  so `fp(3)++` and `make()[0]` are not pointer arithmetic, and a local
+  deduced from a comparison of pointers, `same := p == q;`, is a `bool`.
+  Upstream treats both as pointers and rejects arithmetic on them.
+- `*` or `&` after an operand and before `!` or the `:` of a typed value or
+  function expression is binary, so `a * !b`, `a * :int = 4` and
+  `a * :() = 5;()` multiply; upstream reads a postfix `*` there and rejects
+  what follows.
+- `not` at the end of a line or before a comment is the operator `!`, as
+  `not` followed by any other whitespace is. Upstream lexes it as a name
+  there.
+- `inspect: ...` at the start of a declaration declares `inspect`; upstream
+  reports an `inspect` statement.
+- An escaped passing style is a name, as `(__identifier__in: int)`, a
+  statement parameter `(__identifier__in := 1)`, a parameter type
+  `(x: __identifier__in)` or a return type `-> __identifier__forward`;
+  upstream rejects it.
 
 ## Rejected where upstream accepts
 
@@ -516,8 +542,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A capture of `that` whole, `that$`, in a copy constructor
   (`operator=: (out this, that)`), in a function expression or a
   postcondition, is `copy-captures-that`: copying `that`
-  calls the constructor again. Upstream's Cpp1 recurses until the stack
-  overflows. Its members can be captured, `that.n$`.
+  calls the constructor again. Upstream crashes while translating either
+  form. Its members can be captured, `that.n$`.
 - In an expression, a joined `>=` or `>>=` is an operator and never closes a
   template argument list, so `std::is_same_v<int, int>>=0` is rejected; write
   `std::is_same_v<int, int> >= 0`. Upstream splits it when the `<` touches the
@@ -668,16 +694,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A pointer initialized or assigned from `nullptr`, an integer or `()` in
   grouping parentheses, `p = (nullptr);`, is rejected as without them, and so
   is a constant pointer, `p: *int == nullptr;`; upstream accepts both.
-- A data member named `_` is copied, moved and hashed by generated members
-  under its unique name; upstream's generated members name it `_`, which
-  does not compile.
 - An `@enum` enumerator `_;` is `enum-anonymous-enumerator`; upstream
   accepts it as an enumerator named `_`.
-- A `@union` alternative, a typed temporary `:T = (x)` and a `-> forward`
-  return may have any Cpp2 type, such as `*const char` or a function
-  pointer. Upstream's `@union` cannot parse its `sizeof(*const char)`, its
-  `char const*{x}` does not compile, and it rejects `-> forward` before a
-  function type.
 - A type alias's value takes the checks of a declared type: `A: type ==
   int&;` and `y: decltype(x)& = x;` are `cpp1-reference-type`. Upstream
   rejects both as parse errors. A value that is not one type-id,
@@ -686,10 +704,6 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   an initializer is in every scope, and a namespace alias's value that is not
   a namespace name is `invalid-namespace-alias`; upstream emits
   `inline constexpr auto f = 3 +;` and `namespace m = std x;`.
-- A data member may hold a nested type defined after it (`a: inner = ();`
-  before `inner: type`), and a nested type may derive from or hold its
-  enclosing type, being defined after it (`struct expr::lit : public expr`);
-  upstream emits nested types in source order and in place.
 - An object or `==` constant whose initializer names itself, `g: int = g + 1;`,
   is `own-initializer` in every scope; upstream rejects it only for a local
   object.
@@ -708,10 +722,6 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A `:=` initializer that assigns to a built-in type name, `my_int := i32 = 300`,
   is diagnosed with the `name: type = value` spelling; upstream emits invalid
   Cpp1 (#436).
-- A call through a function pointer, `fp(3)`, is what the function returns,
-  so `fp(3)++` and `make()[0]` are not pointer arithmetic, and a local
-  deduced from a comparison of pointers, `same := p == q;`, is a `bool`.
-  Upstream treats both as pointers and rejects arithmetic on them.
 - A `+` or `-` of a pointer and a name declared with a class type, such as
   `p + s` for a `std::string s` or `s := :std::string = "x"`, is an
   operator call, not pointer arithmetic; upstream rejects `p + s`. A local
@@ -725,10 +735,6 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - `[]`, `+`, `-`, `++` and `--` on a `*T` data member, named in a member
   function with or without `this.`, are pointer arithmetic, as on a `*T` local
   or parameter. Upstream checks only locals and parameters.
-- `*` or `&` after an operand and before `!` or the `:` of a typed value or
-  function expression is binary, so `a * !b`, `a * :int = 4` and
-  `a * :() = 5;()` multiply; upstream reads a postfix `*` there and rejects
-  what follows.
 - A postfix `*` or `&` with whitespace before it and a prefix-looking
   operator after it, `a * -1`, `a * *p` or `x & -x`, is
   `misleading-postfix-spacing`. Upstream reads the same postfix operator
@@ -761,16 +767,7 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   not compile.
 - An `inspect` alternative after an unguarded `is _` can never be chosen and
   is `unreachable-alternative`; upstream emits Cpp1 that does not compile.
-- `not` at the end of a line or before a comment is the operator `!`, as
-  `not` followed by any other whitespace is. Upstream lexes it as a name
-  there.
-- `inspect: ...` at the start of a declaration declares `inspect`; upstream
-  reports an `inspect` statement.
-- An escaped passing style is a name, as `(__identifier__in: int)`, a
-  statement parameter `(__identifier__in := 1)`, a parameter type
-  `(x: __identifier__in)` or a return type `-> __identifier__forward`;
-  upstream rejects it. `__identifier__1` is a lexical error; upstream emits
-  the Cpp1 name `1`.
+- `__identifier__1` is a lexical error; upstream emits the Cpp1 name `1`.
 - A typed value with no initializer after `(` or `,`, as in
   `alias2: == (:int);`, is diagnosed; upstream crashes (#355).
 - A conversion function `operator T: ...` is `conversion-function`, pointing to
@@ -1109,6 +1106,9 @@ these differences.
   a name ("use 's.' to refer to an object member").
 - `@hashable` reads each data member as `this.m`, so a member named `ret`, as
   the generated hash's local is, is hashed; upstream hashes the local.
+- A data member named `_` is copied, moved and hashed by generated members
+  under its unique name; upstream's generated members name it `_`, which
+  does not compile.
 - A `@union` that is also `@hashable`, in either order, is `hashable-union`,
   since its alternatives share storage; upstream emits Cpp1 that does not
   compile, or fails to parse its own generated hash.
