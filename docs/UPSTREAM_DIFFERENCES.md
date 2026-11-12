@@ -291,6 +291,12 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   template parameter's value or a local constant may be inspected
   (`inspect_constexpr` port); upstream binds a constexpr reference, which is
   a constant expression only for an object of static storage duration.
+- The temporaries an `inspect` subject creates live until the
+  full-expression holding the `inspect` ends, so a subject that refers into
+  one, `inspect make().get() -> T`, is alive in the alternatives
+  (`inspect_subject_temporary` port); upstream binds the subject to a
+  reference inside its lambda, where the temporary is destroyed before the
+  alternatives are tested.
 - An `inspect` alternative whose value is a list, `is 1 = (a, b);` or
   `is _ = ();`, initializes the result type, `T{a, b}` or `T{}`; upstream emits
   the comma operator.

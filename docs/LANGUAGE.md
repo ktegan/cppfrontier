@@ -714,6 +714,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   initialize the result type as a `return` would, which a generic `inspect`
   may have, is skipped: the next alternative is tested, so the result type
   needs no default constructor.
+- **`inspect` subject.** The subject is evaluated once, before the
+  alternatives, and the temporaries it creates live until the full-expression
+  holding the `inspect` ends, so a subject that refers into one, as
+  `inspect make().get() -> T { ... }` with `get` returning a member by
+  `forward`, is alive in the alternatives.
 - **Unreachable alternatives.** Alternatives are tested in order, so one
   after an unguarded `is _` can never be chosen and is
   `unreachable-alternative`.

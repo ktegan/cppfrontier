@@ -1389,13 +1389,21 @@ private:
         const auto type = render_cpp1_expression_type(result_type);
         const auto type_subject = subject_type(node.children[0]);
         const auto subject = type_subject.value_or("__cpp2_expr");
-        auto result = "[" + capture_default() + "] () -> " + type + " {";
+        // The subject is the argument of an outer lambda, so the temporaries it
+        // refers to live until the inspect's full-expression ends. The
+        // alternatives are in a lambda that is not generic, since Clang
+        // mis-substitutes a lambda in a requires-expression directly in a
+        // generic lambda in a template. A constexpr subject is a copy, since a
+        // reference to a temporary or a local is not a constant expression.
+        const auto argument = !type_subject && qualifier.empty();
+        const auto argument_text = argument ? render(node.children[0]) : std::string{};
+        auto result = argument
+            ? "[" + capture_default() + "] ([[maybe_unused]] auto&& __cpp2_expr) -> " + type +
+                  " { return [&] () -> " + type + " {"
+            : "[" + capture_default() + "] () -> " + type + " {";
         ++inspect_bodies_;
-        // A constexpr subject is a copy, since a reference to a temporary or a
-        // local is not a constant expression.
-        if (!type_subject) {
-            result += " [[maybe_unused]] " + (qualifier.empty() ? std::string{"auto&&"} :
-                std::string{"constexpr auto"}) + " __cpp2_expr = " + render(node.children[0]) + ";";
+        if (!type_subject && !argument) {
+            result += " [[maybe_unused]] constexpr auto __cpp2_expr = " + render(node.children[0]) + ";";
         }
         auto wildcard = false;
         for (auto index = std::size_t{2}; index < node.children.size(); ++index) {
@@ -1460,7 +1468,8 @@ private:
         }
         if (!wildcard) result += " std::terminate();";
         --inspect_bodies_;
-        return result + leading(node.last - 1) + "}()";
+        result += leading(node.last - 1) + "}()";
+        return argument ? result + "; }(" + argument_text + ")" : result;
     }
 
     // Whether `node` holds an inspect expression or a function expression
