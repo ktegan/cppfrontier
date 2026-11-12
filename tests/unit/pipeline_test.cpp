@@ -2195,6 +2195,24 @@ TEST_CASE("constant and template parameter pointers cannot be initialized to nul
     CHECK(lines.size() == 6);
 }
 
+TEST_CASE("pointer typed values cannot be initialized to null", "[diagnostics-parity][hunt]") {
+    const auto lines = error_lines(
+        "g: (p: *int) = { _ = p; }\n"
+        "main: () = {\n"
+        "    p := :*int = nullptr;\n"
+        "    _ = :**int = (0);\n"
+        "    g(:*const int = ());\n"
+        "    x := 1;\n"
+        "    q := :*int = x&;\n"
+        "}\n");
+    const auto message = std::string{"pointer cannot be initialized to null or int - leave it "
+        "uninitialized and then set it to a non-null value when you have one"};
+    CHECK(has_error(lines, "3:18: " + message));
+    CHECK(has_error(lines, "4:18: " + message));
+    CHECK(has_error(lines, "5:21: " + message));
+    CHECK(lines.size() == 3);
+}
+
 TEST_CASE("upstream parse diagnostics for invalid declarations", "[diagnostics-parity]") {
     CHECK(has_error(error_lines("main: () = {\n  using\n}\n"),
                     "3:1: expected valid id-expression after 'using'"));

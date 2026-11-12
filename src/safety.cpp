@@ -2377,6 +2377,7 @@ private:
         const auto* section = std::exchange(tokens_, &tokens);
         for (auto index = std::size_t{0}; index < tokens.size(); ++index) {
             check_use(index);
+            check_typed_value(index);
         }
         for (const auto& value : tokens) {
             if (value.kind != token_kind::string_literal) continue;
@@ -2638,6 +2639,18 @@ private:
                 "pointer cannot be initialized to null or int - leave it uninitialized and "
                 "then set it to a non-null value when you have one");
         }
+    }
+
+    // A typed value of a pointer type, an unnamed object, `:*int = value`,
+    // whose `:` is token `index`; a named declaration's `:` follows its name.
+    auto check_typed_value(std::size_t index) -> void {
+        if (index == 0 || text(index) != ":" || !text(index + 1).starts_with('*')) return;
+        const auto previous = text(index - 1);
+        if ((*tokens_)[index - 1].kind == token_kind::identifier || previous == ")" ||
+            previous == "]" || previous == ">" || previous == "...") {
+            return;
+        }
+        check_null_initializer(index + 1);
     }
 
     // Whether the `*` that ends token `index` is postfix: it is binary when an

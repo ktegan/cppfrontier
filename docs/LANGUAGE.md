@@ -1023,8 +1023,8 @@ leaves open.
   template has the same signature.
 - **Null pointers.** A pointer initialized or assigned from `nullptr`, an
   integer or `()`, also in grouping parentheses, is rejected, whether it is
-  an object, a constant (`p: *int == nullptr;`), a parameter or a template
-  parameter
+  an object, a constant (`p: *int == nullptr;`), a parameter, a template
+  parameter or a typed value (`:*int = nullptr`)
   (`pointer-null-initialization`, `pointer-null-assignment`).
 - **Division by zero.** A `/` or `%` is checked when its numerator, everything
   before the operator, and its denominator are integers. A fold over `/` or
