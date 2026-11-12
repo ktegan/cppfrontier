@@ -243,9 +243,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   value, and rejects `f: (out x: int) = throw(1);` as not initializing `x`.
 - A catch parameter may be `copy` or `inout`, `catch (inout e: E)`, but not
   `move` or `forward`; upstream requires `in`.
-- A loop or catch parameter that is a pack or has a default is
-  `statement-parameter-pack`; upstream drops the default, and emits the
-  `...` of a loop parameter, which does not compile.
+- A loop or catch parameter that is a pack or has a default, and a block's
+  statement parameter that is a pack, is `statement-parameter-pack`; upstream
+  drops the default, and emits the `...`, which does not compile.
 - Loops of one function may share a name, and a nested loop's name hides an
   enclosing loop's (`loop_label_reuse` port); upstream emits the same Cpp1
   labels twice, which does not compile.
@@ -379,8 +379,6 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - `uint` is a Cpp2 fundamental type alias like `ushort` and `ulong`. Upstream
   emits it unchanged, which compiles only where the C library declares a
   global `uint`.
-- An `operator<=>` with an expression body and no `->` deduces its return
-  type; upstream rejects it.
 - `x is C` with a concept `C` declared in the same file is
   `C<CPP2_TYPEOF(x)>` (with any written arguments after it), also in an
   `inspect` alternative; upstream emits `cpp2::impl::is<C>(x)`, which does not
@@ -1106,10 +1104,10 @@ these differences.
   `i64` without one, `u64` for `@flag_enum`), so `@enum<u64>` holds the whole
   `u64` range. Upstream truncates a value outside the underlying type and
   leaves a negative value to the Cpp1 compiler.
-- An `@enum`, `@flag_enum` or `@quantity` type may have the name of a
-  parameter or local of the functions it generates (`s`, `x`, `ret`, `k`,
-  `q`); a parameter followed by the type's name is renamed. Upstream rejects
-  most such names or emits Cpp1 that does not compile.
+- An `@enum` or `@flag_enum` type may have the name of a parameter or local
+  of the functions it generates, such as `s`, `x` or `ret`; a generated
+  parameter that would hide the type's name is renamed. Upstream rejects such
+  a name ("use 's.' to refer to an object member").
 - `@hashable` reads each data member as `this.m`, so a member named `ret`, as
   the generated hash's local is, is hashed; upstream hashes the local.
 - A `@union` that is also `@hashable`, in either order, is `hashable-union`,
@@ -1320,7 +1318,11 @@ these differences.
 - The first assignment of a list to a deferred local or an uninitialized `out`
   parameter constructs through `construct_from`, from the prvalue the list
   produces, so a type with no copy or move constructor can be initialized from
-  a list without narrowing.
+  a list without narrowing. The first assignment of any value to one of
+  arithmetic type constructs from `std::type_identity_t<T>{value}`, so a
+  constant that fits, such as `sizeof...(xs)`, does not narrow; upstream's
+  `construct` narrows it in a braced initializer inside the runtime, which
+  Clang rejects.
 - Generated code includes the headers in `runtime/`, which are upstream's
   `include/` headers with patches to `cpp2util.h`, among them: a bounds-checked
   subscript builds its message only on failure, so it works in a constant
