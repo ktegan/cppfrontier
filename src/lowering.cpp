@@ -6573,6 +6573,25 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             std::erase_if(names, [&](const auto& name) { return own.contains(name); });
         }
         if (!is_type(user) && !is_namespace(user)) names.merge(called_operators(user));
+        // Checking a constraint evaluates what the concepts it names use, so
+        // that moves before `user` too.
+        auto concepts = std::set<const ir_declaration*>{};
+        for (auto pending = std::vector<std::string>(names.begin(), names.end()); !pending.empty();) {
+            const auto name = std::move(pending.back());
+            pending.pop_back();
+            for (auto [entry, last] = entries.declared.equal_range(name); entry != last; ++entry) {
+                const auto& value = *entry->second;
+                if (!is_concept(value) || !concepts.insert(&value).second) continue;
+                names_any(value, [&](const std::string& part) {
+                    if (std::ranges::none_of(value.template_parameters,
+                            [&](const auto& parameter) { return parameter.name == part; }) &&
+                        names.insert(part).second) {
+                        pending.push_back(part);
+                    }
+                    return false;
+                });
+            }
+        }
         for (const auto& name : names) {
             for (auto [entry, last] = entries.objects.equal_range(name); entry != last; ++entry) {
                 const auto& value = *entry->second.object;
