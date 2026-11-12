@@ -95,7 +95,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   not declared in Cpp2, as for a function declaration (see "Mixed Cpp1/Cpp2
   files" in UPSTREAM_AUDIT.md), a `#pragma`, which may change how what follows
   it is compiled, or a conditional directive (`#if`, `#elif`, `#else`,
-  `#endif`) whose branch holds only one of the two. A constant
+  `#endif`) whose branch holds only one of the two. A namespace function
+  or object whose declaration names a later constant that stays after such a
+  line is first declared at its definition, after it. A constant
   that evaluates what is defined after the types (a constexpr member function
   defined after them, a type-scope constant defined after all type
   definitions, or a constexpr function or constant that names one, also a

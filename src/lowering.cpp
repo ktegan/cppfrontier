@@ -5512,6 +5512,61 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     for (const auto& reference : input.references) {
         referenced.emplace(at(reference.span.begin), reference.symbol);
     }
+    // Each conditional directive by line: 1 for `#if`, `#ifdef` and `#ifndef`,
+    // 0 for `#elif` and `#else`, and -1 for `#endif`; and the `#pragma` lines.
+    auto conditionals = std::map<std::uint32_t, int>{};
+    auto pragmas = std::vector<std::uint32_t>{};
+    for (std::size_t index = 0; index < source.lines().size(); ++index) {
+        const auto& line = source.lines()[index];
+        if (line.category != source_category::preprocessor || continues_line(source, index)) {
+            continue;
+        }
+        auto text = std::string_view{line.text};
+        text.remove_prefix(std::min(text.size(), text.find_first_not_of(" \t#")));
+        const auto name = text.substr(0, std::min(text.size(), text.find_first_of(" \t(\r")));
+        const auto number = static_cast<std::uint32_t>(index + 1);
+        if (name == "if" || name == "ifdef" || name == "ifndef") conditionals.emplace(number, 1);
+        else if (name == "else" || name.starts_with("elif")) conditionals.emplace(number, 0);
+        else if (name == "endif") conditionals.emplace(number, -1);
+        else if (name == "pragma") pragmas.push_back(number);
+    }
+    // Whether the lines from `from` to before `to` leave or enter a branch of
+    // a conditional directive, or hold a `#pragma`, such as `pack`, so that a
+    // declaration moved across them could change whether or how it is
+    // compiled.
+    const auto crosses_directive = [&](std::uint32_t from, std::uint32_t to) {
+        if (std::ranges::any_of(pragmas, [&](auto line) { return line >= from && line < to; })) {
+            return true;
+        }
+        auto depth = 0;
+        for (auto entry = conditionals.lower_bound(from);
+             entry != conditionals.end() && entry->first < to; ++entry) {
+            if (depth == 0 && entry->second <= 0) return true;
+            depth += entry->second;
+        }
+        return depth != 0;
+    };
+    // Whether a Cpp1 line or directive from line `from` to before `to` may
+    // declare or include what `declaration` names: a word of such a line other
+    // than `std` and Cpp1 keywords, or, after an `#include` or import there,
+    // any name not declared in Cpp2. A `#pragma`, or a conditional directive
+    // that the two lines are not both inside or outside of, counts too.
+    const auto cpp1_between = [&](std::uint32_t from, std::uint32_t to,
+                                  const ir_declaration& declaration) {
+        if (crosses_directive(from, to)) return true;
+        const auto within = [&](std::uint32_t line) { return line >= from && line < to; };
+        const auto included = std::ranges::any_of(include_lines, within);
+        return names_any(declaration, [&](const std::string& part) {
+            if (cpp2_names.contains(part) || is_cpp1_reserved_name(part) ||
+                is_fundamental_type_keyword(part)) {
+                return false;
+            }
+            if (included) return true;
+            const auto word = cpp1_words.find(part);
+            return part != "std" && word != cpp1_words.end() &&
+                std::ranges::any_of(word->second, within);
+        });
+    };
     // A namespace-scope constant that names what is defined after the types (a
     // constexpr member defined late, a type-scope constant defined after all
     // types, a constexpr function that names one, such a constant, or an
@@ -5671,6 +5726,32 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                           return deduced_runtime_names.contains(name);
                       }))) {
                 make_late(value);
+            }
+        });
+        // A namespace function or object whose declaration names a later
+        // constant that a Cpp1 line or directive between them keeps after it
+        // is first declared where it is defined.
+        ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
+            auto names = std::set<std::string>{};
+            if (value.kind == declaration_kind::function &&
+                value.scope != declaration_scope::type_scope) {
+                names = signature_names(value);
+            }
+            else if (is_deferred_object(value)) add_type_names(value.type, names);
+            const auto keeps_after = [&](std::string_view name) {
+                const auto separator = name.rfind("::");
+                const auto [first, last] = in_namespace.equal_range(
+                    separator == std::string_view::npos ? name : name.substr(separator + 2));
+                return std::any_of(first, last, [&](const auto& entry) {
+                    const auto& constant = *entry.second;
+                    return constant.kind == declaration_kind::object &&
+                        constant.span.begin.line > value.span.begin.line &&
+                        cpp1_between(value.span.begin.line, constant.span.begin.line, constant);
+                });
+            };
+            if (std::ranges::any_of(names, keeps_after)) {
+                declared_at_definition.insert(&value);
+                pending.push_back(&value);
             }
         });
         // A namespace function or object whose declaration names a late
@@ -6127,61 +6208,6 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         };
         add(add, members);
         return found->second;
-    };
-    // Each conditional directive by line: 1 for `#if`, `#ifdef` and `#ifndef`,
-    // 0 for `#elif` and `#else`, and -1 for `#endif`; and the `#pragma` lines.
-    auto conditionals = std::map<std::uint32_t, int>{};
-    auto pragmas = std::vector<std::uint32_t>{};
-    for (std::size_t index = 0; index < source.lines().size(); ++index) {
-        const auto& line = source.lines()[index];
-        if (line.category != source_category::preprocessor || continues_line(source, index)) {
-            continue;
-        }
-        auto text = std::string_view{line.text};
-        text.remove_prefix(std::min(text.size(), text.find_first_not_of(" \t#")));
-        const auto name = text.substr(0, std::min(text.size(), text.find_first_of(" \t(\r")));
-        const auto number = static_cast<std::uint32_t>(index + 1);
-        if (name == "if" || name == "ifdef" || name == "ifndef") conditionals.emplace(number, 1);
-        else if (name == "else" || name.starts_with("elif")) conditionals.emplace(number, 0);
-        else if (name == "endif") conditionals.emplace(number, -1);
-        else if (name == "pragma") pragmas.push_back(number);
-    }
-    // Whether the lines from `from` to before `to` leave or enter a branch of
-    // a conditional directive, or hold a `#pragma`, such as `pack`, so that a
-    // declaration moved across them could change whether or how it is
-    // compiled.
-    const auto crosses_directive = [&](std::uint32_t from, std::uint32_t to) {
-        if (std::ranges::any_of(pragmas, [&](auto line) { return line >= from && line < to; })) {
-            return true;
-        }
-        auto depth = 0;
-        for (auto entry = conditionals.lower_bound(from);
-             entry != conditionals.end() && entry->first < to; ++entry) {
-            if (depth == 0 && entry->second <= 0) return true;
-            depth += entry->second;
-        }
-        return depth != 0;
-    };
-    // Whether a Cpp1 line or directive from line `from` to before `to` may
-    // declare or include what `declaration` names: a word of such a line other
-    // than `std` and Cpp1 keywords, or, after an `#include` or import there,
-    // any name not declared in Cpp2. A `#pragma`, or a conditional directive
-    // that the two lines are not both inside or outside of, counts too.
-    const auto cpp1_between = [&](std::uint32_t from, std::uint32_t to,
-                                  const ir_declaration& declaration) {
-        if (crosses_directive(from, to)) return true;
-        const auto within = [&](std::uint32_t line) { return line >= from && line < to; };
-        const auto included = std::ranges::any_of(include_lines, within);
-        return names_any(declaration, [&](const std::string& part) {
-            if (cpp2_names.contains(part) || is_cpp1_reserved_name(part) ||
-                is_fundamental_type_keyword(part)) {
-                return false;
-            }
-            if (included) return true;
-            const auto word = cpp1_words.find(part);
-            return part != "std" && word != cpp1_words.end() &&
-                std::ranges::any_of(word->second, within);
-        });
     };
     // Whether `value` calls `callee`, directly or through namespace-scope
     // functions.
