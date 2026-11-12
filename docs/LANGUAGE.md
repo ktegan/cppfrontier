@@ -872,6 +872,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 functions.md defines a definite last use. These rules settle the cases it
 leaves open.
 
+- **Explicit moves are `move x`**, as an argument or parenthesized,
+  `y = (move x);`. In Cpp2 code, as upstream, `std::move(x)` with one
+  argument is `cpp1-std-move` and any `std::forward` is `cpp1-std-forward`;
+  the algorithm `std::move(first, last, out)` is accepted.
 - **Not a use:** a mention in a compile-time context (`sizeof`, `sizeof...`,
   `alignof`, `decltype`, `noexcept`, a requires-expression, a template
   argument) is never moved. `typeid` is a use: its operand is evaluated when

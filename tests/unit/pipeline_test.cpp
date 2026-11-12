@@ -2249,6 +2249,25 @@ TEST_CASE("upstream parse diagnostics for invalid declarations", "[diagnostics-p
                     "1:1: #else does not match a prior #if"));
 }
 
+TEST_CASE("std::move of one argument and std::forward are reported as upstream does",
+          "[diagnostics-parity][hunt]") {
+    const auto move_message = std::string{"std::move(one_argument) is not needed in Cpp2 - use "
+                                          "'move' parameters/arguments instead"};
+    CHECK(has_error(error_lines("f: (copy s: std::string) -> std::string = std::move(s);\n"),
+                    "1:43: " + move_message));
+    CHECK(has_error(error_lines("f: (inout v: std::vector<int>) -> _ = std::move(v[f(1, 2)]);\n"),
+                    "1:39: " + move_message));
+    CHECK(has_error(error_lines("f: (forward x: _) -> _ = g(std::forward<decltype(x)>(x));\n"),
+                    "1:28: std::forward is not needed in Cpp2 - use 'forward' "
+                    "parameters/arguments instead"));
+    // The algorithm `std::move(first, last, out)`, other names and Cpp1 code are accepted.
+    CHECK(error_lines("f: (a: std::vector<int>, inout b: std::vector<int>) = "
+                      "_ = std::move(a.begin(), a.end(), b.begin());\n"
+                      "g: (copy s: std::string) -> std::string = (move s);\n"
+                      "h: () -> std::forward_list<int> = ();\n"
+                      "auto k(int x) { return std::move(x); }\n").empty());
+}
+
 TEST_CASE("forward returns cannot return references into locals or by-value parameters",
           "[diagnostics-parity]") {
     const auto message = std::string{cppfrontier::forward_return_message};
