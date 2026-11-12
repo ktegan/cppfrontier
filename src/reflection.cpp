@@ -2271,8 +2271,9 @@ auto apply_linear(ir_program& program, ir_declaration& declaration,
     const auto declared = declared_value_set_of(declaration);
     for (const auto* copy : {declared.copy_constructor, declared.copy_assignment}) {
         if (copy == nullptr) continue;
-        diagnostics.push_back({"linear-copy", diagnostic_severity::error, copy->span,
-            "a @linear type cannot be copied: operator= must take 'move that', not 'that'"});
+        member_error(diagnostics, declaration, "linear", *copy, "linear-copy",
+                     "a @linear type cannot be copied: operator= must take 'move that', not "
+                     "'that'");
     }
     if (declared.move_constructor == nullptr) {
         add_generated_members(program, declaration, "operator=: (out this, move that) = { }",
@@ -3261,6 +3262,7 @@ constexpr auto metafunctions = std::to_array<metafunction>({
         apply_singleton(context.program, context.type, context.diagnostics);
     }},
     {"linear", [](metafunction_context& context) {
+        if (leaves_type_copyable(context)) return;
         apply_linear(context.program, context.type, context.experiments, context.diagnostics);
     }, experiment_id{"linear"}},
     {"noncopyable", [](metafunction_context& context) {

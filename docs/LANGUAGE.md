@@ -1045,8 +1045,9 @@ leaves open.
   earlier metafunction generated reports `metafunction-combination` at the
   type, once for the two, naming both: `@value @enum` is "'@enum' cannot
   follow '@value', which generates 'operator<=>'". `@polymorphic_base`, which
-  is not copyable, and `@noncopyable` cannot follow `@enum`, `@flag_enum`,
-  `@struct` or `@cpp1_rule_of_zero`, which leave the type's copy to Cpp1.
+  is not copyable, `@noncopyable` and `@linear` cannot follow `@enum`,
+  `@flag_enum`, `@struct`, `@cpp1_rule_of_zero` or `@adt`, which leave the
+  type's copy to Cpp1.
   `@noncopyable` deletes the copy functions, so neither those nor a
   metafunction that generates copy members, such as `@value`, can follow
   it. `@hashable` before `@enum` or `@regex` cannot hash the member they give

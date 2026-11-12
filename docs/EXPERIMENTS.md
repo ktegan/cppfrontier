@@ -314,7 +314,8 @@ entry here is the reference for its exact rules and implementation.
   throw from. Touches `src/safety.cpp` and `src/known_types.cpp`.
 - [`linear`](experiments/linear.md) (none): `@linear` rejects a copy `operator=` (`linear-copy`),
   generates a missing memberwise move constructor and move assignment and
-  deletes the copy functions. The flow analysis of `use-after-move` then
+  deletes the copy functions; it cannot follow a metafunction that leaves
+  the type's copy to Cpp1, such as `@struct` (`metafunction-combination`). The flow analysis of `use-after-move` then
   follows each value of a `@linear` type of this translation unit (without
   needing that experiment): a local, binding or non-`in` parameter whose
   type is known to be that type, as for `use-after-move`, including a range
