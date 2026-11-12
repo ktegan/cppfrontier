@@ -633,6 +633,36 @@ TEST_CASE("a function's signature parts are in order", "[validation][contracts][
     CHECK_FALSE(valid.has_errors());
 }
 
+TEST_CASE("a template argument of an expression that is a value is checked as one",
+          "[validation][templates][juxtaposition][hunt]") {
+    for (const auto* source : {
+             "f: () -> bool = std::is_same_v<int, a b>;\n",
+             "foo: type = { }\nf: () -> bool = std::is_same_v<int, struct foo>;\n",
+             "f: () -> bool = std::is_same_v<int, volatile int>;\n",
+             "g: <X> () -> bool = true;\nf: <T> (a: int) -> bool = g<std::array<int, a a>>();\n",
+         }) {
+        CAPTURE(source);
+        const auto result = translates(source);
+        CHECK(has_diagnostic(result, "juxtaposed-operands"));
+        CHECK(result.cpp1.empty());
+    }
+    for (const auto* source : {
+             "f: <T> () -> bool = std::is_same_v<int, typename T::x>;\n",
+             "f: <T> () = { x: typename T::x = (); }\n",
+             "f: <T> () = { x: std::vector<typename T::x> = (); }\n",
+         }) {
+        CAPTURE(source);
+        CHECK(has_diagnostic(translates(source), "cpp1-typename"));
+    }
+    const auto valid = translates(
+        "f: <T> (a: int) -> bool = std::is_same_v<const int, * const T> && "
+        "std::is_same_v<type T::x, int> && std::is_same_v<std::function<(x: int) -> int>, "
+        "std::uint8_t> && std::is_same_v<decltype(a), int> && sizeof(std::array<int, sizeof(a)>) > 0u;\n"
+        "c: <T> concept = requires { typename T::x; requires std::same_as<type T::x, int>; };\n");
+    INFO(valid.cpp1);
+    CHECK_FALSE(valid.has_errors());
+}
+
 TEST_CASE("a contract written as a function body is juxtaposed with the value",
           "[validation][contracts][hunt]") {
     for (const auto& source : {
