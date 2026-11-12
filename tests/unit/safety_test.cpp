@@ -807,6 +807,19 @@ TEST_CASE("member copy hints do not fire where a move would not help",
     }
 }
 
+TEST_CASE("a member copy hint knows the member types of a type named by a using-declaration",
+          "[safety][last-use][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "N: namespace = { T: @struct type = { n: int = 1; s: std::string = \"a\"; } }\n"
+        "using N::T;\n"
+        "f: (move p: T) = { x := p.n; std::cout << x << p.s; }\n"
+        "g: (move p: T) = { x := p.s; std::cout << x << p.s; }\n");
+    CHECK_FALSE(result.has_errors());
+    CHECK(member_copy_hints(result) == std::vector<std::string>{
+        "'p.s' is copied, not moved: only the last use of 'p' moves; "
+        "write '(move p.s)' to move it"});
+}
+
 TEST_CASE("member copy hints do not fire in a loop, where a move is never safe",
           "[safety][last-use][move-that][hunt]") {
     for (const auto* body : {"{ for (1, 2) do (i) { x := that.a; } }",

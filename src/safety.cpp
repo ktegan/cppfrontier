@@ -3858,9 +3858,10 @@ public:
             parameter_ = &parameter;
             that_uses_ = parameter.name == "that" ? plan_.that_last_uses_in(function.symbol)
                                                   : nullptr;
-            const auto* type = parameter.name == "that" ? scopes_.enclosing_type(inside)
+            auto* type = parameter.name == "that" ? scopes_.enclosing_type(inside)
                 : parameter.type.is_wildcard() ? nullptr
                 : scopes_.lookup(parameter.type.text, inside);
+            if (type != nullptr) type = scopes_.resolve(*type);
             type_ = type != nullptr && type->kind == scope_model::entry_kind::type ? type
                                                                                    : nullptr;
             // Moving a member in a leading `member = value;` statement that a later
