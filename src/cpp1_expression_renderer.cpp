@@ -1844,10 +1844,13 @@ private:
                 return object + "." + name + "(" + call_arguments(node, false) + ")";
             }
             // Member and non-member overloads: the call tries each, as upstream.
+            // A name that already has `template`, after a dependent qualifier,
+            // needs it in both calls.
             if (overloads == receiver_kind::some) {
                 const auto qualifier = name.substr(0, end);
                 const auto nonlocal = options_.nonlocal || requirements_ > 0 ? "_NONLOCAL" : "";
-                return (has_template_arguments(member, *separator)
+                return (has_template_arguments(member, *separator) &&
+                                !name.substr(end + 2).starts_with("template ")
                             ? "CPP2_UFCS_QUALIFIED_TEMPLATE" + std::string{nonlocal} + "((" +
                                   qualifier + "::), " + name.substr(end + 2) + ")"
                             : "CPP2_UFCS" + std::string{nonlocal} + "(" + name + ")") +
