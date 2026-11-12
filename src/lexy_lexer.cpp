@@ -503,16 +503,49 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
     // `at` is at the offset `source_of(at)` in the source, and the string
     // literals in its interpolations, which may hold a `)$` with no `(`.
     auto unescaped_word = std::string_view::npos;
+    // A run of adjacent string literals, which is one literal: whether one
+    // interpolates, and the first with a prefix or suffix.
+    struct literal_run {
+        bool interpolates = false;
+        std::optional<diagnostic> affixed;
+        bool reported = false;
+    };
     std::function<void(std::string_view, std::string_view,
-                       const std::function<std::size_t(std::size_t)>&, bool)> check_string;
+                       const std::function<std::size_t(std::size_t)>&, bool, literal_run&)>
+        check_string;
     check_string = [&](std::string_view literal, std::string_view after,
-                       const std::function<std::size_t(std::size_t)>& source_of, bool nested) {
+                       const std::function<std::size_t(std::size_t)>& source_of, bool nested,
+                       literal_run& run) {
         const auto span = source_span{position_after(line_starts, source_of(0)),
                                       position_after(line_starts, source_of(literal.size()))};
         // An interpolation is a std::string, which a prefixed literal cannot join.
         const auto dollar = literal.starts_with('$');
         const auto prefix = detail::encoding_prefix_size(literal.substr(dollar), 0);
         const auto interpolates = dollar || !detail::scan_interpolations(literal).parts.empty();
+        const auto suffixed = !after.empty() && detail::is_identifier_continue(after[0]);
+        if (interpolates && (prefix != 0 || suffixed)) run.reported = true;
+        if (!run.reported) {
+            run.interpolates = run.interpolates || interpolates;
+            if (!run.affixed && prefix != 0) {
+                run.affixed = diagnostic{"lexer", diagnostic_severity::error, span,
+                    "a '" + std::string{literal.substr(dollar, prefix)} + "' string literal "
+                    "cannot join a string literal with an interpolation '(...)$' - an "
+                    "interpolation is a std::string; use an unprefixed literal"};
+            }
+            else if (!run.affixed && suffixed) {
+                const auto word = after.substr(0, static_cast<std::size_t>(
+                    std::find_if_not(after.begin(), after.end(), detail::is_identifier_continue) -
+                    after.begin()));
+                run.affixed = diagnostic{"lexer", diagnostic_severity::error, span,
+                    "a string literal with the suffix '" + std::string{word} + "' cannot join "
+                    "a string literal with an interpolation '(...)$' - an interpolation is a "
+                    "std::string, not a literal"};
+            }
+            if (run.interpolates && run.affixed) {
+                diagnostics->push_back(*run.affixed);
+                run.reported = true;
+            }
+        }
         if (prefix != 0 && interpolates) {
             diagnostics->push_back({"lexer", diagnostic_severity::error, span,
                 "a string interpolation '(...)$' is not allowed in a '" +
@@ -527,7 +560,7 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
                 "string literal there with escaped quotes, as \\\"" + std::string{word} + "\\\"";
         };
         // A literal operator, as in `"(x)$"sv`, takes a literal, not a std::string.
-        if (interpolates && !after.empty() && detail::is_identifier_continue(after[0])) {
+        if (interpolates && suffixed) {
             auto suffix = std::size_t{0};
             while (suffix < after.size() && detail::is_identifier_continue(after[suffix])) ++suffix;
             const auto word = after.substr(0, suffix);
@@ -587,9 +620,21 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
                     "interpolation's format specification - it formats one value, so a "
                     "nested replacement field has none, and a '}' ends it"});
             }
+            // The run of adjacent string literals the last literal is in, and
+            // whether only whitespace and comments follow it.
+            auto inner = literal_run{};
+            auto joins = false;
             for (auto at = std::size_t{0}; at < code;) {
                 const auto found = detail::lexeme_at(expression, at);
                 auto next = std::max(found.end, at + 1);
+                const auto is_string = (found.kind == detail::lexeme_kind::string ||
+                                        found.kind == detail::lexeme_kind::raw_string) &&
+                    found.terminated;
+                if (!is_string && found.kind != detail::lexeme_kind::line_comment &&
+                    found.kind != detail::lexeme_kind::block_comment &&
+                    !std::isspace(static_cast<unsigned char>(expression[at]))) {
+                    joins = false;
+                }
                 if (found.kind == detail::lexeme_kind::none &&
                     detail::is_identifier_continue(expression[at])) {
                     while (next < code && detail::is_identifier_continue(expression[next])) {
@@ -603,12 +648,13 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
                          position_after(line_starts, source_of(origin[next]))},
                         unlexable_message(std::string_view{expression}.substr(at, next - at))});
                 }
-                else if ((found.kind == detail::lexeme_kind::string ||
-                          found.kind == detail::lexeme_kind::raw_string) && found.terminated) {
+                else if (is_string) {
+                    if (!joins) inner = {};
+                    joins = true;
                     check_string(std::string_view{expression}.substr(at, next - at),
                                  std::string_view{expression}.substr(next, code - next),
-                                 [&](std::size_t inner) { return source_of(origin[at + inner]); },
-                                 true);
+                                 [&](std::size_t offset) { return source_of(origin[at + offset]); },
+                                 true, inner);
                 }
                 else if ((found.kind == detail::lexeme_kind::character && found.terminated) ||
                          found.kind == detail::lexeme_kind::number) {
@@ -627,6 +673,7 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
             }
         }
     };
+    auto run = literal_run{};
     const auto push = [&](std::size_t end) {
         tokens.push_back(make_token(text.substr(position, end - position), offset + position,
                                     line_starts));
@@ -653,8 +700,11 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
             return;
         }
         if (tokens.back().kind != token_kind::string_literal) return;
+        if (tokens.size() < 2 || tokens[tokens.size() - 2].kind != token_kind::string_literal) {
+            run = {};
+        }
         check_string(tokens.back().text, text.substr(end),
-                     [&](std::size_t at) { return offset + position + at; }, false);
+                     [&](std::size_t at) { return offset + position + at; }, false, run);
     };
     // The end of the token `rule` matches at `position`, or `position`.
     const auto match = [&](auto rule) {

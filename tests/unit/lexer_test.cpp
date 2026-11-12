@@ -419,6 +419,25 @@ TEST_CASE("lexer reports a literal suffix on an interpolated string literal",
     CHECK(lexer_messages("s := \"(x)\"sv + R\"((x)$)\"s + $R\"((x)$)\" + \"(x)$\";\n").empty());
 }
 
+TEST_CASE("lexer reports a prefixed or suffixed literal joining an interpolated one",
+          "[lexer][lexy][diagnostics][interpolation][hunt]") {
+    using strings = std::vector<std::string>;
+    const auto prefixed = [](const std::string& prefix) {
+        return "a '" + prefix + "' string literal cannot join a string literal with an "
+            "interpolation '(...)$' - an interpolation is a std::string; use an unprefixed literal";
+    };
+    const auto suffixed = std::string{"a string literal with the suffix 's' cannot join a "
+        "string literal with an interpolation '(...)$' - an interpolation is a std::string, "
+        "not a literal"};
+    CHECK(lexer_messages("s := \"(x)$\" L\"b\";\n") == strings{prefixed("L")});
+    CHECK(lexer_messages("s := u8\"a\" \"b\" /* c */ $R\"((x)$)\";\n") ==
+          strings{prefixed("u8")});
+    CHECK(lexer_messages("s := \"(x)$\" \"b\"s;\n") == strings{suffixed});
+    CHECK(lexer_messages("s := \"(\\\"(x)$\\\" U\\\"b\\\")$\";\n") == strings{prefixed("U")});
+    CHECK(lexer_messages("s := L\"a\" L\"b\" + \"(x)$\" + \"a\" \"b\"s + "
+                         "\"(L\\\"a\\\" L\\\"b\\\")$\";\n").empty());
+}
+
 TEST_CASE("lexer says an unescaped quote in an interpolation ends the literal",
           "[lexer][lexy][diagnostics][interpolation][hunt]") {
     using strings = std::vector<std::string>;
