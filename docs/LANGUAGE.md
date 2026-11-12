@@ -250,7 +250,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   declaration, Cpp1 specifiers, a type and a declarator before the name, is
   `cpp1-declaration`, which names the Cpp2 spelling: `const int c = 1;`,
   `static int c;`, `constexpr int c = 1;` (`c: int == ...`), `S* p;`,
-  `auto& r = s;`, `int a[3];` and `int f(int x) { ... }`. A `*`, `&` or `&&`
+  `auto& r = s;`, `int a[3];`, `typedef int* P;` (`P: type == *int;`) and
+  `int f(int x) { ... }`; so is a Cpp1 parameter, in a function, function
+  expression or `catch`, with its passing style: `const std::string& s` is
+  `s: std::string`, `T& v` is `inout v: T` and `T&& s` is `move s: T`. A `*`, `&` or `&&`
   between two names declares as in Cpp1, which reads `S * p;` and
   `S * p = q;` as declarations when `S` is a type, so `a * b;` and
   `a * b = c;` are reported too; a product is discarded as `_ = a * b;`. A
@@ -258,8 +261,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   unless the type is qualified, a template or fundamental, since it is as
   often a misspelled keyword. In a function body, a Cpp1 `for (init;
   condition; step)` or `for (x : range)` is `cpp1-for`, which names the Cpp2
-  loop, and a Cpp1 `new T` is `cpp1-new`; `new` is otherwise a name, as in
-  `unique.new<T>(args)`.
+  loop, a Cpp1 `new T` is `cpp1-new` (`new` is otherwise a name, as in
+  `unique.new<T>(args)`), `switch` and `goto` are `cpp1-statement`, and
+  `catch (...)` is `invalid-catch-parameter`, suggesting `catch (_)`.
 - **Conversion functions** `operator T: ...` are `conversion-function`, which
   suggests a named function or `operator=: (implicit out this, ...)`.
 - **Left to the Cpp1 compiler:** a parameter or local declared twice in one
@@ -639,8 +643,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `&` before it is postfix: `f(xs*...)` and `(xs* + ...)` dereference each
   element, and `(xs * ...)` and `(1 * ... * xs)` are
   `misleading-postfix-spacing`. A fold over `*` or `&` is a left fold,
-  `(... * xs)`; with an initial value, fold the compound assignment,
-  `(r *= ... *= xs)`.
+  `(... * xs)`; with an initial value, fold the pack alone, `(... * xs) * 2`,
+  or the compound assignment, `(r *= ... *= xs)`.
 - **An expansion ends its list item.** `xs...` expands the whole list item
   before the `...`, as in Cpp1, so `f(1 + xs...)` and `f(-xs...)` are
   `f((1 + xs)...)` and `f((-xs)...)`. An operator, call or member access
@@ -1055,6 +1059,10 @@ leaves open.
 
 ## Metafunctions
 
+- **Placement.** Metafunctions follow a declaration's `:` and are
+  separated by spaces, `x: @a @b type`; one before the name, as in a line
+  `@value S: type = ...`, is `unexpected-metafunction`, as is one after a
+  `,`, whose message says to separate them by spaces.
 - **Repeated metafunctions.** A metafunction written twice on one type with
   the same arguments is `metafunction-repeated`, since it would generate its
   members twice; `@autodiff<"suffix=_d2">` after `@autodiff` is another use.

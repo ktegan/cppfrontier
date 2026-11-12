@@ -559,6 +559,31 @@ auto block_parser::parse_statement(const token& current) -> step {
     }
     if (current.text == "return") return parse_return(current);
     if (current.kind == token_kind::keyword && current.text == "try") return parse_try(current);
+    // Cpp1 `switch (x) { ... }` and `goto label;`, which are reported and skipped.
+    if ((current.text == "switch" || current.text == "goto") && !current.escaped_identifier &&
+        statement_begin == index && !saw_expression_start) {
+        context.add_diagnostic(
+            "cpp1-statement", diagnostic_severity::error, current.span,
+            current.text == "switch"
+                ? "'switch' is not supported in Cpp2 - use an 'inspect' expression or 'if' "
+                  "statements"
+                : "'goto' is not supported in Cpp2 - name a loop and 'break' or 'continue' "
+                  "it, as 'outer: while c { break outer; }'");
+        index = find_top_level(tokens, index, tokens.size() - 1, angle_rule::expression,
+            [&](std::size_t position) {
+                return is_terminator(tokens[position]) || tokens[position].text == ";" ||
+                    tokens[position].text == "{";
+            });
+        if (const auto& text = context.token_at(index).text; text == "{") {
+            const auto close = bracket_close(tokens, index, tokens.size() - 1);
+            index = close ? *close + 1 : tokens.size() - 1;
+        }
+        else if (text == ";") {
+            ++index;
+        }
+        statement_begin = index;
+        return step::next;
+    }
     // A contextual word that may begin a statement; an escaped name is none.
     const auto statement_word =
         current.kind == token_kind::identifier && !current.escaped_identifier;
@@ -1647,12 +1672,20 @@ auto block_parser::parse_try(const token& current) -> step {
             return step::stop;
         }
         auto caught = parameter{};
+        const auto reported = context.diagnostic_count();
         if (!context.parse_parameter_range(index + 1, *parameter_close, caught) ||
             caught.name == "this" || caught.name == "that") {
-            context.add_diagnostic(
-                "invalid-catch-parameter", diagnostic_severity::error,
-                parameter_open.span,
-                "expected a parameter declaration in 'catch(...)'");
+            // `catch (...)` catches all as `catch (_)`.
+            const auto ellipsis = *parameter_close == index + 2 &&
+                context.token_at(index + 1).text == "...";
+            if (ellipsis || context.diagnostic_count() != reported ||
+                !context.diagnose_cpp1_declaration(index + 1, *parameter_close, true)) {
+                context.add_diagnostic(
+                    "invalid-catch-parameter", diagnostic_severity::error,
+                    parameter_open.span,
+                    ellipsis ? "a catch-all is written 'catch (_)'"
+                             : "expected a parameter declaration in 'catch(...)'");
+            }
             handler_failed = true;
             return step::stop;
         }

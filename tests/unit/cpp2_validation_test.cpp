@@ -1112,6 +1112,51 @@ TEST_CASE("a Cpp1 declaration with specifiers or a declarator is named with its 
     CHECK(rejects_once("S: type = {\n    public S* next;\n}\n", "cpp1-declaration", 2, 12));
 }
 
+TEST_CASE("a Cpp1 parameter is named with its Cpp2 spelling", "[validation][recovery][hunt]") {
+    const auto message = [](const std::string& source) {
+        const auto result = translates(source);
+        for (const auto& issue : result.diagnostics) UNSCOPED_INFO(issue.message);
+        return result.diagnostics.size() == 1 ? result.diagnostics.front().message : "";
+    };
+    CHECK(message("f: (int x) = { }\n") == "to declare a parameter x, write 'x: int'");
+    CHECK(message("f: (const std::string& s) = { }\n") ==
+          "to declare a parameter s, write 's: std::string'");
+    CHECK(message("f: (std::vector<int>& v) = { }\n") ==
+          "to declare a parameter v, write 'inout v: std::vector<int>'");
+    CHECK(message("f: (std::string&& s) = { }\n") ==
+          "to declare a parameter s, write 'move s: std::string'");
+    CHECK(message("f: (x: int, int* p = nullptr) = { }\n") ==
+          "to declare a parameter p, write 'p: *int = nullptr'");
+    CHECK(message("f: (inout int x) = { }\n") == "to declare a parameter x, write 'inout x: int'");
+    CHECK(message("main: () = {\n    g := :(int x) = x;\n}\n") ==
+          "to declare a parameter x, write 'x: int'");
+    CHECK(rejects_once("main: () = {\n    try { } catch (const std::exception& e) { }\n}\n",
+                       "cpp1-declaration", 2, 20));
+    CHECK(message("main: () = {\n    try { } catch (...) { }\n}\n") ==
+          "a catch-all is written 'catch (_)'");
+}
+
+TEST_CASE("Cpp1 typedef, switch and goto are reported", "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    typedef int* P;\n    p: P = nullptr;\n}\n",
+                       "cpp1-declaration", 2, 5));
+    CHECK(translates("main: () = {\n    typedef int* P;\n}\n").diagnostics.front().message ==
+          "'typedef' is Cpp1; a Cpp2 type alias is written 'P: type == *int;'");
+    CHECK(rejects_once("main: () = {\n    x := 1;\n    switch (x) { case 1: x = 2; default: break; }\n"
+                       "    x = 3;\n}\n", "cpp1-statement", 3, 5));
+    CHECK(rejects_once("main: () = {\n    goto end;\n    x := 1;\n    x = 2;\n}\n",
+                       "cpp1-statement", 2, 5));
+}
+
+TEST_CASE("a metafunction's place and separators are reported", "[validation][recovery][hunt]") {
+    CHECK(rejects_once("S: @value, @ordered type = { x: int = 0; }\n", "unexpected-metafunction", 1, 10));
+    CHECK(translates("S: @value, @ordered type = { x: int = 0; }\n").diagnostics.front().message ==
+          "metafunctions are separated by spaces, not ',', as in 'x: @a @b type'");
+    CHECK(rejects_once("S: @ type = { }\n", "missing-metaclass", 1, 6));
+    CHECK(rejects_once("@value S: type = { x: int = 0; }\nmain: () = { }\n",
+                       "unexpected-metafunction", 1, 1));
+    CHECK(translates("S: @value @ordered type = { x: int = 0; }\n").diagnostics.empty());
+}
+
 TEST_CASE("a Cpp1 for loop is named with its Cpp2 spelling", "[validation][recovery][hunt]") {
     const auto message = [](std::string_view statement) {
         const auto result = translates("main: () = {\n    v: std::vector<int> = ();\n    " +
@@ -1445,6 +1490,14 @@ TEST_CASE("a postfix * or & spaced from its operand cannot precede a prefix-look
     CHECK(fold("_ = (xs * ...);").diagnostics.front().message ==
           "this '*' is a postfix dereference of the operand before it, not a binary '*' - "
           "remove the space before '*'; for a fold over '*', write '(... * xs)'");
+    // With an initial value, the pack is folded alone.
+    const auto suggestion = [&](const std::string& body) {
+        const auto& message = fold(body).diagnostics.front().message;
+        return message.substr(message.find("write '") + 7);
+    };
+    CHECK(suggestion("_ = (xs * ... * 2);") == "(... * xs) * 2'");
+    CHECK(suggestion("_ = (2 * ... * xs);") == "2 * (... * xs)'");
+    CHECK(suggestion("_ = (xs & ... & (1 + 2));") == "(... & xs) & ( 1 + 2 )'");
 }
 
 TEST_CASE("arithmetic on an address is pointer arithmetic", "[validation][pointers]") {

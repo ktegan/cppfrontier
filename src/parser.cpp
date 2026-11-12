@@ -493,7 +493,8 @@ private:
             auto parsed_parameter = parameter{};
             const auto reported = context_.diagnostic_count();
             if (!consume_parameter_range(begin, comma, parsed_parameter)) {
-                if (context_.diagnostic_count() == reported) {
+                if (context_.diagnostic_count() == reported &&
+                    !context_.diagnose_cpp1_declaration(begin, comma, true)) {
                     add_diagnostic("invalid-parameter-declaration",
                                    token_at(begin < comma ? begin : comma).span,
                                    "expected a parameter name with an optional type");
@@ -585,7 +586,10 @@ private:
             return false;
         }
         ++index_;
-        if (at_eof() || !is_declaration_name(token_at(index_))) {
+        // `x: @ type` names no metafunction.
+        if (at_eof() || !is_declaration_name(token_at(index_)) ||
+            ((is_keyword(token_at(index_), "type") || is_keyword(token_at(index_), "namespace")) &&
+             !token_at(index_).escaped_identifier)) {
             add_diagnostic("missing-metaclass", token_at(index_).span, "expected metaclass name after '@'");
             return false;
         }

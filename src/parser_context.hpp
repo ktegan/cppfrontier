@@ -319,9 +319,11 @@ public:
     // Reports a type in [begin, end) that ends in a Cpp1 declarator.
     auto diagnose_cpp1_declarator(std::size_t begin, std::size_t end) -> bool;
     // Reports the Cpp1 declaration of an object or a function that begins
-    // [begin, end), as `const int c = 1;`, `S* p;` or `int f() { }`, with its
-    // Cpp2 spelling, and returns the index of its name.
-    auto diagnose_cpp1_declaration(std::size_t begin, std::size_t end) -> std::optional<std::size_t>;
+    // [begin, end), as `const int c = 1;`, `S* p;` or `int f() { }`, or the
+    // `parameter` [begin, end), as `const std::string& s`, with its Cpp2
+    // spelling, and returns the index of its name.
+    auto diagnose_cpp1_declaration(std::size_t begin, std::size_t end, bool parameter = false)
+        -> std::optional<std::size_t>;
     // Reports a parameter declared with a function type, which declares a function.
     auto check_function_parameter(const type_id& type) -> void;
     // Reports the expression problems of the value template arguments in

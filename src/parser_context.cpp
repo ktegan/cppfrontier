@@ -920,7 +920,7 @@ auto token_cursor::diagnose_misplaced_access(std::size_t index) -> bool {
     return true;
 }
 
-auto token_cursor::diagnose_cpp1_declaration(std::size_t begin, std::size_t end)
+auto token_cursor::diagnose_cpp1_declaration(std::size_t begin, std::size_t end, bool parameter)
     -> std::optional<std::size_t> {
     end = std::min(end, token_count());
     const auto text = [&](std::size_t at) -> std::string_view {
@@ -929,19 +929,24 @@ auto token_cursor::diagnose_cpp1_declaration(std::size_t begin, std::size_t end)
     const auto word = [&](std::size_t at, std::string_view value) {
         return text(at) == value && !token_at(at).escaped_identifier;
     };
-    // Specifiers other than `const` and `volatile`, which are part of the type.
+    // A parameter's passing style, or specifiers other than `const` and
+    // `volatile`, which are part of the type.
     auto at = begin;
+    const auto passing = parameter && at < end && parameter_passing_style(token_at(at))
+        ? std::string{text(at++)} : std::string{};
     auto is_static = false;
     auto is_constexpr = false;
+    auto is_typedef = false;
     for (;; ++at) {
         if (word(at, "static")) is_static = true;
+        else if (word(at, "typedef") && !parameter) is_typedef = true;
         else if (word(at, "constexpr") || word(at, "constinit")) is_constexpr = true;
         else if (!word(at, "inline") && !word(at, "thread_local") && !word(at, "register") &&
                  !word(at, "extern") && !word(at, "mutable")) {
             break;
         }
     }
-    const auto specified = at != begin;
+    const auto specified = at != begin + (passing.empty() ? 0 : 1);
     // The type: `const` and `volatile`, then a name, possibly qualified and
     // with template arguments, or the words of a Cpp1 fundamental type.
     const auto type = at;
@@ -1007,8 +1012,9 @@ auto token_cursor::diagnose_cpp1_declaration(std::size_t begin, std::size_t end)
     const auto plain = !specified && !cv && !stars && declarator == name &&
         name == first + 1 && text(first).find("::") == std::string_view::npos &&
         !is_fundamental_type_name(text(first)) && text(first) != "auto";
-    if (!(next == "=" || next == "{" || next == "[" || next == "," || function ||
-          (parameters && after == ";") || (next == ";" && !plain))) {
+    if (parameter ? !(next.empty() || next == "=")
+                  : !(next == "=" || next == "{" || next == "[" || next == "," || function ||
+                      (parameters && after == ";") || (next == ";" && !plain))) {
         return std::nullopt;
     }
     // The Cpp2 spelling of the type, where `_` is Cpp1 `auto`.
@@ -1024,7 +1030,23 @@ auto token_cursor::diagnose_cpp1_declaration(std::size_t begin, std::size_t end)
     }
     const auto& declared = token_at(name).text;
     auto message = std::string{};
-    if (function) {
+    if (is_typedef) {
+        message = "'typedef' is Cpp1; a Cpp2 type alias is written '" + declared +
+            ": type == " + cpp2 + ";'";
+    }
+    else if (parameter) {
+        // `T&` is `inout`, `T&&` is `move`, and `const T&` is the default `in`.
+        auto style = passing;
+        if (reference && style.empty()) {
+            if (spelling->written.ends_with("&&")) style = "move";
+            else if (cpp2.starts_with("const ")) cpp2.erase(0, 6);
+            else style = "inout";
+        }
+        message = "to declare a parameter " + declared + ", write '" +
+            (style.empty() ? "" : style + " ") + declared + ": " + cpp2 +
+            (next == "=" ? " = " + syntax_text(name + 2, end) : std::string{}) + "'";
+    }
+    else if (function) {
         message = "to define a function " + declared + ", write '" + declared +
             ": (/* parameters */)" + (cpp2 == "void" ? "" : " -> " + cpp2) + " = { ... }'";
     }
@@ -1106,6 +1128,8 @@ struct expression_problem final {
     // or a `move` or `forward` outside an argument list marks, or `...` for an
     // assignment in a fold, or `)` for a C cast `(T) x`.
     std::string after;
+    // The fold to write for a fold over a misleadingly spaced `*` or `&`.
+    std::string fold;
 };
 
 auto find_expression_problem(const expression_text& tree, bool statement, bool list,
@@ -1265,6 +1289,30 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
     if (const auto postfix = find_misleading_postfix(tree)) {
         auto found = problem("misleading-postfix-spacing", *postfix);
         found.after = tree.tokens[*postfix + 1].text;
+        // `(xs * ...)` is `(... * xs)`; with an initial value, `(xs * ... * 2)`
+        // and `(2 * ... * xs)` fold the pack alone, `(... * xs) * 2`.
+        const auto& tokens = tree.tokens;
+        auto open = *postfix;
+        for (auto depth = 0; open > 0;) {
+            const auto& text = tokens[--open].text;
+            if (text == ")" || text == "]" || text == "}") ++depth;
+            else if ((text == "(" || text == "[" || text == "{") && depth-- == 0) break;
+        }
+        const auto close = found.after == "..." && tokens[open].text == "("
+            ? detail::bracket_close(tokens, open, tokens.size()) : std::nullopt;
+        if (close) {
+            const auto& op = found.word;
+            const auto left = spaced_text(tokens, open + 1, *postfix);
+            const auto init = *postfix + 2 < *close && tokens[*postfix + 2].text == op;
+            const auto right = init ? spaced_text(tokens, *postfix + 3, *close) : std::string{};
+            const auto name = [&](std::size_t begin, std::size_t end) {
+                return end == begin + 1 && tokens[begin].kind == expression_token_kind::identifier;
+            };
+            found.fold = !init ? "(... " + op + " " + left + ")"
+                : name(*postfix + 3, *close) && !name(open + 1, *postfix)
+                ? left + " " + op + " (... " + op + " " + right + ")"
+                : "(... " + op + " " + left + ") " + op + " " + right;
+        }
         return found;
     }
     if (const auto step = find_address_arithmetic(tree)) return problem("pointer-arithmetic", *step);
@@ -1761,7 +1809,9 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                                     " (-b)'; otherwise remove the space before '" + word + "'"
                               : problem->after == "..."
                               ? "remove the space before '" + word + "'; for a fold over '" +
-                                    word + "', write '(... " + word + " xs)'"
+                                    word + "', write '" +
+                                    (problem->fold.empty() ? "(... " + word + " xs)"
+                                                           : problem->fold) + "'"
                               : "remove the space before '" + word + "'; to " +
                                     (word == "*" ? "multiply" : "take a bitwise and") +
                                     ", write the right operand with postfix operators, as 'a " +

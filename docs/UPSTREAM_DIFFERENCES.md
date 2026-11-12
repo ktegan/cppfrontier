@@ -1393,6 +1393,9 @@ these differences.
 - A line `enum : int { ... };` or `struct : B { } b;`, an unnamed enum or
   class with a base, and `module :private;` are Cpp1; upstream reads them as
   Cpp2 declarations and rejects them.
+- A line that begins with metafunctions before a Cpp2 declaration,
+  `@value S: type = { }`, is Cpp2, where the misplaced metafunction is
+  reported; upstream reads it as Cpp1, which does not compile.
 - A leading UTF-8 byte order mark is skipped; upstream reads the file as Cpp1.
 - `#include "x.h2"` followed by a comment, spaces or the carriage return of
   a CRLF line includes `x.h`; upstream changes the line only when it ends
