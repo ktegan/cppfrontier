@@ -775,6 +775,16 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
         }
     }
     if (const auto passing = parameter_passing_style(token_at(position))) {
+        // In `forward: bool` the word is the passing style, so no name follows.
+        if (position + 1 < end && token_at(position + 1).text == ":") {
+            const auto& text = token_at(position).text;
+            add_diagnostic("invalid-parameter-declaration", diagnostic_severity::error,
+                           token_at(position).span,
+                           "'" + text + "' begins a parameter as its passing style - a parameter "
+                           "named '" + text + "' takes its passing style first, as in 'in " +
+                           text + ": " + syntax_text(position + 2, end) + "'");
+            return false;
+        }
         output.passing = *passing;
         ++position;
     }

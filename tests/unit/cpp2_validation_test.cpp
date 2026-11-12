@@ -1132,6 +1132,15 @@ TEST_CASE("a contract left open is reported at its '('", "[validation][recovery]
 TEST_CASE("an invalid parameter is reported at it", "[validation][recovery][hunt]") {
     CHECK(rejects_once("f: (in x: int, inout) = { }\n", "invalid-parameter-declaration", 1, 16));
     CHECK(rejects_once("f: (a, , b) = { }\n", "invalid-parameter-declaration", 1, 8));
+    // A parameter named after a passing style needs a passing style first.
+    CHECK(rejects_once("f: (x: int, forward: bool) = { }\n", "invalid-parameter-declaration", 1,
+                       13));
+    CHECK(translates("f: (x: int, forward: bool) = { }\n").diagnostics.front().message ==
+          "'forward' begins a parameter as its passing style - a parameter named 'forward' "
+          "takes its passing style first, as in 'in forward: bool'");
+    CHECK(rejects_once("g := :(out: std::vector<int>) = 0;\n", "invalid-parameter-declaration", 1,
+                       8));
+    CHECK(!translates("f: (in forward: bool, copy out: int) = { }\n").has_errors());
 }
 
 TEST_CASE("a statement parameter is not an alias", "[validation][recovery][hunt]") {
