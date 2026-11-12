@@ -97,6 +97,11 @@ public:
     // Unqualified or qualified lookup of `name` at `point`, through enclosing
     // scopes, members of enclosing types, and `using` declarations.
     [[nodiscard]] auto lookup(std::string_view name, scope_point point) const -> const entry*;
+    // The entries of the overload set that `lookup` finds `name` in: those
+    // declared with its name in its scope and, for an unqualified name found
+    // at namespace scope, the members of the namespaces nominated there.
+    [[nodiscard]] auto lookup_overloads(std::string_view name, scope_point point) const
+        -> std::vector<const entry*>;
     // A member of the namespace or type `owner` names, or of the type an alias
     // `owner` names, as for a base.
     [[nodiscard]] auto member(const entry& owner, std::string_view name) const -> const entry*;
@@ -253,8 +258,10 @@ private:
                                    bool qualifier = false, int depth = 0) const -> const entry*;
     [[nodiscard]] auto qualified(std::string_view name, scope_point point, int depth) const
         -> const entry*;
+    // With `set`, also adds the entries of the overload set the name is found in.
     [[nodiscard]] auto unqualified(std::string_view name, scope_point point,
-                                   bool qualifier = false, int depth = 0) const
+                                   bool qualifier = false, int depth = 0,
+                                   std::vector<const entry*>* set = nullptr) const
         -> const entry*;
     [[nodiscard]] auto resolve(const entry& value, int depth) const -> const entry*;
 };

@@ -511,7 +511,7 @@ auto scope_model::find_in(std::size_t scope, std::size_t ordinal, std::string_vi
 }
 
 auto scope_model::unqualified(std::string_view name, scope_point point, bool qualifier,
-                              int depth) const -> const entry* {
+                              int depth, std::vector<const entry*>* set) const -> const entry* {
     // The namespaces that using-directives passed so far name. As in Cpp1, the
     // names of each are visible as if declared in the nearest enclosing
     // namespace that contains both the directive and the namespace it names,
@@ -523,23 +523,49 @@ auto scope_model::unqualified(std::string_view name, scope_point point, bool qua
         }
         return false;
     };
+    const auto add = [&](const entry& found, std::size_t scope) {
+        if (set == nullptr) return;
+        if (ordered(scope)) set->push_back(&found);
+        else std::ranges::copy(overloads(found), std::back_inserter(*set));
+    };
     for (auto scope = point.scope, ordinal = point.ordinal; scope != none;
          ordinal = scopes_[scope].anchor, scope = scopes_[scope].parent) {
-        if (const auto* found = find_in(scope, ordinal, name, qualifier, depth)) return found;
-        if (const auto* found = find_in_bases(scope, name, qualifier, depth)) return found;
+        const auto* found = find_in(scope, ordinal, name, qualifier, depth);
+        if (found == nullptr) found = find_in_bases(scope, name, qualifier, depth);
+        if (found != nullptr) add(*found, found->scope);
+        const auto is_namespace = scopes_[scope].kind == scope_kind::namespace_scope;
+        if (found != nullptr && (set == nullptr || !is_namespace)) return found;
         for (const auto& directive : scopes_[scope].using_namespaces) {
             if ((!ordered(scope) || directive.ordinal <= ordinal) && directive.named != none) {
                 nominated.push_back(directive.named);
             }
         }
-        if (scopes_[scope].kind != scope_kind::namespace_scope) continue;
+        if (!is_namespace) continue;
+        // The overload set also holds the names of the namespaces nominated here.
         for (const auto named : nominated) {
             if (!encloses(scope, named)) continue;
-            if (const auto* found = find_member(named, name, qualifier, depth)) return found;
+            if (const auto* member = find_member(named, name, qualifier, depth)) {
+                if (found == nullptr) found = member;
+                if (set == nullptr) return found;
+                add(*member, member->scope);
+            }
         }
+        if (found != nullptr) return found;
         std::erase_if(nominated, [&](std::size_t named) { return encloses(scope, named); });
     }
     return nullptr;
+}
+
+auto scope_model::lookup_overloads(std::string_view name, scope_point point) const
+    -> std::vector<const entry*> {
+    auto result = std::vector<const entry*>{};
+    if (!point.valid() || name.empty()) return result;
+    if (name.find("::") == std::string_view::npos) {
+        static_cast<void>(unqualified(name, point, false, 0, &result));
+    } else if (const auto* found = lookup(name, point)) {
+        result = overloads(*found);
+    }
+    return result;
 }
 
 auto scope_model::in_type_template(std::size_t scope) const -> bool {

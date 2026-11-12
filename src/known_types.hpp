@@ -83,7 +83,8 @@ public:
     // may be `unseen_function` instead.
     [[nodiscard]] auto callees(const expression_text& text, const expression& call,
                                scope_point point) const -> call_candidates;
-    // The functions of this translation unit, declared in one scope, that `found` names.
+    // The functions of this translation unit that `found` names with the
+    // declarations of its name in its scope, using-declarations included.
     [[nodiscard]] auto overloads(const scope_model::entry* found) const
         -> std::vector<const ir_declaration*>;
 
@@ -105,6 +106,9 @@ private:
         -> std::optional<known_type>;
     [[nodiscard]] auto type_of(const expression_text& text, const expression& node,
                                scope_point point, int depth) const -> std::optional<known_type>;
+    // The functions the entries of an overload set declare or name.
+    [[nodiscard]] auto functions_of(const std::vector<const scope_model::entry*>& set) const
+        -> std::vector<const ir_declaration*>;
     // The overloads a call's callee names, of any number of parameters.
     [[nodiscard]] auto callee_functions(const expression_text& text, const expression& callee,
                                         scope_point point, int depth) const -> call_candidates;
