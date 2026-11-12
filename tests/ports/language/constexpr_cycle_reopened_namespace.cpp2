@@ -1,0 +1,25 @@
+// Source: hello-world.md "Order-independent by default" and functions.md
+// "==" functions: mutually recursive `==` functions in separate blocks of a
+// reopened namespace, one deducing its result type, are defined where they
+// appear, so the later one, which calls the earlier deduced one, is not
+// moved ahead of it; a constant in a type's member that evaluates a function
+// of a later block still moves that function and what it calls ahead.
+// Upstream: emits the definitions in source order, so `U` names `N::u`
+// before its declaration.
+base: int == 2;
+N: namespace = {
+    up: (n: int) -> _ == { if n <= 0 { return 0; } return N::down(n - 1) + 1; }
+}
+N: namespace = {
+    down: (n: int) -> int == { if n <= 0 { return base; } return up(n - 1); }
+}
+U: type = { public a: std::array<int, N::u()> = (); }
+N: namespace = {
+    u: () -> int == N::w() + base;
+}
+N: namespace = {
+    w: () == base * 2;
+}
+main: () = {
+    std::cout << N::up(3) << " " << N::down(4) << " " << U().a.size() << "\n";
+}

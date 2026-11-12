@@ -6127,7 +6127,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 const auto& [function, in_place] = entry.second;
                 const auto at = position(function->span.begin);
                 if (position(user.span.begin) <= at && at < position(user.span.end)) return false;
-                return (moved_objects.contains(function) && moves_defined(*function) &&
+                return (moved_objects.contains(function) &&
+                        (moves_defined(*function) || is_defined_in_place(*function)) &&
                         !declared_ahead.contains(function)) ||
                     (in_place && at < position(user.span.begin));
             };
@@ -6153,13 +6154,16 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                          !(moved_objects.contains(overload) && !declared_ahead.contains(overload)));
                 });
             };
-            const auto declared_only = moves_defined(*object) &&
+            const auto calls_later = object->kind == declaration_kind::function &&
                 (std::ranges::any_of(names_in(rendering.text), [&](const auto& name) {
                     const auto [first, last] = deduced_functions.equal_range(name);
                     return name != object->name && !std::all_of(first, last, defined_before_user);
                 }) || calls_later_overload());
-            // One declared before `user` needs nothing more.
-            if (declared_only && position(object->span.begin) < position(user.span.begin)) {
+            const auto declared_only = moves_defined(*object) && calls_later;
+            // One declared before `user` needs nothing more, nor one defined in
+            // place that is declared ahead.
+            if ((declared_only && position(object->span.begin) < position(user.span.begin)) ||
+                (calls_later && is_defined_in_place(*object))) {
                 return true;
             }
             // Nor before a function it names that is declared in place after it,
