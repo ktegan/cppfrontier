@@ -5059,10 +5059,13 @@ auto check_capture_scopes(const ir_program& program, const scope_model& scopes,
                         return;
                     }
                     reported = true;
+                    const auto pack = named->declared_parameter != nullptr &&
+                        named->declared_parameter->is_variadic;
                     diagnostics.push_back({"invalid-capture", diagnostic_severity::error, span,
                         "'" + value.name() + "' is declared in a function outside the function "
                         "expression where this '$' capture is evaluated - capture it there first, "
-                        "as '" + value.name() + " := " + value.name() + "$;'"});
+                        "as '" + (pack ? value.name() + "_tuple := std::tuple(" + value.name() + "$...);"
+                                       : value.name() + " := " + value.name() + "$;") + "'"});
                     return;
                 }
                 const auto* entry = scopes.lookup(value.name(),
