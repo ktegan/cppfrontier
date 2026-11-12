@@ -2855,7 +2855,7 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
 }
 
 // Likewise a non-member `++` or `--` whose operand is a type declared here
-// that cannot be copied.
+// that cannot be copied, or an alias of one.
 auto mark_free_postfix_counterparts(ir_program& program) -> void {
     static const auto file_scope = ir_declaration{};
     const auto visit = [&](const auto& self, std::vector<ir_declaration>& declarations,
@@ -2872,6 +2872,10 @@ auto mark_free_postfix_counterparts(ir_program& program) -> void {
             }
             const auto* type = find_type_declaration(program, scope, &scope,
                                                      declaration.parameters.front().type);
+            // An alias names the type it aliases, as `score: type == score_t;`.
+            for (auto depth = 0; type != nullptr && !type->alias.empty() && depth < 8; ++depth) {
+                type = find_type_declaration(program, scope, &scope, parse_type(type->alias));
+            }
             declaration.omits_postfix = type != nullptr && is_noncopyable(*type);
         }
     };
