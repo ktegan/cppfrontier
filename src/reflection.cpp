@@ -494,15 +494,10 @@ auto generate_value_set(ir_program& program, ir_declaration& type) -> void {
     std::erase_if(conversions, [](const ir_declaration* conversion) {
         return conversion->generates_no_assignment;
     });
+    // Each converting constructor gives its own assignment, so constructors
+    // that differ in passing style or constraints give overloads.
     for (const auto* conversion : conversions) {
-        const auto source_type = render_cpp1_type(conversion->parameters[1].type);
-        const auto has_conversion_assignment = std::any_of(
-            generated.begin(), generated.end(), [&](const ir_declaration& member) {
-                return is_assignment(member) && member.parameters.size() == 2 &&
-                    !is_assignment_with_that(member) &&
-                    render_cpp1_type(member.parameters[1].type) == source_type;
-            });
-        if (!has_assignment_from(type, source_type) && !has_conversion_assignment) {
+        if (!has_assignment_from(type, render_cpp1_type(conversion->parameters[1].type))) {
             generated.push_back(make_value_set_member(
                 *conversion, type,
                 ir_declaration::special_member_kind::copy_assignment));
@@ -1436,6 +1431,15 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
         if (!member.generated_by.empty()) {
             combination_error(diagnostics, declaration, "union", member);
             return false;
+        }
+        // An alternative may not be named like a member the union generates
+        // beside the accessors, which its accessors would clash with.
+        if (member.name == "_storage" || member.name == "_discriminator" ||
+            member.name == "_destroy" || member.name == "_take") {
+            error("metafunction-reserved-name", member.span,
+                  "in a '@union' type, the name '" + member.name + "' is reserved for use by "
+                  "the '@union' implementation");
+            return true;
         }
         if (member.name.starts_with("is_") || member.name.starts_with("set_")) {
             error("union-alternative-name", member.span,

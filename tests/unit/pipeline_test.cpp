@@ -2039,8 +2039,8 @@ TEST_CASE("converting assignments set members in declaration order",
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
-    CHECK(result.cpp1.find("v = std::vector<int>{1, 2, 3}; s = std::string{}; \n#line 6\n"
-                           "    n = x; m = 6; ") != std::string::npos);
+    CHECK(result.cpp1.find("#line 6\n    v = std::vector<int>{1, 2, 3}; s = std::string{}; "
+                           "n = x; m = 6; ") != std::string::npos);
 }
 
 TEST_CASE("function parameter packs and fold expressions", "[pipeline][misc-fixes]") {
@@ -3490,8 +3490,8 @@ TEST_CASE("constructors and assignments set members in declaration order",
         "main: () = { x: X = \"v\"; x = \"w\"; std::cout << x.a << x.b << x.c; }\n");
     INFO(cpp1);
     CHECK(cpp1.find("X::X(std::string&& v) \n    : b{CPP2_FORWARD(v)} {") != std::string::npos);
-    CHECK(cpp1.find("a = 1; b = CPP2_FORWARD(v); c = 3; \n    std::cout << \"body \";") !=
-          std::string::npos);
+    CHECK(cpp1.find("#line 6\n    a = 1; \n    b = CPP2_FORWARD(v); c = 3; \n"
+                    "    std::cout << \"body \";") != std::string::npos);
     CHECK(run_mixed_program(cpp1, "member-order") == "body body 1w4");
 
     const auto rejected = cppfrontier::translator{}.translate_source(

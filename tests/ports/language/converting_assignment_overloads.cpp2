@@ -1,0 +1,59 @@
+// Source: types.md "(A)ssignment, A3": each converting constructor generates
+// the assignment from its parameter, unless an assignment from that type is
+// written.
+// Exercises: constructors from one type that differ only in passing style,
+// `move x` and `x`, or only in their constraints each give an assignment, so
+// an lvalue takes the copy and an rvalue the move, and each constraint
+// selects its own; a written assignment from the type keeps every constructor
+// from it from generating one.
+#include <concepts>
+#include <iostream>
+#include <string>
+
+text: type = {
+    public how: std::string = "";
+    operator=: (out this, move x: std::string) = { how = "move " + x; }
+    operator=: (out this, x: std::string) = { how = "copy " + x; }
+}
+
+number: type = {
+    public how: std::string = "";
+    operator=: <U> (out this, x: U) requires std::integral<U> = { how = "integral " + std::to_string(x); }
+    operator=: <U> (out this, x: U) requires std::floating_point<U> = { how = "floating " + std::to_string(x); }
+}
+
+holder: <V> type = {
+    public how: std::string = "";
+    operator=: (out this, x: V) = { how = "in"; _ = x; }
+    operator=: (out this, move x: V) = { how = "move"; _ = x; }
+}
+
+written: type = {
+    public how: std::string = "";
+    operator=: (out this, x: std::string) = { how = "copy " + x; }
+    operator=: (out this, move x: std::string) = { how = "move " + x; }
+    operator=: (inout this, x: std::string) = { how = "assigned " + x; }
+}
+
+main: () = {
+    s: std::string = "s";
+    t: text = s;
+    std::cout << t.how << "\n";
+    t = s;
+    std::cout << t.how << "\n";
+    t = std::string("r");
+    std::cout << t.how << "\n";
+    n: number = 1;
+    n = 2.5;
+    std::cout << n.how << "\n";
+    n = 3;
+    std::cout << n.how << "\n";
+    h: holder<std::string> = s;
+    std::cout << h.how << "\n";
+    h = std::string("x");
+    std::cout << h.how << "\n";
+    w: written = std::string("w");
+    std::cout << w.how << "\n";
+    w = std::string("v");
+    std::cout << w.how << " " << s << "\n";
+}

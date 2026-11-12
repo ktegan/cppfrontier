@@ -3601,13 +3601,17 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 : line_pieces{});
         const auto member_initializers = joined_text(initialization.pieces);
         const auto checks_before_assignments = !declaration.that_assignments.empty();
-        // Each on the line of the statement it replaces.
+        // Each on the line of the statement it replaces; one that replaces none
+        // continues the line before it, the declaration's for the first.
         auto that_assignment_lines = line_pieces{};
         const auto sources = initializer_sources{declaration};
         for (const auto& assignment : declaration.that_assignments) {
             const auto text = initializer_value(assignment);
             const auto* source = sources.find(assignment);
-            that_assignment_lines.emplace_back(statement_line(declaration, source), "");
+            that_assignment_lines.emplace_back(
+                source != nullptr ? statement_line(declaration, source)
+                    : that_assignment_lines.empty() ? declaration.span.begin.line : 0,
+                "");
             auto& that_assignments = that_assignment_lines.back().second;
             const auto uses = initializer_last_uses(source, expression_options);
             auto options = expression_options;
