@@ -420,7 +420,9 @@ translation test alone does not establish compatibility.
   `_` out type is `auto x_` with the prolog `auto x = cpp2::impl::out(x_);`,
   or `auto x` in a constructor, whose member initializers may initialize it.
   `inout` lowers to `T&`, `move` to `&&`, and `forward` to `auto&&`. A typed
-  `forward` parameter also emits upstream's convertibility constraint.
+  `forward` parameter also emits upstream's convertibility constraint, except
+  that one whose type names a template parameter of the function, or is marked
+  `type`, lowers to `T&&`.
   Parameter names share the contextual declaration rules; a passing-style word
   is consumed as a style and cannot also be a bare parameter name. A parameter
   named `_` lowers to a deterministic `[[maybe_unused]] unnamed_param_N` and is
@@ -720,8 +722,9 @@ absence of Cpp1 type information.
   spelling or belongs to the upstream `cpp2_<name>` escape set. Names such as
   `return` or `namespace`, which upstream can parse but cannot emit as valid
   Cpp1, are rejected with a diagnostic instead of producing invalid output.
-- `forward` parameters use `auto&&`; they are forwarded with `CPP2_FORWARD`
-  by an explicit `forward x` argument and at their definite last use.
+- `forward` parameters use `auto&&` (or `T&&`, see above); they are forwarded
+  with `CPP2_FORWARD` by an explicit `forward x` argument and at their
+  definite last use.
 - The emitter is intentionally text-oriented. `is`, `as`, `new`, subscripts
   (bounds-checked unless `-no-subscript-checks`), pointer dereferences
   (null-checked unless `-no-null-checks`), chained comparisons, and UFCS calls
