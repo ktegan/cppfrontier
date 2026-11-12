@@ -2400,3 +2400,10 @@ TEST_CASE("a tuple pattern is not reported as a value when a later alternative d
     REQUIRE(result.diagnostics.size() == 1);
     CHECK(result.diagnostics.front().span.begin.line == 3);
 }
+
+TEST_CASE("flow errors are dropped in a function with a syntax error after a function expression",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    m: int;\n    k := :() = 1;\n    w := k();\n"
+                       "    m = w +;\n    std::cout << m;\n}\n",
+                       "incomplete-expression", 5, 11));
+}

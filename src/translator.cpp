@@ -419,12 +419,18 @@ translation_result translator::translate_source(const std::string& source_data,
         reserve_template_parameters(reserve_template_parameters, declaration);
     }
     // A declaration has the tokens up to the next one, which recovery from
-    // its error skips.
+    // its error skips; the declarations generated for function expressions
+    // follow the source, within the declarations that hold them.
     auto recovered = std::vector<source_span>{};
-    for (auto index = std::size_t{0}; index < program.declarations.size(); ++index) {
-        auto span = program.declarations[index].span;
-        if (index + 1 < program.declarations.size()) {
-            span.end = program.declarations[index + 1].span.begin;
+    const auto& declarations = program.declarations;
+    for (auto index = std::size_t{0}; index < declarations.size(); ++index) {
+        auto span = declarations[index].span;
+        auto next = index + 1;
+        while (next < declarations.size() && is_function_expression_name(declarations[next].name)) {
+            ++next;
+        }
+        if (next < declarations.size() && !is_function_expression_name(declarations[index].name)) {
+            span.end = declarations[next].span.begin;
         }
         if (std::any_of(result.diagnostics.begin(), result.diagnostics.end(),
                         [&](const diagnostic& value) {
