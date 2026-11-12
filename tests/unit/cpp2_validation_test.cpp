@@ -2441,3 +2441,14 @@ TEST_CASE("a brace left open is not reported with an earlier function expression
                        "h: (n: int) -> int = n + std::vector<int{int)> {\n    is _ = 1;\n};\n",
                        "unmatched-open-brace", 2, 41));
 }
+
+TEST_CASE("a qualifier with no type in a template argument is reported at the qualifier",
+          "[validation][recovery][hunt]") {
+    const auto result = translates("\nf: (p: std::span<const >) -> int = 0;\n");
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics.front().code == "nested-wildcard");
+    CHECK(result.diagnostics.front().span.begin.line == 2);
+    CHECK(result.diagnostics.front().span.begin.column == 18);
+    CHECK(result.diagnostics.front().message.starts_with(
+        "'const' with no type after it deduces '_', which cannot be part of a template argument"));
+}

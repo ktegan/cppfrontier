@@ -638,8 +638,14 @@ auto token_cursor::check_type_parts(const type_id& type, bool placeholder, bool 
     if (type.kind == type_kind::deduced) {
         const auto* constraint = type.constraint();
         if (!placeholder) {
+            // A qualifier with no type after it, as `const`, omits the `_`.
+            const auto written = type.span.begin.line == 0 ? type.text
+                                                            : source_at(type.span.begin, type.span.end);
             add_diagnostic("nested-wildcard", diagnostic_severity::error, type.span,
-                           "'" + type.text + "' cannot be part of a template argument, a type "
+                           (written == type.text ? "'" + type.text + "'"
+                                                 : "'" + written + "' with no type after it "
+                                                   "deduces '_', which") +
+                           " cannot be part of a template argument, a type "
                            "operator or a function type's parameter; only a declared type, "
                            "its pointee or a function type's return type can be deduced");
         }
