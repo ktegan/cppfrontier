@@ -2883,7 +2883,8 @@ auto declaration_path(const std::vector<ir_declaration>& declarations,
 // The declaration of the type named `type` as seen from `type_scope`, declared
 // in `parent` (null at file scope): a nested type, one declared beside it, or
 // one at file scope; a qualified name descends from where its first component
-// is found. An alias names the type it aliases, as `score: type == score_t;`.
+// is found. An alias names the type it aliases, as `score: type == score_t;`,
+// and a using-declaration the type it names, as `using lib::score;`.
 // Null when no such type is declared in this translation unit.
 auto find_type_declaration(const ir_program& program, const ir_declaration& type_scope,
                            const ir_declaration* parent, const type_id& type, int depth = 0)
@@ -2891,12 +2892,20 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
     if (type.kind != type_kind::name || type.components.empty()) return nullptr;
     // A type, or every declaration of a namespace, since a namespace may be reopened.
     using scope = std::vector<const ir_declaration*>;
-    const auto find_in = [](const scope& within, std::string_view name) -> scope {
+    const auto declares = [](const ir_declaration& candidate, std::string_view name) {
+        return candidate.kind == declaration_kind::using_declaration
+            ? candidate.using_name.ends_with("::" + std::string{name})
+            : candidate.name == name;
+    };
+    const auto find_in = [&](const scope& within, std::string_view name) -> scope {
         auto result = scope{};
         for (const auto* declaration : within) {
             for (const auto& candidate : declaration->members) {
-                if (candidate.name != name) continue;
-                if (candidate.kind == declaration_kind::type) return {&candidate};
+                if (!declares(candidate, name)) continue;
+                if (candidate.kind == declaration_kind::type ||
+                    candidate.kind == declaration_kind::using_declaration) {
+                    return {&candidate};
+                }
                 if (candidate.kind == declaration_kind::namespace_node) result.push_back(&candidate);
             }
         }
@@ -2917,8 +2926,11 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
     const auto at_file_scope = [&](std::string_view name) {
         auto result = scope{};
         for (const auto& candidate : program.declarations) {
-            if (candidate.name != name) continue;
-            if (candidate.kind == declaration_kind::type) return scope{&candidate};
+            if (!declares(candidate, name)) continue;
+            if (candidate.kind == declaration_kind::type ||
+                candidate.kind == declaration_kind::using_declaration) {
+                return scope{&candidate};
+            }
             if (candidate.kind == declaration_kind::namespace_node) result.push_back(&candidate);
         }
         return result;
@@ -2929,6 +2941,27 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
             : enclosing.empty() ? at_file_scope(step->name) : find_in(enclosing.back(), step->name);
         enclosing.push_back(within.empty() ? scope{step} : std::move(within));
     }
+    // The type that an alias's value or a using-declaration's target names,
+    // seen from where it is declared.
+    const auto named = [&](const ir_declaration& value) -> const ir_declaration* {
+        if (depth >= 8) return nullptr;
+        const auto value_path = declaration_path(program.declarations, value);
+        const auto* value_parent = value_path.size() < 2 ? nullptr : value_path[value_path.size() - 2];
+        return find_type_declaration(program,
+            value_parent != nullptr && value_parent->kind == declaration_kind::type ? *value_parent
+                                                                                    : value,
+            value_parent,
+            parse_type(value.kind == declaration_kind::using_declaration ? value.using_name
+                                                                         : value.alias),
+            depth + 1);
+    };
+    const auto through_using = [&](scope value) {
+        if (value.size() != 1 || value.front()->kind != declaration_kind::using_declaration) {
+            return value;
+        }
+        const auto* target = named(*value.front());
+        return target != nullptr ? scope{target} : scope{};
+    };
     const auto& first = type.components.front().identifier;
     auto found = type.is_global ? scope{} : find_in({&type_scope}, first);
     for (auto within = enclosing.rbegin(); found.empty() && !type.is_global &&
@@ -2936,20 +2969,14 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
         found = find_in(*within, first);
     }
     if (found.empty()) found = at_file_scope(first);
+    found = through_using(std::move(found));
     for (auto position = std::size_t{1}; !found.empty() && position < type.components.size();
          ++position) {
-        found = find_in(found, type.components[position].identifier);
+        found = through_using(find_in(found, type.components[position].identifier));
     }
     if (found.size() != 1 || found.front()->kind != declaration_kind::type) return nullptr;
     const auto& alias = *found.front();
-    if (alias.alias.empty()) return &alias;
-    if (depth >= 8) return nullptr;
-    // Its value is seen from where the alias is declared.
-    const auto alias_path = declaration_path(program.declarations, alias);
-    const auto* alias_parent = alias_path.size() < 2 ? nullptr : alias_path[alias_path.size() - 2];
-    return find_type_declaration(program,
-        alias_parent != nullptr && alias_parent->kind == declaration_kind::type ? *alias_parent : alias,
-        alias_parent, parse_type(alias.alias), depth + 1);
+    return alias.alias.empty() ? &alias : named(alias);
 }
 
 // Likewise a non-member `++` or `--` whose operand is a type declared here

@@ -302,7 +302,7 @@ entry here is the reference for its exact rules and implementation.
   `@delegate<member, f, g>` forwards only those (one it cannot forward is
   `delegate-not-forwardable`), and a name two `@delegate`s would forward is
   `delegate-ambiguous`. The member's type must be a non-template type of this
-  translation unit, or an alias of one (`delegate-unknown-type`,
+  translation unit, or an alias or using-declaration of one (`delegate-unknown-type`,
   `delegate-template-type`).
   Touches `src/reflection.cpp` (`apply_delegate`).
 - [`use-after-move`](experiments/use-after-move.md) (none): a flow analysis beside definite initialization in
