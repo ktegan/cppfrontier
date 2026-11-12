@@ -234,6 +234,11 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   (`condition_typed_values` port). Upstream rejects it.
 - `return;` is accepted in a function declared `-> void`, as functions.md
   allows; upstream rejects it.
+- `decltype(x)` of a deferred local or an `out` parameter is its declared
+  type, also in the signature or `requires` clause of a function expression
+  and, for an `out` parameter, in its own function's signature. Upstream's is
+  `T&` from `x.value()`, so `y: decltype(x) = 5;` does not compile, and it
+  rejects the mention in a signature as a use before initialization.
 - A `-> forward const T` member of an `in this` receiver returns
   `T const&`; upstream adds the receiver's `const` again, `int const const&`,
   which does not compile.
@@ -681,9 +686,6 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   an initializer is in every scope, and a namespace alias's value that is not
   a namespace name is `invalid-namespace-alias`; upstream emits
   `inline constexpr auto f = 3 +;` and `namespace m = std x;`.
-- `decltype(x)` of a deferred local or an `out` parameter is its declared
-  type; upstream's is `T&` from `x.value()`, so `y: decltype(x) = 5;` does
-  not compile.
 - A data member may hold a nested type defined after it (`a: inner = ();`
   before `inner: type`), and a nested type may derive from or hold its
   enclosing type, being defined after it (`struct expr::lit : public expr`);
@@ -759,10 +761,6 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   not compile.
 - An `inspect` alternative after an unguarded `is _` can never be chosen and
   is `unreachable-alternative`; upstream emits Cpp1 that does not compile.
-- `decltype(x)` of a deferred local or `out` parameter in the signature or
-  `requires` clause of a function expression, or of an `out` parameter in its
-  own function's signature, is the declared type of `x`; upstream rejects the
-  mention as a use before initialization.
 - `not` at the end of a line or before a comment is the operator `!`, as
   `not` followed by any other whitespace is. Upstream lexes it as a name
   there.
