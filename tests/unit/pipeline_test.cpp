@@ -4797,6 +4797,26 @@ TEST_CASE("a function expression in a member function captures this only to name
           std::string::npos);
 }
 
+TEST_CASE("an interpolation in a function expression names a member as its text does",
+          "[pipeline][captures][interpolation][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "m: type = {\n"
+        "    public s: std::string = ();\n"
+        "    size: (this) -> int = 7;\n"
+        "    h: (this) = {\n"
+        "        a := :(x: m) -> std::string = \"(x.s)$ (x.size())$ (sizeof(s))$\";\n"
+        "        b := :() -> std::string = \"(s)$\";\n"
+        "        c := :() -> std::string = \"(size())$\";\n"
+        "        std::cout << a(this) << b() << c();\n"
+        "    }\n"
+        "}\n");
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    CHECK(result.cpp1.find("auto a {[](cpp2::impl::in<m> x)") != std::string::npos);
+    CHECK(result.cpp1.find("auto b {[this]()") != std::string::npos);
+    CHECK(result.cpp1.find("auto c {[this]()") != std::string::npos);
+}
+
 TEST_CASE("a function expression that names a member only in an unevaluated operand "
           "captures nothing", "[pipeline][hunt]") {
     const auto result = cppfrontier::translator{}.translate_source(

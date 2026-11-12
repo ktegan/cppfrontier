@@ -6572,65 +6572,77 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             }
             return names_member(value.text, value.span.begin);
         };
-        // `x.f(args)`, with `call` at its `(`, is the member call when `f`
-        // finds only member functions with `this` that do not take `x, args`.
-        const auto only_member_calls = [&](const token& value, auto call) {
-            if ((*call)->text != "(") return false;
-            auto count = std::size_t{1};
-            auto depth = 0;
-            auto empty = true;
-            for (auto current = std::next(call); current != source_tokens.end(); ++current) {
-                const auto& text = (*current)->text;
-                if (depth == 0 && (text == ")" || text == "]" || text == "}")) break;
-                if (text == "(" || text == "[" || text == "{") ++depth;
-                else if (text == ")" || text == "]" || text == "}") --depth;
-                else if (depth == 0 && text == "...") return false;
-                if (depth == 0 && text == ",") {
-                    empty = true;
+        // Whether a token of [begin, end), each `token_of(iterator)`, needs `this`.
+        auto pending = std::vector<token>{};
+        const auto scan = [&](auto begin, auto end, auto token_of) {
+            // `x.f(args)`, with `call` at its `(`, is the member call when `f`
+            // finds only member functions with `this` that do not take `x, args`.
+            const auto only_member_calls = [&](const token& value, auto call) {
+                if (token_of(call).text != "(") return false;
+                auto count = std::size_t{1};
+                auto depth = 0;
+                auto empty = true;
+                for (auto current = std::next(call); current != end; ++current) {
+                    const auto& text = token_of(current).text;
+                    if (depth == 0 && (text == ")" || text == "]" || text == "}")) break;
+                    if (text == "(" || text == "[" || text == "{") ++depth;
+                    else if (text == ")" || text == "]" || text == "}") --depth;
+                    else if (depth == 0 && text == "...") return false;
+                    if (depth == 0 && text == ",") {
+                        empty = true;
+                        continue;
+                    }
+                    if (empty) ++count;
+                    empty = false;
+                }
+                const auto* found = scopes.lookup(value.text, scopes.at(value.span.begin));
+                if (found != nullptr) found = scopes.resolve(*found);
+                return found != nullptr && scopes.no_member_takes(*found, count);
+            };
+            for (auto current = begin; current != end; ++current) {
+                const auto& value = token_of(current);
+                const auto next = std::next(current);
+                if (current != begin && token_of(std::prev(current)).text == "." &&
+                    (next == end ||
+                     (token_of(next).text != "(" && token_of(next).text != "<") ||
+                     only_member_calls(value, next))) {
                     continue;
                 }
-                if (empty) ++count;
-                empty = false;
+                // An unevaluated operand needs no capture.
+                if (next != end && token_of(next).text == "(" &&
+                    (value.text == "decltype" || value.text == "type_of" ||
+                     value.text == "sizeof" || value.text == "alignof" ||
+                     value.text == "noexcept")) {
+                    current = next;
+                    for (auto depth = 0; current != end; ++current) {
+                        const auto& text = token_of(current).text;
+                        depth += text == "(" ? 1 : text == ")" ? -1 : 0;
+                        if (depth == 0) break;
+                    }
+                    if (current == end) break;
+                    continue;
+                }
+                if (needs_this(value)) return true;
+                if (value.kind == token_kind::string_literal) pending.push_back(value);
             }
-            const auto* found = scopes.lookup(value.text, scopes.at(value.span.begin));
-            if (found != nullptr) found = scopes.resolve(*found);
-            return found != nullptr && scopes.no_member_takes(*found, count);
+            return false;
         };
-        auto pending = std::vector<token>{};
         const auto first = std::lower_bound(source_tokens.begin(), source_tokens.end(),
             at(lambda.span.begin), [&](const token* value, const auto& position) {
                 return at(value->span.begin) < position;
             });
-        for (auto current = first; current != source_tokens.end() &&
-             at((*current)->span.begin) <= at(lambda.span.end); ++current) {
-            const auto& value = **current;
-            const auto next = std::next(current);
-            if (current != first && (*std::prev(current))->text == "." &&
-                (next == source_tokens.end() ||
-                 ((*next)->text != "(" && (*next)->text != "<") ||
-                 only_member_calls(value, next))) {
-                continue;
-            }
-            // An unevaluated operand needs no capture.
-            if (next != source_tokens.end() && (*next)->text == "(" &&
-                (value.text == "decltype" || value.text == "type_of" || value.text == "sizeof" ||
-                 value.text == "alignof" || value.text == "noexcept")) {
-                current = next;
-                for (auto depth = 0; current != source_tokens.end(); ++current) {
-                    depth += (*current)->text == "(" ? 1 : (*current)->text == ")" ? -1 : 0;
-                    if (depth == 0) break;
-                }
-                if (current == source_tokens.end()) break;
-                continue;
-            }
-            if (needs_this(value)) return true;
-            if (value.kind == token_kind::string_literal) pending.push_back(value);
+        const auto last = std::upper_bound(first, source_tokens.end(),
+            at(lambda.span.end), [&](const auto& position, const token* value) {
+                return position < at(value->span.begin);
+            });
+        if (scan(first, last, [](auto current) -> const token& { return **current; })) {
+            return true;
         }
         for (auto index = std::size_t{0}; index < pending.size(); ++index) {
             for (auto& part : parser_detail::interpolation_tokens(pending[index])) {
-                for (auto& value : part) {
-                    if (needs_this(value)) return true;
-                    if (value.kind == token_kind::string_literal) pending.push_back(std::move(value));
+                if (scan(part.begin(), part.end(),
+                         [](auto current) -> const token& { return *current; })) {
+                    return true;
                 }
             }
         }
