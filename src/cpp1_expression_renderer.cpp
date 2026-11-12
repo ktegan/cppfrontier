@@ -1436,11 +1436,11 @@ private:
 
     // An inspect alternative's value initializes the result type, as `:T = value`
     // does, so a list `(a, b)`, `()` or `((a, b))` is `T{a, b}`, `T{}` or
-    // `T{{a, b}}`.
+    // `T{{a, b}}`, and `(xs...)` is `T{xs...}`.
     auto alternative_value(const expression& value, const type_id& type) -> std::string {
-        const auto is_list = [](const auto& self, const expression& node) -> bool {
-            return node.kind == expression_kind::group &&
-                (node.children.size() != 1 || self(self, node.children.front()));
+        const auto is_list = [&](const auto& self, const expression& node) -> bool {
+            return is_list_group(*tokens_, node) ||
+                (node.kind == expression_kind::group && self(self, node.children.front()));
         };
         return is_list(is_list, value) ? value_initialized(type, inner(value)) : render(value);
     }
