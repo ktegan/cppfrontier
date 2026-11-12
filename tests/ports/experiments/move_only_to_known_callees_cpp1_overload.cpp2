@@ -1,0 +1,24 @@
+// flags: -experiment=move-only-to-known-callees
+// Source: docs/experiments/move-only-to-known-callees.md. A Cpp1 line
+// declares `f(T&, int)`, an overload of the Cpp2 `f: (copy t: T, x: double)`
+// that the translator does not see, so the callee of `f(t, 1)` is not known
+// to take `t` by value and `t` is not moved: the lvalue calls the Cpp1 `f`,
+// the better match, as without the move.
+#include <iostream>
+
+T: type = {
+    public v: int = 0;
+    operator=: (out this, x: int) = { v = x; }
+    operator=: (out this, that) = { v = that.v; std::cout << "copy "; }
+    operator=: (out this, move that) = { v = that.v; std::cout << "move "; }
+}
+void f(T& t, int x) { t.v += x; std::cout << "Cpp1 f " << t.v << "\n"; }
+f: (copy t: T, x: double) = std::cout << "Cpp2 f " << t.v << "\n";
+g: (copy t: T) = std::cout << "g " << t.v << "\n";
+
+main: () = {
+    t: T = (1);
+    f(t, 1);
+    u: T = (3);
+    g(u);
+}

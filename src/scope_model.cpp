@@ -778,6 +778,13 @@ auto scope_model::enclosing_type(scope_point point) const -> const entry* {
     return nullptr;
 }
 
+auto scope_model::enclosing_namespace(std::size_t scope) const -> std::size_t {
+    while (scope != none && scopes_[scope].kind != scope_kind::namespace_scope) {
+        scope = scopes_[scope].parent;
+    }
+    return scope;
+}
+
 auto scope_model::in_template(scope_point point) const -> bool {
     for (auto scope = point.scope; scope != none; scope = scopes_[scope].parent) {
         for (const auto& [name, found] : scopes_[scope].names) {

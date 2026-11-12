@@ -977,7 +977,12 @@ leaves open.
   virtual function, which has no ref-qualifier, as `grow(x)` for
   `grow: (inout s: std::string)`, the call is `inout-last-use`, which
   names the fix, unless a Cpp1 line or directive holds the function's name,
-  which may declare an overload that takes the moved argument. A UFCS call `x.f()` is diagnosed only for `x` of a
+  which may declare an overload that takes the moved argument. When ordinary
+  lookup finds only namespace functions, or none, argument-dependent lookup
+  adds the functions of that name of the namespace of each argument's type:
+  of a fundamental type none, of a type declared here without bases or
+  template arguments its namespace, and of any other type every namespace,
+  or, where ordinary lookup finds none, functions the translator cannot see. A UFCS call `x.f()` or `x.f<T>()` is diagnosed only for `x` of a
   fundamental or pointer type or a type this translation unit declares
   with bases it declares: another type, such as `std::string`, may have a
   member `f`. A

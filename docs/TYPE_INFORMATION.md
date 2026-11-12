@@ -53,8 +53,8 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   `std::string` read as `CPP2_FORWARD(s)` in the output.
 - **Callee parameters are not known.** A last-use argument is moved whatever
   the parameter is. A last use passed to a non-const lvalue reference
-  parameter (`std::exchange(x, 0)`, an `inout` parameter of a local function
-  expression) does not compile; one passed to an `inout` parameter of a
+  parameter (`std::exchange(x, 0)`, an `inout` parameter of a function
+  expression called through a `std::function`) does not compile; one passed to an `inout` parameter of a
   function declared here is `inout-last-use`. A later mention (`_ = x;`) is
   the workaround. The `move-only-to-known-callees`
   experiment moves only into callees known to take the argument by value or
@@ -161,7 +161,11 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   its scope's, and the name before `::` finds only a namespace or a type,
   through an alias of one (of a specialization, `B: type == B_t<int>`, the
   template's members). `x.m` resolves only through `this` or an object whose
-  declared type names a Cpp2 type or an alias of one. Overloads, ADL, members
+  declared type names a Cpp2 type or an alias of one. For a call's
+  candidates, argument-dependent lookup searches the namespace of an
+  argument of a type declared here without bases or template arguments, and
+  every namespace for an argument of another type that is not fundamental,
+  unless ordinary lookup finds no function here. Overloads, other ADL, members
   of other bases and Cpp1 declarations, a Cpp1 `using namespace` line
   included, are not modeled.
 - **Named arguments and by-name parameters** are not provided. They need the
@@ -222,9 +226,11 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
 - **Captures are always `mutable`.** A capture may be changed by a non-const
   member call (`rng$()`) that cannot be told apart from a const one, so a
   capturing function expression is `mutable` whether or not it writes one.
-- **Calls through a local function expression** do not see its parameters,
-  so a last-use argument to its `inout` parameter is moved (see "Callee
-  parameters are not known").
+- **Calls through a function expression** see its parameters when it is
+  called where it appears or through an object of a deduced type that it
+  initializes, `f := :(inout t: T) = ...`. Through any other object, as
+  `f: std::function<void(T&)> = ...` or a copy `g := f;`, a last-use argument
+  to its `inout` parameter is moved (see "Callee parameters are not known").
 
 ## `is`, `as` and `inspect`
 

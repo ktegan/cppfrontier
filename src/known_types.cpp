@@ -72,6 +72,10 @@ known_types::known_types(const ir_program& program, const scope_model& scopes)
         if (value.symbol == invalid_symbol) return;
         const auto scope = scopes.outside(value.symbol).scope;
         if (scope != scope_point::none) functions_[{scope, value.name}].push_back(&value);
+        if (value.scope == declaration_scope::file ||
+            value.scope == declaration_scope::namespace_scope) {
+            namespace_functions_[value.name].push_back(&value);
+        }
     }, [&](const statement& value) {
         if (const auto* block = std::get_if<statement::block_form>(&value.form)) {
             for (const auto& parameter : block->parameters) {
@@ -195,7 +199,7 @@ auto known_types::type_of(const expression_text& text, const expression& node, s
                 return known_type{parse_type(tokens, callee.first, callee.last), point};
             }
         }
-        const auto found = callee_functions(text, callee, point, depth + 1);
+        const auto found = callee_functions(text, node, point, depth + 1);
         const auto& functions = found.functions;
         if (found.unseen_function || functions.empty() || functions.front()->type.is_wildcard()) {
             return std::nullopt;
@@ -207,7 +211,8 @@ auto known_types::type_of(const expression_text& text, const expression& node, s
                     scopes_.outside(functions.front()->symbol).scope;
         };
         if (!std::ranges::all_of(functions, same_type)) return std::nullopt;
-        return known_type{functions.front()->type, scopes_.outside(functions.front()->symbol)};
+        // The return type is named where the function's template parameters are seen.
+        return known_type{functions.front()->type, scopes_.inside(functions.front()->symbol)};
     }
     default:
         return std::nullopt;
@@ -273,21 +278,103 @@ auto known_types::functions_of(const std::vector<const scope_model::entry*>& set
     return result;
 }
 
-auto known_types::callee_functions(const expression_text& text, const expression& callee,
+auto known_types::associated_namespaces(const expression_text& text, const expression& call,
+                                        scope_point point, int depth) const
+    -> std::optional<std::vector<std::size_t>> {
+    auto arguments = std::vector<const expression*>{};
+    const auto& callee = call.children.front();
+    if (callee.kind == expression_kind::member) arguments.push_back(&callee.children.front());
+    for (auto index = std::size_t{1}; index < call.children.size(); ++index) {
+        const auto* node = &call.children[index];
+        if (node->kind == expression_kind::argument && !node->children.empty()) {
+            node = &node->children.front();
+        }
+        arguments.push_back(node);
+    }
+    auto result = std::vector<std::size_t>{};
+    for (const auto* argument : arguments) {
+        const auto type = type_of(text, *argument, point, depth + 1);
+        if (!type) return std::nullopt;
+        if (type->type.core().kind == type_kind::fundamental) continue;
+        // A type of Cpp1 code may alias any type, and a template's arguments
+        // and a type's bases add their namespaces.
+        const auto* declared = declared_type(*type);
+        if (declared != nullptr) declared = scopes_.aliased(*declared);
+        if (declared == nullptr || declared->is_template || !declared->bases.empty() ||
+            std::ranges::any_of(type->type.core().components,
+                                &type_name_component::has_arguments)) {
+            return std::nullopt;
+        }
+        result.push_back(scopes_.enclosing_namespace(declared->scope));
+    }
+    return result;
+}
+
+auto known_types::unqualified_functions(const expression_text& text, const expression& call,
+                                        const std::string& name, scope_point point,
+                                        int depth) const -> std::vector<const ir_declaration*> {
+    const auto set = scopes_.lookup_overloads(name, point);
+    auto result = functions_of(set);
+    // Argument-dependent lookup adds the functions of the namespaces of the
+    // argument types, unless ordinary lookup finds a member, a local or an object.
+    const auto adl = name.find("::") == std::string::npos &&
+        std::ranges::all_of(set, [&](const scope_model::entry* entry) {
+            const auto* found = scopes_.resolve(*entry);
+            return found != nullptr && found->kind == entry_kind::function;
+        }) &&
+        std::ranges::all_of(result, [](const ir_declaration* function) {
+            return function->scope == declaration_scope::file ||
+                function->scope == declaration_scope::namespace_scope;
+        });
+    const auto others = namespace_functions_.find(name);
+    if (!adl || others == namespace_functions_.end() ||
+        std::ranges::all_of(others->second, [&](const ir_declaration* function) {
+            return std::ranges::find(result, function) != result.end();
+        })) {
+        return result;
+    }
+    const auto add = [&](const std::vector<const ir_declaration*>& functions) {
+        for (const auto* function : functions) {
+            if (std::ranges::find(result, function) == result.end()) result.push_back(function);
+        }
+    };
+    if (const auto namespaces = associated_namespaces(text, call, point, depth)) {
+        for (const auto scope : *namespaces) {
+            if (const auto found = functions_.find({scope, name}); found != functions_.end()) {
+                add(found->second);
+            }
+        }
+    }
+    // Of an argument whose type may be of any namespace, a call that ordinary
+    // lookup does not resolve here may call a function of Cpp1 code.
+    else if (!set.empty()) {
+        add(others->second);
+    }
+    return result;
+}
+
+auto known_types::callee_functions(const expression_text& text, const expression& call,
                                    scope_point point, int depth) const -> call_candidates {
     const auto& tokens = text.tokens;
+    const auto& callee = call.children.front();
     if (callee.kind == expression_kind::name) {
-        return {functions_of(scopes_.lookup_overloads(name_spelling(text, callee), point))};
+        const auto name = name_spelling(text, callee);
+        // A function expression called where it appears.
+        if (const auto found = function_expressions_.find(name);
+            found != function_expressions_.end()) {
+            return {{found->second}};
+        }
+        return {unqualified_functions(text, call, name, point, depth)};
     }
     if (callee.kind != expression_kind::member || tokens[callee.op].text != "." ||
         callee.children.size() != 2) {
         return {};
     }
     const auto name = name_spelling(text, callee.children[1]);
+    if (name.empty()) return {};
     // `x.N::f()` calls the `N::f` that lookup finds, with `x` as its `this` or
     // first argument.
-    if (!is_member_name(text, callee.children[1])) {
-        if (name.find("::") == std::string::npos) return {};
+    if (name.find("::") != std::string::npos) {
         return {functions_of(scopes_.lookup_overloads(name, point)), true};
     }
     const auto object = type_of(text, callee.children[0], point, depth);
@@ -313,7 +400,7 @@ auto known_types::callee_functions(const expression_text& text, const expression
             else types.push_back(found);
         }
     }
-    return {functions_of(scopes_.lookup_overloads(name, point)), true, unseen};
+    return {unqualified_functions(text, call, name, point, depth), true, unseen};
 }
 
 auto known_types::callees(const expression_text& text, const expression& call,
@@ -323,13 +410,14 @@ auto known_types::callees(const expression_text& text, const expression& call,
         text.tokens[call.op].text != "(") {
         return result;
     }
-    const auto found = callee_functions(text, call.children.front(), point, 0);
+    const auto found = callee_functions(text, call, point, 0);
     const auto receiver = found.receiver;
     result.receiver = receiver;
     const auto& functions = found.functions;
-    result.unseen_function = found.unseen_function ||
-        (!functions.empty() && functions.front()->scope != declaration_scope::type_scope &&
-         cpp1_words_.contains(functions.front()->name));
+    result.cpp1_named = !functions.empty() &&
+        functions.front()->scope != declaration_scope::type_scope &&
+        cpp1_words_.contains(functions.front()->name);
+    result.unseen_function = found.unseen_function || result.cpp1_named;
     const auto arguments = call.children.size() - 1;
     for (const auto* function : functions) {
         const auto& parameters = function->parameters;

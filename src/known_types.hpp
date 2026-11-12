@@ -33,6 +33,9 @@ struct call_candidates final {
     // The call may take a function that `functions` omits: a member of a
     // receiver's type of Cpp1 code, or an overload that a Cpp1 line may declare.
     bool unseen_function = false;
+    // A Cpp1 line or directive holds the function's name, so it may declare
+    // an overload that `functions` omits.
+    bool cpp1_named = false;
 
     // The parameter of `function` that argument `argument` binds, or null.
     [[nodiscard]] auto parameter_for(const ir_declaration& function, std::size_t argument) const
@@ -98,6 +101,8 @@ private:
     const std::set<std::string, std::less<>>& cpp1_words_;
     // The functions by the scope they are declared in and their name.
     std::map<std::pair<std::size_t, std::string>, std::vector<const ir_declaration*>> functions_;
+    // The functions of namespaces, by name, which argument-dependent lookup may find.
+    std::map<std::string, std::vector<const ir_declaration*>, std::less<>> namespace_functions_;
     // The function expressions by name, and the one that initializes each
     // non-local object of a deduced type, `f := :(x: int) = ...`, by the
     // scope it is declared in and its name.
@@ -114,8 +119,17 @@ private:
     // The functions the entries of an overload set declare or name.
     [[nodiscard]] auto functions_of(const std::vector<const scope_model::entry*>& set) const
         -> std::vector<const ir_declaration*>;
+    // The namespaces that argument-dependent lookup searches for the
+    // arguments of `call`, or none when an argument's type may be of any.
+    [[nodiscard]] auto associated_namespaces(const expression_text& text, const expression& call,
+                                             scope_point point, int depth) const
+        -> std::optional<std::vector<std::size_t>>;
+    // The functions an unqualified call `call` of `name` at `point` may call.
+    [[nodiscard]] auto unqualified_functions(const expression_text& text, const expression& call,
+                                             const std::string& name, scope_point point,
+                                             int depth) const -> std::vector<const ir_declaration*>;
     // The overloads a call's callee names, of any number of parameters.
-    [[nodiscard]] auto callee_functions(const expression_text& text, const expression& callee,
+    [[nodiscard]] auto callee_functions(const expression_text& text, const expression& call,
                                         scope_point point, int depth) const -> call_candidates;
 };
 

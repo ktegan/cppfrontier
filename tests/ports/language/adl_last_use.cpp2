@@ -1,0 +1,25 @@
+// Source: functions.md (definite last use). Argument-dependent lookup adds a
+// function of the namespace of an argument's type to an unqualified call's
+// candidates, so a free `grow: (inout t: N::T, x: double)` that ordinary
+// lookup finds is not the only candidate of `grow(t, 1)` and its last use
+// is not `inout-last-use`: the moved `t` calls `N::grow`, which takes it by
+// `copy`. The same holds for the free function of a UFCS call `t.grow(2)`.
+#include <iostream>
+
+N: namespace = {
+    T: type = {
+        public v: int = 1;
+        operator=: (out this) = { }
+        operator=: (out this, that) = { std::cout << "copy "; }
+        operator=: (out this, move that) = { std::cout << "move "; }
+    }
+    grow: (copy t: T, x: int) = std::cout << "N::grow " << t.v + x << "\n";
+}
+grow: (inout t: N::T, x: double) = { t.v += 10; std::cout << "::grow\n"; }
+
+main: () = {
+    t: N::T = ();
+    grow(t, 1);
+    u: N::T = ();
+    u.grow(2);
+}
