@@ -1,0 +1,21 @@
+// Source: hello-world.md "Order-independent by default": a type and a
+// function with one name in one scope, also across blocks of a namespace and
+// for a type alias, a template or a member of a type, are diagnosed at the
+// later one: in Cpp1 the function hides the type, so `x: item = ();` would
+// not compile. Upstream emits both, and the Cpp1 compiler reports "expected
+// ';' before 'x'".
+// expect-error: type_and_function_error.cpp2(12,1): error: 'item' names both a type and a function in one scope, where Cpp1 would hide the type behind the function
+// expect-error: type_and_function_error.cpp2(14,18): error: 'pair' names both
+// expect-error: type_and_function_error.cpp2(17,5): error: 'inner' names both
+// expect-error: type_and_function_error.cpp2(20,1): error: 'A' names both
+item: type = { public v: int = 1; }
+item: () -> int = 2;
+N: namespace = { pair: () -> int = 2; }
+N: namespace = { pair: <T: type> type = { } }
+S: type = {
+    inner: type = { }
+    inner: (this) -> int = 1;
+}
+A: type == int;
+A: (x: int) -> int = x;
+main: () = { x: item = (); std::cout << x.v << item() << "\n"; }

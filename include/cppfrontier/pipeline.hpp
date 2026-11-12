@@ -108,6 +108,10 @@ struct build_result final {
 // types: `f_ret`, then `f_ret_2`, `f_ret_3`, ...
 auto name_named_return_types(ir_program& program) -> void;
 
+// Reports a name that declares both a type and a function in one Cpp1 scope.
+[[nodiscard]] auto check_type_function_names(const ir_program& program)
+    -> std::vector<diagnostic>;
+
 struct reflection_result final {
     ir_program program;
     std::vector<diagnostic> diagnostics;

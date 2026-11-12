@@ -4,9 +4,8 @@
 // names is declared before the directive, so its members are found where
 // they are declared, as for a Cpp1 `using namespace M;` line. Upstream emits
 // a namespace-scope `using M::_;` as written, which does not compile. A
-// declaration after a directive that moves ahead of an earlier use moves the
-// directive ahead first, so `P::twice` still finds `Q::base` as `base`, as
-// does one in a namespace enclosing the declaration.
+// directive applies to its whole namespace, so `P::twice` finds `Q::base` as
+// `base`, as does `O::P::thrice` through one in another block of `O`.
 using M::_;
 using A::B::_;
 using N::f;
