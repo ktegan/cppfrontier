@@ -1,13 +1,16 @@
 // Source: hello-world.md "Order-independent by default": a type and a
-// function with one name in one scope, also across blocks of a namespace and
-// for a type alias, a template or a member of a type, are diagnosed at the
-// later one: in Cpp1 the function hides the type, so `x: item = ();` would
-// not compile. Upstream emits both, and the Cpp1 compiler reports "expected
-// ';' before 'x'".
-// expect-error: type_and_function_error.cpp2(12,1): error: 'item' names both a type and a function in one scope, where Cpp1 would hide the type behind the function
-// expect-error: type_and_function_error.cpp2(14,18): error: 'pair' names both
-// expect-error: type_and_function_error.cpp2(17,5): error: 'inner' names both
-// expect-error: type_and_function_error.cpp2(20,1): error: 'A' names both
+// function or object with one name in one scope, also across blocks of a
+// namespace and for a type alias, a template or a member of a type, are
+// diagnosed at the later one: in Cpp1 the function or object hides the
+// type, so `x: item = ();` would not compile. Upstream emits both, and the
+// Cpp1 compiler reports "expected ';' before 'x'".
+// expect-error: type_and_function_error.cpp2(15,1): error: 'item' names both a type and a function in one scope, where Cpp1 would hide the type behind it
+// expect-error: type_and_function_error.cpp2(17,18): error: 'pair' names both
+// expect-error: type_and_function_error.cpp2(20,5): error: 'inner' names both
+// expect-error: type_and_function_error.cpp2(23,1): error: 'A' names both
+// expect-error: type_and_function_error.cpp2(25,1): error: 'thing' names both a type and an object in one scope, where Cpp1 would hide the type behind it
+// expect-error: type_and_function_error.cpp2(28,5): error: 'part' names both a type and an object
+// expect-error: type_and_function_error.cpp2(31,18): error: 'K' names both a type and an object
 item: type = { public v: int = 1; }
 item: () -> int = 2;
 N: namespace = { pair: () -> int = 2; }
@@ -18,4 +21,12 @@ S: type = {
 }
 A: type == int;
 A: (x: int) -> int = x;
+thing: type = { }
+thing: int = 1;
+T: type = {
+    part: type = { }
+    public part: int = 0;
+}
+M: namespace = { K: int == 3; }
+M: namespace = { K: type == int; }
 main: () = { x: item = (); std::cout << x.v << item() << "\n"; }
