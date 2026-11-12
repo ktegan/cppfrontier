@@ -1,7 +1,7 @@
 // Source: written for cppfrontier. Exercises: an inspect in a concept's
 // definition, evaluated when the concept is checked, which Clang does only
 // for a generic lambda whose return type is deduced.
-small: <T> concept = inspect sizeof(T) -> bool { is 1 = true; is 2 = true; is _ = false; };
+small: <T> concept = inspect sizeof(T) -> bool { is 1u = true; is 2u = true; is _ = false; };
 named: <T> concept = inspect T -> bool { is int = true; is _ = false; };
 twice: <T: type> (x: T) -> T requires small<T> = x + x;
 main: () = {
