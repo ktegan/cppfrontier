@@ -27,9 +27,11 @@ auto replace_all(std::string text, std::string_view from, std::string_view to) -
     return text;
 }
 
-// `text` with each identifier that `words` maps replaced by its value.
+// `text` with each identifier that `words` maps replaced by its value, or by
+// `replacement` when that is set.
 auto replace_words(std::string_view text,
-                   const std::unordered_map<std::string, std::string>& words) -> std::string {
+                   const std::unordered_map<std::string, std::string>& words,
+                   std::optional<std::string_view> replacement = std::nullopt) -> std::string {
     const auto is_word = [](char c) {
         return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
     };
@@ -43,7 +45,8 @@ auto replace_words(std::string_view text,
         while (end < text.size() && is_word(text[end])) ++end;
         const auto word = std::string{text.substr(at, end - at)};
         const auto found = words.find(word);
-        result += found == words.end() ? word : found->second;
+        result += found == words.end() ? word
+            : replacement ? std::string{*replacement} : found->second;
         at = end;
     }
     return result;
@@ -53,6 +56,13 @@ auto join(const std::vector<std::string>& values) -> std::string {
     auto result = std::string{};
     for (const auto& value : values) result += (result.empty() ? "" : ", ") + value;
     return result;
+}
+
+// The floating-point types, which have derivatives.
+auto floating_types() -> const std::unordered_map<std::string, std::string>& {
+    static const auto types = std::unordered_map<std::string, std::string>{
+        {"double", {}}, {"float", {}}, {"longdouble", {}}};
+    return types;
 }
 
 auto passing_name(passing_style value) -> std::string {
@@ -535,8 +545,10 @@ public:
     auto is_type_active(const std::string& written) -> bool {
         const auto type = resolve(written);
         if (type.declaration == nullptr) {
-            // Without a declaration that decides, assume `double` is the active type.
-            return is_dependent(type.text) || type.text.find("double") != std::string::npos;
+            // Without a declaration that decides, a type that names a floating-point type
+            // is active.
+            return is_dependent(type.text) ||
+                replace_words(type.text, floating_types(), "") != type.text;
         }
         auto result = false;
         for (const auto& member : type.declaration->members) {
@@ -785,7 +797,10 @@ private:
         -> std::string {
         if (type == "double") return ad;
         const auto resolved = resolve(type);
-        if (resolved.declaration == nullptr) return replace_all(resolved.text, "double", ad);
+        if (resolved.declaration == nullptr) {
+            // The derivative of each floating-point type is the active type.
+            return replace_words(resolved.text, floating_types(), ad);
+        }
         // A Cpp2 type, or an alias of one: differentiate it too. The derivative of a
         // specialization is the derivative template's specialization with the same arguments.
         add_for_differentiation(*resolved.declaration);
