@@ -2360,3 +2360,10 @@ TEST_CASE("a block after an expression is reported before the declarations in it
     CHECK(rejects_once("main: () = {\n    x := 1;\n    x < 3 { y: int = 2; }\n}\n",
                        "braced-list", 3, 11));
 }
+
+TEST_CASE("a type left open does not report the function expressions it holds as unnamed members",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("f: std::function<int()> = :() -> int = 1;\n"
+                       "reader: type = {\n    g: (this) -> int = f{);\n}\n",
+                       "unterminated-block", 2, 16));
+}

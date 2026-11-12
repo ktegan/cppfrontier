@@ -83,6 +83,14 @@ private:
         return context_.token_at(position);
     }
 
+    // A function expression's name stands for a member that begins with ':',
+    // where a function expression does not begin; the declaration generated
+    // for one has its ':' after the name.
+    auto is_unnamed_member(std::size_t position) const -> bool {
+        return is_function_expression_name(token_at(position).text) &&
+            (position + 1 >= context_.token_count() || token_at(position + 1).text != ":");
+    }
+
     auto at_eof() const -> bool {
         return index_ >= context_.token_count() - 1;
     }
@@ -921,7 +929,7 @@ private:
                     skip_member(before);
                     continue;
                 }
-                if (at_eof() || is_function_expression_name(token_at(index_).text) ||
+                if (at_eof() || is_unnamed_member(index_) ||
                     (!is_declaration_name(token_at(index_)) && token_at(index_).text != "this")) {
                     add_diagnostic("invalid-member-start", token_at(index_).span,
                                    "member declaration must begin with a name");
@@ -955,9 +963,7 @@ private:
             // `this: Base` declares a base subobject.
             const auto is_base = token_at(index_).text == "this" &&
                 index_ + 1 < context_.token_count() && token_at(index_ + 1).text == ":";
-            // A function expression's name stands for a ':' that begins no expression here.
-            if (!is_base && (!is_declaration_name(token_at(index_)) ||
-                             is_function_expression_name(token_at(index_).text))) {
+            if (!is_base && (!is_declaration_name(token_at(index_)) || is_unnamed_member(index_))) {
                 add_diagnostic("invalid-member-start", token_at(index_).span,
                                "member declaration must begin with a name");
                 skip_member(before);
