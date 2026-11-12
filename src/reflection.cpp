@@ -1944,6 +1944,7 @@ auto add_that_mentions(const statement_list& statements, that_mentions& output) 
                 add_that_mentions(form.next.tree(), output);
             }
             else if constexpr (std::is_same_v<form_type, statement::contract_form>) {
+                add_that_mentions(parse_expression_text(form.group), output);
                 add_that_mentions(form.condition.tree(), output);
                 add_that_mentions(form.message.tree(), output);
                 for (const auto& flag : form.flags) add_that_mentions(flag.tree(), output);
@@ -1970,6 +1971,7 @@ auto apply_moves_from_that(const ir_program& program, ir_declaration& type) -> v
             add_that_mentions(function.function_statements->statements, mentions);
         }
         for (const auto& contract : function.contracts) {
+            add_that_mentions(parse_expression_text(contract.group), mentions);
             add_that_mentions(contract.condition.tree(), mentions);
             add_that_mentions(contract.message.tree(), mentions);
             for (const auto& flag : contract.flags) add_that_mentions(flag.tree(), mentions);

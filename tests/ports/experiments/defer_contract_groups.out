@@ -1,0 +1,7 @@
+defer
+group for 'abc'
+violation: guarded
+abc
+group for 'xyz'
+violation: deferred
+xyz

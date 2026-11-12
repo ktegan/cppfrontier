@@ -385,6 +385,10 @@ public:
     // Reports the `throws` or contract at `index` after a declaration that is
     // not a function.
     auto diagnose_function_only(std::size_t index) -> bool;
+    // Reports an initializer at `index` that begins with `assert(` or
+    // `assert<`, a contract statement, as an initializer is a statement in
+    // Cpp2's grammar; returns whether there was one.
+    auto diagnose_statement_initializer(std::size_t index) -> bool;
     // Reports the first problem in the expression `value` at its token in
     // [begin, end): an operand that directly follows another, as in `x y`, a
     // token that is part of no expression, or an assignment used as a value;

@@ -1393,6 +1393,34 @@ TEST_CASE("a constructor checks its preconditions before its member initializers
     CHECK(compile_check(result.cpp1));
 }
 
+TEST_CASE("a constructor's precondition group and flags read no member before it is initialized",
+          "[reflection][contracts][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "X: type = {\n"
+        "    grp: cpp2::contract_group = ();\n"
+        "    on: bool = true;\n"
+        "    operator=: (out this, x: int) pre<grp>(x > 0) = { }\n"
+        "    operator=: (out this, x: int, y: int) pre<cpp2::testing, on>(x > y) = { }\n"
+        "    operator=: (out this, x: std::string) pre<unevaluated>(on) = { }\n"
+        "}\n");
+    auto spans = std::vector<std::pair<std::uint32_t, std::uint32_t>>{};
+    for (const auto& diagnostic : result.diagnostics) {
+        if (diagnostic.code == "use-before-initialization") {
+            spans.emplace_back(diagnostic.span.begin.line, diagnostic.span.begin.column);
+        }
+    }
+    CHECK(spans == std::vector<std::pair<std::uint32_t, std::uint32_t>>{{4, 39}, {5, 62}});
+    // A group of the program, or a member after its initialization, is read.
+    const auto valid = cppfrontier::translator{}.translate_source(
+        "grp: cpp2::contract_group = ();\n"
+        "X: type = {\n"
+        "    on: bool = true;\n"
+        "    operator=: (out this, x: int) pre<grp>(x > 0) post<grp, on>(x > 1) = { }\n"
+        "}\n");
+    INFO(valid.cpp1);
+    CHECK_FALSE(valid.has_errors());
+}
+
 TEST_CASE("a base is a class type", "[reflection][bases][diagnostics][hunt]") {
     for (const auto* base : {"const b", "*b", "* const b", "i32", "int", "*(x: int) -> int"}) {
         const auto source = std::string{"b: type = { }\nd: type = { this: "} + base + "; }\n";

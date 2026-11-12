@@ -44,6 +44,11 @@ auto is_type_marker(const token_list& tokens, std::size_t position) -> bool {
         return false;
     }
     const auto& next = tokens[position + 1];
+    // `type pre(` begins a contract after the kind `type`.
+    if ((next.text == "pre" || next.text == "post") && !next.escaped_identifier &&
+        position + 2 < tokens.size() && tokens[position + 2].text == "(") {
+        return false;
+    }
     return next.text == "::" || next.text == "decltype" || next.kind == token_kind::identifier;
 }
 
@@ -893,6 +898,19 @@ auto token_cursor::diagnose_unparenthesized_contract(std::size_t index) -> bool 
     add_diagnostic("unparenthesized-contract", diagnostic_severity::error, next.span,
                    "expected '(' before the contract condition - write '" + keyword.text +
                        "(condition)'");
+    return true;
+}
+
+auto token_cursor::diagnose_statement_initializer(std::size_t index) -> bool {
+    if (index + 1 >= token_count()) return false;
+    const auto& first = token_at(index);
+    const auto& next = token_at(index + 1).text;
+    if (first.kind != token_kind::identifier || first.escaped_identifier ||
+        first.text != "assert" || (next != "(" && next != "<")) {
+        return false;
+    }
+    add_diagnostic("statement-as-initializer", diagnostic_severity::error, first.span,
+                   "'assert' begins a statement, not an expression");
     return true;
 }
 

@@ -1,6 +1,8 @@
 // A contract violation names the line of its condition, in a block or
 // expression body and a destructor, also a constructor's preconditions,
-// checked in its first member initializer.
+// checked in its first member initializer, and in the members generated from
+// a written one: the move constructor and the assignments from
+// `(out this, that)`, and the assignment from `(out this, v)`.
 report: (msg: * const char, copy where: std::source_location) = {
     std::cout << where.line() << ": " << msg << "\n";
 }
@@ -21,9 +23,34 @@ holder: type = {
         pre(n > 5, "destructor pre")
     = { }
 }
+copied: type = {
+    n: int = 0;
+    operator=: (out this, v: int)
+        pre(v > 0, "converting pre")
+        post(n > 1, "converting post")
+    = {
+        n = v;
+    }
+    operator=: (out this, that)
+        pre(that.n > 5, "copy pre")
+        post(n > 6, "copy post")
+    = {
+        n = that.n;
+    }
+}
 main: () = {
     cpp2::default.set_handler(report&);
     block(0);
     _ = expression(0);
     _ = holder(0);
+    a: copied = 0;
+    b: copied = a;
+    std::cout << "move constructor\n";
+    c: copied = (move b);
+    std::cout << "copy assignment\n";
+    c = a;
+    std::cout << "move assignment\n";
+    c = (move a);
+    std::cout << "converting assignment\n";
+    c = 0;
 }
