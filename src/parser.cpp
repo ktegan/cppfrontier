@@ -570,6 +570,42 @@ private:
         tokens_.insert(tokens_.begin() + static_cast<std::ptrdiff_t>(index_) + 1, equals);
     }
 
+    // The text of tokens [begin, end), with each escaped name, also in a
+    // qualified name, spelled as the name, unless it is a Cpp1 keyword, which
+    // keeps the escape that gives its Cpp1 spelling.
+    auto metaclass_argument_text(std::size_t begin, std::size_t end) const -> std::string {
+        constexpr auto escape = std::string_view{"__identifier__"};
+        const auto unescaped = [&](std::string text) {
+            for (auto at = std::size_t{0}; (at = text.find(escape, at)) != std::string::npos;) {
+                auto name_end = text.find("::", at);
+                if (name_end == std::string::npos) name_end = text.size();
+                const auto name = std::string_view{text}.substr(at + escape.size(),
+                                                               name_end - at - escape.size());
+                if ((at == 0 || text.compare(at - 2, 2, "::") == 0) && !name.empty() &&
+                    !is_cpp1_reserved_name(name)) {
+                    text.erase(at, escape.size());
+                }
+                else {
+                    at += escape.size();
+                }
+            }
+            return text;
+        };
+        auto text = std::string{};
+        for (auto at = begin; at < end; ++at) {
+            const auto& value = token_at(at);
+            if (at > begin) text += context_.source_at(token_at(at - 1).span.end, value.span.begin);
+            auto written = context_.source_at(value.span.begin, value.span.end);
+            text += value.kind == token_kind::identifier || value.escaped_identifier
+                ? unescaped(std::move(written)) : written;
+        }
+        auto position = std::size_t{0};
+        while ((position = text.find("> >", position)) != std::string::npos) {
+            text.replace(position, 3, ">>");
+        }
+        return text;
+    }
+
     // The comma-separated arguments between the `<` at `open` and the `>` or
     // `>>` at `close`; the `>`s of a `>>` other than the last close lists in
     // the last argument. An empty argument is an error.
@@ -582,7 +618,7 @@ private:
             if (begin >= close) break;
             end = std::min(end, close);
             if (begin != next && !empty) empty = next;
-            output.push_back(syntax_text(begin, end) +
+            output.push_back(metaclass_argument_text(begin, end) +
                              std::string(end == close ? token_at(close).text.size() - 1 : 0, '>'));
             next = end + 1;
         }
