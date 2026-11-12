@@ -1156,9 +1156,9 @@ these differences.
 - A member with its type's name is `member-named-type`; upstream emits it,
   and the Cpp1 compiler reports a misplaced constructor or that the name is
   not a type.
-- A type and a function with one name in one scope are `type-and-function`;
-  upstream emits both, and the Cpp1 compiler reports a use of the type as
-  "expected ';' before 'x'".
+- A type and a function or object with one name in one scope are
+  `type-and-function`; upstream emits both, and the Cpp1 compiler reports a
+  use of the type as "expected ';' before 'x'".
 - Two `@enum` or `@flag_enum` enumerators with the same name are
   `enum-duplicate-enumerator`, at the second. Upstream generates both, and
   the Cpp1 compiler reports the redeclaration in generated code.

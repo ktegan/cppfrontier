@@ -576,20 +576,24 @@ auto name_named_return_types(ir_program& program) -> void {
 auto check_type_function_names(const ir_program& program) -> std::vector<diagnostic> {
     auto diagnostics = std::vector<diagnostic>{};
     // The kinds each name declares in each Cpp1 scope: a namespace wherever
-    // it is reopened, or a type. 1 is a type, 2 a function.
+    // it is reopened, or a type. 1 is a type, 2 a function, 4 an object.
     using scope_name = std::tuple<std::string, const ir_declaration*, std::string>;
     auto kinds = std::map<scope_name, int>{};
+    // Whether `kinds` holds a type and a function or object, which hides it.
+    const auto hidden = [](int kinds) { return (kinds & 1) != 0 && (kinds & 6) != 0; };
     const auto walk = [&](const auto& self, const std::vector<ir_declaration>& members,
                           const std::string& space, const ir_declaration* type) -> void {
         for (const auto& member : members) {
             const auto kind = member.kind == declaration_kind::type ? 1
-                : member.kind == declaration_kind::function ? 2 : 0;
+                : member.kind == declaration_kind::function ? 2
+                : member.kind == declaration_kind::object ? 4 : 0;
             if (kind != 0 && member.name != "_" && !is_function_expression_name(member.name)) {
                 auto& seen = kinds[{space, type, member.name}];
-                if (seen == 3 - kind) {
+                if (!hidden(seen) && hidden(seen | kind)) {
+                    const auto* hiding = ((seen | kind) & 2) != 0 ? "a function" : "an object";
                     diagnostics.push_back({"type-and-function", diagnostic_severity::error,
-                        member.span, "'" + member.name + "' names both a type and a function in "
-                        "one scope, where Cpp1 would hide the type behind the function"});
+                        member.span, "'" + member.name + "' names both a type and " + hiding +
+                        " in one scope, where Cpp1 would hide the type behind it"});
                 }
                 seen |= kind;
             }

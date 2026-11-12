@@ -1,0 +1,25 @@
+// Source: types.md "Type aliases" and hello-world.md "Order-independent by
+// default": a member type alias that names a member of a nested type
+// declared after it, `T::inner`, also in a template argument, a pointer or
+// a `decltype`, needs that type complete, so the nested type is defined
+// before the alias.
+S: type = {
+    public m: M = ();
+    public a: A = ();
+    public b: Bp = nullptr;
+    public c: C = ();
+    public d: D = 0;
+    public e: E = ();
+    M: type == T::inner;
+    A: type == std::array<int, T::n>;
+    Bp: type == *T::inner;
+    C: type == std::vector<T::inner>;
+    D: type == decltype(T::n);
+    E: type == G::inner;
+    T: type = { public inner: type = { public z: int = 9; } public n: int == 3; }
+}
+G: type = { public inner: type = { public y: int = 4; } }
+main: () = {
+    s: S = ();
+    std::cout << s.m.z << s.a.ssize() << (s.b == nullptr) << s.c.ssize() << s.d << s.e.y << "\n";
+}
