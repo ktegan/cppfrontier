@@ -135,7 +135,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Using and namespace aliases.** A using-directive and a namespace alias
   name a namespace, and a using-declaration names a member that is not one;
   naming a Cpp2 declaration of another kind is `invalid-using-declaration` or
-  `invalid-namespace-alias`, in every scope. `using M::_;` may precede the definition of `M`: a
+  `invalid-namespace-alias`, in every scope, as is a namespace alias
+  that names itself through namespace aliases. `using M::_;` may precede the definition of `M`: a
   namespace that a using-directive or a namespace alias names is declared
   first, and a namespace alias named earlier in its namespace is declared
   before that use, as a constant is. A namespace-scope using-directive

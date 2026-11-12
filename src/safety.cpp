@@ -4769,8 +4769,21 @@ auto check_namespace_names(const ir_program& program, const scope_model& scopes,
         const auto directive = name.ends_with("::_");
         const auto target = directive ? name.substr(0, name.size() - 3) : name;
         const auto* entry = scopes.lookup(target, scopes.at(span.begin));
-        if (entry != nullptr) entry = scopes.resolve(*entry);
         if (entry == nullptr) return;
+        // Namespace aliases that name each other.
+        auto seen = std::vector<const scope_model::entry*>{};
+        for (const auto* next = entry; next != nullptr && !next->target.empty() &&
+             next->kind == scope_model::entry_kind::namespace_node;
+             next = scopes.lookup(next->target, {next->scope, next->ordinal})) {
+            if (std::find(seen.begin(), seen.end(), next) != seen.end()) {
+                diagnostics.push_back({alias ? "invalid-namespace-alias" : "invalid-using-declaration",
+                    diagnostic_severity::error, span, "'" + target + "' is a namespace alias that "
+                    "names itself through namespace aliases, so it names no namespace"});
+                return;
+            }
+            seen.push_back(next);
+        }
+        entry = scopes.resolve(*entry);
         const auto is_namespace = entry->kind == scope_model::entry_kind::namespace_node;
         if (alias || directive) {
             if (is_namespace) return;
