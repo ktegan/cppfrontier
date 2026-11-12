@@ -5356,6 +5356,21 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 late.insert(&value);
                 pending.push_back(&value);
             }
+            // A namespace-scope constant can name, or use the operator token
+            // of, a function whose result type is deduced at run time only
+            // where it is not evaluated, as in a function expression's body,
+            // which still needs that type.
+            else if (value.kind == declaration_kind::object && !value.alias.empty() &&
+                     (value.scope == declaration_scope::file ||
+                      value.scope == declaration_scope::namespace_scope) &&
+                     (names_any(value, [&](const std::string& part) {
+                          return part != value.name && deduced_runtime_names.contains(part);
+                      }) ||
+                      std::ranges::any_of(called_operators(value), [&](const std::string& name) {
+                          return deduced_runtime_names.contains(name);
+                      }))) {
+                make_late(value);
+            }
         });
         // A namespace function or object whose declaration names a late
         // constant or a late constexpr member is first declared where it is

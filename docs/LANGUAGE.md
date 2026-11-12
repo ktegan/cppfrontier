@@ -133,9 +133,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   name it declares follows it.
 - **Deduced return types and `==` functions.** A function whose return type
   is deduced, such as `f: () = 10;`, may be called, and a `==` function
-  evaluated, before its definition: a function or object definition that
-  names a later one, or uses a later operator's
-  token, is defined after it, in its namespaces, and namespace-scope objects
+  evaluated, before its definition: a function, object or `==` constant
+  definition that names a later one, or uses a later operator's
+  token, is defined after it, in its namespaces (a constant names a deduced
+  function in a function expression's body, `f :== :() = g();`), and namespace-scope objects
   keep their order of initialization, so an initializer that reads one
   declared later, `a: int = b + 1;` or `N::b + 1` before `b`, is
   `use-before-initialization`; its address `b&`, a compile-time context and
