@@ -96,7 +96,11 @@ public:
             if (!uncombined) {
                 if (auto combined = combination(begin, last)) return std::move(*combined);
             }
-            if (begin != first && text(begin) == "(") return parse(begin, last);
+            if (begin != first && text(begin) == "(") {
+                auto grouped = parse(begin, last);
+                grouped.core().has_type_marker = true;
+                return grouped;
+            }
             // A parenthesized operand groups.
             if (text(first) == "(" && first + 2 < last && matching(first, last) == last - 1) {
                 return parse(first + 1, last - 1);
@@ -616,6 +620,12 @@ auto mark_dependent_names(type_id& type, const std::vector<std::string>& names) 
     }
     case type_kind::cpp1:
         type.is_dependent = is_decltype_scope(type.text);
+        break;
+    case type_kind::expression:
+    case type_kind::decltype_of:
+        for (const auto& name : names) {
+            if (token_mentions(type.text, name)) type.dependent_names.push_back(name);
+        }
         break;
     case type_kind::pointer:
     case type_kind::constant:

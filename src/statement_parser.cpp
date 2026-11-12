@@ -106,6 +106,16 @@ auto malformed_statement_operand(const token_list& tokens, std::size_t begin,
             position = *close + 1;
             continue;
         }
+        // A template's type in a Cpp1 declaration, `std::vector<int> v;`.
+        if (tokens[position].text == "<") {
+            const auto close = angle_close(tokens, position, end);
+            if (close && *close + 2 < end && is_declaration_name(tokens[*close + 1])) {
+                const auto& after = tokens[*close + 2].text;
+                if (after == ";" || after == "=" || after == "{" || after == "(") {
+                    return *close + 1;
+                }
+            }
+        }
         break;
     }
     if (position >= end) return std::nullopt;
@@ -620,9 +630,13 @@ auto block_parser::flush() -> void {
         const auto& name = tokens[*operand];
         const auto& next = context.token_at(*operand + 1).text;
         const auto type = context.syntax_text(statement_begin, *operand);
-        // The type is a name, as `T` or `N::T`, not a call or member access.
-        const auto type_is_name = std::all_of(tokens.begin() + statement_begin,
-            tokens.begin() + *operand, [](const token& value) {
+        // The type is a name, as `T`, `N::T` or `T<int>`, not a call or member
+        // access.
+        const auto arguments = std::find_if(tokens.begin() + statement_begin,
+            tokens.begin() + *operand, [](const token& value) { return value.text == "<"; });
+        const auto templated = arguments != tokens.begin() + *operand;
+        const auto type_is_name = std::all_of(tokens.begin() + statement_begin, arguments,
+            [](const token& value) {
                 return value.kind == token_kind::identifier || value.kind == token_kind::keyword;
             });
         const auto arguments_close = next == "("
@@ -630,7 +644,7 @@ auto block_parser::flush() -> void {
         const auto cpp1_declaration = type_is_name && is_declaration_name(name) &&
             (next == "=" || next == "{" ||
              (arguments_close && context.token_at(*arguments_close + 1).text == ";") ||
-             (next == ";" && (is_builtin_type_name(type) ||
+             (next == ";" && (is_builtin_type_name(type) || templated ||
                               type.find("::") != std::string::npos)));
         // `while c { } next i++;` writes a loop's next clause after its body.
         const auto misplaced_next = tokens[statement_begin].text == "next" &&
@@ -1203,18 +1217,39 @@ auto block_parser::parse_loop_or_branch(const token& current, bool is_labeled_lo
                                    context.token_at(index).span, "expected a range after 'for'");
         }
         if (condition_begin != index) {
-            const auto condition_end = index - 1;
+            const auto range = current_statement->kind == statement_kind::for_statement;
+            auto first = condition_begin;
+            auto last = index - 1;
+            // Parentheses around a parenthesized range group it: `for ((1, 2))`
+            // iterates the list `(1, 2)`.
+            const auto encloses = [&](std::size_t open, std::size_t close) {
+                return context.token_at(open).text == "(" &&
+                    bracket_close(tokens, open, close + 1) == close;
+            };
+            while (range && first + 2 < last && encloses(first, last) &&
+                   encloses(first + 1, last - 1)) {
+                ++first;
+                --last;
+            }
             condition = context.expression(context.source_at(
-                context.token_at(condition_begin).span.begin, context.token_at(condition_end).span.end),
-                context.token_at(condition_begin).span.begin);
+                context.token_at(first).span.begin, context.token_at(last).span.end),
+                context.token_at(first).span.begin);
             // A range is a value, possibly a list; a root assignment condition
             // is reported above. An `if constexpr` condition binds nothing.
-            const auto range = current_statement->kind == statement_kind::for_statement;
             const auto binds = !range &&
                 !(current_statement->is<statement::if_form>() &&
                   current_statement->as<statement::if_form>().is_constexpr);
-            context.diagnose_juxtaposition(condition, condition_begin, index, !range, range,
-                                           binds ? &bindings : nullptr);
+            if (range && last == first + 1 && context.token_at(first).text == "(") {
+                context.add_diagnostic("empty-list", diagnostic_severity::error,
+                                       context.token_at(first).span,
+                                       "an empty list '()' has no type here - it is a "
+                                       "default value where a list of a known type or an "
+                                       "argument goes; write a typed value ':T = ()'");
+            }
+            else {
+                context.diagnose_juxtaposition(condition, first, last + 1, !range, range,
+                                               binds ? &bindings : nullptr);
+            }
         }
         if (context.token_at(index).text == "next") {
             ++index;
@@ -1766,15 +1801,18 @@ auto block_parser::parse_statement_parameters(const token& current) -> step {
         const auto head = position;
         if (context.parameter_passing_style(tokens[position])) ++position;
         if (position >= close || !is_declaration_name(tokens[position])) return step::unhandled;
-        const auto separator = position + 1 < close ? tokens[position + 1].text : ")";
+        // A pack, `xs...`, is diagnosed by check_statement_parameter.
+        const auto name_end = position + 1 < close && tokens[position + 1].text == "..."
+            ? position + 2 : position + 1;
+        const auto separator = name_end < close ? tokens[name_end].text : ")";
         if ((separator == "," || separator == ")") && before_statement) {
             auto value = parameter{};
-            if (!context.parse_parameter_range(head, position + 1, value)) return step::unhandled;
+            if (!context.parse_parameter_range(head, name_end, value)) return step::unhandled;
             context.add_diagnostic("statement-parameter-initializer",
                                    diagnostic_severity::error, value.name_span,
                                    "a statement parameter requires an initializer");
             parameters.push_back({std::move(value), {}});
-            position += 2;
+            position = name_end + 1;
             continue;
         }
         // Only `out`, `move` and `forward` mark an argument, so `(copy i = 0)`
@@ -1782,7 +1820,7 @@ auto block_parser::parse_statement_parameters(const token& current) -> step {
         if (separator == "=" && position != head && tokens[head].text != "out" &&
             tokens[head].text != "move" && tokens[head].text != "forward") {
             context.add_diagnostic("statement-parameter-declaration",
-                                   diagnostic_severity::error, tokens[position + 1].span,
+                                   diagnostic_severity::error, tokens[name_end].span,
                                    "a statement parameter is declared 'name := value' or "
                                    "'name: type = value'");
         }
@@ -1790,7 +1828,7 @@ auto block_parser::parse_statement_parameters(const token& current) -> step {
             return step::unhandled;
         }
         // The type, for `name: type =`, ends at the top-level `=`.
-        auto equals = position + 1;
+        auto equals = name_end;
         if (separator == ":") {
             auto angles = 0;
             auto groups = 0;
@@ -1820,9 +1858,9 @@ auto block_parser::parse_statement_parameters(const token& current) -> step {
         }
         // `name :== value` lexes as `:=` `=`.
         if (separator == ":=" && equals + 1 < close && tokens[equals + 1].text == "=") ++equals;
-        if (tokens[equals].text == "==" || (separator == ":=" && equals != position + 1)) {
+        if (tokens[equals].text == "==" || (separator == ":=" && equals != name_end)) {
             context.add_diagnostic("statement-parameter-declaration",
-                                   diagnostic_severity::error, tokens[position + 1].span,
+                                   diagnostic_severity::error, tokens[name_end].span,
                                    "a statement parameter is an object, declared 'name := value' "
                                    "or 'name: type = value', not an alias with '=='");
         }
@@ -1835,7 +1873,7 @@ auto block_parser::parse_statement_parameters(const token& current) -> step {
         }
         if (end == equals + 1) return step::unhandled;
         auto value = parameter{};
-        if (!context.parse_parameter_range(head, separator == ":" ? equals : position + 1, value)) {
+        if (!context.parse_parameter_range(head, separator == ":" ? equals : name_end, value)) {
             return step::unhandled;
         }
         context.check_anonymous_object(value.name, value.type, value.name_span);

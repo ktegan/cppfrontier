@@ -39,9 +39,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - In a template, an unqualified name of a data member or function of a
   Cpp2 base is `this->name`, or `Base::name` for a static one, as Cpp1 does
   not look into a dependent base, so
-  it hides a namespace's name as a base that is not dependent does;
+  it hides a namespace's name as a base that is not dependent does, and a
+  member template called with template arguments is `this->template f<1>()`;
   upstream emits the bare name, which does not compile or names the
-  namespace's (`dependent_base_members` port).
+  namespace's (`dependent_base_members`, `template_base_member_templates` ports).
 - The value of a type alias marks dependent names as other type positions do:
   `a: <H> type == H::rebind<int>;` is
   `using a = typename H::template rebind<int>;`, where upstream emits
@@ -84,12 +85,16 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - In a function template, a function type's `in` parameter that names a
   template parameter is `T const&` in every type written there, a local's,
   an unnamed object's, a local alias or a template argument, as the
-  template's own parameters are, so `g: *(y: T) -> T = id<T>&` converts.
-  Upstream emits `cpp2::impl::in<T>`, which `id<T>&` does not convert to.
+  template's own parameters are, so `g: *(y: T) -> T = id<T>&` converts. A
+  function expression written there passes its own such parameters the same
+  way, so `:(y: T) -> T = y` converts too. Upstream emits
+  `cpp2::impl::in<T>`, which `id<T>&` does not convert to.
 - A function type's unnamed parameter is only its type,
   `std::function<void(cpp2::impl::in<int>)>` for `std::function<(_: int) -> void>`.
   Upstream writes `[[maybe_unused]] cpp2::impl::in<int> unnamed_param_1`,
   which Clang rejects in a template argument.
+- `move xs...` moves each element of a pack, `std::move(xs)...`; upstream
+  emits `std::move(xs...)`, which does not compile for two or more elements.
 - A pack of bases, `this: Ts...`, is a Cpp1 base pack expansion. Its
   initializer `= ()` is `Ts{}...`, `Ts... = ts...;` in a constructor is
   `Ts{ts}...`, and an assignment, written or generated, is the fold
@@ -465,7 +470,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   since Cpp1's default constructor never runs it. Upstream drops it.
 - In a constructor or assignment, a `Base = value;` or `member = _;`
   statement after the leading statements that set the bases and data members
-  in declaration order (types.md "memberwise operator=") is
+  in declaration order (types.md "memberwise operator="), or in a nested
+  block, is
   `base-initialization-order`. Upstream emits it as a statement, which does
   not compile.
 - In a constructor's preconditions and leading `member = value;` and
@@ -493,6 +499,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   the storage for `set_n` to destroy the alternative it replaces
   (`union_converting_assignment` port). Upstream resets the storage and
   discriminator first, which leaks the alternative.
+- A `@union`'s copy or move assignment from a union that holds no
+  alternative leaves the target empty, destroying the alternative it held
+  (`union_empty_assignment` port). Upstream's sets only an alternative the
+  source holds, so the target keeps its own.
 - In a type template `X<T>`, an `operator=` parameter after `this` of type
   `X<T>`, the type's own type, is `operator-assignment-that`, as `x: X` is.
   Upstream accepts it and emits it beside the deleted copy constructor it
@@ -774,6 +784,21 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A list `(a, b)` used as an operand, argument, condition or index, including
   a Cpp1 comma fold `(e, ...)`, is `comma-operator`; upstream emits the Cpp1
   comma operator. See also nested lists below.
+- An operator, call or member access after a pack expansion, `xs... is int`
+  or `xs... + 1`, is `expansion-operand`, and a parenthesized expansion
+  `(xs...)` as an operand or argument is `comma-operator`; upstream emits
+  them, so `xs... is int` passes every element to one `is` test and the
+  rest do not compile.
+  A fold written as a call's argument list, `f(xs + ...)`, is
+  `fold-argument`; upstream emits `f((xs + ...))`.
+- An empty list `()` is a value where a list is, and as an argument; as an
+  operand, condition or index (`1 + ()`, `x is ()`, `if ()`) it is
+  `empty-list`, and so is an empty `for` range, `for ()`. Upstream emits
+  `()`, which does not compile.
+- A function that deduces its return type cannot return a list:
+  `f: () -> _ = (1, 2);`, `f: () = ();` and `return (xs...);` there are
+  `deduced-return-list`. Upstream emits `return { 1, 2 };` or `return ();`,
+  which do not compile.
 - A loop's `next` clause is one expression, so `next (a += 1, b++)` is
   `next-clause-list`; upstream emits the Cpp1 comma operator. Experiment
   `next-list` runs each item in order.
@@ -998,7 +1023,8 @@ these differences.
   it names the parameter.
 - `(x)` in expression position is grouping everywhere, including a `for`
   range, so `for (v) do` iterates over `v`; a list needs two or more elements,
-  or is a pack expansion, so `for (xs...) do` iterates the pack.
+  or is a pack expansion, so `for (xs...) do` iterates the pack, and
+  `for ((1, 2)) do` iterates the list `(1, 2)`.
   Upstream lowers any parenthesized range to a braced list, so `for (v) do`
   runs once over `{ v }`.
 - Cpp2 has no comma operator, so a parenthesized list inside a list is a
@@ -1187,7 +1213,10 @@ these differences.
   the function gives them, a forward derivative initializes an `out`
   parameter before its derivative, and in forward mode a `return` before the end of the function returns.
   An `@autodiff` type at file scope is differentiated as one in a namespace,
-  with its data members and the file-scope functions it calls. A `==`
+  with its data members and the file-scope functions it calls. A member
+  function may read a data member declared after it, and a type in a
+  reopened namespace may use what the namespace's other blocks declare,
+  which upstream cannot find. A `==`
   constant is passive, and an `operator=` has no derivative, where upstream
   cannot find the constant and generates `operator=_d`. A passive
   expression has a zero derivative and a passive parenthesized

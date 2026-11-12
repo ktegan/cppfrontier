@@ -377,10 +377,28 @@ public:
     auto lookup_declaration(const std::string& name) -> std::vector<ir_declaration*> {
         auto result = std::vector<ir_declaration*>{};
         for (auto item = stack.rbegin(); item != stack.rend(); ++item) {
-            for (auto& member : item->decl->members) {
-                if (member.name == name) result.push_back(&member);
+            for (auto* block : blocks(*item->decl)) {
+                for (auto& member : block->members) {
+                    if (member.name == name) result.push_back(&member);
+                }
             }
             if (!result.empty()) break;
+        }
+        return result;
+    }
+
+    // Every declaration of a scope, since a namespace may be reopened.
+    auto blocks(ir_declaration& scope) const -> std::vector<ir_declaration*> {
+        auto* parent = parent_of(scope);
+        if (scope.kind != declaration_kind::namespace_node || parent == nullptr) return {&scope};
+        auto result = std::vector<ir_declaration*>{};
+        for (auto* block : blocks(*parent)) {
+            for (auto& member : block->members) {
+                if (member.kind == declaration_kind::namespace_node && member.alias.empty() &&
+                    member.name == scope.name) {
+                    result.push_back(&member);
+                }
+            }
         }
         return result;
     }
@@ -545,7 +563,8 @@ public:
             return;
         }
         for (auto item = stack.rbegin(); item != stack.rend(); ++item) {
-            if (parent != nullptr && item->decl == parent) {
+            const auto scope = blocks(*item->decl);
+            if (parent != nullptr && std::find(scope.begin(), scope.end(), parent) != scope.end()) {
                 if (std::find(item->diff_request.begin(), item->diff_request.end(), &value) ==
                     item->diff_request.end()) {
                     item->diff_request.push_back(&value);
@@ -608,10 +627,17 @@ public:
     // The number of assignments recorded, for `was_assigned`.
     [[nodiscard]] auto assigned_count() const -> std::size_t { return assigned_.size(); }
 
-    // Whether a variable held a value when `count` assignments were recorded.
-    [[nodiscard]] auto was_assigned(const std::string& name, std::size_t count) const -> bool {
+    // Whether a variable held a value when `count` assignments were recorded; a member
+    // always holds one.
+    [[nodiscard]] auto was_assigned(const std::string& name, std::size_t count) -> bool {
         const auto end = assigned_.begin() + static_cast<std::ptrdiff_t>(count);
-        return std::find(assigned_.begin(), end, name) != end;
+        return std::find(assigned_.begin(), end, name) != end ||
+            lookup_variable_declaration(name).is_member;
+    }
+
+    // Forgets the assignments recorded after the first `count`.
+    auto restore_assigned(std::size_t count) -> void {
+        assigned_.resize(std::min(count, assigned_.size()));
     }
 
     auto leave_function() -> void { stack.back().variables.pop_back(); }
@@ -1463,8 +1489,11 @@ public:
         rerun.checks = false;
         const auto assigned = assigned_before.value_or(ctx.assigned_count());
         // The rerun is traversed even when unused, which numbers temporaries as upstream.
+        // Each statement's rerun sees the assignments recorded before it, as its primal does.
         for (const auto& value : statements) {
+            const auto before = ctx.assigned_count();
             handler.traverse(*value);
+            ctx.restore_assigned(before);
             rerun.traverse(*value);
         }
         ir_detail::visit_statements(statements, [&](const statement& value) {
@@ -1871,15 +1900,17 @@ public:
     auto traverse(ir_declaration& value) -> void {
         if (value.kind == declaration_kind::function) return function(value);
         if (value.kind == declaration_kind::type) return type(value);
-        if (value.kind == declaration_kind::object && value.alias.empty() &&
-            value.name != "this") {
-            return object(value);
-        }
+        if (is_data_member(value)) return object(value);
     }
 
 private:
     ir_declaration* decl_;
     diff_code diff;
+
+    static auto is_data_member(const ir_declaration& value) -> bool {
+        return value.kind == declaration_kind::object && value.alias.empty() &&
+            value.name != "this";
+    }
 
     // In a namespace, where order matters, a derivative follows the declaration it
     // comes from, which is where it is reported; in a type it is added at the end.
@@ -2095,6 +2126,12 @@ private:
         ctx.push_stack(t);
         auto handler = declaration_handler{ctx, t};
         handler.is_type_context = true;
+        // A member function may read a data member declared after it.
+        for (const auto& member : t.members) {
+            if (is_data_member(member)) {
+                ctx.add_variable_declaration(member.name, type_or_wildcard(member.type), true, true);
+            }
+        }
         for (auto& member : t.members) handler.traverse(member);
         ctx.pop_stack();
         ctx.add_as_differentiated(t);
@@ -2106,13 +2143,13 @@ private:
 };
 
 auto context::pop_stack() -> void {
-    auto& top = stack.back();
-    auto handler = declaration_handler{*this, *top.decl};
-    // Differentiating a request may add more.
+    // Differentiating a request may add more. Each derivative is added to the block of a
+    // reopened namespace that holds the request.
     for (std::size_t index = 0; index < stack.back().diff_request.size(); ++index) {
         auto* request = stack.back().diff_request[index];
         const auto& done = stack.back().diff_done;
         if (std::find(done.begin(), done.end(), request) == done.end()) {
+            auto handler = declaration_handler{*this, *parent_of(*request)};
             handler.traverse(*request);
         }
     }

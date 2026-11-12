@@ -2,13 +2,19 @@
 // distinct value types over an underlying type, and @unit an alias of
 // cpp2::quantity whose `*` and `/` combine dimensions. `x as T` converts
 // between a type and its underlying type, not between two distinct types.
-// A metaclass argument may have template arguments of its own.
+// A metaclass argument may have template arguments of its own. In a template,
+// it may name a dependent type, `C::rep`, and the template's parameter may
+// have any name, `C` included.
 // flags: -experiment=newtype
 #include <iostream>
 #include <vector>
 
 Count: @newtype<i32> type = { }
 Ids: @newtype<std::vector<i32>> type = { }
+reps: @struct type = { rep: type == i64; }
+holder: <C> type = {
+    Big: @newtype<C::rep> type = { }
+}
 
 Length: @quantity<double> type = { }
 Area: @quantity<double> type = { }
@@ -35,5 +41,6 @@ main: () -> int = {
 
     s: Speed = (10.0 as Metres) / (4.0 as Seconds);
     std::cout << (s as double) << "\n";
+    std::cout << (holder<reps>::Big(7) as i64) << "\n";
     return 0;
 }

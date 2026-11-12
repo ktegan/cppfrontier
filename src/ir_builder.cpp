@@ -219,19 +219,25 @@ auto add_symbol(ir_program& program, symbol value) -> symbol_id {
     return program.symbols.back().id;
 }
 
-auto build_ir(const ast& tree, ir_program program) -> build_result {
+auto build_ir(const ast& tree, ir_program program, std::vector<std::string> template_names)
+    -> build_result {
     auto result = build_result{std::move(program), {}};
     // The template parameters of the declarations being built, and the packs
     // of the types among them.
-    auto template_names = std::vector<std::string>{};
     auto type_packs = std::vector<std::string>{};
     // The template parameters of each written declaration. A function
     // expression is built at file scope, but its types may name those of the
     // declarations it is written in.
-    auto enclosing_templates = std::vector<std::pair<source_span, std::vector<std::string>>>{};
+    struct enclosing_template final {
+        source_span span;
+        std::vector<std::string> names;
+        bool function = false;
+    };
+    auto enclosing_templates = std::vector<enclosing_template>{};
     const auto collect_templates = [&](const auto& self, const declaration& input) -> void {
         if (auto names = template_parameter_names(input); !names.empty()) {
-            enclosing_templates.emplace_back(input.span, std::move(names));
+            enclosing_templates.push_back(
+                {input.span, std::move(names), input.kind == declaration_kind::function});
         }
         for (const auto& member : input.members) self(self, *member);
     };
@@ -261,18 +267,23 @@ auto build_ir(const ast& tree, ir_program program) -> build_result {
             }
         }
         if (is_function_expression_name(input.name)) {
-            for (const auto& [span, names] : enclosing_templates) {
+            for (const auto& [span, names, function] : enclosing_templates) {
                 if (key(span.begin) <= key(input.span.begin) &&
                     key(input.span.end) <= key(span.end) &&
                     std::pair{key(span.begin), key(span.end)} !=
                         std::pair{key(input.span.begin), key(input.span.end)}) {
                     template_names.insert(template_names.end(), names.begin(), names.end());
+                    if (function) {
+                        output.enclosing_function_template_names.insert(
+                            output.enclosing_function_template_names.end(), names.begin(), names.end());
+                    }
                 }
             }
         }
         for (auto& name : template_parameter_names(output)) {
             template_names.push_back(std::move(name));
         }
+        if (output.kind == declaration_kind::type) output.template_names_in_scope = template_names;
         // A base is not a dependent name: Cpp1 base lists do not take `typename`.
         if (output.name != "this") mark_dependent_names(output.type, template_names);
         for (auto& parameter : output.parameters) {
@@ -281,8 +292,10 @@ auto build_ir(const ast& tree, ir_program program) -> build_result {
         for (auto& named : output.named_returns) {
             mark_dependent_names(named.value.type, template_names);
         }
-        const auto function_names = output.kind == declaration_kind::function
-            ? template_parameter_names(output) : std::vector<std::string>{};
+        auto function_names = output.enclosing_function_template_names;
+        if (output.kind == declaration_kind::function) {
+            for (auto& name : template_parameter_names(output)) function_names.push_back(std::move(name));
+        }
         mark_dependent_function_parameters(output.type, function_names);
         for (auto& parameter : output.parameters) {
             mark_dependent_function_parameters(parameter.type, function_names);

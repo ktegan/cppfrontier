@@ -103,6 +103,7 @@ auto render_argument(const type_id& argument, bool aliases) -> std::string {
         options.member_calls = argument.kind == type_kind::decltype_of;
         options.constant = true;
         if (argument.type_operators) options.experiments.enable("type-operators");
+        options.dependent_names = argument.dependent_names;
         return render_cpp1_expression(argument.text, options);
     }
     return render(argument, aliases);

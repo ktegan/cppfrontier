@@ -154,6 +154,9 @@ struct cpp1_expression_options {
     // Name lookup for the rendered text, which appears at `point`.
     const scope_model* scopes = nullptr;
     scope_point point;
+    // Template parameters the text names as dependent scopes, for text that
+    // has no `scopes`, as an expression in a type.
+    std::vector<std::string> dependent_names;
     wrapped_parameter_list wrapped_parameters;
     // Definite last uses in the rendered text, which render as rvalues.
     const std::vector<last_use>* last_uses = nullptr;

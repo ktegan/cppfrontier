@@ -467,6 +467,16 @@ auto is_dependent_parameter_type(const declaration_signature& declaration, const
         mentions_template_parameter(declaration.template_parameters, type);
 }
 
+// A function expression's type naming a template parameter of a function
+// template it is written in, which is `T const&` as in that function and in
+// every function type written there.
+auto names_enclosing_function_template_parameter(const ir_declaration& declaration,
+                                                 const type_id& type) -> bool {
+    const auto& names = declaration.enclosing_function_template_names;
+    return std::any_of(names.begin(), names.end(),
+        [&](const std::string& name) { return mentions_name(type, name); });
+}
+
 auto is_member_that(const ir_declaration& declaration, std::size_t index) -> bool {
     return declaration.scope == declaration_scope::type_scope && index == 1 &&
         that_parameter(declaration) != nullptr;
@@ -533,10 +543,7 @@ auto is_list_expression(const parsed_expression& text) -> bool {
         root.last != tree.tokens.size()) {
         return false;
     }
-    const auto expansion = root.children.size() == 1 &&
-        root.children.front().kind == expression_kind::postfix &&
-        tree.tokens[root.children.front().op].text == "...";
-    return root.children.size() > 1 || expansion;
+    return !root.children.empty() && is_list_group(tree.tokens, root);
 }
 
 // Whether `text` is list-initialized where a braced list is expected: `()`, or
@@ -1984,6 +1991,7 @@ auto render_function_parameters(const ir_declaration& declaration, bool with_def
             !is_dependent_parameter_type(declaration, parsed_parameter.type) &&
             !mentions_template_parameter(declaration.owner_template_parameters,
                                          parsed_parameter.type) &&
+            !names_enclosing_function_template_parameter(declaration, parsed_parameter.type) &&
             !is_member_that(declaration, index)) {
             result += prefix + "cpp2::impl::in<" + type + "> " + name;
             continue;
@@ -5580,9 +5588,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     const auto own_names = [&](const ir_declaration& declaration, const line_text& rendered) {
         auto names = std::set<std::string>{declaration.name};
         if (is_type(declaration)) {
-            ir_detail::visit_declarations(declaration.members, [&](const ir_declaration& member) {
-                names.insert(member.name);
-            });
+            for (const auto& member : declaration.members) names.insert(member.name);
         }
         for (const auto& piece : rendered.pieces()) {
             const auto& text = piece.text;
@@ -6612,6 +6618,21 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         };
         for (const auto& declaration : program.declarations) collect(collect, declaration);
     }
+    // Whether the type alias `alias` names a type declared here, directly or
+    // through other aliases, whose members it then needs complete.
+    const auto aliases_type_here = [&](const auto& self, const ir_declaration& alias,
+                                       int depth) -> bool {
+        if (depth > 16) return true;
+        for (const auto& name : names_in(render_type_definitions(render_type_definitions, alias))) {
+            if (name == alias.name) continue;
+            if (type_names.contains(name)) return true;
+            for (auto [other, last] = early_candidates.equal_range(name); other != last; ++other) {
+                const auto& named = *other->second.declaration;
+                if (named.kind == declaration_kind::type && self(self, named, depth + 1)) return true;
+            }
+        }
+        return false;
+    };
     // Each with whether it is defined early; one being decided is not.
     auto early = std::map<const ir_declaration*, bool>{};
     const auto is_early = [&](const auto& self, const ir_declaration& declaration) -> bool {
@@ -6629,6 +6650,14 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             if (name == declaration.name) continue;
             const auto [first, last] = early_candidates.equal_range(name);
             if (first != last) {
+                // `Z::m` for an alias `Z` of a type declared here needs it complete.
+                if (names_member_of(text, name) && std::any_of(first, last, [&](const auto& entry) {
+                        const auto& named = *entry.second.declaration;
+                        return named.kind == declaration_kind::type &&
+                            aliases_type_here(aliases_type_here, named, 0);
+                    })) {
+                    return false;
+                }
                 if (std::any_of(first, last,
                         [&](const auto& entry) { return self(self, *entry.second.declaration); })) {
                     continue;
@@ -6707,10 +6736,10 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     // defaults name such an alias or constant is declared with its definition.
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
         if (!is_type(declaration)) return;
-        auto names = template_head_names(declaration, true);
+        auto names = template_head_names(declaration);
         for (const auto& parameter : declaration.template_parameters) {
-            add_type_names(parameter.default_type, names, true);
-            add_identifiers(parameter.default_value.tree().tokens, names, true);
+            add_type_names(parameter.default_type, names);
+            add_identifiers(parameter.default_value.tree().tokens, names);
         }
         if (std::ranges::any_of(names, [&](const auto& name) {
                 const auto [first, last] = early_candidates.equal_range(name);

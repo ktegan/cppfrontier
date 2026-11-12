@@ -23,6 +23,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   names before a declaration's `:` too, as `is: (x: int) = ...`, and the
   binary operators `is` and `as` are names where an operand is expected,
   `is >> v` or `as(4)`, unless a word or literal follows, as in `(is int)`.
+  A contextual word declared as a name, such as `next`, `type`, `in`, `pre`
+  or `post`, is that name wherever a name may be: a type after `:` (`pre`
+  and `post` before a `(` begin a contract), a capture `type$`, a marked
+  argument `move post`, a template `c.next<int>()` and a namespace alias's
+  value.
   Upstream's Cpp1 escape set (`class`, `default`, ...) lowers to
   `cpp2_<name>`, also in a using-declaration, using-directive or namespace
   alias. A name that is reserved in Cpp1 and outside that set, such
@@ -99,7 +104,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   or a type's template head or `requires` clause, may name a type alias or
   `==` constant, which is then defined before every type, with the aliases
   and constants it names, unless it names another object, a function, a
-  type declared after it, a member of a type (`A: type == Z::inner`), or
+  type declared after it, a member of a type (`A: type == Z::inner`, also
+  through an alias of the type), or
   (for a constant) any type, or follows a Cpp1
   line or directive that may declare what it names. A concept that names
   one that is not, or such a concept, is defined in source order, and a type
@@ -291,6 +297,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   not say whether `T::x` there is a type or a value; the `type` marker
   decides. A marked name that is not qualified, `type T` or `type int`,
   lowers without `typename`, which Cpp1 allows only before a qualified name.
+  An expression in a type, as `sizeof(*T::x)` or `T::n<2>()` in an array
+  bound, names dependent types and member templates as an expression in a
+  body does, and the members a metafunction generates for a template name
+  its dependent types as the source members do (`@union`'s accessors and
+  storage, `@hashable`'s `std::hash<T::x>`, and an underlying type,
+  `@enum<T::x>`).
 - **Members of a base.** As types.md says, a member's name means
   `this.member`, an inherited one included. In a template, an unqualified
   name that no lookup finds, or finds only outside the type, and that is a
@@ -298,7 +310,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `this->name` (`Base::name` for a static member, which may appear in a
   constant expression, and in a function without `this`, a default argument
   or a `requires` clause), since
-  Cpp1 does not look into a dependent base. A base is named where its type
+  Cpp1 does not look into a dependent base; a member template called with
+  template arguments takes `template` there, `this->template f<1>()`. A base is named where its type
   is declared, so a local or parameter with the base's name does not hide
   it. A name in a type, as `k` in
   `std::array<int, k>`, and a dependent base's nested type or type alias are
@@ -319,7 +332,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   of the template's parameters is `T const&`, as the template's own
   parameters are, so `id<T>&` converts to `*(x: T) -> T`, in every type
   written there: a local's, an unnamed object's (`:*(x: T) -> T = f`), a
-  local alias and a template argument.
+  local alias and a template argument. A function expression written there
+  passes such an `in` parameter as `T const&` too, in its own parameters and
+  in the function types written in it, so `:(x: T) -> T = x` converts to
+  `*(x: T) -> T`.
 - **Constraints.** For `_ is C<...>`, when `C` is declared in this
   translation unit, the translator checks what needs no C++ semantics: `C` is
   a concept, its first parameter takes a type, and it accepts the written
@@ -493,7 +509,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Postcondition captures in a function expression.** A capture in a
   function expression's postcondition, in its condition, message, group or
   flags and also in an interpolation, whose expression names one of its
-  parameters (not as a member name, as `size` in `items.size()$`),
+  parameters or its named return value (not as a member name, as `size` in
+  `items.size()$`),
   `:(inout v: int) post(v == v$ + 1) = ...`, is taken on entry to each call,
   as in a named function. Any other capture there, such as an
   enclosing local `limit$`, is a capture of the function expression, whose
@@ -550,8 +567,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 
 ## Expressions
 
-- **`(x)` is grouping** everywhere, including a `for` range; a list needs two
-  or more elements, or is a pack expansion `(xs...)`. So in a function that
+- **`(x)` is grouping** everywhere, including a `for` range, so
+  `for ((1, 2))` iterates the list `(1, 2)`; a list needs two or more
+  elements, or is a pack expansion `(xs...)`. So in a function that
   deduces its return type, `return (x);` and `= (x);` return what `return x;`
   does: the parentheses never make a `-> forward _` return a reference. (A
   declared return type is initialized from `(x)` as `T{x}`; see "Constructors
@@ -561,6 +579,14 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   it is `comma-operator`, and inside a list it is a nested initializer. A
   sequence in one expression is a function expression, as in the fold
   `((:(_) = f(x$))(Is), ...)`.
+- **`()` is a default value** where a list goes, and as an argument, where
+  it takes the parameter's type. As an operand, condition or index it has
+  no type, and as a `for` range no element type: `1 + ()`, `x is ()`,
+  `if ()` and `for ()` are `empty-list`.
+  A list has no type of its own, so a function that deduces its return type
+  (`-> _`, `-> forward _`, or none with an expression body) cannot return
+  one: `f: () -> _ = (1, 2);` and `return ();` there are
+  `deduced-return-list`. A declared return type, `-> T`, takes it.
 - **Assignment is a statement**, never a value: `a = b = 3`, `x := a = 3`,
   `x := (b = 3)` and `g(a = 3)` are `chained-assignment`, and an `if`,
   `while` or `do` condition is never an assignment
@@ -591,6 +617,15 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `misleading-postfix-spacing`. A fold over `*` or `&` is a left fold,
   `(... * xs)`; with an initial value, fold the compound assignment,
   `(r *= ... *= xs)`.
+- **An expansion ends its list item.** `xs...` expands the whole list item
+  before the `...`, as in Cpp1, so `f(1 + xs...)` and `f(-xs...)` are
+  `f((1 + xs)...)` and `f((-xs)...)`. An operator, call or member access
+  after it, `xs... + 1`, `xs... is int` or `xs....size()`, is
+  `expansion-operand`, and a parenthesized expansion `(xs...)` is a list,
+  which an operand or argument is not (`comma-operator`). `xs...[i]` indexes
+  the pack. `move xs...` and `forward xs...` pass each element so.
+- **A fold has its own parentheses**, also as the only argument of a call:
+  `f(xs + ...)` is `fold-argument`; write `f((xs + ...))`.
 - **Arithmetic on an address.** `x&` is a pointer, so `x& + 1`, `1 + x&`,
   `x&[i]`, `x&++` and the parenthesized `(x&) - 1` are `pointer-arithmetic`,
   as on a pointer object. So are `(p) + 1` and `pp* - 1` for a `**int pp`,
@@ -746,7 +781,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`statement-parameter-out`), and a catch parameter, bound to the exception
   object, cannot be `move` or `forward` (`catch-parameter-passing`). A loop
   or catch parameter names one element or exception, so it cannot be a pack
-  or have a default (`statement-parameter-pack`). A
+  or have a default, nor can a block's statement parameter be a pack
+  (`statement-parameter-pack`). A
   statement parameter is an object, not an alias, so `(n :== 3)` is
   `statement-parameter-declaration`. A deduced `move` one takes only an rvalue, so
   `for v do (move x)` over an lvalue `v` does not compile
@@ -1011,7 +1047,9 @@ leaves open.
   An assignment, a written one or one generated from a converting
   constructor, leaves the storage and discriminator to the `set_` function it
   calls, which destroys the alternative it replaces; more generally, an
-  assignment does not reset a data member a metafunction generated.
+  assignment does not reset a data member a metafunction generated. A copy
+  or move assignment from a union that holds no alternative destroys the
+  one the target holds, leaving it empty.
   An alternative has a type and is not `const`, since `set_` assigns it
   (`union-alternative-type`).
   Any Cpp2 type can be an alternative, a pointer or function pointer
