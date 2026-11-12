@@ -2168,7 +2168,7 @@ auto apply_hashable(ir_program& program, ir_declaration& declaration,
     result->span = declaration.span;
     auto& ret = result->as<statement::declaration_form>().declaration.emplace();
     ret.name = "ret";
-    ret.type = parse_type("size_t");
+    ret.type = parse_type("std::size_t");
     ret.initializer = parsed_expression{"0"};
     body->statements.push_back(std::move(result));
     for (const auto& member : declaration.members) {
@@ -2202,7 +2202,7 @@ auto apply_hashable(ir_program& program, ir_declaration& declaration,
     auto hash = ir_declaration{};
     hash.kind = declaration_kind::function;
     hash.name = "hash";
-    hash.type = parse_type("size_t");
+    hash.type = parse_type("std::size_t");
     hash.scope = declaration_scope::type_scope;
     hash.access = access_kind::public_access;
     hash.span = declaration.span;
