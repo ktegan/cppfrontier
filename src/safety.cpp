@@ -5051,9 +5051,11 @@ auto check_capture_scopes(const ir_program& program, const scope_model& scopes,
                 if (reported || value.function_name) return;
                 const auto span = mention_span(capture.expression, value, declaration.span);
                 // Where the capture is evaluated, in another function expression,
-                // a local of a function outside that one is not in scope.
+                // a local of a function outside that one is not in scope; `this`
+                // is, as that function expression captures it.
                 if (const auto* named = scopes.lookup(value.name(), outside)) {
-                    if (value.compile_time || !scopes.outside_function_expression(*named, outside)) {
+                    if (value.compile_time || value.name() == "this" ||
+                        !scopes.outside_function_expression(*named, outside)) {
                         return;
                     }
                     reported = true;
