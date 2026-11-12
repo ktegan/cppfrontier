@@ -87,11 +87,11 @@ main: () = {
 
 ```cpp
 [[nodiscard]] auto AuditedInventory::count(cpp2::impl::in<std::string> name) const& -> int  {
-    return CPP2_UFCS(count)((*this).inventory, name);
+    return (*this).inventory.count(name);
 }
 
 [[nodiscard]] auto AuditedInventory::kinds() const& -> std::size_t  {
-    return CPP2_UFCS(kinds)((*this).inventory);
+    return (*this).inventory.kinds();
 }
 ```
 
@@ -175,5 +175,6 @@ Full entry: [`EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
 Tests:
 [`delegate.cpp2`](../../tests/ports/experiments/delegate.cpp2),
 [`delegate_forms.cpp2`](../../tests/ports/experiments/delegate_forms.cpp2),
+[`delegate_enclosing_namespaces.cpp2`](../../tests/ports/experiments/delegate_enclosing_namespaces.cpp2),
 [`delegate_error.cpp2`](../../tests/ports/experiments/delegate_error.cpp2),
 [`experiment_delegate_test.cpp`](../../tests/unit/experiment_delegate_test.cpp).

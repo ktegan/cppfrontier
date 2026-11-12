@@ -179,4 +179,7 @@ Full entry: [`docs/EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
 
 Tests: [`sealed.cpp2`](../../tests/ports/experiments/sealed.cpp2),
 [`sealed_error.cpp2`](../../tests/ports/experiments/sealed_error.cpp2),
+[`sealed_inspect_checks_error.cpp2`](../../tests/ports/experiments/sealed_inspect_checks_error.cpp2),
+[`sealed_template_case_error.cpp2`](../../tests/ports/experiments/sealed_template_case_error.cpp2),
+[`sealed_templates.cpp2`](../../tests/ports/experiments/sealed_templates.cpp2),
 [`experiment_sealed_test.cpp`](../../tests/unit/experiment_sealed_test.cpp).

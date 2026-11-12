@@ -89,7 +89,7 @@ main: () = {
 }
 ```
 
-A given currently lowers to free functions declared after it, and an empty
+A given lowers to free functions declared after it, and an empty
 marker type:
 
 ```cpp
