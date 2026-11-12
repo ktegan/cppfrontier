@@ -2352,3 +2352,11 @@ TEST_CASE("a directive after a ';' ends a Cpp2 declaration though a '(' is left 
                        "#define TWICE(x) ((x) * 2)\nmain: () = { }\n",
                        "unterminated-parameters", 1, 4));
 }
+
+TEST_CASE("a block after an expression is reported before the declarations in it",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = static_assert\n    {(1 == 1);\n    x: int == 3;\n}\n",
+                       "braced-list", 2, 5));
+    CHECK(rejects_once("main: () = {\n    x := 1;\n    x < 3 { y: int = 2; }\n}\n",
+                       "braced-list", 3, 11));
+}

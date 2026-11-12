@@ -1304,6 +1304,15 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
             tree.tokens[index].spelling.empty();
     });
     if (thrown != unparsed.end()) return problem("statement-as-initializer", *thrown);
+    // A block after an expression holds statements, which are not operands,
+    // unless an operand juxtaposed before it ends the expression.
+    if (!unparsed.empty() && tree.tokens[unparsed.front()].text == "{") {
+        const auto juxtaposed = find_juxtaposed_operand(tree);
+        if (auto found = problem("braced-list", unparsed.front());
+            found.after == ";" && (!juxtaposed || *juxtaposed > unparsed.front())) {
+            return found;
+        }
+    }
     // A leading `throw(value)` is the whole statement, so nothing applies to it.
     if (tree.tokens.size() > 2 && tree.tokens[0].text == "throw" && tree.tokens[1].text == "(" &&
         tree.tokens[0].kind == expression_token_kind::identifier) {
