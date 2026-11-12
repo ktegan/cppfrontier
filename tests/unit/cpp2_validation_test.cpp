@@ -2274,3 +2274,15 @@ TEST_CASE("adjacent literals are juxtaposed unless both are strings",
     }
     CHECK_FALSE(translates("f: () = { using std::literals::_; x := \"a\"s\"b\"; }\n").has_errors());
 }
+
+TEST_CASE("a postfix operator after the type of 'is' or 'as' asks for parentheses",
+          "[validation][expressions][hunt]") {
+    CHECK(rejects_once("f: (x: int) -> long = x as long.f();\n", "postfix-after-is-as", 1, 32));
+    CHECK(rejects_once("f: (x: int) = { _ = x is int[0]; }\n", "postfix-after-is-as", 1, 29));
+    CHECK(rejects_once("f: (x: int) = { _ = \"(x as long++)$\"; }\n", "postfix-after-is-as", 1, 32));
+    const auto result = translates("f: (x: std::string) -> long = x as std::string_view.size();\n");
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics[0].message ==
+          "'.' cannot follow the type after 'as' - to apply it to the result, parenthesize "
+          "the 'as' expression, as in '(x as T).'");
+}

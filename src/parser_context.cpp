@@ -1396,6 +1396,25 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
     // parenthesized or inspect operand does not, leaves its operator unparsed;
     // the operand's first token is the error.
     if (!unparsed.empty()) {
+        // `x as T.f()`: a postfix operator after the type of `is` or `as`.
+        const auto after_is_as = [&](const auto& self, const expression& node) -> bool {
+            if (node.kind == expression_kind::is_as && node.last == unparsed.front()) return true;
+            return std::ranges::any_of(node.children,
+                                       [&](const expression& child) { return self(self, child); });
+        };
+        constexpr auto postfixes = std::array<std::string_view, 5>{".", "..", "[", "++", "--"};
+        if (std::ranges::find(postfixes, tree.tokens[unparsed.front()].text) != postfixes.end() &&
+            after_is_as(after_is_as, tree.root)) {
+            auto found = problem("postfix-after-is-as", unparsed.front());
+            for (auto at = unparsed.front(); at-- > 0;) {
+                const auto word = keyword_text(tree.tokens[at]);
+                if (word == "is" || word == "as") {
+                    found.after = word;
+                    break;
+                }
+            }
+            return found;
+        }
         constexpr auto assignments = std::array<std::string_view, 9>{
             "=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^="};
         constexpr auto brackets = std::string_view{"()[]{};"};
@@ -1815,6 +1834,10 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                    : code == "unmatched-open-parenthesis" ? std::string{"expected ')'"}
                    : code == "unmatched-open-bracket" ? std::string{"expected ']'"}
                    : code == "unmatched-open-brace" ? std::string{"expected '}'"}
+                   : code == "postfix-after-is-as"
+                       ? "'" + word + "' cannot follow the type after '" + problem->after +
+                           "' - to apply it to the result, parenthesize the '" + problem->after +
+                           "' expression, as in '(x " + problem->after + " T)" + word + "'"
                    : code == "incomplete-expression" && (word == "." || word == "..")
                        ? "'" + word + "' must be followed by a member name"
                    : code == "incomplete-expression"
