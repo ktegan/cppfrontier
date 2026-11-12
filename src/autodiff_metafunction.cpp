@@ -613,6 +613,7 @@ public:
         }
         if (is_postfix(value)) {
             const auto form = flatten(value);
+            if (const auto call = free_call(value)) return is_active(*call);
             auto is_func = false;
             for (std::size_t index = 0; index < form.terms.size(); ++index) {
                 if (form.terms[index].op == ".") continue;
@@ -644,6 +645,35 @@ public:
             result |= is_active(value.child(index));
         }
         return result;
+    }
+
+    // A UFCS call `x.f(args)` of a function that the type of variable `x` does not
+    // have, or whose object is not a variable, as the call `f(x, args)`.
+    auto free_call(node call) -> std::optional<node> {
+        if (call.kind() != expression_kind::call ||
+            call.child(0).kind() != expression_kind::member) {
+            return std::nullopt;
+        }
+        const auto object = call.child(0).child(0);
+        const auto name = call.child(0).child(1).to_string();
+        if (lookup_special_function(name, call.size() - 1, true) != nullptr) return std::nullopt;
+        if (object.is_identifier()) {
+            const auto* variable = find_variable_declaration(object.to_string());
+            if (variable == nullptr) return std::nullopt;
+            if (auto* type = resolve(variable->decl).declaration;
+                type != nullptr && !lookup_member_function_declaration(*type, name).empty()) {
+                return std::nullopt;
+            }
+        }
+        else if (is_postfix(object) && flatten(object).terms.back().op == ".") {
+            // A member call on a member, which the member's type may have.
+            return std::nullopt;
+        }
+        auto arguments = std::vector<std::string>{object.to_string()};
+        for (std::size_t index = 1; index < call.size(); ++index) {
+            arguments.push_back(call.child(index).to_string());
+        }
+        return parse(name + "(" + join(arguments) + ")");
     }
 
     // The derivative of a passive scalar, where an expression needs one.
@@ -1471,6 +1501,7 @@ private:
     }
 
     auto postfix(node value) -> void {
+        if (const auto call = ctx.free_call(value)) return traverse(*call);
         const auto form = flatten(value);
         auto is_func = false;
         for (std::size_t index = 0; index < form.terms.size(); ++index) {
@@ -1867,6 +1898,7 @@ private:
 
     auto expression(node value) -> void {
         if (value.kind() == expression_kind::assignment) return assignment(value);
+        if (const auto call = ctx.free_call(value)) return expression(*call);
         if (is_postfix(value)) {
             const auto form = flatten(value);
             auto is_func = false;

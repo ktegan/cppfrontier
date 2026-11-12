@@ -1278,7 +1278,8 @@ these differences.
   where upstream treats it as passive. So is a deduced local that constructs
   one, `p := point()`. A `float` or `longdouble` is active, as a `double` is,
   with a derivative of the active type, where upstream treats a `float` as
-  passive. A `==`
+  passive. A UFCS call `x.f(args)` of a function that `x`'s type does not
+  have is differentiated as `f(x, args)`. A `==`
   constant is passive, and an `operator=` has no derivative, where upstream
   cannot find the constant and generates `operator=_d`. A passive
   expression has a zero derivative and a passive parenthesized
