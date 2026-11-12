@@ -1,9 +1,10 @@
 // Source: written for cppfrontier. Exercises: the random-access operations of
 // a range's iterator and the post-decrement of `args`' iterator, which
 // standard algorithms use: `end - begin` is the range's size, so a vector
-// constructed from a range's iterators has its elements, `n + it` is `it + n`,
-// and `it--` steps back. Upstream: `end - begin` is the negated size, so
-// constructing the vector throws `std::length_error`, `n + it` does not
+// constructed from a range's iterators has its elements and a subrange has
+// its size, `n + it` is `it + n`, and `it--` steps back. Upstream: `end -
+// begin` is the negated size, so constructing the vector throws
+// `std::length_error` and the subrange's size is huge, `n + it` does not
 // compile, and `it--` steps forward.
 
 main: (args) = {
@@ -12,6 +13,9 @@ main: (args) = {
     v: std::vector<int> = (r.begin(), r.end());
     for v do (e) std::cout << e << " ";
     std::cout << "\n";
+
+    sub := std::ranges::subrange(r.begin() + 1, r.end());
+    std::cout << std::ranges::size(sub) << "\n";
 
     b := r.begin();
     std::cout << (2 + b)* << " " << (b + 2)* << "\n";
