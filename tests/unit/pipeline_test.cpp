@@ -2276,6 +2276,14 @@ TEST_CASE("std::move of one argument and std::forward are reported as upstream d
                       "}\n").empty());
 }
 
+TEST_CASE("a qualified name through a cycle of aliases of specializations ends",
+          "[hunt]") {
+    // Left to the Cpp1 compiler, which reports the aliases.
+    CHECK(error_lines("A: type == B<int>;\n"
+                      "B: <T: type> type == A::x;\n"
+                      "main: () = { A::f(); }\n").empty());
+}
+
 TEST_CASE("forward returns cannot return references into locals or by-value parameters",
           "[diagnostics-parity]") {
     const auto message = std::string{cppfrontier::forward_return_message};
