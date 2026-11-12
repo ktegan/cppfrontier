@@ -4365,6 +4365,7 @@ auto visit_declaration_texts(const ir_declaration& declaration, const scope_mode
     };
     const auto check_contract = [&](const contract_clause& clause, source_span span) {
         for (const auto& flag : clause.flags) check(flag, span);
+        check(contract_group_text(clause), span);
         check(clause.condition, span);
         check(clause.message, span);
     };
@@ -4585,9 +4586,12 @@ auto check_member_reads(const ir_program& program, const scope_model& scopes,
             reported.clear();
             if (!function.is_generated) {
                 for (const auto& contract : function.contracts) {
-                    if (contract.is_post) continue;
-                    check(contract.condition, 0, scopes.inside(function.symbol), function.span);
-                    check(contract.message, 0, scopes.inside(function.symbol), function.span);
+                    if (contract.is_post || contract.group == "unevaluated") continue;
+                    const auto point = scopes.inside(function.symbol);
+                    for (const auto& flag : contract.flags) check(flag, 0, point, function.span);
+                    check(contract_group_text(contract), 0, point, function.span);
+                    check(contract.condition, 0, point, function.span);
+                    check(contract.message, 0, point, function.span);
                 }
             }
             if (function.initializer_statements == 0 ||

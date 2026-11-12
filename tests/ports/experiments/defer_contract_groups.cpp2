@@ -1,0 +1,28 @@
+// Experiment defer (docs/EXPERIMENTS.md): a name that a postcondition's group
+// or a deferred assert's group mentions is read after the return, so
+// `return s;` copies `s` rather than moving it, as for a name in the
+// condition; the group sees the value the function returned.
+// flags: -experiment=defer
+
+seen: cpp2::contract_group = (:(msg: * const char, copy where: std::source_location) = {
+    std::cout << "violation: " << msg << "\n";
+});
+pick: (s: std::string) -> *cpp2::contract_group = {
+    std::cout << "group for '" << s << "'\n";
+    return seen&;
+}
+
+guarded: (copy s: std::string) -> std::string post<pick(s)*>(false, "guarded") = {
+    defer std::cout << "defer\n";
+    return s;
+}
+
+deferred: (copy s: std::string) -> std::string = {
+    defer { assert<pick(s)*>(false, "deferred"); }
+    return s;
+}
+
+main: () = {
+    std::cout << guarded("abc") << "\n";
+    std::cout << deferred("xyz") << "\n";
+}

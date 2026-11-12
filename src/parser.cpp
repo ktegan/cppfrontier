@@ -489,6 +489,9 @@ private:
                 text == "virtual" || text == "override" || text == "final"
                     ? "'" + text + "' is written on a member function's 'this' parameter, as "
                       "'" + output.name + ": (" + text + " this)'"
+                : text == "pre" || text == "post"
+                    ? "'" + text + "' is out of order - a function's parameters are followed by "
+                      "'throws', then '->' and the return type, then the contracts"
                 : text == "inline" || text == "static" || text == "constexpr" ||
                   text == "consteval" || text == "explicit" || text == "friend" ||
                   text == "extern"
@@ -1084,7 +1087,8 @@ private:
                         });
                         context_.diagnose_top_level_comma(initializer_begin, index_);
                         if (index_ != initializer_begin) expect_semicolon();
-                        if (index_ != initializer_begin) {
+                        if (index_ != initializer_begin &&
+                            !context_.diagnose_statement_initializer(initializer_begin)) {
                             member->body = std::make_unique<expression_statement>();
                             member->body->span.begin = token_at(initializer_begin).span.begin;
                             member->body->span.end = token_at(index_ - 1).span.end;
@@ -1252,6 +1256,10 @@ private:
                            "a function with a single-expression body doesn't need to say "
                            "'return' - either omit 'return' or write a full { }-enclosed "
                            "function body");
+            if (!at_eof() && token_at(index_).text == ";") ++index_;
+            return true;
+        }
+        if (context_.diagnose_statement_initializer(begin)) {
             if (!at_eof() && token_at(index_).text == ";") ++index_;
             return true;
         }

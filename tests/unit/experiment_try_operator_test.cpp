@@ -187,6 +187,13 @@ TEST_CASE("try operator is rejected outside a statement that can return early",
                    "    return 2;\n}\n", 13, "not in a defer body", "defer");
     expect_context("f: (n: int) -> std::optional<int> pre(half(n)? == 1) = {\n"
                    "    return 2;\n}\n", 12, "not in a contract");
+    expect_context("pick: (i: int) -> *cpp2::contract_group = cpp2::testing&;\n"
+                   "f: (n: int) -> std::optional<int> pre<pick(half(n)?)*>(true) = {\n"
+                   "    return 2;\n}\n", 13, "not in a contract");
+    expect_context("pick: (i: int) -> *cpp2::contract_group = cpp2::testing&;\n"
+                   "f: (n: int) -> std::optional<int> = {\n"
+                   "    assert<pick(half(n)?)*>(true);\n"
+                   "    return 2;\n}\n", 14, "not in a contract");
     expect_context("f: (n: int = half(2)?) -> std::optional<int> = n;\n", 12,
                    "not in a parameter default");
     expect_context("f: <N: int = half(2)?> () -> std::optional<int> = N;\n", 12,

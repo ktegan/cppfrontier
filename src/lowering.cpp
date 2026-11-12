@@ -1231,6 +1231,7 @@ auto add_mentioned_names(const statement_list& statements, std::vector<std::stri
                 add_mentioned_names(form.next.tree(), names);
             }
             else if constexpr (std::is_same_v<form_type, statement::contract_form>) {
+                add_mentioned_names(parse_expression_text(form.group), names);
                 add_mentioned_names(form.condition.tree(), names);
                 add_mentioned_names(form.message.tree(), names);
                 for (const auto& flag : form.flags) add_mentioned_names(flag.tree(), names);
@@ -1321,18 +1322,15 @@ auto function_contracts(const ir_declaration& declaration, bool post) {
 }
 
 // Appends the checks of `declaration`'s evaluated preconditions (`post` false)
-// or postconditions to `body`, each on the line of its `pre` or `post` unless a
-// metafunction generated `declaration`.
+// or postconditions to `body`, each on the line of its `pre` or `post` (see
+// `own_line`).
+auto own_line(const ir_declaration& declaration, source_position position) -> std::uint32_t;
 auto add_function_contracts(const ir_declaration& declaration, bool post, line_anchor& anchor,
                             line_text& body, const lowering_options& expression_options)
     -> void {
     for (const auto* contract : function_contracts(declaration, post)) {
-        const auto begin = contract->begin;
-        auto line = std::uint32_t{0};
-        if (!declaration.is_generated && begin.column < generated_column) {
-            line = begin.line;
-            place_on_line(anchor, body, line);
-        }
+        const auto line = own_line(declaration, contract->begin);
+        if (line != 0) place_on_line(anchor, body, line);
         append_on_line(&anchor, body, render_function_contract(*contract, expression_options),
                        line);
     }
@@ -3704,6 +3702,8 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 has_postconditions(declaration) && !defers;
             if (defers) {
                 for (const auto* contract : function_contracts(declaration, true)) {
+                    add_mentioned_names(parse_expression_text(contract->group),
+                                        expression_options_with_out.deferred_names);
                     add_mentioned_names(contract->condition.tree(),
                                         expression_options_with_out.deferred_names);
                     add_mentioned_names(contract->message.tree(),

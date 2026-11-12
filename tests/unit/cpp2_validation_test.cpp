@@ -568,6 +568,42 @@ TEST_CASE("a try where a body or an operand goes is reported at the try",
     CHECK(result.diagnostics.size() == 3);
 }
 
+TEST_CASE("an initializer that begins with assert is reported at the assert",
+          "[validation][contracts][hunt]") {
+    const auto result = translates(
+        "x: bool = assert(true);\n"
+        "f: (x: int) = assert<cpp2::testing>(x > 0);\n"
+        "g: () == assert(true);\n"
+        "t: type = { m: bool = assert(true); }\n"
+        "h: () = {\n"
+        "    y := assert(true);\n"
+        "    z: bool = assert(true);\n"
+        "    l := :(v: int) = assert(v > 0);\n"
+        "}\n");
+    const auto at = [&](std::uint32_t line, std::uint32_t column) {
+        return std::any_of(result.diagnostics.begin(), result.diagnostics.end(),
+            [&](const auto& diagnostic) {
+                return diagnostic.code == "statement-as-initializer" &&
+                    diagnostic.span.begin.line == line && diagnostic.span.begin.column == column;
+            });
+    };
+    CHECK(at(1, 11));
+    CHECK(at(2, 15));
+    CHECK(at(3, 10));
+    CHECK(at(4, 23));
+    CHECK(at(6, 10));
+    CHECK(at(7, 15));
+    CHECK(at(8, 22));
+    CHECK(result.diagnostics.size() == 7);
+    // An alias's value is an expression, as is a parenthesized initializer.
+    const auto valid = translates(
+        "assert: (b: bool) -> bool = b;\n"
+        "a: bool == assert(true);\n"
+        "f: () = { b :== assert(true); c: bool = (assert(true)); }\n");
+    INFO(valid.cpp1);
+    CHECK_FALSE(valid.has_errors());
+}
+
 TEST_CASE("a contract after the requires constraint is rejected",
           "[validation][contracts][review]") {
     const auto result = translates(
@@ -1892,6 +1928,17 @@ TEST_CASE("a misplaced 'throws' or contract is reported at it", "[validation][re
     CHECK(rejects_once("t: type = { x: int pre(true) = 1; }\n", "signature-on-object", 1, 20));
     CHECK(rejects_once("main: () = {\n    x: int throws = 1;\n}\n", "signature-on-object", 2, 12));
     CHECK_FALSE(translates("throws: type = { }\nh: (t: throws) -> throws = t;\n").has_errors());
+}
+
+TEST_CASE("a contract before a function's parameters, or on a type, is reported at it",
+          "[validation][contracts][hunt]") {
+    CHECK(rejects_once("f: <T> pre(true) (x: T) = { }\n", "signature-order", 1, 8));
+    CHECK(rejects_once("t: type pre(true) = { }\n", "signature-on-object", 1, 9));
+    CHECK(rejects_once("t: @value type post(true) = { }\n", "signature-on-object", 1, 16));
+    const auto bare = translates("f: pre(true) (x: int) = { }\n");
+    CHECK(std::any_of(bare.diagnostics.begin(), bare.diagnostics.end(), [](const auto& value) {
+        return value.message.starts_with("'pre' is out of order");
+    }));
 }
 
 TEST_CASE("an enumerator without its ';' is reported as missing it",

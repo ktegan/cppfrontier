@@ -1,7 +1,23 @@
-8: block pre
-9: block post
-11: expression pre
-11: expression post
-15: constructor pre
-16: constructor post
-21: destructor pre
+10: block pre
+11: block post
+13: expression pre
+13: expression post
+17: constructor pre
+18: constructor post
+23: destructor pre
+29: converting pre
+30: converting post
+35: copy pre
+36: copy post
+move constructor
+35: copy pre
+36: copy post
+copy assignment
+35: copy pre
+36: copy post
+move assignment
+35: copy pre
+36: copy post
+converting assignment
+29: converting pre
+30: converting post
