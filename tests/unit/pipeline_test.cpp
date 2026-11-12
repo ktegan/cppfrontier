@@ -1875,8 +1875,8 @@ TEST_CASE("inspect expressions lower to immediately invoked lambdas", "[pipeline
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
-    CHECK(result.cpp1.find("return [&] ([[maybe_unused]] auto&& __cpp2_expr) -> std::string { return [&] () -> std::string {") != std::string::npos);
-    CHECK(result.cpp1.find("\n    }(); }(x);") != std::string::npos);
+    CHECK(result.cpp1.find("return [&] ([[maybe_unused]] decltype((x))&& __cpp2_expr) -> std::string {") != std::string::npos);
+    CHECK(result.cpp1.find("\n    }(x);") != std::string::npos);
     CHECK(result.cpp1.find(
               "if (cpp2::impl::is<int>(__cpp2_expr)) { if constexpr( requires (void (&__cpp2_result)"
               "(std::string)) { __cpp2_result(std::to_string(cpp2::impl::as<int>(x))); } ) return "
@@ -3250,6 +3250,45 @@ TEST_CASE("data members named _ get unique names", "[hunt][lowering]") {
     check_compiles_without_warnings(cpp1, "member-wildcard-names");
 }
 
+TEST_CASE("an inspect's subject is a parameter of its type, so a value is checked outside a template",
+          "[hunt][lowering]") {
+    const auto compiler = std::string{CPPFRONTIER_GXX};
+    if (compiler.empty()) SKIP("g++ is unavailable");
+    const auto cpp1 = last_use_output(
+        "f: (x: int) -> int = inspect x -> int { is int = \"s\"; is _ = 2; };\n"
+        "main: () -> int = f(1);\n");
+    INFO(cpp1);
+    CHECK(cpp1.find("[[maybe_unused]] decltype((x))&& __cpp2_expr) -> int {") != std::string::npos);
+    const auto scratch = test_support::scratch_directory("cppfrontier-inspect-checked-value");
+    std::filesystem::create_directories(scratch);
+    const auto cpp1_path = scratch / "inspect.cpp";
+    test_support::write_file(cpp1_path, cpp1);
+    const auto result = test_support::run_process({compiler, "-std=c++23", "-fsyntax-only", "-I",
+        CPPFRONTIER_RUNTIME_INCLUDE, cpp1_path.string()}, scratch, std::chrono::seconds{60});
+    INFO("compiler output: " << result.output);
+    REQUIRE_FALSE(result.timed_out);
+    CHECK(result.exit_status != 0);
+}
+
+TEST_CASE("an inspect's subject that renders as a lambda or has ++ is a generic lambda's argument",
+          "[hunt][lowering]") {
+    const auto cpp1 = last_use_output(
+        "f: (x: int) -> int = {\n"
+        "    y := x;\n"
+        "    a := inspect (inspect y -> int { is 1 = y; is _ = 0; }) -> int { is 1 = 10; is _ = 0; };\n"
+        "    b := inspect :() -> int = 2;() -> int { is 2 = 20; is _ = 0; };\n"
+        "    c := inspect y++ -> int { is 2 = 30; is _ = 0; };\n"
+        "    return a + b + c + y;\n"
+        "}\n"
+        "main: () -> int = f(1) - 62;\n");
+    INFO(cpp1);
+    CHECK(cpp1.find("auto a {[&] ([[maybe_unused]] auto&& __cpp2_expr) -> decltype(auto) { return [&] () -> int {") !=
+          std::string::npos);
+    CHECK(cpp1.find("auto b {[&] ([[maybe_unused]] auto&& __cpp2_expr) -> decltype(auto)") != std::string::npos);
+    CHECK(cpp1.find("auto c {[&] ([[maybe_unused]] auto&& __cpp2_expr) -> decltype(auto)") != std::string::npos);
+    check_compiles_without_warnings(cpp1, "inspect-generic-subjects");
+}
+
 TEST_CASE("the subject of a wildcard-only inspect may be unused", "[hunt][lowering]") {
     const auto cpp1 = last_use_output(
         "f: (x: int) -> int = {\n"
@@ -3257,7 +3296,7 @@ TEST_CASE("the subject of a wildcard-only inspect may be unused", "[hunt][loweri
         "}\n"
         "main: () -> int = f(1);\n");
     INFO(cpp1);
-    CHECK(cpp1.find("[[maybe_unused]] auto&& __cpp2_expr) -> int { return [&] () -> int { return 0; }(); }(x)") != std::string::npos);
+    CHECK(cpp1.find("[[maybe_unused]] decltype((x))&& __cpp2_expr) -> int { return 0; }(x)") != std::string::npos);
     check_compiles_without_warnings(cpp1, "inspect-wildcard");
 }
 
@@ -3915,9 +3954,9 @@ TEST_CASE("last uses in contracts, inspect and statement parameters", "[last-use
     CHECK(cpp1.find("g(x);\n#line 6\n"
                     "    if (cpp2::cpp2_default.is_active() && !(cpp2::impl::cmp_greater(x,cpp2::impl::zero)) )") !=
           std::string::npos);
-    CHECK(cpp1.find("return 0; }(); }(CPP2_FORWARD(x));") != std::string::npos);
+    CHECK(cpp1.find("return 0; }(CPP2_FORWARD(x));") != std::string::npos);
     // The subject and an alternative's value are in one statement.
-    CHECK(cpp1.find("auto&& __cpp2_expr) -> int { return [&] () -> int { return CPP2_UFCS(ssize)(x); }(); }(x);") != std::string::npos);
+    CHECK(cpp1.find("__cpp2_expr) -> int { return CPP2_UFCS(ssize)(x); }(x);") != std::string::npos);
     CHECK(cpp1.find("g(CPP2_FORWARD(y));\n        }") != std::string::npos);
     CHECK(cpp1.find("g(CPP2_FORWARD(z));") != std::string::npos);
     CHECK(cpp1.find("g(s);") != std::string::npos);

@@ -955,8 +955,29 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
         return position < tokens.size() ? std::string_view{tokens[position].text} : "";
     };
     // The tokens [begin, end) of each alternative's guard and value, where a
-    // name it binds is in scope.
-    auto bound = std::vector<std::tuple<std::string, std::size_t, std::size_t>>{};
+    // name it binds is in scope, and of each for-comprehension after its
+    // `do (name)`, with what binds the name.
+    auto bound = std::vector<std::tuple<std::string, std::size_t, std::size_t, std::string_view>>{};
+    // A `do (name)` begins a for-comprehension's scope when, after any guards
+    // and nested generators, `yield` follows.
+    for (auto position = std::size_t{0};
+         experiments.enabled("comprehension") && position + 3 < tokens.size(); ++position) {
+        if (text(position) != "do" || text(position + 1) != "(" ||
+            tokens[position + 2].kind != token_kind::identifier || text(position + 3) != ")") {
+            continue;
+        }
+        auto after = position + 4;
+        for (;;) {
+            if (text(after) == "if") after = top_level_end(tokens, after + 1, {"yield", "for", "{", ";"});
+            if (text(after) != "for") break;
+            const auto next = top_level_end(tokens, after + 1, {"do", "{", ";"});
+            if (text(next) != "do" || text(next + 1) != "(" || text(next + 3) != ")") break;
+            after = next + 4;
+        }
+        if (text(after) != "yield") continue;
+        bound.emplace_back(tokens[position + 2].text, position,
+                           top_level_end(tokens, after, {";", ","}), "a for-comprehension");
+    }
     for (auto position = std::size_t{0}; position < tokens.size(); ++position) {
         const auto& start = tokens[position];
         if (!is_word(start, "inspect")) continue;
@@ -1116,7 +1137,9 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
                     const auto& match = std::get<alternative_match>(parts);
                     wildcard = wildcard || match.anything;
                     ended = ended || match.wildcard;
-                    for (const auto& name : match.names) bound.emplace_back(name, scope, end);
+                    for (const auto& name : match.names) {
+                        bound.emplace_back(name, scope, end, "an enclosing alternative");
+                    }
                 }
             }
             ++alternatives;
@@ -1131,8 +1154,8 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
             add(tokens[open], "inspect body cannot be empty - add at least one alternative");
         }
         else if (!wildcard) {
-            // A subject bound by an enclosing alternative is not declared with
-            // a sum type, so it is not proven exhaustive.
+            // A subject bound by an enclosing alternative or for-comprehension
+            // is not declared with a sum type, so it is not proven exhaustive.
             auto first = position + 1;
             auto last = top_level_end(tokens, first, {"->"});
             while (text(first) == "(" && last > first + 1 && text(last - 1) == ")" &&
@@ -1148,8 +1171,8 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
                 : bound.end();
             add(start, binding == bound.end() ? std::string{inspect_wildcard_message}
                 : std::string{inspect_wildcard_message} + " - '" + std::get<0>(*binding) +
-                      "' is bound by an enclosing alternative, so it is not declared with an "
-                      "@adt or @enum type");
+                      "' is bound by " + std::string{std::get<3>(*binding)} +
+                      ", so it is not declared with an @adt or @enum type");
         }
     }
 }
