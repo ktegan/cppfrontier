@@ -1870,6 +1870,15 @@ TEST_CASE("an inspect alternative that does not parse is reported in it",
                        "{ is 1 = 10 +; is _ = 20; });\n}\n", "incomplete-expression", 3, 48));
 }
 
+TEST_CASE("a word or type between ':' and a function's parameters is reported",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("t: type = { f: override (this) -> int = 9; }\n", "signature-order", 1, 16));
+    CHECK(rejects_once("g: int (x: int) = x;\n", "signature-order", 1, 4));
+    CHECK(rejects_once("g: inline (x: int) -> int = x;\n", "signature-order", 1, 4));
+    CHECK_FALSE(translates("g: (x: int) -> int = x;\np: *(x: int) -> int = g&;\n"
+                           "h: <T> (x: T) -> T = x;\n").has_errors());
+}
+
 TEST_CASE("a misplaced 'throws' or contract is reported at it", "[validation][recovery][hunt]") {
     CHECK(rejects_once("f: (x: int) -> int throws = x;\n", "signature-order", 1, 20));
     CHECK(rejects_once("f: (x: int) -> std::vector<int> throws;\n", "signature-order", 1, 33));

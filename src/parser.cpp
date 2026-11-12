@@ -483,6 +483,20 @@ private:
             add_diagnostic("unterminated-parameters", token_at(index_).span, "expected ')'");
             return false;
         }
+        // Nothing comes between the ':' and the parameters but template parameters.
+        if (const auto& text = output.type.text; !text.empty()) {
+            add_diagnostic("signature-order", output.type.span,
+                text == "virtual" || text == "override" || text == "final"
+                    ? "'" + text + "' is written on a member function's 'this' parameter, as "
+                      "'" + output.name + ": (" + text + " this)'"
+                : text == "inline" || text == "static" || text == "constexpr" ||
+                  text == "consteval" || text == "explicit" || text == "friend" ||
+                  text == "extern"
+                    ? "'" + text + "' is a Cpp1 specifier, which a Cpp2 function does not take"
+                    : "'" + text + "' before the parameters is out of order - a function's "
+                      "return type follows them, as '" + output.name + ": (/* parameters */) -> " +
+                      text + "'");
+        }
         output.kind = declaration_kind::function;
         ++index_;
         auto valid = true;
