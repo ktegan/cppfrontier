@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <deque>
+#include <limits>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -186,14 +187,20 @@ private:
     }
 };
 
-// The inspect expression whose `inspect` token is `tokens[start]`, parsed.
-auto parse_inspect(const token_list& tokens, std::size_t start, const experiment_set& experiments)
-    -> std::optional<expression_text> {
+// The `}` that closes the inspect expression whose `inspect` token is
+// `tokens[start]`.
+auto inspect_close(const token_list& tokens, std::size_t start) -> std::optional<std::size_t> {
     const auto brace = parser_detail::find_top_level(tokens, start + 1, tokens.size(),
         parser_detail::angle_rule::expression,
         [&](std::size_t at) { return tokens[at].text == "{" || tokens[at].text == ";"; });
     if (brace == tokens.size() || tokens[brace].text != "{") return std::nullopt;
-    const auto close = detail::bracket_close(tokens, brace, tokens.size());
+    return detail::bracket_close(tokens, brace, tokens.size());
+}
+
+// The inspect expression whose `inspect` token is `tokens[start]`, parsed.
+auto parse_inspect(const token_list& tokens, std::size_t start, const experiment_set& experiments)
+    -> std::optional<expression_text> {
+    const auto close = inspect_close(tokens, start);
     if (!close) return std::nullopt;
     auto parsed = parse_expression_text(parser_detail::spaced_text(tokens, start, *close + 1), experiments.enabled("try-operator"),
                                         experiments.enabled("comprehension"));
@@ -240,15 +247,30 @@ auto check_inspect_patterns(const ir_program& program, const scope_model& scopes
             }
         }
     }
-    std::erase_if(diagnostics, [&](diagnostic& value) {
-        if (value.code != "invalid-inspect" || value.message != inspect_wildcard_message) {
-            return false;
+    const auto is_wildcard_error = [](const diagnostic& value) {
+        return value.code == "invalid-inspect" && value.message == inspect_wildcard_message;
+    };
+    auto errors = std::vector<std::uint64_t>{};
+    for (const auto& value : diagnostics) {
+        if (value.severity == diagnostic_severity::error && !is_wildcard_error(value)) {
+            errors.push_back(key(value.span.begin));
         }
+    }
+    std::erase_if(diagnostics, [&](diagnostic& value) {
+        if (!is_wildcard_error(value)) return false;
         const auto found = inspects.find(key(value.span.begin));
         if (found == inspects.end()) return false;
-        const auto parsed = parse_inspect(*sections[found->second.first], found->second.second,
-                                          experiments);
-        if (!parsed) return false;
+        const auto& section = *sections[found->second.first];
+        const auto parsed = parse_inspect(section, found->second.second, experiments);
+        // An inspect with a syntax error in it may cover its subject.
+        if (!parsed) {
+            const auto close = inspect_close(section, found->second.second);
+            const auto last = close ? key(section[*close].span.begin)
+                                    : std::numeric_limits<std::uint64_t>::max();
+            return std::any_of(errors.begin(), errors.end(), [&](std::uint64_t at) {
+                return key(value.span.begin) < at && at <= last;
+            });
+        }
         const auto [type, missing] = check.missing(
             *parsed, parsed->root.children.front(), scopes.at(value.span.begin));
         if (type == nullptr) return false;
