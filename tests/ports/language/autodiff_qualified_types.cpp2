@@ -1,0 +1,24 @@
+// Source: written for cppfrontier. @autodiff: a local whose type is a
+// qualified name of a Cpp2 type in the @autodiff type or a namespace that
+// encloses it, `n::point`, `::n::point`, `fw::inner` or a specialization
+// `n::box<int>`, is differentiated as one of that type. The derivatives are
+// checked against their exact values. Upstream cppfront treats such a local
+// as passive, so its derivative is zero.
+#include <iostream>
+
+n: namespace = {
+    point: type = { public x: double = 0.0; }
+    box: <T: type> type = { public x: double = 0.0; public n: T = (); }
+    fw: @autodiff type = {
+        inner: type = { public x: double = 0.0; }
+        a: (x: double) -> (r: double) = { p: n::point = (); p.x = x; r = p.x * x; }
+        b: (x: double) -> (r: double) = { p: ::n::point = (); p.x = x; r = p.x * x; }
+        c: (x: double) -> (r: double) = { p: fw::inner = (); p.x = x; r = p.x * x; }
+        d: (x: double) -> (r: double) = { p := n::box<int>(); p.x = x; r = p.x * x; }
+    }
+}
+
+main: () = {
+    std::cout << n::fw::a_d(1.5, 1.0).r_d << " " << n::fw::b_d(1.5, 1.0).r_d << " "
+              << n::fw::c_d(1.5, 1.0).r_d << " " << n::fw::d_d(1.5, 1.0).r_d << "\n";
+}

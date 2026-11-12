@@ -514,3 +514,18 @@ TEST_CASE("@autodiff diagnoses a type two uses with one suffix differentiate dif
     CHECK_FALSE(has_message(
         cppfrontier::translator{}.translate_source(program(", \"suffix=_t\"")), message));
 }
+
+TEST_CASE("@autodiff diagnoses a qualified type declared outside its scopes",
+          "[autodiff][hunt]") {
+    for (const auto* local : {"p: m::point = ();", "p := m::point();"}) {
+        const auto result = cppfrontier::translator{}.translate_source(
+            "m: namespace = { point: type = { public x: double = 0.0; } }\n"
+            "fw: @autodiff type = {\n"
+            "    f: (x: double) -> (r: double) = { " + std::string{local} +
+            " p.x = x; r = p.x * x; }\n"
+            "}\n");
+        INFO(local);
+        CHECK(has_message(result, "AD: Alpha limitation: `point` is declared outside the types "
+                                  "and namespaces that enclose the @autodiff type"));
+    }
+}

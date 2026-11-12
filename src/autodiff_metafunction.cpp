@@ -487,31 +487,82 @@ public:
     // one, declares, with its template arguments, and the type-id with aliases replaced.
     struct named_type final {
         std::string text;
+        // The `n::` that qualifies the declaration's name.
+        std::string qualifier;
         ir_declaration* declaration = nullptr;
         std::vector<std::string> arguments;
         bool has_arguments = false;
     };
 
+    // The namespace or type that the qualifier of a qualified name names.
+    auto qualified_scope(const type_id& type) -> ir_declaration* {
+        ir_declaration* scope = nullptr;
+        for (std::size_t index = 0; index + 1 < type.components.size(); ++index) {
+            const auto& component = type.components[index];
+            if (component.has_arguments) return nullptr;
+            auto found = std::vector<ir_declaration*>{};
+            if (index == 0 && !type.is_global) {
+                found = lookup_declaration(component.identifier);
+            }
+            else {
+                for (auto* block : blocks(index == 0 ? *stack.front().decl : *scope)) {
+                    for (auto& member : block->members) {
+                        if (member.name == component.identifier) found.push_back(&member);
+                    }
+                }
+            }
+            std::erase_if(found, [](const ir_declaration* value) {
+                return (value->kind != declaration_kind::namespace_node &&
+                        value->kind != declaration_kind::type) || !value->alias.empty();
+            });
+            if (found.empty()) return nullptr;
+            scope = found.front();
+        }
+        return scope;
+    }
+
     auto resolve(const std::string& written) -> named_type {
         auto result = named_type{written};
         for (auto depth = 0; depth < 8; ++depth) {
             const auto type = parse_type(result.text);
-            if (type.is_global || type.components.size() != 1) break;
-            const auto& component = type.components.front();
-            const auto declarations = lookup_type_declaration(component.identifier);
+            if (type.components.empty()) break;
+            const auto& component = type.components.back();
+            auto qualifier = std::string{};
+            auto declarations = std::vector<ir_declaration*>{};
+            if (type.is_global || type.components.size() != 1) {
+                auto* scope = qualified_scope(type);
+                if (scope == nullptr) break;
+                for (auto* block : blocks(*scope)) {
+                    for (auto& member : block->members) {
+                        if (member.kind == declaration_kind::type &&
+                            member.name == component.identifier) {
+                            declarations.push_back(&member);
+                        }
+                    }
+                }
+                qualifier = type.is_global ? "::" : "";
+                for (std::size_t index = 0; index + 1 < type.components.size(); ++index) {
+                    qualifier += type.components[index].identifier + "::";
+                }
+            }
+            else {
+                declarations = lookup_type_declaration(component.identifier);
+            }
             if (declarations.empty()) break;
             auto& declaration = *declarations.front();
             auto arguments = std::vector<std::string>{};
             for (const auto& argument : component.arguments) arguments.push_back(argument.text);
             if (declaration.alias.empty()) {
+                result.qualifier = std::move(qualifier);
                 result.declaration = &declaration;
                 result.arguments = std::move(arguments);
                 result.has_arguments = component.has_arguments;
                 break;
             }
-            // An alias template names its type with the arguments in place of its parameters.
+            // An alias template names its type with the arguments in place of its parameters;
+            // a qualified alias names it from its own scope.
             const auto& parameters = declaration.template_parameters;
-            if (parameters.size() != arguments.size() ||
+            if (!qualifier.empty() || parameters.size() != arguments.size() ||
                 std::ranges::any_of(parameters, &template_parameter::is_variadic)) {
                 break;
             }
@@ -732,7 +783,8 @@ public:
                 return;
             }
         }
-        error("AD: Could not find parent type/namespace for: " + value.name);
+        error("AD: Alpha limitation: `" + value.name + "` is declared outside the types and "
+              "namespaces that enclose the @autodiff type");
     }
 
     auto has_same_autodiff(const ir_declaration& value) const -> bool {
@@ -870,7 +922,7 @@ private:
         // A Cpp2 type, or an alias of one: differentiate it too. The derivative of a
         // specialization is the derivative template's specialization with the same arguments.
         add_for_differentiation(*resolved.declaration);
-        auto result = resolved.declaration->name + suffix;
+        auto result = resolved.qualifier + resolved.declaration->name + suffix;
         if (resolved.has_arguments) {
             for (const auto& argument : resolved.arguments) {
                 if (ad_type(argument, suffix, ad) != argument) {

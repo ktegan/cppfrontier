@@ -1276,7 +1276,9 @@ these differences.
   of a class template's specialization, such as `point_t<int>` or an alias
   of one, with a derivative template specialized with the same arguments,
   where upstream treats it as passive. So is a deduced local that constructs
-  one, `p := point()`. A `float` or `longdouble` is active, as a `double` is,
+  one, `p := point()`, and a local of a qualified name such as `n::point`,
+  which is diagnosed when the type is outside the scopes that enclose the
+  `@autodiff` type. A `float` or `longdouble` is active, as a `double` is,
   with a derivative of the active type, where upstream treats a `float` as
   passive. A UFCS call `x.f(args)` of a function that `x`'s type does not
   have is differentiated as `f(x, args)`. A `==`
