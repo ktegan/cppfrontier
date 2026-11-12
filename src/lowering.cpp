@@ -3206,8 +3206,10 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         add_function_contracts(declaration, false, anchor, body, expression_options);
         add_function_contracts(declaration, true, anchor, body, expression_options);
         if (declaration.function_statements) {
+            auto statement_options = expression_options;
+            statement_options.anchor = &anchor;
             render_statements(declaration.function_statements->statements, body, 1,
-                              expression_options);
+                              statement_options);
         }
         else if (!declaration.body.empty()) {
             auto body_options = expression_options;
