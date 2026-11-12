@@ -370,7 +370,7 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - A qualified UFCS call is a direct call: `x.N::f(args)` is `N::f(x, args)`,
   or the member call `x.N::f(args)` when `N::f` is a function with a
   `this` parameter of a type declared here or `N` is a base of the enclosing
-  type or an element of its pack of bases (when `N::f` has overloads both
+  type or an element of its pack of bases whose `f` is not declared here (when `N::f` has overloads both
   with and without `this`, it is upstream's `CPP2_UFCS(N::f)(x, args)`), and
   `123.u8()` is `cpp2::u8(123)`. Upstream emits `CPP2_UFCS(N::f)(x, args)`,
   whose member test GCC 15 rejects, so `vec.std::ranges::sort()` does not

@@ -917,9 +917,11 @@ private:
         return result;
     }
 
-    // Whether the name `node` has a template argument list, as in `N::f<T>`.
-    [[nodiscard]] auto has_template_arguments(const expression& node) const -> bool {
-        for (auto index = node.first + 1; index < node.last; ++index) {
+    // Whether the name `node` has a template argument list after token `from`,
+    // as in `N::f<T>`.
+    [[nodiscard]] auto has_template_arguments(const expression& node,
+                                              std::size_t from = 0) const -> bool {
+        for (auto index = std::max(from, node.first) + 1; index < node.last; ++index) {
             if (token(index) != "<") continue;
             if ((*tokens_)[index - 1].kind == expression_token_kind::identifier &&
                 token(index - 1) != "operator") {
@@ -1289,15 +1291,15 @@ private:
         return found != nullptr && found->kind == scope_model::entry_kind::type;
     }
 
-    enum class receiver_kind : std::uint8_t { none, all, some };
+    enum class receiver_kind : std::uint8_t { unknown, none, all, some };
 
     // Whether the overloads of the function that the qualified name `node`,
-    // `N::f`, finds in this translation unit have a `this` parameter: none
-    // (or no such function), all, or some of them.
+    // `N::f`, finds in this translation unit have a `this` parameter: none,
+    // all, or some of them, or unknown when it finds no such function.
     [[nodiscard]] auto member_function_overloads(const expression& node) const -> receiver_kind {
         const auto* found = declaration_of(type_of(node));
         if (found == nullptr || found->kind != scope_model::entry_kind::function) {
-            return receiver_kind::none;
+            return receiver_kind::unknown;
         }
         auto members = 0;
         auto others = 0;
@@ -1797,8 +1799,8 @@ private:
     // it is constrained. A qualified name names a non-member, `x.N::f(args)`
     // is `N::f(x, args)`, unless `N::f` is a function with a `this` parameter
     // of a type this translation unit declares, or `N` is a base of the
-    // enclosing type: then it is the member call `x.N::f(args)`, as
-    // `this.Base::f()`.
+    // enclosing type whose `f` is not declared here: then it is the member
+    // call `x.N::f(args)`, as `this.Base::f()`.
     auto render_ufcs(const expression& node) -> std::string {
         const auto& callee = node.children.front();
         const auto& member = callee.children[1];
@@ -1820,7 +1822,7 @@ private:
             const auto support = names_support(member);
             const auto separator = last_separator(member);
             const auto overloads = separator ? member_function_overloads(member)
-                                             : receiver_kind::none;
+                                             : receiver_kind::unknown;
             // The qualifier ends at the last `::` outside template arguments.
             auto end = std::size_t{0};
             auto depth = 0;
@@ -1833,7 +1835,8 @@ private:
             // `x.N::template f<T>()`, since `x` may be dependent.
             if (separator && (overloads == receiver_kind::all ||
                               (overloads == receiver_kind::some && options_.member_calls) ||
-                              names_base_member(member, *separator))) {
+                              (overloads == receiver_kind::unknown &&
+                               names_base_member(member, *separator)))) {
                 const auto last = name.substr(end + 2);
                 if (last.find('<') != std::string::npos && !last.starts_with("template ")) {
                     name.insert(end + 2, "template ");
@@ -1844,7 +1847,7 @@ private:
             if (overloads == receiver_kind::some) {
                 const auto qualifier = name.substr(0, end);
                 const auto nonlocal = options_.nonlocal || requirements_ > 0 ? "_NONLOCAL" : "";
-                return (has_template_arguments(member)
+                return (has_template_arguments(member, *separator)
                             ? "CPP2_UFCS_QUALIFIED_TEMPLATE" + std::string{nonlocal} + "((" +
                                   qualifier + "::), " + name.substr(end + 2) + ")"
                             : "CPP2_UFCS" + std::string{nonlocal} + "(" + name + ")") +
