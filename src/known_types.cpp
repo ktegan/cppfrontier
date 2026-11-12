@@ -72,6 +72,10 @@ known_types::known_types(const ir_program& program, const scope_model& scopes)
         if (value.symbol == invalid_symbol) return;
         const auto scope = scopes.outside(value.symbol).scope;
         if (scope != scope_point::none) functions_[{scope, value.name}].push_back(&value);
+        if (value.scope == declaration_scope::file ||
+            value.scope == declaration_scope::namespace_scope) {
+            namespace_functions_[value.name].push_back(&value);
+        }
     }, [&](const statement& value) {
         if (const auto* block = std::get_if<statement::block_form>(&value.form)) {
             for (const auto& parameter : block->parameters) {
@@ -273,11 +277,34 @@ auto known_types::functions_of(const std::vector<const scope_model::entry*>& set
     return result;
 }
 
+auto known_types::unqualified_functions(const std::string& name, scope_point point) const
+    -> std::vector<const ir_declaration*> {
+    const auto set = scopes_.lookup_overloads(name, point);
+    auto result = functions_of(set);
+    // Argument-dependent lookup adds the functions of the namespaces of the
+    // argument types, unless ordinary lookup finds a member, a local or an object.
+    const auto adl = name.find("::") == std::string::npos && !set.empty() &&
+        std::ranges::all_of(set, [&](const scope_model::entry* entry) {
+            const auto* found = scopes_.resolve(*entry);
+            return found != nullptr && found->kind == entry_kind::function;
+        }) &&
+        std::ranges::all_of(result, [](const ir_declaration* function) {
+            return function->scope == declaration_scope::file ||
+                function->scope == declaration_scope::namespace_scope;
+        });
+    const auto others = namespace_functions_.find(name);
+    if (!adl || others == namespace_functions_.end()) return result;
+    for (const auto* function : others->second) {
+        if (std::ranges::find(result, function) == result.end()) result.push_back(function);
+    }
+    return result;
+}
+
 auto known_types::callee_functions(const expression_text& text, const expression& callee,
                                    scope_point point, int depth) const -> call_candidates {
     const auto& tokens = text.tokens;
     if (callee.kind == expression_kind::name) {
-        return {functions_of(scopes_.lookup_overloads(name_spelling(text, callee), point))};
+        return {unqualified_functions(name_spelling(text, callee), point)};
     }
     if (callee.kind != expression_kind::member || tokens[callee.op].text != "." ||
         callee.children.size() != 2) {
@@ -313,7 +340,7 @@ auto known_types::callee_functions(const expression_text& text, const expression
             else types.push_back(found);
         }
     }
-    return {functions_of(scopes_.lookup_overloads(name, point)), true, unseen};
+    return {unqualified_functions(name, point), true, unseen};
 }
 
 auto known_types::callees(const expression_text& text, const expression& call,

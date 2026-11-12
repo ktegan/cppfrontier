@@ -98,6 +98,8 @@ private:
     const std::set<std::string, std::less<>>& cpp1_words_;
     // The functions by the scope they are declared in and their name.
     std::map<std::pair<std::size_t, std::string>, std::vector<const ir_declaration*>> functions_;
+    // The functions of namespaces, by name, which argument-dependent lookup may find.
+    std::map<std::string, std::vector<const ir_declaration*>, std::less<>> namespace_functions_;
     // The function expressions by name, and the one that initializes each
     // non-local object of a deduced type, `f := :(x: int) = ...`, by the
     // scope it is declared in and its name.
@@ -113,6 +115,9 @@ private:
                                scope_point point, int depth) const -> std::optional<known_type>;
     // The functions the entries of an overload set declare or name.
     [[nodiscard]] auto functions_of(const std::vector<const scope_model::entry*>& set) const
+        -> std::vector<const ir_declaration*>;
+    // The functions an unqualified call of `name` at `point` may call.
+    [[nodiscard]] auto unqualified_functions(const std::string& name, scope_point point) const
         -> std::vector<const ir_declaration*>;
     // The overloads a call's callee names, of any number of parameters.
     [[nodiscard]] auto callee_functions(const expression_text& text, const expression& callee,

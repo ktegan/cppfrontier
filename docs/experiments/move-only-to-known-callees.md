@@ -126,7 +126,9 @@ in `store` again.
 - A definite last use that is a whole argument of a call `f(..., x, ...)` is
   moved only when `f` finds functions of this program and every overload
   whose parameter count fits the call takes that position by `copy`,
-  `move` or `forward`, with at least one such overload. Default arguments
+  `move` or `forward`, with at least one such overload. When ordinary lookup
+  finds only namespace functions, every namespace function named `f` is an
+  overload, since argument-dependent lookup may find it. Default arguments
   and a trailing pack count when the overloads are matched. A whole
   argument `xs...` passes any number of arguments, so it is moved only when
   every such overload takes that position in a `copy`, `move` or `forward`

@@ -1,0 +1,28 @@
+// flags: -experiment=move-only-to-known-callees
+// Source: docs/experiments/move-only-to-known-callees.md. Argument-dependent
+// lookup adds `N::f: (inout t: T, x: int)` to the candidates of `f(t, 1)`,
+// besides the `f: (copy t: N::T, x: double)` that ordinary lookup finds, so
+// the callee is not known to take `t` by value and `t` is not moved: the
+// lvalue calls `N::f`, the better match. `g(u, 1)`, whose viable candidates take
+// `copy`, still moves.
+#include <iostream>
+
+N: namespace = {
+    T: type = {
+        public v: int = 1;
+        operator=: (out this) = { }
+        operator=: (out this, that) = { std::cout << "copy "; }
+        operator=: (out this, move that) = { std::cout << "move "; }
+    }
+    f: (inout t: T, x: int) = { t.v += x; std::cout << "N::f " << t.v << "\n"; }
+    g: (copy t: T) = std::cout << "N::g " << t.v << "\n";
+}
+f: (copy t: N::T, x: double) = std::cout << "::f " << t.v << "\n";
+g: (copy t: N::T, x: int = 0) = std::cout << "::g " << t.v + x << "\n";
+
+main: () = {
+    t: N::T = ();
+    f(t, 1);
+    u: N::T = ();
+    g(u, 1);
+}
