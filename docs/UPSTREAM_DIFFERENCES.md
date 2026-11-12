@@ -1281,7 +1281,9 @@ these differences.
   `@autodiff` type. A `float` or `longdouble` is active, as a `double` is,
   with a derivative of the active type, where upstream treats a `float` as
   passive. A UFCS call `x.f(args)` of a function that `x`'s type does not
-  have is differentiated as `f(x, args)`. A `==`
+  have is differentiated as `f(x, args)`. A call of a function that returns
+  a type without a derivative, such as `int`, and changes no argument is
+  passive, where upstream's derivative does not compile. A `==`
   constant is passive, and an `operator=` has no derivative, where upstream
   cannot find the constant and generates `operator=_d`. A passive
   expression has a zero derivative and a passive parenthesized

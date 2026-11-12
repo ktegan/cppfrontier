@@ -321,6 +321,8 @@ public:
     source_span span;
     // The function being differentiated returns an unnamed value, named `r` in the derivatives.
     bool unnamed_return = false;
+    // The unnamed return value's type, such as `int`, has no derivative.
+    bool passive_return = false;
     // The function's `out` parameters.
     std::vector<std::string> out_parameters;
 
@@ -677,6 +679,7 @@ public:
         if (is_postfix(value)) {
             const auto form = flatten(value);
             if (const auto call = free_call(value)) return is_active(*call);
+            if (is_passive_call(form)) return false;
             auto is_func = false;
             for (std::size_t index = 0; index < form.terms.size(); ++index) {
                 if (form.terms[index].op == ".") continue;
@@ -708,6 +711,38 @@ public:
             result |= is_active(value.child(index));
         }
         return result;
+    }
+
+    // Whether a call of a declared function, or of a member function of a variable, gives a
+    // value of a type without a derivative, such as `int`, and changes no argument.
+    auto is_passive_call(const postfix_form& form) -> bool {
+        const auto& terms = form.terms;
+        if (terms.empty() || terms.size() > 2 || terms.back().op != "(") return false;
+        auto functions = std::vector<ir_declaration*>{};
+        auto names = std::vector<std::string>{};
+        if (terms.size() == 1) {
+            functions = lookup_function_declaration(form.primary.to_string());
+        }
+        else if (const auto* variable = find_variable_declaration(form.primary.to_string())) {
+            auto* type = resolve(variable->decl).declaration;
+            if (type == nullptr) return false;
+            functions = lookup_member_function_declaration(*type, terms.front().value.to_string());
+            names = type->template_names_in_scope;
+        }
+        if (functions.size() != 1) return false;
+        const auto& function = *functions.front();
+        if (function.named_returns.size() > 1) return false;
+        const auto& type = function.named_returns.empty() ? function.type
+                                                          : function.named_returns.front().value.type;
+        return !type.empty() && !type.is_void() &&
+            std::ranges::none_of(names, [&](const std::string& name) {
+                return mentions_name(type, name);
+            }) &&
+            std::ranges::all_of(function.parameters, [](const parameter& value) {
+                return value.passing == passing_style::in || value.passing == passing_style::in_ref ||
+                    value.passing == passing_style::copy;
+            }) &&
+            !is_object_active(type.text, {});
     }
 
     // A UFCS call `x.f(args)` of a function that the type of variable `x` does not
@@ -1126,6 +1161,11 @@ public:
         if (!is_func || terms.empty() || terms.back().op != "(") {
             ctx.error("AD: Postfix expressions are only handled for function calls, or member "
                       "function calls. Do not know how to handle: " + text);
+            return;
+        }
+        if (ctx.is_passive_call(form)) {
+            primal_expr = text;
+            fwd_expr = "()";
             return;
         }
         auto object = std::string{};
@@ -1839,6 +1879,11 @@ private:
     const ir_declaration* function_;
 
     auto return_value(node value) -> void {
+        if (ctx.passive_return) {
+            diff.add_forward("r = " + value.to_string() + ";\n");
+            diff.add_reverse_primal("r = " + value.to_string() + ";\n");
+            return;
+        }
         auto handler = expression_handler{ctx};
         handler.traverse(value);
         handler.gen_assignment("r");
@@ -2282,6 +2327,7 @@ private:
         ctx.enter_function(f);
         const auto unnamed_return = f.named_returns.empty() && !f.type.empty() && !f.type.is_void();
         ctx.unnamed_return = unnamed_return;
+        ctx.passive_return = unnamed_return && !ctx.is_object_active(f.type.text, {});
         diff.add_forward("    " + f.name + ctx.fwd_suffix + ": (");
         diff.add_reverse_primal("    " + f.name + ctx.rws_suffix + ": (");
 
@@ -2361,7 +2407,7 @@ private:
                     diff.add_reverse_primal("out " + name + ctx.fwd_suffix + " : " +
                                             ctx.get_fwd_ad_type(type) + zero);
                 }
-                ctx.add_variable_declaration(name, type, true);
+                ctx.add_variable_declaration(name, type, ctx.is_object_active(type, {}));
             }
         }
         diff.add_forward(") = {");
