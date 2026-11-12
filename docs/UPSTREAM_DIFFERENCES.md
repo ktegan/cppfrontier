@@ -561,6 +561,18 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   is `capture-in-signature`, since the lambda's signature cannot read its
   captures. Upstream emits a signature that names the capture, which does
   not compile.
+- A capture's expression is one value, checked as any other expression, in
+  a function expression and in a postcondition: `(x + )$`, `(a, b)$` and
+  `(x = 2)$` are errors, and so are `x.get$()` for a member function `get`
+  of a type declared here and `T$` for a type, namespace or concept `T`
+  declared here. Upstream emits most of them, which then do not
+  compile, or runs the assignment where the capture is taken.
+- A capture that names a parameter or local of its own function expression,
+  `:(y: int) = y$ + 1`, is `capture-own-name`, since the capture is evaluated
+  where the function expression is written, outside it. In a function
+  expression nested in another, a capture of a parameter or local of a
+  function outside the outer one is `invalid-capture`, since it is not in
+  scope there. Upstream emits both captures, which do not compile.
 - Contracts on a function without a body (a pure virtual or `@interface`
   function, a defaulted `operator==`) are `contract-without-body`, since
   they are checked in the body; upstream drops them silently.
@@ -685,7 +697,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   escape set, such as `namespace`, is `cpp1-keyword-name`; upstream emits it
   as is or reports a parse error. An operator name declares only a function,
   so `operator+: type = { }`, `operator+ := 1;` or a parameter `operator+: int`
-  is `operator-name`; upstream emits it. Names
+  is `operator-name`; upstream emits it. Such a keyword after `.` or `..`,
+  `x.this()`, is an error, where upstream emits it. Names
   beginning with `__cpp2_` are reserved for the translator (`reserved-name`).
   A name in the escape set is spelled `cpp2_<name>` in using-declarations,
   using-directives and namespace aliases too; upstream emits `using and::or;`.

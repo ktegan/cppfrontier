@@ -32,7 +32,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `cpp2_<name>`, also in a using-declaration, using-directive or namespace
   alias. A name that is reserved in Cpp1 and outside that set, such
   as `namespace`, is `cpp1-keyword-name`, since it has no valid Cpp1
-  spelling.
+  spelling. Such a keyword cannot name a member after `.` or `..` either,
+  so `x.this()` and `x.true` are errors at the `.`.
   Structural words (`this`, `that`, statement keywords) are never names, even
   escaped, so `that: int` and `__identifier__that: int` are
   `cpp1-keyword-name`.
@@ -443,7 +444,16 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   in its signature outside its contracts and its named return value's
   initializer, which the body evaluates, in its parameters `:(a: int = k$)`,
   its return type or its `requires` clause, is `capture-in-signature`, since
-  the lambda's signature cannot read its captures.
+  the lambda's signature cannot read its captures. A capture is evaluated
+  where its function expression is written, so one that names the
+  expression's own parameter or local, `:(y: int) = y$ + 1`, or a name
+  bound in its body by an inspect alternative, a for-comprehension or a
+  pattern test, is `capture-own-name`, unless the name is also declared
+  where the expression is written, whose declaration it then captures. In
+  a function expression nested in another, a capture of a parameter or
+  local of a function outside the outer expression is `invalid-capture`,
+  since it is not in scope where the capture is evaluated; the outer
+  expression captures it first, `y := y$;`.
 - **Virtual functions** may have an expression body. One that deduces its
   return type is `virtual-deduced-return`, since Cpp1 forbids it, and one
   with named returns is `virtual-named-returns`: each class would declare
@@ -736,7 +746,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `unsupported-capture`. A `$` follows the expression it captures
   (`invalid-capture`), which the type-id after `is` or `as` is not, so
   `x is k$` is an error and `x is (k$)` captures `k`, and appears at most once in a postfix expression, so
-  `x$.show$()` and `v$[0]$` are `repeated-capture`, and a capture's
+  `x$.show$()` and `v$[0]$` are `repeated-capture`, a capture's expression
+  is one value, checked as any other, so `(x + )$`, `(a, b)$` and `(x = 2)$`
+  are errors, as is `x.get$()` for a member function `get` of a type declared
+  here, also `get$()` in one of its member functions, and `T$` for a type,
+  namespace or concept `T` declared here (`invalid-capture`),
+  and a capture's
   expression holds no capture, also in an interpolation, so `(n$)$` and
   `("(n$)$")$` are `nested-capture`: every capture is evaluated where its
   function expression or postcondition is written. A capture in an

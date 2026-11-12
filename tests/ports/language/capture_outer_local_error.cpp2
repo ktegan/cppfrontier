@@ -1,0 +1,29 @@
+// Source: expressions.md "Captures": a capture is evaluated where its function
+// expression is written, so in a function expression nested in another, a
+// capture of a parameter or local of a function outside the outer expression
+// is an error that shows how to capture it into the outer expression first;
+// in an interpolation it is reported at the function expression.
+// A member, a compile-time constant and a name the outer expression declares
+// may be captured. Upstream emits the capture, which does not compile.
+// expect-error: (16,43): error: 'a' is declared in a function outside the function expression where this '$' capture is evaluated - capture it there first, as 'a := a$;'
+// expect-error: (17,38): error: 'y' is declared in a function outside
+// expect-error: (21,23): error: 'y' is declared in a function outside
+// expect-error: (23,27): error: 'e' is declared in a function outside
+Box: type = {
+    public m: int = 4;
+    get: (this) -> int = (:() = (:() = m$;);)()();
+}
+g: (a: int) -> int = (:() = (:() -> int = a$ + 1;);)()();
+h: (y: int) -> std::string = (:() = (:() -> std::string = "(y$)$";);)()();
+main: () = {
+    y := 1;
+    n: int == 5;
+    f := :() = (:() = y$ + n$;);
+    for (1, 2) do (e) {
+        k := :() = (:() = e$;);
+        _ = k;
+    }
+    ok := :() -> _ = { y := y$; r := :() = y$ + n$; return r; };
+    _ = f;
+    _ = ok;
+}

@@ -3,7 +3,9 @@
 // that the function expression mentions, so a parameter, a namespace-scope
 // object or a nested function expression's capture spelled `_0` still names
 // what it names outside. Upstream names the first capture `_0`, so `_0` in the
-// body reads the capture and `(_0: int)` does not compile.
+// body reads the capture and `(_0: int)` does not compile. A capture names
+// what its name names where the function expression is written, also when a
+// parameter or local of the expression has that name.
 _0: int = 100;
 main: () = {
     x := 1;
@@ -21,4 +23,6 @@ main: () = {
         return inner() + x$;
     };
     std::cout << nested() << "\n";
+    hidden := :(x: int) -> int = { y := 30; return x * 10 + x$ + y + y$; };
+    std::cout << hidden(4) << "\n";
 }
