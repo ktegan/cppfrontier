@@ -178,6 +178,13 @@ auto known_types::type_of(const expression_text& text, const expression& node, s
         if (found.unseen_function || functions.empty() || functions.front()->type.is_wildcard()) {
             return std::nullopt;
         }
+        // Overloads that return different types leave the call's type unknown.
+        const auto same_type = [&](const ir_declaration* function) {
+            return function->type.text == functions.front()->type.text &&
+                scopes_.outside(function->symbol).scope ==
+                    scopes_.outside(functions.front()->symbol).scope;
+        };
+        if (!std::ranges::all_of(functions, same_type)) return std::nullopt;
         return known_type{functions.front()->type, scopes_.outside(functions.front()->symbol)};
     }
     default:
