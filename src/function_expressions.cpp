@@ -311,7 +311,9 @@ auto postfix_begin(const token_list& tokens, std::size_t begin, std::size_t posi
     auto current = position;
     while (current > begin) {
         const auto& text = tokens[current - 1].text;
-        if (text == "&" || (!text.empty() && text.find_first_not_of('*') == std::string::npos)) {
+        // A try-operator `?` is postfix, as `&` and `*` are.
+        if (text == "&" || text == "?" ||
+            (!text.empty() && text.find_first_not_of('*') == std::string::npos)) {
             --current;
             continue;
         }
