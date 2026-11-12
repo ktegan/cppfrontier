@@ -441,6 +441,24 @@ TEST_CASE("the first code line begins with the comment lines that open its comme
     CHECK(cppfrontier::code_begin_index(source) == 1);
 }
 
+TEST_CASE("a directive after a block comment is a directive, and begins with the comment "
+          "lines that open it", "[source][model][comments][hunt]") {
+    using cppfrontier::source_category;
+    const auto source = cppfrontier::source_text::from_bytes(
+        "/* a\n"
+        "   b */ #include <vector>\n"
+        "f: () -> int = 1;\n"
+        "/* c */ #define N 2\n"
+        "g: () -> int = N;\n");
+    const auto& lines = source.lines();
+    REQUIRE(lines.size() == 5);
+    CHECK(lines[1].category == source_category::preprocessor);
+    CHECK(lines[2].category == source_category::cpp2);
+    CHECK(lines[3].category == source_category::preprocessor);
+    CHECK(lines[4].category == source_category::cpp2);
+    CHECK(cppfrontier::code_begin_index(source) == 0);
+}
+
 TEST_CASE("a leading UTF-8 byte order mark is skipped", "[source][model][review]") {
     const auto source = cppfrontier::source_text::from_bytes("\xEF\xBB\xBFmain: () = { }\n");
     REQUIRE(source.lines().size() == 1);

@@ -2562,7 +2562,7 @@ struct args
         constexpr auto operator++()     -> iterator& { curr = std::min(curr+1, argc);  return *this; }
         constexpr auto operator--()     -> iterator& { curr = std::max(curr-1, 0   );  return *this; }
         constexpr auto operator++(int)  -> iterator  { auto old = *this;  ++*this;  return old; }
-        constexpr auto operator--(int)  -> iterator  { auto old = *this;  ++*this;  return old; }
+        constexpr auto operator--(int)  -> iterator  { auto old = *this;  --*this;  return old; }
 
         constexpr auto operator<=>(iterator const&) const = default;
 
@@ -2706,7 +2706,7 @@ public:
         constexpr auto operator++()    -> iterator& { if (curr != last ) { ++curr; }  return *this; }
         constexpr auto operator--()    -> iterator& { if (curr != first) { --curr; }  return *this; }
         constexpr auto operator++(int) -> iterator  { auto old = *this;  ++*this;  return old; }
-        constexpr auto operator--(int) -> iterator  { auto old = *this;  ++*this;  return old; }
+        constexpr auto operator--(int) -> iterator  { auto old = *this;  --*this;  return old; }
 
         //  And now all the random-access operations which can use relational
         //  comparisons (these functions are valid if T is random-access)
@@ -2732,11 +2732,11 @@ public:
 
         friend 
         constexpr auto operator+ (difference_type i, iterator const& iter) -> iterator 
-            { auto ret = *iter;  return ret += i; }
+            { auto ret = iter;  return ret += i; }
 
         constexpr auto operator+ (difference_type i   ) const -> iterator        { auto ret = *this;  return ret += i; }
         constexpr auto operator- (difference_type i   ) const -> iterator        { auto ret = *this;  return ret -= i; }
-        constexpr auto operator- (iterator        that) const -> difference_type { return that.curr - curr; }
+        constexpr auto operator- (iterator        that) const -> difference_type { return curr - that.curr; }
     };
 
     using const_iterator = typename range<const T>::iterator;

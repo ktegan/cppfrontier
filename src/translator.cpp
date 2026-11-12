@@ -499,14 +499,9 @@ translation_result translator::translate_source(const std::string& source_data,
             line.category != source_category::import) {
             continue;
         }
-        const auto text = std::string_view{line.text};
-        for (auto position = std::size_t{0}; position < text.size();) {
-            auto end = position;
-            while (end < text.size() && detail::is_identifier_continue(text[end])) ++end;
-            if (end == position) ++end;
-            else result.program.cpp1_words.emplace(text.substr(position, end - position));
-            position = end;
-        }
+        detail::for_each_word(line.text, [&](std::string_view word) {
+            result.program.cpp1_words.emplace(word);
+        });
     }
     name_named_return_types(result.program);
     const auto scopes = scope_model{result.program};

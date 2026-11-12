@@ -95,8 +95,10 @@ ports/language/that_whole_captures -Wunused-lambda-capture clang++: `this` is ca
 ports/language/ufcs_cpp1_base -Wunused-lambda-capture clang++: `this` is captured where a base not declared here may declare the name
 ports/language/autodiff_declared_functions -Wunused-but-set-variable clang++: @autodiff's reverse mode declares an adjoint for each temporary, as upstream's does
 ports/language/autodiff_reverse_calls -Wunused-but-set-variable clang++: @autodiff's reverse mode declares an adjoint for each temporary, as upstream's does
+ports/language/autodiff_reopened_namespace -Wunused-but-set-variable clang++: @autodiff's reverse mode declares an adjoint for each temporary, as upstream's does
 ports/language/autodiff_file_scope -Wunused-variable: @autodiff's reverse mode declares an adjoint for each temporary, as upstream's does
 ports/language/autodiff_reverse_branches -Wunused-variable: @autodiff's reverse mode declares an adjoint for each temporary, as upstream's does
+ports/language/autodiff_reverse_blocks -Wunused-variable: @autodiff's reverse mode declares an adjoint for each local of a block in its primal pass
 ports/language/autodiff_file_scope -Wunused-parameter: @autodiff gives a member's derivative a `this_d` parameter, as upstream's does
 EOF
 )

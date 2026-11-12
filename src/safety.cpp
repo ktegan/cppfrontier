@@ -4821,8 +4821,9 @@ auto check_capture_scopes(const ir_program& program, const scope_model& scopes,
         const auto outside = scopes.outside(written_in->symbol);
         // The names that a binding in the body's expressions hides where each
         // capture's name `_N` is mentioned: a for-comprehension's, an inspect
-        // alternative's or a pattern test's.
-        auto hidden = std::unordered_map<std::string_view, std::vector<std::string_view>>{};
+        // alternative's or a pattern test's. The texts visited may be temporaries,
+        // so the names are copied.
+        auto hidden = std::unordered_map<std::string, std::vector<std::string>>{};
         auto checked = std::set<const function_body*>{};
         visit_declaration_texts(declaration, scopes,
             [&](const parsed_expression& text, source_span, scope_point) {

@@ -291,6 +291,12 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   template parameter's value or a local constant may be inspected
   (`inspect_constexpr` port); upstream binds a constexpr reference, which is
   a constant expression only for an object of static storage duration.
+- The temporaries an `inspect` subject creates live until the
+  full-expression holding the `inspect` ends, so a subject that refers into
+  one, `inspect make().get() -> T`, is alive in the alternatives
+  (`inspect_subject_temporary` port); upstream binds the subject to a
+  reference inside its lambda, where the temporary is destroyed before the
+  alternatives are tested.
 - An `inspect` alternative whose value is a list, `is 1 = (a, b);` or
   `is _ = ();`, initializes the result type, `T{a, b}` or `T{}`; upstream emits
   the comma operator.
@@ -802,7 +808,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   them, so `xs... is int` passes every element to one `is` test and the
   rest do not compile.
   A fold written as a call's argument list, `f(xs + ...)`, is
-  `fold-argument`; upstream emits `f((xs + ...))`.
+  `fold-argument`; upstream emits `f((xs + ...))`. A binary operand of a
+  fold, `(xs > 0 && ...)`, is `fold-operand`; upstream emits it, which
+  compiles only where it lowers the operand to a call, as a comparison.
 - An empty list `()` is a value where a list is, and as an argument; as an
   operand, condition or index (`1 + ()`, `x is ()`, `if ()`) it is
   `empty-list`, and so is an empty `for` range, `for ()`. Upstream emits

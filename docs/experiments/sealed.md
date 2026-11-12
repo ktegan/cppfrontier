@@ -98,10 +98,10 @@ friend Card; friend Cash;
 public: auto operator=(Payment const&) -> void = delete;
 };
 // ...
-[[nodiscard]] auto fee_percent(cpp2::impl::in<Payment> p) -> int { return [&] () -> int { [[maybe_unused]] auto&& __cpp2_expr = p;
+[[nodiscard]] auto fee_percent(cpp2::impl::in<Payment> p) -> int { return [&] ([[maybe_unused]] auto&& __cpp2_expr) -> int { return [&] () -> int {
     if (cpp2::impl::is<Card>(__cpp2_expr)) { /* ... */ return 2; /* ... */ }
     if (cpp2::impl::is<Cash>(__cpp2_expr)) { /* ... */ return 0; /* ... */ } std::terminate();
-}(); }
+}(); }(p); }
 ```
 
 Output:

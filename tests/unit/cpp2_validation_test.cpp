@@ -1492,7 +1492,7 @@ TEST_CASE("a postfix * or & spaced from its operand cannot precede a prefix-look
           "remove the space before '*'; for a fold over '*', write '(... * xs)'");
     // With an initial value, the pack is folded alone.
     const auto suggestion = [&](const std::string& body) {
-        const auto& message = fold(body).diagnostics.front().message;
+        const auto message = fold(body).diagnostics.front().message;
         return message.substr(message.find("write '") + 7);
     };
     CHECK(suggestion("_ = (xs * ... * 2);") == "(... * xs) * 2'");

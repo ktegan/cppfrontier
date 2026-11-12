@@ -290,6 +290,15 @@
      bool invoke = true;
  };
  
+@@ -2370,7 +2447,7 @@
+         constexpr auto operator++()     -> iterator& { curr = std::min(curr+1, argc);  return *this; }
+         constexpr auto operator--()     -> iterator& { curr = std::max(curr-1, 0   );  return *this; }
+         constexpr auto operator++(int)  -> iterator  { auto old = *this;  ++*this;  return old; }
+-        constexpr auto operator--(int)  -> iterator  { auto old = *this;  ++*this;  return old; }
++        constexpr auto operator--(int)  -> iterator  { auto old = *this;  --*this;  return old; }
+ 
+         constexpr auto operator<=>(iterator const&) const = default;
+ 
 @@ -2462,19 +2539,6 @@
          }
      }
@@ -310,6 +319,29 @@
      class iterator 
      {
          TT first = T{};
+@@ -2527,7 +2591,7 @@
+         constexpr auto operator++()    -> iterator& { if (curr != last ) { ++curr; }  return *this; }
+         constexpr auto operator--()    -> iterator& { if (curr != first) { --curr; }  return *this; }
+         constexpr auto operator++(int) -> iterator  { auto old = *this;  ++*this;  return old; }
+-        constexpr auto operator--(int) -> iterator  { auto old = *this;  ++*this;  return old; }
++        constexpr auto operator--(int) -> iterator  { auto old = *this;  --*this;  return old; }
+ 
+         //  And now all the random-access operations which can use relational
+         //  comparisons (these functions are valid if T is random-access)
+@@ -2553,11 +2617,11 @@
+ 
+         friend 
+         constexpr auto operator+ (difference_type i, iterator const& iter) -> iterator 
+-            { auto ret = *iter;  return ret += i; }
++            { auto ret = iter;  return ret += i; }
+ 
+         constexpr auto operator+ (difference_type i   ) const -> iterator        { auto ret = *this;  return ret += i; }
+         constexpr auto operator- (difference_type i   ) const -> iterator        { auto ret = *this;  return ret -= i; }
+-        constexpr auto operator- (iterator        that) const -> difference_type { return that.curr - curr; }
++        constexpr auto operator- (iterator        that) const -> difference_type { return curr - that.curr; }
+     };
+ 
+     using const_iterator = typename range<const T>::iterator;
 @@ -2610,8 +2674,9 @@
      }
  };
