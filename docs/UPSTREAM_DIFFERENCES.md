@@ -370,8 +370,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - A qualified UFCS call is a direct call: `x.N::f(args)` is `N::f(x, args)`,
   or the member call `x.N::f(args)` when `N::f` is a function with a
   `this` parameter of a type declared here or `N` is a base of the enclosing
-  type or an element of its pack of bases (when `N::f` has overloads both
-  with and without `this`, it is upstream's `CPP2_UFCS(N::f)(x, args)`), and
+  type or an element of its pack of bases whose `f` is not declared here (when `N::f` has overloads both
+  with and without `this`, it is upstream's `CPP2_UFCS(N::f)(x, args)`, but
+  `CPP2_UFCS(N<T>::template f<U>)` through a dependent qualifier, where
+  upstream's `_QUALIFIED_TEMPLATE` macro omits `template` in the free call), and
   `123.u8()` is `cpp2::u8(123)`. Upstream emits `CPP2_UFCS(N::f)(x, args)`,
   whose member test GCC 15 rejects, so `vec.std::ranges::sort()` does not
   compile with GCC 15.
@@ -383,7 +385,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   the call is `y.template f<T>()`, where upstream's
   `CPP2_UFCS_TEMPLATE(f<T>)` does not compile (#889).
 - `x.f(args)` is the member call `x.f(args)` when `f` finds member functions
-  of an enclosing type that all have `this` and none of which takes `x, args`
+  of an enclosing type, or of a base that is not dependent, that all have
+  `this` and none of which takes `x, args`
   by count, so that the fallback `f(x, args)` could not call them. Upstream
   emits `CPP2_UFCS(f)(x, args)`, which Clang rejects when that `f` has a
   deduced return type not yet deduced, as in `size: (this) -> _ = items.size();`.

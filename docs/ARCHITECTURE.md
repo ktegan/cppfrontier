@@ -681,14 +681,15 @@ absence of Cpp1 type information.
   which calls a member `f` if there is one and otherwise `f(x, args)`. A
   qualified name names a non-member, `x.N::f(args)` is `N::f(x, args)`,
   unless `N::f` is a function with a `this` parameter of a
-  type declared here, or `N` is a base of the enclosing type, which makes it
+  type declared here, or `N` is a base of the enclosing type whose `f` is not
+  declared here, which makes it
   the member call
   `x.N::f(args)`. `x..f()`, data members, and a call named after the local
   being initialized, as in `f := y.f()` (upstream's #550 lookup rule, extended
   to typed locals for #863 and #864), and a call in a function expression
   named after a local of an enclosing function, stay member accesses, as
   does a call whose `f` finds only member functions of an enclosing type
-  that cannot take `x, args`. A member call inside `decltype` in a type or
+  or a base that is not dependent that cannot take `x, args`. A member call inside `decltype` in a type or
   in a template's `requires` clause, and calls in metafunction-generated
   members, are emitted unchanged.
 - Whole-file cancellation is the only cancellation mode. Requests are checked

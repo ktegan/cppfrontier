@@ -796,7 +796,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   when `f` finds an object it cannot call: the object `x.f()` initializes,
   or, in a function expression, an automatic local or parameter of an
   enclosing function, which the function expression cannot name. It is also
-  the member call when `f` finds member functions of an enclosing type that
+  the member call when `f` finds member functions of an enclosing type, or
+  of a base that is not dependent, that
   all have `this` and none of which takes `x, args` by count: there the
   fallback `f(x, args)` could only call one of them, since Cpp1 lookup that
   finds a member skips argument-dependent lookup. So
@@ -806,7 +807,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Qualified UFCS.** When `N::f` resolves to a function with a `this`
   parameter of a type this translation unit declares (`N` may be an alias
   of one or of a specialization of one, and the name may begin with `::`), or `N` is a base the
-  enclosing type declares with `this: N`, Cpp1 types included, either
+  enclosing type declares with `this: N` and `N::f` finds no function here, as for
+  a Cpp1 base, either
   spelled through an alias of the other, `x.N::f(args)` is the member call `x.N::f(args)`, a
   non-virtual call of that class's function, as `this.Base::f()` in an
   override.

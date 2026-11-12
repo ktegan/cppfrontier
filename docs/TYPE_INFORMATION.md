@@ -146,7 +146,8 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   directive holds, which may declare another overload.
 - **Qualified UFCS.** `x.N::f(args)` is the free call `N::f(x, args)`,
   unless `N::f` is a function with a `this` parameter of a type declared
-  here, or `N` is a base of the enclosing type (overloads with and without
+  here, or `N` is a base of the enclosing type whose `f` is not declared
+  here (overloads with and without
   `this` give `CPP2_UFCS(N::f)`, which tries both). Another type from Cpp1 code
   gets the free call. GCC and Clang each
   reject one of the two spellings before choosing, so both cannot be

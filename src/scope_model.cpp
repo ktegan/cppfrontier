@@ -644,7 +644,7 @@ auto scope_model::base_type(const type_id& base, scope_point point, scope_point 
 }
 
 auto scope_model::find_in_bases(std::size_t scope, std::string_view name, bool qualifier,
-                                int depth) const -> const entry* {
+                                int depth, bool* dependent_found) const -> const entry* {
     if (scopes_[scope].kind != scope_kind::type || scopes_[scope].owner == none || depth > 8 ||
         !member_names_.contains(name)) {
         return nullptr;
@@ -670,6 +670,7 @@ auto scope_model::find_in_bases(std::size_t scope, std::string_view name, bool q
                 member != nullptr && member->kind != entry_kind::template_parameter &&
                 (!dependent || member->kind == entry_kind::object ||
                  member->kind == entry_kind::function)) {
+                if (dependent_found != nullptr) *dependent_found = dependent;
                 return member;
             }
             searched.emplace_back(found->inner, dependent);
@@ -737,6 +738,17 @@ auto scope_model::resolve(const entry& value, int depth) const -> const entry* {
 }
 
 auto scope_model::resolve(const entry& value) const -> const entry* { return resolve(value, 0); }
+
+auto scope_model::in_dependent_base(std::string_view name, scope_point point) const -> bool {
+    for (auto scope = point.scope, ordinal = point.ordinal;
+         point.valid() && scope != none && scopes_[scope].kind != scope_kind::namespace_scope;
+         ordinal = scopes_[scope].anchor, scope = scopes_[scope].parent) {
+        if (find_in(scope, ordinal, name, false, 0) != nullptr) return false;
+        auto dependent = false;
+        if (find_in_bases(scope, name, false, 0, &dependent) != nullptr) return dependent;
+    }
+    return false;
+}
 
 auto scope_model::lookup(std::string_view name, scope_point point) const -> const entry* {
     if (!point.valid() || name.empty()) return nullptr;
