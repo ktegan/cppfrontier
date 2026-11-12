@@ -447,6 +447,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Signature order.** After its parameters, a function declares `throws`,
   then `->` and its return type, then its contracts, then its `requires`
   clause; any other order is `signature-order` or `contract-after-requires`.
+  Only a function has contracts or `throws`: an object with them,
+  `x: int pre(c) = 1;`, is `signature-on-object`.
 - **Function expressions in member functions** capture `this` by reference
   when they name `this` or a non-static member, or a name that a base not
   declared here may declare; a local or parameter of
