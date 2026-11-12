@@ -854,7 +854,11 @@ TEST_CASE("@union types hold one alternative at a time", "[reflection][union]") 
     CHECK(has("U: @union type = { private a: int; }\n", "union-alternative-access"));
     CHECK(has("U: @union type = { is_a: int; }\n", "union-alternative-name"));
     CHECK(has("U: @union type = { a: int; set_a: (inout this) = { } }\n",
-              "union-alternative-name"));
+              "metafunction-reserved-name"));
+    // A function is no alternative, so its name may start with 'is_' or 'set_'.
+    CHECK_FALSE(cppfrontier::translator{}.translate_source(
+        "U: @union type = { a: int; is_small: (this) -> bool = is_a() && a() < 10; "
+        "set_zero: (inout this) = set_a(0); }\n").has_errors());
     CHECK(has("U: @union type = { a: int = 1; }\n", "union-alternative-initializer"));
     CHECK(has("U: @union type = { }\n", "union-empty"));
     CHECK(has("U: @union type = { _: int; b: double; }\n", "union-anonymous-alternative"));

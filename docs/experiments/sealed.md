@@ -156,7 +156,10 @@ other.cpp:38:8: error: ‘constexpr Payment::Payment()’ is private within this
   every case is a friend; a class template case through its template head,
   `template<typename, int> friend struct Scaled;`.
 - An `inspect` whose subject is the sealed type, or the dereference `p*`
-  of a pointer to it, is exhaustive when it names every case. A pointer
+  of a pointer to it, is exhaustive when it names every case. A class
+  template case is named by no pattern, since `is Scaled<int>` matches one
+  specialization and `is Scaled` the static type, so such an `inspect`
+  needs `is _`. A pointer
   subject `inspect p` is not the sealed type and stays `invalid-inspect`.
 
 Diagnostics:
