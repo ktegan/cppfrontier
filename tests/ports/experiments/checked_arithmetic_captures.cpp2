@@ -1,8 +1,9 @@
 // Experiment checked-arithmetic (docs/EXPERIMENTS.md): an object of an alias
 // of an integer type declared here, `I: type == i32`, a statement parameter
 // deduced from a known integer, `(copy i := big)`, and a capture of a known
-// integer, `big$` in a function expression or a postcondition, are known
-// integers, so their arithmetic is checked. A capture of a `double` is not.
+// integer, `big$` in a function expression or a postcondition, and a local
+// deduced from such a capture, `c := big$`, are known integers, so their
+// arithmetic is checked. A capture of a `double` is not.
 // flags: -experiment=checked-arithmetic
 I: type == i32;
 J: type == I;
@@ -19,6 +20,8 @@ main: () = {
     (copy i := big) { i += 1; }
     l := :() -> i32 = big$ * 2;
     _ = l();
+    o := :() = { c := big$; c++; };
+    o();
     d: double = 1.5;
     m := :() -> double = d$ + 1.0;
     std::cout << m() << "\n";

@@ -318,7 +318,7 @@ private:
         const auto deduced = [&](const parsed_expression& text, scope_point point) {
             const auto& initializer = text.tree();
             return !text.empty() &&
-                integer_knowledge{initializer.tokens, scopes_, point, {}, depth_ + 1}
+                integer_knowledge{initializer.tokens, scopes_, point, {}, depth_ + 1, captures_}
                     .known(initializer.root);
         };
         if (const auto* block = std::get_if<statement::block_form>(&statement->form)) {
