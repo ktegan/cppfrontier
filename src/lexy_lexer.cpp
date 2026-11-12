@@ -620,10 +620,12 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
                     "interpolation's format specification - it formats one value, so a "
                     "nested replacement field has none, and a '}' ends it"});
             }
-            // The run of adjacent string literals the last literal is in, and
-            // whether only whitespace and comments follow it.
+            // The run of adjacent string literals the last literal is in,
+            // whether only whitespace, comments and its suffix follow it, and
+            // where it ends.
             auto inner = literal_run{};
             auto joins = false;
+            auto string_end = std::string::npos;
             for (auto at = std::size_t{0}; at < code;) {
                 const auto found = detail::lexeme_at(expression, at);
                 auto next = std::max(found.end, at + 1);
@@ -632,7 +634,8 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
                     found.terminated;
                 if (!is_string && found.kind != detail::lexeme_kind::line_comment &&
                     found.kind != detail::lexeme_kind::block_comment &&
-                    !std::isspace(static_cast<unsigned char>(expression[at]))) {
+                    !std::isspace(static_cast<unsigned char>(expression[at])) &&
+                    !(at == string_end && detail::is_identifier_continue(expression[at]))) {
                     joins = false;
                 }
                 if (found.kind == detail::lexeme_kind::none &&
@@ -651,6 +654,7 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
                 else if (is_string) {
                     if (!joins) inner = {};
                     joins = true;
+                    string_end = next;
                     check_string(std::string_view{expression}.substr(at, next - at),
                                  std::string_view{expression}.substr(next, code - next),
                                  [&](std::size_t offset) { return source_of(origin[at + offset]); },
@@ -700,7 +704,13 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
             return;
         }
         if (tokens.back().kind != token_kind::string_literal) return;
-        if (tokens.size() < 2 || tokens[tokens.size() - 2].kind != token_kind::string_literal) {
+        // The literal joins the run the token before it, or a suffix after a
+        // literal, ends.
+        const auto count = tokens.size();
+        const auto suffix = count > 2 && tokens[count - 2].kind == token_kind::identifier &&
+            tokens[count - 3].kind == token_kind::string_literal &&
+            is_adjacent(tokens[count - 3], tokens[count - 2]);
+        if (!suffix && (count < 2 || tokens[count - 2].kind != token_kind::string_literal)) {
             run = {};
         }
         check_string(tokens.back().text, text.substr(end),

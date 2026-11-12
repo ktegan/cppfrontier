@@ -433,6 +433,8 @@ TEST_CASE("lexer reports a prefixed or suffixed literal joining an interpolated 
     CHECK(lexer_messages("s := u8\"a\" \"b\" /* c */ $R\"((x)$)\";\n") ==
           strings{prefixed("u8")});
     CHECK(lexer_messages("s := \"(x)$\" \"b\"s;\n") == strings{suffixed});
+    CHECK(lexer_messages("s := \"a\"s \"(x)$\";\n") == strings{suffixed});
+    CHECK(lexer_messages("s := \"(\\\"a\\\"s \\\"(x)$\\\")$\";\n") == strings{suffixed});
     CHECK(lexer_messages("s := \"(\\\"(x)$\\\" U\\\"b\\\")$\";\n") == strings{prefixed("U")});
     CHECK(lexer_messages("s := L\"a\" L\"b\" + \"(x)$\" + \"a\" \"b\"s + "
                          "\"(L\\\"a\\\" L\\\"b\\\")$\";\n").empty());

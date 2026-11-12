@@ -855,9 +855,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   An interpolation is a `std::string`, so a prefixed literal (`u8`, `u`,
   `U`, `L`) cannot hold one: `u8"(x)$"` and `$u8R"((x)$)"` are errors.
   Nor can a literal with a suffix, which calls a literal operator:
-  `"(x)$"sv` is an error. Adjacent string literals are one literal, so
-  neither can join an interpolated one: `"(x)$" L"b"` and `"(x)$" "b"s`
-  are errors too.
+  `"(x)$"sv` is an error. Adjacent string literals are one literal, as in
+  Cpp1, also when a piece has a suffix (`"a"sv "b"sv`), so neither can join
+  an interpolated one: `"(x)$" L"b"` and `"a"s "(x)$"` are errors too.
   A string literal in an interpolation interpolates and is checked as one
   outside it, except that it may hold a `)$` with no `(`, as text:
   `(std::string(\")$\"))$` is `)$`.
