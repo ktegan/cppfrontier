@@ -312,8 +312,8 @@ known in this translation unit:
 - `use-after-move` follows only names whose type is known not to be a
   scalar. That means written, or deduced from a literal, `:T = v`, `x as T`,
   a constructor of a type declared here, a call of a function declared here
-  with a written return type, or a name or member of known type. Range-for
-  and destructuring know only standard containers, `std::pair` and
+  with a written return type that its overloads share, or a name or member
+  of known type. Range-for and destructuring know only standard containers, `std::pair` and
   `std::tuple`. `n := args.ssize()` is not followed, and
   `std::getline(in, line)` counts as a read.
 - `linear`, `exclusivity` and `move-only-to-known-callees` see the passing
