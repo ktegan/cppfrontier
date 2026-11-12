@@ -2375,3 +2375,15 @@ TEST_CASE("an error in a nested inspect is not also reported at the enclosing in
                        "    is _ = 3;\n};\n",
                        "invalid-inspect", 2, 38));
 }
+
+TEST_CASE("a malformed pattern is reported, not a type in an earlier pattern",
+          "[validation][recovery][inspect][hunt]") {
+    auto options = cppfrontier::translation_options{};
+    REQUIRE(options.experiments.enable("patterns"));
+    const auto result = cppfrontier::translator{}.translate_source(
+        "kind: (x: std::variant<int, double>) -> std::string = inspect x -> std::string {\n"
+        "    is int | double = \"number\";\n    is _ _ = \"text\";\n};\n", options);
+    for (const auto& issue : result.diagnostics) UNSCOPED_INFO(issue.message);
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics.front().span.begin.line == 3);
+}

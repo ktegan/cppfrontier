@@ -1307,6 +1307,13 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
             tree.tokens[index].spelling.empty();
     });
     if (thrown != unparsed.end()) return problem("statement-as-initializer", *thrown);
+    // An inspect expression that does not parse holds the problem, which its
+    // patterns, not operands, may be in.
+    if (!unparsed.empty() && tree.tokens[unparsed.front()].text == "inspect") {
+        auto fault = find_inspect_fault(tree, unparsed.front(), try_operator, comprehension);
+        if (fault.validated) return std::nullopt;
+        if (fault.problem) return fault.problem;
+    }
     // A block after an expression holds statements, which are not operands,
     // unless an operand juxtaposed before it ends the expression.
     if (!unparsed.empty() && tree.tokens[unparsed.front()].text == "{") {
