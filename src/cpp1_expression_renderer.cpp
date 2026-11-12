@@ -619,7 +619,9 @@ private:
              (*tokens_)[at - 2].kind == expression_token_kind::identifier; at -= 2) {
             qualified = (*tokens_)[at - 2].text + "::" + qualified;
         }
+        // Also through a using-declaration.
         const auto* found = options_.scopes->lookup(qualified, options_.point);
+        if (found != nullptr) found = options_.scopes->resolve(*found);
         return found != nullptr && std::any_of(objects.begin(), objects.end(),
             [&](const auto& object) { return named(object) && object.symbol == found->symbol; });
     }

@@ -388,6 +388,7 @@ entry here is the reference for its exact rules and implementation.
   `static` member defined `inline` after the types, which generated and
   memberwise functions leave out, and which is no enumerator or alternative.
   A use renders as `name.value()` where lookup of the (qualified) name finds the lazy object,
+  also through a using-declaration,
   so a local or member that hides it is left alone; every mention is
   rewritten the same way, default arguments and signatures included.
   Diagnostics: `lazy-scope` (a local), `lazy-initializer` (no `=`
