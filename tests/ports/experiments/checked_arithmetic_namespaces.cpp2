@@ -1,6 +1,7 @@
-// Experiment checked-arithmetic (docs/EXPERIMENTS.md): a name declared by a
-// using-declaration of a namespace-scope integer object is a known integer,
-// at namespace or block scope, so its arithmetic is checked.
+// Experiment checked-arithmetic (docs/EXPERIMENTS.md): a namespace-scope
+// integer object is a known integer when named qualified, `limits::largest`,
+// or by a using-declaration at namespace or block scope, so its arithmetic is
+// checked.
 // flags: -experiment=checked-arithmetic
 limits: namespace = {
     largest: i32 = 2147483647;
@@ -18,5 +19,7 @@ main: () = {
     using limits::smallest;
     _ = smallest - 1;
     _ = -smallest;
+    _ = limits::largest * 2;
+    _ = ::limits::smallest - 1;
     std::cout << "done\n";
 }

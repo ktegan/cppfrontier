@@ -174,10 +174,18 @@ public:
             return node.last == node.first + 1 &&
                 tokens_[node.first].kind == expression_token_kind::number &&
                 is_integer_literal_token(tokens_[node.first].text);
-        case expression_kind::name:
-            return node.last == node.first + 1 &&
-                tokens_[node.first].kind == expression_token_kind::identifier &&
-                declared_integer(tokens_[node.first].text);
+        case expression_kind::name: {
+            // A name, possibly qualified, as `M::n`.
+            auto spelling = std::string{};
+            for (auto index = node.first; index < node.last; ++index) {
+                if (tokens_[index].kind != expression_token_kind::identifier &&
+                    tokens_[index].text != "::") {
+                    return false;
+                }
+                spelling += tokens_[index].text;
+            }
+            return declared_integer(spelling);
+        }
         case expression_kind::group:
             return node.children.size() == 1 && node.last == node.children.front().last + 1 &&
                 known(node.children.front());

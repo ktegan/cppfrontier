@@ -270,8 +270,8 @@ entry here is the reference for its exact rules and implementation.
   (`ir_declaration::generates_no_assignment`) and `runtime/cpp2util.h`.
 - [`checked-arithmetic`](experiments/checked-arithmetic.md) (none): `+`, `-`, `*`, unary `-`, `+=`, `-=`, `*=`,
   `++` and `--` whose operands are all known integers (integer literals,
-  names declared with an integer type or deduced from a known initializer,
-  or declared by a using-declaration of such a name,
+  names, qualified or not, declared with an integer type or deduced from a
+  known initializer, or declared by a using-declaration of such a name,
   data members declared with an integer type named as `x`, `this.x` or
   `that.x`, `as`/typed values of an integer type, and integer operators
   over those)
