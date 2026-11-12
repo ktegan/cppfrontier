@@ -934,7 +934,8 @@ leaves open.
   than moved, as `s: std::string` is, may be a reference, which binds, so
   its call is left to the Cpp1 compiler.
 - **Packs.** A `move` or `forward` pack is moved or forwarded at its definite
-  last use, in its own expansion: `g(CPP2_FORWARD(xs)...)`.
+  last use, in its own expansion: `g(CPP2_FORWARD(xs)...)`. A pack indexed
+  there, `xs...[i]`, is not, since its other elements remain.
 - **Returned names.** Where the return type is deduced by `decltype`, a
   returned name is not moved, since `cpp2::move(x)` would return a reference;
   elsewhere `return x;` is left to Cpp1's implicit move. A grouped `(x)`
