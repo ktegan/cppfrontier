@@ -541,6 +541,20 @@ auto add_qualifiers(const std::vector<expression_token>& tokens, std::set<std::s
     }
 }
 
+// Adds the first name of each operand of `sizeof` or `alignof` in `tokens`,
+// as `A` in `sizeof(A)` or `sizeof(A::B)`.
+auto add_size_operands(const std::vector<expression_token>& tokens, std::set<std::string>& names)
+    -> void {
+    for (std::size_t index = 0; index + 2 < tokens.size(); ++index) {
+        if ((tokens[index].text == "sizeof" || tokens[index].text == "alignof") &&
+            tokens[index + 1].text == "(" &&
+            tokens[index + 2].kind == expression_token_kind::identifier) {
+            const auto& text = tokens[index + 2].text;
+            names.insert(text.substr(0, text.find("::")));
+        }
+    }
+}
+
 // The names in the template parameter defaults of `declaration` that may need
 // a type complete: each qualifier of a default type, as `A` in
 // `T: type = N::A::B`, the first part of each qualified name in its template
@@ -5757,9 +5771,10 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             add_identifiers(declaration.body.tree().tokens, names, true);
             auto own = std::set<std::string>{};
             for (const auto& parameter : declaration.template_parameters) own.insert(parameter.name);
-            // A member of a Cpp2 type, `Z::k`, needs that type complete.
+            // A member of a Cpp2 type, `Z::k`, or `sizeof(Z)` needs that type complete.
             auto qualifiers = default_complete_names(declaration);
             add_qualifiers(declaration.body.tree().tokens, qualifiers);
+            add_size_operands(declaration.body.tree().tokens, qualifiers);
             if (names_cpp1(declaration.span.begin.line, names, own) ||
                 std::ranges::any_of(names, [&](const auto& name) {
                     return unhoisted_functions.contains(name) || using_names.contains(name);

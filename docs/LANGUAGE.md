@@ -127,7 +127,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   defaults may need one complete (a member `<N: int = Z::k>`, a nested type
   `<T: type = Z::inner>` or any name in a default value, `sizeof(Z)`), is
   declared with its definition, which follows that type's. A concept that
-  names a member of a Cpp2 type, `Z::k`, is defined in source order, after
+  names a member of a Cpp2 type, `Z::k`, or applies `sizeof` or `alignof`
+  to one, `sizeof(Z)`, is defined in source order, after
   that type's definition, and before an earlier type or function that it
   constrains.
 - **Using and namespace aliases.** `using M::_;` may precede the definition of `M`: a

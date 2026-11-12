@@ -3,8 +3,9 @@
 // type complete, whether the type is declared before or after it, also from
 // a nested namespace; such a concept is defined with the type definitions,
 // after that type. A type and a function it constrains follow it, also when
-// they come first (`wide`). Upstream emits concepts before every type
-// definition.
+// they come first (`wide`). So does one whose `sizeof` or `alignof` names
+// a type, `sizeof(blob)`, also through an alias of a specialization,
+// `sizeof(B)`. Upstream emits concepts before every type definition.
 fits: <N: int> concept = requires { typename std::integral_constant<int, zs::square(N)>; };
 geo: namespace = {
     inner: namespace = {
@@ -19,6 +20,11 @@ narrow: <T> concept = sizeof(T) < geo::limits::max;
 pair_of: <T: wide> type = { public a: T = (); public b: T = (); }
 halve: <T: wide> (x: T) -> T = x / 2;
 wide: <T> concept = sizeof(T) >= geo::limits::max;
+at_least_blob: <T> concept = sizeof(T) >= sizeof(blob) && alignof(T) >= alignof(B);
+take: <T: at_least_blob> (x: T) -> int = x.n;
+blob: @value type = { public n: int = 3; }
+B: type == box<int>;
+box: @value <T> type = { public v: T = (); }
 main: () = {
     static_assert(fits<3>);
     static_assert(narrow<int> && !narrow<double>);
@@ -28,4 +34,5 @@ main: () = {
     p: pair_of<double> = ();
     p.b = halve(5.0);
     std::cout << p.a << " " << p.b << "\n";
+    std::cout << take(blob()) << " " << at_least_blob<char> << "\n";
 }
