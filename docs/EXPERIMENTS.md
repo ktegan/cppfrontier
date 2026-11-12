@@ -258,8 +258,8 @@ entry here is the reference for its exact rules and implementation.
   unit is its dimensions, so two non-template `@unit` types with the same
   underlying type and exponents, which would be one type, are
   `unit-duplicate`. `@newtype` and `@quantity` combine only with
-  `@hashable`, `@delegate` and `@print`, and `@unit` only with `@print`
-  (`newtype-composition`). The safety pass reports `x as T` between two such
+  `@hashable` and `@delegate` after them and `@print`, and `@unit` only
+  with `@print` (`newtype-composition`). The safety pass reports `x as T` between two such
   types, for a name declared with one or a deduced local initialized with
   `x as T` or `T(...)`, as `newtype-conversion`. The runtime gains
   `as<C, literal>()` for a type that declares `cpp2_newtype_rep` (only these

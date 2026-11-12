@@ -2431,9 +2431,9 @@ auto is_distinct_type_metafunction(std::string_view name) -> bool {
 }
 
 // `@newtype`, `@quantity` and `@unit` generate the whole type, so they combine
-// only with `@hashable` and `@delegate`, which add functions over its members,
-// and `@print`; a `@unit` type, an alias, with `@print` only. The first of
-// them reports each other metafunction; false for each of them then.
+// only with `@hashable` and `@delegate`, which add functions over its members
+// and so follow it, and `@print`; a `@unit` type, an alias, with `@print` only.
+// The first of them reports each other metafunction; false for each of them then.
 auto check_distinct_type_composition(metafunction_context& context) -> bool {
     const auto& metaclasses = context.type.metaclasses;
     const auto first = static_cast<std::size_t>(
@@ -2444,20 +2444,30 @@ auto check_distinct_type_composition(metafunction_context& context) -> bool {
     auto valid = true;
     for (auto index = std::size_t{0}; index < metaclasses.size(); ++index) {
         const auto& other = metaclasses[index];
-        if (index == first || other == "print" ||
-            (!is_unit && (other == "hashable" || other == "delegate"))) {
-            continue;
-        }
+        const auto uses_members = !is_unit && (other == "hashable" || other == "delegate");
+        if (index == first || other == "print" || (uses_members && index > first)) continue;
         valid = false;
         if (context.index != first) continue;
         context.diagnostics.push_back({
             "newtype-composition", diagnostic_severity::error, context.type.span,
-            "'@" + other + "' cannot be combined with '@" + metaclasses[first] + "', which " +
-                (is_unit ? "makes the type an alias; only @print can"
-                         : "generates the type's members; only @hashable, @delegate and @print "
-                           "can")});
+            uses_members
+                ? "'@" + other + "' must follow '@" + metaclasses[first] +
+                      "', which generates the member it uses"
+                : "'@" + other + "' cannot be combined with '@" + metaclasses[first] + "', which " +
+                      (is_unit ? "makes the type an alias; only @print can"
+                               : "generates the type's members; only @hashable, @delegate and "
+                                 "@print can")});
     }
     return valid;
+}
+
+// Whether `@newtype`, `@quantity` or `@unit` follows the metafunction being
+// applied, which leaves the composition to it.
+auto precedes_distinct_type(const metafunction_context& context) -> bool {
+    const auto& metaclasses = context.type.metaclasses;
+    return std::any_of(metaclasses.begin() + static_cast<std::ptrdiff_t>(context.index) + 1,
+                       metaclasses.end(),
+                       [](const std::string& name) { return is_distinct_type_metafunction(name); });
 }
 
 // Appends to `path` the declarations in `declarations` that `target` is
@@ -3227,6 +3237,7 @@ auto make_forwarding_function(const ir_declaration& type, std::string_view membe
 // for the named ones. A function the type already has is not forwarded; one
 // that two `@delegate`s would forward is ambiguous.
 auto apply_delegate(metafunction_context& context) -> void {
+    if (precedes_distinct_type(context)) return;
     auto& type = context.type;
     const auto error = [&](std::string id, std::string message) {
         context.diagnostics.push_back({std::move(id), diagnostic_severity::error, type.span,
@@ -3351,6 +3362,7 @@ constexpr auto metafunctions = std::to_array<metafunction>({
         apply_copy_constructible(context.program, context.type, context.diagnostics);
     }},
     {"hashable", [](metafunction_context& context) {
+        if (precedes_distinct_type(context)) return;
         apply_hashable(context.program, context.type, context.diagnostics);
     }},
     {"interface", [](metafunction_context& context) {
