@@ -1254,8 +1254,9 @@ auto block_parser::parse_loop_or_branch(const token& current, bool is_labeled_lo
                 context.add_diagnostic("empty-list", diagnostic_severity::error,
                                        context.token_at(first).span,
                                        "an empty list '()' has no type here - it is a "
-                                       "default value where a list of a known type or an "
-                                       "argument goes; write a typed value ':T = ()'");
+                                       "default value where a list of a known type goes, or "
+                                       "an argument of 'f(...)' but not of 'x.f(...)'; write a "
+                                       "typed value ':T = ()'");
             }
             else {
                 context.diagnose_juxtaposition(condition, first, last + 1, !range, range,

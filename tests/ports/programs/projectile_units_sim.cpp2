@@ -1,0 +1,73 @@
+// Source: written for cppfrontier. A projectile simulation over a units
+// library in a .h2 header: @unit dimensions checked by the Cpp1 compiler,
+// @newtype ids hashed into an unordered_map, @quantity scores with a member
+// function, a template generic over a unit, and a Cpp1 std::hash
+// specialization over the generated hash(). Upstream: has no @newtype,
+// @quantity or @unit.
+// flags: -experiment=newtype
+#include "projectile_units.h2"
+
+template<> struct std::hash<phys::BodyId> {
+    auto operator()(phys::BodyId const& id) const noexcept -> std::size_t { return id.hash(); }
+};
+
+body: @struct type = {
+    id: phys::BodyId;
+    mass: phys::Kilograms;
+    height: phys::Metres;
+    velocity: phys::Speed;
+}
+
+step: (inout b: body, dt: phys::Seconds) = {
+    b.velocity -= phys::gravity * dt;
+    b.height += b.velocity * dt;
+    if b.height < (0.0 as phys::Metres) {
+        b.height = 0.0 as phys::Metres;
+        b.velocity = -0.5 * b.velocity;   // lossy bounce
+    }
+}
+
+energy: (b: body) -> phys::Joules = phys::kinetic(b.mass, b.velocity) + phys::potential(b.mass, b.height);
+
+main: () = {
+    first := 1u as phys::BodyId;
+    bodies: std::vector<body> = ();
+    bodies.push_back(body(first, 2.0 as phys::Kilograms, 10.0 as phys::Metres, 0.0 as phys::Speed));
+    bodies.push_back(body(first.next(), 0.5 as phys::Kilograms, 0.0 as phys::Metres, 15.0 as phys::Speed));
+    bodies.push_back(body(first.next().next(), 1.0 as phys::Kilograms, 5.0 as phys::Metres, 3.0 as phys::Speed));
+
+    names: std::unordered_map<phys::BodyId, std::string> = ();
+    names[bodies[0].id] = "dropped ball";
+    names[bodies[1].id] = "thrown stone";
+    names[bodies[2].id] = "tossed apple";
+
+    dt := 0.01 as phys::Seconds;
+    initial: std::vector<phys::Joules> = ();
+    for bodies do (b) { initial.push_back(energy(b)); }
+
+    peak: std::unordered_map<phys::BodyId, phys::Metres> = ();
+    for 0 ..< 300 do (_) {
+        for bodies do (inout b) {
+            step(b, dt);
+            if !peak.contains(b.id) || peak[b.id] < b.height {
+                peak[b.id] = b.height;
+            }
+        }
+    }
+
+    std::cout << std::fixed << std::setprecision(2);
+    for 0 ..< bodies.ssize() do (i) {
+        b := bodies[i];
+        lost: phys::Ratio = (initial[i] - energy(b)) / initial[i];
+        std::cout << names[b.id] << " (id " << (b.id as u32) << "): height " << (b.height as double)
+                  << " m, peak " << (peak[b.id] as double) << " m, energy lost " << (lost * 100.0) << "%\n";
+    }
+
+    total_mass := phys::sum(:std::vector<phys::Kilograms> = (bodies[0].mass, bodies[1].mass, bodies[2].mass));
+    weight: phys::Newtons = total_mass * phys::gravity;
+    std::cout << "total weight " << (weight as double) << " N\n";
+
+    scores: std::vector<phys::Score> = (10 as phys::Score, 25 as phys::Score, 40 as phys::Score);
+    best := phys::sum(scores).bonus(10);
+    std::cout << "score " << (best as i64) << ", ratio " << (best / (75 as phys::Score)) << "\n";
+}

@@ -1,0 +1,159 @@
+// Source: written for cppfrontier. A poker hand evaluator: parsing cards,
+// classifying five-card hands into categories with tie-break ranks,
+// comparing hands with a generated <=>, and picking the best five of seven.
+// Upstream: a typed value ':T = (...)' as an operand of '=='
+// in an if condition does not parse.
+
+poker: namespace = {
+
+    suit: @enum<u8> type = {
+        clubs; diamonds; hearts; spades;
+    }
+
+    category: @enum<u8> type = {
+        high_card; pair; two_pair; three_of_a_kind; straight;
+        flush; full_house; four_of_a_kind; straight_flush;
+    }
+
+    card: @value type = {
+        public rank: i32 = 2;    // 2..14, ace high
+        public s: suit = suit::clubs;
+
+        operator=: (out this, r: i32, su: suit)
+            pre(2 <= r && r <= 14)
+        = {
+            rank = r;
+            s = su;
+        }
+
+        to_string: (this) -> std::string = {
+            ranks: std::string_view = "23456789TJQKA";
+            suits: std::string_view = "cdhs";
+            return "(ranks[rank - 2])$(suits[s.get_raw_value()])$";
+        }
+    }
+
+    all_suits: std::array<suit, 4> == (suit::clubs, suit::diamonds, suit::hearts, suit::spades);
+
+    parse_card: (text: std::string_view) -> std::optional<card> = {
+        if text.size() != 2 { return (); }
+        r := std::string_view("23456789TJQKA").find(text[0]);
+        su := std::string_view("cdhs").find(text[1]);
+        if r == std::string_view::npos || su == std::string_view::npos { return (); }
+        return card(cpp2::unchecked_narrow<i32>(r) + 2, all_suits[su]);
+    }
+
+    hand_value: @value type = {
+        public cat: category = category::high_card;
+        public ranks: std::vector<i32> = ();
+
+        name: (this) -> std::string = cat.to_string();
+    }
+
+    evaluate: (hand: std::span<const card>) -> hand_value
+        pre(hand.size() == 5)
+    = {
+        counts: std::map<i32, i32, std::greater<i32>> = ();
+        for hand do (c) { counts[c.rank]++; }
+        flush := std::ranges::all_of(hand, :(c) = c.s == hand$[0].s);
+
+        // groups ordered by count, then rank
+        groups: std::vector<std::pair<i32, i32>> = ();
+        for counts do (entry) { _ = groups.emplace_back(entry.second, entry.first); }
+        std::ranges::stable_sort(groups, :(a, b) = a.first > b.first);
+
+        ranks: std::vector<i32> = ();
+        for groups do (g) { ranks.push_back(g.second); }
+
+        straight := false;
+        if groups.size() == 5 {
+            if ranks.front() - ranks.back() == 4 { straight = true; }
+            else if ranks == :std::vector<i32> = (14, 5, 4, 3, 2) {
+                straight = true;
+                ranks = (5, 4, 3, 2, 1);
+            }
+        }
+
+        cat: category = category::high_card;
+        if straight && flush { cat = category::straight_flush; }
+        else if groups[0].first == 4 { cat = category::four_of_a_kind; }
+        else if groups[0].first == 3 && groups[1].first == 2 { cat = category::full_house; }
+        else if flush { cat = category::flush; }
+        else if straight { cat = category::straight; }
+        else if groups[0].first == 3 { cat = category::three_of_a_kind; }
+        else if groups[0].first == 2 && groups[1].first == 2 { cat = category::two_pair; }
+        else if groups[0].first == 2 { cat = category::pair; }
+        result: hand_value = ();
+        result.cat = cat;
+        result.ranks = ranks;
+        return result;
+    }
+
+    best_of: (cards: std::vector<card>) -> (best: hand_value = (), chosen: std::vector<card> = ())
+        pre(cards.ssize() >= 5)
+    = {
+        n := cards.ssize();
+        // choose 5 of n by iterating bitmasks
+        (copy mask: i32 = 0) while mask < (1 << n) next mask++ {
+            if std::popcount(mask as u32) != 5 { continue; }
+            pick: std::vector<card> = ();
+            for 0 ..< n do (i) {
+                if mask & (1 << i) { pick.push_back(cards[i]); }
+            }
+            v := evaluate(pick);
+            if chosen.empty() || v > best {
+                best = v;
+                chosen = pick;
+            }
+        }
+    }
+
+    parse_hand: (text: std::string_view) -> std::vector<card> = {
+        out: std::vector<card> = ();
+        words := text | std::views::split(' ');
+        for words do (w) {
+            c := parse_card(std::string_view(w.begin(), w.end()));
+            if c { out.push_back(c*); }
+            else { std::cout << "bad card '(std::string_view(w.begin(), w.end()))$'\n"; }
+        }
+        return out;
+    }
+}
+
+show: (cards: std::vector<poker::card>) -> std::string = {
+    s: std::string = ();
+    for cards do (c) {
+        if !s.empty() { s += ' '; }
+        s += c.to_string();
+    }
+    return s;
+}
+
+main: () = {
+    hands: std::vector<std::string> = (
+        "Ah Kh Qh Jh Th", "9c 9d 9h 9s 2c", "3c 3d 3h 7s 7c", "2h 8h 4h Jh Kh",
+        "Ac 2d 3h 4s 5c", "6c 7d 8h 9s Tc", "Qc Qd Qh 4s 2c", "Jc Jd 4h 4s Ac",
+        "Tc Td 8h 7s 2c", "Ac Jd 8h 6s 3c"
+    );
+    values: std::vector<std::pair<poker::hand_value, std::string>> = ();
+    for hands do (h) {
+        cards := poker::parse_hand(h);
+        v := poker::evaluate(cards);
+        std::cout << h << " -> " << v.name() << "\n";
+        _ = values.emplace_back(v, h);
+    }
+    std::ranges::sort(values, :(a, b) = a.first > b.first);
+    std::cout << "ranking:\n";
+    for values do (v) { std::cout << "  " << v.second << "\n"; }
+
+    a := poker::evaluate(poker::parse_hand("Kc Kd 9h 9s 3c"));
+    b := poker::evaluate(poker::parse_hand("Kh Ks 9c 9d 2c"));
+    std::cout << "kicker decides: (a > b)$, tie: (a == poker::evaluate(poker::parse_hand(\"Kh Ks 9c 9d 3d\")))$\n";
+
+    seven := poker::parse_hand("2c 5d 5h Ts Js Qs Ks");
+    best1 := poker::best_of(seven);
+    std::cout << "best of seven: (best1.best.name())$ with (show(best1.chosen))$\n";
+    best2 := poker::best_of(poker::parse_hand("As Ks 3s 4s 5s 2s 9d"));
+    std::cout << "best of seven: (best2.best.name())$ with (show(best2.chosen))$\n";
+    _ = poker::parse_hand("Xx 1c");
+}

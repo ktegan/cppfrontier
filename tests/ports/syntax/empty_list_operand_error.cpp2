@@ -1,16 +1,19 @@
 // Source: objects.md: `()` is the default-constructed value, so it goes
 // where a list does (an initializer, an assignment's `=`, a return value, a
 // list item) or as an argument, whose parameter's type it takes. As an
-// operand, condition or index it has no type, and an empty `for` range has
-// no element type. Upstream emits `()`, `1 + ()` or `{}`, which does not
-// compile.
-// expect-error: (15,14): error: an empty list '()' has no type here
-// expect-error: (16,16): error: an empty list '()' has no type here
-// expect-error: (17,10): error: an empty list '()' has no type here
-// expect-error: (18,8): error: an empty list '()' has no type here
-// expect-error: (19,14): error: an empty list '()' has no type here
+// operand, condition or index it has no type, an empty `for` range has no
+// element type, and an argument of `x.f(...)` cannot pass through the UFCS
+// fallback `f(x, ...)`. Upstream emits `()`, `1 + ()` or `{}`, which does
+// not compile.
+// expect-error: (18,14): error: an empty list '()' has no type here
+// expect-error: (19,16): error: an empty list '()' has no type here
 // expect-error: (20,10): error: an empty list '()' has no type here
-// expect-error: (21,10): error: an empty list '()' has no type here
+// expect-error: (21,8): error: an empty list '()' has no type here
+// expect-error: (22,14): error: an empty list '()' has no type here
+// expect-error: (23,10): error: an empty list '()' has no type here
+// expect-error: (24,10): error: an empty list '()' has no type here
+// expect-error: (26,14): error: an empty list '()' has no type here
+// expect-error: (27,18): error: an empty list '()' has no type here
 main: () = {
     x := 1 + ();
     b := x is (());
@@ -19,4 +22,7 @@ main: () = {
     _ = x as ();
     x += ();
     for (()) do (e) { _ = e; }
+    v: std::vector<int> = (1);
+    v.assign(());
+    _ = v.insert((), 2);
 }

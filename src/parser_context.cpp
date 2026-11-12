@@ -775,6 +775,16 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
         }
     }
     if (const auto passing = parameter_passing_style(token_at(position))) {
+        // In `forward: bool` the word is the passing style, so no name follows.
+        if (position + 1 < end && token_at(position + 1).text == ":") {
+            const auto& text = token_at(position).text;
+            add_diagnostic("invalid-parameter-declaration", diagnostic_severity::error,
+                           token_at(position).span,
+                           "'" + text + "' begins a parameter as its passing style - a parameter "
+                           "named '" + text + "' takes its passing style first, as in 'in " +
+                           text + ": " + syntax_text(position + 2, end) + "'");
+            return false;
+        }
         output.passing = *passing;
         ++position;
     }
@@ -1025,6 +1035,20 @@ auto token_cursor::diagnose_cpp1_declaration(std::size_t begin, std::size_t end,
         ++at;
     }
     const auto name = at;
+    // A Cpp1 structured binding, `auto [a, b] = value;`.
+    if (!parameter && word(first, "auto") && declarator == first + 1 && text(name) == "[") {
+        const auto close = bracket_close(*tokens_, name, end);
+        const auto& after = close ? text(*close + 1) : std::string_view{};
+        if (!(after == "=" || after == "{" || after == "(")) return std::nullopt;
+        add_diagnostic("cpp1-declaration", diagnostic_severity::error, token_at(begin).span,
+                       "a structured binding is Cpp1 - " +
+                           (experiment_enabled("destructuring")
+                                ? "write '(" + syntax_text(name + 1, *close) +
+                                      ") := /* initializer */'"
+                                : std::string{"declare one object, as 'value := /* initializer "
+                                              "*/', and use its elements"}));
+        return name;
+    }
     if (name >= end || !is_declaration_name(token_at(name)) ||
         (!token_at(name).escaped_identifier && detail::is_statement_word(text(name)))) {
         return std::nullopt;
@@ -1909,8 +1933,9 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                                      "the whole item, as '(xs + 1)...'"}
                    : code == "empty-list"
                        ? std::string{"an empty list '()' has no type here - it is a default "
-                                     "value where a list of a known type or an argument goes; "
-                                     "write a typed value ':T = ()'"}
+                                     "value where a list of a known type goes, or an argument "
+                                     "of 'f(...)' but not of 'x.f(...)'; write a typed value "
+                                     "':T = ()'"}
                    : code == "comma-operator"
                        ? problem->after.empty()
                            ? std::string{"Cpp2 has no comma operator, and a list '(a, b)' is "

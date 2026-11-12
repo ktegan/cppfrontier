@@ -845,8 +845,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   compiles only where it lowers the operand to a call, as a comparison.
 - An empty list `()` is a value where a list is, and as an argument; as an
   operand, condition or index (`1 + ()`, `x is ()`, `if ()`) it is
-  `empty-list`, and so is an empty `for` range, `for ()`. Upstream emits
-  `()`, which does not compile.
+  `empty-list`, and so are an empty `for` range, `for ()`, and an argument
+  of `x.f(...)`. Upstream emits `()`, or `CPP2_UFCS(f)(x, {})`, which do
+  not compile.
 - A function that deduces its return type cannot return a list:
   `f: () -> _ = (1, 2);`, `f: () = ();` and `return (xs...);` there are
   `deduced-return-list`. Upstream emits `return { 1, 2 };` or `return ();`,

@@ -1,0 +1,191 @@
+// Source: written for cppfrontier. A type-erased shape library: an
+// @interface for the erased operations, a templated model that adapts any
+// type with area/perimeter/name, a value-semantic wrapper that clones, an
+// @polymorphic_base hierarchy for comparison, and dynamic is/as.
+// Upstream: a concept defined by a requires expression with a
+// parameter list does not parse.
+
+geo: namespace = {
+
+    pi: double == 3.14159265358979;
+
+    // The erased interface.
+    shape_concept: @interface type = {
+        area: (this) -> double;
+        perimeter: (this) -> double;
+        name: (this) -> std::string;
+        clone: (this) -> std::unique_ptr<shape_concept>;
+        scale: (inout this, k: double);
+    }
+
+    shape_model: <T> type = {
+        this: shape_concept;
+        object: T;
+
+        operator=: (out this, x: T) = {
+            shape_concept = ();
+            object = x;
+        }
+
+        area: (override this) -> double = object.area();
+        perimeter: (override this) -> double = object.perimeter();
+        name: (override this) -> std::string = object.name();
+        clone: (override this) -> std::unique_ptr<shape_concept> = std::make_unique<shape_model<T>>(object);
+        scale: (override inout this, k: double) = { object.scale(k); }
+        get: (this) -> forward T = object;
+    }
+
+    shape_like: <T> concept = requires(t: T) {
+        { t.area() } -> std::convertible_to<double>;
+        t.name();
+    };
+
+    // A value-semantic wrapper over any shape-like type.
+    any_shape: type = {
+        impl: std::unique_ptr<shape_concept>;
+
+        operator=: <T: shape_like> (implicit out this, x: T) = {
+            impl = std::make_unique<shape_model<T>>(x);
+        }
+        operator=: (out this, that) = {
+            impl = that.impl*.clone();
+        }
+        operator=: (out this, move that) = {
+            impl = (move that.impl);
+        }
+
+        area: (this) -> double = impl*.area();
+        perimeter: (this) -> double = impl*.perimeter();
+        name: (this) -> std::string = impl*.name();
+        scale: (inout this, k: double) = impl*.scale(k);
+
+        // Recover the concrete type, if it is T.
+        target: <T> (this) -> *const T = {
+            m := impl.get() as *const shape_model<T>;
+            if m { return m*.get()&; }
+            return nullptr;
+        }
+    }
+
+    circle: @value type = {
+        public r: double = 1.0;
+        operator=: (out this, radius: double) = { r = radius; }
+        area: (this) -> double = pi * r * r;
+        perimeter: (this) -> double = 2.0 * pi * r;
+        name: (this) -> std::string = "circle";
+        scale: (inout this, k: double) = { r *= k; }
+    }
+
+    rect: @value type = {
+        public w: double = 1.0;
+        public h: double = 1.0;
+        operator=: (out this, width: double, height: double) = { w = width; h = height; }
+        area: (this) -> double = w * h;
+        perimeter: (this) -> double = 2.0 * (w + h);
+        name: (this) -> std::string = "rect (w)$x(h)$";
+        scale: (inout this, k: double) = { w *= k; h *= k; }
+    }
+
+    polygon: type = {
+        public points: std::vector<std::pair<double, double>> = ();
+        operator=: (out this, pts: std::vector<std::pair<double, double>>)
+            pre(pts.ssize() >= 3, "a polygon needs three points")
+        = { points = pts; }
+        operator=: (out this, that) = { points = that.points; }
+
+        area: (this) -> double = {
+            sum := 0.0;
+            for 0 ..< points.ssize() do (i) {
+                (a := points[i], b := points[(i + 1) % points.ssize()]) {
+                    sum += a.first * b.second - b.first * a.second;
+                }
+            }
+            return std::abs(sum) / 2.0;
+        }
+        perimeter: (this) -> double = {
+            sum := 0.0;
+            for 0 ..< points.ssize() do (i) {
+                a := points[i];
+                b := points[(i + 1) % points.ssize()];
+                sum += std::hypot(b.first - a.first, b.second - a.second);
+            }
+            return sum;
+        }
+        name: (this) -> std::string = "(points.size())$-gon";
+        scale: (inout this, k: double) = {
+            for points do (inout p) {
+                p.first *= k;
+                p.second *= k;
+            }
+        }
+    }
+
+    // A classic hierarchy, for comparison with the erased one.
+    solid: @polymorphic_base type = {
+        volume: (virtual this) -> double;
+        label: (virtual this) -> std::string = "solid";
+    }
+
+    cube: type = {
+        this: solid = ();
+        side: double = 1.0;
+        operator=: (out this, s: double) = { side = s; }
+        volume: (override this) -> double = side * side * side;
+        label: (override this) -> std::string = "cube";
+    }
+
+    sphere: type = {
+        this: solid = ();
+        radius: double = 1.0;
+        operator=: (out this, r: double) = { radius = r; }
+        volume: (override this) -> double = 4.0 / 3.0 * pi * radius * radius * radius;
+    }
+}
+
+print: (s: geo::any_shape) = {
+    std::cout << std::format("{:>12} area {:8.3f} perimeter {:8.3f}\n", s.name(), s.area(), s.perimeter());
+}
+
+main: () = {
+    shapes: std::vector<geo::any_shape> = ();
+    shapes.push_back(geo::circle(2.0));
+    shapes.push_back(geo::rect(3.0, 4.0));
+    shapes.push_back(geo::polygon(:std::vector<std::pair<double, double>> = ((0.0, 0.0), (4.0, 0.0), (4.0, 3.0))));
+    _ = shapes.emplace_back(geo::rect(1.0, 1.0));
+
+    for shapes do (s) { print(s); }
+
+    copies := shapes;
+    for copies do (inout s) { s.scale(2.0); }
+    std::cout << "after scaling the copies:\n";
+    for copies do (s) { print(s); }
+    std::cout << "originals unchanged: (shapes[0].area() < copies[0].area())$\n";
+
+    total := std::accumulate(shapes.begin(), shapes.end(), 0.0, :(acc: double, s: geo::any_shape) = acc + s.area());
+    std::cout << std::format("total area {:.3f}\n", total);
+
+    largest := std::ranges::max_element(shapes, :(a: geo::any_shape, b: geo::any_shape) = a.area() < b.area());
+    std::cout << "largest: (largest*.name())$\n";
+
+    for shapes do (s) {
+        if s.target<geo::rect>() {
+            r := s.target<geo::rect>()*;
+            std::cout << "a rect with aspect (r.w / r.h)$\n";
+        }
+    }
+
+    solids: std::vector<std::unique_ptr<geo::solid>> = ();
+    solids.push_back(std::make_unique<geo::cube>(2.0));
+    solids.push_back(std::make_unique<geo::sphere>(1.0));
+    for solids do (p) {
+        s := p.get();
+        kind := "other";
+        if s* is geo::cube { kind = "is cube"; }
+        else if s* is geo::sphere { kind = "is sphere"; }
+        std::cout << std::format("{} ({}) volume {:.3f}\n", s*.label(), kind, s*.volume());
+        if s* is geo::cube {
+            c := s as *geo::cube;
+            std::cout << "  cube side (c*.volume())$\n";
+        }
+    }
+}

@@ -1,0 +1,17 @@
+      circle area   12.566 perimeter   12.566
+rect 3.000000x4.000000 area   12.000 perimeter   14.000
+       3-gon area    6.000 perimeter   12.000
+rect 1.000000x1.000000 area    1.000 perimeter    4.000
+after scaling the copies:
+      circle area   50.265 perimeter   25.133
+rect 6.000000x8.000000 area   48.000 perimeter   28.000
+       3-gon area   24.000 perimeter   24.000
+rect 2.000000x2.000000 area    4.000 perimeter    8.000
+originals unchanged: true
+total area 31.566
+largest: circle
+a rect with aspect 0.750000
+a rect with aspect 1.000000
+cube (is cube) volume 8.000
+  cube side 8.000000
+solid (is sphere) volume 4.189
