@@ -211,7 +211,8 @@ auto known_types::type_of(const expression_text& text, const expression& node, s
                     scopes_.outside(functions.front()->symbol).scope;
         };
         if (!std::ranges::all_of(functions, same_type)) return std::nullopt;
-        return known_type{functions.front()->type, scopes_.outside(functions.front()->symbol)};
+        // The return type is named where the function's template parameters are seen.
+        return known_type{functions.front()->type, scopes_.inside(functions.front()->symbol)};
     }
     default:
         return std::nullopt;

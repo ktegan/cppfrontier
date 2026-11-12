@@ -1,0 +1,25 @@
+// Source: functions.md (UFCS, definite last use). The return type `T` of
+// `id: <T: type> (x: T) -> T` names its template parameter, not the type `T`
+// of this file, so `y := id(5)` is of unknown type: `y.grow()` is not a call
+// of the member `T::grow: (inout this)` and not `inout-last-use`, and the
+// moved `y` calls the free `grow`. `w := wrap(5)` is of the type `T` of this
+// file, whose member `grow` it calls.
+#include <iostream>
+
+T: type = {
+    public v: int = 0;
+    operator=: (out this) = { }
+    operator=: (out this, x: int) = { v = x; }
+    grow: (inout this) = { v++; std::cout << "T::grow " << v << "\n"; }
+}
+grow: (copy x: int) = std::cout << "grow " << x << "\n";
+id: <T: type> (x: T) -> T = x;
+wrap: (x: int) -> T = (x);
+
+main: () = {
+    y := id(5);
+    y.grow();
+    w := wrap(5);
+    w.grow();
+    _ = w;
+}
