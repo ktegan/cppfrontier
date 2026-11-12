@@ -820,6 +820,24 @@ public:
 
     auto pop_stack() -> void;
 
+    // Whether another use, with other options, generated a derivative type of `type`
+    // with the name this one generates.
+    [[nodiscard]] auto has_other_derivative_type(const ir_declaration& type) const -> bool {
+        const auto name = [](const std::string& key) {
+            // The key is `fwd rws order[ reverse]`.
+            const auto first = key.find(' ');
+            const auto second = key.find(' ', first + 1);
+            return key.ends_with(" reverse") ? "b" + key.substr(first + 1, second - first - 1)
+                                             : "d" + key.substr(0, first);
+        };
+        const auto key = options_key();
+        for (auto item = differentiated_->lower_bound({type.symbol, ""});
+             item != differentiated_->end() && item->first == type.symbol; ++item) {
+            if (item->second != key && name(item->second) == name(key)) return true;
+        }
+        return false;
+    }
+
     auto finish() -> void {
         while (!stack.empty()) pop_stack();
     }
@@ -2360,6 +2378,12 @@ private:
 
     auto type(ir_declaration& t) -> void {
         const auto saved_span = std::exchange(ctx.span, t.span);
+        if (ctx.has_other_derivative_type(t)) {
+            ctx.error("AD: " + t.name + " is differentiated by another @autodiff with other "
+                      "options and the same suffix; give one of them another suffix");
+            ctx.span = saved_span;
+            return;
+        }
         ctx.push_stack(t);
         auto handler = declaration_handler{ctx, t};
         handler.is_type_context = true;

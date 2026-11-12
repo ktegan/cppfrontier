@@ -497,3 +497,20 @@ TEST_CASE("@autodiff diagnoses a function expression by what it is", "[autodiff]
         CHECK_FALSE(has_message(result, "__cpp2"));
     }
 }
+
+TEST_CASE("@autodiff diagnoses a type two uses with one suffix differentiate differently",
+          "[autodiff][hunt]") {
+    const auto program = [](const std::string& second) {
+        return "hold: type = { public w: double = 0.0; }\n"
+               "fw: @autodiff type = {\n"
+               "    e: (x: double) -> (r: double) = { p: hold = (); p.w = x; r = p.w * x; }\n"
+               "}\n"
+               "taylor: @autodiff<\"order=2\"" + second + "> type = {\n"
+               "    e: (x: double) -> (r: double) = { p: hold = (); p.w = x; r = p.w * x; }\n"
+               "}\n";
+    };
+    const auto message = std::string{"AD: hold is differentiated by another @autodiff"};
+    CHECK(has_message(cppfrontier::translator{}.translate_source(program("")), message));
+    CHECK_FALSE(has_message(
+        cppfrontier::translator{}.translate_source(program(", \"suffix=_t\"")), message));
+}
