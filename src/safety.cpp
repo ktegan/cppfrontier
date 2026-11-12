@@ -364,23 +364,32 @@ public:
 
     [[nodiscard]] auto types() const -> const known_types& { return types_; }
 
+    // The candidates of the call that `value` is a whole argument or the callee of.
+    [[nodiscard]] auto candidates(const mention& value, scope_point point) const
+        -> call_candidates {
+        const auto* call = value.callee_of != nullptr ? value.callee_of : value.call;
+        return call == nullptr ? call_candidates{} : types_.callees(*value.text, *call, point);
+    }
+
     // Whether the call that `value` is a whole argument of passes it by
     // `copy`, `move` or `forward`: every candidate of the call, and at least
     // one, has such a parameter there, a parameter pack for `xs...`, and no
     // Cpp1 line may declare another overload. The callee `f` of `f()` passes
     // the implicit `this` of a member function.
-    [[nodiscard]] auto passes_by_value(const mention& value, scope_point point) const -> bool {
+    [[nodiscard]] static auto passes_by_value(const mention& value,
+                                              const call_candidates& candidates) -> bool {
         const auto by_value = [&](const parameter& found) {
             return (found.is_variadic || !value.spread) &&
                 (found.passing == passing_style::copy ||
                  found.passing == passing_style::move ||
                  found.passing == passing_style::forward);
         };
-        const auto* call = value.callee_of != nullptr ? value.callee_of : value.call;
-        if (call == nullptr) return false;
-        const auto candidates = types_.callees(*value.text, *call, point);
         return !candidates.cpp1_named &&
             candidates.all_bind(value.callee_of != nullptr ? 0 : value.argument, by_value);
+    }
+
+    [[nodiscard]] auto passes_by_value(const mention& value, scope_point point) const -> bool {
+        return passes_by_value(value, candidates(value, point));
     }
 
     // Whether every candidate of the call that `value` is a whole argument
@@ -388,14 +397,12 @@ public:
     // virtual function, which has no ref-qualifier, and no unseen function may
     // be called. The callee `f` of `f()` passes the implicit `this` of a
     // member function.
-    [[nodiscard]] auto passes_inout(const mention& value, scope_point point) const -> bool {
+    [[nodiscard]] static auto passes_inout(const mention& value,
+                                           const call_candidates& candidates) -> bool {
         const auto inout = [&](const parameter& found) {
             return found.passing == passing_style::inout && (found.is_variadic || !value.spread) &&
                 (found.name != "this" || found.this_specifier == virtual_specifier::none);
         };
-        const auto* call = value.callee_of != nullptr ? value.callee_of : value.call;
-        if (call == nullptr) return false;
-        const auto candidates = types_.callees(*value.text, *call, point);
         return !candidates.unseen_function &&
             candidates.all_bind(value.callee_of != nullptr ? 0 : value.argument, inout);
     }
@@ -3014,6 +3021,14 @@ private:
     // The mentions in a text at `point`, each with the declaration it names.
     auto collect(const parsed_expression& text, const text_key& key, scope_point point,
                  std::vector<use_site>& output) -> void {
+        // The candidates of each call, which each of its arguments asks for.
+        auto calls = std::unordered_map<const expression*, call_candidates>{};
+        const auto candidates = [&](const mention& value) -> const call_candidates& {
+            const auto* call = value.callee_of != nullptr ? value.callee_of : value.call;
+            const auto found = calls.find(call);
+            if (found != calls.end()) return found->second;
+            return calls.emplace(call, callees_.candidates(value, point)).first->second;
+        };
         for_each_mention(text.tree(), [&](const mention& value) {
             const auto first = output.size();
             if (is_function_expression_name(value.name())) {
@@ -3033,9 +3048,9 @@ private:
                 output.push_back({key, value.path, value.name(), target, value.expanded,
                                   value.function_name, false,
                                   value.subject || indexed || (move_only_to_known_callees_ &&
-                                                    unmoved(value, target, point)),
+                                                    unmoved(value, target, candidates(value))),
                                   value.alternatives});
-                if (callees_.passes_inout(value, point)) {
+                if (known_callees::passes_inout(value, candidates(value))) {
                     if (const auto at = text.position_of(value.path.front())) {
                         output.back().inout_argument = source_span{*at, *at};
                     }
@@ -3057,13 +3072,13 @@ private:
     // parameter there. The receiver of a UFCS call `x.f()` is its first
     // argument, which a `move this` member function takes by value, and so
     // is the implicit `this` of an unqualified member call `f()`.
-    [[nodiscard]] auto unmoved(const mention& value, const scope_entry* target,
-                               scope_point point) const -> bool {
+    [[nodiscard]] static auto unmoved(const mention& value, const scope_entry* target,
+                                      const call_candidates& candidates) -> bool {
         if (value.callee_of != nullptr) {
             return target != nullptr && target->kind == scope_model::entry_kind::function &&
-                !callees_.passes_by_value(value, point);
+                !known_callees::passes_by_value(value, candidates);
         }
-        return value.call != nullptr && !callees_.passes_by_value(value, point);
+        return value.call != nullptr && !known_callees::passes_by_value(value, candidates);
     }
 
     // A binding refers to its pattern test's subject, and an `in`, `inout` or

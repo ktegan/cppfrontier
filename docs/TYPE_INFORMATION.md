@@ -162,8 +162,9 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   through an alias of one (of a specialization, `B: type == B_t<int>`, the
   template's members). `x.m` resolves only through `this` or an object whose
   declared type names a Cpp2 type or an alias of one. For a call's
-  candidates, argument-dependent lookup is taken to find every namespace
-  function of the name. Overloads, other ADL, members
+  candidates, argument-dependent lookup searches the namespace of an
+  argument of a type declared here without bases or template arguments, and
+  every namespace for an argument of another type that is not fundamental. Overloads, other ADL, members
   of other bases and Cpp1 declarations, a Cpp1 `using namespace` line
   included, are not modeled.
 - **Named arguments and by-name parameters** are not provided. They need the

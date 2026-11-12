@@ -1,0 +1,22 @@
+// flags: -experiment=linear
+// Source: docs/experiments/linear.md. `consume(t)` passes `t` to the `move`
+// parameter of the only `consume` it may call: `N::consume` is not a
+// candidate, since `N` is not the namespace of an argument's type, so the
+// call consumes `t`.
+#include <iostream>
+
+Token: @linear type = {
+    public id: int = 0;
+    operator=: (out this, i: int) = { id = i; }
+    operator=: (out this, move that) = { id = that.id; }
+}
+consume: (move t: Token) = std::cout << "consumed " << t.id << "\n";
+N: namespace = {
+    consume: (x: int) = std::cout << "N::consume " << x << "\n";
+}
+
+main: () = {
+    t: Token = (1);
+    consume(t);
+    N::consume(2);
+}

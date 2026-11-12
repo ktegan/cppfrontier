@@ -118,6 +118,8 @@ public:
     [[nodiscard]] auto aliased(const entry& value) const -> const entry*;
     // The type whose members are visible at `point` through `this`.
     [[nodiscard]] auto enclosing_type(scope_point point) const -> const entry*;
+    // The innermost namespace scope that holds `scope`, or `scope` itself.
+    [[nodiscard]] auto enclosing_namespace(std::size_t scope) const -> std::size_t;
     // Whether `point` is in a template: in the scope of a template parameter
     // or of a function's parameter other than `this` and `that` whose type is
     // deduced (not a range `for` or `catch` parameter).

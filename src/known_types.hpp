@@ -119,11 +119,17 @@ private:
     // The functions the entries of an overload set declare or name.
     [[nodiscard]] auto functions_of(const std::vector<const scope_model::entry*>& set) const
         -> std::vector<const ir_declaration*>;
-    // The functions an unqualified call of `name` at `point` may call.
-    [[nodiscard]] auto unqualified_functions(const std::string& name, scope_point point) const
-        -> std::vector<const ir_declaration*>;
+    // The namespaces that argument-dependent lookup searches for the
+    // arguments of `call`, or none when an argument's type may be of any.
+    [[nodiscard]] auto associated_namespaces(const expression_text& text, const expression& call,
+                                             scope_point point, int depth) const
+        -> std::optional<std::vector<std::size_t>>;
+    // The functions an unqualified call `call` of `name` at `point` may call.
+    [[nodiscard]] auto unqualified_functions(const expression_text& text, const expression& call,
+                                             const std::string& name, scope_point point,
+                                             int depth) const -> std::vector<const ir_declaration*>;
     // The overloads a call's callee names, of any number of parameters.
-    [[nodiscard]] auto callee_functions(const expression_text& text, const expression& callee,
+    [[nodiscard]] auto callee_functions(const expression_text& text, const expression& call,
                                         scope_point point, int depth) const -> call_candidates;
 };
 

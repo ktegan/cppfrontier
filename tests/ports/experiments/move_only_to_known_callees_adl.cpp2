@@ -3,8 +3,9 @@
 // lookup adds `N::f: (inout t: T, x: int)` to the candidates of `f(t, 1)`,
 // besides the `f: (copy t: N::T, x: double)` that ordinary lookup finds, so
 // the callee is not known to take `t` by value and `t` is not moved: the
-// lvalue calls `N::f`, the better match. `g(u, 1)`, whose viable candidates take
-// `copy`, still moves.
+// lvalue calls `N::f`, the better match. `g(u, 1)`, whose viable candidates
+// take `copy`, still moves: `M::g` is not a candidate, since `M` is not the
+// namespace of an argument's type.
 #include <iostream>
 
 N: namespace = {
@@ -18,6 +19,9 @@ N: namespace = {
     g: (copy t: T) = std::cout << "N::g " << t.v << "\n";
 }
 f: (copy t: N::T, x: double) = std::cout << "::f " << t.v << "\n";
+M: namespace = {
+    g: (t: int, x: int) = std::cout << "M::g " << t + x << "\n";
+}
 g: (copy t: N::T, x: int = 0) = std::cout << "::g " << t.v + x << "\n";
 
 main: () = {
