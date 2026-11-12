@@ -1142,6 +1142,11 @@ TEST_CASE("an invalid parameter is reported at it", "[validation][recovery][hunt
     CHECK(rejects_once("g := :(out: std::vector<int>) = 0;\n", "invalid-parameter-declaration", 1,
                        8));
     CHECK(!translates("f: (in forward: bool, copy out: int) = { }\n").has_errors());
+    // A named return value is 'out'.
+    CHECK(translates("f: () -> (move: int) = { move = 1; }\n").diagnostics.front().message ==
+          "'move' begins a parameter as its passing style - a parameter named 'move' "
+          "takes its passing style first, as in 'out move: int'");
+    CHECK(!translates("f: () -> (out move: int) = { move = 1; }\n").has_errors());
 }
 
 TEST_CASE("a statement parameter is not an alias", "[validation][recovery][hunt]") {
