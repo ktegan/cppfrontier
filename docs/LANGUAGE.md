@@ -465,7 +465,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `requires (as...: Ts) { (as + ...); }`.
 - **Signature order.** After its parameters, a function declares `throws`,
   then `->` and its return type, then its contracts, then its `requires`
-  clause; any other order is `signature-order` or `contract-after-requires`.
+  clause; any other order is `signature-order` or `contract-after-requires`,
+  as is a word or type between the `:` and the parameters, `f: override
+  (this)` or `f: int (x: int)`.
   Only a function has contracts or `throws`: an object with them,
   `x: int pre(c) = 1;`, is `signature-on-object`.
 - **Function expressions in member functions** capture `this` by reference

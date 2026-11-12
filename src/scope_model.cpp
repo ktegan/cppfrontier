@@ -674,9 +674,11 @@ auto scope_model::qualified(std::string_view name, scope_point point, int depth)
         // An alias of a type, as `A` in `A::f`; of a specialization, the
         // template's members.
         if (found != nullptr && found->kind == entry_kind::type && !found->alias.empty()) {
+            auto dependent = false;
             found = found->alias.find('<') == std::string::npos
                 ? qualified(found->alias, {found->scope, found->ordinal}, depth + 1)
-                : aliased(*found);
+                : base_type(parse_type(found->alias), {found->scope, found->ordinal}, false,
+                            dependent, depth + 1);
         }
         if (found == nullptr || found->inner == none ||
             found->kind == entry_kind::function) {
