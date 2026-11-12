@@ -921,8 +921,8 @@ private:
                     skip_member(before);
                     continue;
                 }
-                if (at_eof() || (!is_declaration_name(token_at(index_)) &&
-                                 token_at(index_).text != "this")) {
+                if (at_eof() || is_function_expression_name(token_at(index_).text) ||
+                    (!is_declaration_name(token_at(index_)) && token_at(index_).text != "this")) {
                     add_diagnostic("invalid-member-start", token_at(index_).span,
                                    "member declaration must begin with a name");
                     skip_member(before);
@@ -955,7 +955,9 @@ private:
             // `this: Base` declares a base subobject.
             const auto is_base = token_at(index_).text == "this" &&
                 index_ + 1 < context_.token_count() && token_at(index_ + 1).text == ":";
-            if (!is_base && !is_declaration_name(token_at(index_))) {
+            // A function expression's name stands for a ':' that begins no expression here.
+            if (!is_base && (!is_declaration_name(token_at(index_)) ||
+                             is_function_expression_name(token_at(index_).text))) {
                 add_diagnostic("invalid-member-start", token_at(index_).span,
                                "member declaration must begin with a name");
                 skip_member(before);
