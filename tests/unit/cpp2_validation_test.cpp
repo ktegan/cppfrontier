@@ -1956,6 +1956,11 @@ TEST_CASE("a contract before a function's parameters, or on a type, is reported 
     CHECK(rejects_once("f: <T> pre(true) (x: T) = { }\n", "signature-order", 1, 8));
     CHECK(rejects_once("t: type pre(true) = { }\n", "signature-on-object", 1, 9));
     CHECK(rejects_once("t: @value type post(true) = { }\n", "signature-on-object", 1, 16));
+    CHECK(rejects_once("t: type pre<audit>(true) = { }\n", "signature-on-object", 1, 9));
+    const auto grouped = translates("f: <T> pre<audit>(true) (x: T) = { }\n");
+    CHECK(std::any_of(grouped.diagnostics.begin(), grouped.diagnostics.end(), [](const auto& value) {
+        return value.code == "signature-order" && value.message.starts_with("'pre' is out of order");
+    }));
     const auto bare = translates("f: pre(true) (x: int) = { }\n");
     CHECK(std::any_of(bare.diagnostics.begin(), bare.diagnostics.end(), [](const auto& value) {
         return value.message.starts_with("'pre' is out of order");
