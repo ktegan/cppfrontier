@@ -2609,6 +2609,19 @@ auto postfix_counterpart(const ir_declaration& declaration) -> std::optional<ir_
     result.body = {};
     result.cpp1_body.clear();
     result.alias.clear();
+    // A template of an operand `CPP2_T` that is `X` and can be copied, for an
+    // operand type `X` that may not be copyable.
+    if (declaration.postfix_if_copyable) {
+        auto parameter = template_parameter{};
+        parameter.name = "CPP2_T";
+        result.requires_clause = parsed_expression{"std::same_as<CPP2_T, " +
+            result.parameters.front().type.text + "> && std::copy_constructible<CPP2_T>"};
+        result.template_parameters = {std::move(parameter)};
+        result.parameters.front().type = parse_type("CPP2_T");
+        if (result.type.text == declaration.parameters.front().type.text) {
+            result.type = parse_type("CPP2_T");
+        }
+    }
     return result;
 }
 
@@ -4095,9 +4108,11 @@ auto render_declaration(const ir_declaration& declaration,
         else {
             result += "\n" + render_postfix_signature(*postfix, scopes, {}, is_inline);
         }
-        result += " { auto ret = " +
-            postfix_operand(*postfix) + "; " + postfix->name.substr(8) + postfix_operand(*postfix) +
-            "; return ret; }";
+        // One whose prefix form returns nothing applies it.
+        const auto apply = postfix->name.substr(8) + postfix_operand(*postfix) + ";";
+        result += function_return_type(*postfix) == "void"
+            ? " { " + apply + " }"
+            : " { auto ret = " + postfix_operand(*postfix) + "; " + apply + " return ret; }";
     }
     return result;
 }

@@ -530,6 +530,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`increment-parameters`), since they update their operand in place; the
   postfix form that Cpp1 callers use is generated, member or not, unless the
   operand is a type declared here that cannot be copied, or an alias of one.
+  For a non-member one whose operand is another type, as of Cpp1 code, that
+  form is a template that requires the operand be that type and copyable,
+  `template<typename CPP2_T> ... requires (std::same_as<CPP2_T, X> &&
+  std::copy_constructible<CPP2_T>)`. One whose prefix form returns `void`
+  returns `void` and applies it.
 - **Comparison operators**, member or not, have their return type checked:
   `==` to `>=` declare `-> bool`, and `<=>` is deduced or a `std::` ordering
   category (`comparison-return-type`). An `==` or `<=>` without a body is
