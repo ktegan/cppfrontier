@@ -549,6 +549,24 @@ public:
         return result;
     }
 
+    // The Cpp2 type that an initializer `T(arguments)` constructs, and the initializer
+    // `(arguments)` of a local of that type.
+    auto constructed(const std::string& initializer)
+        -> std::optional<std::pair<std::string, std::string>> {
+        const auto value = parse(initializer);
+        if (!value || !is_postfix(*value)) return std::nullopt;
+        const auto form = flatten(*value);
+        if (form.terms.size() != 1 || form.terms.front().op != "(") return std::nullopt;
+        auto type = form.primary.to_string();
+        if (resolve(type).declaration == nullptr) return std::nullopt;
+        const auto call = form.terms.front().value;
+        auto arguments = std::vector<std::string>{};
+        for (std::size_t index = 1; index < call.size(); ++index) {
+            arguments.push_back(call.child(index).to_string());
+        }
+        return std::pair{std::move(type), "(" + join(arguments) + ")"};
+    }
+
     auto is_object_active(const std::string& type, const std::string& initializer) -> bool {
         if (type != "_") return is_type_active(type);
         if (initializer.empty()) return true;
@@ -1755,13 +1773,20 @@ private:
 
     auto object(const statement::declaration_data& declaration) -> void {
         const auto& lhs = declaration.name;
-        const auto type = type_or_wildcard(declaration.type);
+        auto type = type_or_wildcard(declaration.type);
+        auto initializer = declaration.initializer.source();
         const auto has_initializer = !declaration.initializer.empty();
         if (type == "_" && !has_initializer) {
             ctx.error("AD: A deduced declaration requires an initializer: " + lhs);
             return;
         }
-        const auto active = ctx.is_object_active(type, declaration.initializer.source());
+        // `p := point()` declares a local of the type it constructs.
+        if (type == "_") {
+            if (auto value = ctx.constructed(initializer)) {
+                std::tie(type, initializer) = std::move(*value);
+            }
+        }
+        const auto active = ctx.is_object_active(type, initializer);
         if (active) {
             const auto fwd_ad_type = ctx.get_fwd_ad_type(type);
             // A deduced active variable has the active scalar type, which its
@@ -1770,7 +1795,7 @@ private:
             auto prim_init = std::string{};
             auto fwd_init = std::string{};
             if (has_initializer) {
-                if (const auto parsed = ctx.root(declaration.initializer)) {
+                if (const auto parsed = ctx.parse(initializer)) {
                     auto handler = expression_handler{ctx};
                     handler.traverse(*parsed);
                     diff.append(handler.diff);
@@ -1795,7 +1820,7 @@ private:
         }
         else {
             auto text = lhs + ": " + type;
-            if (has_initializer) text += " = " + declaration.initializer.source();
+            if (has_initializer) text += " = " + initializer;
             text += ";\n";
             diff.add_forward(text);
             diff.add_reverse_primal(text);
