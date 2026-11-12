@@ -400,6 +400,10 @@ public:
         }
         // So is a template parameter.
         if (is_template_parameter(name)) return {name, "_", false, false};
+        if (is_function_expression_name(name)) {
+            error("AD: Alpha limitation: a function expression");
+            return {};
+        }
         error("AD: Could not find declaration of variable with name `" + name + "`.");
         return {};
     }
@@ -1184,6 +1188,10 @@ public:
         }
         else {
             functions = ctx.lookup_function_declaration(function_name);
+            if (function_name.find(generated_name_prefix) != std::string::npos) {
+                ctx.error("AD: Alpha limitation: a function expression");
+                return;
+            }
             if (functions.empty()) {
                 ctx.error("AD: Could not find function declaration for `" + function_name + "`.\n"
                           "    If cpp2 function: this is an alpha limitation, please declare it "

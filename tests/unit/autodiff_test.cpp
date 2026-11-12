@@ -484,3 +484,16 @@ TEST_CASE("@autodiff diagnoses a template argument that has a derivative type",
         CHECK_FALSE(has_message(result, "Generated code is not valid"));
     }
 }
+
+TEST_CASE("@autodiff diagnoses a function expression by what it is", "[autodiff][hunt]") {
+    for (const auto* body : {"f := :(a: double) -> double = a * a; r = f(x);",
+                             "r = (:(a: double) -> double = a * a)(x);"}) {
+        const auto result = cppfrontier::translator{}.translate_source(
+            std::string{"ad: @autodiff type = {\n"
+                        "    f: (x: double) -> (r: double) = { "} + body + " }\n"
+            "}\n");
+        INFO(body);
+        CHECK(has_message(result, "AD: Alpha limitation: a function expression"));
+        CHECK_FALSE(has_message(result, "__cpp2"));
+    }
+}
