@@ -7,7 +7,9 @@
 # c++23), and `// flags: -experiment=name` adds translator flags. Each of `flags`,
 # `cxx-std` and `exit` may appear once. Each `#include "x.h2"` of a file beside the
 # program, in it or in such a header, is translated with the same flags first,
-# and the program's directory is searched for the other files it includes.
+# and the program's directory is searched for the other files it includes. Each
+# `// link: x.tu.cpp2` line names another translation unit beside the program,
+# translated with the same flags, with its headers, and linked into it.
 # usage: run-port.sh <cppfrontier> <c++ compiler> <cppfront include dir> <file.cpp2> <scratch dir>
 set -u
 bin=$(realpath "$1") cxx=$2 include=$(realpath "$3") source=$(realpath "$4") scratch=$5
@@ -20,6 +22,7 @@ setting() {
   printf '%s' "${values[0]-}"
 }
 mapfile -t errors < <(sed -n 's|^[[:space:]]*// expect-error:[[:space:]]*||p' "$source")
+mapfile -t links < <(sed -n 's|^[[:space:]]*// link:[[:space:]]*||p' "$source")
 std=$(setting cxx-std) && flag_text=$(setting flags) && expected_exit=$(setting exit) || exit 1
 read -ra flags <<< "$flag_text"
 [[ ${expected_exit:=0} =~ ^[0-9]+$ ]] || { echo "invalid '// exit:' status '$expected_exit'"; exit 1; }
@@ -34,7 +37,13 @@ if (( ${#errors[@]} )); then
   exit 0
 fi
 (( status == 0 )) || { echo "translation failed:"; echo "$output"; exit 1; }
-pending=("$source") translated=()
+units=("$scratch/$name.cpp") pending=("$source") translated=()
+for link in "${links[@]}"; do
+  link=$(dirname "$source")/$link
+  output=$(cd "$scratch" && timeout 30 "$bin" "${flags[@]}" "$link" 2>&1) ||
+    { echo "translation of $link failed:"; echo "$output"; exit 1; }
+  units+=("$scratch/$(basename "${link%2}")") pending+=("$link")
+done
 while (( ${#pending[@]} )); do
   file=${pending[0]} pending=("${pending[@]:1}")
   while read -r header; do
@@ -45,7 +54,7 @@ while (( ${#pending[@]} )); do
       { echo "translation of $header failed:"; echo "$output"; exit 1; }
   done < <(sed -n 's|^[[:space:]]*#[[:space:]]*include[[:space:]]*"\([^"]*\.h2\)".*|\1|p' "$file")
 done
-timeout 120 "$cxx" "-std=${std:-c++23}" -I "$include" -I "$(dirname "$source")" -o "$scratch/$name" "$scratch/$name.cpp" 2>&1 ||
+timeout 120 "$cxx" "-std=${std:-c++23}" -I "$include" -I "$(dirname "$source")" -o "$scratch/$name" "${units[@]}" 2>&1 ||
   { echo "Cpp1 compilation failed"; exit 1; }
 expected=${source%.cpp2}.out
 [[ -f $expected ]] || { echo "missing $expected"; exit 1; }

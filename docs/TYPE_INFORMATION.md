@@ -31,7 +31,8 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
 - `v = ()` and `v = (a, b)` to `v` of a header's type are `v = {}` and
   `v = {a, b}`, which a converting assignment takes (`()` as `0` for one from
   `int`) and an explicit constructor rejects, where for a type of the file
-  they are `v = T{}` and `v = T{a, b}`.
+  that has no `operator=` or one that takes `that` they are `v = T{}` and
+  `v = T{a, b}` ([LANGUAGE.md](LANGUAGE.md) "Constructors are `explicit`").
 - A last use passed to an `inout` parameter of a header's function is moved,
   which Cpp1 rejects, rather than reported as `inout-last-use`.
 - A last use of an object of a header's type is `CPP2_FORWARD(x)`.
@@ -53,8 +54,9 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
 - **Callee parameters are not known.** A last-use argument is moved whatever
   the parameter is. A last use passed to a non-const lvalue reference
   parameter (`std::exchange(x, 0)`, an `inout` parameter of a local function
-  expression or of a function declared here) does not compile. A later
-  mention (`_ = x;`) is the workaround. The `move-only-to-known-callees`
+  expression) does not compile; one passed to an `inout` parameter of a
+  function declared here is `inout-last-use`. A later mention (`_ = x;`) is
+  the workaround. The `move-only-to-known-callees`
   experiment moves only into callees known to take the argument by value or
   rvalue reference. Those are functions of this program, so it copies into
   library calls instead.
@@ -157,18 +159,19 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   declared type names a Cpp2 type or an alias of one. Overloads, ADL, members
   of other bases and Cpp1 declarations, a Cpp1 `using namespace` line
   included, are not modeled.
-- **Named arguments and by-name parameters** are not provided outside
-  experiments. They need the callee's signature and would stop working for
-  overloaded or Cpp1 functions.
+- **Named arguments and by-name parameters** are not provided. They need the
+  callee's signature and would stop working for overloaded or Cpp1
+  functions.
 - **Standard headers** are inferred from a fixed table of library names.
 
 ## Parameters, returns and templates
 
-- **Typed `in`.** A non-dependent type is `cpp2::impl::in<T>`, which chooses
-  by-value or `const&` in Cpp1. A dependent type is `T const&`, as is a
-  constructor's type that names a template parameter of its class, so class
-  template argument deduction sees it, and a deduced one is `auto const&`. No copy-cost analysis is made; `in_ref` asks for a
-  reference.
+- **Typed `in`.** A type is `cpp2::impl::in<T>`, which chooses by-value or
+  `const&` in Cpp1, unless it names a template parameter of the function,
+  which `in<T>` would make non-deducible, or for a constructor of its class,
+  so class template argument deduction sees it: then it is `T const&`, and a
+  deduced one is `auto const&`. No copy-cost analysis is made; `in_ref` asks
+  for a reference.
 - **`typename`** is added to a qualified name whose first component is an
   enclosing template type parameter or a nested type of an enclosing
   template, with or without template arguments, or whose scope has template arguments

@@ -116,7 +116,7 @@ first_positive: (o: std::optional<int>) -> std::optional<int> = {
 ```
 
 ```
-t4.cpp2:3:9: error: `?` is allowed only in a function body statement that can return early; not in a condition [try-operator-context]
+t4.cpp2:2:9: error: `?` is allowed only in a function body statement that can return early; not in a condition [try-operator-context]
 ```
 
 A Cpp1 conditional, without and with the experiment:

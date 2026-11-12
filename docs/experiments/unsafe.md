@@ -99,7 +99,7 @@ catches (exit status 1):
 
 ```
 10
-x.cpp(18) int mean_product(cpp2::impl::in<std::vector<int> >, cpp2::impl::in<std::vector<int> >): Type safety violation: integer division by zero attempt detected
+x.cpp2(11) int mean_product(cpp2::impl::in<std::vector<int> >, cpp2::impl::in<std::vector<int> >): Type safety violation: integer division by zero attempt detected
 ```
 
 ## Grammar
@@ -131,8 +131,8 @@ The line classifier (`src/source.cpp`) treats a file-scope line beginning
   `unsafe` blocks are allowed.
 - That includes the translator's mixed-sign comparison check: `i < u` with
   `i: int` and `u: u32` is an error outside the block and a plain Cpp1 `<`
-  inside it. Other diagnostics, such as definite initialization, still
-  apply.
+  inside it. Other diagnostics, such as definite initialization and the
+  rejection of null and arithmetic on pointers, still apply.
 - The block is a scope like `{ ... }`: names declared in it end at its `}`,
   and last-use moves and definite initialization treat it as a block.
 

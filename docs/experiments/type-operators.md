@@ -194,6 +194,8 @@ Diagnostics:
   `x: int | = ...`. Outside a constraint, a `&` that ends a type, as in
   `x: int& = ...`, is the default `cpp1-reference-type` instead.
 - `type-operator-constraint`: `&` in a type position.
+- `type-operator-argument`: an unmarked template argument with `|` or `&`
+  and an operand that can only be a type, as in `std::vector<int | std::string>`.
 - `constraint-not-concept`: an operand of a constraint that is not a
   concept.
 

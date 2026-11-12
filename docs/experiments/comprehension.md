@@ -156,9 +156,14 @@ a variable.
   view may run later.
 - A range source is held as `std::views::all` holds it, or referred to when
   it is an lvalue that cannot be held that way, such as a comprehension
-  over a temporary container passed as an `in` parameter. A guarded
-  comprehension over a range is a `filter_view`, which Cpp1 cannot iterate
-  through a `const` reference.
+  over a temporary container passed as an `in` parameter. A list range
+  `(a, b)` or `(xs...)`, also in grouping parentheses, is a `std::array`
+  the view holds; an empty one, `()`, has no element type (`empty-list`). A
+  guarded comprehension over a range is a `filter_view`, which Cpp1 cannot
+  iterate through a `const` reference.
+- A capture `x$` of the bound name, in a function expression whose body
+  holds the comprehension, is `capture-own-name`: the capture is evaluated
+  where the function expression is written.
 - The element of an optional or expected source is passed to the guard
   and the value without being copied, so a move-only or
   non-default-constructible element works.
@@ -177,9 +182,12 @@ Diagnostics:
 - `comprehension-yield`: a `for` in an expression that is not a complete
   comprehension, because `yield` is missing or, when it is there, the head
   is malformed, as with a typed name `do (x: int)`.
+- `empty-list`: the range is `()`.
 
 Full entry: [`docs/EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
 
 Tests: [`comprehension.cpp2`](../../tests/ports/experiments/comprehension.cpp2),
+[`comprehension_list_ranges.cpp2`](../../tests/ports/experiments/comprehension_list_ranges.cpp2),
+[`comprehension_list_range_error.cpp2`](../../tests/ports/experiments/comprehension_list_range_error.cpp2),
 [`comprehension_move_only.cpp2`](../../tests/ports/experiments/comprehension_move_only.cpp2),
 [`experiment_comprehension_test.cpp`](../../tests/unit/experiment_comprehension_test.cpp).

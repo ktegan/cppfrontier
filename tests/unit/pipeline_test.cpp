@@ -153,6 +153,18 @@ TEST_CASE("forward declarations and members sharing a type's line keep their lin
                            "[[nodiscard]] auto g() const& -> int;\n") != std::string::npos);
 }
 
+TEST_CASE("a destructor's statements keep their source lines", "[pipeline][source-map][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "t: type = {\n"
+        "    operator=: (move this) = { f(); }\n"
+        "    limit: int == 9;\n"
+        "}\n"
+        "f: () = { }\n");
+    INFO(result.cpp1);
+    REQUIRE_FALSE(result.has_errors());
+    CHECK(result.cpp1.find("t::~t() noexcept {\n#line 2\n    f();\n") != std::string::npos);
+}
+
 TEST_CASE("main rejects parameter declarations not supported by the language",
           "[pipeline][main][parameters][diagnostics]") {
     const auto has_diagnostic = [](const cppfrontier::translation_result& result) {

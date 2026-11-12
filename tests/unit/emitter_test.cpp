@@ -550,6 +550,47 @@ TEST_CASE("an include of a .h2 file may end with a comment or a carriage return"
         "#include \"a.h2\" // first\nf: () = { }\n", options).has_errors());
 }
 
+TEST_CASE("a header's definitions outside a class are inline", "[emitter][hunt]") {
+    const auto source =
+        "f: (x: int) -> int = x;\n"
+        "g: <T> (x: T) -> T = x;\n"
+        "v: @value type = { public n: int = 0; m: (this) -> int = n; }\n"
+        "c: @copyable type = { public n: int = 0; operator++: (inout this) -> forward c = { n++; return this; } }\n"
+        "u: @union type = { i: int; }\n"
+        "o: int = 1;\n"
+        "k: int == 2;\n"
+        "n: namespace = { s: std::string = \"s\"; h: () -> int = 3; }\n"
+        "main: () = { }\n";
+    auto options = cppfrontier::translation_options{};
+    options.line_directives = false;
+    options.header_guard = "LIB_H_CPP2";
+    const auto result = cppfrontier::translator{}.translate_source(source, options);
+    REQUIRE_FALSE(result.has_errors());
+    const auto& header = result.cpp1;
+    for (const auto* text : {
+             "[[nodiscard]] inline auto f(cpp2::impl::in<int> x) -> int { return x; }",
+             "template<typename T> [[nodiscard]] inline auto g(T const& x) -> T { return x; }",
+             "[[nodiscard]] inline auto v::m() const& -> int { return n; }",
+             "inline v::v([[maybe_unused]] v const& that) : n{that.n} { }",
+             "inline auto c::operator++()& -> c&  {",
+             "inline auto c::operator++([[maybe_unused]] int unnamed_param_2)& -> c {",
+             "inline u::~u() noexcept {",
+             "inline int o {1};",
+             "inline constexpr int k {2};",
+             "inline std::string s {\"s\"};",
+             "[[nodiscard]] inline auto h() -> int { return 3; }",
+             "auto main() -> int  {"}) {
+        CHECK(header.find(text) != std::string::npos);
+    }
+    CHECK(header.find("inline auto main") == std::string::npos);
+    options.header_guard.clear();
+    const auto source_file = cppfrontier::translator{}.translate_source(source, options).cpp1;
+    CHECK(source_file.find("[[nodiscard]] auto f(cpp2::impl::in<int> x) -> int { return x; }") !=
+          std::string::npos);
+    CHECK(source_file.find("int o {1};") != std::string::npos);
+    CHECK(source_file.find("inline int") == std::string::npos);
+}
+
 TEST_CASE("a file without Cpp2 includes x.h for an #include of x.h2", "[emitter][hunt]") {
     CHECK(translated(
         "#include \"a.h2\"\r\n"

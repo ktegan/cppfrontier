@@ -13,6 +13,9 @@ that the documentation is enough to write correct code.
 - A `.h2` header beside a port that it includes (`#include "x.h2"`), or
   that such a header includes, is translated with the port's flags before
   the port is compiled.
+- `// link: x.tu.cpp2` names another translation unit beside the port, which
+  is translated with the port's flags, with the headers it includes, and
+  linked into the program. A `.tu.cpp2` file is not a port of its own.
 - `// flags: ...` adds translator flags. Each of `flags`, `cxx-std` and `exit`
   may appear once. `experiments/` holds the ports of
   opt-in experiments, each with `// flags: -experiment=name`

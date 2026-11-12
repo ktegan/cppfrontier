@@ -100,7 +100,7 @@ main: () = {
 }
 ```
 
-The trait currently lowers to these Cpp2 declarations beside it
+The trait lowers to these Cpp2 declarations beside it
 (abridged). The concept asks `Shape_calls<T>` whether `T` has each
 function, `Shape_calls` is defined after every other declaration so that
 it sees functions declared anywhere, and `dyn_Shape` is an ordinary Cpp2

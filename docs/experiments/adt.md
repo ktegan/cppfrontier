@@ -89,10 +89,10 @@ any type with `cpp2_adt_value()` see through to the case:
 ```cpp
 struct Event {
 struct Key { int code;
-[[nodiscard]] auto operator==(Key const& that) const& -> bool = default;
+[[nodiscard]] auto operator==([[maybe_unused]] Key const& that) const& -> bool = default;
 };
 struct Click { int x; int y;
-[[nodiscard]] auto operator==(Click const& that) const& -> bool = default;
+[[nodiscard]] auto operator==([[maybe_unused]] Click const& that) const& -> bool = default;
 };
 // ...
 }; private: std::variant<Key, Click, Quit> _value;
@@ -101,7 +101,7 @@ public: Event(Key _case);
 [[nodiscard]] auto as_Key() const& -> Key const&;
 [[nodiscard]] auto as_Key()& -> Key&;
 // ...
-[[nodiscard]] auto operator==(Event const& that) const& -> bool = default;
+[[nodiscard]] auto operator==([[maybe_unused]] Event const& that) const& -> bool = default;
 [[nodiscard]] auto cpp2_adt_value() const& -> std::variant<Key, Click, Quit> const&;
 [[nodiscard]] auto cpp2_adt_value()& -> std::variant<Key, Click, Quit>&;
 [[nodiscard]] auto cpp2_adt_value() && -> std::variant<Key, Click, Quit>&& { return std::move(_value); }
@@ -220,9 +220,10 @@ A case is a function member with no `this`, no body and no return type.
   on an rvalue, `(move e) as E::Case`, moves the case out. `as` any other
   type is the general conversion. `as_Case()` on a value holding another
   case throws `std::bad_variant_access`, as `std::get` does.
-- A member may not be named `_...`, like a case's accessor (`is_Case`,
-  `as_Case`), `cpp2_adt_value`, or the type itself
-  (`metafunction-reserved-name`).
+- A member may not be named `_value`, like a case's accessor (`is_Case`,
+  `as_Case`), or `cpp2_adt_value` (`metafunction-reserved-name`).
+- A data member or a case-like function that an earlier metafunction
+  generated, as in `@enum @adt`, is `metafunction-combination`.
 
 Diagnostics:
 
@@ -231,6 +232,8 @@ Diagnostics:
 - `adt-duplicate-case`: a case name used twice.
 - `adt-empty`: no cases.
 - `metafunction-reserved-name`: a member named as above.
+- `metafunction-combination`: `@adt` after a metafunction that generates
+  data members or such functions.
 - `inspect-not-exhaustive` (with `patterns`): an `inspect` without `is _`
   that does not cover every case.
 
@@ -239,5 +242,6 @@ Full entry: [`docs/EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
 Tests: [`adt.cpp2`](../../tests/ports/experiments/adt.cpp2),
 [`adt_as.cpp2`](../../tests/ports/experiments/adt_as.cpp2),
 [`adt_move.cpp2`](../../tests/ports/experiments/adt_move.cpp2),
+[`adt_moved_case_order.cpp2`](../../tests/ports/experiments/adt_moved_case_order.cpp2),
 [`patterns.cpp2`](../../tests/ports/experiments/patterns.cpp2),
 [`experiment_adt_test.cpp`](../../tests/unit/experiment_adt_test.cpp).

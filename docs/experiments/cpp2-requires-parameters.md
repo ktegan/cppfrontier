@@ -77,6 +77,8 @@ template<typename T> concept copies_named = requires (T&& a) { T(a); };
 Upstream cppfront does not translate the program:
 
 ```
+d.cpp2(4,25): error: ill-formed initializer (at 'requires')
+d.cpp2(4,1): error: unexpected text at end of Cpp2 code section (at 'growable')
 d.cpp2(2,0): error: parse failed for section starting here
 ```
 

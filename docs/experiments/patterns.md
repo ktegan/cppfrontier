@@ -98,7 +98,7 @@ elements as the pattern has names (`cpp2::impl::destructurable`, in
 subject:
 
 ```cpp
-    if (cpp2::impl::is<int>(__cpp2_expr)) { if constexpr( requires{cpp2::impl::as<int>(__cpp2_expr);} ) if constexpr( !std::is_same_v<CPP2_TYPEOF((cpp2::impl::as<int>(__cpp2_expr))), cpp2::nonesuch_> ) { [[maybe_unused]] auto&& n = cpp2::impl::as<int>(__cpp2_expr); if (cpp2::impl::cmp_less(n,0)) { // ...
+    if (cpp2::impl::is<int>(__cpp2_expr)) { if constexpr( requires{cpp2::impl::as<int>(__cpp2_expr);} ) if constexpr( !std::is_same_v<CPP2_TYPEOF((cpp2::impl::as<int>(__cpp2_expr))), cpp2::nonesuch_> ) { [[maybe_unused]] auto&& n = cpp2::impl::as<int>(__cpp2_expr); if (cpp2::impl::cmp_less(n,cpp2::impl::zero)) { // ...
     if (cpp2::impl::is<int>(__cpp2_expr) || cpp2::impl::is<double>(__cpp2_expr)) { // ...
     // ...
     { if constexpr( cpp2::impl::destructurable<CPP2_TYPEOF(__cpp2_expr), 2> ) { [[maybe_unused]] auto&& [x, y] = __cpp2_expr; if (x == y) { // ...
@@ -199,6 +199,9 @@ read as the binding only after a pattern.
   values. With `as c` it binds the subject itself, since there is no single
   type to convert to. A destructuring is not combined with `|`, and `_`
   takes neither `|` nor a destructuring.
+- An `inspect` of a type, `inspect T`, has no value to bind: a binding or
+  a destructuring there is `type-subject-value`, as a value after `is` or
+  `|` is.
 - A guard that is false moves on to the next alternative. A guard may be
   parenthesized, `if (n < 0)`. An alternative after an unguarded `is _`,
   with or without `as c`, is `unreachable-alternative`, as without the
@@ -231,6 +234,12 @@ Diagnostics:
 Full entry: [`docs/EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
 
 Tests: [`patterns.cpp2`](../../tests/ports/experiments/patterns.cpp2),
+[`patterns_error.cpp2`](../../tests/ports/experiments/patterns_error.cpp2),
+[`patterns_expressions.cpp2`](../../tests/ports/experiments/patterns_expressions.cpp2),
+[`patterns_guards.cpp2`](../../tests/ports/experiments/patterns_guards.cpp2),
+[`patterns_nonlocal.cpp2`](../../tests/ports/experiments/patterns_nonlocal.cpp2),
+[`patterns_subjects.cpp2`](../../tests/ports/experiments/patterns_subjects.cpp2),
+[`patterns_templates.cpp2`](../../tests/ports/experiments/patterns_templates.cpp2),
 and through `sealed`, [`sealed.cpp2`](../../tests/ports/experiments/sealed.cpp2)
 and [`sealed_error.cpp2`](../../tests/ports/experiments/sealed_error.cpp2);
 [`experiment_patterns_test.cpp`](../../tests/unit/experiment_patterns_test.cpp).
