@@ -2210,8 +2210,8 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
                     return std::nullopt;
                 }
                 auto literal = replace_interpolated_captures(value.text,
-                    [&](const std::string& expression, bool) {
-                        return add(expression, value.span.begin);
+                    [&](const std::string& expression, bool, std::size_t at) {
+                        return add(expression, literal_position(value, at));
                     });
                 if (literal == value.text) continue;
                 const auto before = syntax_text(piece, position + 1);

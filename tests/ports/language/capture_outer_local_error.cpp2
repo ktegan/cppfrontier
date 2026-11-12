@@ -1,12 +1,12 @@
 // Source: expressions.md "Captures": a capture is evaluated where its function
 // expression is written, so in a function expression nested in another, a
 // capture of a parameter or local of a function outside the outer expression
-// is an error that shows how to capture it into the outer expression first;
-// in an interpolation it is reported at the function expression.
+// is an error that shows how to capture it into the outer expression first,
+// also in an interpolation.
 // A member, a compile-time constant and a name the outer expression declares
 // may be captured. Upstream emits the capture, which does not compile.
 // expect-error: (16,43): error: 'a' is declared in a function outside the function expression where this '$' capture is evaluated - capture it there first, as 'a := a$;'
-// expect-error: (17,38): error: 'y' is declared in a function outside
+// expect-error: (17,61): error: 'y' is declared in a function outside
 // expect-error: (21,23): error: 'y' is declared in a function outside
 // expect-error: (23,27): error: 'e' is declared in a function outside
 Box: type = {

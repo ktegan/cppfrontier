@@ -156,9 +156,9 @@ auto validate_captures(const token_list& tokens, std::vector<diagnostic>& diagno
         }
         // A function expression's interpolated captures are already replaced.
         const auto interpolated = value.kind == token_kind::string_literal &&
-            parser_detail::replace_interpolated_captures(value.text, [](const std::string&, bool) {
-                return std::string{};
-            }) != value.text;
+            parser_detail::replace_interpolated_captures(value.text,
+                [](const std::string&, bool, std::size_t) { return std::string{}; }) !=
+                value.text;
         if ((value.text != "$" && !interpolated) || position < post_end) continue;
         diagnostics.push_back({
             "unsupported-capture", diagnostic_severity::error,

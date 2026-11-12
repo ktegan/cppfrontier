@@ -510,6 +510,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - An interpolation in a string literal with a suffix, `"a(x)$b"sv`, is an
   error; upstream applies the suffix to the last piece,
   `"a" + cpp2::to_string(x) + "b"sv`.
+- A prefixed or suffixed string literal adjacent to an interpolated one, as
+  in `"(x)$" L"b"` or `"(x)$" "b"s`, is an error; upstream joins them, which
+  does not compile.
 - A destructor with template parameters, `operator=: <T> (move this)`, is
   `destructor-template`. Upstream emits a member template destructor, which
   does not compile.

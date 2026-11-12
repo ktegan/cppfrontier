@@ -357,7 +357,8 @@ inline auto update_forward_depths(char value, delimiter_depths& depths) -> void 
 // outside literals, before an unmatched `)`, that does not begin an operand: a
 // typed value or function expression, as the `:` of `v == :T = (1, 2)` follows
 // a character that no operand ends with. The `:` of a function expression `1 * :() = 2;()` or
-// `1 * :<T> (v: T) = v;(2)` may also follow a postfix `*`, `&`, `~`, `$` or `?`;
+// `1 * :<T> (v: T) = v;(2)` may also follow a postfix `*`, `&`, `~`, `$` or `?`
+// (`&&` is not one);
 // a format that begins with `<`, as `(p*:<3)$`, has no template parameter.
 // Only a function expression's template parameter list `:<T: type>` holds a
 // `:` inside `<...>`, so another `<`, as in `(a < b:>5)$`, is an operator. A
@@ -389,10 +390,11 @@ inline auto format_colon(std::string_view expression) -> std::size_t {
             before == '\'' || before == '"') {
             return false;
         }
-        const auto postfix = std::string_view{"*&~$?}."}.find(before) != std::string_view::npos ||
+        const auto doubled = previous > 0 && expression[previous - 1] == before;
+        const auto postfix = (std::string_view{"*&~$?}."}.find(before) != std::string_view::npos &&
+                              !(before == '&' && doubled)) ||
             (before == '>' && closed_angle) ||
-            ((before == '+' || before == '-') && previous > 0 &&
-             expression[previous - 1] == before);
+            ((before == '+' || before == '-') && doubled);
         return !postfix ||
             expression[next] == '(' || (expression[next] == '<' && template_parameter_list(next));
     };
@@ -513,6 +515,7 @@ inline auto scan_interpolations(std::string_view literal) -> string_interpolatio
                     return false;
                 });
             if (const auto colon = format_colon(expression); colon != std::string_view::npos) {
+                close = std::string_view::npos;
                 for (auto at = spelling[colon] + 1; at < end && literal[at] != '('; ++at) {
                     if (!raw && literal[at] == '\\') ++at;
                     else if (literal[at] == ')') {

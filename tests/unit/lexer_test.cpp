@@ -419,6 +419,27 @@ TEST_CASE("lexer reports a literal suffix on an interpolated string literal",
     CHECK(lexer_messages("s := \"(x)\"sv + R\"((x)$)\"s + $R\"((x)$)\" + \"(x)$\";\n").empty());
 }
 
+TEST_CASE("lexer reports a prefixed or suffixed literal joining an interpolated one",
+          "[lexer][lexy][diagnostics][interpolation][hunt]") {
+    using strings = std::vector<std::string>;
+    const auto prefixed = [](const std::string& prefix) {
+        return "a '" + prefix + "' string literal cannot join a string literal with an "
+            "interpolation '(...)$' - an interpolation is a std::string; use an unprefixed literal";
+    };
+    const auto suffixed = std::string{"a string literal with the suffix 's' cannot join a "
+        "string literal with an interpolation '(...)$' - an interpolation is a std::string, "
+        "not a literal"};
+    CHECK(lexer_messages("s := \"(x)$\" L\"b\";\n") == strings{prefixed("L")});
+    CHECK(lexer_messages("s := u8\"a\" \"b\" /* c */ $R\"((x)$)\";\n") ==
+          strings{prefixed("u8")});
+    CHECK(lexer_messages("s := \"(x)$\" \"b\"s;\n") == strings{suffixed});
+    CHECK(lexer_messages("s := \"a\"s \"(x)$\";\n") == strings{suffixed});
+    CHECK(lexer_messages("s := \"(\\\"a\\\"s \\\"(x)$\\\")$\";\n") == strings{suffixed});
+    CHECK(lexer_messages("s := \"(\\\"(x)$\\\" U\\\"b\\\")$\";\n") == strings{prefixed("U")});
+    CHECK(lexer_messages("s := L\"a\" L\"b\" + \"(x)$\" + \"a\" \"b\"s + "
+                         "\"(L\\\"a\\\" L\\\"b\\\")$\";\n").empty());
+}
+
 TEST_CASE("lexer says an unescaped quote in an interpolation ends the literal",
           "[lexer][lexy][diagnostics][interpolation][hunt]") {
     using strings = std::vector<std::string>;
@@ -426,6 +447,7 @@ TEST_CASE("lexer says an unescaped quote in an interpolation ends the literal",
         "literal - write a string literal there with escaped quotes, as \\\"dime\\\""};
     CHECK(lexer_messages("s := \"a (f(\"dime\"))$\";\n") == strings{message});
     CHECK(lexer_messages("s := \"(x)$ (f(\"dime\"))$\";\n") == strings{message});
+    CHECK(lexer_messages("s := \"a (f(\"dime\")) (x)$\";\n") == strings{message});
     CHECK(lexer_messages("s := \"a (f(\"1.5\"))$\";\n") ==
           strings{"a '\"' in an interpolation '(...)$' ends the string literal - write a "
                   "string literal there with escaped quotes, as \\\"1.5\\\""});
@@ -458,7 +480,17 @@ TEST_CASE("lexer checks the character literals in an interpolation",
     CHECK(lexer_messages("s := \"a (int('ab'))$ b ('\\\\n')$\";\n") ==
           strings{message("'ab'"), message("'\\\\n'")});
     CHECK(lexer_messages("s := $R\"((u8'')$)\";\n") == strings{message("u8''")});
-    CHECK(lexer_messages("s := \"('\\n')$ ('\\\\')$ (1'000)$ (\\\"it's\\\")$ (x'y)$\";\n").empty());
+    CHECK(lexer_messages("s := \"('\\n')$ ('\\\\')$ (1'000)$ (\\\"it's\\\")$\";\n").empty());
+}
+
+TEST_CASE("lexer reports an unterminated character literal in an interpolation",
+          "[lexer][lexy][diagnostics][interpolation][hunt]") {
+    using strings = std::vector<std::string>;
+    const auto message = std::string{"character literal is missing its closing '"};
+    CHECK(lexer_messages("s := \"a (')$ b\";\n") == strings{message});
+    CHECK(lexer_messages("s := \"('\\\\'')$\" + \"(x'y)$\";\n") == strings{message, message});
+    CHECK(lexer_messages("s := $R\"((')$)\";\n") == strings{message});
+    CHECK(lexer_messages("s := \"(')')$ ('\\'')$ (1'000:')$\";\n").empty());
 }
 
 TEST_CASE("lexer reports a backslash that escapes no quote or backslash in an interpolation",

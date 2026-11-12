@@ -1419,7 +1419,7 @@ auto report_repeated_out(const scope_entry& entry, const local_state& local,
                          source_span fallback, const analysis_context& context) -> void {
     const auto* twice = repeated_out(uses);
     if (twice == nullptr) return;
-    const auto at = token_span(text, twice->token, fallback);
+    const auto at = twice->where().value_or(token_span(text, twice->token, fallback));
     if (context.first_report(entry, "out-argument-twice", at)) {
         context.diagnostics.push_back({"out-argument-twice", diagnostic_severity::error, at,
             local.name + " is passed as 'out' more than once in one expression"});
@@ -3052,7 +3052,9 @@ private:
                                   value.alternatives});
                 if (known_callees::passes_inout(value, candidates(value))) {
                     if (const auto at = text.position_of(value.path.front())) {
-                        output.back().inout_argument = source_span{*at, *at};
+                        const auto begin = interpolated_span(text, value.path)
+                            .value_or(source_span{*at, *at}).begin;
+                        output.back().inout_argument = source_span{begin, begin};
                     }
                 }
                 if (output.back().target != nullptr) {

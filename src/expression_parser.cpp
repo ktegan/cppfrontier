@@ -860,9 +860,13 @@ private:
     }
 
     auto literal(std::size_t start) -> expression {
-        while (kind(position_) == expression_token_kind::string) ++position_;
-        // A user-defined literal suffix, as in `"abc"s`.
-        if (kind(position_) == expression_token_kind::identifier && joined(position_)) {
+        // Adjacent string literals are one literal, and each may have a
+        // user-defined literal suffix, as in `"abc"s`.
+        for (;;) {
+            if (kind(position_) == expression_token_kind::identifier && joined(position_)) {
+                ++position_;
+            }
+            if (kind(position_) != expression_token_kind::string) break;
             ++position_;
         }
         return expression{expression_kind::literal, start, position_, start, {}};

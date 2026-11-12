@@ -1,0 +1,25 @@
+// Source: safety.md initialization and functions.md `out` and `inout`
+// arguments: a fault in a string interpolation is reported at its name, as
+// outside a string: a local passed `out` twice, one passed `inout` at its last
+// use, and a capture of an uninitialized local in a function expression or of
+// an `out` parameter in a postcondition, also in a nested or raw literal.
+// expect-error: (17,44): error: k is passed as 'out' more than once in one expression
+// expect-error: (19,25): error: 'a' is passed 'inout' at its last use
+// expect-error: (21,34): error: local variable p is used before it was initialized
+// expect-error: (24,4): error: local variable r is used before it was initialized
+// expect-error: (14,22): error: out parameter y is used before it was initialized
+init: (out n: int) -> int = { n = 5; return 1; }
+bump: (inout n: int) -> int = { n++; return n; }
+f: (out y: int)
+    post(true, "was (y$)$") = { y = 1; }
+main: () = {
+    k: int;
+    std::cout << "(init(out k))$ (init(out k))$";
+    a := 1;
+    std::cout << "(bump(a))$";
+    p: int;
+    q := :() = std::cout << "(\"(p$)$\")$";
+    r: int;
+    s := :() = std::cout << $R"(
+  (r$)$)";
+}

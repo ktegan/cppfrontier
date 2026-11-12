@@ -2,10 +2,10 @@
 // whole by value copies it, which in a copy constructor calls that same
 // constructor again. Its members can be captured, and `that$` in a copy
 // assignment or a move constructor calls the copy constructor
-// (that_whole_captures.cpp2). A capture inside a string interpolation is
-// reported at the function. A postcondition's capture is the same copy.
+// (that_whole_captures.cpp2), also inside a string interpolation. A
+// postcondition's capture is the same copy.
 // expect-error: (15,29): error: capturing 'that' copies it with this copy constructor, which recurses; capture its members instead, as 'that.member$'
-// expect-error: (23,5): error: capturing 'that' copies it with this copy constructor, which recurses; capture its members instead, as 'that.member$'
+// expect-error: (24,40): error: capturing 'that' copies it with this copy constructor, which recurses; capture its members instead, as 'that.member$'
 // expect-error: (32,43): error: capturing 'that' copies it with this copy constructor, which recurses; capture its members instead, as 'that.member$'
 
 widget: type = {

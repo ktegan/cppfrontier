@@ -54,10 +54,17 @@ enum class angle_rule : std::uint8_t { expression, type, declaration };
 
 // `text` with each capture `x$` inside a string interpolation `(...)$`
 // replaced by the name `capture` gives it, which is also told whether the
-// interpolation expands the capture in a pack expansion.
+// interpolation expands the capture in a pack expansion and the offset in
+// `text` where the captured expression is spelled.
 [[nodiscard]] auto replace_interpolated_captures(
-    std::string text, const std::function<std::string(const std::string&, bool)>& capture)
+    std::string text,
+    const std::function<std::string(const std::string&, bool, std::size_t)>& capture)
     -> std::string;
+
+// The source position of the offset `offset` in the text of the string
+// literal `value`, or where `value` begins when its text is not how the
+// source spells it.
+[[nodiscard]] auto literal_position(const token& value, std::size_t offset) -> source_position;
 
 // The tokens of each interpolation's expression in the string literal `value`,
 // without its format specification, at their source positions. `written` is
