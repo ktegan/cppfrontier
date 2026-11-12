@@ -1068,7 +1068,11 @@ these differences.
   not compile, as for `@singleton @value`, `@enum @polymorphic_base` and
   `@hashable @enum`. `@polymorphic_base` after `@struct` or
   `@cpp1_rule_of_zero`, whose type stays copyable, is rejected; upstream
-  accepts it.
+  accepts it. `@noncopyable` deletes the copy functions, so it cannot follow
+  `@struct`, `@enum`, `@flag_enum` or `@cpp1_rule_of_zero`, and they and the
+  metafunctions that generate copy members, such as `@value`, `@copyable`,
+  `@union` and `@interface`, cannot follow it; upstream accepts each, and the
+  type is copied.
 - An untyped or `const` `@union` alternative is `union-alternative-type`;
   upstream fails to parse its own generated code.
 - A written `operator<=>` with a body in an `@ordered` type, or one of its

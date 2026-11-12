@@ -1,0 +1,36 @@
+// Source: metafunctions.md "noncopyable", "polymorphic_base", "hashable",
+// "ordered", "encapsulated" and "singleton": @noncopyable with the
+// metafunctions that keep a type not copyable, in either order. The type is
+// still default constructible, and gets no postfix '++', which returns a copy.
+counter: @noncopyable @ordered type = {
+    public n: int = 0;
+    operator++: (inout this) -> forward counter = { n++; return this; }
+}
+shape: @polymorphic_base @noncopyable type = {
+    sides: (virtual this) -> int = 0;
+}
+square: type = {
+    this: shape = ();
+    sides: (override this) -> int = 4;
+}
+key: @noncopyable @hashable type = {
+    public k: int = 7;
+}
+vault: @encapsulated @noncopyable @singleton type = {
+    secret: int = 42;
+    get: (this) -> int = secret;
+}
+main: () = {
+    c: counter = ();
+    c++;
+    d: counter = ();
+    std::cout << c.n << " " << (d < c) << " "
+              << std::is_copy_constructible_v<counter> << "\n";
+    s: square = ();
+    p: *shape = s&;
+    std::cout << p*.sides() << " " << std::is_copy_constructible_v<shape> << "\n";
+    k: key = ();
+    std::cout << (k.hash() == key().hash()) << " "
+              << std::is_copy_assignable_v<key> << "\n";
+    std::cout << vault::instance().get() << "\n";
+}

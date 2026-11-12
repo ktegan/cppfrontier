@@ -677,6 +677,22 @@ auto make_deleted_copy_members(const ir_declaration& type)
     return {std::move(constructor), std::move(assignment)};
 }
 
+auto is_noncopyable(const ir_declaration& type) -> bool {
+    return std::any_of(type.members.begin(), type.members.end(),
+        [](const ir_declaration& member) {
+            return member.special_member ==
+                ir_declaration::special_member_kind::deleted_copy_constructor;
+        });
+}
+
+// Deletes the copy constructor and assignment of `type`, unless they are deleted.
+auto add_deleted_copy_members(ir_program& program, ir_declaration& type) -> void {
+    if (is_noncopyable(type)) return;
+    auto [copy_constructor, copy_assignment] = make_deleted_copy_members(type);
+    add_member(program, type, std::move(copy_constructor));
+    add_member(program, type, std::move(copy_assignment));
+}
+
 auto validate_singleton(const ir_declaration& declaration, std::vector<diagnostic>& diagnostics)
     -> bool {
     auto valid = true;
@@ -725,9 +741,7 @@ auto apply_singleton(ir_program& program, ir_declaration& declaration,
         add_member(program, declaration, std::move(constructor));
     }
     add_member(program, declaration, make_singleton_instance(declaration));
-    auto [copy_constructor, copy_assignment] = make_deleted_copy_members(declaration);
-    add_member(program, declaration, std::move(copy_constructor));
-    add_member(program, declaration, std::move(copy_assignment));
+    add_deleted_copy_members(program, declaration);
 }
 
 auto apply_implicit_special_members(ir_program& program, ir_declaration& declaration) -> void {
@@ -737,27 +751,20 @@ auto apply_implicit_special_members(ir_program& program, ir_declaration& declara
     }
     const auto has_non_default_constructor = std::any_of(
         declaration.members.begin(), declaration.members.end(),
-        [&declaration](const ir_declaration& member) {
-            return is_constructor(member);
+        [](const ir_declaration& member) {
+            return is_constructor(member) && member.special_member !=
+                ir_declaration::special_member_kind::deleted_copy_constructor;
         });
     if (!has_non_default_constructor) {
         auto constructor = make_defaulted_default_constructor(declaration);
         add_member(program, declaration, std::move(constructor));
     }
-    if (!has_constructor_with_that(declaration)) {
+    if (!has_constructor_with_that(declaration) && !is_noncopyable(declaration)) {
         auto [copy_constructor, copy_assignment] = make_deleted_copy_members(declaration);
         add_member(program, declaration, std::move(copy_constructor));
         if (has_assignment_with_that(declaration)) return;
         add_member(program, declaration, std::move(copy_assignment));
     }
-}
-
-auto is_noncopyable(const ir_declaration& type) -> bool {
-    return std::any_of(type.members.begin(), type.members.end(),
-        [](const ir_declaration& member) {
-            return member.special_member ==
-                ir_declaration::special_member_kind::deleted_copy_constructor;
-        });
 }
 
 // As upstream, the postfix form of `++` and `--` returns a copy, so a type
@@ -859,20 +866,27 @@ auto add_memberwise_constructor(ir_program& program, ir_declaration& declaration
     }
 }
 
+// Reports that the metafunction `name`, which makes `type` copyable, cannot
+// apply to it when it deletes its copy functions, as only a metafunction does.
+auto deletes_copy(const ir_declaration& type, std::string_view name,
+                  std::vector<diagnostic>& diagnostics) -> bool {
+    for (const auto& member : type.members) {
+        if (member.special_member == ir_declaration::special_member_kind::deleted_copy_constructor ||
+            member.special_member == ir_declaration::special_member_kind::deleted_copy_assignment) {
+            member_error(diagnostics, type, name, member, "value-deleted-copy",
+                         "a copyable type cannot delete its copy functions");
+            return true;
+        }
+    }
+    return false;
+}
+
 // `@copyable`: a missing `(out this, that)` constructor is generated and
 // expanded by `generate_value_set`. Returns false if the type declares only
 // more specific copy or move functions.
 auto apply_copyable(ir_program& program, ir_declaration& declaration, std::string_view name,
                     std::vector<diagnostic>& diagnostics) -> bool {
-    // Only a metafunction, `@singleton`, deletes the copy functions.
-    for (const auto& member : declaration.members) {
-        if (member.special_member == ir_declaration::special_member_kind::deleted_copy_constructor ||
-            member.special_member == ir_declaration::special_member_kind::deleted_copy_assignment) {
-            member_error(diagnostics, declaration, name, member, "value-deleted-copy",
-                         "a copyable type cannot delete its copy functions");
-            return false;
-        }
-    }
+    if (deletes_copy(declaration, name, diagnostics)) return false;
     const auto declared = declared_value_set_of(declaration);
     // A written move function keeps `(out this, that)` from generating the copy assignment.
     if (const auto* move = declared.move_constructor ? declared.move_constructor
@@ -2047,6 +2061,7 @@ auto apply_polymorphic_base(ir_program& program, ir_declaration& declaration,
 
 auto apply_copy_constructible(ir_program& program, ir_declaration& declaration,
                               std::vector<diagnostic>& diagnostics) -> void {
+    if (deletes_copy(declaration, "copy_constructible", diagnostics)) return;
     const auto has_copy = std::any_of(declaration.members.begin(), declaration.members.end(),
         is_copy_constructor);
     const auto has_move = std::any_of(declaration.members.begin(), declaration.members.end(),
@@ -2218,8 +2233,10 @@ auto finish_type(ir_program& program, ir_declaration& declaration,
 auto apply_cpp1_rule_of_zero(const ir_declaration& declaration,
                              std::vector<diagnostic>& diagnostics) -> void {
     for (const auto& member : declaration.members) {
-        if (is_copy_or_move(member) ||
-            member.special_member == ir_declaration::special_member_kind::destructor) {
+        using kind = ir_declaration::special_member_kind;
+        if (is_copy_or_move(member) || member.special_member == kind::destructor ||
+            member.special_member == kind::deleted_copy_constructor ||
+            member.special_member == kind::deleted_copy_assignment) {
             member_error(diagnostics, declaration, "cpp1_rule_of_zero", member,
                          "rule-of-zero-special-member",
                          "the rule of zero requires no copy/move/destructor functions");
@@ -2265,22 +2282,24 @@ auto apply_linear(ir_program& program, ir_declaration& declaration,
         add_generated_members(program, declaration, "operator=: (inout this, move that) = { }",
                               experiments, diagnostics);
     }
-    auto [copy_constructor, copy_assignment] = make_deleted_copy_members(declaration);
-    add_member(program, declaration, std::move(copy_constructor));
-    add_member(program, declaration, std::move(copy_assignment));
+    add_deleted_copy_members(program, declaration);
 }
 
-// `@noncopyable`: no copy or move functions, which the type then lacks.
-auto apply_noncopyable(const ir_declaration& declaration, std::vector<diagnostic>& diagnostics)
-    -> void {
+// `@noncopyable`: no copy or move functions, and deleted copy functions, so a
+// later metafunction cannot make the type copyable.
+auto apply_noncopyable(ir_program& program, ir_declaration& declaration,
+                       std::vector<diagnostic>& diagnostics) -> void {
+    auto valid = true;
     for (const auto& member : declaration.members) {
         if (is_copy_or_move(member)) {
             member_error(diagnostics, declaration, "noncopyable", member,
                          "noncopyable-copy-or-move",
                          "a @noncopyable type must not have operator= with this and that "
                          "parameters");
+            valid = false;
         }
     }
+    if (valid) add_deleted_copy_members(program, declaration);
 }
 
 // `@encapsulated`: no public data members.
@@ -3193,6 +3212,20 @@ struct metafunction final {
     std::optional<experiment_id> experiment = std::nullopt;
 };
 
+// Cpp1 copies a type whose special members an earlier metafunction left to it,
+// so the metafunction being applied, which makes it not copyable, is reported.
+auto leaves_type_copyable(metafunction_context& context) -> bool {
+    if (context.generation != member_generation::initialization &&
+        context.generation != member_generation::bases) {
+        return false;
+    }
+    context.diagnostics.push_back({
+        "metafunction-combination", diagnostic_severity::error, context.type.span,
+        "'@" + std::string{context.name} + "' cannot follow '@" +
+            std::string{context.lowered_by} + "', which leaves the type copyable"});
+    return true;
+}
+
 // The supported metafunctions. `@autodiff` is applied to the whole program
 // before the others, and `@print` by the translator after them.
 constexpr auto metafunctions = std::to_array<metafunction>({
@@ -3220,15 +3253,7 @@ constexpr auto metafunctions = std::to_array<metafunction>({
                         context.experiments.enabled("interface-defaults"));
     }},
     {"polymorphic_base", [](metafunction_context& context) {
-        // Cpp1 copies a type whose special members an earlier metafunction left to it.
-        if (context.generation == member_generation::initialization ||
-            context.generation == member_generation::bases) {
-            context.diagnostics.push_back({
-                "metafunction-combination", diagnostic_severity::error, context.type.span,
-                "'@polymorphic_base' cannot follow '@" + std::string{context.lowered_by} +
-                    "', which leaves the type copyable"});
-            return;
-        }
+        if (leaves_type_copyable(context)) return;
         apply_polymorphic_base(context.program, context.type, context.diagnostics);
     }},
     {"singleton", [](metafunction_context& context) {
@@ -3238,7 +3263,8 @@ constexpr auto metafunctions = std::to_array<metafunction>({
         apply_linear(context.program, context.type, context.experiments, context.diagnostics);
     }, experiment_id{"linear"}},
     {"noncopyable", [](metafunction_context& context) {
-        apply_noncopyable(context.type, context.diagnostics);
+        if (leaves_type_copyable(context)) return;
+        apply_noncopyable(context.program, context.type, context.diagnostics);
     }},
     {"encapsulated", [](metafunction_context& context) {
         apply_encapsulated(context.type, context.diagnostics);
