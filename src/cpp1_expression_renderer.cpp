@@ -1404,12 +1404,15 @@ private:
         // refers to live until the inspect's full-expression ends. The
         // alternatives are in a lambda that is not generic, since Clang
         // mis-substitutes a lambda in a requires-expression directly in a
-        // generic lambda in a template. A constexpr subject is a copy, since a
-        // reference to a temporary or a local is not a constant expression.
+        // generic lambda in a template. The outer lambda's return type is
+        // deduced, since Clang does not instantiate a generic lambda whose
+        // return type is given when a concept's definition calls it. A
+        // constexpr subject is a copy, since a reference to a temporary or a
+        // local is not a constant expression.
         const auto argument = !type_subject && qualifier.empty();
         const auto argument_text = argument ? render(node.children[0]) : std::string{};
         auto result = argument
-            ? "[" + capture_default() + "] ([[maybe_unused]] auto&& __cpp2_expr) -> " + type +
+            ? "[" + capture_default() + "] ([[maybe_unused]] auto&& __cpp2_expr) -> decltype(auto)"
                   " { return [&] () -> " + type + " {"
             : "[" + capture_default() + "] () -> " + type + " {";
         ++inspect_bodies_;

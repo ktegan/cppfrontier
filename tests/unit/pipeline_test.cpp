@@ -1875,7 +1875,7 @@ TEST_CASE("inspect expressions lower to immediately invoked lambdas", "[pipeline
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
-    CHECK(result.cpp1.find("return [&] ([[maybe_unused]] auto&& __cpp2_expr) -> std::string { return [&] () -> std::string {") != std::string::npos);
+    CHECK(result.cpp1.find("return [&] ([[maybe_unused]] auto&& __cpp2_expr) -> decltype(auto) { return [&] () -> std::string {") != std::string::npos);
     CHECK(result.cpp1.find("\n    }(); }(x);") != std::string::npos);
     CHECK(result.cpp1.find(
               "if (cpp2::impl::is<int>(__cpp2_expr)) { if constexpr( requires (void (&__cpp2_result)"
@@ -3257,7 +3257,7 @@ TEST_CASE("the subject of a wildcard-only inspect may be unused", "[hunt][loweri
         "}\n"
         "main: () -> int = f(1);\n");
     INFO(cpp1);
-    CHECK(cpp1.find("[[maybe_unused]] auto&& __cpp2_expr) -> int { return [&] () -> int { return 0; }(); }(x)") != std::string::npos);
+    CHECK(cpp1.find("[[maybe_unused]] auto&& __cpp2_expr) -> decltype(auto) { return [&] () -> int { return 0; }(); }(x)") != std::string::npos);
     check_compiles_without_warnings(cpp1, "inspect-wildcard");
 }
 
@@ -3917,7 +3917,7 @@ TEST_CASE("last uses in contracts, inspect and statement parameters", "[last-use
           std::string::npos);
     CHECK(cpp1.find("return 0; }(); }(CPP2_FORWARD(x));") != std::string::npos);
     // The subject and an alternative's value are in one statement.
-    CHECK(cpp1.find("auto&& __cpp2_expr) -> int { return [&] () -> int { return CPP2_UFCS(ssize)(x); }(); }(x);") != std::string::npos);
+    CHECK(cpp1.find("auto&& __cpp2_expr) -> decltype(auto) { return [&] () -> int { return CPP2_UFCS(ssize)(x); }(); }(x);") != std::string::npos);
     CHECK(cpp1.find("g(CPP2_FORWARD(y));\n        }") != std::string::npos);
     CHECK(cpp1.find("g(CPP2_FORWARD(z));") != std::string::npos);
     CHECK(cpp1.find("g(s);") != std::string::npos);
