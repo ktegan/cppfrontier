@@ -200,9 +200,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   nested type is defined after a later nested type whose constant a constant
   defined in it names, at any depth (`first: type = { k: int == second::k; }`),
   and a member template after a later nested type that its template parameter
-  defaults name (`box: <T: type = inner, N: int = inner::k> type`). A
-  constexpr member function is defined in its type unless it names a type
-  outside its outermost type that is declared after it or needs it complete
+  defaults name (`box: <T: type = inner, N: int = inner::k> type`), and a
+  member type alias after a later nested type whose member it names
+  (`m: type == inner::value_type`). A constexpr member function is defined
+  in its type unless it names a type outside its outermost type that is declared after it or needs it complete
   (holding it whole, deriving from it or naming it in its template head,
   directly or through another type), a nested type that derives from or
   holds its enclosing type (which is defined after it), something declared

@@ -365,6 +365,20 @@ auto add_argument_qualifiers(const type_id& type, std::set<std::string>& names) 
     for (const auto& child : type.children) add_argument_qualifiers(child, names);
 }
 
+// The first name of each qualified name in `type` and its template arguments,
+// as `T` in `T::inner`, and each name in an expression or `decltype`, whose
+// type an alias of `type` needs complete.
+auto add_qualifiers(const type_id& type, std::set<std::string>& names) -> void {
+    add_argument_qualifiers(type, names);
+    if (type.kind == type_kind::name && type.components.size() > 1 && !type.is_global) {
+        names.insert(type.components.front().identifier);
+    }
+    if (type.kind == type_kind::decltype_of || type.kind == type_kind::expression) {
+        add_identifiers(parse_expression_text(type.text).tokens, names, true);
+    }
+    for (const auto& child : type.children) add_qualifiers(child, names);
+}
+
 // The first name of each type that an object of `type` holds whole: not
 // through a pointer or a template argument, so a type that needs it complete,
 // and of each qualified name in its template arguments.
@@ -3922,6 +3936,10 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             // nested type's constant, `Inner::k`.
             if (member.kind == declaration_kind::object && !member.alias.empty()) {
                 complete.insert(declared.begin(), declared.end());
+            }
+            // A type alias may name a nested type's member, `Inner::type`.
+            if (member.kind == declaration_kind::type && !member.alias.empty()) {
+                add_qualifiers(parse_type(member.alias), complete);
             }
             const auto add_constant_values = [&](const auto& inner,
                                                  const ir_declaration& type) -> void {
