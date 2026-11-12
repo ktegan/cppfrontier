@@ -40,6 +40,13 @@ auto is_object(const scope_model::entry& value) -> bool {
         value.kind == entry_kind::statement_parameter;
 }
 
+// `text` without the whitespace around it, as a multi-line initializer's.
+auto trimmed(std::string_view text) -> std::string {
+    const auto begin = text.find_first_not_of(" \t\r\n");
+    if (begin == std::string_view::npos) return {};
+    return std::string{text.substr(begin, text.find_last_not_of(" \t\r\n") - begin + 1)};
+}
+
 }
 
 auto call_candidates::parameter_for(const ir_declaration& function, std::size_t argument) const
@@ -78,8 +85,8 @@ known_types::known_types(const ir_program& program, const scope_model& scopes)
         }
     });
     for (const auto* object : objects) {
-        const auto& initializer = object->alias.empty() ? object->body.source() : object->alias;
-        const auto found = function_expressions_.find(initializer);
+        const auto found = function_expressions_.find(trimmed(
+            object->alias.empty() ? object->body.source() : object->alias));
         const auto scope = scopes.outside(object->symbol).scope;
         if (found != function_expressions_.end() && scope != scope_point::none) {
             function_objects_.emplace(std::pair{scope, object->name}, found->second);
@@ -247,7 +254,8 @@ auto known_types::functions_of(const std::vector<const scope_model::entry*>& set
             const auto* form = found->declaring_statement == nullptr ? nullptr
                 : std::get_if<statement::declaration_form>(&found->declaring_statement->form);
             if (form != nullptr && form->declaration && form->declaration->type.is_wildcard()) {
-                const auto lambda = function_expressions_.find(form->declaration->initializer.source());
+                const auto lambda =
+                    function_expressions_.find(trimmed(form->declaration->initializer.source()));
                 if (lambda != function_expressions_.end()) result.push_back(lambda->second);
             }
             continue;
