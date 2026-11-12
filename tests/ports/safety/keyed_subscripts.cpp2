@@ -1,0 +1,42 @@
+// Source: safety.md "Bounds safety": a subscript is bounds-checked when the
+// container is a sequence. A container with a `key_type`, such as
+// `std::flat_map`, whose iterators are random access too, is indexed by key,
+// so `m[5]` is not checked; upstream's check reports it out of bounds.
+#include <iostream>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+report: (msg: * const char, copy _: std::source_location) = {
+    throw(std::runtime_error(msg));
+}
+
+// A sorted map from int keys, as std::flat_map is.
+keyed: type = {
+    public key_type: type == int;
+    keys: std::vector<int> = ();
+    values: std::vector<int> = ();
+    operator=: (out this) = { }
+    operator[]: (inout this, key: int) -> forward int = {
+        for 0 ..< keys.ssize() do (i) {
+            if keys[i] == key { return values[i]; }
+        }
+        keys.push_back(key);
+        values.push_back(0);
+        return values.back();
+    }
+    size: (this) -> std::size_t = keys.size();
+    begin: (this) -> _ = values.begin();
+    end: (this) -> _ = values.end();
+}
+
+main: () = {
+    cpp2::bounds_safety.set_handler(report&);
+    m: keyed = ();
+    m[5] = 1;
+    m[7] = 2;
+    std::cout << m[5] << m[7] << " " << m.size() << "\n";
+    v: std::vector<int> = (1, 2);
+    try { _ = v[5]; }
+    catch (e: std::runtime_error) { std::cout << e.what() << "\n"; }
+}

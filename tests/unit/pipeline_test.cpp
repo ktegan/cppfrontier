@@ -1190,7 +1190,7 @@ TEST_CASE("expression-bodied constructors do not return a value",
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
     CHECK(result.cpp1.find("holder(int& v) : view{&(v)} {\n}") != std::string::npos);
-    CHECK(result.cpp1.find("{\n    view = &(v); \n    return *this;\n}") != std::string::npos);
+    CHECK(result.cpp1.find("{\n#line 4\n    view = &(v); \n    return *this;\n}") != std::string::npos);
 }
 
 TEST_CASE("concepts reject scopes and missing template parameters",
@@ -2193,6 +2193,24 @@ TEST_CASE("constant and template parameter pointers cannot be initialized to nul
     CHECK(has_error(lines, "4:44: " + message));
     CHECK(has_error(lines, "5:31: " + message));
     CHECK(lines.size() == 6);
+}
+
+TEST_CASE("pointer typed values cannot be initialized to null", "[diagnostics-parity][hunt]") {
+    const auto lines = error_lines(
+        "g: (p: *int) = { _ = p; }\n"
+        "main: () = {\n"
+        "    p := :*int = nullptr;\n"
+        "    _ = :**int = (0);\n"
+        "    g(:*const int = ());\n"
+        "    x := 1;\n"
+        "    q := :*int = x&;\n"
+        "}\n");
+    const auto message = std::string{"pointer cannot be initialized to null or int - leave it "
+        "uninitialized and then set it to a non-null value when you have one"};
+    CHECK(has_error(lines, "3:18: " + message));
+    CHECK(has_error(lines, "4:18: " + message));
+    CHECK(has_error(lines, "5:21: " + message));
+    CHECK(lines.size() == 3);
 }
 
 TEST_CASE("upstream parse diagnostics for invalid declarations", "[diagnostics-parity]") {
@@ -3384,7 +3402,7 @@ TEST_CASE("constructors and assignments set members in declaration order",
         "}\n"
         "main: () = { x: X = \"v\"; x = \"w\"; std::cout << x.a << x.b << x.c; }\n");
     INFO(cpp1);
-    CHECK(cpp1.find("X::X(std::string&& v) : b{CPP2_FORWARD(v)} {") != std::string::npos);
+    CHECK(cpp1.find("X::X(std::string&& v) \n    : b{CPP2_FORWARD(v)} {") != std::string::npos);
     CHECK(cpp1.find("a = 1; b = CPP2_FORWARD(v); c = 3; \n    std::cout << \"body \";") !=
           std::string::npos);
     CHECK(run_mixed_program(cpp1, "member-order") == "body body 1w4");
@@ -4691,9 +4709,11 @@ TEST_CASE("each contract check keeps the line of its clause", "[pipeline][contra
         "}\n");
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
-    const auto pre = result.cpp1.find("#line 2\n    if (cpp2::cpp2_default.is_active() && !(cpp2::impl::cmp_greater(x,cpp2::impl::zero))");
+    // The named return value is on line 1, the precondition follows on line 2,
+    // the postcondition on line 3, and the statement on line 5.
+    const auto pre = result.cpp1.find("#line 1\n    cpp2::impl::deferred_init<int> r;\n"
+                                      "    if (cpp2::cpp2_default.is_active() && !(cpp2::impl::cmp_greater(x,cpp2::impl::zero))");
     REQUIRE(pre != std::string::npos);
-    // The postcondition follows on line 3, and the statement on line 5.
     CHECK(result.cpp1.find("\n    cpp2_finally_presuccess.add(", pre) != std::string::npos);
     CHECK(result.cpp1.find("\n\n    r.construct(std::type_identity_t<int>{x});", pre) != std::string::npos);
 }

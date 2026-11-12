@@ -1044,8 +1044,8 @@ leaves open.
   template has the same signature.
 - **Null pointers.** A pointer initialized or assigned from `nullptr`, an
   integer or `()`, also in grouping parentheses, is rejected, whether it is
-  an object, a constant (`p: *int == nullptr;`), a parameter or a template
-  parameter
+  an object, a constant (`p: *int == nullptr;`), a parameter, a template
+  parameter or a typed value (`:*int = nullptr`)
   (`pointer-null-initialization`, `pointer-null-assignment`).
 - **Division by zero.** A `/` or `%` is checked when its numerator, everything
   before the operator, and its denominator are integers. A fold over `/` or
@@ -1054,6 +1054,9 @@ leaves open.
   dividing by zero is an error, or unevaluated. There `x as T` passes no
   source location (`CPP2_SOURCE_LOCATION_NONE_AS`), whose default argument
   Clang cannot mangle in a template's signature.
+- **Subscripts.** `x[i]` with one integer index is bounds-checked when `x`
+  has a size and random-access iterators, unless it has a `key_type`, as
+  `std::flat_map` does, which is indexed by key.
 - **Constant expressions.** A bounds-checked subscript works in a constant
   expression: the runtime builds the failure message only on failure.
 

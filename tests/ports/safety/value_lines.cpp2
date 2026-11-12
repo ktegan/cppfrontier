@@ -1,0 +1,68 @@
+// Source: the #line mapping of a value on a later line than its statement
+// begins: a local's initializer, a deferred local's, `out` parameter's or
+// named return value's first assignment, a returned or discarded value, an
+// `if` or `while` condition and a call's first argument keep the line breaks
+// before them, so a failing check in the value reports the value's line.
+// Each `z(__LINE__, n)` is on line n.
+failures: int = 0;
+z: (got: int, want: int) -> int = {
+    if got != want { std::cout << "line " << want << " reported as " << got << "\n"; failures++; }
+    return 0;
+}
+record: (msg: *const char, copy where: std::source_location) = {
+    _ = msg;
+    throw(cpp2::unchecked_narrow<int>(where.line()));
+}
+expect: (want: int, f: std::function<() -> void>) = {
+    try { f(); std::cout << "line " << want << " did not fail\n"; failures++; }
+    catch (got: int) { _ = z(got, want); }
+}
+v: std::vector<int> = (1, 2);
+returned: () -> int = {
+    return
+        v[5];
+}
+named: () -> (x: int) = {
+    x =
+        v[5];
+}
+out_parameter: (out x: int) = {
+    x =
+        v[5];
+}
+main: () = {
+    cpp2::bounds_safety.set_handler(record);
+    expect(23, :() = { _ = returned(); });
+    expect(27, :() = { _ = named(); });
+    expect(31, :() = { n: int; out_parameter(out n); });
+    expect(40, :() = {
+        x :=
+            v[5];
+    });
+    expect(45, :() = {
+        x: int;
+        x =
+            v[5];
+    });
+    expect(49, :() = {
+        _ =
+            v[5];
+    });
+    expect(53, :() = {
+        if
+            v[5] == 1 { }
+    });
+    expect(57, :() = {
+        while
+            v[5] == 1 { }
+    });
+    expect(62, :() = {
+        w: std::vector<int> = ();
+        w.push_back(
+            v[5]);
+    });
+    x: int =
+        z(__LINE__, 65);
+    _ = x;
+    std::cout << "failures: " << failures << "\n";
+}

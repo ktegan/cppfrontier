@@ -7,12 +7,16 @@ change the runtime too; the others are this project's own. `cpp2try.h` holds
 the `try-operator` experiment's `cpp2::try_hold` and `cpp2::try_failure`
 (docs/EXPERIMENTS.md), included when lowering hoists a `?` operand.
 
-Differences from upstream in `cpp2util.h`. The first thirteen are collected in
+Differences from upstream in `cpp2util.h`. The first fourteen are collected in
 `upstream.patch` for submission upstream, the rest in `experiments.patch`;
 `tools/runtime-patches.sh` checks that the patches reproduce the headers:
 
 - `CPP2_ASSERT_IN_BOUNDS_IMPL` builds its message only when the check fails, so
   a bounds-checked subscript can be evaluated in a constant expression.
+- `CPP2_ASSERT_IN_BOUNDS_IMPL` does not check a container with a `key_type`,
+  such as `std::flat_map`, whose random-access iterators upstream's check
+  takes for a sequence's, so `m[5] = 1` on an empty map reports a bounds
+  violation.
 - `unchecked_cast<T>(x)` falls back to `reinterpret_cast` when `static_cast`
   does not apply (between unrelated pointer types, or a pointer and an
   integer), so it is the one spelling for every type-unsafe cast

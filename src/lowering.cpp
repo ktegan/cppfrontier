@@ -913,6 +913,17 @@ auto kept_line(const lowering_options& options, const line_text& output,
     return begin.line;
 }
 
+// The line breaks between the first line of `statement` and that of its part
+// `text`, which begins on a later line than the statement's rendering puts it.
+auto breaks_before(const statement& statement, const parsed_expression& text) -> std::string {
+    const auto begin = text.position_of(0);
+    if (!begin || statement.span.begin.column >= generated_column ||
+        begin->line <= statement.span.begin.line) {
+        return {};
+    }
+    return std::string(begin->line - statement.span.begin.line, '\n');
+}
+
 // Places the next line of `output` on the source line of `statement`, or on
 // `line` if given, if `statement` has a `kept_line`.
 auto place_on_line(const lowering_options& options, line_text& output,
@@ -1404,7 +1415,7 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         return text_options(expression_options, statement_key(statement, which));
     };
     // `?` operands hoist statements before this one, on its line.
-    const auto begin = output.tail().size();
+    auto begin = output.tail().size();
     switch (statement.kind) {
     case statement_kind::using_declaration: {
         const auto& name = statement.as<statement::using_form>().name;
@@ -1464,8 +1475,9 @@ auto render_statement_text(const statement& statement, line_text& output, int de
                         : expression_options.scopes->declared_by(statement)});
             }
             if (!data.initializer.empty()) {
-                output += " " + render_object_initializer(data.initializer,
-                    text_options_for(text_key::part::initializer));
+                output += " " + breaks_before(statement, data.initializer) +
+                    render_object_initializer(data.initializer,
+                                              text_options_for(text_key::part::initializer));
             }
             output += ";\n";
             if (const auto assertion = deduced_constraint_assertion(data.type, name);
@@ -1518,6 +1530,7 @@ auto render_statement_text(const statement& statement, line_text& output, int de
     }
     case statement_kind::discard_statement:
         output += indent + "static_cast<void>(" +
+            breaks_before(statement, statement.as<statement::expression_form>().text) +
             render_cpp1_expression(statement.as<statement::expression_form>().text,
                 text_options_for(text_key::part::text)) +
             ");\n";
@@ -1620,7 +1633,9 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         const auto is_consteval = compact == "consteval" || compact == "!consteval";
         output += (form.is_else_if ? std::string{} : indent) + "if " +
             (form.is_constexpr ? "constexpr " : "") +
-            (is_consteval ? compact : "(" + condition + ")") + " {\n";
+            (is_consteval ? compact
+                          : "(" + breaks_before(statement, form.condition) + condition + ")") +
+            " {\n";
         auto then_options = expression_options;
         for (const auto& nested : form.body) {
             render_statement(*nested, output, depth + 1, then_options, loop);
@@ -1669,7 +1684,8 @@ auto render_statement_text(const statement& statement, line_text& output, int de
                                output, depth, expression_options);
         }
         else if (form.next.empty()) {
-            output += indent + "while (" + condition + ") {\n";
+            output += indent + "while (" + breaks_before(statement, form.condition) +
+                condition + ") {\n";
             render_labeled_iteration(cpp1_label(form), form.body, output, depth + 1, loop_options);
             output += indent + "}\n";
         }
@@ -1821,6 +1837,10 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         // before a returned name is moved into the result.
         const auto& text = statement.as<statement::expression_form>().text;
         const auto name = returned_name(text);
+        // The statement begins on the line of the returned value.
+        const auto breaks = breaks_before(statement, text);
+        output += breaks;
+        begin += breaks.size();
         output += indent +
             (expression_options.run_postconditions && (text.empty() || !name.empty())
                 ? "cpp2_finally_presuccess.run(); " : "");
@@ -2708,23 +2728,78 @@ auto initializer_last_uses(const statement* source, const lowering_options& opti
     return result;
 }
 
-// A constructor's precondition checks as one expression, or empty.
+// Rendered text in pieces, each with the source line it begins on, or 0 to
+// continue the line before it.
+using line_pieces = std::vector<std::pair<std::uint32_t, std::string>>;
+
+auto joined_text(const line_pieces& pieces) -> std::string {
+    auto result = std::string{};
+    for (const auto& piece : pieces) result += piece.second;
+    return result;
+}
+
+// Appends `pieces` to `output`, which `anchor` describes, beginning each piece
+// that has a line on it where the text before it ends on another line, and
+// indenting each piece that begins an output line by `indent`.
+auto append_pieces(line_anchor& anchor, line_text& output, const line_pieces& pieces,
+                   std::string_view indent) -> void {
+    for (const auto& [line, text] : pieces) {
+        if (line != 0 && anchor.lines.at_end(output) != line) {
+            if (!output.ends_with_newline()) output += "\n";
+            place_on_line(anchor, output, line);
+        }
+        if (output.ends_with_newline()) output += indent;
+        output += text;
+    }
+}
+
+// The source line of the statement `source` of `declaration`, or 0 for none
+// or a generated one.
+auto statement_line(const ir_declaration& declaration, const statement* source)
+    -> std::uint32_t {
+    return source == nullptr || declaration.is_generated ||
+            source->span.begin.column >= generated_column
+        ? 0 : source->span.begin.line;
+}
+
+// The source line of the value of the `member = value;` statement `source` of
+// `declaration`, or 0 for none or a generated one.
+auto value_line(const ir_declaration& declaration, const statement* source) -> std::uint32_t {
+    if (statement_line(declaration, source) == 0) return 0;
+    const auto& text = source->as<statement::expression_form>().text;
+    const auto& tokens = text.tree().tokens;
+    const auto equals = std::find_if(tokens.begin(), tokens.end(),
+                                     [](const auto& token) { return token.text == "="; });
+    const auto begin = equals == tokens.end() ? std::nullopt
+        : text.position_of(static_cast<std::size_t>(equals - tokens.begin()) + 1);
+    return begin ? begin->line : source->span.begin.line;
+}
+
+// A constructor's precondition checks as one expression, each check on the
+// line of its `pre`, or empty.
 auto precondition_expression(const ir_declaration& declaration,
-                             const lowering_options& expression_options) -> std::string {
-    auto checks = std::string{};
+                             const lowering_options& expression_options) -> line_pieces {
+    auto checks = line_pieces{};
     for (const auto* contract : function_contracts(declaration, false)) {
-        checks += " ";
-        for (const auto& segment : render_contract_check(*contract, expression_options)) {
-            checks += segment;
+        const auto line = declaration.is_generated || contract->begin.column >= generated_column
+            ? 0 : contract->begin.line;
+        auto separator = std::string{" "};
+        for (auto& segment : render_contract_check(*contract, expression_options)) {
+            checks.emplace_back(line, separator + segment);
+            separator.clear();
         }
     }
-    return checks.empty() ? checks : "[&]{" + checks + " }()";
+    if (checks.empty()) return checks;
+    checks.insert(checks.begin(), {0, "[&]{"});
+    checks.emplace_back(0, " }()");
+    return checks;
 }
 
 struct rendered_member_initializers final {
-    std::string text;
+    // `: a{x}, b{y}`, each on the line of the statement it replaces.
+    line_pieces pieces;
     // The `out` parameter initializations no value follows, for the body.
-    std::string remaining;
+    line_pieces remaining;
     // Whether the precondition checks were placed before the first value.
     bool checked = false;
 };
@@ -2734,21 +2809,25 @@ struct rendered_member_initializers final {
 // element by the comma operator.
 auto render_member_initializers(const ir_declaration& declaration,
                                 lowering_options expression_options,
-                                std::string_view checks = {}) -> rendered_member_initializers {
+                                const line_pieces& checks = {}) -> rendered_member_initializers {
     auto output = rendered_member_initializers{};
     if (declaration.member_initializers.empty()) return output;
-    auto& result = output.text;
-    result = ": ";
+    auto& pieces = output.pieces;
     auto first = true;
-    auto out_initializations = std::string{};
+    auto out_initializations = line_pieces{};
     const auto sources = initializer_sources{declaration};
     for (const auto& initializer : declaration.member_initializers) {
         const auto* source = sources.find(initializer);
+        // A member's initializer is on the line of its value.
+        const auto line = initializer.member.empty() ? statement_line(declaration, source)
+                                                     : value_line(declaration, source);
         if (initializer.member.empty()) {
-            out_initializations += render_statement_text(*source, expression_options) + ", ";
+            out_initializations.emplace_back(
+                line, render_statement_text(*source, expression_options) + ", ");
             continue;
         }
-        if (!first) result += ", ";
+        pieces.emplace_back(line, first ? ": " : ", ");
+        auto& result = pieces.back().second;
         first = false;
         const auto uses = initializer_last_uses(source, expression_options);
         auto options = expression_options;
@@ -2759,9 +2838,9 @@ auto render_member_initializers(const ir_declaration& declaration,
                                               : render_name(initializer.member);
         const auto expansion = is_base_pack(initializer) ? "..." : "";
         const auto from_that = initializer.is_base && initializer.value == "that";
-        const auto prefix = (output.checked || checks.empty() ? std::string{}
-                                                              : std::string{checks} + ", ") +
-            out_initializations;
+        auto prefix = output.checked || checks.empty() ? line_pieces{} : checks;
+        if (!prefix.empty()) prefix.emplace_back(0, ", ");
+        prefix.insert(prefix.end(), out_initializations.begin(), out_initializations.end());
         // A helper base, an aggregate, is given its member constructed as
         // `m{value}` would be, `H{T{value}}`, which may call an explicit
         // constructor and take a list.
@@ -2773,12 +2852,13 @@ auto render_member_initializers(const ir_declaration& declaration,
             auto items = from_that ? std::vector{render_base_from_that(initializer)}
                 : is_expression_list(value) ? render_cpp1_expression_items(value, options)
                 : std::vector{render_cpp1_expression(value, options)};
-            items.front() = "(" + prefix + items.front() + ")";
-            result += name + "{" + (held.empty() ? "" : held + "{");
+            result += name + "{" + (held.empty() ? "" : held + "{") + "(";
+            pieces.insert(pieces.end(), prefix.begin(), prefix.end());
+            auto rest = std::string{};
             for (auto index = std::size_t{0}; index < items.size(); ++index) {
-                result += (index == 0 ? "" : ", ") + items[index];
+                rest += (index == 0 ? "" : ", ") + items[index] + (index == 0 ? ")" : "");
             }
-            result += close + expansion;
+            pieces.emplace_back(line, rest + close + expansion);
             output.checked = !checks.empty();
             out_initializations.clear();
             continue;
@@ -2792,9 +2872,9 @@ auto render_member_initializers(const ir_declaration& declaration,
             : name + "{" + render_cpp1_expression(value, options) + "}";
         result += expansion;
     }
-    if (first) result.clear();
-    if (out_initializations.size() >= 2) {
-        out_initializations.resize(out_initializations.size() - 2);
+    if (!out_initializations.empty()) {
+        auto& last = out_initializations.back().second;
+        last.resize(last.size() - 2);
         output.remaining = std::move(out_initializations);
     }
     return output;
@@ -3175,7 +3255,8 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                                 !is_empty_initializer(initializer.value);
                         })) {
             return render_name(declaration.special_member_owner) + "() " +
-                render_member_initializers(declaration, expression_options).text + " { }";
+                joined_text(render_member_initializers(declaration, expression_options).pieces) +
+                " { }";
         }
         return render_name(declaration.special_member_owner) + "() = default;";
     case ir_declaration::special_member_kind::user_default_constructor:
@@ -3298,14 +3379,17 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             expression_options_with_out,
             is_constructor(declaration)
                 ? precondition_expression(declaration, expression_options_with_out)
-                : std::string{});
-        const auto& member_initializers = initialization.text;
+                : line_pieces{});
+        const auto member_initializers = joined_text(initialization.pieces);
         const auto checks_before_assignments = !declaration.that_assignments.empty();
-        auto that_assignments = std::string{};
+        // Each on the line of the statement it replaces.
+        auto that_assignment_lines = line_pieces{};
         const auto sources = initializer_sources{declaration};
         for (const auto& assignment : declaration.that_assignments) {
             const auto text = initializer_value(assignment);
             const auto* source = sources.find(assignment);
+            that_assignment_lines.emplace_back(statement_line(declaration, source), "");
+            auto& that_assignments = that_assignment_lines.back().second;
             const auto uses = initializer_last_uses(source, expression_options);
             auto options = expression_options;
             if (source != nullptr) options.last_uses = &uses;
@@ -3342,6 +3426,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 : assignment.is_base ? call + "; "
                 : render_name(assignment.member) + " = " + value + "; ";
         }
+        const auto that_assignments = joined_text(that_assignment_lines);
         expression_options_with_out.forwarding_return =
             declaration.deduction == return_deduction::by_forwarding ||
             declaration.deduction == return_deduction::by_forwarding_ref ||
@@ -3361,7 +3446,11 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                                    declaration.template_parameters);
         }
         if (declaration.function_statements) {
-            auto body = line_text{result + member_initializers + " {\n"};
+            auto body = line_text{result};
+            auto anchor = line_anchor{&body, {declaration.span.begin.line},
+                                      declaration.span.begin};
+            append_pieces(anchor, body, initialization.pieces, "    ");
+            body += " {\n";
             if (const auto prolog = function_prolog(declaration); !prolog.empty()) {
                 body += "    " + prolog + "\n";
             }
@@ -3373,12 +3462,13 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             // no named return values, takes the captures before it assigns the members.
             const auto defers = ir_detail::has_defer(statements);
             if (!defers || checks_before_assignments) body += postcondition_guard(declaration);
-            auto anchor = line_anchor{&body, {declaration.span.begin.line},
-                                      declaration.span.begin};
             if (checks_before_assignments) {
                 add_function_contracts(declaration, false, anchor, body, expression_options_with_out);
                 add_function_contracts(declaration, true, anchor, body, expression_options_with_out);
-                if (!that_assignments.empty()) body += "    " + that_assignments + "\n";
+                if (!that_assignments.empty()) {
+                    append_pieces(anchor, body, that_assignment_lines, "    ");
+                    body += "\n";
+                }
             }
             // The contracts follow the named return values they may read.
             const auto add_contracts = [&](bool post) {
@@ -3387,7 +3477,8 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             const auto contracts = [&] {
                 if (!initialization.checked && !checks_before_assignments) add_contracts(false);
                 if (!initialization.remaining.empty()) {
-                    body += "    " + initialization.remaining + ";\n";
+                    append_pieces(anchor, body, initialization.remaining, "    ");
+                    body += ";\n";
                 }
                 if (checks_before_assignments) return;
                 if (defers) body += postcondition_guard(declaration);
@@ -3421,14 +3512,12 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                    statements[postconditions]->as<statement::declaration_form>().declaration->is_named_return) {
                 ++postconditions;
             }
-            // The named return values are declared on the lines after the
-            // header; the contract checks and the statements keep their lines.
+            // The named return values, the contract checks and the statements
+            // keep their lines.
+            expression_options_with_out.anchor = &anchor;
             for (auto index = declaration.initializer_statements; index < statements.size();
                  ++index) {
-                if (index == postconditions) {
-                    expression_options_with_out.anchor = &anchor;
-                    contracts();
-                }
+                if (index == postconditions) contracts();
                 render_statement(*statements[index], body, 1, expression_options_with_out);
             }
             if (postconditions >= statements.size()) contracts();

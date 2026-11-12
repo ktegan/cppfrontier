@@ -1288,11 +1288,14 @@ these differences.
   clause, emitted after the body, gets a `#line` back to its own line, where
   upstream's maps to the loop's closing line. Each of a function's
   `pre` and `post` checks names the line of its `pre` or `post`, in a block or
-  expression body and in a destructor, except that a constructor's
-  preconditions checked in its first member initializer name the
-  declaration's line; upstream's name the line of the first statement, or a
+  expression body, in a destructor and in a constructor's first member
+  initializer; upstream's name the line of the first statement, or a
   later one when there are named return values or the body is on the
-  header's line. A violation of a contract whose condition spans lines, or
+  header's line. A constructor's member initializers and an assignment's
+  leading member assignments are each on the line of their `member = value;`
+  statement (`member_initializer_lines` port), and a named return value on
+  the line of its name (`named_return_lines` port); upstream's follow the
+  header. A violation of a contract whose condition spans lines, or
   begins on a later line, names the contract's first line: the check keeps
   the condition's lines and its report gets a `#line` back to the first
   (`contract_lines` port); upstream joins the lines of an `assert`. Statements
@@ -1321,7 +1324,8 @@ these differences.
 - Generated code includes the headers in `runtime/`, which are upstream's
   `include/` headers with patches to `cpp2util.h`, among them: a bounds-checked
   subscript builds its message only on failure, so it works in a constant
-  expression; `unchecked_cast` falls back to `reinterpret_cast` when
+  expression, and a container with a `key_type`, such as `std::flat_map`, is
+  indexed by key and not bounds-checked (`keyed_subscripts` port); `unchecked_cast` falls back to `reinterpret_cast` when
   `static_cast` does not apply; `deferred_init` and `out` have
   `construct_from`; `finally_presuccess` is constexpr, so a `==`
   function's postconditions are checked in a constant evaluation; and
