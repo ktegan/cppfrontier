@@ -540,3 +540,24 @@ TEST_CASE("@autodiff diagnoses a parameter pack", "[autodiff][hunt]") {
         CHECK(has_message(result, "AD: Alpha limitation: a parameter pack: args"));
     }
 }
+
+TEST_CASE("@autodiff diagnoses a template parameter's type with order=", "[autodiff][hunt]") {
+    const auto program = [](const std::string& options) {
+        return "counter: <T: type> type = {\n"
+               "    public n: T = ();\n"
+               "    public w: double = 0.0;\n"
+               "    add: (this, v: T) -> (r: double) = { r = w * v; }\n"
+               "}\n"
+               "ad: @autodiff" + options + " type = {\n"
+               "    g: (x: double) -> (r: double) = {\n"
+               "        c: counter<int> = (); c.w = x; k: int = 2; r = c.add(k) * x;\n"
+               "    }\n"
+               "}\n";
+    };
+    const auto message =
+        std::string{"AD: Alpha limitation: a type that names a template parameter, with order=: T"};
+    CHECK(has_message(cppfrontier::translator{}.translate_source(program("<\"order=2\">")),
+                      message));
+    const auto first_order = cppfrontier::translator{}.translate_source(program(""));
+    CHECK(first_order.diagnostics.empty());
+}

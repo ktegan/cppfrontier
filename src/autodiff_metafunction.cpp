@@ -911,11 +911,17 @@ private:
     }
     std::list<parsed_expression> parsed_;
 
-    auto ad_type(const std::string& type, const std::string& suffix, const std::string& ad)
-        -> std::string {
+    auto ad_type(const std::string& type, const std::string& suffix, const std::string& ad,
+                 bool is_argument = false) -> std::string {
         if (type == "double") return ad;
         const auto resolved = resolve(type);
         if (resolved.declaration == nullptr) {
+            // A Taylor polynomial of a template parameter's type has no name; a template
+            // argument keeps its type.
+            if (is_taylor() && !is_argument && is_dependent(resolved.text)) {
+                error("AD: Alpha limitation: a type that names a template parameter, with "
+                      "order=: " + type);
+            }
             // The derivative of each floating-point type is the active type.
             return replace_words(resolved.text, floating_types(), ad);
         }
@@ -925,7 +931,7 @@ private:
         auto result = resolved.qualifier + resolved.declaration->name + suffix;
         if (resolved.has_arguments) {
             for (const auto& argument : resolved.arguments) {
-                if (ad_type(argument, suffix, ad) != argument) {
+                if (ad_type(argument, suffix, ad, true) != argument) {
                     error("AD: Alpha limitation: a template argument that has a derivative type: " +
                           type);
                 }
