@@ -2762,6 +2762,19 @@ auto statement_line(const ir_declaration& declaration, const statement* source)
         ? 0 : source->span.begin.line;
 }
 
+// The source line of the value of the `member = value;` statement `source` of
+// `declaration`, or 0 for none or a generated one.
+auto value_line(const ir_declaration& declaration, const statement* source) -> std::uint32_t {
+    if (statement_line(declaration, source) == 0) return 0;
+    const auto& text = source->as<statement::expression_form>().text;
+    const auto& tokens = text.tree().tokens;
+    const auto equals = std::find_if(tokens.begin(), tokens.end(),
+                                     [](const auto& token) { return token.text == "="; });
+    const auto begin = equals == tokens.end() ? std::nullopt
+        : text.position_of(static_cast<std::size_t>(equals - tokens.begin()) + 1);
+    return begin ? begin->line : source->span.begin.line;
+}
+
 // A constructor's precondition checks as one expression, each check on the
 // line of its `pre`, or empty.
 auto precondition_expression(const ir_declaration& declaration,
@@ -2805,7 +2818,9 @@ auto render_member_initializers(const ir_declaration& declaration,
     const auto sources = initializer_sources{declaration};
     for (const auto& initializer : declaration.member_initializers) {
         const auto* source = sources.find(initializer);
-        const auto line = statement_line(declaration, source);
+        // A member's initializer is on the line of its value.
+        const auto line = initializer.member.empty() ? statement_line(declaration, source)
+                                                     : value_line(declaration, source);
         if (initializer.member.empty()) {
             out_initializations.emplace_back(
                 line, render_statement_text(*source, expression_options) + ", ");
