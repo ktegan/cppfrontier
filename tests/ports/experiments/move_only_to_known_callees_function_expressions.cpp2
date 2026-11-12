@@ -4,7 +4,8 @@
 // namespace scope or local, is a known callee with that expression's
 // parameters, as a named function is, also one whose body spans lines, so
 // a last use passed to its `move` parameter is moved and one passed to an
-// `in` parameter is not.
+// `in` parameter is not. So is a function expression called where it
+// appears.
 // flags: -experiment=move-only-to-known-callees
 #include <iostream>
 #include <string>
@@ -27,4 +28,8 @@ main: () = {
     e: std::string = "ijkl";
     f: std::string = "m";
     std::cout << size_of(a) << named(b) << peek(c) << keep(d) << take(e) << last(f) << "\n";
+    g: std::string = "no";
+    h: std::string = "pq";
+    std::cout << :(move s: std::string) -> std::string = s + "!";(g)
+              << :(s: std::string) -> int = s.ssize();(h) << "\n";
 }

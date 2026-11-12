@@ -20,6 +20,7 @@ With the experiment, a last use that is a whole call argument, `f(x)`, is
 moved only when the callee is known to take it by value or rvalue
 reference: `f` names functions of this program, or an object of a deduced
 type that a function expression initializes, `f := :(move s: std::string) = ...`,
+or is a function expression called where it appears,
 and every overload viable for the argument count has a `copy`, `move` or
 `forward` parameter in that position. Under UFCS the object of `x.f()` is the first argument: it is
 moved when `f` is a member function of `x`'s type that takes `move this`,
@@ -126,19 +127,23 @@ in `store` again.
 - A definite last use that is a whole argument of a call `f(..., x, ...)` is
   moved only when `f` finds functions of this program and every overload
   whose parameter count fits the call takes that position by `copy`,
-  `move` or `forward`, with at least one such overload. Default arguments
+  `move` or `forward`, with at least one such overload. When ordinary
+  lookup finds only namespace functions, or none, argument-dependent lookup
+  adds those named `f` of the namespaces of the argument types, as for
+  `inout-last-use` ([LANGUAGE.md](../LANGUAGE.md#moves-and-last-use)). Default arguments
   and a trailing pack count when the overloads are matched. A whole
   argument `xs...` passes any number of arguments, so it is moved only when
   every such overload takes that position in a `copy`, `move` or `forward`
   parameter pack.
-- The object `x` of a UFCS call `x.f()` is argument 0. It binds `this` of
+- The object `x` of a UFCS call `x.f()` or `x.f<T>()` is argument 0. It binds `this` of
   a member function `f` of the type of `x` when that type is known and has
   one, else the first parameter of the functions `f` that unqualified
   lookup finds, so a `move this` member function such as
   `release: (move this)` moves it.
 - Otherwise the mention is a use that is not moved: a Cpp1 callee, a
-  member function name, an `in`, `inout` or `out` parameter (or `this`),
-  or overloads that disagree.
+  function whose name a Cpp1 line or directive holds, which may declare
+  another overload, a member function name, an `in`, `inout` or `out`
+  parameter (or `this`), or overloads that disagree.
 - `move x` moves explicitly. A last use outside a call argument moves as by
   default.
 - The experiment adds no diagnostics.

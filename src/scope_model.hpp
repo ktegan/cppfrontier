@@ -118,6 +118,8 @@ public:
     [[nodiscard]] auto aliased(const entry& value) const -> const entry*;
     // The type whose members are visible at `point` through `this`.
     [[nodiscard]] auto enclosing_type(scope_point point) const -> const entry*;
+    // The innermost namespace scope that holds `scope`, or `scope` itself.
+    [[nodiscard]] auto enclosing_namespace(std::size_t scope) const -> std::size_t;
     // Whether `point` is in a template: in the scope of a template parameter
     // or of a function's parameter other than `this` and `that` whose type is
     // deduced (not a range `for` or `catch` parameter).
@@ -249,9 +251,10 @@ private:
     [[nodiscard]] auto in_type_template(std::size_t scope) const -> bool;
     // The type declared here that the base `base` names at `point`, through
     // aliases declared here, its template arguments ignored. `dependent` is
-    // set when the base or an alias is written with template arguments where
-    // `in_template`, or in an alias in a type template, holds.
-    [[nodiscard]] auto base_type(const type_id& base, scope_point point, bool in_template,
+    // set when the base, or an alias in a type template, is written with a
+    // template argument that depends on a template parameter, looked up at
+    // `arguments_at` for the base; none outside a template.
+    [[nodiscard]] auto base_type(const type_id& base, scope_point point, scope_point arguments_at,
                                  bool& dependent, int depth) const -> const entry*;
     // A member of a base of the type whose scope is `scope`.
     [[nodiscard]] auto find_in_bases(std::size_t scope, std::string_view name, bool qualifier,

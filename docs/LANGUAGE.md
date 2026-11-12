@@ -110,7 +110,16 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   type declared after it, a member of a type (`A: type == Z::inner`, also
   through an alias of the type), or
   (for a constant) any type, or follows a Cpp1
-  line or directive that may declare what it names. A concept that names
+  line or directive that may declare what it names. Every type alias that
+  can be defined there is, whether or not one names it, so an alias of a
+  type or of a specialization, `J: type == J_t<int>;`, is declared ahead of
+  the type definitions, as the type it names is, unless its value is an
+  expression, `decltype(W())`, which needs that type complete. Everywhere
+  the order asks which types a declaration holds whole, an alias stands for
+  the types it holds whole, through other aliases too: a type that holds
+  `node: type == node_t<int>;` in a `std::variant` follows `node_t`, and a
+  nested type that holds its enclosing type through an alias is defined
+  after it. A concept that names
   one that is not, or such a concept, is defined in source order, and a type
   whose template head, `requires` clause or template parameter defaults name
   one is declared with its definition. A type template whose template parameter types or `requires` clause
@@ -118,7 +127,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   defaults may need one complete (a member `<N: int = Z::k>`, a nested type
   `<T: type = Z::inner>` or any name in a default value, `sizeof(Z)`), is
   declared with its definition, which follows that type's. A concept that
-  names a member of a Cpp2 type, `Z::k`, is defined in source order, after
+  names a member of a Cpp2 type, `Z::k`, or applies `sizeof` or `alignof`
+  to one, `sizeof(Z)`, is defined in source order, after
   that type's definition, and before an earlier type or function that it
   constrains.
 - **Using and namespace aliases.** `using M::_;` may precede the definition of `M`: a
@@ -169,14 +179,16 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   or one of that type's nested types, whose constructors and enumerators
   cannot be evaluated in it, or a type enclosing that type or a nested type
   of one, also through a type alias (`inner: type = { k: point == 5; }`
-  beside a nested `point`), is defined right after its outermost type when
+  beside a nested `point`, or `origin: point == 3;` in `point_t` for a
+  namespace-scope `point: type == point_t;`), is defined right after its outermost type when
   that type defines its constexpr functions in it (they name no type outside it) and the alias
   names no function, no member function defined after the type and nothing declared later, so a constant after the type
   can evaluate it; otherwise it is defined after all type definitions. So is
   a typed one whose value names its type, one of its nested types or a member
   function of either, which the class cannot evaluate before it is complete,
   other than as the qualifier of a constant defined in the class
-  (`outer::k`, `inner::j` of a complete nested type), which it follows there,
+  (`outer::k`, `inner::j` of a complete nested type, also through an alias
+  of a type that is not a template), which it follows there,
   or as the operand of `sizeof` or `alignof` naming a complete nested type
   (`sizeof(inner)`). So is a typed one that names an alias of another type
   defined after all type definitions (`k: int == point::origin.x;` when
@@ -353,7 +365,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   is declared, so a local or parameter with the base's name does not hide
   it. A name in a type, as `k` in
   `std::array<int, k>`, and a dependent base's nested type or type alias are
-  named qualified, `b<T>::k`, `b<T>::vt`.
+  named qualified, `b<T>::k`, `b<T>::vt`. A base is dependent when a
+  template argument names a template parameter or a member of a type
+  template, or is not a name (`N + 1`), directly or through an alias; in a
+  template, `b<int>` is not, so its nested types and aliases hide outer
+  names as in a type that is not a template (`template_nondependent_base`
+  port).
 - **Pack bases.** `this: Ts...` declares one base per pack element, and
   `Ts... = ts...;` initializes or assigns each from the matching element of
   `ts`; any other value, `Ts... = (k);`, sets every base from it.
@@ -960,7 +977,12 @@ leaves open.
   virtual function, which has no ref-qualifier, as `grow(x)` for
   `grow: (inout s: std::string)`, the call is `inout-last-use`, which
   names the fix, unless a Cpp1 line or directive holds the function's name,
-  which may declare an overload that takes the moved argument. A UFCS call `x.f()` is diagnosed only for `x` of a
+  which may declare an overload that takes the moved argument. When ordinary
+  lookup finds only namespace functions, or none, argument-dependent lookup
+  adds the functions of that name of the namespace of each argument's type:
+  of a fundamental type none, of a type declared here without bases or
+  template arguments its namespace, and of any other type every namespace,
+  or, where ordinary lookup finds none, functions the translator cannot see. A UFCS call `x.f()` or `x.f<T>()` is diagnosed only for `x` of a
   fundamental or pointer type or a type this translation unit declares
   with bases it declares: another type, such as `std::string`, may have a
   member `f`. A

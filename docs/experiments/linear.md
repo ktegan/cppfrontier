@@ -193,7 +193,7 @@ lcopy.cpp2:4:5: error: a @linear type cannot be copied: operator= must take 'mov
   parameter over a `std::vector<T>` and the like has the type `T`.
 - Consumption is a whole argument for a `copy`, `move` or `forward`
   parameter of a function of this translation unit (including `this` of a
-  UFCS call), a whole initializer or capture, `return x;` or `move x`.
+  UFCS call) whose name no Cpp1 line or directive holds, a whole initializer or capture, `return x;` or `move x`.
   The receiver of a UFCS call `x.f(c)` binds `this` of a member function
   `f` of the type of `x` when it has one, and otherwise the first parameter
   of the function `f` that lookup finds. Contracts and reads of a part
