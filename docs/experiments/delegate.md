@@ -135,8 +135,11 @@ delegate-metafunction:
 
 The first identifier names a data member of the type, not a base (`this`),
 whose type is a Cpp2 type of this translation unit, looked up in the type,
-then in each enclosing namespace outward, or an alias of one, followed from
-where the alias is declared.
+then in each enclosing namespace outward, or an alias or using-declaration
+of one, followed from where the alias or using-declaration is declared; a
+namespace alias in a qualified name stands for the namespace it names, and a
+name not declared in a namespace is looked up in the namespaces its
+using-directives name.
 Any others name functions of the member's type.
 
 - Forwarded: each public function of the member's type whose `this` is `in`

@@ -253,6 +253,22 @@ TEST_CASE("@sealed diagnoses non-polymorphic, template, childless and misplaced 
           "'Odd' derives from the @sealed type 'Shape' but is not declared in the same scope");
 }
 
+TEST_CASE("@sealed finds a derived type whose base a using-declaration names",
+          "[experiments][sealed][hunt]") {
+    const auto result = translate(
+        "lib: namespace = {\n"
+        "    Shape: @sealed @polymorphic_base type = { area: (virtual this) -> double; }\n"
+        "    Circle: type = { this: Shape = (); area: (override this) -> double = 1.0; }\n"
+        "}\n"
+        "app: namespace = {\n"
+        "    using lib::Shape;\n"
+        "    Square: type = { this: Shape = (); area: (override this) -> double = 2.0; }\n"
+        "}\n");
+    const auto* odd = find_diagnostic(result, "sealed-derived-scope");
+    REQUIRE(odd != nullptr);
+    CHECK(odd->span.begin.line == 7);
+}
+
 TEST_CASE("@sealed rejects a type nested in a type", "[experiments][sealed]") {
     // `friend Circle;` in `Outer::Shape` could not name the later `Outer::Circle`.
     const auto result = translate(

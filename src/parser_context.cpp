@@ -734,7 +734,7 @@ auto token_cursor::parameter_passing_style(const token& value) const
 }
 
 auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
-                                         parameter& output) -> bool {
+                                         parameter& output, std::string_view style) -> bool {
     if (begin >= end) return false;
 
     auto position = begin;
@@ -802,8 +802,8 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
             add_diagnostic("invalid-parameter-declaration", diagnostic_severity::error,
                            token_at(position).span,
                            "'" + text + "' begins a parameter as its passing style - a parameter "
-                           "named '" + text + "' takes its passing style first, as in 'in " +
-                           text + ": " + syntax_text(position + 2, end) + "'");
+                           "named '" + text + "' takes its passing style first, as in '" +
+                           std::string{style} + " " + text + ": " + syntax_text(position + 2, end) + "'");
             return false;
         }
         output.passing = *passing;

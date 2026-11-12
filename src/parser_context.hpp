@@ -354,8 +354,11 @@ public:
     // The passing style a word spells; an escaped name spells none.
     [[nodiscard]] auto parameter_passing_style(const token& value) const
         -> std::optional<passing_style>;
+    // A parameter named like a passing style is told to write `style` before
+    // its name, `out` for a named return value.
     [[nodiscard]] auto parse_parameter_range(std::size_t begin, std::size_t end,
-                                             parameter& output) -> bool;
+                                             parameter& output,
+                                             std::string_view style = "in") -> bool;
     auto template_parameters(std::size_t& index,
                              std::vector<template_parameter>& output) -> bool;
     // Reports Cpp1 `auto` as the type of `name`, which Cpp2 writes as `replacement`.

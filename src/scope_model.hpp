@@ -97,9 +97,9 @@ public:
     // Unqualified or qualified lookup of `name` at `point`, through enclosing
     // scopes, members of enclosing types, and `using` declarations.
     [[nodiscard]] auto lookup(std::string_view name, scope_point point) const -> const entry*;
-    // Likewise, finding only namespaces and types, as for the name of a
+    // Likewise, finding only namespaces in the last part, as for the name of a
     // using-directive or a namespace alias's target.
-    [[nodiscard]] auto lookup_qualifier(std::string_view name, scope_point point) const
+    [[nodiscard]] auto lookup_namespace(std::string_view name, scope_point point) const
         -> const entry*;
     // The entries of the overload set that `lookup` finds `name` in: those
     // declared with its name in its scope and, for an unqualified name found
@@ -168,6 +168,10 @@ public:
         -> const entry*;
 
 private:
+    // What a lookup finds: any entry; before `::`, only a namespace or a
+    // type; or, as the name of a using-directive or a namespace alias's
+    // target, only a namespace.
+    enum class finds { any, qualifier, name_space };
     struct item final {
         source_span span;
         // The block and statement-parameter scopes anchored at this item.
@@ -255,9 +259,8 @@ private:
                     const parameter* leading, bool generated) -> std::size_t;
 
     [[nodiscard]] auto ordered(std::size_t scope) const -> bool;
-    // A `qualifier` lookup, of a name before `::`, finds only namespaces and types.
     [[nodiscard]] auto find_in(std::size_t scope, std::size_t ordinal, std::string_view name,
-                               bool qualifier = false, int depth = 0) const -> const entry*;
+                               finds kind = finds::any, int depth = 0) const -> const entry*;
     // Whether the scope `scope` is in a type template, its own or an enclosing type's.
     [[nodiscard]] auto in_type_template(std::size_t scope) const -> bool;
     // The type declared here that the base `base` names at `point`, through
@@ -269,17 +272,18 @@ private:
                                  bool& dependent, int depth) const -> const entry*;
     // A member of a base of the type whose scope is `scope`; `dependent`, if
     // given, is set when that base is dependent.
-    [[nodiscard]] auto find_in_bases(std::size_t scope, std::string_view name, bool qualifier,
+    [[nodiscard]] auto find_in_bases(std::size_t scope, std::string_view name, finds kind,
                                      int depth, bool* dependent = nullptr) const -> const entry*;
     // A member of `scope`, or of a namespace a using-directive in it names.
     [[nodiscard]] auto find_member(std::size_t scope, std::string_view name,
-                                   bool qualifier = false, int depth = 0) const -> const entry*;
-    // A `qualifier` lookup finds the last part as one before `::`.
+                                   finds kind = finds::any, int depth = 0) const -> const entry*;
+    // `kind` is what the last part finds; each part before `::` finds a
+    // namespace or a type.
     [[nodiscard]] auto qualified(std::string_view name, scope_point point, int depth,
-                                 bool qualifier = false) const -> const entry*;
+                                 finds kind = finds::any) const -> const entry*;
     // With `set`, also adds the entries of the overload set the name is found in.
     [[nodiscard]] auto unqualified(std::string_view name, scope_point point,
-                                   bool qualifier = false, int depth = 0,
+                                   finds kind = finds::any, int depth = 0,
                                    std::vector<const entry*>* set = nullptr) const
         -> const entry*;
     [[nodiscard]] auto resolve(const entry& value, int depth) const -> const entry*;
