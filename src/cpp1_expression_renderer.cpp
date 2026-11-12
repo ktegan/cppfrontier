@@ -255,6 +255,8 @@ private:
     // deduced from a known integer initializer.
     [[nodiscard]] auto integer_object(const scope_model::entry* found) const -> bool {
         if (found == nullptr) return false;
+        // A using-declaration names the object it declares.
+        found = scopes_->resolve(*found);
         using kind = scope_model::entry_kind;
         if (found->kind != kind::object && found->kind != kind::parameter &&
             found->kind != kind::statement_parameter) {

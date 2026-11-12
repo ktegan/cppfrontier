@@ -1,0 +1,22 @@
+// Experiment checked-arithmetic (docs/EXPERIMENTS.md): a name declared by a
+// using-declaration of a namespace-scope integer object is a known integer,
+// at namespace or block scope, so its arithmetic is checked.
+// flags: -experiment=checked-arithmetic
+limits: namespace = {
+    largest: i32 = 2147483647;
+    smallest: i32 = -2147483647 - 1;
+}
+step: namespace = {
+    using limits::largest;
+    next: () -> i32 = largest + 1;
+}
+main: () = {
+    cpp2::arithmetic_safety.set_handler(:(msg: * const char, copy _: std::source_location) = {
+        std::cout << "violation: " << msg << "\n";
+    });
+    _ = step::next();
+    using limits::smallest;
+    _ = smallest - 1;
+    _ = -smallest;
+    std::cout << "done\n";
+}

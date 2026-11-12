@@ -1,0 +1,4 @@
+violation: integer addition overflow
+violation: integer subtraction overflow
+violation: integer negation overflow
+done
