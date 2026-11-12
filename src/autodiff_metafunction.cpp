@@ -44,7 +44,10 @@ auto replace_words(std::string_view text,
         auto end = at;
         while (end < text.size() && is_word(text[end])) ++end;
         const auto word = std::string{text.substr(at, end - at)};
-        const auto found = words.find(word);
+        // `__identifier__x` is the name `x`.
+        constexpr auto escape = std::string_view{"__identifier__"};
+        const auto found = words.find(word.starts_with(escape) && word.size() > escape.size()
+            ? word.substr(escape.size()) : word);
         result += found == words.end() ? word
             : replacement ? std::string{*replacement} : found->second;
         at = end;
