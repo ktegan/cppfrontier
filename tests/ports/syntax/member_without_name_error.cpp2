@@ -1,0 +1,15 @@
+// Source: types.md and namespaces.md: a type or namespace body holds named
+// declarations. A member that begins with ':' is reported as missing its name,
+// not read as an unnamed function.
+// expect-error: (8,5): error: member declaration must begin with a name
+// expect-error: (12,5): error: member declaration must begin with a name
+// expect-error: (13,5): error: member declaration must begin with a name
+S: type = {
+    : (this) -> int = 1;
+    g: (this) -> int = 2;
+}
+N: namespace = {
+    :(x) = x;
+    : int = 3;
+}
+main: () = { }

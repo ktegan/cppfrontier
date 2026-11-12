@@ -1220,6 +1220,34 @@ auto block_parser::parse_loop_or_branch(const token& current, bool is_labeled_lo
             return missing_body_braces(open.text == "if" ? "an 'if' branch" : "a 'while' loop",
                                        condition_begin);
         }
+        // A range that ends with a parenthesized parameter, `for r (x) {`,
+        // is missing the `do` before it.
+        if (current_statement->kind == statement_kind::for_statement &&
+            context.token_at(index).text != "do" && context.token_at(index).text != "next" &&
+            index > condition_begin + 1 && context.token_at(index - 1).text == ")") {
+            auto open = index - 1;
+            for (auto at = condition_begin; at + 1 < index; ++at) {
+                if (context.token_at(at).text == "(" &&
+                    bracket_close(tokens, at, index) == index - 1) {
+                    open = at;
+                    break;
+                }
+            }
+            auto name = open + 1;
+            const auto& passing = context.token_at(name).text;
+            if (passing == "in" || passing == "copy" || passing == "inout" || passing == "out" ||
+                passing == "move" || passing == "forward") {
+                ++name;
+            }
+            if (open > condition_begin && name + 1 < index &&
+                is_declaration_name(context.token_at(name)) &&
+                (context.token_at(name + 1).text == ")" || context.token_at(name + 1).text == ":")) {
+                context.add_diagnostic(
+                    "expected-for-do", diagnostic_severity::error, context.token_at(open).span,
+                    "a range 'for' must be followed by 'do (parameter)'");
+                return step::stop;
+            }
+        }
         if (current_statement->kind != statement_kind::for_statement) {
             check_condition(condition_begin, index);
         }
@@ -2312,7 +2340,11 @@ auto block_parser::parse_expression_statement(const token& current) -> step {
             " index=" + std::to_string(index));
     }
     const auto reported = context.diagnostic_count();
-    const auto last = context.token_at(index - 1).span;
+    auto last = context.token_at(index - 1).span;
+    // A function expression's `;` goes after its end.
+    if (is_function_expression_name(context.token_at(index - 1).text)) {
+        last.begin = {last.end.line, last.end.column - 1};
+    }
     if (index < tokens.size()) {
         flush();
     }

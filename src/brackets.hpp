@@ -103,8 +103,8 @@ auto bracket_open(const Tokens& tokens, std::size_t begin, std::size_t close)
 }
 
 // The `>` or `>>` closing the template list whose `<` is at `open`, where each
-// `<` outside brackets opens another list; nullopt when a closer or the end
-// comes first.
+// `<` outside brackets opens another list; nullopt when a closer, a `;` or the
+// end comes first.
 template<class Tokens>
 auto angle_close(const Tokens& tokens, std::size_t open, std::size_t end)
     -> std::optional<std::size_t> {
@@ -116,7 +116,7 @@ auto angle_close(const Tokens& tokens, std::size_t open, std::size_t end)
             if (!close) return std::nullopt;
             position = *close;
         }
-        else if (is_close_bracket(text)) {
+        else if (is_close_bracket(text) || text == ";") {
             return std::nullopt;
         }
         else if (text == "<") {

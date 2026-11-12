@@ -492,3 +492,15 @@ TEST_CASE("a binding 'as _' in an inspect pattern is not a deduced conversion ty
     for (const auto& issue : result.diagnostics) UNSCOPED_INFO(issue.code << ": " << issue.message);
     CHECK_FALSE(result.has_errors());
 }
+
+TEST_CASE("an inspect with a syntax error in an alternative is not reported as missing 'is _'",
+          "[experiments][patterns][recovery][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "Tree: @adt type = {\n    Leaf: (v: int);\n    Node: (l: int, r: int);\n}\n"
+        "sum: (t: Tree) -> int = inspect t -> int {\n    is Tree::Leaf(v) = v;\n"
+        "    is Tree::Node(l, r) = l + (*);\n};\n",
+        patterns_options());
+    for (const auto& issue : result.diagnostics) UNSCOPED_INFO(issue.message);
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics.front().span.begin.line == 7);
+}

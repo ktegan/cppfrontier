@@ -191,8 +191,10 @@ auto ends_with_splice(std::string_view line) -> bool {
 }
 
 struct scanned_line final {
-    // Change in the depth of `{`, `(` and `[`, and in that of `{` alone.
+    // Change in the depth of `{`, `(` and `[`, its lowest point in the line,
+    // and the change in the depth of `{` alone.
     int depth_delta = 0;
+    int lowest_depth = 0;
     int brace_delta = 0;
     char last_code = '\0';
     std::size_t first_code = std::string_view::npos;
@@ -241,7 +243,9 @@ auto scan_line(std::string_view line, detail::line_scanner& state,
         else result.last_code = character;
         if (kind != detail::lexeme_kind::none) return;
         if (character == '{' || character == '(' || character == '[') ++result.depth_delta;
-        else if (character == '}' || character == ')' || character == ']') --result.depth_delta;
+        else if (character == '}' || character == ')' || character == ']') {
+            result.lowest_depth = std::min(result.lowest_depth, --result.depth_delta);
+        }
         if (character == '{') ++result.brace_delta;
         else if (character == '}') --result.brace_delta;
     });
@@ -266,6 +270,8 @@ auto categorize_lines(std::string_view text, const experiment_set& experiments)
     // A stray `)` or `]` does not close the braces of a Cpp2 declaration.
     auto cpp2_depth = 0;
     auto cpp2_braces = 0;
+    // The last code character of the Cpp2 declaration's lines.
+    auto cpp2_last_code = '\0';
     auto cpp1_depth = 0;
     auto spliced = false;
     // A block comment that a Cpp2 line opened is still open.
@@ -299,6 +305,13 @@ auto categorize_lines(std::string_view text, const experiment_set& experiments)
         auto category = source_category::cpp1;
 
         const auto spliced_from_previous = spliced && !raw_string_at_line_start;
+        // A directive after a line that ends in `;` outside the declaration's
+        // braces follows it, though a `(` or `[` is left open in it.
+        if (in_cpp2 && cpp2_braces == 0 && cpp2_last_code == ';' && !raw_string_at_line_start &&
+            !spliced && !cpp2_comment && scanned.has_code() && code.front() == '#') {
+            in_cpp2 = false;
+            cpp2_depth = 0;
+        }
         if (raw_string_at_line_start) {
             category = source_category::raw_string;
         }
@@ -358,7 +371,8 @@ auto categorize_lines(std::string_view text, const experiment_set& experiments)
         const auto in_later_branch = std::any_of(later_branches.begin(), later_branches.end(),
             [](const conditional& value) { return value.later; });
         if (category == source_category::cpp1) {
-            cpp1_depth = std::max(0, cpp1_depth + scanned.depth_delta);
+            // A closer that matches no opener leaves the depth at 0.
+            cpp1_depth += scanned.depth_delta - std::min(0, cpp1_depth + scanned.lowest_depth);
         }
         cpp2_comment = category == source_category::cpp2 && state.in_block_comment;
         if (state.in_block_comment && !comment_at_line_start) comment_line = lines.size();
@@ -380,6 +394,7 @@ auto categorize_lines(std::string_view text, const experiment_set& experiments)
             braces = line_braces;
             cpp2_depth += scanned.depth_delta;
             cpp2_braces += scanned.brace_delta;
+            if (scanned.has_code()) cpp2_last_code = scanned.last_code;
             // A `}` that closes a requires-expression does not end it; one that
             // closes its body does, though a `(` or `[` is left open in it, and
             // so does one that closes no `{` of it.

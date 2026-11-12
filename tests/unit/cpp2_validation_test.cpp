@@ -1137,10 +1137,11 @@ TEST_CASE("an inspect that does not parse is reported inside it", "[validation][
     };
     CHECK(rejects_once(source("x", "is 1 = 2 +; is _ = 0;"), "incomplete-expression", 3, 18));
     CHECK(rejects_once(source("x", "is 1 = ; is _ = 0;"), "incomplete-expression", 3, 16));
-    CHECK(rejects_once(source("x", "is = 1; is _ = 0;"), "incomplete-expression", 3, 12));
+    CHECK(rejects_once(source("x", "is = 1; is _ = 0;"), "invalid-inspect", 3, 12));
+    CHECK(rejects_once(source("x", "is 1 = 0; is = 1;"), "invalid-inspect", 3, 22));
     CHECK(rejects_once(source("x +", "is _ = 0;"), "incomplete-expression", 2, 22));
     CHECK(rejects_once(source("x", "is 1 = inspect x -> int { is = 1; is _ = 2; }; is _ = 3;"),
-                       "incomplete-expression", 3, 38));
+                       "invalid-inspect", 3, 38));
     CHECK(rejects_once(source("x", "is 1 = 1; _ = 0;"), "invalid-inspect", 3, 19));
     CHECK(rejects_once(source("x", "is (1 = 1; is _ = 0;"), "invalid-inspect", 3, 9));
     CHECK(rejects_once(source("x", "is 1 = (1; is _ = 0;"), "invalid-inspect", 3, 28));
@@ -1829,7 +1830,7 @@ TEST_CASE("a statement keyword after an operand begins the next statement of one
     CHECK(rejects_once("main: () = {\n    for (1, 2) do (i) {\n        _ = i\n        break;\n"
                        "    }\n}\n", "missing-semicolon", 3, 13));
     CHECK(rejects_once("main: () = {\n    f := :() = { }\n    if true { }\n}\n",
-                       "missing-semicolon", 2, 10));
+                       "missing-semicolon", 2, 18));
     CHECK(rejects_once("f: () -> int = return 1;\n", "expression-body-return", 1, 16));
     CHECK(rejects_once("main: () = {\n    f := :() -> int = return 1;\n}\n",
                        "expression-body-return", 2, 23));
@@ -2360,4 +2361,160 @@ TEST_CASE("a postfix operator after the type of 'is' or 'as' asks for parenthese
     CHECK(result.diagnostics[0].message ==
           "'.' cannot follow the type after 'as' - to apply it to the result, parenthesize "
           "the 'as' expression, as in '(x as T).'");
+}
+
+TEST_CASE("an operand missing in a typed value's value is reported there", "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    x := :std::vector<int> = (1, 2 +);\n}\n",
+                       "incomplete-expression", 2, 36));
+    CHECK(rejects_once("main: () = {\n    for :std::vector<int> = (1, std::) do (s) { }\n}\n",
+                       "incomplete-expression", 2, 36));
+    CHECK(rejects_once("main: () = {\n    x := 1 + :int = (2 +);\n}\n",
+                       "incomplete-expression", 2, 24));
+    CHECK(rejects_once("main: () = {\n    x := f(:int = 2 +, 3);\n}\n",
+                       "incomplete-expression", 2, 21));
+}
+
+TEST_CASE("a missing ';' after a function expression is reported at its end",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    f := :(copy k: int) = {\n        k++;\n    }\n"
+                       "    g := 1;\n}\n",
+                       "missing-semicolon", 4, 5));
+    // So an error inside its body, before that, is the one kept.
+    const auto result = translates("main: () = {\n    f := :(copy k: int) = {\n"
+                                   "        if k { k = k.}(k); }\n    };\n}\n");
+    REQUIRE(!result.diagnostics.empty());
+    CHECK(result.diagnostics.front().message == "'.' must be followed by a member name");
+    CHECK(result.diagnostics.front().span.begin.line == 3);
+}
+
+TEST_CASE("a missing 'is _' is not reported after a syntax error in a member of an @adt",
+          "[validation][recovery][hunt]") {
+    auto options = cppfrontier::translation_options{};
+    REQUIRE(options.experiments.enable("adt"));
+    REQUIRE(options.experiments.enable("patterns"));
+    const auto result = cppfrontier::translator{}.translate_source(
+        "Shape: @adt type = {\n    Circle: (r: double);\n    Rect: w: double, h: double);\n}\n"
+        "area: (s: Shape) -> int = inspect s -> int {\n    is Shape::Circle = 1;\n"
+        "    is Shape::Rect = 2;\n};\n", options);
+    for (const auto& issue : result.diagnostics) UNSCOPED_INFO(issue.message);
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics.front().span.begin.line == 3);
+}
+
+TEST_CASE("a directive after a ';' ends a Cpp2 declaration though a '(' is left open in it",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("f: (a: std::array<int, 3>( -> int = 0;\n#define NUMBER long\n"
+                       "#define TWICE(x) ((x) * 2)\nmain: () = { }\n",
+                       "unterminated-parameters", 1, 4));
+}
+
+TEST_CASE("a block after an expression is reported before the declarations in it",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = static_assert\n    {(1 == 1);\n    x: int == 3;\n}\n",
+                       "braced-list", 2, 5));
+    CHECK(rejects_once("main: () = {\n    x := 1;\n    x < 3 { y: int = 2; }\n}\n",
+                       "braced-list", 3, 11));
+}
+
+TEST_CASE("a type left open does not report the function expressions it holds as unnamed members",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("f: std::function<int()> = :() -> int = 1;\n"
+                       "reader: type = {\n    g: (this) -> int = f{);\n}\n",
+                       "unterminated-block", 2, 16));
+}
+
+TEST_CASE("an error in a nested inspect is not also reported at the enclosing inspect",
+          "[validation][recovery][inspect][hunt]") {
+    CHECK(rejects_once("f: (x: int) -> int = inspect x -> int {\n"
+                       "    is 1 = inspect x -> int { is 1 = 2 ); is _ = 3; };\n"
+                       "    is _ = 3;\n};\n",
+                       "invalid-inspect", 2, 38));
+}
+
+TEST_CASE("a malformed pattern is reported, not a type in an earlier pattern",
+          "[validation][recovery][inspect][hunt]") {
+    auto options = cppfrontier::translation_options{};
+    REQUIRE(options.experiments.enable("patterns"));
+    const auto result = cppfrontier::translator{}.translate_source(
+        "kind: (x: std::variant<int, double>) -> std::string = inspect x -> std::string {\n"
+        "    is int | double = \"number\";\n    is _ _ = \"text\";\n};\n", options);
+    for (const auto& issue : result.diagnostics) UNSCOPED_INFO(issue.message);
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics.front().span.begin.line == 3);
+}
+
+TEST_CASE("a tuple pattern is not reported as a value when a later alternative does not parse",
+          "[validation][recovery][inspect][hunt]") {
+    auto options = cppfrontier::translation_options{};
+    REQUIRE(options.experiments.enable("patterns"));
+    const auto result = cppfrontier::translator{}.translate_source(
+        "first: <T> (t: T) -> std::string = inspect t -> std::string {\n"
+        "    is (a, b, c) = \"triple\";\n    is (a, b) = \"pair \" + std::to_string[a + b);\n"
+        "    is _ = \"not a pair\";\n};\n", options);
+    for (const auto& issue : result.diagnostics) UNSCOPED_INFO(issue.message);
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics.front().span.begin.line == 3);
+}
+
+TEST_CASE("flow errors are dropped in a function with a syntax error after a function expression",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    m: int;\n    k := :() = 1;\n    w := k();\n"
+                       "    m = w +;\n    std::cout << m;\n}\n",
+                       "incomplete-expression", 5, 11));
+}
+
+TEST_CASE("a directive after an unclosed brace is reported as the brace",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    f(b{ 1);\n}\n#define X 1\n", "unterminated-block", 1, 12));
+}
+
+TEST_CASE("a syntax error before a directive in a declaration is reported with it",
+          "[validation][recovery][hunt]") {
+    const auto result = translates("main: () = {\n    x := 1 +;\n#define Y 1\n}\n");
+    REQUIRE(result.diagnostics.size() == 2);
+    CHECK(result.diagnostics[0].code == "incomplete-expression");
+    CHECK(result.diagnostics[1].message ==
+          "a preprocessor directive cannot appear inside a Cpp2 declaration");
+}
+
+TEST_CASE("a range for whose parameter has no 'do' is reported at the parameter",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    for :std::vector<int> = (1, 2) (s) {\n"
+                       "        std::cout << s;\n    }\n}\n",
+                       "expected-for-do", 2, 36));
+}
+
+TEST_CASE("a brace left open is not reported with an earlier function expression",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("g: () -> int = :() -> int = 1;();\n"
+                       "h: (n: int) -> int = n + std::vector<int{int)> {\n    is _ = 1;\n};\n",
+                       "unmatched-open-brace", 2, 41));
+}
+
+TEST_CASE("a qualifier with no type in a template argument is reported at the qualifier",
+          "[validation][recovery][hunt]") {
+    const auto result = translates("\nf: (p: std::span<const >) -> int = 0;\n");
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics.front().code == "nested-wildcard");
+    CHECK(result.diagnostics.front().span.begin.line == 2);
+    CHECK(result.diagnostics.front().span.begin.column == 18);
+    CHECK(result.diagnostics.front().message.starts_with(
+        "'const' with no type after it deduces '_', which cannot be part of a template argument"));
+}
+
+TEST_CASE("a template argument list left open is reported at its '<'",
+          "[validation][recovery][hunt]") {
+    const auto message = [](const std::string& source) {
+        const auto result = translates(source);
+        return result.diagnostics.empty() ? std::string{} : result.diagnostics.front().message;
+    };
+    CHECK(rejects_once("f: (w: std::vector<int) = { }\n", "unexpected-type-token", 1, 19));
+    CHECK(message("f: (w: std::vector<int) = { }\n") ==
+          "expected '>' to close the template argument list");
+    // A ';' ends the list, so a '>' in a later statement does not close it.
+    const auto result = translates("main: () = {\n    w: std::vector<int; = (1, 2);\n"
+                                   "    i := 2;\n    while i > 1 next i-- { }\n}\n");
+    REQUIRE(!result.diagnostics.empty());
+    CHECK(result.diagnostics.front().span.begin.line == 2);
+    CHECK(result.diagnostics.front().span.begin.column == 19);
 }

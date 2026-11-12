@@ -466,3 +466,14 @@ TEST_CASE("a leading UTF-8 byte order mark is skipped", "[source][model][review]
     CHECK(source.lines()[0].text == "main: () = { }");
     CHECK(source.text_between({1, 1}, {1, 5}) == "main");
 }
+
+TEST_CASE("a Cpp1 closer that matches no opener does not cancel a later opener on its line",
+          "[source][model][cpp1][hunt]") {
+    const auto source = cppfrontier::source_text::from_bytes(
+        "main) () -> int = {\n    text := 1;\n}\n");
+
+    REQUIRE(source.lines().size() == 3);
+    for (const auto& line : source.lines()) {
+        CHECK(line.category == cppfrontier::source_category::cpp1);
+    }
+}
