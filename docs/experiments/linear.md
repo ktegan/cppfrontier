@@ -203,7 +203,8 @@ lcopy.cpp2:4:5: error: a @linear type cannot be copied: operator= must take 'mov
   once on every path to the end of its scope, including `return`, `break`
   and `continue`, and the early return of a hoisted
   [`try-operator`](try-operator.md) `?`. A path ending in `throw` is not
-  checked.
+  checked. An expression body is checked as the block body
+  `{ return body; }` is.
 - The alternatives of an `inspect` are separate paths, so each may consume
   the value.
 - Assigning over a value, `x = ...` or `out x`, before it is consumed is an
