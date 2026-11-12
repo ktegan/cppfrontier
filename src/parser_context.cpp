@@ -377,6 +377,9 @@ auto token_cursor::has_unlexed_text(std::size_t begin, std::size_t end) const ->
     return false;
 }
 
+constexpr auto cpp1_typename_message = std::string_view{
+    "'typename' is Cpp1 - mark a dependent type with 'type', as 'type T::x'"};
+
 auto token_cursor::syntax_type(std::size_t begin, std::size_t end) -> type_id {
     if (begin >= end || begin >= token_count()) return {};
     end = std::min(end, token_count());
@@ -436,6 +439,11 @@ auto token_cursor::check_type_tokens(std::size_t begin, std::size_t end) -> void
     }
     if (diagnose_unparenthesized_contract(used)) return;
     if (diagnose_cpp1_declarator(begin, end)) return;
+    if (used > begin && token_at(used - 1).text == "typename") {
+        add_diagnostic("cpp1-typename", diagnostic_severity::error, token_at(used - 1).span,
+                       std::string{cpp1_typename_message});
+        return;
+    }
     const auto& stray = token_at(used);
     add_diagnostic("unexpected-type-token", diagnostic_severity::error, stray.span,
                    stray.text == "["
@@ -1419,6 +1427,10 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
         found = brace;
         code = "braced-list";
     }
+    if (found && code == "juxtaposed-operands" && *found >= 1 &&
+        tree.tokens[*found - 1].text == "typename") {
+        return problem("cpp1-typename", *found - 1);
+    }
     // A parameter passing style other than these marks no argument, as `f(inout x)`.
     constexpr auto parameter_only = std::array<std::string_view, 4>{"in", "in_ref", "copy", "inout"};
     if (found && code == "juxtaposed-operands" && *found >= 2 &&
@@ -1989,6 +2001,7 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                            : "Cpp2 has no comma operator, and a list '(a, b)' is not one value "
                              "here - '" + problem->after + "' before '(' is binary; to call 'p" +
                              problem->after + "', write '(p" + problem->after + ")(a, b)'"
+                   : code == "cpp1-typename" ? std::string{cpp1_typename_message}
                    : word == "next"
                        ? std::string{"'next' follows the condition of a 'while' or 'for' loop - "
                                      "is 'while' missing before the condition?"}

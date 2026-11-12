@@ -16,7 +16,7 @@ container: <T> concept = requires (c: T, inout m: T) {
     m.clear();
     typename T::value_type;
     { c.size() } noexcept -> std::convertible_to<std::size_t>;
-    requires std::is_default_constructible_v<typename T::value_type>;
+    requires std::is_default_constructible_v<type T::value_type>;
 };
 
 addable: <T> (x: T) -> bool = requires { x + x; };

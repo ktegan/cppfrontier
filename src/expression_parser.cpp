@@ -1025,6 +1025,39 @@ auto juxtaposed_operand(const expression_text& text, const expression& node)
             (!detail::is_statement_word(keyword_text(first)) ||
              contains(contextual_names, first.text));
     };
+    // A template argument not spelled as a type (with `*`, `const`, the `type`
+    // marker, a Cpp1 fundamental type or a function type) is a value.
+    if (node.kind == expression_kind::name) {
+        const auto spells_type = [&](std::size_t first) {
+            const auto& word = text.tokens[first].text;
+            if (word == "*" || word == "const" || word == "type" ||
+                is_cpp1_fundamental_word(word)) {
+                return true;
+            }
+            const auto close = word == "(" ? detail::bracket_close(text.tokens, first,
+                                                                    text.tokens.size())
+                                           : std::nullopt;
+            const auto next = close && *close + 1 < text.tokens.size()
+                ? std::string_view{text.tokens[*close + 1].text} : std::string_view{};
+            return next == "->" || next == "throws";
+        };
+        for (const auto& list : node.children) {
+            auto type = false;
+            for (auto index = std::size_t{0}; index < list.children.size(); ++index) {
+                const auto& item = list.children[index];
+                if (item.first == list.first || text.tokens[item.first - 1].text == ",") {
+                    type = spells_type(item.first);
+                }
+                if (type) continue;
+                if (index != 0 && list.children[index - 1].last == item.first &&
+                    is_operand(list.children[index - 1]) && is_operand(item)) {
+                    return item.first;
+                }
+                if (const auto found = juxtaposed_operand(text, item)) return found;
+            }
+        }
+        return std::nullopt;
+    }
     for (auto index = std::size_t{0}; index < node.children.size(); ++index) {
         const auto& child = node.children[index];
         if (node.kind == expression_kind::sequence && index != 0) {
@@ -1035,9 +1068,8 @@ auto juxtaposed_operand(const expression_text& text, const expression& node)
                 return child.first;
             }
         }
-        // Template arguments and the types of typed values and parameters are
-        // not values.
-        if (node.kind == expression_kind::name || node.kind == expression_kind::parameter ||
+        // The types of typed values and parameters are not values.
+        if (node.kind == expression_kind::parameter ||
             (index == 0 && node.kind == expression_kind::typed_value)) {
             continue;
         }
