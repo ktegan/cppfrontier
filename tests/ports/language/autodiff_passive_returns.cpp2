@@ -1,0 +1,31 @@
+// Source: written for cppfrontier. @autodiff: a return value of a type
+// without a derivative, such as `int`, named or unnamed, has a zero
+// derivative, as an `int` local has, in forward and reverse mode, so a caller
+// differentiates the truncated value as a constant. The derivatives are
+// checked against central finite differences. Upstream cppfront's
+// derivatives do not compile: an `int` derivative is initialized with `0.0`,
+// and a `double` adjoint is passed for an `int&`.
+#include <cmath>
+#include <iostream>
+
+fw: @autodiff type = {
+    g: (a: double) -> int = { return a * 2.0; }
+    h: (a: double) -> (n: int) = { n = a * 2.0; }
+    e: (a: double) -> int = a * 3.0;
+    f: (x: double) -> (r: double) = { r = g(x) * x + h(x) * x * x + e(x); }
+}
+rv: @autodiff<"reverse"> type = {
+    g: (a: double) -> int = { return a * 2.0; }
+    f: (x: double) -> (r: double) = { r = g(x) * x; }
+}
+
+main: () = {
+    x := 1.3;
+    h := 1e-6;
+    std::cout << (std::abs(fw::f_d(x, 1.0).r_d - (fw::f(x + h) - fw::f(x - h)) / (2.0 * h)) < 1e-5);
+    x_b := 0.0;
+    r_b := 1.0;
+    _ = rv::f_b(x, x_b, r_b);
+    _ = r_b;
+    std::cout << (std::abs(x_b - (rv::f(x + h) - rv::f(x - h)) / (2.0 * h)) < 1e-5) << "\n";
+}

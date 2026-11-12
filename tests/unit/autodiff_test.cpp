@@ -465,3 +465,99 @@ TEST_CASE("@autodiff on a function is reported once", "[autodiff][hunt]") {
               "'@autodiff' can only be applied to a type declaration");
     }
 }
+
+TEST_CASE("@autodiff diagnoses a template argument that has a derivative type",
+          "[autodiff][hunt]") {
+    for (const auto* options : {"<\"order=2\">", ""}) {
+        const auto result = cppfrontier::translator{}.translate_source(
+            "point: type = { public x: double = 0.0; }\n"
+            "box: <T: type> type = { public v: T = (); }\n"
+            "ad: @autodiff" + std::string{options} + " type = {\n"
+            "    f: (x: double) -> (r: double) = {\n"
+            "        b: box<" + (*options != '\0' ? "double" : "point") + "> = ();\n"
+            "        r = x;\n"
+            "    }\n"
+            "}\n");
+        INFO(options);
+        CHECK(has_message(result,
+                          "AD: Alpha limitation: a template argument that has a derivative type"));
+        CHECK_FALSE(has_message(result, "Generated code is not valid"));
+    }
+}
+
+TEST_CASE("@autodiff diagnoses a function expression by what it is", "[autodiff][hunt]") {
+    for (const auto* body : {"f := :(a: double) -> double = a * a; r = f(x);",
+                             "r = (:(a: double) -> double = a * a)(x);"}) {
+        const auto result = cppfrontier::translator{}.translate_source(
+            std::string{"ad: @autodiff type = {\n"
+                        "    f: (x: double) -> (r: double) = { "} + body + " }\n"
+            "}\n");
+        INFO(body);
+        CHECK(has_message(result, "AD: Alpha limitation: a function expression"));
+        CHECK_FALSE(has_message(result, "__cpp2"));
+    }
+}
+
+TEST_CASE("@autodiff diagnoses a type two uses with one suffix differentiate differently",
+          "[autodiff][hunt]") {
+    const auto program = [](const std::string& second) {
+        return "hold: type = { public w: double = 0.0; }\n"
+               "fw: @autodiff type = {\n"
+               "    e: (x: double) -> (r: double) = { p: hold = (); p.w = x; r = p.w * x; }\n"
+               "}\n"
+               "taylor: @autodiff<\"order=2\"" + second + "> type = {\n"
+               "    e: (x: double) -> (r: double) = { p: hold = (); p.w = x; r = p.w * x; }\n"
+               "}\n";
+    };
+    const auto message = std::string{"AD: hold is differentiated by another @autodiff"};
+    CHECK(has_message(cppfrontier::translator{}.translate_source(program("")), message));
+    CHECK_FALSE(has_message(
+        cppfrontier::translator{}.translate_source(program(", \"suffix=_t\"")), message));
+}
+
+TEST_CASE("@autodiff diagnoses a qualified type declared outside its scopes",
+          "[autodiff][hunt]") {
+    for (const auto* local : {"p: m::point = ();", "p := m::point();"}) {
+        const auto result = cppfrontier::translator{}.translate_source(
+            "m: namespace = { point: type = { public x: double = 0.0; } }\n"
+            "fw: @autodiff type = {\n"
+            "    f: (x: double) -> (r: double) = { " + std::string{local} +
+            " p.x = x; r = p.x * x; }\n"
+            "}\n");
+        INFO(local);
+        CHECK(has_message(result, "AD: Alpha limitation: `point` is declared outside the types "
+                                  "and namespaces that enclose the @autodiff type"));
+    }
+}
+
+TEST_CASE("@autodiff diagnoses a parameter pack", "[autodiff][hunt]") {
+    for (const auto* options : {"", "<\"reverse\">"}) {
+        const auto result = cppfrontier::translator{}.translate_source(
+            std::string{"ad: @autodiff"} + options + " type = {\n"
+            "    g: (x: double, args...: double) -> (r: double) = { r = x * x; }\n"
+            "}\n");
+        INFO(options);
+        CHECK(has_message(result, "AD: Alpha limitation: a parameter pack: args"));
+    }
+}
+
+TEST_CASE("@autodiff diagnoses a template parameter's type with order=", "[autodiff][hunt]") {
+    const auto program = [](const std::string& options) {
+        return "counter: <T: type> type = {\n"
+               "    public n: T = ();\n"
+               "    public w: double = 0.0;\n"
+               "    add: (this, v: T) -> (r: double) = { r = w * v; }\n"
+               "}\n"
+               "ad: @autodiff" + options + " type = {\n"
+               "    g: (x: double) -> (r: double) = {\n"
+               "        c: counter<int> = (); c.w = x; k: int = 2; r = c.add(k) * x;\n"
+               "    }\n"
+               "}\n";
+    };
+    const auto message =
+        std::string{"AD: Alpha limitation: a type that names a template parameter, with order=: T"};
+    CHECK(has_message(cppfrontier::translator{}.translate_source(program("<\"order=2\">")),
+                      message));
+    const auto first_order = cppfrontier::translator{}.translate_source(program(""));
+    CHECK(first_order.diagnostics.empty());
+}
