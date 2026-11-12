@@ -180,7 +180,13 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   result type is declared, which need only their declarations, is defined
   first, else the
   earliest, then each that waited only for it. A default argument or a data member's initializer is part of a declaration,
-  so it cannot call a later one.
+  so it cannot call a later one. A declaration that names a concept, or a
+  type template, is ordered as if it named what the concept uses, or what
+  the type's template parameter defaults name, through the concepts and
+  types those name too, since naming it may evaluate them: a type template
+  constrained by `ok`, where `ok: <T> concept = fits<T>();`, follows the
+  definition of a later `==` function `fits`, and so does a type holding a
+  `box<int>` where `box: <T, N: int = fits<T>()> type`.
 - **Object aliases** are `constexpr` in a function, `inline constexpr` at
   namespace scope and `static constexpr` members at type scope. A typed one
   is list-initialized, `k: P == 4;` as `P k {4}`, as a typed object is.
@@ -361,6 +367,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   not say whether `T::x` there is a type or a value; the `type` marker
   decides. A marked name that is not qualified, `type T` or `type int`,
   lowers without `typename`, which Cpp1 allows only before a qualified name.
+  The Cpp1 `typename` begins only a requires-expression's type requirement,
+  `typename T::x;`; elsewhere it is `cpp1-typename`. A template argument in
+  an expression that does not begin like a type (with `*`, `const`, `type`,
+  a Cpp1 fundamental type or a function type) is a value, so two operands in
+  it, as in `std::is_same_v<int, struct S>`, are `juxtaposed-operands`, as in
+  a declared type.
   An expression in a type, as `sizeof(*T::x)` or `T::n<2>()` in an array
   bound, names dependent types and member templates as an expression in a
   body does, and the members a metafunction generates for a template name

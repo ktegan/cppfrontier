@@ -6573,6 +6573,44 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             std::erase_if(names, [&](const auto& name) { return own.contains(name); });
         }
         if (!is_type(user) && !is_namespace(user)) names.merge(called_operators(user));
+        // Checking a constraint evaluates what the concepts it names use, and
+        // naming a type template may evaluate its template parameter defaults,
+        // so what they name moves before `user` too.
+        auto expanded = std::set<const ir_declaration*>{};
+        for (auto pending = std::vector<std::string>(names.begin(), names.end()); !pending.empty();) {
+            const auto name = std::move(pending.back());
+            pending.pop_back();
+            for (auto [entry, last] = entries.declared.equal_range(name); entry != last; ++entry) {
+                const auto& value = *entry->second;
+                if ((!is_concept(value) && !is_type(value)) || !expanded.insert(&value).second) {
+                    continue;
+                }
+                const auto add = [&](std::string_view part) {
+                    if (std::ranges::none_of(value.template_parameters,
+                            [&](const auto& parameter) { return parameter.name == part; }) &&
+                        names.emplace(part).second) {
+                        pending.emplace_back(part);
+                    }
+                    return false;
+                };
+                if (is_concept(value)) {
+                    names_any(value, add);
+                    continue;
+                }
+                auto defaults = std::set<std::string>{};
+                for (const auto& parameter : value.template_parameters) {
+                    add_type_names(parameter.default_type, defaults);
+                    add_identifiers(parameter.default_value.tree().tokens, defaults);
+                }
+                for (const auto& text : defaults) {
+                    for (std::size_t begin = 0; begin < text.size();) {
+                        const auto end = std::min(text.find("::", begin), text.size());
+                        add(std::string_view{text}.substr(begin, end - begin));
+                        begin = end + 2;
+                    }
+                }
+            }
+        }
         for (const auto& name : names) {
             for (auto [entry, last] = entries.objects.equal_range(name); entry != last; ++entry) {
                 const auto& value = *entry->second.object;
