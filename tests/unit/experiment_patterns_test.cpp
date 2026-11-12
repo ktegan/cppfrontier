@@ -412,6 +412,28 @@ TEST_CASE("an inspect of a name an enclosing alternative binds needs a wildcard"
     }
 }
 
+TEST_CASE("an inspect of a name a for-comprehension binds needs a wildcard",
+          "[experiment][patterns][hunt]") {
+    auto options = patterns_options();
+    REQUIRE(options.experiments.enable("comprehension"));
+    const auto source = [](const std::string& generators) {
+        return std::string{types_source} + "f: (k: Color, xs: std::vector<int>) -> int = {\n"
+            "    v := " + generators + " yield inspect k -> int { is (Color::red) = 1; is (Color::green) = 2; };\n"
+            "    return v.front();\n}\n";
+    };
+    for (const auto* generators : {"for xs do (k)", "for xs do (k) if k > 0",
+                                   "for xs do (k) for xs do (j)"}) {
+        INFO(generators);
+        const auto result = cppfrontier::translator{}.translate_source(source(generators), options);
+        REQUIRE(result.diagnostics.size() == 1);
+        CHECK(result.diagnostics[0].message.ends_with(
+            "'k' is bound by a for-comprehension, so it is not declared with an @adt or @enum type"));
+    }
+    // A generator of another name keeps the parameter `k`.
+    CHECK(cppfrontier::translator{}.translate_source(source("for xs do (j)"), options)
+              .diagnostics.empty());
+}
+
 TEST_CASE("a list pattern that is not a tuple pattern has no comma operator",
           "[experiment][patterns][hunt]") {
     const auto source = [](std::string_view alternative) {

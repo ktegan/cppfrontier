@@ -142,8 +142,12 @@ private:
             }
             entry = scopes_.lookup(spelling(text, name), point);
         }
-        if (entry == nullptr || entry->kind == scope_model::entry_kind::type ||
-            entry->type.is_wildcard()) {
+        if (entry != nullptr) entry = scopes_.resolve(*entry);
+        // An object or parameter; a function's type is not its value's.
+        using kind = scope_model::entry_kind;
+        if (entry == nullptr || entry->type.is_wildcard() ||
+            (entry->kind != kind::object && entry->kind != kind::parameter &&
+             entry->kind != kind::statement_parameter && entry->kind != kind::template_parameter)) {
             return nullptr;
         }
         // The declared type below its `const`, and for `p*` below its pointer.
@@ -159,8 +163,10 @@ private:
             declared = unqualified(&declared->children.front());
         }
         if (declared->kind == type_kind::pointer) return nullptr;
-        const auto& type_text = declared->text;
-        const auto* type = scopes_.lookup(type_text, point);
+        // The type is named where the subject is declared.
+        const auto declared_at = entry->scope == scope_point::none
+            ? point : scope_point{entry->scope, entry->ordinal};
+        const auto* type = scopes_.lookup(declared->text, declared_at);
         // An alias of a type that is not a specialization names that type.
         for (auto depth = 0; type != nullptr && depth < 8; ++depth) {
             type = scopes_.resolve(*type);
