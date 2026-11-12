@@ -30,9 +30,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   value.
   Upstream's Cpp1 escape set (`class`, `default`, ...) lowers to
   `cpp2_<name>`, also in a using-declaration, using-directive or namespace
-  alias. A name that is reserved in Cpp1 and outside that set, such
-  as `mutable` or `__identifier__namespace`, is `cpp1-keyword-name`, since it has no valid Cpp1
-  spelling. Such a keyword cannot name a member after `.` or `..` either,
+  alias. A name that is reserved in Cpp1 and outside that set, such as
+  `mutable` or `__identifier__namespace`, is `cpp1-keyword-name`, since it
+  has no valid Cpp1 spelling. Such a keyword cannot name a member after `.` or `..` either,
   so `x.this()` and `x.true` are errors at the `.`.
   Structural words (`this`, `that`, statement keywords) are never names, even
   escaped, so `that: int` and `__identifier__that: int` are
