@@ -7,7 +7,7 @@ change the runtime too; the others are this project's own. `cpp2try.h` holds
 the `try-operator` experiment's `cpp2::try_hold` and `cpp2::try_failure`
 (docs/EXPERIMENTS.md), included when lowering hoists a `?` operand.
 
-Differences from upstream in `cpp2util.h`. The first fifteen are collected in
+Differences from upstream in `cpp2util.h`. The first sixteen are collected in
 `upstream.patch` for submission upstream, the rest in `experiments.patch`;
 `tools/runtime-patches.sh` checks that the patches reproduce the headers:
 
@@ -73,6 +73,11 @@ Differences from upstream in `cpp2util.h`. The first fifteen are collected in
   `dynamic_cast<D*>(pb)`, as expressions.md's table says; upstream's `as_`
   rejects it as an unsafe pointer conversion, and its `as` compares the
   pointees as references, which `std::is_base_of_v` never relates.
+- `p is *T` tests the pointee as `p* is T` does whatever the cv-qualifiers
+  of `T`, so a non-null `*int` is a `*const int` as a `*D` is a `*const D`,
+  and a `*void` is a `*void` (or `*const void`) and no other pointer;
+  upstream's `p is *const int` is false for a non-null `*int`, and its
+  `pv is *int` dereferences the `void*`, which does not compile.
 - `CPP2_SOURCE_LOCATION_NONE_AS` passes an empty location to `as_`, which
   lowering emits for an `as` in a `requires` clause or a type: Clang cannot
   mangle the default `std::source_location::current()` in a template's
