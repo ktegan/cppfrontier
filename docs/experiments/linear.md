@@ -14,7 +14,8 @@ The translator then follows each local and each parameter of a `@linear`
 type declared in this translation unit. A value is consumed only by:
 
 - being a whole argument for a `move`, `copy` or `forward` parameter of a
-  function of this translation unit, `release(pool, c)` or
+  function or constructor of this translation unit, `release(pool, c)`,
+  `Holder(c)` or
   `pool.release(c)`, including `this` of a UFCS call, `c.close()` for
   `close: (move this)`;
 - being a whole initializer, `d: Conn = c;`, or a capture `c$`;

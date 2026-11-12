@@ -7,8 +7,10 @@ Explores: a new feature.
 
 Integer `+`, `-`, `*`, unary `-`, `+=`, `-=`, `*=`, `++` and `--` are checked
 for overflow at run time, when the translator knows that every operand is an
-integer. They lower to the `cpp2::checked_*` helpers of
-`runtime/cpp2checked.h`, which compute the same result as the plain operator
+integer: declared with an integer type or an alias of one declared here
+(`I: type == i32`), deduced from a known integer (`x := n`, a statement
+parameter `(copy i := n)`, `c := n$`), or a `$` capture of a known integer.
+They lower to the `cpp2::checked_*` helpers of `runtime/cpp2checked.h`, which compute the same result as the plain operator
 and report a violation of the `cpp2::arithmetic_safety` contract group when
 the mathematical result does not fit the result type. The default handler
 prints a message and terminates.

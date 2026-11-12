@@ -865,8 +865,9 @@ these differences.
 
 - A definite last use passed to a function of this file whose every
   candidate takes it in an `inout` parameter other than a virtual
-  function's `this` is `inout-last-use`, as is a `move this` receiver passed
-  to its `inout this` member `f()`, since the moved argument does not bind
+  function's `this` is `inout-last-use`, as is one passed to a constructor
+  of a type of this file (`T(x)`, `v: T = x`, `v = x`), and a `move this`
+  receiver passed to its `inout this` member `f()`, since the moved argument does not bind
   and the value the call leaves would be discarded. Upstream
   reports this only for a UFCS call, as a static assertion in the Cpp1
   compile, and otherwise leaves a Cpp1 binding error.

@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -36,6 +37,13 @@ struct call_candidates final {
     // A Cpp1 line or directive holds the function's name, so it may declare
     // an overload that `functions` omits.
     bool cpp1_named = false;
+    // The functions are the constructors of a type, `T(...)`, whose `this`
+    // no argument binds.
+    bool constructs = false;
+    // The type of a constructor call of one argument whose copy and move
+    // constructors and assignments `functions` omit, which an argument that
+    // may be of that type may call.
+    const scope_model::entry* copied = nullptr;
 
     // The parameter of `function` that argument `argument` binds, or null.
     [[nodiscard]] auto parameter_for(const ir_declaration& function, std::size_t argument) const
@@ -79,13 +87,21 @@ public:
     [[nodiscard]] static auto is_scalar(const known_type& type) -> bool;
 
     // The functions of this translation unit that the call `call` of `text`
-    // at `point` may name. The receiver of `x.f()` binds `this` of a member
+    // at `point` may name, the constructors of `T` for `T(...)` or a typed
+    // value `:T = ...`, or those and the assignments of `v`'s type for an
+    // assignment `v = x`. The receiver of `x.f()` binds `this` of a member
     // function `f` of the type of `x` when it has one, or else the first
     // parameter of a function `f` that unqualified lookup finds, which for `x`
     // of a type other than one declared here, a fundamental type or a pointer
     // may be `unseen_function` instead.
     [[nodiscard]] auto callees(const expression_text& text, const expression& call,
                                scope_point point) const -> call_candidates;
+    // The constructors of the type `type` names, for `T(...)`, `:T = ...` or
+    // a declaration `v: T = ...` with `arguments` arguments, and with
+    // `assigns` its assignments, for `v = x`; a type that is not declared
+    // here may have constructors of Cpp1 code.
+    [[nodiscard]] auto constructors(const known_type& type, std::size_t arguments,
+                                    bool assigns = false) const -> call_candidates;
     // The functions of this translation unit that `found` names with the
     // declarations of its name in its scope, using-declarations included.
     [[nodiscard]] auto overloads(const scope_model::entry* found) const
@@ -108,6 +124,9 @@ private:
     // scope it is declared in and its name.
     std::map<std::string, const ir_declaration*, std::less<>> function_expressions_;
     std::map<std::pair<std::size_t, std::string>, const ir_declaration*> function_objects_;
+    // The types whose copy and move constructors are not among their members:
+    // Cpp1 declares them, or the copy constructor is deleted.
+    std::unordered_set<symbol_id> uncopied_;
     // The initializers of statement parameters, and the ranges of range-for parameters.
     std::unordered_map<const parameter*, initializer> initializers_;
     std::unordered_map<const parameter*, initializer> ranges_;

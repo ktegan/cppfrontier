@@ -1307,7 +1307,17 @@ auto capture_name(const auto& capture, const lowering_options& options) -> std::
 auto render_function_contract(const function_contract& contract,
                               const lowering_options& expression_options)
     -> std::vector<std::string> {
-    auto check = render_contract_check(contract, expression_options);
+    // A capture of the contract hides one of an enclosing function expression.
+    auto check_options = expression_options;
+    auto& integers = check_options.integer_captures;
+    for (const auto& capture : contract.captures) {
+        std::erase(integers, capture.name);
+        if (expression_options.check_arithmetic &&
+            is_known_integer(capture.expression, expression_options)) {
+            integers.push_back(capture.name);
+        }
+    }
+    auto check = render_contract_check(contract, check_options);
     if (!contract.is_post) {
         check.front().insert(0, "    ");
         check.back() += "\n";
@@ -4354,6 +4364,13 @@ auto render_function_expression(const ir_declaration& declaration,
                           static_cast<std::uint32_t>(index)}));
     }
     head += "]";
+    expression_options.integer_captures.clear();
+    for (const auto& capture : expression.captures) {
+        if (expression_options.check_arithmetic &&
+            is_known_integer(capture.expression, captures_options)) {
+            expression_options.integer_captures.push_back(capture.name);
+        }
+    }
     // A lambda is implicitly constexpr, as upstream.
     if (const auto parameters = cpp1_template_parameters(declaration, expression_options.scopes, true); !parameters.empty()) {
         head += render_template_parameter_list(parameters);

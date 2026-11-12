@@ -1,0 +1,25 @@
+// flags: -experiment=exclusivity
+// Source: docs/experiments/exclusivity.md. A constructor call `R(x, x)`
+// passes `x` to two `inout` parameters, which is reported. A constructor has
+// no implicit `this` argument, so `R(m)` and `R(m, n)` in a member function
+// do not alias `this`.
+// expect-error: exclusivity_constructor_error.cpp2(19,15): error: 'x' is passed inout and also used by another argument of the same call
+R: type = {
+    public v: int = 0;
+    operator=: (out this, inout a: int, inout b: int) = { v = a + b; }
+    operator=: (out this, inout a: int) = { v = a; }
+}
+S: type = {
+    public m: int = 1;
+    public n: int = 2;
+    f: (inout this) -> int = { r := R(m); r2 := R(m, n); return r.v + r2.v + m; }
+}
+main: () = {
+    x := 1;
+    r := R(x, x);
+    s: S = ();
+    _ = s.f();
+    _ = s;
+    _ = r;
+    _ = x;
+}

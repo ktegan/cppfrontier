@@ -109,8 +109,9 @@ struct mention final {
     // the capture's text.
     const parsed_expression* capture = nullptr;
     // A whole argument of `call`, as its child `argument`; the object of a
-    // UFCS call is argument 0. With `spread`, the argument is `name...`,
-    // which passes any number of arguments from there.
+    // UFCS call is argument 0. A typed value `:T = x` and an assignment
+    // `v = x` call a constructor or assignment. With `spread`, the argument
+    // is `name...`, which passes any number of arguments from there.
     const expression* call = nullptr;
     std::size_t argument = 0;
     bool spread = false;
@@ -230,6 +231,19 @@ auto for_each_mention(const expression_text& text, const Visit& visit,
             }
             return;
         }
+        case expression_kind::typed_value: {
+            // `:T = x` and `:T = (x, y)` pass their values to a constructor of `T`.
+            self(self, node.children[0], child(0));
+            const auto& value = node.children[1];
+            const auto list = value.kind == expression_kind::group && value.children.size() > 1;
+            for (auto index = std::size_t{0}; index < (list ? value.children.size() : 1); ++index) {
+                auto argument = child(1);
+                argument.call = &node;
+                argument.argument = index + 1;
+                self(self, list ? value.children[index] : value, argument);
+            }
+            return;
+        }
         case expression_kind::group:
             // `(x)` is grouping: a grouped whole argument is still that argument.
             if (node.children.size() == 1) {
@@ -258,11 +272,19 @@ auto for_each_mention(const expression_text& text, const Visit& visit,
                                                                  : mention_role::read});
             return;
         }
-        case expression_kind::assignment:
+        case expression_kind::assignment: {
+            // `v = x` passes `x` to a constructor or assignment of `v`'s type.
+            const auto assigns = tokens[node.op].text == "=";
             self(self, node.children[0], context{where.compile_time, where.expanded,
-                tokens[node.op].text == "=" ? mention_role::assigned : mention_role::read});
-            self(self, node.children[1], child(1));
+                assigns ? mention_role::assigned : mention_role::read});
+            auto value = child(1);
+            if (assigns) {
+                value.call = &node;
+                value.argument = 1;
+            }
+            self(self, node.children[1], value);
             return;
+        }
         case expression_kind::comprehension:
             // The bound name is not a mention, nor are its uses in the guard and value.
             self(self, node.children[0], child(0));

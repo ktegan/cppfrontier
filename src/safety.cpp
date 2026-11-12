@@ -3039,8 +3039,10 @@ private:
     std::vector<const scope_entry*>* collecting_ = nullptr;
 
     // The mentions in a text at `point`, each with the declaration it names.
+    // The initializer of a declaration of type `constructed`, `v: T = x` or
+    // `v: T = (x, y)`, passes its values to a constructor of `T`.
     auto collect(const parsed_expression& text, const text_key& key, scope_point point,
-                 std::vector<use_site>& output) -> void {
+                 std::vector<use_site>& output, const type_id* constructed) -> void {
         // The candidates of each call, which each of its arguments asks for.
         auto calls = std::unordered_map<const expression*, call_candidates>{};
         const auto candidates = [&](const mention& value) -> const call_candidates& {
@@ -3048,6 +3050,30 @@ private:
             const auto found = calls.find(call);
             if (found != calls.end()) return found->second;
             return calls.emplace(call, callees_.candidates(value, point)).first->second;
+        };
+        // The constructor arguments of the initializer by their tokens.
+        auto arguments = std::unordered_map<std::size_t, std::size_t>{};
+        auto constructors = call_candidates{};
+        const auto* whole = constructed != nullptr ? whole_expression(text.tree()) : nullptr;
+        if (whole != nullptr) {
+            const auto list = whole->kind == expression_kind::group && whole->children.size() != 1;
+            const auto count = list ? whole->children.size() : 1;
+            for (auto index = std::size_t{0}; index < count; ++index) {
+                const auto& item = list ? whole->children[index] : *whole;
+                if (is_single_name(item)) arguments.emplace(item.first, index + 1);
+            }
+            if (!arguments.empty()) {
+                constructors = callees_.types().constructors({*constructed, point}, count);
+            }
+        }
+        const auto passes_inout = [&](const mention& value, const scope_entry* target) {
+            const auto found = arguments.find(value.token);
+            const auto declaration = value.text == &text.tree() && found != arguments.end();
+            const auto& called = declaration ? constructors : candidates(value);
+            auto argument = value;
+            if (declaration) argument.argument = found->second;
+            return known_callees::passes_inout(argument, called) &&
+                !may_copy(called, target);
         };
         for_each_mention(text.tree(), [&](const mention& value) {
             const auto first = output.size();
@@ -3070,7 +3096,7 @@ private:
                                   value.subject || indexed || (move_only_to_known_callees_ &&
                                                     unmoved(value, target, candidates(value))),
                                   value.alternatives});
-                if (known_callees::passes_inout(value, candidates(value))) {
+                if (passes_inout(value, target)) {
                     if (const auto at = text.position_of(value.path.front())) {
                         const auto begin = interpolated_span(text, value.path)
                             .value_or(source_span{*at, *at}).begin;
@@ -3088,10 +3114,26 @@ private:
         });
     }
 
+    // Whether `target`, the argument of a constructor call `candidates`, may
+    // be of the type whose copy or move constructor the call may call: its
+    // type is unknown, that type or a type with bases.
+    [[nodiscard]] auto may_copy(const call_candidates& candidates,
+                                const scope_entry* target) const -> bool {
+        if (candidates.copied == nullptr) return false;
+        const auto& types = callees_.types();
+        const auto type = target != nullptr ? types.type_of(*target) : std::nullopt;
+        if (!type) return true;
+        if (types.is_scalar(*type)) return false;
+        const auto* declared = types.declared_type(*type);
+        if (declared != nullptr) declared = scopes_.aliased(*declared);
+        return declared == nullptr || declared == candidates.copied || !declared->bases.empty();
+    }
+
     // Whether a mention is a whole argument of a call whose callee is not
-    // known to take it by value or rvalue reference: a function of this
-    // program whose viable overloads all have a `copy`, `move` or `forward`
-    // parameter there. The receiver of a UFCS call `x.f()` is its first
+    // known to take it by value or rvalue reference: a function or type of
+    // this program whose viable overloads or constructors all have a `copy`,
+    // `move` or `forward` parameter there. A typed value `:T = x` is not a
+    // call. The receiver of a UFCS call `x.f()` is its first
     // argument, which a `move this` member function takes by value, and so
     // is the implicit `this` of an unqualified member call `f()`.
     [[nodiscard]] static auto unmoved(const mention& value, const scope_entry* target,
@@ -3100,7 +3142,8 @@ private:
             return target != nullptr && target->kind == scope_model::entry_kind::function &&
                 !known_callees::passes_by_value(value, candidates);
         }
-        return value.call != nullptr && !known_callees::passes_by_value(value, candidates);
+        return value.call != nullptr && value.call->kind == expression_kind::call &&
+            !known_callees::passes_by_value(value, candidates);
     }
 
     // A binding refers to its pattern test's subject, and an `in`, `inout` or
@@ -3192,11 +3235,11 @@ private:
         }
     }
 
-    auto sites(const text_key& key, const parsed_expression& text, scope_point point)
-        -> const site_list& {
+    auto sites(const text_key& key, const parsed_expression& text, scope_point point,
+               const type_id* constructed = nullptr) -> const site_list& {
         if (const auto found = sites_.find(key); found != sites_.end()) return found->second;
         auto& result = sites_[key];
-        collect(text, key, point, result.sites);
+        collect(text, key, point, result.sites, constructed);
         for (auto index = std::size_t{0}; index < result.sites.size(); ++index) {
             const auto* target = result.sites[index].target;
             if (target != nullptr) result.by_target[target].push_back(index);
@@ -3299,8 +3342,9 @@ private:
     }
 
     auto scan_text(const text_key& key, const parsed_expression& text, scope_point point,
-                   bool live, bool returned = false) -> bool {
-        return scan_sites(sites(key, text, point), live, returned);
+                   bool live, bool returned = false, const type_id* constructed = nullptr)
+        -> bool {
+        return scan_sites(sites(key, text, point, constructed), live, returned);
     }
 
     // Scans a returned `text`: a name, grouped or not, is returned after the
@@ -3453,7 +3497,8 @@ private:
             }
             // A let-else `else` block runs after the initializer and leaves.
             if (form.is_let_else) live = scan(form.else_body, 0, live_at_exit_) || live;
-            return scan_text(key(initializer), data.initializer, point, live);
+            return scan_text(key(initializer), data.initializer, point, live, false,
+                             data.type.is_wildcard() ? nullptr : &data.type);
         }
         case statement_kind::destructuring_statement: {
             const auto& form = value.as<statement::destructuring_form>();

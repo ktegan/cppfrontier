@@ -1,0 +1,33 @@
+// flags: -experiment=move-only-to-known-callees
+// Source: docs/experiments/move-only-to-known-callees.md. A call `H(a)` of a
+// type of this program calls one of its constructors, so a last use is moved
+// when every constructor viable for the argument count takes it by value:
+// `H(a)` moves `a` into `move x`, and `H(b, 1)` copies `b` into `x: P`. A
+// typed value `:H = c` is not a call, so it still moves `c`.
+#include <iostream>
+
+P: type = {
+    public n: int = 0;
+    operator=: (out this, v: int) = { n = v; }
+    operator=: (out this, that) = { n = that.n; std::cout << "copy "; }
+    operator=: (out this, move that) = { n = that.n; std::cout << "move "; }
+    operator=: (inout this, that) = { n = that.n; }
+    operator=: (inout this, move that) = { n = that.n; }
+}
+H: type = {
+    public p: P = 0;
+    operator=: (out this, move x: P) = { p = x; }
+    operator=: (out this, x: P, y: int) = { p = x.n + y; }
+}
+
+main: () = {
+    a: P = 1;
+    h1 := H(a);
+    std::cout << h1.p.n << "\n";
+    b: P = 2;
+    h2 := H(b, 1);
+    std::cout << h2.p.n << "\n";
+    c: P = 3;
+    h3 := :H = c;
+    std::cout << h3.p.n << "\n";
+}

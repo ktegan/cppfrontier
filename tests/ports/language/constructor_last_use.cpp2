@@ -1,0 +1,43 @@
+// Source: functions.md (definite last use). A construction passes a last use
+// to a constructor, which is `inout-last-use` only when every constructor
+// viable for the argument count takes it `inout`: `S(b)` may call the
+// constructor from `int`, a `@cpp1_rule_of_zero` type's `Z(z)` may call the
+// copy or move constructor Cpp1 declares, and an assignment may call an
+// assignment that takes the value. A pointer `p: *T = q` constructs no `T`.
+// `_ = a;` keeps a construction from being the last use.
+#include <iostream>
+#include <string>
+
+T: type = {
+    public v: int = 0;
+    operator=: (out this, inout x: int) = { v = x; x = 0; }
+    operator=: (inout this, x: int) = { v = x + 100; }
+}
+S: type = {
+    public v: int = 0;
+    operator=: (out this, x: int) = { v = x; }
+    operator=: (out this, inout x: std::string) = { v = 7; x = "taken"; }
+}
+Z: @cpp1_rule_of_zero type = {
+    public v: int = 0;
+    operator=: (out this, inout x: int) = { v = x; }
+}
+TA: type == T;
+
+main: () = {
+    a := 1;
+    t: T = a;
+    z1: Z = a;
+    _ = a;
+    b := 2;
+    s := S(b);
+    z2 := Z(z1);
+    c := 3;
+    t = c;
+    q: *T = t&;
+    p: *T = q;
+    m := 4;
+    ta := TA(m);
+    _ = m;
+    std::cout << t.v << " " << s.v << " " << z2.v << " " << p*.v << " " << ta.v << "\n";
+}

@@ -1,0 +1,24 @@
+// flags: -experiment=linear
+// Source: docs/experiments/linear.md. A constructor call `Holder(c)` of a
+// type of this program passes `c` to the constructor's `move` parameter,
+// which consumes it, as a function call does.
+#include <iostream>
+
+Conn: @linear type = {
+    public id: int = 0;
+    operator=: (out this, i: int) = { id = i; }
+}
+Holder: @linear type = {
+    public c: Conn;
+    operator=: (out this, move x: Conn) = { c = (move x); }
+    close: (move this) = {
+        std::cout << "closed " << c.id << "\n";
+        _ = (move c);
+    }
+}
+
+main: () = {
+    c: Conn = 1;
+    h := Holder(c);
+    h.close();
+}

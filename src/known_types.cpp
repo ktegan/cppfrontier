@@ -52,7 +52,9 @@ auto trimmed(std::string_view text) -> std::string {
 auto call_candidates::parameter_for(const ir_declaration& function, std::size_t argument) const
     -> const parameter* {
     const auto offset = receiver || cppfrontier::receiver(function) != nullptr ? 0 : 1;
-    if (argument < static_cast<std::size_t>(offset)) return nullptr;
+    if (argument < static_cast<std::size_t>(offset) || (constructs && argument == 0)) {
+        return nullptr;
+    }
     const auto& parameters = function.parameters;
     const auto index = argument - static_cast<std::size_t>(offset);
     if (index < parameters.size()) return &parameters[index];
@@ -66,6 +68,14 @@ known_types::known_types(const ir_program& program, const scope_model& scopes)
         if (value.kind == declaration_kind::object && value.symbol != invalid_symbol &&
             value.type.is_wildcard()) {
             objects.push_back(&value);
+        }
+        using enum ir_declaration::special_member_kind;
+        if (value.kind == declaration_kind::type && value.symbol != invalid_symbol &&
+            std::ranges::none_of(value.members, [](const ir_declaration& member) {
+                return member.special_member == copy_constructor ||
+                    member.special_member == move_constructor;
+            })) {
+            uncopied_.insert(value.symbol);
         }
         if (value.kind != declaration_kind::function) return;
         if (is_function_expression_name(value.name)) function_expressions_.emplace(value.name, &value);
@@ -407,26 +417,16 @@ auto known_types::callee_functions(const expression_text& text, const expression
     return {unqualified_functions(text, call, name, point, depth), true, unseen};
 }
 
-auto known_types::callees(const expression_text& text, const expression& call,
-                          scope_point point) const -> call_candidates {
-    auto result = call_candidates{};
-    if (call.kind != expression_kind::call || call.children.empty() ||
-        text.tokens[call.op].text != "(") {
-        return result;
-    }
-    const auto found = callee_functions(text, call, point, 0);
-    const auto receiver = found.receiver;
-    result.receiver = receiver;
-    const auto& functions = found.functions;
-    result.cpp1_named = !functions.empty() &&
-        functions.front()->scope != declaration_scope::type_scope &&
-        cpp1_words_.contains(functions.front()->name);
-    result.unseen_function = found.unseen_function || result.cpp1_named;
-    const auto arguments = call.children.size() - 1;
-    for (const auto* function : functions) {
+namespace {
+
+// The candidates of `found` viable for `arguments` arguments besides the receiver.
+auto viable(const call_candidates& found, std::size_t arguments) -> call_candidates {
+    auto result = found;
+    result.functions.clear();
+    for (const auto* function : found.functions) {
         const auto& parameters = function->parameters;
         const auto count = arguments +
-            (receiver || cppfrontier::receiver(*function) != nullptr ? 1 : 0);
+            (found.receiver || cppfrontier::receiver(*function) != nullptr ? 1 : 0);
         const auto variadic = std::any_of(parameters.begin(), parameters.end(),
             [](const parameter& value) { return value.is_variadic; });
         const auto required = static_cast<std::size_t>(std::count_if(
@@ -438,6 +438,60 @@ auto known_types::callees(const expression_text& text, const expression& call,
         }
     }
     return result;
+}
+
+}
+
+auto known_types::constructors(const known_type& type, std::size_t arguments,
+                               bool assigns) const -> call_candidates {
+    if (pointer_depth(type.type) > 0) return {};
+    const auto* declared = declared_type(type);
+    if (declared != nullptr) declared = scopes_.aliased(*declared);
+    if (declared == nullptr) return {{}, false, true};
+    auto result = call_candidates{overloads(scopes_.member(*declared, "operator="))};
+    std::erase_if(result.functions, [&](const ir_declaration* function) {
+        return !is_value_set_constructor(*function) &&
+            !(assigns && is_value_set_assignment(*function));
+    });
+    result.constructs = true;
+    if (arguments == 1 && uncopied_.contains(declared->symbol)) result.copied = declared;
+    return viable(result, arguments);
+}
+
+auto known_types::callees(const expression_text& text, const expression& call,
+                          scope_point point) const -> call_candidates {
+    if (call.kind == expression_kind::typed_value) {
+        const auto& type = call.children[0];
+        const auto& value = call.children[1];
+        const auto list = value.kind == expression_kind::group && value.children.size() != 1;
+        return constructors({parse_type(text.tokens, type.first, type.last), point},
+                            list ? value.children.size() : 1);
+    }
+    // `v = x` constructs or assigns `v` from `x`.
+    if (call.kind == expression_kind::assignment) {
+        const auto type = type_of(text, call.children[0], point);
+        return type && text.tokens[call.op].text == "=" ? constructors(*type, 1, true)
+                                                         : call_candidates{};
+    }
+    if (call.kind != expression_kind::call || call.children.empty() ||
+        text.tokens[call.op].text != "(") {
+        return {};
+    }
+    const auto& callee = call.children.front();
+    if (callee.kind == expression_kind::name) {
+        const auto* found = scopes_.lookup(name_spelling(text, callee), point);
+        if (found != nullptr) found = scopes_.resolve(*found);
+        if (found != nullptr && found->kind == entry_kind::type) {
+            return constructors({parse_type(text.tokens, callee.first, callee.last), point},
+                                call.children.size() - 1);
+        }
+    }
+    auto found = callee_functions(text, call, point, 0);
+    found.cpp1_named = !found.functions.empty() &&
+        found.functions.front()->scope != declaration_scope::type_scope &&
+        cpp1_words_.contains(found.functions.front()->name);
+    found.unseen_function = found.unseen_function || found.cpp1_named;
+    return viable(found, call.children.size() - 1);
 }
 
 }

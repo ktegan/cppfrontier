@@ -1028,7 +1028,15 @@ leaves open.
   `xs...` is diagnosed when every candidate takes it in an `inout` pack, and
   the fix for a pack is `_ = (xs, ...);`. A name that is forwarded rather
   than moved, as `s: std::string` is, may be a reference, which binds, so
-  its call is left to the Cpp1 compiler.
+  its call is left to the Cpp1 compiler. A construction calls the
+  constructors of a type this translation unit declares: `T(x)`, `:T = x`,
+  a declaration `v: T = x` or `v: T = (x, y)`, and an assignment `v = x`
+  to `v` of such a type, which also takes its assignments, as an `out`
+  parameter's or a member's initialization does. Of a type that declares no
+  copy or move constructor, whose copy constructor Cpp1 declares, as for a
+  `@cpp1_rule_of_zero` type, or is deleted, a construction from one argument
+  is not diagnosed when the argument may be of that type: its type is that
+  type, a type with bases or not known.
 - **Packs.** A `move` or `forward` pack is moved or forwarded at its definite
   last use, in its own expansion: `g(CPP2_FORWARD(xs)...)`. A pack indexed
   there, `xs...[i]`, is not, since its other elements remain.
