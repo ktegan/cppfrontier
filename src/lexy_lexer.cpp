@@ -518,11 +518,21 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
                        literal_run& run) {
         const auto span = source_span{position_after(line_starts, source_of(0)),
                                       position_after(line_starts, source_of(literal.size()))};
-        // An interpolation is a std::string, which a prefixed literal cannot join.
         const auto dollar = literal.starts_with('$');
         const auto prefix = detail::encoding_prefix_size(literal.substr(dollar), 0);
         const auto interpolates = dollar || !detail::scan_interpolations(literal).parts.empty();
-        const auto suffixed = !after.empty() && detail::is_identifier_continue(after[0]);
+        // `"(f("a"))$"` ends the literal at the second `"`, and the next
+        // begins after the word or number `a`, which is reported once.
+        const auto unescaped = [](std::string_view word) {
+            return "a '\"' in an interpolation '(...)$' ends the string literal - write a "
+                "string literal there with escaped quotes, as \\\"" + std::string{word} + "\\\"";
+        };
+        // The literal's suffix, and whether a `"` follows it.
+        const auto suffix = after.substr(0, static_cast<std::size_t>(
+            std::find_if_not(after.begin(), after.end(), detail::is_identifier_continue) -
+            after.begin()));
+        const auto suffixed = !suffix.empty();
+        const auto quoted = suffixed && after.substr(suffix.size()).starts_with('"');
         if (interpolates && (prefix != 0 || suffixed)) run.reported = true;
         if (!run.reported) {
             run.interpolates = run.interpolates || interpolates;
@@ -533,11 +543,9 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
                     "interpolation is a std::string; use an unprefixed literal"};
             }
             else if (!run.affixed && suffixed) {
-                const auto word = after.substr(0, static_cast<std::size_t>(
-                    std::find_if_not(after.begin(), after.end(), detail::is_identifier_continue) -
-                    after.begin()));
                 run.affixed = diagnostic{"lexer", diagnostic_severity::error, span,
-                    "a string literal with the suffix '" + std::string{word} + "' cannot join "
+                    quoted ? unescaped(suffix) :
+                    "a string literal with the suffix '" + std::string{suffix} + "' cannot join "
                     "a string literal with an interpolation '(...)$' - an interpolation is a "
                     "std::string, not a literal"};
             }
@@ -546,6 +554,7 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
                 run.reported = true;
             }
         }
+        // An interpolation is a std::string, which a prefixed literal cannot join.
         if (prefix != 0 && interpolates) {
             diagnostics->push_back({"lexer", diagnostic_severity::error, span,
                 "a string interpolation '(...)$' is not allowed in a '" +
@@ -553,23 +562,13 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
                 "interpolation is a std::string; use an unprefixed literal"});
             return;
         }
-        // `"(f("a"))$"` ends the literal at the second `"`, and the next
-        // begins after the word or number `a`, which is reported once.
-        const auto unescaped = [](std::string_view word) {
-            return "a '\"' in an interpolation '(...)$' ends the string literal - write a "
-                "string literal there with escaped quotes, as \\\"" + std::string{word} + "\\\"";
-        };
         // A literal operator, as in `"(x)$"sv`, takes a literal, not a std::string.
         if (interpolates && suffixed) {
-            auto suffix = std::size_t{0};
-            while (suffix < after.size() && detail::is_identifier_continue(after[suffix])) ++suffix;
-            const auto word = after.substr(0, suffix);
-            const auto quoted = suffix < after.size() && after[suffix] == '"';
             if (quoted) unescaped_word = source_of(literal.size());
             diagnostics->push_back({"lexer", diagnostic_severity::error, span,
-                quoted ? unescaped(word) :
+                quoted ? unescaped(suffix) :
                 "a string literal with an interpolation '(...)$' cannot have the suffix '" +
-                std::string{word} + "' - an interpolation is a std::string, not a literal"});
+                std::string{suffix} + "' - an interpolation is a std::string, not a literal"});
             return;
         }
         const auto interpolations = detail::scan_interpolations(literal);
