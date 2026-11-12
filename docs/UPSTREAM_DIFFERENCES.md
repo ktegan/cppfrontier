@@ -880,8 +880,8 @@ these differences.
   a violation makes it not a constant expression; upstream's checks read the
   contract group, which a constant evaluation cannot, so such a function
   with contracts is never a constant expression.
-- A parameter mentioned in a postcondition is never moved by its last
-  mention in the body, since the postcondition uses it later, nor a member of
+- A parameter mentioned in a postcondition, its group and flags included, is
+  never moved by its last mention in the body, since the postcondition uses it later, nor a member of
   a `move this` receiver when a postcondition mentions a member, and `return s;`
   checks the postconditions before Cpp1 moves `s` into the result, as
   `return (s);` does before it moves `s` into `T{s}`; upstream

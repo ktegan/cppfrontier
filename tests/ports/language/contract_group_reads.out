@@ -1,0 +1,5 @@
+group for 'abc'
+violation: move constructor
+group for 'abc'
+violation: move assignment
+abc

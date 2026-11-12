@@ -1217,6 +1217,7 @@ auto add_mentioned_names(const statement_list& statements, std::vector<std::stri
                 add_mentioned_names(form.next.tree(), names);
             }
             else if constexpr (std::is_same_v<form_type, statement::contract_form>) {
+                add_mentioned_names(parse_expression_text(form.group), names);
                 add_mentioned_names(form.condition.tree(), names);
                 add_mentioned_names(form.message.tree(), names);
                 for (const auto& flag : form.flags) add_mentioned_names(flag.tree(), names);
@@ -3687,6 +3688,8 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 has_postconditions(declaration) && !defers;
             if (defers) {
                 for (const auto* contract : function_contracts(declaration, true)) {
+                    add_mentioned_names(parse_expression_text(contract->group),
+                                        expression_options_with_out.deferred_names);
                     add_mentioned_names(contract->condition.tree(),
                                         expression_options_with_out.deferred_names);
                     add_mentioned_names(contract->message.tree(),

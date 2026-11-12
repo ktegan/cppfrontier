@@ -63,6 +63,7 @@ auto has_question(const parsed_expression& text) -> bool {
 
 auto has_question(const contract_clause& contract) -> bool {
     return has_question(contract.condition) || has_question(contract.message) ||
+        has_question(parsed_expression{contract.group, true}) ||
         std::any_of(contract.flags.begin(), contract.flags.end(),
                     [](const parsed_expression& flag) { return has_question(flag); });
 }
