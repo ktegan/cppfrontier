@@ -31,7 +31,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   Upstream's Cpp1 escape set (`class`, `default`, ...) lowers to
   `cpp2_<name>`, also in a using-declaration, using-directive or namespace
   alias. A name that is reserved in Cpp1 and outside that set, such
-  as `namespace`, is `cpp1-keyword-name`, since it has no valid Cpp1
+  as `mutable` or `__identifier__namespace`, is `cpp1-keyword-name`, since it has no valid Cpp1
   spelling. Such a keyword cannot name a member after `.` or `..` either,
   so `x.this()` and `x.true` are errors at the `.`.
   Structural words (`this`, `that`, statement keywords) are never names, even
@@ -409,9 +409,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   initializers may initialize it before any prolog: there it is `auto x`.
   A function with a body must initialize it, so it cannot be named `_`
   (`unnamed-out-parameter`) or be a pack (`out-parameter-pack`).
-- **Typed `forward` parameters** add the constraint
+- **Typed `forward` parameters** are `auto&& x` with the constraint
   `std::is_convertible_v<CPP2_TYPEOF(x), std::add_const_t<T>&>`, combined with
-  any written `requires` clause. In a type template's constructor, one whose
+  any written `requires` clause. One whose type names a template parameter of
+  the function, or is marked `type`, is `T&& x`, as upstream: a forwarding
+  reference for `x: T`, and for `x: std::vector<U>` an rvalue reference,
+  which binds no lvalue. In a type template's constructor, one whose
   type names the type's template parameters deduces them, as an `in`
   parameter does, through a deduction guide for each number of arguments,
   unless a parameter's type names a member of the type or, without a
@@ -1138,7 +1141,10 @@ leaves open.
 - **Includes.** `#include "x.h2"` includes the generated `x.h`, also when a
   comment follows it on its line. Every `#include` line is copied, each
   repetition included, except one of a header the generated code already
-  includes, such as `"cpp2util.h"` or an inferred standard header.
+  includes, such as `"cpp2util.h"` or an inferred standard header. The
+  translator reads only its input, so "declared here" and "this translation
+  unit" exclude an included `.h2` header, whose declarations are known as
+  Cpp1 ones are ([TYPE_INFORMATION.md](TYPE_INFORMATION.md#included-h2-headers)).
 - **`#if` branches.** Each branch of an `#if` counts Cpp1 braces from the
   depth at the `#if`, and the first branch's set the depth after the
   `#endif`, as if it were taken. Cpp2 declarations inside `#if` branches are
