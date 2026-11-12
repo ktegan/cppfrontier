@@ -97,6 +97,11 @@ private:
     const std::set<std::string, std::less<>>& cpp1_words_;
     // The functions by the scope they are declared in and their name.
     std::map<std::pair<std::size_t, std::string>, std::vector<const ir_declaration*>> functions_;
+    // The function expressions by name, and the one that initializes each
+    // non-local object of a deduced type, `f := :(x: int) = ...`, by the
+    // scope it is declared in and its name.
+    std::map<std::string, const ir_declaration*, std::less<>> function_expressions_;
+    std::map<std::pair<std::size_t, std::string>, const ir_declaration*> function_objects_;
     // The initializers of statement parameters, and the ranges of range-for parameters.
     std::unordered_map<const parameter*, initializer> initializers_;
     std::unordered_map<const parameter*, initializer> ranges_;

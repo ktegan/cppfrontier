@@ -54,8 +54,15 @@ auto call_candidates::parameter_for(const ir_declaration& function, std::size_t 
 
 known_types::known_types(const ir_program& program, const scope_model& scopes)
     : scopes_{scopes}, cpp1_words_{program.cpp1_words} {
+    auto objects = std::vector<const ir_declaration*>{};
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
-        if (value.kind != declaration_kind::function || value.symbol == invalid_symbol) return;
+        if (value.kind == declaration_kind::object && value.symbol != invalid_symbol &&
+            value.type.is_wildcard()) {
+            objects.push_back(&value);
+        }
+        if (value.kind != declaration_kind::function) return;
+        if (is_function_expression_name(value.name)) function_expressions_.emplace(value.name, &value);
+        if (value.symbol == invalid_symbol) return;
         const auto scope = scopes.outside(value.symbol).scope;
         if (scope != scope_point::none) functions_[{scope, value.name}].push_back(&value);
     }, [&](const statement& value) {
@@ -70,6 +77,14 @@ known_types::known_types(const ir_program& program, const scope_model& scopes)
             ranges_[&*loop->range_parameter] = {&loop->condition, scopes.at(value)};
         }
     });
+    for (const auto* object : objects) {
+        const auto& initializer = object->alias.empty() ? object->body.source() : object->alias;
+        const auto found = function_expressions_.find(initializer);
+        const auto scope = scopes.outside(object->symbol).scope;
+        if (found != function_expressions_.end() && scope != scope_point::none) {
+            function_objects_.emplace(std::pair{scope, object->name}, found->second);
+        }
+    }
 }
 
 auto known_types::type_of(const scope_model::entry& value) const -> std::optional<known_type> {
@@ -206,6 +221,16 @@ auto known_types::is_scalar(const known_type& type) -> bool {
 auto known_types::overloads(const scope_model::entry* found) const
     -> std::vector<const ir_declaration*> {
     if (found != nullptr) found = scopes_.resolve(*found);
+    if (found != nullptr && found->kind == entry_kind::object) {
+        const auto object = function_objects_.find({found->scope, found->name});
+        if (object != function_objects_.end()) return {object->second};
+        const auto* form = found->declaring_statement == nullptr ? nullptr
+            : std::get_if<statement::declaration_form>(&found->declaring_statement->form);
+        if (form != nullptr && form->declaration && form->declaration->type.is_wildcard()) {
+            const auto lambda = function_expressions_.find(form->declaration->initializer.source());
+            if (lambda != function_expressions_.end()) return {lambda->second};
+        }
+    }
     if (found == nullptr || found->kind != entry_kind::function) return {};
     const auto functions = functions_.find({found->scope, found->name});
     return functions != functions_.end() ? functions->second : std::vector<const ir_declaration*>{};
