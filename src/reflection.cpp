@@ -3251,7 +3251,8 @@ auto apply_delegate(metafunction_context& context) -> void {
         context.diagnostics.push_back({std::move(id), diagnostic_severity::error, type.span,
                                        std::move(message)});
     };
-    const auto names = context.arguments();
+    auto names = context.arguments();
+    for (auto& name : names) name = unescaped_names(std::move(name));
     if (names.empty()) {
         return error("delegate-unknown-member",
                      "@delegate needs the name of a data member, as in @delegate<m>");

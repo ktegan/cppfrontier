@@ -443,6 +443,23 @@ auto is_cpp1_reserved_name(std::string_view value) noexcept -> bool {
         cpp1_reserved_names.end();
 }
 
+auto unescaped_names(std::string text) -> std::string {
+    constexpr auto escape = std::string_view{"__identifier__"};
+    for (auto at = std::size_t{0}; (at = text.find(escape, at)) != std::string::npos;) {
+        auto end = at + escape.size();
+        while (end < text.size() &&
+               (std::isalnum(static_cast<unsigned char>(text[end])) || text[end] == '_')) {
+            ++end;
+        }
+        const auto name = std::string_view{text}.substr(at + escape.size(), end - at - escape.size());
+        const auto starts = at == 0 ||
+            !(std::isalnum(static_cast<unsigned char>(text[at - 1])) || text[at - 1] == '_');
+        if (starts && !name.empty() && !is_cpp1_reserved_name(name)) text.erase(at, escape.size());
+        else at = end;
+    }
+    return text;
+}
+
 auto is_escapable_cpp1_name(std::string_view value) noexcept -> bool {
     return std::find(escaped_cpp1_names.begin(), escaped_cpp1_names.end(), value) !=
         escaped_cpp1_names.end();
