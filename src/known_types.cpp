@@ -228,18 +228,6 @@ auto known_types::is_scalar(const known_type& type) -> bool {
 auto known_types::overloads(const scope_model::entry* found) const
     -> std::vector<const ir_declaration*> {
     if (found == nullptr) return {};
-    // An object that a function expression initializes calls it.
-    if (const auto* object = scopes_.resolve(*found);
-        object != nullptr && object->kind == entry_kind::object) {
-        const auto entry = function_objects_.find({object->scope, object->name});
-        if (entry != function_objects_.end()) return {entry->second};
-        const auto* form = object->declaring_statement == nullptr ? nullptr
-            : std::get_if<statement::declaration_form>(&object->declaring_statement->form);
-        if (form != nullptr && form->declaration && form->declaration->type.is_wildcard()) {
-            const auto lambda = function_expressions_.find(form->declaration->initializer.source());
-            if (lambda != function_expressions_.end()) return {lambda->second};
-        }
-    }
     return functions_of(scopes_.overloads(*found));
 }
 
@@ -249,6 +237,21 @@ auto known_types::functions_of(const std::vector<const scope_model::entry*>& set
     auto scopes = std::vector<std::size_t>{};
     for (const auto* entry : set) {
         const auto* found = scopes_.resolve(*entry);
+        // An object that a function expression initializes calls it.
+        if (found != nullptr && found->kind == entry_kind::object) {
+            if (const auto object = function_objects_.find({found->scope, found->name});
+                object != function_objects_.end()) {
+                result.push_back(object->second);
+                continue;
+            }
+            const auto* form = found->declaring_statement == nullptr ? nullptr
+                : std::get_if<statement::declaration_form>(&found->declaring_statement->form);
+            if (form != nullptr && form->declaration && form->declaration->type.is_wildcard()) {
+                const auto lambda = function_expressions_.find(form->declaration->initializer.source());
+                if (lambda != function_expressions_.end()) result.push_back(lambda->second);
+            }
+            continue;
+        }
         if (found == nullptr || found->kind != entry_kind::function ||
             std::ranges::find(scopes, found->scope) != scopes.end()) {
             continue;
