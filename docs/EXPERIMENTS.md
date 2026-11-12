@@ -314,7 +314,8 @@ entry here is the reference for its exact rules and implementation.
   throw from. Touches `src/safety.cpp` and `src/known_types.cpp`.
 - [`linear`](experiments/linear.md) (none): `@linear` rejects a copy `operator=` (`linear-copy`),
   generates a missing memberwise move constructor and move assignment and
-  deletes the copy functions. The flow analysis of `use-after-move` then
+  deletes the copy functions; it cannot follow a metafunction that leaves
+  the type's copy to Cpp1, such as `@struct` (`metafunction-combination`). The flow analysis of `use-after-move` then
   follows each value of a `@linear` type of this translation unit (without
   needing that experiment): a local, binding or non-`in` parameter whose
   type is known to be that type, as for `use-after-move`, including a range
@@ -361,7 +362,8 @@ entry here is the reference for its exact rules and implementation.
   constructor of the base private and declares each derived type a friend
   (the generated member `__cpp2_sealed_friends`), and records the derived
   types as the base's `sum_cases`, so an `inspect` of `s: Shape`, or `s*` for
-  `s: *Shape`, that covers each needs no `is _`, and `inspect-not-exhaustive`
+  `s: *Shape`, that covers each needs no `is _` (a class template case is
+  covered by no pattern), and `inspect-not-exhaustive`
   lists the missing ones. Diagnostics:
   `sealed-not-polymorphic`, `sealed-template`, `sealed-scope` (nested in a
   type), `sealed-derived-scope` (a derived type in another scope) and the

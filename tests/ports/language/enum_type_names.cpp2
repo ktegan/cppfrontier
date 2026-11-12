@@ -1,0 +1,19 @@
+// Source: metafunctions.md "enum" and "flag_enum": an enum may have any
+// name, also that of a parameter or local of the functions it generates,
+// such as `s`, `x`, `pref` or `ret`; `from_string` and `from_code` return
+// the type after their parameter, so it is named apart from the type.
+// Upstream rejects most of these names.
+s: @enum type = { a; b; }
+x: @flag_enum type = { r; w; }
+pref: @enum type = { lo; hi; }
+ret: @flag_enum type = { p; q; }
+ns: namespace = {
+    s: @flag_enum type = { m; n; }
+}
+main: () = {
+    std::cout << s::from_string("b").to_string() << " " << s::from_code("s::a").to_code() << "\n";
+    std::cout << x::from_string("(r, w)").to_string() << " " << x::from_code("x::w").to_code() << "\n";
+    std::cout << pref::hi.to_code() << " " << pref::from_string("lo").to_string() << "\n";
+    std::cout << ret::from_code("(ret::p | ret::q)").to_string() << "\n";
+    std::cout << ns::s::from_string("n").to_code() << "\n";
+}
