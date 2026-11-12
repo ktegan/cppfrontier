@@ -5980,6 +5980,9 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         auto names = std::set<std::string>{};
         for (const auto& piece : rendered.pieces()) {
             const auto& text = piece.text;
+            // Whether the word at hand is qualified by `cpp2::`, a runtime name
+            // such as `cpp2::impl::in`, which no declaration names.
+            auto runtime = false;
             for (std::size_t at = 0; at < text.size();) {
                 const auto first = static_cast<unsigned char>(text[at]);
                 if (!std::isalnum(first) && first != '_') {
@@ -5991,7 +5994,11 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                        (std::isalnum(static_cast<unsigned char>(text[end])) || text[end] == '_')) {
                     ++end;
                 }
-                if (!std::isdigit(first)) {
+                const auto qualified = at >= 3 && text.compare(at - 2, 2, "::") == 0 &&
+                    (detail::is_identifier_continue(text[at - 3]) || text[at - 3] == '>');
+                const auto word = std::string_view{text}.substr(at, end - at);
+                runtime = qualified ? runtime : word == "cpp2";
+                if (!std::isdigit(first) && !(qualified && runtime)) {
                     const auto name = std::string_view{text}.substr(at, end - at);
                     if (const auto found = lambda_names.find(name); found != lambda_names.end()) {
                         names.insert(found->second.begin(), found->second.end());
