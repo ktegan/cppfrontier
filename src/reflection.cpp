@@ -1396,12 +1396,6 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
     auto alternatives = std::vector<alternative>{};
     const auto first_diagnostic = diagnostics.size();
     std::erase_if(declaration.members, [&](const ir_declaration& member) {
-        if (member.name.starts_with("is_") || member.name.starts_with("set_")) {
-            error("union-alternative-name", member.span,
-                  "a union alternative's name cannot start with 'is_' or 'set_' - that could "
-                  "cause user confusion with the 'is_alternative' and 'set_alternative' "
-                  "generated functions");
-        }
         using kind = ir_declaration::special_member_kind;
         if (member.special_member != kind::none && member.special_member != kind::converting_constructor &&
             member.special_member != kind::converting_assignment) {
@@ -1413,6 +1407,12 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
         if (!member.generated_by.empty()) {
             combination_error(diagnostics, declaration, "union", member);
             return false;
+        }
+        if (member.name.starts_with("is_") || member.name.starts_with("set_")) {
+            error("union-alternative-name", member.span,
+                  "a union alternative's name cannot start with 'is_' or 'set_' - that could "
+                  "cause user confusion with the 'is_alternative' and 'set_alternative' "
+                  "generated functions");
         }
         if (member.access == access_kind::private_access ||
             member.access == access_kind::protected_access) {

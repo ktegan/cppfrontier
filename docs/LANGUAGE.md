@@ -1058,7 +1058,9 @@ leaves open.
   begin with `_` are free.
 - **`@union`.** Two alternatives with the same name are
   `union-duplicate-alternative`, and an alternative named `_`, which its
-  accessors cannot name, is `union-anonymous-alternative`. A union generates
+  accessors cannot name, is `union-anonymous-alternative`. An alternative's
+  name cannot begin with `is_` or `set_` (`union-alternative-name`), but a
+  member function's may, as upstream. A union generates
   its default, copy and move constructors and assignments and its destructor,
   so declaring one is `union-special-member`; converting ones are allowed.
   An assignment, a written one or one generated from a converting
