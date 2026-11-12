@@ -633,6 +633,21 @@ TEST_CASE("mixed-sign comparisons are rejected in every expression a function ev
     CHECK(lines == std::vector<std::uint32_t>{1, 2, 3, 4, 5});
 }
 
+TEST_CASE("mixed-sign comparisons are rejected in a contract's group",
+          "[safety][comparisons][contracts][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "pick: (b: bool) -> *cpp2::contract_group = cpp2::testing&;\n"
+        "f: (i: int, u: u32) pre<pick(i < u)*>(true) = { }\n"
+        "g: (i: int, u: u32) = { assert<pick(u >= i)*>(true); }\n");
+    auto spans = std::vector<std::pair<std::uint32_t, std::uint32_t>>{};
+    for (const auto& diagnostic : result.diagnostics) {
+        if (diagnostic.code == "mixed-sign-comparison") {
+            spans.emplace_back(diagnostic.span.begin.line, diagnostic.span.begin.column);
+        }
+    }
+    CHECK(spans == std::vector<std::pair<std::uint32_t, std::uint32_t>>{{2, 30}, {3, 37}});
+}
+
 TEST_CASE("mixed-sign relational comparisons of known integer types are rejected",
           "[safety][comparisons]") {
     const auto source = std::string{

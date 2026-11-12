@@ -529,7 +529,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   block, is
   `base-initialization-order`. Upstream emits it as a statement, which does
   not compile.
-- In a constructor's preconditions and leading `member = value;` and
+- In a constructor's preconditions, their groups and flags included, and
+  leading `member = value;` and
   `Base = value;` statements, and in a default member or base initializer, a
   read of a data member not yet initialized there, as in `x = y; y = 2;`,
   `this.y` or `x: int = y;` before `y`, or of a data member of a base not

@@ -1084,7 +1084,8 @@ leaves open.
   (`this.member` and `this.Base` too), or by their default initializers. A
   read of a member not yet initialized at that point, `y` or `this.y`, or
   of a member of a base declared here that is not yet initialized, in a
-  precondition, in a leading statement, as in `x = y; y = 2;`, or in a
+  precondition (its group and flags too, as in `pre<grp>(x > 0)` for a member
+  `grp`), in a leading statement, as in `x = y; y = 2;`, or in a
   default initializer, as in `x: int = y;` before `y` or
   `this: B = (b_member);`, is `use-before-initialization`; a mention in a
   compile-time context and a member function call are not reads.
