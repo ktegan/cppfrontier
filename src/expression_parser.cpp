@@ -338,6 +338,12 @@ private:
             const auto last = type->last;
             operand = node(expression_kind::is_as, first, last, op,
                            *std::move(operand), *std::move(type));
+            // `xs as T...` expands the whole `xs as T`, as `xs + 1...` does.
+            if (at("...")) {
+                const auto ellipsis = position_++;
+                operand = node(expression_kind::postfix, first, position_, ellipsis,
+                               *std::move(operand));
+            }
         }
         return operand;
     }
@@ -702,7 +708,7 @@ private:
             }
             return name();
         }
-        if (*value == expression_token_kind::string) {
+        if (*value == expression_token_kind::string || *value == expression_token_kind::character) {
             ++position_;
             return literal(start);
         }
@@ -860,13 +866,14 @@ private:
     }
 
     auto literal(std::size_t start) -> expression {
-        // Adjacent string literals are one literal, and each may have a
-        // user-defined literal suffix, as in `"abc"s`.
+        // Adjacent string literals are one literal, and a string or character
+        // literal may have a user-defined literal suffix, as in `"abc"s`.
         for (;;) {
             if (kind(position_) == expression_token_kind::identifier && joined(position_)) {
                 ++position_;
             }
-            if (kind(position_) != expression_token_kind::string) break;
+            if (kind(start) != expression_token_kind::string ||
+                kind(position_) != expression_token_kind::string) break;
             ++position_;
         }
         return expression{expression_kind::literal, start, position_, start, {}};
@@ -1006,8 +1013,7 @@ private:
 namespace {
 
 // The first token of an operand in `node` that directly follows another one.
-// A literal's attached suffix and a conversion function's type after
-// `operator` are not operands.
+// A conversion function's type after `operator` is not an operand.
 auto juxtaposed_operand(const expression_text& text, const expression& node)
     -> std::optional<std::size_t> {
     const auto is_operand = [&](const expression& child) {
@@ -1024,11 +1030,8 @@ auto juxtaposed_operand(const expression_text& text, const expression& node)
         if (node.kind == expression_kind::sequence && index != 0) {
             const auto& previous = node.children[index - 1];
             const auto& last = text.tokens[previous.last - 1];
-            const auto is_suffix = last.kind != expression_token_kind::identifier &&
-                last.kind != expression_token_kind::punctuation &&
-                text.tokens[child.first].leading.empty();
             if (previous.last == child.first && is_operand(previous) && is_operand(child) &&
-                !is_suffix && last.text != "operator") {
+                last.text != "operator") {
                 return child.first;
             }
         }

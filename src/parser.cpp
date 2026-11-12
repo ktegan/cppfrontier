@@ -486,12 +486,14 @@ private:
         }
         // Nothing comes between the ':' and the parameters but template parameters.
         if (const auto& text = output.type.text; !text.empty()) {
+            // `pre<audit>` is a contract with its group.
+            const auto word = text.substr(0, text.find('<'));
             add_diagnostic("signature-order", output.type.span,
                 text == "virtual" || text == "override" || text == "final"
                     ? "'" + text + "' is written on a member function's 'this' parameter, as "
                       "'" + output.name + ": (" + text + " this)'"
-                : text == "pre" || text == "post"
-                    ? "'" + text + "' is out of order - a function's parameters are followed by "
+                : word == "pre" || word == "post"
+                    ? "'" + word + "' is out of order - a function's parameters are followed by "
                       "'throws', then '->' and the return type, then the contracts"
                 : text == "inline" || text == "static" || text == "constexpr" ||
                   text == "consteval" || text == "explicit" || text == "friend" ||

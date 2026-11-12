@@ -1,0 +1,30 @@
+// Source: types.md "Type aliases": a type's template parameter and its member
+// type alias hide a type alias of the same name declared elsewhere, so `Box`,
+// whose parameter is `T`, and `Cell`, whose member alias is `value_type`, do
+// not hold `Big` through the namespace alias `T` or the member alias
+// `Other::value_type`, and are defined before `Big`, which holds them whole.
+// Upstream: defines each type in source order, so the Cpp1 compiler reports
+// `Box<int>` and `Cell` incomplete.
+Big: type = {
+    public b: Box<int> = ();
+    public c: Cell = ();
+}
+Box: <T: type> type = {
+    public x: T = 1;
+    Inner: type = { public y: T = 2; }
+    public i: Inner = ();
+}
+Cell: type = {
+    value_type: type == int;
+    public x: value_type = 3;
+}
+T: type == Big;
+Other: type = {
+    value_type: type == Big;
+    public v: value_type = ();
+}
+main: () = {
+    b: T = ();
+    o: Other = ();
+    std::cout << b.b.x << b.b.i.y << b.c.x << o.v.c.x << "\n";
+}

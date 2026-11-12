@@ -7,6 +7,8 @@
 // take `copy`, still moves: `M::g` is not a candidate, since `M` is not the
 // namespace of an argument's type. `w.eat()` finds `N::eat` only by
 // argument-dependent lookup, which takes `w` by `move`, so `w` is moved.
+// `h(z, 1)` also finds `impl::h: (inout t: N::T, x: int)`, which a
+// using-declaration in `N` names, so `z` is not moved.
 #include <iostream>
 
 N: namespace = {
@@ -19,7 +21,12 @@ N: namespace = {
     f: (inout t: T, x: int) = { t.v += x; std::cout << "N::f " << t.v << "\n"; }
     g: (copy t: T) = std::cout << "N::g " << t.v << "\n";
     eat: (move t: T) = std::cout << "N::eat " << t.v << "\n";
+    using impl::h;
 }
+impl: namespace = {
+    h: (inout t: N::T, x: int) = { t.v += x; std::cout << "impl::h " << t.v << "\n"; }
+}
+h: (copy t: N::T, x: double) = std::cout << "::h " << t.v << "\n";
 f: (copy t: N::T, x: double) = std::cout << "::f " << t.v << "\n";
 M: namespace = {
     g: (t: int, x: int) = std::cout << "M::g " << t + x << "\n";
@@ -33,4 +40,6 @@ main: () = {
     g(u, 1);
     w: N::T = ();
     w.eat();
+    z: N::T = ();
+    h(z, 1);
 }

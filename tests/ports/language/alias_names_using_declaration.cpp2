@@ -1,0 +1,23 @@
+// Source: namespaces.md "using" and types.md "Type aliases": a type alias
+// that names a name declared by a using-declaration, `W: type == V;` after
+// `using N::V;`, stays after that using-declaration, which is emitted in
+// place, rather than being declared ahead with the types; so does one in a
+// namespace with a using-directive.
+// Upstream: emits the using-declaration before `N` is declared, so the Cpp1
+// compiler reports `V` undeclared in `N`.
+Q: namespace = {
+    using N::V;
+    W: type == V;
+    X: type == std::array<V, 2>;
+}
+N: namespace = { V: type == std::vector<int>; }
+P: namespace = {
+    using std::_;
+    S: type == vector<string>;
+}
+main: () = {
+    w: Q::W = (1, 2);
+    x: Q::X = ();
+    s: P::S = ("a", "b", "c");
+    std::cout << w.size() << x.size() << s.size() << "\n";
+}

@@ -798,6 +798,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - An `inspect` result type that is deduced (`-> _`, `-> *const _`) or `void`
   is diagnosed, since each value converts to it; upstream emits Cpp1 that does
   not compile.
+- A `_` or `auto` in the type-id after `is` or `as`, other than a whole
+  `is _`, is `deduced-type-operand`; upstream also rejects `as _` and `as *_`,
+  but `x is *_` is `true` there, and it emits Cpp1 that does not compile for
+  `x is std::vector<_>` and `x as auto`.
 - An `inspect` alternative after an unguarded `is _` can never be chosen and
   is `unreachable-alternative`; upstream emits Cpp1 that does not compile.
 - `__identifier__1` is a lexical error; upstream emits the Cpp1 name `1`.
@@ -833,7 +837,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   or `xs... + 1`, is `expansion-operand`, and a parenthesized expansion
   `(xs...)` as an operand or argument is `comma-operator`; upstream emits
   them, so `xs... is int` passes every element to one `is` test and the
-  rest do not compile.
+  rest do not compile. `f(xs as long...)` expands `xs as long`, which
+  upstream rejects.
   A fold written as a call's argument list, `f(xs + ...)`, is
   `fold-argument`; upstream emits `f((xs + ...))`. A binary operand of a
   fold, `(xs > 0 && ...)`, is `fold-operand`; upstream emits it, which

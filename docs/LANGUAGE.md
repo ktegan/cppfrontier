@@ -115,12 +115,14 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   can be defined there is, whether or not one names it, so an alias of a
   type or of a specialization, `J: type == J_t<int>;`, is declared ahead of
   the type definitions, as the type it names is, unless its value is an
-  expression, `decltype(W())`, which needs that type complete. Everywhere
+  expression, `decltype(W())`, which needs that type complete, or names a
+  name that a using-declaration declares, which is emitted in place. Everywhere
   the order asks which types a declaration holds whole, an alias stands for
   the types it holds whole, through other aliases too: a type that holds
   `node: type == node_t<int>;` in a `std::variant` follows `node_t`, and a
   nested type that holds its enclosing type through an alias is defined
-  after it. A concept that names
+  after it. A type's template parameter or member type alias hides an alias
+  of the same name declared elsewhere. A concept that names
   one that is not, or such a concept, is defined in source order, and a type
   whose template head, `requires` clause or template parameter defaults name
   one is declared with its definition. A type template whose template parameter types or `requires` clause
@@ -136,7 +138,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   name a namespace, and a using-declaration names a member that is not one;
   naming a Cpp2 declaration of another kind is `invalid-using-declaration` or
   `invalid-namespace-alias`, in every scope, as is a namespace alias
-  that names itself through namespace aliases. `using M::_;` may precede the definition of `M`: a
+  that names itself through namespace aliases. As in Cpp1, the name of a
+  using-directive or a namespace alias is found as a qualifier is, so a data
+  member or function of that name does not hide the namespace. `using M::_;` may precede the definition of `M`: a
   namespace that a using-directive or a namespace alias names is declared
   first, and a namespace alias named earlier in its namespace is declared
   before that use, as a constant is. A namespace-scope using-directive
@@ -315,7 +319,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `const` qualify in one (`*_`, `* const _ is C`, lowered as `C auto*`), or a
   function type's return type. It is rejected in a template argument, a type
   operator's operand and a function type's parameter (`nested-wildcard`). An
-  operator constraint `_ is C` applies only to a whole `_`.
+  operator constraint `_ is C` applies only to a whole `_`. The type-id after
+  `as` or `is` names a type, so a `_` or `auto` in it, as in `x as _`,
+  `x as *_` or `x is std::vector<_>`, is `deduced-type-operand`; only a whole
+  `is _` matches anything.
 - **Every type position is checked alike**: a declared type, an alias's
   value, a typed value `:T = v` and an inspect's result type `-> T {`.
 - **No Cpp1 references.** A written `T&` or `T&&` in a type, a type
@@ -701,8 +708,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `(... * xs)`; with an initial value, fold the pack alone, `(... * xs) * 2`,
   or the compound assignment, `(r *= ... *= xs)`.
 - **An expansion ends its list item.** `xs...` expands the whole list item
-  before the `...`, as in Cpp1, so `f(1 + xs...)` and `f(-xs...)` are
-  `f((1 + xs)...)` and `f((-xs)...)`. An operator, call or member access
+  before the `...`, as in Cpp1, so `f(1 + xs...)`, `f(-xs...)` and
+  `f(xs as long...)` are `f((1 + xs)...)`, `f((-xs)...)` and
+  `f((xs as long)...)`. An operator, call or member access
   after it, `xs... + 1`, `xs... is int` or `xs....size()`, is
   `expansion-operand`, and a parenthesized expansion `(xs...)` is a list,
   which an operand or argument is not (`comma-operator`). `xs...[i]` indexes
@@ -989,7 +997,8 @@ leaves open.
   names the fix, unless a Cpp1 line or directive holds the function's name,
   which may declare an overload that takes the moved argument. When ordinary
   lookup finds only namespace functions, or none, argument-dependent lookup
-  adds the functions of that name of the namespace of each argument's type:
+  adds the functions of that name of the namespace of each argument's type,
+  also those a using-declaration there names:
   of a fundamental type none, of a type declared here without bases or
   template arguments its namespace, and of any other type every namespace,
   or, where ordinary lookup finds none, functions the translator cannot see. A UFCS call `x.f()` or `x.f<T>()` is diagnosed only for `x` of a

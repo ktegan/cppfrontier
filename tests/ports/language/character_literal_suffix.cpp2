@@ -1,0 +1,15 @@
+// Source: written for cppfrontier.
+// Exercises: a character literal's user-defined suffix belongs to the
+// literal, as a string literal's does, so `'a'_c as long` converts `'a'_c`
+// and `f('a'_c)` passes it.
+#include <iostream>
+
+constexpr auto operator""_c(char c) -> int { return c - 'a'; }
+constexpr auto operator""_c(char8_t c) -> int { return c - u8'a' + 10; }
+
+f: (i: int) -> int = i * 2;
+
+main: () = {
+    std::cout << 'b'_c << " " << f('c'_c) << " " << ('d'_c as long) << "\n";
+    std::cout << (u8'b'_c as i64) << " " << ('a'_c is int) << " " << -'e'_c + 1 << "\n";
+}
