@@ -6016,11 +6016,12 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     return names_any(member, [&](const std::string& part) { return part == name; });
                 });
             };
-            // A type alias may name a type that holds `user` or a type moved
-            // for it whole, itself or through the types it holds whole, or a
-            // type in `user` when it is a namespace, which they cannot need
-            // complete, unless it names a member of that type or holds an
-            // expression, as in `decltype(T().m)`; every type is declared ahead.
+            // A type alias may name `user` or a type moved for it, or a type
+            // that holds one of them whole, itself or through the types it
+            // holds whole, or a type in `user` when it is a namespace, which
+            // they cannot need complete, unless it names a member of that type
+            // or holds an expression, as in `decltype(T().m)`; every type is
+            // declared ahead but one first declared with its definition.
             const auto alias_names_holder = [&](const ir_declaration& other) {
                 const auto& value = object->alias;
                 if (value.find('(') != std::string::npos) return false;
@@ -6029,8 +6030,10 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                      found = value.find(qualifier, found + 1)) {
                     if (found == 0 || !detail::is_identifier_continue(value[found - 1])) return false;
                 }
-                // The types `other` holds whole, itself or through those it holds.
+                // `other` and the types it holds whole, itself or through those
+                // it holds.
                 auto holds = std::set<std::string>{};
+                if (!is_declared_at_definition(other)) holds.insert(other.name);
                 const auto add_holds = [&](const auto& add, const ir_declaration& type) -> void {
                     for (const auto& name : complete_names(type)) {
                         if (!holds.insert(name).second) continue;
