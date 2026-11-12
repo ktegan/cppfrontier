@@ -690,12 +690,15 @@ auto roles_of(const token_list& tokens, bool try_operator, bool type_operators) 
             roles.ends_operand[index] = true;
         }
         else if (after_operand && (text == "*" || text == "&")) {
-            // As the expression parser: binary before an operand, `::`, `!` or `:`.
+            // As the expression parser: binary before an operand other than
+            // `is` and `as`, `::`, `!` or `:`.
             const auto next = index + 1 < size ? std::string_view{tokens[index + 1].text}
                                                : std::string_view{};
             auto postfix = true;
             if (next == "(") postfix = index + 2 < size && tokens[index + 2].text == ")";
-            else if ((index + 1 < size && is_operand(tokens[index + 1])) || next == "::" ||
+            else if ((index + 1 < size && is_operand(tokens[index + 1]) &&
+                      !is_word(tokens[index + 1], "is") && !is_word(tokens[index + 1], "as")) ||
+                     next == "::" ||
                      next == "!" || next == ":") {
                 postfix = false;
             }
@@ -743,6 +746,38 @@ auto validate_prefix_operators(const token_list& tokens, const token_roles& role
     }
 }
 
+// The type-id after `is` or `as` at `op` names a type, so neither it nor a
+// template argument of it is deduced: only a whole `is _` matches any type.
+auto check_named_pattern(const token_list& tokens, std::size_t op,
+                         std::vector<diagnostic>& diagnostics) -> void {
+    const auto deduced = [&](std::size_t at) {
+        return tokens[at].text == "_" || tokens[at].text == "auto";
+    };
+    const auto begin = op + 1;
+    auto at = begin;
+    while (at < tokens.size() && (tokens[at].text == "*" || tokens[at].text == "const")) ++at;
+    auto found = at < tokens.size() && deduced(at) &&
+            !(at == begin && tokens[at].text == "_" && tokens[op].text == "is")
+        ? std::optional{at} : std::nullopt;
+    while (!found && at < tokens.size() &&
+           (tokens[at].kind == token_kind::identifier || tokens[at].text == "::")) {
+        if (++at < tokens.size() && tokens[at].text == "<") {
+            const auto close = parser_detail::angle_close(tokens, at, tokens.size());
+            if (!close) break;
+            for (auto argument = at + 1; !found && argument < *close; ++argument) {
+                if (deduced(argument)) found = argument;
+            }
+            at = *close + 1;
+        }
+    }
+    if (!found) return;
+    const auto& word = tokens[op].text;
+    diagnostics.push_back({"deduced-type-operand", diagnostic_severity::error,
+        tokens[*found].span,
+        "'" + word + "' needs a type, but this one is deduced; name the type, as in 'x " + word +
+        " int'" + (word == "is" ? "; only a whole 'is _' matches any type" : "")});
+}
+
 // `x is T as U` and `x is T is U` need parentheses.
 auto validate_is_as_chains(const token_list& tokens, const token_roles& roles,
                            std::vector<diagnostic>& diagnostics) -> void {
@@ -765,6 +800,7 @@ auto validate_is_as_chains(const token_list& tokens, const token_roles& roles,
         }
         auto& current = chains.back();
         if (roles.is_as[index]) {
+            check_named_pattern(tokens, index, diagnostics);
             if (current.is && text == "is") {
                 diagnostics.push_back({"repeated-is", diagnostic_severity::error,
                                        tokens[index].span, "repeated 'is' are not allowed"});
@@ -1026,6 +1062,7 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
         while (valid && index < tokens.size() && text(index) != "}") {
             const auto& keyword = tokens[index];
             const auto pattern = index + 1;
+            if (is_word(keyword, "is")) check_named_pattern(tokens, index, diagnostics);
             if (ended && !std::exchange(reported, true)) {
                 diagnostics.push_back({
                     "unreachable-alternative", diagnostic_severity::error, keyword.span,

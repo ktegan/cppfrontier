@@ -2254,3 +2254,13 @@ TEST_CASE("an inspect alternative keeps a literal's suffix", "[validation][inspe
                            "    is \"c\"s = 1;\n    is _ = 0;\n};\n")
                     .has_errors());
 }
+
+TEST_CASE("'is' and 'as' after a postfix '&' or '*' are operators of one chain",
+          "[validation][hunt]") {
+    CHECK(rejects_once("main: () = {\n    x := 3;\n    _ = x& is *int as bool;\n}\n",
+                       "mixed-is-as", 3, 20));
+    CHECK(rejects_once("main: () = {\n    x := 3;\n    _ = x&* is int as bool;\n}\n",
+                       "mixed-is-as", 3, 20));
+    CHECK(rejects_once("main: () = {\n    x := 3;\n    _ = x& as *_;\n}\n",
+                       "deduced-type-operand", 3, 16));
+}

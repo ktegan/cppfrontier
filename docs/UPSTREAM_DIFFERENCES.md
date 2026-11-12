@@ -798,6 +798,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - An `inspect` result type that is deduced (`-> _`, `-> *const _`) or `void`
   is diagnosed, since each value converts to it; upstream emits Cpp1 that does
   not compile.
+- A `_` or `auto` in the type-id after `is` or `as`, other than a whole
+  `is _`, is `deduced-type-operand`; upstream also rejects `as _` and `as *_`,
+  but `x is *_` is `true` there, and it emits Cpp1 that does not compile for
+  `x is std::vector<_>` and `x as auto`.
 - An `inspect` alternative after an unguarded `is _` can never be chosen and
   is `unreachable-alternative`; upstream emits Cpp1 that does not compile.
 - `__identifier__1` is a lexical error; upstream emits the Cpp1 name `1`.
