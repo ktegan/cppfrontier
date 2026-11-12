@@ -1108,6 +1108,14 @@ struct enumerator final {
     std::optional<source_span> span;
 };
 
+// The name `preferred` for a parameter of generated code, followed by `_`
+// until it is none of `hidden`, the types the function names after it.
+auto unhiding_name(std::string preferred, std::initializer_list<std::string_view> hidden)
+    -> std::string {
+    while (std::find(hidden.begin(), hidden.end(), preferred) != hidden.end()) preferred += '_';
+    return preferred;
+}
+
 // The members of an `@enum` or `@flag_enum` type with these enumerators, as
 // upstream's `basic_enum` generates them except for the special members. The
 // default value is the first enumerator, or `none` for flags, held as the
@@ -1163,10 +1171,11 @@ auto enum_members(const std::string& name, const std::string& underlying,
           "to_code: (this) -> std::string = to_string_impl(\"" + name + "::\", \" | \");\n"
         : "to_string: (this) -> std::string = to_string_impl(\"\");\n"
           "to_code: (this) -> std::string = to_string_impl(\"" + name + "::\");\n";
-    text += "from_string: (s: std::string_view) -> " + name + " = {\n" +
+    const auto source = unhiding_name("s", {name});
+    text += "from_string: (" + source + ": std::string_view) -> " + name + " = {\n" +
         (flags ? "ret := none;\nouter: do {\n"
-                 "for cpp2::string_util::split_string_list(s) do (x) {\n"
-               : "x := s;\n");
+                 "for cpp2::string_util::split_string_list(" + source + ") do (x) {\n"
+               : "x := " + source + ";\n");
     auto else_ = std::string{};
     for (const auto& value : enumerators) {
         text += else_ + "if \"" + value.name + "\" == x { " + (flags ? "ret |= " : "return ") +
@@ -1175,9 +1184,11 @@ auto enum_members(const std::string& name, const std::string& underlying,
     }
     if (flags) text += "else { break outer; }\n}\nreturn ret;\n} while false;\n";
     text += std::string{"cpp2::type_safety.report_violation((\"can't convert string '\" + "
-        "cpp2::to_string(s) + \"' to "} + (flags ? "flag_" : "") + "enum of type " + name +
-        "\").c_str());\nreturn " + name + "::" + default_value + ";\n}\n";
-    text += "from_code: (s: std::string_view) -> " + name + " = { str: std::string = s; "
+        "cpp2::to_string(" + source + ") + \"' to "} + (flags ? "flag_" : "") +
+        "enum of type " + name + "\").c_str());\nreturn " + name + "::" + default_value +
+        ";\n}\n";
+    text += "from_code: (" + source + ": std::string_view) -> " + name +
+        " = { str: std::string = " + source + "; "
         "return from_string(cpp2::string_util::replace_all(str, \"" + name + "::\", \"\")); }\n";
     return text;
 }
@@ -2483,15 +2494,18 @@ auto apply_newtype(metafunction_context& context) -> void {
         "operator=: (out this, that) = { value = that.value; }\n"
         "operator<=>: (this, that) -> _;\n";
     if (is_quantity) {
+        const auto k = unhiding_name("k", {name});
         text += "operator+: (this, that) -> " + name + " = " + name + "(value + that.value);\n"
             "operator-: (this, that) -> " + name + " = " + name + "(value - that.value);\n"
             "operator-: (this) -> " + name + " = " + name + "(-value);\n"
             "operator+=: (inout this, that) = { value += that.value; }\n"
             "operator-=: (inout this, that) = { value -= that.value; }\n"
-            "operator*: (this, k: " + underlying + ") -> " + name + " = " + name + "(value * k);\n"
-            "operator/: (this, k: " + underlying + ") -> " + name + " = " + name + "(value / k);\n"
-            "operator*=: (inout this, k: " + underlying + ") = { value *= k; }\n"
-            "operator/=: (inout this, k: " + underlying + ") = { value /= k; }\n"
+            "operator*: (this, " + k + ": " + underlying + ") -> " + name + " = " + name +
+                "(value * " + k + ");\n"
+            "operator/: (this, " + k + ": " + underlying + ") -> " + name + " = " + name +
+                "(value / " + k + ");\n"
+            "operator*=: (inout this, " + k + ": " + underlying + ") = { value *= " + k + "; }\n"
+            "operator/=: (inout this, " + k + ": " + underlying + ") = { value /= " + k + "; }\n"
             "operator/: (this, that) -> " + underlying + " = value / that.value;\n";
     }
     add_generated_members(context.program, declaration, text, context.experiments, diagnostics);
@@ -2544,9 +2558,12 @@ auto apply_newtype(metafunction_context& context) -> void {
         template_names.push_back(parameter.name);
     }
     mark_dependent_names(scalar, template_names);
-    scaled.parameters = {parameter{passing_style::in, std::move(scalar), "k"},
-                         parameter{passing_style::in, parse_type(self), "q"}};
-    scaled.body = parsed_expression{"q * k"};
+    const auto outermost = enclosing.empty() ? name : enclosing.front()->name;
+    const auto k = unhiding_name("k", {outermost});
+    const auto q = unhiding_name("q", {outermost});
+    scaled.parameters = {parameter{passing_style::in, std::move(scalar), k},
+                         parameter{passing_style::in, parse_type(self), q}};
+    scaled.body = parsed_expression{q + " * " + k};
     auto following = surrounding_declarations{};
     following.after.push_back(std::move(scaled));
     context.surrounding.emplace_back(
