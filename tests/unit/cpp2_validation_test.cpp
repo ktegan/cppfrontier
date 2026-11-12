@@ -2345,3 +2345,10 @@ TEST_CASE("a missing 'is _' is not reported after a syntax error in a member of 
     REQUIRE(result.diagnostics.size() == 1);
     CHECK(result.diagnostics.front().span.begin.line == 3);
 }
+
+TEST_CASE("a directive after a ';' ends a Cpp2 declaration though a '(' is left open in it",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("f: (a: std::array<int, 3>( -> int = 0;\n#define NUMBER long\n"
+                       "#define TWICE(x) ((x) * 2)\nmain: () = { }\n",
+                       "unterminated-parameters", 1, 4));
+}

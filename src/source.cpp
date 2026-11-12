@@ -270,6 +270,8 @@ auto categorize_lines(std::string_view text, const experiment_set& experiments)
     // A stray `)` or `]` does not close the braces of a Cpp2 declaration.
     auto cpp2_depth = 0;
     auto cpp2_braces = 0;
+    // The last code character of the Cpp2 declaration's lines.
+    auto cpp2_last_code = '\0';
     auto cpp1_depth = 0;
     auto spliced = false;
     // A block comment that a Cpp2 line opened is still open.
@@ -303,6 +305,13 @@ auto categorize_lines(std::string_view text, const experiment_set& experiments)
         auto category = source_category::cpp1;
 
         const auto spliced_from_previous = spliced && !raw_string_at_line_start;
+        // A directive after a line that ends in `;` outside the declaration's
+        // braces follows it, though a `(` or `[` is left open in it.
+        if (in_cpp2 && cpp2_braces == 0 && cpp2_last_code == ';' && !raw_string_at_line_start &&
+            !spliced && !cpp2_comment && scanned.has_code() && code.front() == '#') {
+            in_cpp2 = false;
+            cpp2_depth = 0;
+        }
         if (raw_string_at_line_start) {
             category = source_category::raw_string;
         }
@@ -385,6 +394,7 @@ auto categorize_lines(std::string_view text, const experiment_set& experiments)
             braces = line_braces;
             cpp2_depth += scanned.depth_delta;
             cpp2_braces += scanned.brace_delta;
+            if (scanned.has_code()) cpp2_last_code = scanned.last_code;
             // A `}` that closes a requires-expression does not end it; one that
             // closes its body does, though a `(` or `[` is left open in it, and
             // so does one that closes no `{` of it.
