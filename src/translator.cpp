@@ -295,6 +295,12 @@ translation_result translator::translate_source(const std::string& source_data,
     for (const auto& section : source.cpp2_sections()) {
         auto tokens = tokenize(source, section.begin_line, section.end_line_exclusive,
                                &result.diagnostics);
+        // Before extraction, a function expression is nested where it is written.
+        if (auto too_deep = validate_nesting_depth(tokens)) {
+            result.diagnostics.push_back(*std::move(too_deep));
+            all_tokens.insert(all_tokens.end(), tokens.begin(), tokens.end());
+            continue;
+        }
         for (const auto& value : tokens) {
             if (value.kind == token_kind::identifier
                     ? value.text.starts_with(generated_name_prefix)

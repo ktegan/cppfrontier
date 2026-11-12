@@ -1176,13 +1176,13 @@ auto enum_members(const std::string& name, const std::string& underlying,
         (flags ? "ret := none;\nouter: do {\n"
                  "for cpp2::string_util::split_string_list(" + source + ") do (x) {\n"
                : "x := " + source + ";\n");
-    auto else_ = std::string{};
+    // Separate `if`s, since each `else` of a chain nests the rest one level.
     for (const auto& value : enumerators) {
-        text += else_ + "if \"" + value.name + "\" == x { " + (flags ? "ret |= " : "return ") +
-            name + "::" + value.name + "; }\n";
-        else_ = "else ";
+        text += "if \"" + value.name + "\" == x { " +
+            (flags ? "ret |= " + name + "::" + value.name + "; continue; }\n"
+                   : "return " + name + "::" + value.name + "; }\n");
     }
-    if (flags) text += "else { break outer; }\n}\nreturn ret;\n} while false;\n";
+    if (flags) text += "break outer;\n}\nreturn ret;\n} while false;\n";
     text += std::string{"cpp2::type_safety.report_violation((\"can't convert string '\" + "
         "cpp2::to_string(" + source + ") + \"' to "} + (flags ? "flag_" : "") +
         "enum of type " + name + "\").c_str());\nreturn " + name + "::" + default_value +

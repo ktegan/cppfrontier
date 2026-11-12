@@ -8,14 +8,21 @@ namespace {
 
 // The processor time translating `source(4 * size)` takes over the time
 // `source(size)` takes: about 4 for a linear pass, 16 for a quadratic one.
+// With `too_deep`, both sources are nested too deep.
 template<class Source>
-auto growth(Source source, int size) -> double {
+auto growth(Source source, int size, bool too_deep = false) -> double {
     const auto seconds = [&](int count) {
         const auto text = source(count);
         const auto start = std::clock();
         const auto result = cppfrontier::translator{}.translate_source(text);
         const auto elapsed = static_cast<double>(std::clock() - start) / CLOCKS_PER_SEC;
-        CHECK_FALSE(result.has_errors());
+        if (too_deep) {
+            REQUIRE(result.diagnostics.size() == 1);
+            CHECK(result.diagnostics.front().code == "nesting-too-deep");
+        }
+        else {
+            CHECK_FALSE(result.has_errors());
+        }
         return elapsed;
     };
     const auto small = seconds(size);
@@ -32,20 +39,20 @@ auto repeat(std::string_view text, int count) -> std::string {
 
 }
 
-TEST_CASE("a chain of postfix operators is parsed in linear time", "[scaling][hunt]") {
+TEST_CASE("a chain of postfix operators is rejected in linear time", "[scaling][hunt]") {
     CHECK(growth([](int count) {
         return "f: (p: _) -> int = p" + repeat("*", count) + ";\nmain: () = { }\n";
-    }, 1000) < 8);
+    }, 1000, true) < 8);
 }
 
-TEST_CASE("a chain of UFCS calls is rendered in linear time", "[scaling][hunt]") {
+TEST_CASE("a chain of UFCS calls is rejected in linear time", "[scaling][hunt]") {
     CHECK(growth([](int count) {
         return "g: (x: int) -> int = x + 1;\nmain: () = { x := 1; std::cout << x" +
             repeat(".g()", count) + "; }\n";
-    }, 250) < 8);
+    }, 250, true) < 8);
 }
 
-TEST_CASE("an else-if chain is translated in linear time", "[scaling][hunt]") {
+TEST_CASE("an else-if chain is rejected in linear time", "[scaling][hunt]") {
     CHECK(growth([](int count) {
         auto text = std::string{"f: (x: int) -> int = {\n"};
         for (auto index = 0; index < count; ++index) {
@@ -53,7 +60,7 @@ TEST_CASE("an else-if chain is translated in linear time", "[scaling][hunt]") {
                 " { return " + std::to_string(index) + "; }\n";
         }
         return text + "    return -1;\n}\nmain: () = { }\n";
-    }, 500) < 8);
+    }, 500, true) < 8);
 }
 
 TEST_CASE("a chain of bases is translated in linear time", "[scaling][hunt]") {
@@ -176,7 +183,7 @@ TEST_CASE("many capturing function expressions in one function are translated in
     }, 250) < 8);
 }
 
-TEST_CASE("a long else-if chain is translated in linear time", "[scaling][hunt]") {
+TEST_CASE("a long else-if chain is rejected in linear time", "[scaling][hunt]") {
     CHECK(growth([](int count) {
         auto text = std::string{"f: (s: std::string) -> int = {\n    x := s;\n"};
         for (auto index = 0; index < count; ++index) {
@@ -184,7 +191,7 @@ TEST_CASE("a long else-if chain is translated in linear time", "[scaling][hunt]"
                 std::to_string(index) + "\" { return " + std::to_string(index) + "; }\n";
         }
         return text + "    return -1;\n}\n";
-    }, 150) < 8);
+    }, 300, true) < 8);
 }
 
 TEST_CASE("deeply nested parentheses are translated in quadratic time at most",
