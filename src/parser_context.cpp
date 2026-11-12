@@ -530,7 +530,14 @@ auto token_cursor::check_namespace_alias(std::size_t begin, std::size_t end) -> 
     while (at + 1 < end && is_declaration_name(token_at(at)) && token_at(at + 1).text == "::") {
         at += 2;
     }
-    if (at + 1 == end && is_declaration_name(token_at(at))) return;
+    // `_` names no namespace, so it is no component of one's name.
+    auto text = std::string{"::"};
+    for (auto index = begin; index < end; ++index) text += token_at(index).text;
+    text += "::";
+    if (at + 1 == end && is_declaration_name(token_at(at)) &&
+        text.find("::_::") == std::string::npos) {
+        return;
+    }
     if (at + 1 < end && is_declaration_name(token_at(at))) ++at;
     add_diagnostic("invalid-namespace-alias", diagnostic_severity::error,
                    token_at(std::min(at, end - 1)).span,
@@ -2341,9 +2348,14 @@ auto token_cursor::using_declaration(std::size_t& index, std::string& target) co
         ++index;
         if (!append_component()) return using_parse_result::invalid;
     }
-    // A using-declaration or using-directive names a qualified name.
+    // A using-declaration or using-directive names a qualified name, whose
+    // wildcard `_` is only its last component, after a namespace's name.
+    const auto wildcard = [&](std::string_view component) {
+        return result.starts_with(component) || result.find("::" + std::string{component}) !=
+            std::string::npos;
+    };
     if (result.find("::") == std::string::npos || index >= tokens_->size() ||
-        (*tokens_)[index].text != ";") {
+        (*tokens_)[index].text != ";" || wildcard("_::") || result == "::_") {
         return using_parse_result::invalid;
     }
     ++index;

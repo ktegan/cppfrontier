@@ -475,7 +475,7 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   at most 256 levels deep; upstream emits them in source order, where the
   Cpp1 compiler rejects the uses before them.
 - A namespace, type or type template parameter named `cpp2` or `std`, other
-  than a namespace at file scope, is `reserved-namespace-name`; upstream
+  than a namespace with a body at file scope, is `reserved-namespace-name`; upstream
   emits it, and the `cpp2::` and `std::` names of the code it hides do not
   compile.
 - A namespace declared in a function body is `local-namespace`, as a local
@@ -1454,9 +1454,10 @@ these differences.
   at the `#if`, and only the first branch's set the depth after the
   `#endif`, as if it were taken. Upstream counts every branch, and counts once when every
   branch, `#else` included, opens the same number.
-- A line that declares a qualified name as Cpp2, `a::b: namespace = { }`,
-  is Cpp2 and diagnosed (`qualified-declaration-name`); upstream copies it as
-  a Cpp1 line, which does not compile.
+- A line that declares a qualified name as Cpp2, `a::b: namespace = { }` or
+  `a::f: () -> int = 6;`, is Cpp2 and diagnosed (`qualified-declaration-name`);
+  upstream copies the first as a Cpp1 line, which does not compile, and
+  drops the second.
 - A line whose name is followed by a block comment and `:`, as
   `g /* c */ : () = ...`, begins a Cpp2 declaration; upstream reads it as
   Cpp1. So does a line that begins inside a block comment that a Cpp2 line

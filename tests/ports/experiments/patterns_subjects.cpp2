@@ -2,7 +2,7 @@
 // every case of an @adt needs no `is _` whatever the subject's passing style
 // or `const`, and also when the subject is parenthesized, a member
 // `this.m`, `(this)`, the dereference `p*` of a pointer to the type, or an
-// object a using-declaration names.
+// object named qualified, `N::kept`, or by a using-declaration.
 // flags: -experiment=patterns -experiment=adt
 Shape: @adt type = {
     Circle: (r: double);
@@ -23,6 +23,8 @@ a8: () -> int = {
     using N::kept;
     return inspect kept -> int { is Shape::Circle = 1; is Shape::Rect = 2; };
 }
+a9: () -> int = inspect N::kept -> int { is Shape::Circle = 1; is Shape::Rect = 2; };
+a10: () -> int = inspect ::N::kept -> int { is Shape::Circle = 1; is Shape::Rect = 2; };
 H: type = {
     s: Shape = Shape::Circle(1.0);
     g: (this) -> int = inspect this.s -> int { is Shape::Circle = 1; is Shape::Rect = 2; };
@@ -36,5 +38,5 @@ main: () = {
     c: Shape = Shape::Circle(1.0);
     r: Shape = Shape::Rect(1.0, 2.0);
     h: H = ();
-    std::cout << a1(c) << a2(Shape::Rect(1.0, 1.0)) << a3(r) << a4(r) << a5(c&) << a6(r&) << a7() << a8() << h.g() << K(K::B()).f() << "\n";
+    std::cout << a1(c) << a2(Shape::Rect(1.0, 1.0)) << a3(r) << a4(r) << a5(c&) << a6(r&) << a7() << a8() << a9() << a10() << h.g() << K(K::B()).f() << "\n";
 }

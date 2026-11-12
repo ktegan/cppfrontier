@@ -112,7 +112,8 @@ p2.cpp2(8) unsigned int fnv1a(cpp2::impl::in<std::basic_string_view<char> >): Ar
 - An operation is checked when all its operands are known integers:
   - integer literals;
   - names declared with an integer type, or locals deduced from a known
-    integer initializer (`i := 1`);
+    integer initializer (`i := 1`), also when qualified (`limits::max`) or
+    named by a using-declaration (`using limits::max;`);
   - data members declared with an integer type, named in a member function
     as `x`, `this.x` or `that.x`, so the `+`, `-`, `+=` and `-=` that
     `@quantity` generates are checked like its `*`. A member of any other

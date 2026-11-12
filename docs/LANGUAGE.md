@@ -48,8 +48,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   so a user declaration would give one spelling two meanings. For the same
   reason a namespace, type or type template parameter named `cpp2` or `std`
   is `reserved-namespace-name`, since it would hide the namespace that the
-  Cpp1 code names; a namespace at file scope reopens it, and an object or
-  function does not hide a namespace before `::`.
+  Cpp1 code names; a namespace with a body at file scope reopens it (a
+  namespace alias there does not), and an object or function does not hide
+  a namespace before `::`.
 - **Fundamental aliases.** Exactly the aliases of common.md "Fundamental data
   types" are keywords, `uint` included, so none can be declared as a name
   unless escaped (`cpp1-keyword-name`, as a template parameter too);
@@ -131,7 +132,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   to one, `sizeof(Z)`, is defined in source order, after
   that type's definition, and before an earlier type or function that it
   constrains.
-- **Using and namespace aliases.** `using M::_;` may precede the definition of `M`: a
+- **Using and namespace aliases.** A using-directive and a namespace alias
+  name a namespace, and a using-declaration names a member that is not one;
+  naming a Cpp2 declaration of another kind is `invalid-using-declaration` or
+  `invalid-namespace-alias`, in every scope, as is a namespace alias
+  that names itself through namespace aliases. `using M::_;` may precede the definition of `M`: a
   namespace that a using-directive or a namespace alias names is declared
   first, and a namespace alias named earlier in its namespace is declared
   before that use, as a constant is. A namespace-scope using-directive
@@ -1214,10 +1219,12 @@ leaves open.
 
 - **`using` lines.** A `using` line is Cpp2 exactly in the documented forms
   `using a::b;` and `using a::_;`.
-- **Qualified declarations.** A line that declares a qualified name as Cpp2,
-  `a::b: namespace`, `a::t: type`, `a::t: <T>`, `a::m: @`, or `a::x :=`, is
+- **Qualified declarations.** A line that begins a declaration of a
+  qualified name, `a::b: namespace`, `a::f: () = ...` or `a::x: int = 1;`, is
   Cpp2, so it is `qualified-declaration-name`, as such a declaration is
-  after another Cpp2 one on its line.
+  after another Cpp2 one on its line; no Cpp1 line outside brackets begins
+  with a qualified name and `:`, other than one continuing a line that ends
+  in an operator such as `?`, which is Cpp1.
 - **Byte order mark.** A leading UTF-8 byte order mark is skipped.
 - **Includes.** `#include "x.h2"` includes the generated `x.h`, also when a
   comment follows it on its line. Every `#include` line is copied, each

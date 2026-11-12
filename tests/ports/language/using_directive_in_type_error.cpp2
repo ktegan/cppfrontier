@@ -2,9 +2,10 @@
 // using-directive only in a namespace or a function, so `using std::_;` in a
 // type, nested or templated, is diagnosed at the directive. Upstream emits
 // `using namespace std;` in the class, which the Cpp1 compiler reports as a
-// missing nested-name-specifier.
-// expect-error: (9,5): error: a type cannot contain a using-directive - write 'using std::name;' for each name, or qualify the names
-// expect-error: (12,9): error: a type cannot contain a using-directive - write 'using std::chrono::name;' for each name, or qualify the names
+// missing nested-name-specifier. A using-declaration of a namespace member
+// is not the fix, since a type's using-declaration names a member of a base.
+// expect-error: (10,5): error: a type cannot contain a using-directive - qualify the names, or write 'using std::_;' in the enclosing namespace or a function body
+// expect-error: (13,9): error: a type cannot contain a using-directive - qualify the names, or write 'using std::chrono::_;' in the enclosing namespace or a function body
 t: type = {
     using std::_;
     f: (this) -> string = "x";

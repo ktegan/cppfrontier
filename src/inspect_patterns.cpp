@@ -133,7 +133,11 @@ private:
             entry = type == nullptr ? nullptr
                                     : scopes_.member(*type, spelling(text, name.children[1]));
         }
-        else if (name.kind == expression_kind::name && name.last == name.first + 1) {
+        else if (name.kind == expression_kind::name &&
+                 std::all_of(text.tokens.begin() + name.first, text.tokens.begin() + name.last,
+                     [](const auto& token) {
+                         return token.kind == expression_token_kind::identifier || token.text == "::";
+                     })) {
             if (!dereferenced && is_this(name)) {
                 const auto* type = scopes_.enclosing_type(point);
                 const auto found = type == nullptr ? sum_types_.end()

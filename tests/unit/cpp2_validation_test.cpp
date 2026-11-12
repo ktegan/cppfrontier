@@ -1150,10 +1150,31 @@ TEST_CASE("a declared name is not qualified", "[validation][recovery][hunt]") {
                        "qualified-declaration-name", 2, 1));
     CHECK(rejects_once("a::t: type = { }\n", "qualified-declaration-name", 1, 1));
     CHECK(rejects_once("a::x := 1;\n", "qualified-declaration-name", 1, 1));
+    CHECK(rejects_once("a: namespace = { }\na::f: () -> int = 6;\n", "qualified-declaration-name",
+                       2, 1));
+    CHECK(rejects_once("a: namespace = { }\na::x: int = 3;\n", "qualified-declaration-name", 2, 1));
+    // A line that continues a Cpp1 line ending in `?` is Cpp1.
+    CHECK(!translates("namespace a { int x = 1; }\nint y = 2;\nint z = true ?\n  a::x : y;\n"
+                      "main: () = std::cout << z;\n").has_errors());
     CHECK(rejects_once("a::t: <T> type = { }\n", "qualified-declaration-name", 1, 1));
     CHECK(rejects_once("f: (x::y) = { }\n", "invalid-parameter-declaration", 1, 5));
     CHECK(rejects_once("main: () = {\n    for (1, 2) do (a::b) { }\n}\n",
                        "invalid-for-parameter", 2, 19));
+}
+
+TEST_CASE("a namespace declares no base", "[validation][hunt]") {
+    CHECK(rejects_once("N: namespace = {\n    this: int = 1;\n}\n", "invalid-base", 2, 5));
+}
+
+TEST_CASE("the wildcard '_' is only the last part of a using-directive", "[validation][hunt]") {
+    CHECK(rejects_once("M: namespace = { }\nusing M::_::_;\n", "invalid-using-declaration", 2, 1));
+    CHECK(rejects_once("M: namespace = { }\nusing M :: _ :: x;\n", "invalid-using-declaration", 2, 1));
+    CHECK(rejects_once("using _::x;\n", "invalid-using-declaration", 1, 1));
+    CHECK(rejects_once("using ::_;\n", "invalid-using-declaration", 1, 1));
+    CHECK(rejects_once("main: () = {\n    using M::_::x;\n}\n", "invalid-using-declaration", 2, 5));
+    CHECK(rejects_once("M: namespace = { }\nA: namespace == M::_;\n", "invalid-namespace-alias", 2, 17));
+    CHECK(rejects_once("M: namespace = { }\nA: namespace == M :: _;\n", "invalid-namespace-alias", 2, 17));
+    CHECK(rejects_once("A: namespace == _;\n", "invalid-namespace-alias", 1, 17));
 }
 
 TEST_CASE("a '{' after a declared type is missing its '='", "[validation][recovery][hunt]") {

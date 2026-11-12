@@ -3106,16 +3106,38 @@ auto qualify_names(const std::string& text, const std::vector<const ir_declarati
             previous != "::" && previous != "." &&
             std::none_of(hidden.begin(), hidden.end(),
                          [&](const template_parameter& value) { return value.name == token.text; });
-        for (auto scope = path.size(); qualifies && scope-- > 0;) {
-            const auto declares = [&](const ir_declaration* block) {
-                return std::any_of(block->members.begin(), block->members.end(),
-                                   [&](const ir_declaration& member) {
+        // Whether `block` declares the name, or a using-declaration in it
+        // names it, or a using-directive in it names a namespace declared
+        // beside it that does, as qualified lookup in the block's namespace
+        // finds each of these.
+        const auto declares = [&](const auto& self, const ir_declaration* block,
+                                  const std::vector<const ir_declaration*>& siblings,
+                                  int depth) -> bool {
+            return std::any_of(block->members.begin(), block->members.end(),
+                               [&](const ir_declaration& member) {
+                if (member.kind != declaration_kind::using_declaration) {
                     return member.name == token.text &&
                         (member.kind == declaration_kind::type ||
                          member.kind == declaration_kind::namespace_node || !member.alias.empty());
+                }
+                if (member.using_name.ends_with("::" + token.text)) return true;
+                const auto nominated = member.using_name.substr(
+                    0, member.using_name.size() - std::min<std::size_t>(3, member.using_name.size()));
+                if (!member.using_name.ends_with("::_") || depth > 8) return false;
+                return std::any_of(siblings.begin(), siblings.end(), [&](const auto* sibling) {
+                    return std::any_of(sibling->members.begin(), sibling->members.end(),
+                                       [&](const ir_declaration& value) {
+                        return value.kind == declaration_kind::namespace_node &&
+                            value.alias.empty() && value.name == nominated &&
+                            self(self, &value, {&value}, depth + 1);
+                    });
                 });
-            };
-            if (std::any_of(blocks[scope].begin(), blocks[scope].end(), declares)) {
+            });
+        };
+        for (auto scope = path.size(); qualifies && scope-- > 0;) {
+            if (std::any_of(blocks[scope].begin(), blocks[scope].end(), [&](const auto* block) {
+                    return declares(declares, block, blocks[scope], 0);
+                })) {
                 result += qualified_name(std::span{path}.first(scope + 1)) + "::";
                 break;
             }
