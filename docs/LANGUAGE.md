@@ -122,10 +122,17 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Using and namespace aliases.** `using M::_;` may precede the definition of `M`: a
   namespace that a using-directive or a namespace alias names is declared
   first, and a namespace alias named earlier in its namespace is declared
-  before that use, as a constant is. A declaration after a
-  using-directive, in its namespace or one enclosing it, that moves ahead of
-  an earlier use moves the directive ahead first, so its names are found as
-  in source order. A using-declaration of another name, `using M::T;`, named
+  before that use, as a constant is. A namespace-scope using-directive
+  applies to its whole namespace, its other blocks and the namespaces in
+  it, as upstream emits it at the top of the namespace: it is emitted ahead
+  of every declaration, after the namespaces it names, so signatures, type
+  members and bodies before it find its names too. One that names a
+  namespace alias or a namespace that a Cpp1 line after the leading lines
+  may declare, and a Cpp1 `using namespace M;` line, apply from where they
+  appear, and a declaration after one, in its namespace or one enclosing
+  it, that moves ahead of an earlier use moves it ahead first. In a function
+  body a using-directive applies from where it appears to the end of its
+  block, as in Cpp1. A using-declaration of another name, `using M::T;`, named
   earlier in its namespace is declared before that use, as a constant is; a
   concept that names a using-declaration's name is defined in source order,
   and a type whose template head or `requires` clause names one is declared

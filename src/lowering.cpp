@@ -4585,11 +4585,12 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     // Function declarations whose signatures name no Cpp2 type or concept,
     // namespace-scope object, namespace alias, using-declaration, function that
     // is not hoisted, or anything Cpp1 lines declare or may declare, and that
-    // follow no using-directive, are hoisted ahead of all type definitions; the rest
-    // wait in source order for the names they may need.
+    // follow no using-directive emitted in place, are hoisted ahead of all type
+    // definitions; the rest wait in source order for the names they may need.
     auto unhoisted_names = cpp1_declared_names(source);
-    // The first line of a using-directive, `using namespace n;` or `using n::_;`,
-    // and the innermost namespace that each, or a namespace alias, names.
+    // The first line of a using-directive emitted in place, `using namespace n;`
+    // or `using n::_;`, and the innermost namespace that each, or a namespace
+    // alias, names.
     auto directive_line = std::numeric_limits<std::uint32_t>::max();
     auto directive_namespaces = std::set<std::string>{};
     const auto add_directive_namespace = [&](std::string_view target) {
@@ -4617,14 +4618,17 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             add_directive_namespace(text.substr(0, text.find_first_of(" \t;")));
         }
     }
-    // The names that using-declarations declare.
+    // The names that using-declarations declare, the namespace-scope
+    // using-directives `using n::_;` and the namespace aliases.
     auto using_names = std::set<std::string>{};
+    auto cpp2_directives = std::vector<const ir_declaration*>{};
+    auto namespace_aliases = std::set<std::string>{};
     const auto collect_hoisting_limits = [&](const auto& self,
                                              const ir_declaration& declaration) -> void {
         if (declaration.kind == declaration_kind::using_declaration) {
             const auto last = using_declared_name(declaration);
             if (last == "_") {
-                directive_line = std::min(directive_line, declaration.span.begin.line);
+                cpp2_directives.push_back(&declaration);
                 const auto& target = declaration.using_name;
                 add_directive_namespace(std::string_view{target}.substr(0, target.size() - 3));
             }
@@ -4638,6 +4642,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         // A namespace alias, like a using-directive, needs its namespace declared.
         if (!declaration.alias.empty()) {
             unhoisted_names.insert(declaration.name);
+            namespace_aliases.insert(declaration.name);
             add_directive_namespace(declaration.alias);
         }
         for (const auto& member : declaration.members) self(self, member);
@@ -4736,6 +4741,34 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         for (const auto& named : declaration.named_returns) own.insert(named.value.name);
         return names_cpp1(declaration.span.begin.line, signature_names(declaration, true), own);
     };
+    // A namespace-scope using-directive is emitted before every declaration, so
+    // that each in its namespace finds the names it makes visible, unless it
+    // names a namespace alias or what a Cpp1 line after the leading lines may
+    // declare; then it stays in place.
+    auto early_directives = std::set<const ir_declaration*>{};
+    for (const auto* directive : cpp2_directives) {
+        auto names = std::set<std::string>{};
+        auto target = std::string_view{directive->using_name};
+        for (target.remove_suffix(3); !target.empty();) {
+            const auto separator = target.find("::");
+            auto name = target.substr(0, separator);
+            if (constexpr auto escape = std::string_view{"__identifier__"};
+                name.starts_with(escape) && name.size() > escape.size()) {
+                name.remove_prefix(escape.size());
+            }
+            if (!name.empty()) names.emplace(name);
+            target.remove_prefix(separator == std::string_view::npos ? target.size() : separator + 2);
+        }
+        const auto line = directive->span.begin.line;
+        const auto names_alias = std::ranges::any_of(names,
+            [&](const auto& name) { return namespace_aliases.contains(name); });
+        if (names_alias || names_cpp1(line, names, {})) {
+            directive_line = std::min(directive_line, line);
+        }
+        else {
+            early_directives.insert(directive);
+        }
+    }
     // Each name of a function that is not hoisted becomes unhoisted in turn,
     // with the functions whose signatures name it.
     auto hoisted = std::set<const ir_declaration*>{};
@@ -6849,6 +6882,43 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             }
         }
     };
+    // The using-directives emitted first, after the namespaces they may name.
+    if (!early_directives.empty()) {
+        const auto declare = [&](const auto& self, const ir_declaration& declaration) -> std::string {
+            auto inner = std::string{};
+            for (const auto& member : declaration.members) {
+                if (is_namespace(member)) inner += self(self, member);
+            }
+            return inner.empty() && !directive_namespaces.contains(declaration.name)
+                ? std::string{} : namespace_head(declaration.name) + " { " + inner + "} ";
+        };
+        auto namespaces = std::string{};
+        for (const auto& declaration : program.declarations) {
+            if (is_namespace(declaration)) namespaces += declare(declare, declaration);
+        }
+        if (!namespaces.empty()) output.add_raw(namespaces + "\n");
+        const auto emit_directives = [&](const auto& self, const ir_declaration& declaration,
+                                         std::vector<const ir_declaration*>& path) -> void {
+            if (early_directives.contains(&declaration)) {
+                moved_objects.insert(&declaration);
+                auto result = line_text{};
+                result.begin_line(declaration.span.begin.line, declaration.span.end.line);
+                for (const auto* space : path) result += namespace_head(space->name) + " { ";
+                result += render_using(declaration.using_name);
+                for (std::size_t level = 0; level < path.size(); ++level) result += " }";
+                result += "\n";
+                output.add_raw(std::move(result));
+            }
+            if (!is_namespace(declaration)) return;
+            path.push_back(&declaration);
+            for (const auto& member : declaration.members) self(self, member, path);
+            path.pop_back();
+        };
+        auto path = std::vector<const ir_declaration*>{};
+        for (const auto& declaration : program.declarations) {
+            emit_directives(emit_directives, declaration, path);
+        }
+    }
     for (const auto& declaration : program.declarations) {
         output.add_raw(render_type_declarations(render_type_declarations, declaration,
                                                 type_stage::early));
