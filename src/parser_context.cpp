@@ -988,7 +988,8 @@ auto token_cursor::diagnose_cpp1_declaration(std::size_t begin, std::size_t end,
             break;
         }
     }
-    if (at == first) return std::nullopt;
+    // A type ends with a name, not with `::` before a keyword, as in `std::move(a, b, c);`.
+    if (at == first || text(at - 1) == "::") return std::nullopt;
     // A Cpp1 declarator: `const` and `volatile` after the type, `*`, `&` and `&&`.
     const auto declarator = at;
     while (at < end && (word(at, "const") || word(at, "volatile") || text(at) == "&" ||

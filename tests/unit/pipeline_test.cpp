@@ -2257,6 +2257,8 @@ TEST_CASE("std::move of one argument and std::forward are reported as upstream d
                     "1:43: " + move_message));
     CHECK(has_error(error_lines("f: (inout v: std::vector<int>) -> _ = std::move(v[f(1, 2)]);\n"),
                     "1:39: " + move_message));
+    CHECK(has_error(error_lines("f: () -> _ = std::move(std::pair<int, int>(1, 2));\n"),
+                    "1:14: " + move_message));
     CHECK(has_error(error_lines("f: (forward x: _) -> _ = g(std::forward<decltype(x)>(x));\n"),
                     "1:28: std::forward is not needed in Cpp2 - use 'forward' "
                     "parameters/arguments instead"));
@@ -2266,6 +2268,12 @@ TEST_CASE("std::move of one argument and std::forward are reported as upstream d
                       "g: (copy s: std::string) -> std::string = (move s);\n"
                       "h: () -> std::forward_list<int> = ();\n"
                       "auto k(int x) { return std::move(x); }\n").empty());
+    // A statement that calls a qualified `move` is not a Cpp1 declaration.
+    CHECK(error_lines("N: namespace = { move: (x: int) = { _ = x; } }\n"
+                      "f: (a: std::vector<int>, inout b: std::vector<int>) = {\n"
+                      "    std::move(a.begin(), a.end(), b.begin());\n"
+                      "    N::move(1);\n"
+                      "}\n").empty());
 }
 
 TEST_CASE("forward returns cannot return references into locals or by-value parameters",

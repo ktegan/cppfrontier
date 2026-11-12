@@ -231,6 +231,11 @@ auto validate_cpp1_words(const token_list& tokens, std::vector<diagnostic>& diag
                             at = *inner;
                         }
                     }
+                    else if (text(at) == "<" && tokens[at - 1].kind == token_kind::identifier) {
+                        if (const auto inner = parser_detail::angle_close(tokens, at, *close)) {
+                            at = *inner;
+                        }
+                    }
                 }
                 if (arguments == 1) {
                     add(value, "cpp1-std-move", "std::move(one_argument) is not needed in Cpp2 "
