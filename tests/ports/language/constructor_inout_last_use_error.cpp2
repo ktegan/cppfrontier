@@ -1,0 +1,32 @@
+// Source: functions.md (definite last use). A construction calls a
+// constructor of the type, so a last use passed to its `inout` parameter is
+// `inout-last-use` as for a function: `T(b)`, `:T = c`, a declaration
+// `r: T = (d, 1)`, an assignment `r = e` (by the assignment generated from
+// the constructor), an `out` parameter's `o = z`, and a member set from a
+// constructor's parameter.
+// expect-error: constructor_inout_last_use_error.cpp2(20,48): error: 'x' is passed 'inout' at its last use
+// expect-error: constructor_inout_last_use_error.cpp2(22,34): error: 'z' is passed 'inout' at its last use
+// expect-error: constructor_inout_last_use_error.cpp2(25,11): error: 'b' is passed 'inout' at its last use
+// expect-error: constructor_inout_last_use_error.cpp2(27,14): error: 'c' is passed 'inout' at its last use
+// expect-error: constructor_inout_last_use_error.cpp2(29,13): error: 'd' is passed 'inout' at its last use
+// expect-error: constructor_inout_last_use_error.cpp2(31,9): error: 'e' is passed 'inout' at its last use
+T: type = {
+    public v: int = 0;
+    operator=: (out this, inout x: int) = { v = x; x = 0; }
+    operator=: (out this, inout x: int, y: int) = { v = x + y; x = 0; }
+}
+H: type = {
+    public t: T;
+    operator=: (out this, copy x: int) = { t = x; }
+}
+make: (out o: T) = { z := 3; o = z; }
+main: () = {
+    b := 1;
+    _ = T(b);
+    c := 2;
+    _ = :T = c;
+    d := 3;
+    r: T = (d, 1);
+    e := 4;
+    r = e;
+}

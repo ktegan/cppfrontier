@@ -20,7 +20,8 @@ With the experiment, a last use that is a whole call argument, `f(x)`, is
 moved only when the callee is known to take it by value or rvalue
 reference: `f` names functions of this program, or an object of a deduced
 type that a function expression initializes, `f := :(move s: std::string) = ...`,
-or is a function expression called where it appears,
+or is a function expression called where it appears, or `f` is a type of
+this program, as `T(x)`, whose constructors are its overloads,
 and every overload viable for the argument count has a `copy`, `move` or
 `forward` parameter in that position. Under UFCS the object of `x.f()` is the first argument: it is
 moved when `f` is a member function of `x`'s type that takes `move this`,
@@ -28,8 +29,8 @@ or a function whose first parameter is `copy`, `move` or `forward`, and so
 is the implicit `this` of an unqualified member call `f()` in a `move this`
 function. Any other call argument is a use that is not moved. `move x` still asks for a
 move. A last use that is
-not a call argument, such as `x + y`, `y := x;` or `return x;`, still
-moves.
+not a call argument, such as `x + y`, `y := x;`, `:T = x` or `return x;`,
+still moves.
 
 ## Why it is useful
 
