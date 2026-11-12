@@ -226,7 +226,7 @@ something that upstream rejects or miscompiles.
 
 | Area | Evidence | Behavior |
 |---|---|---|
-| `p as *D` downcast | `shapes.cpp2`; expressions.md lists `pb as *D` as `dynamic_cast<D*>(pb)` | Both translators lower to `cpp2::impl::as_<D*>(p)`, and `cpp2util.h` static_asserts on the pointer conversion, so the Cpp1 does not compile. A reference cast `p* as D` works. |
+| `p as *D` downcast | `shapes.cpp2`, `as_pointer_downcast.cpp2`; expressions.md lists `pb as *D` as `dynamic_cast<D*>(pb)` | Both translators lower to `cpp2::impl::as_<D*>(p)`. Upstream's `cpp2util.h` static_asserts on the pointer conversion, so the Cpp1 does not compile; the patched runtime makes it `dynamic_cast<D*>(p)` for a pointer to a polymorphic base of `D`. A reference cast `p* as D` works in both. |
 | `inspect` as an expression body | `optional_expected.cpp2`, `enums_unions.cpp2` | `f: (o) -> std::string = inspect o -> std::string { ... };` is rejected upstream: "(temporary alpha limitation) cppfront is still learning 'inspect' - only inspect expressions are currently supported". cppfrontier accepts it. |
 | `x is std::integral` | expressions.md lists `x is std::integral` as a static concept query | A concept declared in Cpp1 cannot be told from a type or template without Cpp1 lookup, and Cpp1 cannot pass a concept as a template argument, so both translators emit `cpp2::impl::is<std::integral>(x)`, which does not compile. A concept declared in Cpp2 works (`is_concept.cpp2`), as does a parameter constraint `x: _ is std::integral`. |
 | `inspect this -> T` | `enums_unions.cpp2` | Upstream reads `this -> int` as a member access: "'this' is not a pointer - write 'this.int'". `inspect (this) -> int` works in both. |
