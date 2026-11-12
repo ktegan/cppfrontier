@@ -114,7 +114,8 @@ vector it is iterating over.
   first argument, so `t.bump(t.m)` conflicts when `bump` takes
   `inout this`. Inside a member function, an unqualified call to another
   member takes the implicit `this` as its receiver. A qualified callee,
-  `N::g(n, n)`, is checked like an unqualified one. The receiver binds
+  `N::g(n, n)`, is checked like an unqualified one, and a call `T(x, x)` of
+  a type declared here calls its constructors, which have no receiver. The receiver binds
   `this` of a member function of its type when it has one, and otherwise
   the first parameter of the function that lookup finds, as in
   [`linear`](linear.md#rules-and-diagnostics). Its type is known as in
