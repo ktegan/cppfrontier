@@ -139,8 +139,9 @@ in `store` again.
   lookup finds, so a `move this` member function such as
   `release: (move this)` moves it.
 - Otherwise the mention is a use that is not moved: a Cpp1 callee, a
-  member function name, an `in`, `inout` or `out` parameter (or `this`),
-  or overloads that disagree.
+  function whose name a Cpp1 line or directive holds, which may declare
+  another overload, a member function name, an `in`, `inout` or `out`
+  parameter (or `this`), or overloads that disagree.
 - `move x` moves explicitly. A last use outside a call argument moves as by
   default.
 - The experiment adds no diagnostics.

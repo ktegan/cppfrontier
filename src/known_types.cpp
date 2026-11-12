@@ -355,9 +355,10 @@ auto known_types::callees(const expression_text& text, const expression& call,
     const auto receiver = found.receiver;
     result.receiver = receiver;
     const auto& functions = found.functions;
-    result.unseen_function = found.unseen_function ||
-        (!functions.empty() && functions.front()->scope != declaration_scope::type_scope &&
-         cpp1_words_.contains(functions.front()->name));
+    result.cpp1_named = !functions.empty() &&
+        functions.front()->scope != declaration_scope::type_scope &&
+        cpp1_words_.contains(functions.front()->name);
+    result.unseen_function = found.unseen_function || result.cpp1_named;
     const auto arguments = call.children.size() - 1;
     for (const auto* function : functions) {
         const auto& parameters = function->parameters;

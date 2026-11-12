@@ -366,8 +366,9 @@ public:
 
     // Whether the call that `value` is a whole argument of passes it by
     // `copy`, `move` or `forward`: every candidate of the call, and at least
-    // one, has such a parameter there, a parameter pack for `xs...`.
-    // The callee `f` of `f()` passes the implicit `this` of a member function.
+    // one, has such a parameter there, a parameter pack for `xs...`, and no
+    // Cpp1 line may declare another overload. The callee `f` of `f()` passes
+    // the implicit `this` of a member function.
     [[nodiscard]] auto passes_by_value(const mention& value, scope_point point) const -> bool {
         const auto by_value = [&](const parameter& found) {
             return (found.is_variadic || !value.spread) &&
@@ -375,11 +376,11 @@ public:
                  found.passing == passing_style::move ||
                  found.passing == passing_style::forward);
         };
-        if (value.callee_of != nullptr) {
-            return types_.callees(*value.text, *value.callee_of, point).all_bind(0, by_value);
-        }
-        if (value.call == nullptr) return false;
-        return types_.callees(*value.text, *value.call, point).all_bind(value.argument, by_value);
+        const auto* call = value.callee_of != nullptr ? value.callee_of : value.call;
+        if (call == nullptr) return false;
+        const auto candidates = types_.callees(*value.text, *call, point);
+        return !candidates.cpp1_named &&
+            candidates.all_bind(value.callee_of != nullptr ? 0 : value.argument, by_value);
     }
 
     // Whether every candidate of the call that `value` is a whole argument

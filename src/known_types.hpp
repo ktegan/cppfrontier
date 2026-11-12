@@ -33,6 +33,9 @@ struct call_candidates final {
     // The call may take a function that `functions` omits: a member of a
     // receiver's type of Cpp1 code, or an overload that a Cpp1 line may declare.
     bool unseen_function = false;
+    // A Cpp1 line or directive holds the function's name, so it may declare
+    // an overload that `functions` omits.
+    bool cpp1_named = false;
 
     // The parameter of `function` that argument `argument` binds, or null.
     [[nodiscard]] auto parameter_for(const ir_declaration& function, std::size_t argument) const
