@@ -1100,6 +1100,10 @@ these differences.
   `i64` without one, `u64` for `@flag_enum`), so `@enum<u64>` holds the whole
   `u64` range. Upstream truncates a value outside the underlying type and
   leaves a negative value to the Cpp1 compiler.
+- An `@enum`, `@flag_enum` or `@quantity` type may have the name of a
+  parameter or local of the functions it generates (`s`, `x`, `ret`, `k`,
+  `q`); a parameter followed by the type's name is renamed. Upstream rejects
+  most such names or emits Cpp1 that does not compile.
 - `@hashable` reads each data member as `this.m`, so a member named `ret`, as
   the generated hash's local is, is hashed; upstream hashes the local.
 - A `@union` that is also `@hashable`, in either order, is `hashable-union`,
