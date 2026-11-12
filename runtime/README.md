@@ -7,7 +7,7 @@ change the runtime too; the others are this project's own. `cpp2try.h` holds
 the `try-operator` experiment's `cpp2::try_hold` and `cpp2::try_failure`
 (docs/EXPERIMENTS.md), included when lowering hoists a `?` operand.
 
-Differences from upstream in `cpp2util.h`. The first fourteen are collected in
+Differences from upstream in `cpp2util.h`. The first fifteen are collected in
 `upstream.patch` for submission upstream, the rest in `experiments.patch`;
 `tools/runtime-patches.sh` checks that the patches reproduce the headers:
 
@@ -64,6 +64,11 @@ Differences from upstream in `cpp2util.h`. The first fourteen are collected in
   both bounds to, so `start ..< 5` for an `i64 start` compiles; upstream's
   template constructor delegates to itself when the last's type is not the
   common type.
+- `range`'s iterator subtracts as `end - begin` is the range's size, so
+  `std::distance` and a container constructed from two iterators work, and
+  `n + it` is `it + n`; the iterators of `range` and `args` step back on
+  `it--`. Upstream's `end - begin` is the negated size, its `n + it` does not
+  compile, and its `it--` steps forward.
 - `pb as *D` for a pointer `pb` to a polymorphic base of `D` is
   `dynamic_cast<D*>(pb)`, as expressions.md's table says; upstream's `as_`
   rejects it as an unsafe pointer conversion, and its `as` compares the

@@ -1,0 +1,33 @@
+// Source: written for cppfrontier. Exercises: an inspect subject that refers
+// into a temporary, a member returned by `forward` from an object that the
+// subject creates. The temporary lives until the full-expression holding the
+// inspect ends, so the alternatives see it alive. Upstream binds the subject
+// to a reference inside its lambda, so the temporary is destroyed before the
+// alternatives are tested.
+
+live: int = 0;
+
+Tracked: type = {
+    public v: std::variant<int, std::string> = std::string("text");
+    operator=: (out this) = { live++; }
+    operator=: (out this, that) = { v = that.v; live++; }
+    operator=: (move this) = { live--; }
+    get: (this) -> forward std::variant<int, std::string> = v;
+}
+
+describe: <T> (t: T) -> std::string = inspect t.get() -> std::string {
+    is std::string = "a string, (live)$ live";
+    is _ = "other";
+};
+
+main: () = {
+    r := inspect Tracked().get() -> std::string {
+        is int = "an int";
+        is std::string = "a string, (live)$ live";
+        is _ = "other";
+    };
+    std::cout << r << "\n";
+    std::cout << describe(Tracked()) << "\n";
+    std::cout << inspect Tracked().get() -> std::size_t { is std::string = live; is _ = 0u; } << "\n";
+    std::cout << live << "\n";
+}
