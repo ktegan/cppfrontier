@@ -177,6 +177,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   declares it with the types, where it does not compile.
 - A using-directive may precede the namespace it names, which is declared
   first; upstream emits the directive before any declaration of it.
+- A using-declaration of a type, alias or constant moves ahead of an earlier
+  member of its namespace that names it; upstream emits it in source order.
 - A `==` (constexpr) function that names no Cpp2 type declared after it and no
   later function is defined at its source position, so a file-scope Cpp1 `static_assert` after
   it can call it (#1074).
@@ -503,6 +505,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - In a `@cpp1_rule_of_zero` type without a constructor, a base initializer
   other than `()`, `this: B = (7);`, is `rule-of-zero-base-initializer`,
   since Cpp1's default constructor never runs it. Upstream drops it.
+- A parameter of an `operator=` named as a name that a default initializer
+  it evaluates uses, `y: int = k;` with `operator=: (out this, k: int)`, is
+  `parameter-hides-default`. Upstream's generated assignment then assigns the
+  parameter.
 - In a constructor or assignment, a `Base = value;` or `member = _;`
   statement after the leading statements that set the bases and data members
   in declaration order (types.md "memberwise operator="), or in a nested

@@ -55,10 +55,10 @@ struct call_candidates final {
 // values and the callees of calls. A type is known when it is written, other
 // than `_`, or deduced from an initializer whose type is known: a literal,
 // `:T = v`, `x as T`, `T(...)` for a type of this translation unit, a call of
-// a function of it with a written return type, or a name or member of known
-// type. A range-for parameter has the element type of a range of type
-// `std::C<T, ...>` for a standard container `C`, and a destructuring binding
-// its template argument of a `std::pair` or `std::tuple`.
+// a function of it with a written return type that its overloads share, or a
+// name or member of known type. A range-for parameter has the element type of
+// a range of type `std::C<T, ...>` for a standard container `C`, and a
+// destructuring binding its template argument of a `std::pair` or `std::tuple`.
 class known_types final {
 public:
     known_types(const ir_program& program, const scope_model& scopes);
@@ -83,7 +83,8 @@ public:
     // may be `unseen_function` instead.
     [[nodiscard]] auto callees(const expression_text& text, const expression& call,
                                scope_point point) const -> call_candidates;
-    // The functions of this translation unit, declared in one scope, that `found` names.
+    // The functions of this translation unit that `found` names with the
+    // declarations of its name in its scope, using-declarations included.
     [[nodiscard]] auto overloads(const scope_model::entry* found) const
         -> std::vector<const ir_declaration*>;
 
@@ -110,6 +111,9 @@ private:
         -> std::optional<known_type>;
     [[nodiscard]] auto type_of(const expression_text& text, const expression& node,
                                scope_point point, int depth) const -> std::optional<known_type>;
+    // The functions the entries of an overload set declare or name.
+    [[nodiscard]] auto functions_of(const std::vector<const scope_model::entry*>& set) const
+        -> std::vector<const ir_declaration*>;
     // The overloads a call's callee names, of any number of parameters.
     [[nodiscard]] auto callee_functions(const expression_text& text, const expression& callee,
                                         scope_point point, int depth) const -> call_candidates;

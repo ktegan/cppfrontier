@@ -125,7 +125,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   before that use, as a constant is. A declaration after a
   using-directive, in its namespace or one enclosing it, that moves ahead of
   an earlier use moves the directive ahead first, so its names are found as
-  in source order. A
+  in source order. A using-declaration of another name, `using M::T;`, named
+  earlier in its namespace is declared before that use, as a constant is; a
+  concept that names a using-declaration's name is defined in source order,
+  and a type whose template head or `requires` clause names one is declared
+  with its definition. A
   using-declaration `using M::f;` of a Cpp2 function is declared where it
   appears; when an `f` declared after it is declared in source order, as
   one whose signature names a type is, it waits until each such `f` is
@@ -1036,7 +1040,14 @@ leaves open.
   compile-time context and a member function call are not reads.
   A skipped `member = _;` or `Base = _;` takes the default initializer; one
   without a default initializer is `member-not-initialized`, since only an
-  assignment (`inout this`) may leave a member as it is.
+  assignment (`inout this`) may leave a member as it is. An assignment, the
+  one generated from `(out this, ...)` included, evaluates a default
+  initializer in its body, as does a constructor for a base, for a member a
+  helper holds or after its preconditions, so a parameter or template
+  parameter of it named as a name the initializer uses, other than after
+  `.`, `..` or `::` or as one the initializer declares, would hide that name:
+  `y: int = k;` with `operator=: (out this, k: int)` is
+  `parameter-hides-default`.
 - **`unevaluated` contracts** are never evaluated and emit nothing, so only
   their grammar is checked: nothing they mention is a read or a use, as in
   `pre<unevaluated>(x > 0)` on an `out` parameter `x`, or

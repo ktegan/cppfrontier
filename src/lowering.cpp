@@ -4617,6 +4617,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             add_directive_namespace(text.substr(0, text.find_first_of(" \t;")));
         }
     }
+    // The names that using-declarations declare.
+    auto using_names = std::set<std::string>{};
     const auto collect_hoisting_limits = [&](const auto& self,
                                              const ir_declaration& declaration) -> void {
         if (declaration.kind == declaration_kind::using_declaration) {
@@ -4626,7 +4628,10 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 const auto& target = declaration.using_name;
                 add_directive_namespace(std::string_view{target}.substr(0, target.size() - 3));
             }
-            else unhoisted_names.insert(last);
+            else {
+                unhoisted_names.insert(last);
+                using_names.insert(last);
+            }
         }
         if (declaration.kind == declaration_kind::object) unhoisted_names.insert(declaration.name);
         if (declaration.kind != declaration_kind::namespace_node) return;
@@ -5515,8 +5520,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             }
         }
     };
-    // A concept that names what a Cpp1 line may declare, or a function declared
-    // in place after a using-directive, or such a concept, is defined in source order.
+    // A concept that names what a Cpp1 line may declare, a function declared in
+    // place after a using-directive or a using-declaration's name, or such a
+    // concept, is defined in source order.
     auto late_concepts = std::set<std::string>{};
     {
         auto others = std::vector<std::pair<std::string, std::set<std::string>>>{};
@@ -5531,7 +5537,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             add_qualifiers(declaration.body.tree().tokens, qualifiers);
             if (names_cpp1(declaration.span.begin.line, names, own) ||
                 std::ranges::any_of(names, [&](const auto& name) {
-                    return unhoisted_functions.contains(name);
+                    return unhoisted_functions.contains(name) || using_names.contains(name);
                 }) ||
                 std::ranges::any_of(qualifiers, [&](const auto& name) {
                     return type_names.contains(name) && !own.contains(name);
@@ -5545,9 +5551,10 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         add_dependent_concepts(late_concepts, others);
     }
     // A type whose template head or `requires` clause names a Cpp2 type, which
-    // it may need complete, or what a Cpp1 line may declare, or whose template
-    // parameter defaults name that or a function declared in place, after a
-    // using-directive, is first declared with its definition.
+    // it may need complete, or what a Cpp1 line or a using-declaration may
+    // declare, or whose template parameter defaults name that or a function
+    // declared in place, after a using-directive, is first declared with its
+    // definition.
     // The types whose template heads, `requires` clauses or template parameter
     // defaults name a type alias or constant that is not defined early.
     auto heads_named_late = std::set<const ir_declaration*>{};
@@ -5563,7 +5570,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         for (const auto& parameter : declaration.template_parameters) own.insert(parameter.name);
         if (names_cpp1(declaration.span.begin.line, roots, own) ||
             std::ranges::any_of(roots, [&](const auto& name) {
-                return late_concepts.contains(name) || unhoisted_functions.contains(name);
+                return late_concepts.contains(name) || unhoisted_functions.contains(name) ||
+                    using_names.contains(name);
             })) {
             return true;
         }
@@ -5816,8 +5824,13 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                            moves_defined(member))) ||
                          member.kind == declaration_kind::type ||
                          member.kind == declaration_kind::namespace_node ||
+                         (member.kind == declaration_kind::using_declaration &&
+                          !is_function_using(member)) ||
                          (is_concept(member) && late_concepts.contains(member.name))) {
-                    found->second.objects.emplace(member.name, named_object{&member, path});
+                    found->second.objects.emplace(
+                        member.kind == declaration_kind::using_declaration
+                            ? using_declared_name(member) : member.name,
+                        named_object{&member, path});
                 }
             }
         };

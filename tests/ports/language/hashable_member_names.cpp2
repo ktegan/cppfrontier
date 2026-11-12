@@ -1,10 +1,16 @@
 // Source: metafunctions.md "hashable": hash() combines each data member's
 // hash, whatever the member is named. A member named like the generated
 // local `ret` is hashed, not the local; upstream hashes the local, so two
-// values that differ only in `ret` hash alike.
+// values that differ only in `ret` hash alike. The generated `hash()` returns
+// `std::size_t`, so an alias `size_t` of its namespace does not change it;
+// upstream's `size_t` names the alias.
 h: @hashable @value type = {
     public ret: int = 5;
     public seed: std::string = "s";
+}
+N: namespace = {
+    size_t: type == int;
+    k: @hashable type = { public x: int = 7; }
 }
 main: () = {
     a: h = ();
@@ -15,5 +21,9 @@ main: () = {
     expected: size_t = 0;
     cpp2::hash_combine(expected, std::hash<int>()(5));
     cpp2::hash_combine(expected, std::hash<std::string>()("s"));
-    std::cout << (a.hash() == expected) << "\n";
+    std::cout << (a.hash() == expected) << " ";
+    one: size_t = 0;
+    cpp2::hash_combine(one, std::hash<int>()(7));
+    kk: N::k = ();
+    std::cout << (kk.hash() == one) << "\n";
 }

@@ -154,8 +154,9 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   through an alias, their template arguments ignored, and of a base with
   template arguments in a template only the data members and functions, which
   are reached through `this->`; a namespace that a Cpp2 using-directive names
-  is searched where Cpp1 searches it, and the name before `::` finds only a
-  namespace or a type. `x.m` resolves only through `this` or an object whose
+  is searched where Cpp1 searches it, its functions joining the overload set
+  of the namespace where its names are visible, as a using-declaration's join
+  its scope's, and the name before `::` finds only a namespace or a type. `x.m` resolves only through `this` or an object whose
   declared type names a Cpp2 type or an alias of one. Overloads, ADL, members
   of other bases and Cpp1 declarations, a Cpp1 `using namespace` line
   included, are not modeled.
@@ -311,8 +312,8 @@ known in this translation unit:
 - `use-after-move` follows only names whose type is known not to be a
   scalar. That means written, or deduced from a literal, `:T = v`, `x as T`,
   a constructor of a type declared here, a call of a function declared here
-  with a written return type, or a name or member of known type. Range-for
-  and destructuring know only standard containers, `std::pair` and
+  with a written return type that its overloads share, or a name or member
+  of known type. Range-for and destructuring know only standard containers, `std::pair` and
   `std::tuple`. `n := args.ssize()` is not followed, and
   `std::getline(in, line)` counts as a read.
 - `linear`, `exclusivity` and `move-only-to-known-callees` see the passing

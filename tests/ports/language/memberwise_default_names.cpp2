@@ -1,0 +1,22 @@
+// Source: types.md "Memberwise by default": the assignment that
+// `(out this, ...)` generates sets a member it does not mention from its
+// default initializer, evaluated as in the type. A parameter named as a
+// name the initializer uses only after `.` or `::`, or as one a function
+// expression in it declares, hides nothing, so these compile, and the
+// assignment `s = 9;` resets `y` to `N::k`.
+N: namespace = { k: int = 5; }
+P: type = { public k: int = 3; }
+p: P = ();
+S: type = {
+    public y: int = N::k;
+    public q: int = p.k;
+    public f: std::function<int(int)> = :(k: int) -> int = k + 1;
+    public z: int = 0;
+    operator=: (out this, k: int) = { z = k; }
+}
+main: () = {
+    s: S = 7;
+    s.y = 0;
+    s = 9;
+    std::cout << s.y << " " << s.q << " " << s.f(1) << " " << s.z << "\n";
+}
