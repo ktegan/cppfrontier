@@ -1400,21 +1400,27 @@ private:
         const auto type = render_cpp1_expression_type(result_type);
         const auto type_subject = subject_type(node.children[0]);
         const auto subject = type_subject.value_or("__cpp2_expr");
-        // The subject is the argument of an outer lambda, so the temporaries it
-        // refers to live until the inspect's full-expression ends. The
+        // The subject is the argument of the lambda, so the temporaries it
+        // refers to live until the inspect's full-expression ends. Its
+        // parameter's type is the subject's, so outside a template the
+        // alternatives are checked there. A subject that renders as a lambda
+        // may have a closure type that a second copy would not name, or name a
+        // local, which GCC does not capture in a parameter's type; it and a
+        // subject with `++` or `--` are a generic lambda's argument, and the
         // alternatives are in a lambda that is not generic, since Clang
         // mis-substitutes a lambda in a requires-expression directly in a
-        // generic lambda in a template. The outer lambda's return type is
-        // deduced, since Clang does not instantiate a generic lambda whose
-        // return type is given when a concept's definition calls it. A
-        // constexpr subject is a copy, since a reference to a temporary or a
-        // local is not a constant expression.
+        // generic lambda in a template. The generic lambda's return type is
+        // deduced, since Clang does not instantiate one whose return type is
+        // given when a concept's definition calls it. A constexpr subject is a
+        // copy, since a reference to a temporary or a local is not a constant
+        // expression.
         const auto argument = !type_subject && qualifier.empty();
         const auto argument_text = argument ? render(node.children[0]) : std::string{};
-        auto result = argument
-            ? "[" + capture_default() + "] ([[maybe_unused]] auto&& __cpp2_expr) -> decltype(auto)"
-                  " { return [&] () -> " + type + " {"
-            : "[" + capture_default() + "] () -> " + type + " {";
+        const auto generic = argument && !subject_typed_by_copy(node.children[0]);
+        auto result = "[" + capture_default() + "] (" +
+            (!argument ? std::string{} : generic ? "[[maybe_unused]] auto&& __cpp2_expr"
+                : "[[maybe_unused]] decltype((" + argument_text + "))&& __cpp2_expr") + ") -> " +
+            (generic ? "decltype(auto) { return [&] () -> " + type + " {" : type + " {");
         ++inspect_bodies_;
         if (!type_subject && !argument) {
             result += " [[maybe_unused]] constexpr auto __cpp2_expr = " + render(node.children[0]) + ";";
@@ -1482,8 +1488,23 @@ private:
         }
         if (!wildcard) result += " std::terminate();";
         --inspect_bodies_;
-        result += leading(node.last - 1) + "}()";
-        return argument ? result + "; }(" + argument_text + ")" : result;
+        result += leading(node.last - 1) + "}(";
+        return generic ? result + "); }(" + argument_text + ")" : result + argument_text + ")";
+    }
+
+    // Whether the type of the subject `node` is named by a second copy of it:
+    // it holds no function expression, inspect or for-comprehension, which
+    // render as lambdas that may name locals, and no `++` or `--`, which Clang
+    // reports as having no effect in `decltype`.
+    [[nodiscard]] auto subject_typed_by_copy(const expression& node) const -> bool {
+        return std::none_of(tokens_->begin() + static_cast<std::ptrdiff_t>(node.first),
+                            tokens_->begin() + static_cast<std::ptrdiff_t>(node.last),
+                            [](const auto& value) {
+                                return value.text.starts_with("__cpp2_function_expression_") ||
+                                    value.text == "++" || value.text == "--" ||
+                                    (value.kind == expression_token_kind::identifier &&
+                                     (value.text == "inspect" || value.text == "for"));
+                            });
     }
 
     // Whether `node` holds an inspect expression or a function expression
