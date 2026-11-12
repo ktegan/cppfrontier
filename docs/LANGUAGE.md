@@ -48,8 +48,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   so a user declaration would give one spelling two meanings. For the same
   reason a namespace, type or type template parameter named `cpp2` or `std`
   is `reserved-namespace-name`, since it would hide the namespace that the
-  Cpp1 code names; a namespace at file scope reopens it, and an object or
-  function does not hide a namespace before `::`.
+  Cpp1 code names; a namespace with a body at file scope reopens it (a
+  namespace alias there does not), and an object or function does not hide
+  a namespace before `::`.
 - **Fundamental aliases.** Exactly the aliases of common.md "Fundamental data
   types" are keywords, `uint` included, so none can be declared as a name
   unless escaped (`cpp1-keyword-name`, as a template parameter too);

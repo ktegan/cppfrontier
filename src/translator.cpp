@@ -380,7 +380,7 @@ translation_result translator::translate_source(const std::string& source_data,
         if (name == "cpp2" || name == "std") {
             result.diagnostics.push_back({"reserved-namespace-name", diagnostic_severity::error,
                 span, "'" + name + "' names a namespace the translated code uses (" + name +
-                "::), so it can be declared only as a namespace at file scope"});
+                "::), so it can be declared only as a namespace with a body at file scope, which reopens it"});
         }
     };
     for (const auto& declared : program.symbols) {
@@ -389,6 +389,12 @@ translation_result translator::translate_source(const std::string& source_data,
             (declared.kind == declaration_kind::namespace_node &&
              declared.parent != invalid_symbol)) {
             reserve_namespace(declared.name, declared.span);
+        }
+    }
+    // A namespace alias at file scope does not reopen the namespace.
+    for (const auto& declaration : program.declarations) {
+        if (declaration.kind == declaration_kind::namespace_node && !declaration.alias.empty()) {
+            reserve_namespace(declaration.name, declaration.span);
         }
     }
     // Template parameters have no symbol.
