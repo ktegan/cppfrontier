@@ -1307,18 +1307,15 @@ auto function_contracts(const ir_declaration& declaration, bool post) {
 }
 
 // Appends the checks of `declaration`'s evaluated preconditions (`post` false)
-// or postconditions to `body`, each on the line of its `pre` or `post` unless a
-// metafunction generated `declaration`.
+// or postconditions to `body`, each on the line of its `pre` or `post` (see
+// `own_line`).
+auto own_line(const ir_declaration& declaration, source_position position) -> std::uint32_t;
 auto add_function_contracts(const ir_declaration& declaration, bool post, line_anchor& anchor,
                             line_text& body, const lowering_options& expression_options)
     -> void {
     for (const auto* contract : function_contracts(declaration, post)) {
-        const auto begin = contract->begin;
-        auto line = std::uint32_t{0};
-        if (!declaration.is_generated && begin.column < generated_column) {
-            line = begin.line;
-            place_on_line(anchor, body, line);
-        }
+        const auto line = own_line(declaration, contract->begin);
+        if (line != 0) place_on_line(anchor, body, line);
         append_on_line(&anchor, body, render_function_contract(*contract, expression_options),
                        line);
     }

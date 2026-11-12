@@ -79,6 +79,9 @@ auto relocate(statement_list& statements, source_span origin) -> void {
     ir_detail::visit_statements(statements, [&](statement& value) {
         forget_positions(value);
         relocate(value.span, origin);
+        if (auto* contract = std::get_if<statement::contract_form>(&value.form)) {
+            relocate(contract->begin, origin);
+        }
         if (auto* block = std::get_if<statement::block_form>(&value.form)) {
             for (auto& parameter : block->parameters) relocate(parameter.value.name_span, origin);
             for (auto& handler : block->handlers) relocate(handler.caught.name_span, origin);
@@ -98,6 +101,7 @@ auto relocate(ir_declaration& declaration, source_span origin) -> void {
     forget_positions(declaration.named_returns);
     for (auto& contract : declaration.contracts) {
         forget_positions(contract);
+        relocate(contract.begin, origin);
         for (auto& capture : contract.captures) capture.expression.forget_position();
     }
     for (auto& parameter : declaration.parameters) relocate(parameter.name_span, origin);
