@@ -2159,6 +2159,8 @@ private:
                         (value.kind == expression_kind::group ? text.substr(1, text.size() - 2)
                                                               : text) + "}";
                 }
+                // The value keeps the line breaks before it.
+                text = operator_line_breaks(node, 1) + text;
                 if (!reassigned && !parameter->type.empty() &&
                     value.kind == expression_kind::group) {
                     return cpp1_identifier(name) + ".construct_from([&]{ return " + text + "; })";

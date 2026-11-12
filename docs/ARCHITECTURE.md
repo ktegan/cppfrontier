@@ -222,6 +222,9 @@ and both the `#line` directives and the source map are derived from those
 lines. A statement whose source line differs from the line the output would
 map to gets a `#line`, including a `next` clause, whose directive goes back,
 and a constructor's member initializer from a `member = value;` statement.
+A value on a later line than its statement begins, such as an initializer
+after `x :=` or a returned value after `return`, keeps the line breaks
+before it.
 A function expression's name in a text is followed by the line breaks the
 expression spans, which its lambda's lines replace, and text after a lambda
 whose line differs from the text's gets a `#line`; an unevaluated copy of an

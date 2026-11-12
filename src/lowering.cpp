@@ -913,6 +913,17 @@ auto kept_line(const lowering_options& options, const line_text& output,
     return begin.line;
 }
 
+// The line breaks between the first line of `statement` and that of its part
+// `text`, which begins on a later line than the statement's rendering puts it.
+auto breaks_before(const statement& statement, const parsed_expression& text) -> std::string {
+    const auto begin = text.position_of(0);
+    if (!begin || statement.span.begin.column >= generated_column ||
+        begin->line <= statement.span.begin.line) {
+        return {};
+    }
+    return std::string(begin->line - statement.span.begin.line, '\n');
+}
+
 // Places the next line of `output` on the source line of `statement`, or on
 // `line` if given, if `statement` has a `kept_line`.
 auto place_on_line(const lowering_options& options, line_text& output,
@@ -1404,7 +1415,7 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         return text_options(expression_options, statement_key(statement, which));
     };
     // `?` operands hoist statements before this one, on its line.
-    const auto begin = output.tail().size();
+    auto begin = output.tail().size();
     switch (statement.kind) {
     case statement_kind::using_declaration: {
         const auto& name = statement.as<statement::using_form>().name;
@@ -1464,8 +1475,9 @@ auto render_statement_text(const statement& statement, line_text& output, int de
                         : expression_options.scopes->declared_by(statement)});
             }
             if (!data.initializer.empty()) {
-                output += " " + render_object_initializer(data.initializer,
-                    text_options_for(text_key::part::initializer));
+                output += " " + breaks_before(statement, data.initializer) +
+                    render_object_initializer(data.initializer,
+                                              text_options_for(text_key::part::initializer));
             }
             output += ";\n";
             if (const auto assertion = deduced_constraint_assertion(data.type, name);
@@ -1518,6 +1530,7 @@ auto render_statement_text(const statement& statement, line_text& output, int de
     }
     case statement_kind::discard_statement:
         output += indent + "static_cast<void>(" +
+            breaks_before(statement, statement.as<statement::expression_form>().text) +
             render_cpp1_expression(statement.as<statement::expression_form>().text,
                 text_options_for(text_key::part::text)) +
             ");\n";
@@ -1620,7 +1633,9 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         const auto is_consteval = compact == "consteval" || compact == "!consteval";
         output += (form.is_else_if ? std::string{} : indent) + "if " +
             (form.is_constexpr ? "constexpr " : "") +
-            (is_consteval ? compact : "(" + condition + ")") + " {\n";
+            (is_consteval ? compact
+                          : "(" + breaks_before(statement, form.condition) + condition + ")") +
+            " {\n";
         auto then_options = expression_options;
         for (const auto& nested : form.body) {
             render_statement(*nested, output, depth + 1, then_options, loop);
@@ -1669,7 +1684,8 @@ auto render_statement_text(const statement& statement, line_text& output, int de
                                output, depth, expression_options);
         }
         else if (form.next.empty()) {
-            output += indent + "while (" + condition + ") {\n";
+            output += indent + "while (" + breaks_before(statement, form.condition) +
+                condition + ") {\n";
             render_labeled_iteration(cpp1_label(form), form.body, output, depth + 1, loop_options);
             output += indent + "}\n";
         }
@@ -1821,6 +1837,10 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         // before a returned name is moved into the result.
         const auto& text = statement.as<statement::expression_form>().text;
         const auto name = returned_name(text);
+        // The statement begins on the line of the returned value.
+        const auto breaks = breaks_before(statement, text);
+        output += breaks;
+        begin += breaks.size();
         output += indent +
             (expression_options.run_postconditions && (text.empty() || !name.empty())
                 ? "cpp2_finally_presuccess.run(); " : "");
