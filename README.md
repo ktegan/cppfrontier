@@ -79,6 +79,8 @@ regression:
   is rejected.
 - `diagnostics-parity.sh`: every `*-error` test is rejected with an error on
   each line upstream reports one.
+- `runtime-patches.sh`: the patches in `runtime/` reproduce its headers from
+  upstream's (`runtime/README.md`).
 - `fuzz-truncation.py` and `fuzz-mutation.py`: no crashes or hangs on
   truncated or randomly edited inputs.
 - `self-host.sh`: upstream cppfront, built from our translation of its own
@@ -99,6 +101,10 @@ regression:
   documentation) is accepted, and its Cpp1 compiles, wherever upstream's is,
   unless its `KNOWN` list explains why not. It downloads the code, so only
   the `wild-corpus-manifest` test, which checks the manifest, runs in ctest.
+
+The `ports` label runs the programs in `tests/ports/` (its `README.md`), and
+the `scaling` label runs `scaling.py`, which translates large generated
+inputs that once took quadratic time or worse within a time limit.
 
 To check with Clang, configure with `-DCMAKE_CXX_COMPILER=clang++`. For a
 sanitizer build, configure with `-DCPPFRONTIER_SANITIZE=ON`. The Debug build is

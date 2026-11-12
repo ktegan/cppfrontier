@@ -154,8 +154,8 @@ Cpp1.
   `s` instead of emptying it.
 - `_` may appear more than once and binds a `[[maybe_unused]]` generated
   name.
-- Without the experiment the statement is not recognized and is emitted
-  unchanged, so the Cpp1 compiler rejects it.
+- Without the experiment the statement is not recognized: in a function
+  body its `:=` is `incomplete-expression`, and a file-scope line is Cpp1.
 
 Diagnostics:
 

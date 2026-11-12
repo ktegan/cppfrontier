@@ -82,7 +82,7 @@ The translator accepts it:
 ```cpp
 [[nodiscard]] auto slot(std::map<std::string, int>& counts, cpp2::impl::in<std::string> word) -> int&  {
     auto it {CPP2_UFCS(try_emplace)(counts, word, 0).first};
-    return (*cpp2::impl::assert_not_null(cpp2::move(it))).second;
+    static_assert(std::is_reference_v<decltype(((*cpp2::impl::assert_not_null(cpp2::move(it))).second))>, "a 'forward' return cannot return a temporary"); return (*cpp2::impl::assert_not_null(cpp2::move(it))).second;
 }
 ```
 ```
@@ -117,7 +117,10 @@ fv.cpp2:3:5: error: a 'forward' return cannot return a reference into a local va
   parentheses and `move` and `forward`, up to a postfix `*`.
 - In a `-> forward T` or `-> forward_ref _` function, a `return` statement
   or an expression body that refers into a non-static local or an `in`,
-  `copy` or `move` parameter is rejected.
+  `copy` or `move` parameter is rejected. Such a function also may not
+  return a temporary: a list is rejected, and any other returned value is
+  checked by `static_assert(std::is_reference_v<decltype((expr))>)` in the
+  generated Cpp1.
 - In a `-> forward _` function or an expression body without a return
   type, which deduce a value or a reference from the returned expression's `decltype`, a return into a
   local or a `copy` or `move` parameter is checked by the generated Cpp1,
@@ -125,10 +128,11 @@ fv.cpp2:3:5: error: a 'forward' return cannot return a reference into a local va
   for a local `std::string s` returns a copy, and `return s.front();` is
   rejected when the Cpp1 is compiled. An `in` parameter is the caller's
   object, or a copy returned by value, and is accepted.
-- `inout`, `out` and `forward` parameters can be returned.
+- `inout`, `out` and `forward` parameters and `this`, the caller's
+  objects, can be returned.
 - `forward-return-reference`: a return in a `-> forward T` or
   `-> forward_ref _` function refers into a local or an `in`, `copy` or
-  `move` parameter.
+  `move` parameter, or is a list.
 
 Full entry: [`EXPERIMENTS.md`](../EXPERIMENTS.md#part-of-the-default-language).
 

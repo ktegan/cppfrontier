@@ -98,9 +98,11 @@ vector it is iterating over.
   in this translation unit. When the callee is overloaded, every overload
   viable for the argument count must make the argument `inout` or `out`;
   the diagnostic says `out` when each makes it `out`. A call it cannot
-  resolve, such as `lib(out x, x.size())`, is not checked.
-- Objects are locals, parameters, members written `m` or `this.m`, and
-  `this` itself. An argument binds an object as a whole when it is a name
+  resolve, such as `lib(out x, x.size())`, is not checked, nor a call of a
+  namespace function whose name a Cpp1 line or directive holds, which may
+  declare another overload.
+- Objects are locals, parameters, members, inherited or not, written `m`
+  or `this.m`, and `this` itself. An argument binds an object as a whole when it is a name
   or a member or subscript path rooted at one, such as `p.x` or `v[0]`.
 - Distinct parts of an object are disjoint: `add(p.a, p.b)`,
   `add(p.a.x, p.a.y)`, `addb(p.b, p.a < 3)` and, inside a member function,
@@ -138,4 +140,5 @@ Diagnostics:
 Full entry: [`docs/EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
 
 Tests: [`exclusivity_error.cpp2`](../../tests/ports/experiments/exclusivity_error.cpp2),
+[`exclusivity_base_member_error.cpp2`](../../tests/ports/experiments/exclusivity_base_member_error.cpp2),
 [`experiment_exclusivity_test.cpp`](../../tests/unit/experiment_exclusivity_test.cpp).

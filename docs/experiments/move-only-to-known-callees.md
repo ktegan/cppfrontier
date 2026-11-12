@@ -12,7 +12,8 @@ argument, without knowing what the callee does with it. When the callee
 takes a non-const lvalue reference, as `std::exchange(x, 0)` or a Cpp2
 `inout` parameter does, the moved argument cannot bind and the Cpp1 does not
 compile, or, for a function of this file whose every candidate takes it
-in an `inout` parameter other than a virtual function's `this`, the translator reports `inout-last-use`. The workaround is a later
+in an `inout` parameter other than a virtual function's `this`, and whose
+name no Cpp1 line holds, the translator reports `inout-last-use`. The workaround is a later
 mention, `_ = x;`.
 
 With the experiment, a last use that is a whole call argument, `f(x)`, is
@@ -99,7 +100,7 @@ auto store(Message m, std::vector<Message>& box) -> decltype(auto) { return CPP2
 ```
 ```
 cpp2util.h:333:62: error: cannot bind non-const lvalue reference of type ‘std::ostream&’ {aka ‘std::basic_ostream<char>&’} to an rvalue of type ‘std::basic_ostream<char>’
-mk.cpp:54:18: note: in expansion of macro ‘CPP2_FORWARD’
+mk.cpp2:26:18: note: in expansion of macro ‘CPP2_FORWARD’
 ```
 
 With the flag, `archive` is known to take `m` by `copy`, so `send` still

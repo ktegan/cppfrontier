@@ -96,7 +96,7 @@ The third call is reported, and the program stops:
 ```
 1335831723
 15
-ca.cpp(14) unsigned int elapsed(cpp2::impl::in<unsigned int>, cpp2::impl::in<unsigned int>): Arithmetic safety violation: integer subtraction overflow
+ca.cpp2(2) unsigned int elapsed(cpp2::impl::in<unsigned int>, cpp2::impl::in<unsigned int>): Arithmetic safety violation: integer subtraction overflow
 ```
 
 Without the flag, with the hash written `h = (h ^ (c as u8)) * 16777619;`,
@@ -104,7 +104,7 @@ the last line silently prints `4294967281`. With the flag, that
 spelling of the hash is reported on the first character:
 
 ```
-p2.cpp(19) unsigned int fnv1a(cpp2::impl::in<std::basic_string_view<char> >): Arithmetic safety violation: integer multiplication overflow
+p2.cpp2(8) unsigned int fnv1a(cpp2::impl::in<std::basic_string_view<char> >): Arithmetic safety violation: integer multiplication overflow
 ```
 
 ## Rules and diagnostics

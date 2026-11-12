@@ -129,7 +129,7 @@ main: () = {
 ```
 
 ```cpp
-    auto __cpp2_defer_6_5 = cpp2::finally([&]{
+    auto __cpp2_defer_3_5 = cpp2::finally([&]{
         std::cout << "built '" << s << "'\n";
     });
     s += std::to_string(n);
