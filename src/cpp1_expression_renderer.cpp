@@ -1825,7 +1825,11 @@ private:
         auto texts = render_children(node, {});
         const auto end = has_trailing_comma(node) ? node.last - 2 : node.last - 1;
         if (node.children.size() <= 1) return {};
-        return (leading ? ", " : "") + splice(node.op + 1, end, node.children, texts);
+        // A first argument on a later line than the call keeps the line breaks before it.
+        const auto before = this->leading(node.op + 1);
+        const auto breaks = before.find('\n') == std::string::npos
+            ? std::string{leading ? " " : ""} : before;
+        return (leading ? "," : "") + breaks + splice(node.op + 1, end, node.children, texts);
     }
 
     auto render_call(const expression& node) -> std::string {

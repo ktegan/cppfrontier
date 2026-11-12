@@ -1,9 +1,9 @@
 // Source: the #line mapping of a value on a later line than its statement
 // begins: a local's initializer, a deferred local's, `out` parameter's or
-// named return value's first assignment, a returned or discarded value and
-// an `if` or `while` condition keep the line breaks before them, so a failing
-// check in the value reports the value's line. Each `z(__LINE__, n)` is on
-// line n.
+// named return value's first assignment, a returned or discarded value, an
+// `if` or `while` condition and a call's first argument keep the line breaks
+// before them, so a failing check in the value reports the value's line.
+// Each `z(__LINE__, n)` is on line n.
 failures: int = 0;
 z: (got: int, want: int) -> int = {
     if got != want { std::cout << "line " << want << " reported as " << got << "\n"; failures++; }
@@ -56,8 +56,13 @@ main: () = {
         while
             v[5] == 1 { }
     });
+    expect(62, :() = {
+        w: std::vector<int> = ();
+        w.push_back(
+            v[5]);
+    });
     x: int =
-        z(__LINE__, 60);
+        z(__LINE__, 65);
     _ = x;
     std::cout << "failures: " << failures << "\n";
 }
