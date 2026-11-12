@@ -4690,6 +4690,7 @@ auto check_namespace_object_reads(const ir_program& program, const scope_model& 
             if (reported || address_taken(in, after)) return;
             const auto* entry = scopes.lookup(name, point);
             if (entry == nullptr) return;
+            entry = scopes.resolve(*entry);
             const auto last = last_of.find(entry->symbol);
             if (last == last_of.end() ||
                 last->second <= static_cast<std::size_t>(reader - objects.begin())) {
