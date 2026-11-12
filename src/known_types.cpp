@@ -318,10 +318,10 @@ auto known_types::callee_functions(const expression_text& text, const expression
         return {};
     }
     const auto name = name_spelling(text, callee.children[1]);
+    if (name.empty()) return {};
     // `x.N::f()` calls the `N::f` that lookup finds, with `x` as its `this` or
     // first argument.
-    if (!is_member_name(text, callee.children[1])) {
-        if (name.find("::") == std::string::npos) return {};
+    if (name.find("::") != std::string::npos) {
         return {functions_of(scopes_.lookup_overloads(name, point)), true};
     }
     const auto object = type_of(text, callee.children[0], point, depth);

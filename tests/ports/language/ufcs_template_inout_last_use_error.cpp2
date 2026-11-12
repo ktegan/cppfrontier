@@ -1,0 +1,12 @@
+// Source: functions.md (UFCS, definite last use). A UFCS call with template
+// arguments `y.grow<int>()` passes `y` as `grow(y)` does, so a last use
+// passed to its `inout` parameter is `inout-last-use`.
+// expect-error: ufcs_template_inout_last_use_error.cpp2(11,5): error: 'y' is passed 'inout' at its last use
+T: type = { public v: int = 0; }
+grow: <U> (inout t: T) = { t.v++; }
+
+main: () = {
+    y: T = ();
+    std::cout << y.v;
+    y.grow<int>();
+}

@@ -134,7 +134,7 @@ in `store` again.
   argument `xs...` passes any number of arguments, so it is moved only when
   every such overload takes that position in a `copy`, `move` or `forward`
   parameter pack.
-- The object `x` of a UFCS call `x.f()` is argument 0. It binds `this` of
+- The object `x` of a UFCS call `x.f()` or `x.f<T>()` is argument 0. It binds `this` of
   a member function `f` of the type of `x` when that type is known and has
   one, else the first parameter of the functions `f` that unqualified
   lookup finds, so a `move this` member function such as
