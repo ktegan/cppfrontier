@@ -2636,6 +2636,19 @@ auto postfix_counterpart(const ir_declaration& declaration) -> std::optional<ir_
     result.body = {};
     result.cpp1_body.clear();
     result.alias.clear();
+    // A template of an operand `CPP2_T` that is `X` and can be copied, for an
+    // operand type `X` that may not be copyable.
+    if (declaration.postfix_if_copyable) {
+        auto parameter = template_parameter{};
+        parameter.name = "CPP2_T";
+        result.requires_clause = parsed_expression{"std::same_as<CPP2_T, " +
+            result.parameters.front().type.text + "> && std::copy_constructible<CPP2_T>"};
+        result.template_parameters = {std::move(parameter)};
+        result.parameters.front().type = parse_type("CPP2_T");
+        if (result.type.text == declaration.parameters.front().type.text) {
+            result.type = parse_type("CPP2_T");
+        }
+    }
     return result;
 }
 
@@ -4126,9 +4139,11 @@ auto render_declaration(const ir_declaration& declaration,
         else {
             result += "\n" + render_postfix_signature(*postfix, scopes, {}, is_inline);
         }
-        result += " { auto ret = " +
-            postfix_operand(*postfix) + "; " + postfix->name.substr(8) + postfix_operand(*postfix) +
-            "; return ret; }";
+        // One whose prefix form returns nothing applies it.
+        const auto apply = postfix->name.substr(8) + postfix_operand(*postfix) + ";";
+        result += function_return_type(*postfix) == "void"
+            ? " { " + apply + " }"
+            : " { auto ret = " + postfix_operand(*postfix) + "; " + apply + " return ret; }";
     }
     return result;
 }
@@ -5337,6 +5352,33 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     auto declared_at_definition = std::set<const ir_declaration*>{};
     // The type of each `operator=` member, which names it as a constructor.
     auto constructed_types = std::map<const ir_declaration*, const ir_declaration*>{};
+    // The namespace-scope aliases that name each name, `V: type == V_t;` for
+    // `V_t`, which name that type too.
+    auto aliases_of = std::multimap<std::string, const ir_declaration*, std::less<>>{};
+    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
+        if (value.kind != declaration_kind::type || value.alias.empty() ||
+            value.scope == declaration_scope::type_scope) {
+            return;
+        }
+        auto names = std::set<std::string>{};
+        add_identifiers(parse_expression_text(value.alias).tokens, names);
+        for (const auto& name : names) {
+            if (name != value.name) aliases_of.emplace(name, &value);
+        }
+    });
+    // `declaration` and the aliases that name it, through aliases.
+    const auto named_with_aliases = [&](const ir_declaration& declaration) {
+        auto named = std::vector<const ir_declaration*>{&declaration};
+        for (std::size_t index = 0; index < named.size(); ++index) {
+            for (auto [entry, last] = aliases_of.equal_range(named[index]->name); entry != last;
+                 ++entry) {
+                if (std::ranges::find(named, entry->second) == named.end()) {
+                    named.push_back(entry->second);
+                }
+            }
+        }
+        return named;
+    };
     {
         // The outermost type of each type-scope constant defined out of line,
         // and those constants of each outermost type.
@@ -5403,7 +5445,15 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 if (const auto found = referenced.find(at((*first)->span.begin));
                     found != referenced.end()) {
                     if (found->second != declaration.symbol) by_symbol.emplace(found->second, &declaration);
-                    continue;
+                    // `M::w::f` found only as a scope that holds `f`, as the
+                    // alias `w` of a template specialization, names it by name.
+                    const auto* named = find_symbol(input, found->second);
+                    const auto& text = (*first)->text;
+                    const auto last = text.rfind("::");
+                    if (named == nullptr || last == std::string::npos ||
+                        std::string_view{text}.substr(last + 2) == named->name) {
+                        continue;
+                    }
                 }
                 const auto& text = (*first)->text;
                 for (std::size_t begin = 0; begin < text.size();) {
@@ -5434,6 +5484,21 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 late.insert(&value);
                 pending.push_back(&value);
             }
+            // A namespace-scope constant can name, or use the operator token
+            // of, a function whose result type is deduced at run time only
+            // where it is not evaluated, as in a function expression's body,
+            // which still needs that type.
+            else if (value.kind == declaration_kind::object && !value.alias.empty() &&
+                     (value.scope == declaration_scope::file ||
+                      value.scope == declaration_scope::namespace_scope) &&
+                     (names_any(value, [&](const std::string& part) {
+                          return part != value.name && deduced_runtime_names.contains(part);
+                      }) ||
+                      std::ranges::any_of(called_operators(value), [&](const std::string& name) {
+                          return deduced_runtime_names.contains(name);
+                      }))) {
+                make_late(value);
+            }
         });
         // A namespace function or object whose declaration names a late
         // constant or a late constexpr member is first declared where it is
@@ -5447,14 +5512,16 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                     found != constructed_types.end()) {
                     declaration = found->second;
                 }
-                for (auto [entry, last] = by_name.equal_range(declaration->name); entry != last;
-                     ++entry) {
-                    make_late(*entry->second);
-                }
-                if (declaration->symbol == invalid_symbol) continue;
-                for (auto [entry, last] = by_symbol.equal_range(declaration->symbol); entry != last;
-                     ++entry) {
-                    make_late(*entry->second);
+                for (const auto* value : named_with_aliases(*declaration)) {
+                    for (auto [entry, last] = by_name.equal_range(value->name); entry != last;
+                         ++entry) {
+                        make_late(*entry->second);
+                    }
+                    if (value->symbol == invalid_symbol) continue;
+                    for (auto [entry, last] = by_symbol.equal_range(value->symbol); entry != last;
+                         ++entry) {
+                        make_late(*entry->second);
+                    }
                 }
             }
             auto late_names = std::set<std::string, std::less<>>{};
@@ -5716,6 +5783,28 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             found = complete_names_of.emplace(&value, complete_type_names(value)).first;
         }
         return found->second;
+    };
+    // The types that an alias in `names` holds whole, through aliases too.
+    auto type_aliases = std::multimap<std::string, const ir_declaration*, std::less<>>{};
+    ir_detail::visit_declarations(input.declarations, [&](const ir_declaration& value) {
+        if (value.kind == declaration_kind::type && !value.alias.empty()) {
+            type_aliases.emplace(value.name, &value);
+        }
+    });
+    const auto alias_held_names = [&](const std::set<std::string>& names) {
+        auto held = std::set<std::string>{};
+        for (auto pending = std::vector<std::string>(names.begin(), names.end()); !pending.empty();) {
+            const auto name = std::move(pending.back());
+            pending.pop_back();
+            for (auto [entry, last] = type_aliases.equal_range(name); entry != last; ++entry) {
+                auto found = std::set<std::string>{};
+                add_held_type_names(parse_type(entry->second->alias), found);
+                for (const auto& other : found) {
+                    if (!names.contains(other) && held.insert(other).second) pending.push_back(other);
+                }
+            }
+        }
+        return held;
     };
     const auto position = [](source_position value) { return std::pair{value.line, value.column}; };
     // The names in a function expression's source, which its placeholder in
@@ -6108,11 +6197,12 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                     return names_any(member, [&](const std::string& part) { return part == name; });
                 });
             };
-            // A type alias may name a type that holds `user` or a type moved
-            // for it whole, itself or through the types it holds whole, or a
-            // type in `user` when it is a namespace, which they cannot need
-            // complete, unless it names a member of that type or holds an
-            // expression, as in `decltype(T().m)`; every type is declared ahead.
+            // A type alias may name `user` or a type moved for it, or a type
+            // that holds one of them whole, itself or through the types it
+            // holds whole, or a type in `user` when it is a namespace, which
+            // they cannot need complete, unless it names a member of that type
+            // or holds an expression, as in `decltype(T().m)`; every type is
+            // declared ahead but one first declared with its definition.
             const auto alias_names_holder = [&](const ir_declaration& other) {
                 const auto& value = object->alias;
                 if (value.find('(') != std::string::npos) return false;
@@ -6121,8 +6211,10 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                      found = value.find(qualifier, found + 1)) {
                     if (found == 0 || !detail::is_identifier_continue(value[found - 1])) return false;
                 }
-                // The types `other` holds whole, itself or through those it holds.
+                // `other` and the types it holds whole, itself or through those
+                // it holds.
                 auto holds = std::set<std::string>{};
+                if (!is_declared_at_definition(other)) holds.insert(other.name);
                 for (auto pending = std::vector<const ir_declaration*>{&other}; !pending.empty();) {
                     const auto* type = pending.back();
                     pending.pop_back();
@@ -6175,6 +6267,15 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                     [&](const auto& other) { return blocks(other) && !movable(other); })) {
                 return false;
             }
+            // Nor one that holds, through an alias, `user` or a type moved for it.
+            if (is_type(*object) && object->alias.empty()) {
+                const auto through_alias = alias_held_names(names);
+                if (std::ranges::any_of(holders, [&](const ir_declaration* holder) {
+                        return through_alias.contains(holder->name);
+                    })) {
+                    return false;
+                }
+            }
             // A type that holds it whole is defined after it, and stays when
             // that one cannot move.
             push_holder(*object);
@@ -6202,7 +6303,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 const auto& [function, in_place] = entry.second;
                 const auto at = position(function->span.begin);
                 if (position(user.span.begin) <= at && at < position(user.span.end)) return false;
-                return (moved_objects.contains(function) && moves_defined(*function) &&
+                return (moved_objects.contains(function) &&
+                        (moves_defined(*function) || is_defined_in_place(*function)) &&
                         !declared_ahead.contains(function)) ||
                     (in_place && at < position(user.span.begin));
             };
@@ -6228,24 +6330,16 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                          !(moved_objects.contains(overload) && !declared_ahead.contains(overload)));
                 });
             };
-            const auto declared_only = moves_defined(*object) &&
+            const auto calls_later = object->kind == declaration_kind::function &&
                 (std::ranges::any_of(names_in(rendering.text), [&](const auto& name) {
                     const auto [first, last] = deduced_functions.equal_range(name);
                     return name != object->name && !std::all_of(first, last, defined_before_user);
                 }) || calls_later_overload());
-            // One declared before `user` needs nothing more, nor does one
-            // defined in place, so hoisted, that calls such a function in `user`.
-            if (declared_only && position(object->span.begin) < position(user.span.begin)) {
-                return true;
-            }
-            if (object->kind == declaration_kind::function && is_defined_in_place(*object) &&
-                std::ranges::any_of(names_in(rendering.text), [&](const auto& name) {
-                    const auto [first, last] = deduced_functions.equal_range(name);
-                    return name != object->name && std::any_of(first, last, [&](const auto& entry) {
-                        const auto at = position(entry.second.first->span.begin);
-                        return position(user.span.begin) <= at && at < position(user.span.end);
-                    });
-                })) {
+            const auto declared_only = moves_defined(*object) && calls_later;
+            // One declared before `user` needs nothing more, nor one defined in
+            // place that is declared ahead.
+            if ((declared_only && position(object->span.begin) < position(user.span.begin)) ||
+                (calls_later && is_defined_in_place(*object))) {
                 return true;
             }
             // Nor before a function it names that is declared in place after it,
@@ -6669,65 +6763,77 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             }
             return names_member(value.text, value.span.begin);
         };
-        // `x.f(args)`, with `call` at its `(`, is the member call when `f`
-        // finds only member functions with `this` that do not take `x, args`.
-        const auto only_member_calls = [&](const token& value, auto call) {
-            if ((*call)->text != "(") return false;
-            auto count = std::size_t{1};
-            auto depth = 0;
-            auto empty = true;
-            for (auto current = std::next(call); current != source_tokens.end(); ++current) {
-                const auto& text = (*current)->text;
-                if (depth == 0 && (text == ")" || text == "]" || text == "}")) break;
-                if (text == "(" || text == "[" || text == "{") ++depth;
-                else if (text == ")" || text == "]" || text == "}") --depth;
-                else if (depth == 0 && text == "...") return false;
-                if (depth == 0 && text == ",") {
-                    empty = true;
+        // Whether a token of [begin, end), each `token_of(iterator)`, needs `this`.
+        auto pending = std::vector<token>{};
+        const auto scan = [&](auto begin, auto end, auto token_of) {
+            // `x.f(args)`, with `call` at its `(`, is the member call when `f`
+            // finds only member functions with `this` that do not take `x, args`.
+            const auto only_member_calls = [&](const token& value, auto call) {
+                if (token_of(call).text != "(") return false;
+                auto count = std::size_t{1};
+                auto depth = 0;
+                auto empty = true;
+                for (auto current = std::next(call); current != end; ++current) {
+                    const auto& text = token_of(current).text;
+                    if (depth == 0 && (text == ")" || text == "]" || text == "}")) break;
+                    if (text == "(" || text == "[" || text == "{") ++depth;
+                    else if (text == ")" || text == "]" || text == "}") --depth;
+                    else if (depth == 0 && text == "...") return false;
+                    if (depth == 0 && text == ",") {
+                        empty = true;
+                        continue;
+                    }
+                    if (empty) ++count;
+                    empty = false;
+                }
+                const auto* found = scopes.lookup(value.text, scopes.at(value.span.begin));
+                if (found != nullptr) found = scopes.resolve(*found);
+                return found != nullptr && scopes.no_member_takes(*found, count);
+            };
+            for (auto current = begin; current != end; ++current) {
+                const auto& value = token_of(current);
+                const auto next = std::next(current);
+                if (current != begin && token_of(std::prev(current)).text == "." &&
+                    (next == end ||
+                     (token_of(next).text != "(" && token_of(next).text != "<") ||
+                     only_member_calls(value, next))) {
                     continue;
                 }
-                if (empty) ++count;
-                empty = false;
+                // An unevaluated operand needs no capture.
+                if (next != end && token_of(next).text == "(" &&
+                    (value.text == "decltype" || value.text == "type_of" ||
+                     value.text == "sizeof" || value.text == "alignof" ||
+                     value.text == "noexcept")) {
+                    current = next;
+                    for (auto depth = 0; current != end; ++current) {
+                        const auto& text = token_of(current).text;
+                        depth += text == "(" ? 1 : text == ")" ? -1 : 0;
+                        if (depth == 0) break;
+                    }
+                    if (current == end) break;
+                    continue;
+                }
+                if (needs_this(value)) return true;
+                if (value.kind == token_kind::string_literal) pending.push_back(value);
             }
-            const auto* found = scopes.lookup(value.text, scopes.at(value.span.begin));
-            if (found != nullptr) found = scopes.resolve(*found);
-            return found != nullptr && scopes.no_member_takes(*found, count);
+            return false;
         };
-        auto pending = std::vector<token>{};
         const auto first = std::lower_bound(source_tokens.begin(), source_tokens.end(),
             at(lambda.span.begin), [&](const token* value, const auto& position) {
                 return at(value->span.begin) < position;
             });
-        for (auto current = first; current != source_tokens.end() &&
-             at((*current)->span.begin) <= at(lambda.span.end); ++current) {
-            const auto& value = **current;
-            const auto next = std::next(current);
-            if (current != first && (*std::prev(current))->text == "." &&
-                (next == source_tokens.end() ||
-                 ((*next)->text != "(" && (*next)->text != "<") ||
-                 only_member_calls(value, next))) {
-                continue;
-            }
-            // An unevaluated operand needs no capture.
-            if (next != source_tokens.end() && (*next)->text == "(" &&
-                (value.text == "decltype" || value.text == "type_of" || value.text == "sizeof" ||
-                 value.text == "alignof" || value.text == "noexcept")) {
-                current = next;
-                for (auto depth = 0; current != source_tokens.end(); ++current) {
-                    depth += (*current)->text == "(" ? 1 : (*current)->text == ")" ? -1 : 0;
-                    if (depth == 0) break;
-                }
-                if (current == source_tokens.end()) break;
-                continue;
-            }
-            if (needs_this(value)) return true;
-            if (value.kind == token_kind::string_literal) pending.push_back(value);
+        const auto last = std::upper_bound(first, source_tokens.end(),
+            at(lambda.span.end), [&](const auto& position, const token* value) {
+                return position < at(value->span.begin);
+            });
+        if (scan(first, last, [](auto current) -> const token& { return **current; })) {
+            return true;
         }
         for (auto index = std::size_t{0}; index < pending.size(); ++index) {
             for (auto& part : parser_detail::interpolation_tokens(pending[index])) {
-                for (auto& value : part) {
-                    if (needs_this(value)) return true;
-                    if (value.kind == token_kind::string_literal) pending.push_back(std::move(value));
+                if (scan(part.begin(), part.end(),
+                         [](auto current) -> const token& { return *current; })) {
+                    return true;
                 }
             }
         }
@@ -7286,12 +7392,16 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             if (defined.kind == declaration_kind::using_declaration) {
                 return names_of[index].contains(using_declared_name(defined));
             }
-            // A constant waits for the constructors of a type it names.
+            // A constant waits for the constructors of a type it names, also
+            // through an alias.
             return names_of[index].contains(defined.name) ||
                 operators_of[index].contains(defined.name) ||
                 (constructed_types.contains(&defined) &&
                  definitions[index].declaration->kind == declaration_kind::object &&
-                 text_names_of[index].contains(constructed_types.at(&defined)->name));
+                 std::ranges::any_of(named_with_aliases(*constructed_types.at(&defined)),
+                     [&](const ir_declaration* type) {
+                         return text_names_of[index].contains(type->name);
+                     }));
         };
         // The constants and deduced functions not yet emitted that each
         // definition waits for, counted, and the definitions that wait for each.
@@ -7312,6 +7422,22 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             wait(deduced, names_of[index]);
             // A constant names a type whose constructors it calls.
             wait(deduced, text_names_of[index]);
+            // Also through an alias it names, `V: type == V_t;`.
+            auto aliased_names = std::set<std::string>{};
+            for (auto next = std::vector<std::string>(text_names_of[index].begin(),
+                                                      text_names_of[index].end());
+                 !next.empty();) {
+                const auto name = std::move(next.back());
+                next.pop_back();
+                for (auto [entry, last] = type_aliases.equal_range(name); entry != last; ++entry) {
+                    auto found = std::set<std::string>{};
+                    add_identifiers(parse_expression_text(entry->second->alias).tokens, found);
+                    for (const auto& other : found) {
+                        if (aliased_names.insert(other).second) next.push_back(other);
+                    }
+                }
+            }
+            wait(deduced, aliased_names);
             wait(deduced, operators_of[index]);
             waited_count[index] = waited.size();
             for (const auto other : waited) waiters[other].push_back(index);

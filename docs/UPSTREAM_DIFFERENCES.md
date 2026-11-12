@@ -414,7 +414,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - The postfix `--` generated from a prefix `operator--` applies `--`; upstream's
   generated free postfix `--` applies `++`. A non-member `++` or `--` on a
   type declared here that cannot be copied gets no postfix form, as a member
-  one does not; upstream generates one, which does not compile.
+  one does not, and one on a type of Cpp1 code gets one that requires a
+  copyable operand; upstream generates one that copies it, which does not
+  compile for either. A postfix form whose prefix form returns `void` applies
+  it; upstream's returns the copy from a `void` function.
 - A checked comparison passes the literal `0` as `cpp2::impl::zero`, so a
   comparison category compares with it: `(a <=> b) < 0` and `a <=> b < 0`
   work. Upstream passes an `int`, which `std::strong_ordering` does not
@@ -1268,7 +1271,8 @@ these differences.
   with its data members and the file-scope functions it calls. A member
   function may read a data member declared after it, and a type in a
   reopened namespace may use what the namespace's other blocks declare,
-  which upstream cannot find. A `==`
+  which upstream cannot find. A local of an alias of a type's name,
+  `point: type == point_t;`, is differentiated as one of that type. A `==`
   constant is passive, and an `operator=` has no derivative, where upstream
   cannot find the constant and generates `operator=_d`. A passive
   expression has a zero derivative and a passive parenthesized

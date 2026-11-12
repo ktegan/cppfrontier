@@ -1,0 +1,101 @@
+// The header that event_queue_split.cpp2 and event_queue_split.tu.cpp2
+// include.
+#include <iostream>
+#include <string>
+#include <vector>
+#include <queue>
+#include <map>
+#include <functional>
+
+sim: namespace = {
+
+event_kind: @enum type = { tick; message; key; stop; }
+
+payload: @union type = {
+    count: int;
+    text: std::string;
+    letter: char;
+}
+
+next_sequence: i64 = 0;
+log: std::vector<std::string> = ();
+
+event: type = {
+    public time: i64 = 0;
+    public seq: i64 = 0;
+    public kind: event_kind = event_kind::tick;
+    public data: payload = ();
+
+    operator=: (out this, t: i64, k: event_kind, p: payload) = {
+        time = t;
+        seq = next_sequence++;
+        kind = k;
+        data = p;
+    }
+    operator=: (out this, that) = {
+        time = that.time;
+        seq = that.seq;
+        kind = that.kind;
+        data = that.data;
+    }
+    describe: (this) -> std::string = {
+        detail: std::string = inspect kind -> std::string {
+            is (event_kind::tick) = "count=(data.count())$";
+            is (event_kind::message) = "text=(data.text())$";
+            is (event_kind::key) = "letter=(data.letter())$";
+            is _ = "-";
+        };
+        return "t=(time)$ #(seq)$ (kind.to_string())$ (detail)$";
+    }
+}
+
+later: (a: event, b: event) -> bool = {
+    if a.time != b.time { return a.time > b.time; }
+    return a.seq > b.seq;
+}
+
+handler: type == std::function<(inout q: queue, e: event) -> void>;
+
+queue: type = {
+    pending: std::priority_queue<event, std::vector<event>, *decltype(later)> = (later&);
+    handlers: std::map<event_kind, std::vector<handler>> = ();
+    public now: i64 = 0;
+    public dispatched: int = 0;
+
+    subscribe: (inout this, k: event_kind, h: handler) = { handlers[k].push_back(h); }
+
+    post: (inout this, delay: i64, k: event_kind, p: payload)
+        pre(delay >= 0, "events cannot be posted into the past")
+    = {
+        pending.push(event(now + delay, k, p));
+    }
+
+    size: (this) -> size_t = pending.size();
+
+    run_until: (inout this, limit: i64) -> i64 = {
+        while !pending.empty() && pending.top().time <= limit {
+            e := pending.top();
+            pending.pop();
+            now = e.time;
+            dispatched++;
+            log.push_back(e.describe());
+            if e.kind == event_kind::stop { return now; }
+            if handlers.contains(e.kind) {
+                for handlers[e.kind] do (h) { h(this, e); }
+            }
+        }
+        return now;
+    }
+}
+
+tick_payload: (n: int) -> payload = { p: payload = (); p.set_count(n); return p; }
+text_payload: (s: std::string) -> payload = { p: payload = (); p.set_text(s); return p; }
+key_payload: (c: char) -> payload = { p: payload = (); p.set_letter(c); return p; }
+
+// Posts one key event per letter, one time unit apart.
+type_keys: <Cs...: type> (inout q: queue, cs...: Cs) = {
+    delay: i64 = 1;
+    (q.post(delay++, event_kind::key, key_payload(cs)), ...);
+}
+
+}

@@ -85,8 +85,10 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   alias declared here). A Cpp1 alias of a reference gets the Cpp1 error.
 - **First assignment of a deferred local.** The construction form is chosen
   by syntax: a braced list is `construct_from(std::type_identity_t<T>{...})`,
-  an arithmetic literal is `construct(std::type_identity_t<T>{value})`, and
-  anything else is `.construct(value)`. Narrowing and aggregate checks come
+  a value of a `T` spelled as an arithmetic type (a fundamental type, or a
+  Cpp2, `<cstdint>` or `<cstddef>` alias) is
+  `construct(std::type_identity_t<T>{value})`, and anything else is
+  `.construct(value)`. Narrowing and aggregate checks come
   from the Cpp1 compiler.
 - **`[[noreturn]]` calls** join the following path, since the attribute is
   not visible. A `throw` ends a path. `let-else` likewise counts only
@@ -139,8 +141,8 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   in a type's `decltype`, which is rendered without lookup, where it is the
   member call `x.N::f()`. `inout-last-use` and the exclusivity check do not report
   `x.f()` for `x` of a type other than a fundamental or pointer type or one
-  declared here with bases declared here, which may have a member `f` they
-  cannot see, nor a call of a namespace function whose name a Cpp1 line or
+  declared here with bases declared here, or an alias of one, which may have
+  a member `f` they cannot see, nor a call of a namespace function whose name a Cpp1 line or
   directive holds, which may declare another overload.
 - **Qualified UFCS.** `x.N::f(args)` is the free call `N::f(x, args)`,
   unless `N::f` is a function with a `this` parameter of a type declared
@@ -156,7 +158,9 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   are reached through `this->`; a namespace that a Cpp2 using-directive names
   is searched where Cpp1 searches it, its functions joining the overload set
   of the namespace where its names are visible, as a using-declaration's join
-  its scope's, and the name before `::` finds only a namespace or a type. `x.m` resolves only through `this` or an object whose
+  its scope's, and the name before `::` finds only a namespace or a type,
+  through an alias of one (of a specialization, `B: type == B_t<int>`, the
+  template's members). `x.m` resolves only through `this` or an object whose
   declared type names a Cpp2 type or an alias of one. Overloads, ADL, members
   of other bases and Cpp1 declarations, a Cpp1 `using namespace` line
   included, are not modeled.

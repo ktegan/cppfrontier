@@ -1,0 +1,191 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: tic-tac-toe: an @enum<u8> mark, an @value position
+// with a nested std::array constant, contracts with interpolated messages,
+// strategies behind an @interface held in std::unique_ptr, a scripted
+// strategy, memoized minimax, inspect on enumerators and on a bool, and a
+// small tournament. Upstream: an inspect as an `=` function body, which
+// upstream reports as an unsupported inspect statement.
+#include <iostream>
+#include <array>
+#include <string>
+#include <vector>
+#include <map>
+#include <memory>
+#include <optional>
+#include <algorithm>
+#include <limits>
+
+mark: @enum<u8> type = { empty; x; o; }
+
+other: (m: mark) -> mark
+    pre(m != mark::empty)
+= inspect m -> mark { is (mark::x) = mark::o; is _ = mark::x; };
+
+symbol: (m: mark) -> char = {
+    if m == mark::x { return 'X'; }
+    if m == mark::o { return 'O'; }
+    return '.';
+}
+
+position: @value type = {
+    public squares: std::array<mark, 9> = ();
+    public to_move: mark = mark::x;
+
+    lines: () -> std::array<std::array<int, 3>, 8> == ((
+        (0, 1, 2), (3, 4, 5), (6, 7, 8),
+        (0, 3, 6), (1, 4, 7), (2, 5, 8),
+        (0, 4, 8), (2, 4, 6)));
+
+    winner: (this) -> mark = {
+        for lines() do (l) {
+            a := squares[l[0]];
+            if a != mark::empty && a == squares[l[1]] && a == squares[l[2]] { return a; }
+        }
+        return mark::empty;
+    }
+    full: (this) -> bool = std::ranges::none_of(squares, :(m: mark) -> bool = m == mark::empty);
+    over: (this) -> bool = winner() != mark::empty || full();
+    moves: (this) -> std::vector<int> = {
+        result: std::vector<int> = ();
+        for 0 ..< 9 do (i) {
+            if squares[i] == mark::empty { result.push_back(i); }
+        }
+        return result;
+    }
+    play: (this, square: int) -> position
+        pre(0 <= square && square < 9)
+        pre(squares[square] == mark::empty, "square (square)$ is taken")
+    = {
+        next := this;
+        next.squares[square] = to_move;
+        next.to_move = other(to_move);
+        return next;
+    }
+    key: (this) -> std::string = {
+        s: std::string = ();
+        for squares do (m) { s.push_back(symbol(m)); }
+        return s;
+    }
+    show: (this) = {
+        for 0 ..< 3 do (r) {
+            std::cout << "  " << symbol(squares[r * 3]) << symbol(squares[r * 3 + 1]) << symbol(squares[r * 3 + 2]) << "\n";
+        }
+    }
+}
+
+strategy: @interface type = {
+    name: (this) -> std::string;
+    choose: (inout this, p: position) -> int;
+}
+
+first_free: type = {
+    this: strategy = ();
+    name: (override this) -> std::string = "first-free";
+    choose: (override inout this, p: position) -> int = p.moves().front();
+}
+
+scripted: type = {
+    this: strategy = ();
+    script: std::vector<int>;
+    at: size_t = 0;
+    operator=: (out this, s: std::vector<int>) = { script = s; }
+    name: (override this) -> std::string = "scripted";
+    choose: (override inout this, p: position) -> int = {
+        while at < script.size() {
+            s := script[at];
+            at++;
+            if p.squares[s] == mark::empty { return s; }
+        }
+        return p.moves().back();
+    }
+}
+
+perfect: type = {
+    this: strategy = ();
+    memo: std::map<std::string, int> = ();
+    public visited: int = 0;
+
+    name: (override this) -> std::string = "minimax";
+
+    // Score from x's point of view: +10 - depth for a win, 0 for a draw.
+    score: (inout this, p: position, depth: int) -> int = {
+        visited++;
+        w := p.winner();
+        if w == mark::x { return 10 - depth; }
+        if w == mark::o { return depth - 10; }
+        if p.full() { return 0; }
+        k := p.key() + "(depth)$";
+        if memo.find(k) != memo.end() { return memo[k]; }
+        maximizing := p.to_move == mark::x;
+        best := inspect maximizing -> int { is true = std::numeric_limits<int>::min(); is _ = std::numeric_limits<int>::max(); };
+        for p.moves() do (m) {
+            s := score(p.play(m), depth + 1);
+            if maximizing { best = std::max(best, s); }
+            else { best = std::min(best, s); }
+        }
+        memo[k] = best;
+        return best;
+    }
+
+    choose: (override inout this, p: position) -> int = {
+        sign := inspect p.to_move -> int { is (mark::x) = 1; is _ = -1; };
+        best_move := -1;
+        best := std::numeric_limits<int>::min();
+        for p.moves() do (m) {
+            s := sign * score(p.play(m), 1);
+            if s > best { best = s; best_move = m; }
+        }
+        return best_move;
+    }
+}
+
+play_game: (inout xs: strategy, inout os: strategy, verbose: bool) -> mark = {
+    p: position = ();
+    while !p.over() {
+        m := inspect p.to_move -> int {
+            is (mark::x) = xs.choose(p);
+            is _ = os.choose(p);
+        };
+        p = p.play(m);
+    }
+    if verbose {
+        std::cout << xs.name() << " (X) vs " << os.name() << " (O):\n";
+        p.show();
+    }
+    return p.winner();
+}
+
+main: () = {
+    start: position = ();
+    std::cout << "opening moves: " << start.moves().ssize() << "\n";
+    after := start.play(4).play(0).play(8);
+    after.show();
+    std::cout << "to move: " << symbol(after.to_move) << ", over: " << after.over() << "\n";
+
+    a: perfect = ();
+    b: perfect = ();
+    std::cout << "perfect play: winner '" << symbol(play_game(a, b, true)) << "'\n";
+
+    players: std::vector<std::unique_ptr<strategy>> = ();
+    players.push_back(new<first_free>());
+    players.push_back(new<scripted>(:std::vector<int> = (4, 0, 2, 6, 3)));
+    players.push_back(new<perfect>());
+    names: std::vector<std::string> = ();
+    for players do (pl) { names.push_back(pl*.name()); }
+
+    wins: std::map<std::string, int> = ();
+    for 0 ..< players.size() do (i) {
+        for 0 ..< players.size() do (j) {
+            if i == j { continue; }
+            w := play_game(players[i]*, players[j]*, i == 1 && j == 2);
+            if w == mark::x { wins[names[i]]++; }
+            else if w == mark::o { wins[names[j]]++; }
+            else { wins["draw"]++; }
+        }
+    }
+    for wins do (entry) {
+        std::cout << entry.first << ": " << entry.second << "\n";
+    }
+    std::cout << "minimax visited " << a.visited << " positions as X\n";
+    _ = b;
+}

@@ -1,0 +1,220 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: lossless compression in pure Cpp2: run-length and
+// LZ77 coders, a bit writer and reader with contracts, Adler-32, namespaces
+// with == constants, a codec @struct of Cpp2 function types, typed lists of
+// typed lists, std::format, and round trips over sample inputs. Upstream: a
+// list of pairs initializing a std::vector, which upstream's Cpp1 does not
+// compile.
+// flags: -pure-cpp2 -include-std
+bytes: type == std::vector<u8>;
+
+to_bytes: (s: std::string_view) -> bytes = {
+    out: bytes = ();
+    for s do (c) { out.push_back(unchecked_narrow<u8>(c)); }
+    return out;
+}
+
+to_text: (b: bytes) -> std::string = {
+    s: std::string = ();
+    for b do (x) { s.push_back(unchecked_narrow<char>(x)); }
+    return s;
+}
+
+adler32: (data: bytes) -> u32 = {
+    a: u32 = 1;
+    b: u32 = 0;
+    for data do (x) {
+        a = (a + x) % 65521u;
+        b = (b + a) % 65521u;
+    }
+    return (b << 16) | a;
+}
+
+rle: namespace = {
+    // pairs of (count, byte), count 1..255
+    encode: (data: bytes) -> bytes = {
+        out: bytes = ();
+        i: size_t = 0;
+        while i < data.size() {
+            run: size_t = 1;
+            while i + run < data.size() && data[i + run] == data[i] && run < 255u { run++; }
+            out.push_back(unchecked_narrow<u8>(run));
+            out.push_back(data[i]);
+            i += run;
+        }
+        return out;
+    }
+    decode: (data: bytes) -> bytes
+        pre(data.size() % 2 == 0, "run-length data has an odd length")
+    = {
+        out: bytes = ();
+        (copy i: size_t = 0) while i < data.size() next i += 2 {
+            _ = out.insert(out.end(), data[i], data[i + 1]);
+        }
+        return out;
+    }
+}
+
+bit_writer: type = {
+    public buffer: bytes = ();
+    used: int = 8;
+
+    put: (inout this, value: u32, width: int)
+        pre(0 < width && width <= 32)
+        pre(width == 32 || value < (1u << width), "(value)$ does not fit in (width)$ bits")
+    = {
+        (copy b := width - 1) while b >= 0 next b-- {
+            if used == 8 {
+                buffer.push_back(0u);
+                used = 0;
+            }
+            bit := (value >> b) & 1u;
+            buffer.back() |= unchecked_narrow<u8>(bit << (7 - used));
+            used++;
+        }
+    }
+}
+
+bit_reader: type = {
+    data: bytes;
+    position: size_t = 0;
+
+    operator=: (out this, d: bytes) = { data = d; }
+
+    remaining: (this) -> size_t = data.size() * 8 - position;
+
+    get: (inout this, width: int) -> u32
+        pre(unchecked_narrow<size_t>(width) <= remaining(), "read past the end")
+    = {
+        value: u32 = 0;
+        for 0 ..< width do (_) {
+            byte := data[position / 8];
+            bit := (byte >> (7 - position % 8)) & 1u;
+            value = (value << 1) | bit;
+            position++;
+        }
+        return value;
+    }
+}
+
+lz: namespace = {
+    window_bits: int == 10;
+    length_bits: int == 4;
+    min_match: size_t == 3;
+
+    token: @struct type = {
+        literal: bool = true;
+        value: u8 = 0;
+        distance: size_t = 0;
+        length: size_t = 0;
+    }
+
+    tokenize: (data: bytes) -> std::vector<token> = {
+        tokens: std::vector<token> = ();
+        window := (1u << window_bits) - 1;
+        longest := min_match + (1u << length_bits) - 1;
+        i: size_t = 0;
+        while i < data.size() {
+            best_len: size_t = 0;
+            best_dist: size_t = 0;
+            start: size_t = 0;
+            if i > window { start = i - window; }
+            (copy j := start) while j < i next j++ {
+                len: size_t = 0;
+                while len < longest && i + len < data.size() && data[j + len] == data[i + len] { len++; }
+                if len > best_len {
+                    best_len = len;
+                    best_dist = i - j;
+                }
+            }
+            if best_len >= min_match {
+                tokens.push_back(token(false, 0u, best_dist, best_len));
+                i += best_len;
+            } else {
+                tokens.push_back(token(true, data[i], 0u, 0u));
+                i++;
+            }
+        }
+        return tokens;
+    }
+
+    encode: (data: bytes) -> bytes = {
+        w: bit_writer = ();
+        w.put(unchecked_narrow<u32>(data.size()), 32);
+        for tokenize(data) do (t) {
+            if t.literal {
+                w.put(0u, 1);
+                w.put(t.value, 8);
+            } else {
+                w.put(1u, 1);
+                w.put(unchecked_narrow<u32>(t.distance), window_bits);
+                w.put(unchecked_narrow<u32>(t.length - min_match), length_bits);
+            }
+        }
+        return w.buffer;
+    }
+
+    decode: (data: bytes) -> bytes = {
+        r: bit_reader = (data);
+        size := r.get(32);
+        out: bytes = ();
+        while out.size() < size {
+            if r.get(1) == 0u {
+                out.push_back(unchecked_narrow<u8>(r.get(8)));
+            } else {
+                distance: size_t = r.get(window_bits);
+                length := r.get(length_bits) + min_match;
+                for 0 ..< length do (_) { out.push_back(out[out.size() - distance]); }
+            }
+        }
+        return out;
+    }
+}
+
+codec: @struct type = {
+    name: std::string;
+    encode: std::function<(b: bytes) -> bytes>;
+    decode: std::function<(b: bytes) -> bytes>;
+}
+
+main: () = {
+    samples: std::vector<std::pair<std::string, std::string>> = (
+        ("empty", ""),
+        ("runs", "aaaaaaaaaabbbbbbbbbbbbbbbbbbbbccccccccccccccccccccccccccccccd"),
+        ("prose", "it was the best of times, it was the worst of times, it was the age of wisdom, it was the age of foolishness"),
+        ("binary-ish", "\x01\x02\x03\x01\x02\x03\x01\x02\x03\xff\xfe\xff\xfe"),
+        ("unique", "abcdefghijklmnopqrstuvwxyz0123456789")
+    );
+    long_run := std::string(3000, 'z');
+    long_run += "the end";
+    _ = samples.emplace_back("long run", long_run);
+
+    codecs: std::vector<codec> = (
+        (:codec = ("rle", :(b: bytes) -> bytes = rle::encode(b), :(b: bytes) -> bytes = rle::decode(b))),
+        (:codec = ("lz77", :(b: bytes) -> bytes = lz::encode(b), :(b: bytes) -> bytes = lz::decode(b)))
+    );
+
+    all_ok := true;
+    for samples do (sample) {
+        input := to_bytes(sample.second);
+        line: std::string = std::format("{:<11} {:>5} bytes, adler {:08x}", sample.first, input.size(), adler32(input));
+        for codecs do (c) {
+            packed := c.encode(input);
+            unpacked := c.decode(packed);
+            same := unpacked == input;
+            all_ok = all_ok && same;
+            line += std::format(" | {} {:>5}{}", c.name, packed.size(), inspect same -> std::string { is true = ""; is _ = " MISMATCH"; });
+        }
+        std::cout << line << "\n";
+    }
+    std::cout << "all round trips ok: (all_ok)$\n";
+
+    tokens := lz::tokenize(to_bytes("abcabcabcabcx"));
+    std::cout << "tokens:";
+    for tokens do (t) {
+        if t.literal { std::cout << " '" << unchecked_narrow<char>(t.value) << "'"; }
+        else { std::cout << " <" << t.distance << "," << t.length << ">"; }
+    }
+    std::cout << "\n";
+    std::cout << "decoded text: " << to_text(lz::decode(lz::encode(to_bytes("abcabcabcabcx")))) << "\n";
+}

@@ -1,0 +1,175 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a line diff: a longest-common-subsequence function
+// template over std::span with an equality predicate, edits as a
+// std::variant of @struct types matched with inspect, is and as, unified
+// hunks with context, patch application with an assertion message, and
+// case-insensitive comparison by a nested function expression. Upstream: an
+// inspect as an `=` function body, which upstream reports as an unsupported
+// inspect statement.
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <vector>
+#include <variant>
+#include <span>
+#include <sstream>
+#include <ranges>
+#include <algorithm>
+#include <array>
+#include <cctype>
+
+split_lines: (text: std::string_view) -> std::vector<std::string> = {
+    lines: std::vector<std::string> = ();
+    start: size_t = 0;
+    while start <= text.size() {
+        end := text.find('\n', start);
+        if end == std::string_view::npos { end = text.size(); }
+        if start == text.size() && end == start { break; }
+        lines.push_back(std::string(text.substr(start, end - start)));
+        start = end + 1;
+    }
+    return lines;
+}
+
+keep: @struct type = { line: std::string; }
+insert: @struct type = { line: std::string; }
+erase: @struct type = { line: std::string; }
+edit: type == std::variant<keep, insert, erase>;
+
+// LCS table over any two random-access ranges with an equality predicate.
+lcs_edits: <T> (a: std::span<const T>, b: std::span<const T>, same: _) -> std::vector<edit> = {
+    n := a.size();
+    m := b.size();
+    table: std::vector<std::vector<int>> = (n + 1, std::vector<int>(m + 1, 0));
+    (copy i := n) while i > 0u next i-- {
+        (copy j := m) while j > 0u next j-- {
+            if same(a[i - 1], b[j - 1]) {
+                table[i - 1][j - 1] = table[i][j] + 1;
+            } else {
+                table[i - 1][j - 1] = std::max(table[i][j - 1], table[i - 1][j]);
+            }
+        }
+    }
+    result: std::vector<edit> = ();
+    i: size_t = 0;
+    j: size_t = 0;
+    while i < n || j < m {
+        if i < n && j < m && same(a[i], b[j]) {
+            result.push_back(keep(a[i]));
+            i++;
+            j++;
+        } else if j < m && (i == n || table[i][j + 1] >= table[i + 1][j]) {
+            result.push_back(insert(b[j]));
+            j++;
+        } else {
+            result.push_back(erase(a[i]));
+            i++;
+        }
+    }
+    return result;
+}
+
+line_of: (e: edit) -> std::string = inspect e -> std::string {
+    is keep = " " + (e as keep).line;
+    is insert = "+" + (e as insert).line;
+    is _ = "-" + (e as erase).line;
+};
+
+is_change: (e: edit) -> bool = !(e is keep);
+
+// Unified-style hunks with `context` unchanged lines around each change.
+unified: (edits: std::vector<edit>, context: int) -> std::string = {
+    out: std::ostringstream = ();
+    count := edits.ssize();
+    near := std::vector<bool>(unchecked_narrow<size_t>(count), false);
+    (copy k: i64 = 0) while k < count next k++ {
+        if is_change(edits[k]) {
+            lo := std::max(i64(0), k - context);
+            hi := std::min(count - 1, k + context);
+            for lo ..= hi do (q) { near[q] = true; }
+        }
+    }
+    old_line := 1;
+    new_line := 1;
+    k: i64 = 0;
+    while k < count {
+        if !near[k] {
+            old_line++;
+            new_line++;
+            k++;
+            continue;
+        }
+        hunk: std::vector<std::string> = ();
+        old_start := old_line;
+        new_start := new_line;
+        old_len := 0;
+        new_len := 0;
+        while k < count && near[k] {
+            e := edits[k];
+            hunk.push_back(line_of(e));
+            if !(e is insert) { old_line++; old_len++; }
+            if !(e is erase) { new_line++; new_len++; }
+            k++;
+        }
+        out << "@@ -(old_start)$,(old_len)$ +(new_start)$,(new_len)$ @@\n";
+        for hunk do (h) { out << h << "\n"; }
+    }
+    return out.str();
+}
+
+apply: (original: std::vector<std::string>, edits: std::vector<edit>) -> std::vector<std::string> = {
+    result: std::vector<std::string> = ();
+    at: size_t = 0;
+    for edits do (e) {
+        if e is insert {
+            result.push_back((e as insert).line);
+            continue;
+        }
+        expected := inspect e -> std::string { is keep = (e as keep).line; is _ = (e as erase).line; };
+        assert(at < original.size() && original[at] == expected, "patch does not apply at line (at + 1)$");
+        if e is keep { result.push_back(original[at]); }
+        at++;
+    }
+    return result;
+}
+
+summarize: (edits: std::vector<edit>) -> std::string = {
+    counts: std::array<int, 3> = ();
+    for edits do (e) { counts[e.index()]++; }
+    return "(counts[0])$ kept, (counts[1])$ added, (counts[2])$ removed";
+}
+
+main: () = {
+    before := split_lines("alpha\nbeta\ngamma\ndelta\nepsilon\nzeta\neta\ntheta\niota\nkappa\n");
+    after := split_lines("alpha\nbeta\nGAMMA\ndelta\nepsilon\nzeta\neta\ntheta\nlambda\niota\n");
+
+    exact := :(x: std::string, y: std::string) -> bool = x == y;
+    edits := lcs_edits<std::string>(before, after, exact);
+    std::cout << summarize(edits) << "\n";
+    std::cout << unified(edits, 1);
+    patched := apply(before, edits);
+    std::cout << "patch reproduces the new text: (patched == after)$\n";
+
+    folded := :(x: std::string, y: std::string) -> bool = {
+        return std::ranges::equal(x, y, :(c: char, d: char) -> bool = std::tolower(c) == std::tolower(d));
+    };
+    loose := lcs_edits<std::string>(before, after, folded);
+    std::cout << "ignoring case: " << summarize(loose) << "\n";
+
+    letters := :(word: std::string_view) -> std::vector<std::string> = {
+        v: std::vector<std::string> = ();
+        for word do (c) { v.push_back(std::string(1, c)); }
+        return v;
+    };
+    word_edits := lcs_edits<std::string>(letters("kitten"), letters("sitting"), exact);
+    line: std::string = ();
+    for word_edits do (e) {
+        line += inspect e -> std::string {
+            is keep = (e as keep).line;
+            is insert = "[+" + (e as insert).line + "]";
+            is _ = "[-" + (e as erase).line + "]";
+        };
+    }
+    std::cout << line << "\n";
+    std::cout << "empty vs text:\n" << unified(lcs_edits<std::string>(std::vector<std::string>(), split_lines("one\ntwo"), exact), 3);
+}

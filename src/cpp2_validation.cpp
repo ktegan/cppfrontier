@@ -213,6 +213,32 @@ auto validate_cpp1_words(const token_list& tokens, std::vector<diagnostic>& diag
             add(value, "cpp1-decltype-auto", "decltype(auto) is not needed in Cpp2 - for "
                 "return types, use '-> forward _' instead");
         }
+        // `std::move(x)` with one argument and any `std::forward`, unqualified by `::` or `.`.
+        else if (value.text == "std" && text(position + 1) == "::" &&
+                 text(position - 1) != "::" && text(position - 1) != "." &&
+                 text(position - 1) != "..") {
+            if (text(position + 2) == "forward") {
+                add(value, "cpp1-std-forward", "std::forward is not needed in Cpp2 - use "
+                    "'forward' parameters/arguments instead");
+            }
+            else if (text(position + 2) == "move" && text(position + 3) == "(") {
+                const auto open = position + 3;
+                const auto close = parser_detail::bracket_close(tokens, open, tokens.size());
+                auto arguments = close && *close > open + 1 ? 1 : 0;
+                for (auto at = open + 1; close && at < *close; ++at) {
+                    if (text(at) == ",") ++arguments;
+                    else if (detail::is_open_bracket(text(at))) {
+                        if (const auto inner = parser_detail::bracket_close(tokens, at, *close)) {
+                            at = *inner;
+                        }
+                    }
+                }
+                if (arguments == 1) {
+                    add(value, "cpp1-std-move", "std::move(one_argument) is not needed in Cpp2 "
+                        "- use 'move' parameters/arguments instead");
+                }
+            }
+        }
         else if (value.text == "static_cast") {
             add(value, "cpp1-cast", "'static_cast<T>(expr)' is not supported in Cpp2 - use "
                 "'expr as T' instead, which allows only type-safe conversions; to opt into "

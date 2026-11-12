@@ -1,0 +1,30 @@
+// Source: docs/experiments/move-only-to-known-callees.md and
+// function-expressions.md: with experiment move-only-to-known-callees, an
+// object of a deduced type initialized by a function expression, at
+// namespace scope or local, is a known callee with that expression's
+// parameters, as a named function is, also one whose body spans lines, so
+// a last use passed to its `move` parameter is moved and one passed to an
+// `in` parameter is not.
+// flags: -experiment=move-only-to-known-callees
+#include <iostream>
+#include <string>
+
+size_of :== :(move s: std::string) -> int = s.ssize();
+named: (move s: std::string) -> int = s.ssize();
+peek :== :(s: std::string) -> int = s.ssize();
+take :== :(move s: std::string) -> int = {
+    return s.ssize();
+};
+main: () = {
+    keep := :(copy s: std::string) -> std::string = s + "!";
+    last := :(move s: std::string) -> std::string = {
+        return s + "?";
+    };
+    a: std::string = "abc";
+    b: std::string = "de";
+    c: std::string = "f";
+    d: std::string = "gh";
+    e: std::string = "ijkl";
+    f: std::string = "m";
+    std::cout << size_of(a) << named(b) << peek(c) << keep(d) << take(e) << last(f) << "\n";
+}
