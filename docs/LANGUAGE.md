@@ -1243,16 +1243,19 @@ leaves open.
   (`nesting-too-deep`, the only diagnostic then reported for it), counted on
   its tokens as written, so a function expression is nested where it
   appears and an interpolation's expression inside its string literal. Each
-  bracket and template argument list is a level for the tokens inside it. So
-  is each operator the parse applies to the result of another: a postfix
-  operator (`.`, a call, a subscript, `++`, `--`, `*`, `&`, `...`, `$`, `~`,
-  `?`), `is` or `as` for each token of its operand, the part between binary
-  operators, and an assignment, `..<`, `..=`, `else` or the `:` of a function
-  expression or typed value for each token of its part of the list or
-  statement, between `,` and `;` or the `}` that ends a statement. So
-  `x.f().g()` nests `x` four levels, a chain of `else if`s one level for each
-  `else`, and `:() = :() = 0` four levels, while binary and prefix operators
-  nest nothing, so `a.f() + b.g()` nests each operand two levels.
+  bracket and template argument list is a level for the tokens inside it, and
+  each `..<` or `..=` for each token of its part of the list or statement,
+  between `,` and `;` or the `}` that ends a statement. Each operator the parse
+  applies to the result of another is a link of a chain, and four links are a
+  level: a postfix operator (`.`, a call, a subscript, `++`, `--`, `*`, `&`,
+  `...`, `$`, `~`, `?`), `is` or `as` for each token of its operand, the part
+  between binary operators, and an assignment, `else` or the `:` of a
+  function expression or typed value for each token of its part of the list
+  or statement. So `x.f().g()` nests `x` one level (four links), a chain of
+  `else if`s a link for each `else`, so about 1000 branches in a function
+  body, a UFCS chain about 500 calls, and `:() = :() = 0` one level, while
+  binary and prefix operators nest nothing, so `a.f() + b.g()` nests each
+  operand two links.
   Statements are likewise nested at most 256 levels deep, braced or not, as
   in `for r do (x) for s do (y) f(x, y);` (`statement-depth-limit-exceeded`).
 - **Declaration order depth.** A declaration defined ahead of one that names

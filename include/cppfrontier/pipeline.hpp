@@ -65,7 +65,12 @@ struct function_expression_result final {
 // it rejects sources nested deeper than this before parsing.
 inline constexpr auto max_nesting_depth = 256;
 
-// A diagnostic at the first token nested deeper than `max_nesting_depth`.
+// The links of an operator chain, as an else-if chain, that count as one level
+// of `max_nesting_depth`; a link takes a fraction of a bracket's stack.
+inline constexpr auto chain_links_per_level = 4;
+
+// A diagnostic at the first token nested deeper than `max_nesting_depth`, with
+// each link of an operator chain a fraction of a level.
 [[nodiscard]] auto validate_nesting_depth(const token_list& tokens) -> std::optional<diagnostic>;
 
 // A `}` in Cpp1 code that closes no `{`.
