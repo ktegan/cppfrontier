@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "brackets.hpp"
 #include "cpp1_expression_renderer.hpp"
 #include "cpp1_type_renderer.hpp"
 #include "ir_walk.hpp"
@@ -28,6 +29,17 @@
 namespace cppfrontier {
 
 namespace {
+
+// The name `name` in generated Cpp2 code: escaped where Cpp2 or Cpp1 reads
+// the word as other than a name, as `__identifier__in` for a type `in`.
+auto code_name(std::string_view name) -> std::string {
+    static constexpr auto words = std::array<std::string_view, 12>{
+        "not", "in", "copy", "inout", "out", "move", "forward", "in_ref", "forward_ref", "next",
+        "final", "override"};
+    const auto escaped = std::find(words.begin(), words.end(), name) != words.end() ||
+        detail::is_statement_word(name) || is_cpp1_reserved_name(name);
+    return (escaped ? "__identifier__" : "") + std::string{name};
+}
 
 auto is_base_member(const ir_declaration& member) -> bool {
     return member.kind == declaration_kind::object && member.name == "this";
@@ -856,7 +868,7 @@ auto add_memberwise_constructor(ir_program& program, ir_declaration& declaration
             std::make_unique<statement>(statement_kind::expression));
         assignment->span = declaration.span;
         assignment->as<statement::expression_form>().text =
-            parsed_expression{"this." + member.name + " = " + member.name + "_"};
+            parsed_expression{"this." + code_name(member.name) + " = " + member.name + "_"};
     }
     if (constructor.parameters.size() == 1) return;
     constructor.function_statements = std::move(body);
@@ -1122,7 +1134,8 @@ auto unhiding_name(std::string preferred, std::initializer_list<std::string_view
 // initializer of `_value` unless it is zero.
 auto enum_members(const std::string& name, const std::string& underlying,
                   const std::vector<enumerator>& enumerators, bool flags) -> std::string {
-    const auto default_value = flags ? std::string{"none"} : enumerators.front().name;
+    const auto type = code_name(name);
+    const auto default_value = flags ? std::string{"none"} : code_name(enumerators.front().name);
     const auto& first = enumerators.front().value;
     auto text = "_value: " + underlying +
         (flags || first == "0" ? std::string{}
@@ -1136,7 +1149,7 @@ auto enum_members(const std::string& name, const std::string& underlying,
                 "= that._value;\n";
         }
         for (const auto* op : {"|", "&", "^"}) {
-            text += "operator" + std::string{op} + ": (this, that) -> " + name + " == _value " +
+            text += "operator" + std::string{op} + ": (this, that) -> " + type + " == _value " +
                 op + " that._value;\n";
         }
         text += "has: (this, that) -> bool == _value & that._value;\n"
@@ -1144,7 +1157,7 @@ auto enum_members(const std::string& name, const std::string& underlying,
             "clear: (inout this, that) == { _value &= that._value~; }\n";
     }
     for (const auto& value : enumerators) {
-        text += value.name + ": " + name + " == " + value.value + ";\n";
+        text += code_name(value.name) + ": " + type + " == " + value.value + ";\n";
     }
     text += "get_raw_value: (this) -> " + underlying + " == _value;\n"
         "operator<=>: (this, that) -> std::strong_ordering;\n";
@@ -1155,7 +1168,7 @@ auto enum_members(const std::string& name, const std::string& underlying,
                           : ") -> std::string = {\n"} +
         "pref := cpp2::to_string(prefix);\n";
     for (const auto& value : enumerators) {
-        const auto qualified = name + "::" + value.name;
+        const auto qualified = type + "::" + code_name(value.name);
         if (!flags) {
             text += "if this == " + qualified + " { return pref + \"" + value.name + "\"; }\n";
         }
@@ -1172,22 +1185,22 @@ auto enum_members(const std::string& name, const std::string& underlying,
         : "to_string: (this) -> std::string = to_string_impl(\"\");\n"
           "to_code: (this) -> std::string = to_string_impl(\"" + name + "::\");\n";
     const auto source = unhiding_name("s", {name});
-    text += "from_string: (" + source + ": std::string_view) -> " + name + " = {\n" +
+    text += "from_string: (" + source + ": std::string_view) -> " + type + " = {\n" +
         (flags ? "ret := none;\nouter: do {\n"
                  "for cpp2::string_util::split_string_list(" + source + ") do (x) {\n"
                : "x := " + source + ";\n");
     // Separate `if`s, since each `else` of a chain nests the rest one level.
     for (const auto& value : enumerators) {
         text += "if \"" + value.name + "\" == x { " +
-            (flags ? "ret |= " + name + "::" + value.name + "; continue; }\n"
-                   : "return " + name + "::" + value.name + "; }\n");
+            (flags ? "ret |= " + type + "::" + code_name(value.name) + "; continue; }\n"
+                   : "return " + type + "::" + code_name(value.name) + "; }\n");
     }
     if (flags) text += "break outer;\n}\nreturn ret;\n} while false;\n";
     text += std::string{"cpp2::type_safety.report_violation((\"can't convert string '\" + "
         "cpp2::to_string(" + source + ") + \"' to "} + (flags ? "flag_" : "") +
-        "enum of type " + name + "\").c_str());\nreturn " + name + "::" + default_value +
+        "enum of type " + name + "\").c_str());\nreturn " + type + "::" + default_value +
         ";\n}\n";
-    text += "from_code: (" + source + ": std::string_view) -> " + name +
+    text += "from_code: (" + source + ": std::string_view) -> " + type +
         " = { str: std::string = " + source + "; "
         "return from_string(cpp2::string_util::replace_all(str, \"" + name + "::\", \"\")); }\n";
     return text;
@@ -1489,11 +1502,12 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
     for (std::size_t index = 0; index < count; ++index) {
         const auto& [name, type, dependent] = alternatives[index];
         const auto value = std::to_string(index);
+        const auto member = code_name(name);
         const auto storage = "reinterpret_cast<*" + grouped(type) + ">(_storage&)";
         text += "is_" + name + ": (this) -> bool = _discriminator == " + value + ";\n" +
-            name + ": (this) -> forward " + type + " pre(is_" + name + "()) = "
+            member + ": (this) -> forward " + type + " pre(is_" + name + "()) = "
             "reinterpret_cast<* const " + grouped(type) + ">(_storage&)*;\n" +
-            name + ": (inout this) -> forward " + type + " pre(is_" + name + "()) = " +
+            member + ": (inout this) -> forward " + type + " pre(is_" + name + "()) = " +
             storage + "*;\n" +
             "set_" + name + ": (inout this, _value: " + type + ") = { if !is_" + name +
             "() { _destroy(); std::construct_at(" + storage + ", _value); } else { " + storage +
@@ -1503,8 +1517,8 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
             storage + "* = :" + type + " = (forward _args...); } _discriminator = " + value +
             "; }\n";
         destroy += "if _discriminator == " + value + " { std::destroy_at(" + storage + "); }\n";
-        value_set += "if that.is_" + name + "() { set_" + name + "(that." + name + "()); }\n";
-        take += "if source.is_" + name + "() { set_" + name + "(move source." + name + "()); }\n";
+        value_set += "if that.is_" + name + "() { set_" + name + "(that." + member + "()); }\n";
+        take += "if source.is_" + name + "() { set_" + name + "(move source." + member + "()); }\n";
     }
     text += "private _destroy: (inout this) = {\n" + destroy + "_discriminator = -1;\n}\n"
         "operator=: (move this) = { _destroy(); _ = this; }\n"
@@ -1516,7 +1530,7 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
         "_take(that);\n_ = that;\n}\n"
         "operator=: (inout this, move that) = {\n_storage = _;\n_discriminator = _;\n"
         "_take(that);\n_ = that;\n}\n"
-        "private _take: (inout this, inout source: " + declaration.name + ") = {\n" + take +
+        "private _take: (inout this, inout source: " + code_name(declaration.name) + ") = {\n" + take +
         "if source._discriminator == -1 { _destroy(); }\n}\n";
     add_generated_members(program, declaration, text, experiments, diagnostics);
     // Not `explicit`, so an array of unions can be list-initialized.
@@ -2242,7 +2256,7 @@ auto apply_hashable(ir_program& program, ir_declaration& declaration,
         add_statement(statement_kind::expression, "cpp2::hash_combine(ret, " +
             (is_base_member(member) ? member.type.text + "::hash()"
                                     : "std::hash<" + template_argument_text(member.type) +
-                                          ">()(this." + member.name + ")") +
+                                          ">()(this." + code_name(member.name) + ")") +
             ")");
     }
     if (body->statements.size() == 1) {

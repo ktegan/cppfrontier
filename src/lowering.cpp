@@ -2218,7 +2218,7 @@ auto function_return_type(const ir_declaration& declaration) -> std::string {
     case return_form::implicit_deduced:
         if (is_assignment_operator(declaration) &&
             !declaration.special_member_owner.empty()) {
-            return declaration.special_member_owner + "&";
+            return render_name(declaration.special_member_owner) + "&";
         }
         return form == return_form::implicit_void ? "void" : "decltype(auto)";
     case return_form::declared_forwarding: {
