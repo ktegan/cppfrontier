@@ -4522,10 +4522,13 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     // declare, or after an `#include` or import there any name but its own
     // parameters' and those of Cpp2 and the runtime, stays in source order.
     // Each word with the lines that hold it, in order. A line that names a
-    // macro holds the words of its definition too, which it may declare.
+    // macro holds the words of its definition too, which it may declare; a
+    // Cpp1 line that names a macro pasting tokens, `n##_t`, may declare any
+    // name, as an `#include` may.
     auto cpp1_words = std::map<std::string, std::vector<std::uint32_t>, std::less<>>{};
     auto include_lines = std::vector<std::uint32_t>{};
     auto macro_words = std::map<std::string, std::vector<std::string>, std::less<>>{};
+    auto pasting_macros = std::set<std::string, std::less<>>{};
     for (std::size_t index = 0; index < source.lines().size(); ++index) {
         auto text = std::string_view{source.lines()[index].text};
         if (source.lines()[index].category != source_category::preprocessor ||
@@ -4539,10 +4542,14 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         auto end = std::size_t{0};
         while (end < text.size() && detail::is_identifier_continue(text[end])) ++end;
         if (end == 0) continue;
-        auto& words = macro_words[std::string{text.substr(0, end)}];
+        const auto name = std::string{text.substr(0, end)};
+        auto& words = macro_words[name];
         for (auto line = index;; ++line) {
-            detail::for_each_word(line == index ? text.substr(end) : source.lines()[line].text,
+            const auto definition =
+                line == index ? text.substr(end) : std::string_view{source.lines()[line].text};
+            detail::for_each_word(definition,
                                   [&](std::string_view word) { words.emplace_back(word); });
+            if (definition.find("##") != std::string_view::npos) pasting_macros.insert(name);
             if (!continues_line(source, line + 1)) break;
         }
     }
@@ -4559,14 +4566,17 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             include_lines.push_back(number);
         }
         auto expanded = std::set<std::string_view>{};
+        auto pastes = false;
         const auto add = [&](const auto& self, std::string_view word) -> void {
             auto& lines = cpp1_words[std::string{word}];
             if (lines.empty() || lines.back() != number) lines.push_back(number);
             const auto macro = macro_words.find(word);
             if (macro == macro_words.end() || !expanded.insert(macro->first).second) return;
+            pastes = pastes || pasting_macros.contains(word);
             for (const auto& inner : macro->second) self(self, inner);
         };
         detail::for_each_word(line.text, [&](std::string_view word) { add(add, word); });
+        if (pastes && line.category == source_category::cpp1) include_lines.push_back(number);
     }
     auto cpp2_names = std::set<std::string>{"cpp2"};
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
