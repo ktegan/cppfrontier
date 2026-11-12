@@ -29,6 +29,11 @@ namespace cppfrontier {
 
 namespace {
 
+// The `:T` that begins a typed value; a space keeps the `:` of `::T` apart.
+auto typed_value_type(const std::string& type) -> std::string {
+    return (type.starts_with(':') ? ": " : ":") + type;
+}
+
 auto is_base_member(const ir_declaration& member) -> bool {
     return member.kind == declaration_kind::object && member.name == "this";
 }
@@ -1500,7 +1505,7 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
             "* = _value; } _discriminator = " + value + "; }\n" +
             "set_" + name + ": (inout this, forward _args...: _) = { if !is_" + name +
             "() { _destroy(); std::construct_at(" + storage + ", forward _args...); } else { " +
-            storage + "* = :" + type + " = (forward _args...); } _discriminator = " + value +
+            storage + "* = " + typed_value_type(type) + " = (forward _args...); } _discriminator = " + value +
             "; }\n";
         destroy += "if _discriminator == " + value + " { std::destroy_at(" + storage + "); }\n";
         value_set += "if that.is_" + name + "() { set_" + name + "(that." + name + "()); }\n";
@@ -1791,7 +1796,7 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
                             ? ir_declaration::member_initializer{object->type.text, value, true}
                             : ir_declaration::member_initializer{object->name,
                                   value.starts_with('(')
-                                      ? ":" + object->type.text + " = " + value : value});
+                                      ? typed_value_type(object->type.text) + " = " + value : value});
                     }
                 }
                 else if (is_base_member(*object)) {
