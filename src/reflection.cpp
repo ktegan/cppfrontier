@@ -2837,12 +2837,16 @@ auto apply_sample_traverser(metafunction_context& context) -> void {
     context.namespace_members.emplace_back(parent, std::move(add_1));
 }
 
+auto declaration_path(const std::vector<ir_declaration>& declarations,
+                      const ir_declaration& target) -> std::vector<const ir_declaration*>;
+
 // The declaration of the type named `type` as seen from `type_scope`, declared
 // in `parent` (null at file scope): a nested type, one declared beside it, or
 // one at file scope; a qualified name descends from where its first component
-// is found. Null when no such type is declared in this translation unit.
+// is found. An alias names the type it aliases, as `score: type == score_t;`.
+// Null when no such type is declared in this translation unit.
 auto find_type_declaration(const ir_program& program, const ir_declaration& type_scope,
-                           const ir_declaration* parent, const type_id& type)
+                           const ir_declaration* parent, const type_id& type, int depth = 0)
     -> const ir_declaration* {
     if (type.kind != type_kind::name || type.components.empty()) return nullptr;
     // A type, or every declaration of a namespace, since a namespace may be reopened.
@@ -2896,8 +2900,16 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
          ++position) {
         found = find_in(found, type.components[position].identifier);
     }
-    return found.size() == 1 && found.front()->kind == declaration_kind::type ? found.front()
-                                                                              : nullptr;
+    if (found.size() != 1 || found.front()->kind != declaration_kind::type) return nullptr;
+    const auto& alias = *found.front();
+    if (alias.alias.empty()) return &alias;
+    if (depth >= 8) return nullptr;
+    // Its value is seen from where the alias is declared.
+    const auto alias_path = declaration_path(program.declarations, alias);
+    const auto* alias_parent = alias_path.size() < 2 ? nullptr : alias_path[alias_path.size() - 2];
+    return find_type_declaration(program,
+        alias_parent != nullptr && alias_parent->kind == declaration_kind::type ? *alias_parent : alias,
+        alias_parent, parse_type(alias.alias), depth + 1);
 }
 
 // Likewise a non-member `++` or `--` whose operand is a type declared here
@@ -2919,10 +2931,6 @@ auto mark_free_postfix_counterparts(ir_program& program) -> void {
             }
             const auto* type = find_type_declaration(program, scope, &scope,
                                                      declaration.parameters.front().type);
-            // An alias names the type it aliases, as `score: type == score_t;`.
-            for (auto depth = 0; type != nullptr && !type->alias.empty() && depth < 8; ++depth) {
-                type = find_type_declaration(program, scope, &scope, parse_type(type->alias));
-            }
             declaration.omits_postfix = type != nullptr && is_noncopyable(*type);
             declaration.postfix_if_copyable = type == nullptr &&
                 declaration.template_parameters.empty() &&
