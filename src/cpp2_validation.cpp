@@ -192,6 +192,16 @@ auto validate_cpp1_words(const token_list& tokens, std::vector<diagnostic>& diag
                 "Cpp2 - use unique.new<T> or shared.new<T> instead in that order (or, in the "
                 "future, gc.new<T>, but that is not yet implemented)");
         }
+        // `new T`; `new` is otherwise a name, as in `unique.new<T>(args)`.
+        else if (value.text == "new" && text(position - 1) != "operator" &&
+                 text(position - 1) != "." && text(position - 1) != ".." &&
+                 text(position - 1) != "::" && position + 1 < tokens.size() &&
+                 (tokens[position + 1].kind == token_kind::identifier ||
+                  tokens[position + 1].kind == token_kind::pointer_dereference) &&
+                 text(position + 1) != "is" && text(position + 1) != "as") {
+            add(value, "cpp1-new", "a Cpp1 'new' expression is not supported in Cpp2 - use "
+                "'unique.new<T>(args)' or 'shared.new<T>(args)' instead, in that order");
+        }
         else if (value.text == "NULL") {
             add(value, "cpp1-null", "'NULL' is not supported in Cpp2 - for a local pointer "
                 "variable, leave it uninitialized instead, and set it to a non-null value when "

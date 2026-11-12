@@ -1178,14 +1178,26 @@ auto type_operand(const expression_text& text, const expression& node)
     const auto cpp2_prefix = node.kind == expression_kind::prefix &&
         (text.tokens[node.op].text == "!" || text.tokens[node.op].text == "+" ||
          text.tokens[node.op].text == "-");
+    const auto fundamental = [&](const expression& child) {
+        return child.kind == expression_kind::name && child.last == child.first + 1 &&
+            is_fundamental_type_name(keyword_text(text.tokens[child.first]));
+    };
     if (node.kind == expression_kind::binary || cpp2_prefix) {
         for (auto index = std::size_t{0}; index < node.children.size(); ++index) {
             const auto& child = node.children[index];
-            if (child.kind == expression_kind::name && child.last == child.first + 1 &&
-                is_fundamental_type_name(keyword_text(text.tokens[child.first]))) {
+            if (fundamental(child)) {
                 const auto& before = node.children[index == 0 ? 0 : index - 1];
                 return type_operand_use{child.first, index != 0 &&
                     before.kind == expression_kind::is_as && text.tokens[before.op].text == "is"};
+            }
+        }
+    }
+    // An assigned value or an index, as in `x = int`; a call's argument may
+    // be a type, as in the function type `int(bool)`.
+    if (node.kind == expression_kind::subscript || node.kind == expression_kind::assignment) {
+        for (auto index = std::size_t{1}; index < node.children.size(); ++index) {
+            if (fundamental(node.children[index])) {
+                return type_operand_use{node.children[index].first, false};
             }
         }
     }
@@ -1252,6 +1264,14 @@ auto find_misleading_postfix(const expression_text& text) -> std::optional<std::
 }
 
 auto find_type_operand(const expression_text& text) -> std::optional<type_operand_use> {
+    // A whole expression, as the initializer in `x := int;`.
+    const auto& root = text.root.kind == expression_kind::sequence &&
+            text.root.children.size() == 1
+        ? text.root.children.front() : text.root;
+    if (root.kind == expression_kind::name && root.last == root.first + 1 &&
+        is_fundamental_type_name(keyword_text(text.tokens[root.first]))) {
+        return type_operand_use{root.first, false};
+    }
     return type_operand(text, text.root);
 }
 

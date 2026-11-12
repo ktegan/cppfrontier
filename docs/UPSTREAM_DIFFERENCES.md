@@ -726,8 +726,14 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   that returns one, `f() + 1`, are checked as the pointer name is; upstream
   checks none of them (and of a call only `f()[i]`, `f()++` and `f()--`).
 - A fundamental type name as an operand, as `double` in `v is int | double`,
-  or parenthesized, as in `is (int)`, is `type-after-is` or
-  `type-as-operand`; upstream emits Cpp1 that does not compile.
+  a whole value, as in `x := int;`, or parenthesized, as in `is (int)`, is
+  `type-after-is` or `type-as-operand`; upstream emits Cpp1 that does not
+  compile.
+- A Cpp1 declaration with a declarator, as `S* p;`, `int* p = nullptr;` or
+  `std::string& r = s;`, is `cpp1-declaration` (see LANGUAGE.md "Cpp1
+  declarations"), also as the statements `a * b;` and `a * b = c;`, which
+  Cpp1 reads as declarations when `a` is a type; upstream emits them, so a
+  Cpp1 pointer or reference is declared.
 - A name after `is` that names an object, a parameter, a value template
   parameter, an enumerator or a function declared here, as `y` in `x is y`, is `value-after-is`, which
   suggests `x is (y)`; upstream emits `is<y>(x)`, which does not compile.

@@ -439,12 +439,8 @@ auto token_cursor::check_type_tokens(std::size_t begin, std::size_t end) -> void
                          "missing?");
 }
 
-// A type in [begin, end) that Cpp2 does not read, ending in a Cpp1
-// declarator's `*`, `&`, `&&`, `const` and `volatile`, as in `int*` or `int const&`.
-auto token_cursor::diagnose_cpp1_declarator(std::size_t begin, std::size_t end) -> bool {
-    end = find_top_level(*tokens_, begin, end, angle_rule::type, [&](std::size_t at) {
-        return token_at(at).text == "=" || token_at(at).text == "==";
-    });
+auto token_cursor::cpp1_declarator(std::size_t begin, std::size_t end) const
+    -> std::optional<cpp1_declarator_spelling> {
     const auto is_suffix = [&](std::size_t index) {
         const auto& text = token_at(index).text;
         return text == "&" || text == "&&" || text == "const" || text == "volatile" ||
@@ -465,35 +461,45 @@ auto token_cursor::diagnose_cpp1_declarator(std::size_t begin, std::size_t end) 
         suffixes.emplace_back("*");
     }
     // `int S::*` is a Cpp1 pointer to member, which has no Cpp2 spelling.
-    if (base.empty() || base.ends_with("::")) return false;
+    if (base.empty() || base.ends_with("::")) return std::nullopt;
     for (auto index = base_end; index < end; ++index) {
         const auto& text = token_at(index).text;
         if (text == "const*") suffixes.insert(suffixes.end(), {"const", "*"});
         else if (text.starts_with('*')) suffixes.insert(suffixes.end(), text.size(), "*");
         else suffixes.push_back(text);
     }
-    if (suffixes.empty()) return false;
+    if (suffixes.empty()) return std::nullopt;
     // Cpp1 declarators read right to left; Cpp2 qualifiers read left to right.
-    auto written = base;
-    auto cpp2 = std::string{};
-    auto reference = false;
+    auto result = cpp1_declarator_spelling{base, {}, false};
     for (const auto& suffix : suffixes) {
-        written += (suffix == "const" || suffix == "volatile" ? " " : "") + suffix;
+        result.written += (suffix == "const" || suffix == "volatile" ? " " : "") + suffix;
     }
     for (const auto& suffix : std::views::reverse(suffixes)) {
-        if (suffix == "&" || suffix == "&&") reference = true;
-        else cpp2 += suffix == "*" ? "*" : suffix + " ";
+        if (suffix == "&" || suffix == "&&") result.reference = true;
+        else result.cpp2 += suffix == "*" ? "*" : suffix + " ";
     }
+    result.cpp2 += base;
+    return result;
+}
+
+// A type in [begin, end) that Cpp2 does not read, ending in a Cpp1
+// declarator's `*`, `&`, `&&`, `const` and `volatile`, as in `int*` or `int const&`.
+auto token_cursor::diagnose_cpp1_declarator(std::size_t begin, std::size_t end) -> bool {
+    end = find_top_level(*tokens_, begin, end, angle_rule::type, [&](std::size_t at) {
+        return token_at(at).text == "=" || token_at(at).text == "==";
+    });
+    const auto declarator = cpp1_declarator(begin, end);
+    if (!declarator) return false;
     const auto span = source_span{token_at(begin).span.begin, token_at(end - 1).span.end};
-    if (reference) {
+    if (declarator->reference) {
         add_diagnostic("cpp1-reference-type", diagnostic_severity::error, span,
-                       "'" + written + "' is a Cpp1 reference type; Cpp2 types have no "
-                       "references - use a passing style such as 'inout' instead");
+                       "'" + declarator->written + "' is a Cpp1 reference type; Cpp2 types "
+                       "have no references - use a passing style such as 'inout' instead");
     }
     else {
         add_diagnostic("cpp1-declarator", diagnostic_severity::error, span,
-                       "'" + written + "' is a Cpp1 declarator; write the Cpp2 type '" + cpp2 +
-                           base + "'");
+                       "'" + declarator->written + "' is a Cpp1 declarator; write the Cpp2 "
+                       "type '" + declarator->cpp2 + "'");
     }
     return true;
 }
@@ -914,6 +920,142 @@ auto token_cursor::diagnose_misplaced_access(std::size_t index) -> bool {
     return true;
 }
 
+auto token_cursor::diagnose_cpp1_declaration(std::size_t begin, std::size_t end)
+    -> std::optional<std::size_t> {
+    end = std::min(end, token_count());
+    const auto text = [&](std::size_t at) -> std::string_view {
+        return at < end ? std::string_view{token_at(at).text} : std::string_view{};
+    };
+    const auto word = [&](std::size_t at, std::string_view value) {
+        return text(at) == value && !token_at(at).escaped_identifier;
+    };
+    // Specifiers other than `const` and `volatile`, which are part of the type.
+    auto at = begin;
+    auto is_static = false;
+    auto is_constexpr = false;
+    for (;; ++at) {
+        if (word(at, "static")) is_static = true;
+        else if (word(at, "constexpr") || word(at, "constinit")) is_constexpr = true;
+        else if (!word(at, "inline") && !word(at, "thread_local") && !word(at, "register") &&
+                 !word(at, "extern") && !word(at, "mutable")) {
+            break;
+        }
+    }
+    const auto specified = at != begin;
+    // The type: `const` and `volatile`, then a name, possibly qualified and
+    // with template arguments, or the words of a Cpp1 fundamental type.
+    const auto type = at;
+    while (word(at, "const") || word(at, "volatile")) ++at;
+    const auto cv = at != type;
+    if (text(at) == "::") ++at;
+    const auto first = at;
+    const auto excluded = [&](std::size_t position) {
+        const auto& value = token_at(position);
+        return !value.escaped_identifier &&
+            (detail::is_statement_word(value.text) || parameter_passing_style(value) ||
+             value.text == "forward_ref" || value.text == "next" || value.text == "new" ||
+             value.text == "delete" || value.text == "defer" || value.text == "unsafe" ||
+             value.text == "typename" || value.text == "template" || value.text == "in" ||
+             value.text == "this" || value.text == "that");
+    };
+    auto stars = false;
+    while (at < end && (token_at(at).kind == token_kind::identifier ||
+                        token_at(at).kind == token_kind::pointer_dereference) &&
+           !excluded(at)) {
+        const auto pointer = token_at(at).kind == token_kind::pointer_dereference;
+        ++at;
+        if (pointer) {
+            stars = true;
+            break;
+        }
+        if (text(at) == "<") {
+            const auto close = angle_close(*tokens_, at, end);
+            if (!close) return std::nullopt;
+            at = *close + 1;
+        }
+        if (text(at) == "::") {
+            ++at;
+            continue;
+        }
+        // `unsigned long` and `long long` are one type.
+        if (!is_cpp1_fundamental_word(token_at(at - 1).text) || at >= end ||
+            !is_cpp1_fundamental_word(token_at(at).text)) {
+            break;
+        }
+    }
+    if (at == first) return std::nullopt;
+    // A Cpp1 declarator: `const` and `volatile` after the type, `*`, `&` and `&&`.
+    const auto declarator = at;
+    while (at < end && (word(at, "const") || word(at, "volatile") || text(at) == "&" ||
+                        text(at) == "&&" || text(at) == "const*" ||
+                        (!text(at).empty() &&
+                         text(at).find_first_not_of('*') == std::string_view::npos))) {
+        ++at;
+    }
+    const auto name = at;
+    if (name >= end || !is_declaration_name(token_at(name)) ||
+        (!token_at(name).escaped_identifier && detail::is_statement_word(text(name)))) {
+        return std::nullopt;
+    }
+    const auto& next = text(name + 1);
+    const auto parameters = next == "(" ? bracket_close(*tokens_, name + 1, end) : std::nullopt;
+    const auto& after = parameters ? text(*parameters + 1) : std::string_view{};
+    const auto function = after == "{" || after == "->" || after == "noexcept" ||
+        after == "override" || (after == "const" && !token_at(*parameters + 1).escaped_identifier);
+    // `T x;`, which a misspelled keyword also reads as, declares only where
+    // the type is not one name.
+    const auto plain = !specified && !cv && !stars && declarator == name &&
+        name == first + 1 && text(first).find("::") == std::string_view::npos &&
+        !is_fundamental_type_name(text(first)) && text(first) != "auto";
+    if (!(next == "=" || next == "{" || next == "[" || next == "," || function ||
+          (parameters && after == ";") || (next == ";" && !plain))) {
+        return std::nullopt;
+    }
+    // The Cpp2 spelling of the type, where `_` is Cpp1 `auto`.
+    auto spelling = cpp1_declarator(type, name);
+    auto cpp2 = spelling ? spelling->cpp2 : syntax_text(type, name);
+    const auto reference = spelling && spelling->reference;
+    for (auto found = cpp2.find("auto"); found != std::string::npos; found = cpp2.find("auto", found + 1)) {
+        const auto bounded = [&](std::size_t position) {
+            return position >= cpp2.size() ||
+                (!std::isalnum(static_cast<unsigned char>(cpp2[position])) && cpp2[position] != '_');
+        };
+        if ((found == 0 || bounded(found - 1)) && bounded(found + 4)) cpp2.replace(found, 4, "_");
+    }
+    const auto& declared = token_at(name).text;
+    auto message = std::string{};
+    if (function) {
+        message = "to define a function " + declared + ", write '" + declared +
+            ": (/* parameters */)" + (cpp2 == "void" ? "" : " -> " + cpp2) + " = { ... }'";
+    }
+    else if (next == "[") {
+        const auto close = bracket_close(*tokens_, name + 1, end);
+        const auto size = close ? syntax_text(name + 2, *close) : std::string{};
+        message = "C-style arrays are not allowed - to define an array " + declared +
+            ", write '" + declared + ": std::array<" + cpp2 + ", " +
+            (size.empty() ? "/* size */" : size) + "> = /* initializer */'";
+    }
+    else {
+        const auto deduced = cpp2 == "_";
+        const auto prefix = std::string{is_static ? "static " : ""} + declared;
+        const auto value = is_constexpr ? std::string{" == /* value */"}
+                                        : std::string{" = /* initializer */"};
+        const auto form = deduced ? prefix + (is_constexpr ? " :== /* value */"
+                                                           : " := /* initializer */")
+                                  : prefix + ": " + cpp2 + value;
+        message = std::string{"to define "} +
+            (is_constexpr ? "a compile-time constant " : "a variable ") + declared +
+            (deduced ? " with deduced type" : " of type " + cpp2) + ", write '" + form + "'";
+        if (reference) {
+            message += " - Cpp2 has no reference variables; to refer to an object, take its "
+                "address, as '" + declared + (deduced ? " := obj&'" : ": *" + cpp2 + " = obj&'");
+        }
+    }
+    add_diagnostic("cpp1-declaration", diagnostic_severity::error, token_at(begin).span,
+                   message);
+    return name;
+}
+
 auto token_cursor::diagnose_cpp1_specifier(std::size_t index) -> bool {
     if (index + 2 >= token_count()) return false;
     const auto& value = token_at(index);
@@ -962,7 +1104,7 @@ struct expression_problem final {
     // The token after a misleadingly spaced postfix operator, the binary `*`
     // or `&` before a list, the name a misplaced statement parameter declares
     // or a `move` or `forward` outside an argument list marks, or `...` for an
-    // assignment in a fold.
+    // assignment in a fold, or `)` for a C cast `(T) x`.
     std::string after;
 };
 
@@ -1130,7 +1272,16 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
         return problem("expansion-operand", *expansion);
     }
     if (const auto type = find_type_operand(tree)) {
-        return problem(type->after_is ? "type-after-is" : "type-as-operand", type->token);
+        auto found = problem(type->after_is ? "type-after-is" : "type-as-operand", type->token);
+        // `(double) x` is a C cast.
+        const auto at = type->token;
+        if (!type->after_is && at > 0 && at + 2 < tree.tokens.size() &&
+            tree.tokens[at - 1].text == "(" && tree.tokens[at + 1].text == ")" &&
+            (tree.tokens[at + 2].kind != expression_token_kind::punctuation ||
+             tree.tokens[at + 2].text == "(")) {
+            found.after = ")";
+        }
+        return found;
     }
     auto found = find_juxtaposed_operand(tree);
     auto code = std::string_view{"juxtaposed-operands"};
@@ -1585,7 +1736,13 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                    : code == "unmatched-open-brace" ? std::string{"expected '}'"}
                    : code == "incomplete-expression"
                        ? "'" + word + "' is not part of an expression - is an operand missing?"
-                   : code == "type-as-operand" ? "'" + word + "' is a type, not a value"
+                   : code == "type-as-operand"
+                       ? problem->after.empty()
+                           ? "'" + word + "' is a type, not a value"
+                           : "'(" + word + ")' is a C-style cast, which is not supported in "
+                             "Cpp2 - use 'expr as " + word + "' instead, which allows only "
+                             "type-safe conversions; to opt into possibly-lossy narrowing "
+                             "conversions, use 'unchecked_narrow<" + word + ">(expr)'"
                    : code == "type-after-is"
                        ? "'" + word + "' is a type, not a value - 'v is T' tests one type; to "
                          "test several, write 'v is A || v is B'"

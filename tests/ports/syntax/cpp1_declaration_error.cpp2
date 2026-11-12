@@ -1,0 +1,32 @@
+// Source: declarations.md "Unified declarations" and common.md: Cpp1
+// declarations, for loops, 'new' and C casts in a Cpp2 body are each reported
+// once with their Cpp2 spelling, and the code after them is read on.
+// expect-error: (15,5): error: to define a variable count of type int, write 'count: int = /* initializer */'
+// expect-error: (16,5): error: to define a function name, write 'name: (/* parameters */) -> std::string = { ... }'
+// expect-error: (19,5): error: to define a variable first of type *S, write 'first: *S = /* initializer */'
+// expect-error: (23,5): error: to define a variable c of type const int, write 'c: const int = /* initializer */'
+// expect-error: (24,5): error: to define a variable r of type const std::string, write 'r: const std::string = /* initializer */' - Cpp2 has no reference variables; to refer to an object, take its address, as 'r: *const std::string = obj&'
+// expect-error: (25,9): error: a Cpp1 'for (init; condition; step)' loop is written with a statement parameter and a 'next' clause, as '(copy i := 0) while i < n next i++ { ... }'
+// expect-error: (26,9): error: a range 'for' is written 'for v do (x) { ... }'
+// expect-error: (27,10): error: a Cpp1 'new' expression is not supported in Cpp2 - use 'unique.new<T>(args)' or 'shared.new<T>(args)' instead, in that order
+// expect-error: (28,11): error: '(double)' is a C-style cast, which is not supported in Cpp2 - use 'expr as double' instead, which allows only type-safe conversions; to opt into possibly-lossy narrowing conversions, use 'unchecked_narrow<double>(expr)'
+// expect-error: (29,10): error: 'int' is a type, not a value
+S: type = {
+    int count = 0;
+    std::string name() { return "s"; }
+}
+N: namespace = {
+    S* first;
+}
+main: () = {
+    v: std::vector<int> = (1, 2);
+    const int c = 1;
+    std::string const& r = v;
+    for (int i = 0; i < 3; i++) { v.push_back(i); }
+    for (auto x : v) { std::cout << x; }
+    p := new int(3);
+    d := (double) c;
+    n := int;
+    ok := v.size();
+    _ = ok;
+}

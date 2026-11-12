@@ -896,6 +896,10 @@ private:
                     skip_member(before);
                     continue;
                 }
+                if (context_.diagnose_cpp1_declaration(index_, context_.token_count())) {
+                    skip_member(before);
+                    continue;
+                }
                 if (at_eof() || (!is_declaration_name(token_at(index_)) &&
                                  token_at(index_).text != "this")) {
                     add_diagnostic("invalid-member-start", token_at(index_).span,
@@ -903,6 +907,10 @@ private:
                     skip_member(before);
                     continue;
                 }
+            }
+            if (context_.diagnose_cpp1_declaration(index_, context_.token_count())) {
+                skip_member(before);
+                continue;
             }
             if (skip_unsupported_operator()) continue;
             if (skip_misplaced_statement()) continue;
