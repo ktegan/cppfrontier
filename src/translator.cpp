@@ -490,16 +490,16 @@ translation_result translator::translate_source(const std::string& source_data,
             return contains(span, value.span.begin);
         });
     };
-    std::erase_if(reflected.diagnostics, in_recovered);
     // A mixed 'is' and 'as', and with `patterns` a missing `is _`, is
     // confirmed by the parse and the metafunctions of the declarations it
     // uses, so it is not reported when one may have been dropped or a
-    // metafunction failed.
-    if (declaration_dropped ||
-        std::any_of(reflected.diagnostics.begin(), reflected.diagnostics.end(),
-                    [](const diagnostic& value) {
-                        return value.severity == diagnostic_severity::error;
-                    })) {
+    // metafunction failed, though on a declaration with a syntax error.
+    const auto metafunction_failed = std::any_of(reflected.diagnostics.begin(),
+        reflected.diagnostics.end(), [](const diagnostic& value) {
+            return value.severity == diagnostic_severity::error;
+        });
+    std::erase_if(reflected.diagnostics, in_recovered);
+    if (declaration_dropped || metafunction_failed) {
         std::erase_if(result.diagnostics, [&](const diagnostic& value) {
             return value.code == "mixed-is-as" ||
                 (result.options.experiments.enabled("patterns") &&

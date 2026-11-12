@@ -2331,3 +2331,17 @@ TEST_CASE("a missing ';' after a function expression is reported at its end",
     CHECK(result.diagnostics.front().message == "'.' must be followed by a member name");
     CHECK(result.diagnostics.front().span.begin.line == 3);
 }
+
+TEST_CASE("a missing 'is _' is not reported after a syntax error in a member of an @adt",
+          "[validation][recovery][hunt]") {
+    auto options = cppfrontier::translation_options{};
+    REQUIRE(options.experiments.enable("adt"));
+    REQUIRE(options.experiments.enable("patterns"));
+    const auto result = cppfrontier::translator{}.translate_source(
+        "Shape: @adt type = {\n    Circle: (r: double);\n    Rect: w: double, h: double);\n}\n"
+        "area: (s: Shape) -> int = inspect s -> int {\n    is Shape::Circle = 1;\n"
+        "    is Shape::Rect = 2;\n};\n", options);
+    for (const auto& issue : result.diagnostics) UNSCOPED_INFO(issue.message);
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics.front().span.begin.line == 3);
+}
