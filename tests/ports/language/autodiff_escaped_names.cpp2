@@ -1,0 +1,20 @@
+// Source: UPSTREAM_AUDIT.md `@autodiff` and LANGUAGE.md "Names": an alias
+// template is read with its arguments in place of its parameters, also when
+// they are written escaped, `__identifier__pt: <__identifier__T: type> type
+// == __identifier__point_t<__identifier__T>;`, as `__identifier__x` is `x`.
+__identifier__point_t: <__identifier__T: type> type = {
+    public x: __identifier__T = ();
+    scaled: (this, s: __identifier__T) -> (r: double) = { r = x * s; }
+}
+__identifier__pt: <__identifier__T: type> type == __identifier__point_t<__identifier__T>;
+pair_t: <A: type, B: type> type = {
+    public a: A = ();
+    public b: B = ();
+    sum: (this, s: double) -> (r: double) = { r = (a + b) * s; }
+}
+swapped: <__identifier__X: type, Y: type> type == pair_t<Y, __identifier__X>;
+fw: @autodiff type = {
+    f: (x: double) -> (r: double) = { p: pt<double> = (); p.x = x; r = p.scaled(x); }
+    g: (x: double) -> (r: double) = { p: swapped<int, double> = (); p.a = x; p.b = 2; r = p.sum(x); }
+}
+main: () = { std::cout << fw::f_d(1.5, 1.0).r_d << " " << fw::g_d(1.5, 1.0).r_d << "\n"; }

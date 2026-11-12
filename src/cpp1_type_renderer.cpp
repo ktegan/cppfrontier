@@ -202,7 +202,7 @@ auto render_base(const type_id& type, bool aliases) -> std::string {
 auto render_function_parameter(const type_parameter& parameter, const type_id& type,
                                bool aliases) -> std::string {
     const auto unnamed = parameter.name.empty() || parameter.name == "_";
-    const auto name = unnamed ? std::string{} : " " + parameter.name;
+    const auto name = unnamed ? std::string{} : " " + cpp1_identifier(parameter.name);
     const auto parsed = spell(type, aliases);
     const auto spelled = spelling(parsed);
     auto result = std::string{};
@@ -213,7 +213,7 @@ auto render_function_parameter(const type_parameter& parameter, const type_id& t
                                      : "cpp2::impl::in<" + spelled + ">" + name;
         break;
     case passing_style::in_ref: result = named_spelling(parsed, "const&" + name); break;
-    case passing_style::copy: result = unnamed ? spelled : named_spelling(parsed, parameter.name); break;
+    case passing_style::copy: result = unnamed ? spelled : named_spelling(parsed, name.substr(1)); break;
     case passing_style::inout: result = named_spelling(parsed, "&" + name); break;
     case passing_style::out: result = "cpp2::impl::out<" + spelled + ">" + name; break;
     case passing_style::move:

@@ -1224,11 +1224,11 @@ auto report_moved_use(const scope_entry& entry, const local_state& local, source
 }
 
 // Experiment `use-after-move`: reports a use of a moved name in a text of
-// `statement`, and records the moves and assignments the text makes. A name
+// the statement at `at`, and records the moves and assignments the text makes. A name
 // moved and used again on one path through a statement is reported, since
 // the order of evaluation is unspecified. Under `linear`, assigning a linear
 // value that is not consumed drops it.
-auto analyze_moves(const statement& statement, const local_uses& uses, analysis_state& state,
+auto analyze_moves(source_span at, const local_uses& uses, analysis_state& state,
                    const analysis_context& context, bool contract = false) -> void {
     if (!context.follows_moves()) return;
     for (const auto& [entry, local_uses] : uses) {
@@ -1237,9 +1237,9 @@ auto analyze_moves(const statement& statement, const local_uses& uses, analysis_
         const auto linear = local.linear_type != nullptr;
         if (std::any_of(local_uses.begin(), local_uses.end(),
                         [](const local_use& use) { return use.unmoved; }) &&
-            context.first_report(*entry, "linear-not-consumed", statement.span)) {
+            context.first_report(*entry, "linear-not-consumed", at)) {
             context.diagnostics.push_back({"linear-not-consumed", diagnostic_severity::error,
-                statement.span, "a defer body does not move " + local.name +
+                at, "a defer body does not move " + local.name +
                 ", which is declared outside it, so passing it on does not consume it - "
                 "write 'move " + local.name + "'"});
         }
@@ -1251,25 +1251,25 @@ auto analyze_moves(const statement& statement, const local_uses& uses, analysis_
         };
         const auto moves = any([](const move_access& path) { return path.moves > 0; });
         if (any([](const move_access& path) { return path.moves + path.reads > 0; })) {
-            report_moved_use(*entry, local, statement.span, linear && moves, context);
+            report_moved_use(*entry, local, at, linear && moves, context);
         }
         if (any([](const move_access& path) {
                 return path.moves > 0 && path.moves + path.reads > 1;
             }) &&
-            context.first_report(*entry, "same-statement", statement.span)) {
+            context.first_report(*entry, "same-statement", at)) {
             const auto twice = linear &&
                 any([](const move_access& path) { return path.moves > 1; });
             context.diagnostics.push_back({twice ? "linear-consumed-twice" : "use-after-move",
-                diagnostic_severity::error, statement.span, local.name +
+                diagnostic_severity::error, at, local.name +
                 (twice ? " is consumed twice in the same statement"
                        : " is moved and used again in the same statement")});
         }
         if (linear && local.moved != move_state::moved &&
             local.initialization == initialization_state::initialized &&
             any([](const move_access& path) { return path.assigned && path.moves == 0; }) &&
-            context.first_report(*entry, "linear-overwritten", statement.span)) {
+            context.first_report(*entry, "linear-overwritten", at)) {
             context.diagnostics.push_back({"linear-not-consumed", diagnostic_severity::error,
-                statement.span, local.linear_type->name + " " + local.name +
+                at, local.linear_type->name + " " + local.name +
                 " is assigned before it is consumed"});
         }
         // The state after the statement joins its paths.
@@ -1281,7 +1281,7 @@ auto analyze_moves(const statement& statement, const local_uses& uses, analysis_
             after = !after || *after == state ? state : move_state::maybe_moved;
         }
         if (any([](const move_access& path) { return path.moves > 0 && !path.assigned; })) {
-            local.moved_at = statement.span;
+            local.moved_at = at;
         }
         if (std::all_of(paths.begin(), paths.end(), [](const move_access& path) {
                 return path.assigned || path.moves > 0; })) {
@@ -1405,7 +1405,7 @@ auto analyze_text_moves(const statement& statement, const parsed_expression& tex
                         bool contract = false) -> void {
     const auto groups = evaluation_groups(text, std::move(uses), context);
     for (auto index = std::size_t{0}; index < groups.size(); ++index) {
-        analyze_moves(statement, groups[index], state, context, contract);
+        analyze_moves(statement.span, groups[index], state, context, contract);
         if (index + 1 < groups.size()) {
             auto early = state;
             leave_function(early, statement.span, context);
@@ -1594,7 +1594,7 @@ auto analyze_expression(const statement& statement, const parsed_expression& tex
     }
     const auto groups = evaluation_groups(text, std::move(uses), context);
     for (auto index = std::size_t{0}; index < groups.size(); ++index) {
-        analyze_moves(statement, groups[index], state, context);
+        analyze_moves(statement.span, groups[index], state, context);
         analyze_initialization(statement, text, groups[index], state, context, loop_depth, kind,
                                point);
         if (index + 1 < groups.size()) {
@@ -2057,20 +2057,34 @@ auto report_uninitialized(const analysis_state& state, std::vector<diagnostic>& 
 
 // An expression body, evaluated once, initializes the `out` parameters it
 // assigns or passes as `out` arguments on every path, and must not read one
-// before.
+// before. Unless it throws, it moves as `return body;` does, and returns.
 auto analyze_expression_body(const ir_declaration& declaration, analysis_state& state,
                              const analysis_context& context) -> void {
     const auto point = context.scopes.inside(declaration.symbol);
-    for (const auto& [entry, uses] : uses_of_locals(declaration.body, state, context, point,
-                                                    false)) {
+    const auto& text = declaration.body;
+    const auto& tokens = text.tree().tokens;
+    const auto throws = !tokens.empty() && tokens.front().text == "throw";
+    const auto at = token_span(text, 0, declaration.span);
+    if (context.follows_moves() && !throws) {
+        const auto groups = evaluation_groups(text, uses_of_locals(text, state, context, point,
+                                                                   true), context);
+        for (auto index = std::size_t{0}; index < groups.size(); ++index) {
+            analyze_moves(at, groups[index], state, context);
+            if (index + 1 < groups.size()) {
+                auto early = state;
+                leave_function(early, at, context);
+            }
+        }
+    }
+    for (const auto& [entry, uses] : uses_of_locals(text, state, context, point, false)) {
         auto& local = state.locals.edit(entry);
-        report_repeated_out(*entry, local, uses, declaration.body, declaration.span, context);
+        report_repeated_out(*entry, local, uses, text, declaration.span, context);
         if (!is_pending(local)) continue;
-        const auto access = initialization_access_of(uses, declaration.body.tree());
+        const auto access = initialization_access_of(uses, text.tree());
         if (access.read) {
             report_once(local, context.diagnostics, "use-before-initialization",
                         access.read_span().value_or(
-                            token_span(declaration.body, access.read_position, declaration.span)),
+                            token_span(text, access.read_position, declaration.span)),
                         described(local) + " is used before it was initialized" +
                             out_hint(local));
         }
@@ -2083,11 +2097,16 @@ auto analyze_expression_body(const ir_declaration& declaration, analysis_state& 
         }
     }
     // A body that throws needs no `out` parameter initialized.
-    const auto& tokens = declaration.body.tree().tokens;
-    if (!tokens.empty() && tokens.front().text == "throw") {
+    if (throws) {
         for (const auto* entry : state.locals.marked(local_map::not_initialized)) {
             state.locals.edit(entry).initialization = initialization_state::initialized;
         }
+    }
+    else if (context.follows_moves()) {
+        const auto* value = whole_expression(text.tree());
+        leave_function(state, at, context, true,
+                       value != nullptr && is_single_name(*value)
+                           ? context.scopes.lookup(tokens[value->first].text, point) : nullptr);
     }
 }
 
@@ -2671,7 +2690,8 @@ private:
         if (kind == token_kind::punctuation || kind == token_kind::pointer_suffix) {
             return text(next) != "::" && text(next) != "!" && text(next) != ":";
         }
-        return kind == token_kind::end_of_file || detail::is_statement_word(text(next));
+        return kind == token_kind::end_of_file ||
+            (detail::is_statement_word(text(next)) && !(*tokens_)[next].escaped_identifier);
     }
 
     // Whether the `(` at `index` groups rather than calls or begins a list.
@@ -2679,7 +2699,7 @@ private:
         if (index == 0) return true;
         const auto& previous = (*tokens_)[index - 1];
         if (previous.kind == token_kind::identifier) {
-            return detail::is_statement_word(previous.text);
+            return detail::is_statement_word(previous.text) && !previous.escaped_identifier;
         }
         return previous.text != ")" && previous.text != "]" && previous.text != ">" &&
             previous.text != "$" && previous.text != "...";

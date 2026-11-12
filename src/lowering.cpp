@@ -2231,7 +2231,7 @@ auto function_return_type(const ir_declaration& declaration) -> std::string {
     case return_form::implicit_deduced:
         if (is_assignment_operator(declaration) &&
             !declaration.special_member_owner.empty()) {
-            return declaration.special_member_owner + "&";
+            return render_name(declaration.special_member_owner) + "&";
         }
         return form == return_form::implicit_void ? "void" : "decltype(auto)";
     case return_form::declared_forwarding: {
@@ -5709,6 +5709,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     auto moved_objects = std::set<const ir_declaration*>{};
     // Those of them that move with their definitions but moved declared only.
     auto declared_ahead = std::set<const ir_declaration*>{};
+    // Each of them moved before an earlier member, with that member.
+    auto moved_before = std::map<const ir_declaration*, const ir_declaration*>{};
     // Those of them defined with the type declarations, before every member.
     auto early_objects = std::set<const ir_declaration*>{};
     // Whether the using-declaration `declaration` must still wait when the
@@ -5978,6 +5980,9 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         auto names = std::set<std::string>{};
         for (const auto& piece : rendered.pieces()) {
             const auto& text = piece.text;
+            // Whether the word at hand is qualified by `cpp2::`, a runtime name
+            // such as `cpp2::impl::in`, which no declaration names.
+            auto runtime = false;
             for (std::size_t at = 0; at < text.size();) {
                 const auto first = static_cast<unsigned char>(text[at]);
                 if (!std::isalnum(first) && first != '_') {
@@ -5989,7 +5994,11 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                        (std::isalnum(static_cast<unsigned char>(text[end])) || text[end] == '_')) {
                     ++end;
                 }
-                if (!std::isdigit(first)) {
+                const auto qualified = at >= 3 && text.compare(at - 2, 2, "::") == 0 &&
+                    (detail::is_identifier_continue(text[at - 3]) || text[at - 3] == '>');
+                const auto word = std::string_view{text}.substr(at, end - at);
+                runtime = qualified ? runtime : word == "cpp2";
+                if (!std::isdigit(first) && !(qualified && runtime)) {
                     const auto name = std::string_view{text}.substr(at, end - at);
                     if (const auto found = lambda_names.find(name); found != lambda_names.end()) {
                         names.insert(found->second.begin(), found->second.end());
@@ -6401,12 +6410,20 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             // ahead. A namespace does not: what it names there is a member,
             // which is a declaration of its own. Nor does a concept defined
             // ahead of the types.
+            // One moved before a member of `user` is emitted with `user`.
+            const auto emitted_before_user = [&](const ir_declaration* value) {
+                if (!moved_objects.contains(value)) return false;
+                const auto found = moved_before.find(value);
+                if (found == moved_before.end() || found->second == &user) return true;
+                const auto at = position(found->second->span.begin);
+                return at < position(user.span.begin) || position(user.span.end) <= at;
+            };
             const auto blocks = [&](const auto& other) {
                 if (names_holder(other.first) || is_namespace(*other.first)) return false;
                 if (is_concept(*other.first) && !late_concepts.contains(other.first->name)) {
                     return false;
                 }
-                return between(*other.first) && !moved_objects.contains(other.first) &&
+                return between(*other.first) && !emitted_before_user(other.first) &&
                     std::find(entry.path.begin(), entry.path.end(), other.first) == entry.path.end();
             };
             // One tried already, and not moved, stays.
@@ -6536,6 +6553,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             for (std::size_t level = 0; level < entry.path.size(); ++level) wrapped += " }";
             emit(*object, std::move(wrapped));
             moved_objects.insert(object);
+            moved_before.emplace(object, &user);
             if (declared_only) declared_ahead.insert(object);
             moved = true;
             for (const auto* other : after_it) static_cast<void>(self(self, *other));

@@ -1438,7 +1438,7 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
         constexpr auto brackets = std::string_view{"()[]{};"};
         const auto before_operand = [&](std::size_t at) {
             const auto& text = tree.tokens[at].text;
-            const auto& next = tree.tokens[at + 1].text;
+            const auto next = keyword_text(tree.tokens[at + 1]);
             return std::find(assignments.begin(), assignments.end(), text) != assignments.end() ||
                 (tree.tokens[at].kind == expression_token_kind::punctuation &&
                  !(text.size() == 1 && brackets.find(text[0]) != std::string_view::npos) &&
@@ -1477,7 +1477,7 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
             ++first;
         }
         // An inspect expression that does not parse holds the problem.
-        if (tree.tokens[*first].text == "inspect") {
+        if (keyword_text(tree.tokens[*first]) == "inspect") {
             auto fault = find_inspect_fault(tree, *first, try_operator, comprehension);
             if (fault.validated) return std::nullopt;
             if (fault.problem) return fault.problem;
@@ -2314,7 +2314,11 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
             ? std::optional{token_at(begin).span.begin} : std::nullopt;
         if (joined_close && &begin == &group_items.back().first) *text += ">";
         if (begin == group_items.front().first) {
-            output.group = *text;
+            // An escaped name is the name, as for a predefined group.
+            const auto& first = token_at(begin);
+            output.group = end == begin + 1 && first.escaped_identifier &&
+                    !is_cpp1_reserved_name(first.text)
+                ? first.text : *text;
             output.group_begin = at;
         }
         else {

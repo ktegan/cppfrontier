@@ -1,0 +1,27 @@
+// Experiment linear (docs/experiments/linear.md): an expression body is
+// checked as `return body;` in a block body is, so a `move` parameter that it
+// only reads, an `inout` parameter that it leaves moved from, and a value it
+// passes on twice are rejected, while one it passes on or returns is consumed.
+// flags: -experiment=linear
+// expect-error: Handle r is not consumed on every path
+// expect-error: Handle io is moved from and not reassigned on every path
+// expect-error: d is consumed twice in the same statement
+
+Handle: @linear type = {
+    public id: int;
+    operator=: (out this, id_: int) = { id = id_; }
+    operator=: (out this, move that) = { id = that.id; }
+    release: (move this) = { }
+}
+
+close: (move h: Handle) = h.release();
+pass: (move p: Handle) = close(p);
+give: (move g: Handle) -> Handle = g;
+read: (move r: Handle) -> int = r.id;
+leave: (inout io: Handle) = close(io);
+pair: (move a: Handle, move b: Handle) -> bool = { close(a); close(b); return true; }
+dup: (move d: Handle) -> bool = pair(d, d);
+
+main: () = {
+    pass(give(Handle(1)));
+}

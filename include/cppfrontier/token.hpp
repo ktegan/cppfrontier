@@ -37,6 +37,10 @@ using token_list = std::vector<token>;
 [[nodiscard]] auto is_cpp1_reserved_name(std::string_view value) noexcept -> bool;
 [[nodiscard]] auto is_escapable_cpp1_name(std::string_view value) noexcept -> bool;
 [[nodiscard]] auto cpp1_identifier(std::string_view value) -> std::string;
+// `text` with each escaped name, also in a qualified name, spelled as the
+// name, unless it is a Cpp1 keyword, which keeps the escape that gives its
+// Cpp1 spelling: `geo::__identifier__Shape` is `geo::Shape`.
+[[nodiscard]] auto unescaped_names(std::string text) -> std::string;
 // The Cpp1 name of an object named `_` declared at `position`, unique by its
 // position, as upstream.
 [[nodiscard]] auto anonymous_object_name(source_position position) -> std::string;

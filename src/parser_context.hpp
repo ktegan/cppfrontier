@@ -131,6 +131,15 @@ inline auto is_literal_suffix(const expression_token& previous,
         previous.kind == expression_token_kind::string;
 }
 
+// The source spelling of `value`, which keeps the escape of an escaped name.
+inline auto written_text(const token& value) -> std::string {
+    return value.escaped_identifier ? "__identifier__" + value.text : value.text;
+}
+
+inline auto written_text(const expression_token& value) -> std::string {
+    return std::string{keyword_text(value)};
+}
+
 // The text of tokens [begin, end) separated by spaces, except that a
 // literal's suffix stays attached.
 template<class Tokens>
@@ -138,7 +147,7 @@ auto spaced_text(const Tokens& tokens, std::size_t begin, std::size_t end) -> st
     auto result = std::string{};
     for (auto at = begin; at < end && at < tokens.size(); ++at) {
         const auto attached = at == begin || is_literal_suffix(tokens[at - 1], tokens[at]);
-        result += (attached ? "" : " ") + tokens[at].text;
+        result += (attached ? "" : " ") + written_text(tokens[at]);
     }
     return result;
 }
@@ -169,7 +178,7 @@ auto token_operand(const Tokens& tokens) {
         const auto kind = tokens[index].kind;
         return (kind == token_kind::identifier || kind == token_kind::integer_literal ||
                 kind == token_kind::string_literal || kind == token_kind::character_literal) &&
-            !detail::is_statement_word(tokens[index].text);
+            (tokens[index].escaped_identifier || !detail::is_statement_word(tokens[index].text));
     };
 }
 
