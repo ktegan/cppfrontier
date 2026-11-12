@@ -2884,7 +2884,8 @@ auto declaration_path(const std::vector<ir_declaration>& declarations,
 // in `parent` (null at file scope): a nested type, one declared beside it, or
 // one at file scope; a qualified name descends from where its first component
 // is found. An alias names the type it aliases, as `score: type == score_t;`,
-// and a using-declaration the type it names, as `using lib::score;`.
+// a using-declaration the type it names, as `using lib::score;`, and a
+// namespace alias the namespace it names.
 // Null when no such type is declared in this translation unit.
 auto find_type_declaration(const ir_program& program, const ir_declaration& type_scope,
                            const ir_declaration* parent, const type_id& type, int depth = 0)
@@ -2955,10 +2956,71 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
                                                                          : value.alias),
             depth + 1);
     };
-    const auto through_using = [&](scope value) {
-        if (value.size() != 1 || value.front()->kind != declaration_kind::using_declaration) {
-            return value;
+    // Every namespace declaration with its qualified name, as "::a::b".
+    auto namespaces = std::vector<std::pair<std::string, const ir_declaration*>>{};
+    const auto collect = [&](const auto& self, const std::vector<ir_declaration>& declarations,
+                             const std::string& prefix) -> void {
+        for (const auto& declaration : declarations) {
+            if (declaration.kind != declaration_kind::namespace_node) continue;
+            namespaces.emplace_back(prefix + "::" + declaration.name, &declaration);
+            self(self, declaration.members, namespaces.back().first);
         }
+    };
+    // The qualified name of the namespace a namespace alias names: its value's
+    // first component found in the alias's namespace, then in each enclosing
+    // one outward, and each alias on the way followed. Empty when not found.
+    const auto target_name = [&](const auto& self, const ir_declaration& alias,
+                                 int hops) -> std::string {
+        if (namespaces.empty()) collect(collect, program.declarations, "");
+        const auto own = std::find_if(namespaces.begin(), namespaces.end(),
+                                      [&](const auto& entry) { return entry.second == &alias; });
+        if (own == namespaces.end() || hops >= 8) return {};
+        // `name` itself, or what it names when it is an alias.
+        const auto canonical = [&](const std::string& name) -> std::optional<std::string> {
+            for (const auto& [qualified, declaration] : namespaces) {
+                if (qualified != name) continue;
+                return declaration->alias.empty() ? name : self(self, *declaration, hops + 1);
+            }
+            return std::nullopt;
+        };
+        auto components = std::vector<std::string>{};
+        for (auto rest = std::string_view{alias.alias};;) {
+            const auto separator = rest.find("::");
+            components.emplace_back(rest.substr(0, separator));
+            if (separator == std::string_view::npos) break;
+            rest.remove_prefix(separator + 2);
+        }
+        auto prefix = own->first.substr(0, own->first.size() - alias.name.size() - 2);
+        auto found = std::optional<std::string>{};
+        if (components.front().empty()) {
+            found = canonical("::" + components[1]);
+            components.erase(components.begin());
+        } else {
+            while (!(found = canonical(prefix + "::" + components.front())) && !prefix.empty()) {
+                prefix.resize(prefix.rfind("::"));
+            }
+        }
+        for (auto position = std::size_t{1}; found && !found->empty() &&
+             position < components.size(); ++position) {
+            found = canonical(*found + "::" + components[position]);
+        }
+        return found.value_or("");
+    };
+    const auto aliased = [&](const ir_declaration& alias) {
+        const auto name = target_name(target_name, alias, 0);
+        auto result = scope{};
+        for (const auto& [qualified, declaration] : namespaces) {
+            if (!name.empty() && qualified == name) result.push_back(declaration);
+        }
+        return result;
+    };
+    const auto through_using = [&](scope value) {
+        if (value.size() != 1) return value;
+        if (value.front()->kind == declaration_kind::namespace_node &&
+            !value.front()->alias.empty()) {
+            return aliased(*value.front());
+        }
+        if (value.front()->kind != declaration_kind::using_declaration) return value;
         const auto* target = named(*value.front());
         return target != nullptr ? scope{target} : scope{};
     };
