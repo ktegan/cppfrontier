@@ -5658,6 +5658,28 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         }
         return found->second;
     };
+    // The types that an alias in `names` holds whole, through aliases too.
+    auto type_aliases = std::multimap<std::string, const ir_declaration*, std::less<>>{};
+    ir_detail::visit_declarations(input.declarations, [&](const ir_declaration& value) {
+        if (value.kind == declaration_kind::type && !value.alias.empty()) {
+            type_aliases.emplace(value.name, &value);
+        }
+    });
+    const auto alias_held_names = [&](const std::set<std::string>& names) {
+        auto held = std::set<std::string>{};
+        for (auto pending = std::vector<std::string>(names.begin(), names.end()); !pending.empty();) {
+            const auto name = std::move(pending.back());
+            pending.pop_back();
+            for (auto [entry, last] = type_aliases.equal_range(name); entry != last; ++entry) {
+                auto found = std::set<std::string>{};
+                add_held_type_names(parse_type(entry->second->alias), found);
+                for (const auto& other : found) {
+                    if (!names.contains(other) && held.insert(other).second) pending.push_back(other);
+                }
+            }
+        }
+        return held;
+    };
     const auto position = [](source_position value) { return std::pair{value.line, value.column}; };
     // The names in a function expression's source, which its placeholder in
     // rendered text stands for until it is substituted.
@@ -6106,6 +6128,15 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             if (std::any_of(rendering.declared.begin(), rendering.declared.end(),
                     [&](const auto& other) { return blocks(other) && !movable(other); })) {
                 return false;
+            }
+            // Nor one that holds, through an alias, `user` or a type moved for it.
+            if (is_type(*object) && object->alias.empty()) {
+                const auto through_alias = alias_held_names(names);
+                if (std::ranges::any_of(holders, [&](const ir_declaration* holder) {
+                        return through_alias.contains(holder->name);
+                    })) {
+                    return false;
+                }
             }
             // A type that holds it whole is defined after it, and stays when
             // that one cannot move.
