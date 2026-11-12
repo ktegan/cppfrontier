@@ -1,0 +1,31 @@
+// Source: namespaces.md "using": `using util::_;` and `util: namespace ==
+// ...` name a namespace, so, as in Cpp1, where a data member or member
+// function `util` is in scope they still find the namespace `util`, as the
+// qualifier of `using util::twice;` does.
+// Upstream: emits them unchanged, which also compiles.
+util: namespace = { twice: (x: int) -> int = 2 * x; }
+S: type = {
+    public util: int = 5;
+    go: (this) -> int = {
+        using util::_;
+        return twice(util);
+    }
+    go2: (this) -> int = {
+        using util::twice;
+        return twice(util);
+    }
+    go3: (this) -> int = {
+        U: namespace == util;
+        return U::twice(util + 1);
+    }
+}
+T: type = {
+    util: () -> int = 1;
+    go: (this) -> int = {
+        using util::_;
+        return twice(util());
+    }
+}
+main: () = {
+    std::cout << S().go() << " " << S().go2() << " " << S().go3() << " " << T().go() << "\n";
+}

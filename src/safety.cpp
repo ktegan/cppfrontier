@@ -4768,7 +4768,11 @@ auto check_namespace_names(const ir_program& program, const scope_model& scopes,
     const auto check = [&](const std::string& name, bool alias, source_span span) {
         const auto directive = name.ends_with("::_");
         const auto target = directive ? name.substr(0, name.size() - 3) : name;
-        const auto* entry = scopes.lookup(target, scopes.at(span.begin));
+        const auto point = scopes.at(span.begin);
+        // A using-directive's or namespace alias's name is found as a
+        // qualifier is, so an object or function does not hide a namespace.
+        const auto* entry = alias || directive ? scopes.lookup_qualifier(target, point) : nullptr;
+        if (entry == nullptr) entry = scopes.lookup(target, point);
         if (entry == nullptr) return;
         // Namespace aliases that name each other.
         auto seen = std::vector<const scope_model::entry*>{};

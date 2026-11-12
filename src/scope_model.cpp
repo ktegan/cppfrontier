@@ -94,7 +94,8 @@ scope_model::scope_model(const ir_program& program) {
         for (auto scope = std::size_t{0}; scope < scopes_.size(); ++scope) {
             for (auto& directive : scopes_[scope].using_namespaces) {
                 if (directive.named != none) continue;
-                const auto* named = qualified(directive.target, {scope, directive.ordinal}, 0);
+                const auto* named =
+                    qualified(directive.target, {scope, directive.ordinal}, 0, true);
                 if (named != nullptr) named = resolve(*named);
                 if (named == nullptr || named->inner == none) continue;
                 directive.named = named->inner;
@@ -698,13 +699,13 @@ auto scope_model::find_member(std::size_t scope, std::string_view name, bool qua
     return nullptr;
 }
 
-auto scope_model::qualified(std::string_view name, scope_point point, int depth) const
-    -> const entry* {
+auto scope_model::qualified(std::string_view name, scope_point point, int depth,
+                            bool qualifier) const -> const entry* {
     if (depth > 8) return nullptr;
     // The parts are read as the lookup reaches them.
     auto next = std::size_t{0};
     auto part = qualified_part(name, next);
-    if (next == std::string_view::npos) return unqualified(part, point);
+    if (next == std::string_view::npos) return unqualified(part, point, qualifier, depth);
     auto scope = std::size_t{0};
     for (auto first = true; next != std::string_view::npos;
          first = false, part = qualified_part(name, next)) {
@@ -727,12 +728,13 @@ auto scope_model::qualified(std::string_view name, scope_point point, int depth)
         }
         scope = found->inner;
     }
-    return find_member(scope, part);
+    return find_member(scope, part, qualifier, depth);
 }
 
 auto scope_model::resolve(const entry& value, int depth) const -> const entry* {
     if (value.target.empty() || depth > 8) return &value;
-    const auto* found = qualified(value.target, {value.scope, value.ordinal}, depth + 1);
+    const auto* found = qualified(value.target, {value.scope, value.ordinal}, depth + 1,
+                                  value.kind == entry_kind::namespace_node);
     if (found == nullptr || found == &value) return &value;
     return resolve(*found, depth + 1);
 }
@@ -753,6 +755,12 @@ auto scope_model::in_dependent_base(std::string_view name, scope_point point) co
 auto scope_model::lookup(std::string_view name, scope_point point) const -> const entry* {
     if (!point.valid() || name.empty()) return nullptr;
     return qualified(name, point, 0);
+}
+
+auto scope_model::lookup_qualifier(std::string_view name, scope_point point) const
+    -> const entry* {
+    if (!point.valid() || name.empty()) return nullptr;
+    return qualified(name, point, 0, true);
 }
 
 auto scope_model::aliased(const entry& value) const -> const entry* {
@@ -866,6 +874,17 @@ auto scope_model::overloads(const entry& value) const -> std::vector<const entry
         for (const auto index : found->second) result.push_back(&entries_[index]);
     }
     if (result.empty()) result.push_back(&value);
+    return result;
+}
+
+auto scope_model::declared(std::size_t scope, std::string_view name) const
+    -> std::vector<const entry*> {
+    auto result = std::vector<const entry*>{};
+    if (scope >= scopes_.size()) return result;
+    const auto& names = scopes_[scope].names;
+    if (const auto found = names.find(name); found != names.end()) {
+        for (const auto index : found->second) result.push_back(&entries_[index]);
+    }
     return result;
 }
 
