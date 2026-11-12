@@ -97,6 +97,10 @@ public:
     // Unqualified or qualified lookup of `name` at `point`, through enclosing
     // scopes, members of enclosing types, and `using` declarations.
     [[nodiscard]] auto lookup(std::string_view name, scope_point point) const -> const entry*;
+    // Likewise, finding only namespaces and types, as for the name of a
+    // using-directive or a namespace alias's target.
+    [[nodiscard]] auto lookup_qualifier(std::string_view name, scope_point point) const
+        -> const entry*;
     // The entries of the overload set that `lookup` finds `name` in: those
     // declared with its name in its scope and, for an unqualified name found
     // at namespace scope, the members of the namespaces nominated there.
@@ -266,8 +270,9 @@ private:
     // A member of `scope`, or of a namespace a using-directive in it names.
     [[nodiscard]] auto find_member(std::size_t scope, std::string_view name,
                                    bool qualifier = false, int depth = 0) const -> const entry*;
-    [[nodiscard]] auto qualified(std::string_view name, scope_point point, int depth) const
-        -> const entry*;
+    // A `qualifier` lookup finds the last part as one before `::`.
+    [[nodiscard]] auto qualified(std::string_view name, scope_point point, int depth,
+                                 bool qualifier = false) const -> const entry*;
     // With `set`, also adds the entries of the overload set the name is found in.
     [[nodiscard]] auto unqualified(std::string_view name, scope_point point,
                                    bool qualifier = false, int depth = 0,
