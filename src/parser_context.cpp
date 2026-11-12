@@ -1188,20 +1188,23 @@ auto find_inspect_fault(const expression_text& tree, std::size_t start, bool try
         }
         return at;
     };
-    // The problem of the expression in [begin, end), or of its absence at `end`.
-    const auto piece = [&](std::size_t begin, std::size_t end) -> std::optional<expression_problem> {
-        if (begin == end) return expression_problem{"incomplete-expression", end, tokens[end].text};
+    // The problem of the expression in [begin, end), or of its absence at
+    // `end`; one that does not parse without a problem, as an inspect in it
+    // that validation reports, is validated.
+    const auto piece = [&](std::size_t begin, std::size_t end) -> inspect_fault {
+        if (begin == end) return {expression_problem{"incomplete-expression", end, tokens[end].text}};
         const auto parsed = parse_expression_text(spaced_text(tokens, begin, end), try_operator,
                                                   comprehension);
-        if (parsed.tokens.size() != end - begin) return std::nullopt;
+        if (parsed.tokens.size() != end - begin) return {};
         auto found = find_expression_problem(parsed, false, true, try_operator, comprehension);
-        if (found) found->token += begin;
-        return found;
+        if (!found) return {.validated = !find_unparsed_tokens(parsed).empty()};
+        found->token += begin;
+        return {found};
     };
     const auto subject = start + 1 + (text(start + 1) == "constexpr" ? 1 : 0);
     const auto arrow = find(subject, {"->", "{", ";"});
     if (text(arrow) != "->" || arrow == subject) return {};
-    if (auto found = piece(subject, arrow)) return {found};
+    if (auto found = piece(subject, arrow); found.problem || found.validated) return found;
     auto at = find(arrow + 1, {"{", ";"});
     if (text(at) != "{") return {};
     for (++at; at < tokens.size() && text(at) != "}";) {
@@ -1215,7 +1218,7 @@ auto find_inspect_fault(const expression_text& tree, std::size_t start, bool try
         // A value pattern is parenthesized; validation reports any other
         // pattern that does not parse.
         if (text(at + 1) == "(" && find(at + 2, {")"}) == equals - 1) {
-            if (auto found = piece(at + 2, equals - 1)) return {found};
+            if (auto found = piece(at + 2, equals - 1); found.problem || found.validated) return found;
         }
         else if (inspect_pattern_end(tokens, at + 1, equals, try_operator, comprehension) <
                  equals) {
@@ -1223,7 +1226,7 @@ auto find_inspect_fault(const expression_text& tree, std::size_t start, bool try
         }
         const auto end = find(equals + 1, {";", "}"});
         if (text(end) != ";") return {.validated = true};
-        if (auto found = piece(equals + 1, end)) return {found};
+        if (auto found = piece(equals + 1, end); found.problem || found.validated) return found;
         at = end + 1;
     }
     return {};

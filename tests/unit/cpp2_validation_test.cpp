@@ -2367,3 +2367,11 @@ TEST_CASE("a type left open does not report the function expressions it holds as
                        "reader: type = {\n    g: (this) -> int = f{);\n}\n",
                        "unterminated-block", 2, 16));
 }
+
+TEST_CASE("an error in a nested inspect is not also reported at the enclosing inspect",
+          "[validation][recovery][inspect][hunt]") {
+    CHECK(rejects_once("f: (x: int) -> int = inspect x -> int {\n"
+                       "    is 1 = inspect x -> int { is 1 = 2 ); is _ = 3; };\n"
+                       "    is _ = 3;\n};\n",
+                       "invalid-inspect", 2, 38));
+}
