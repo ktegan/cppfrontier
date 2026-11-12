@@ -2427,3 +2427,10 @@ TEST_CASE("a syntax error before a directive in a declaration is reported with i
     CHECK(result.diagnostics[1].message ==
           "a preprocessor directive cannot appear inside a Cpp2 declaration");
 }
+
+TEST_CASE("a range for whose parameter has no 'do' is reported at the parameter",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    for :std::vector<int> = (1, 2) (s) {\n"
+                       "        std::cout << s;\n    }\n}\n",
+                       "expected-for-do", 2, 36));
+}
