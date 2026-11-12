@@ -1232,6 +1232,13 @@ TEST_CASE("a Cpp1 declaration with specifiers or a declarator is named with its 
           "to define a variable c of type int, write 'static c: int = /* initializer */'");
     CHECK(message("constexpr int c = 1;") ==
           "to define a compile-time constant c of type int, write 'c: int == /* value */'");
+    const auto binding = std::string{"a structured binding is Cpp1 - declare one object, as "
+                                     "'value := /* initializer */', and use its elements"};
+    CHECK(message("auto [a, b] = std::pair(1, 2);") == binding);
+    CHECK(message("const auto& [a, b] = std::pair(1, 2);") == binding);
+    CHECK(message("auto&& [a, b]{std::pair(1, 2)};") == binding);
+    CHECK(rejects_once("main: () = {\n    static auto [a, b] = std::pair(1, 2);\n}\n",
+                       "cpp1-declaration", 2, 5));
     CHECK(message("constexpr auto c = 1;") ==
           "to define a compile-time constant c with deduced type, write 'c :== /* value */'");
     CHECK(message("int* p = nullptr;") ==

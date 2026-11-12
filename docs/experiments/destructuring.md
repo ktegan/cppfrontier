@@ -22,9 +22,9 @@ move would empty the object it refers to.
 Cpp2 has no spelling for a structured binding. Without one, a function that
 returns two values through a pair or a named-return struct makes the caller
 write `r := f();` and then `r.first` or `r.key`, or copy each element into a
-local by hand. Cpp1 text `auto [a, b] = f();` in a Cpp2 function body passes
-through, but the translator does not see `a` and `b` as locals, so, for
-example, their last uses are not forwarded.
+local by hand. A Cpp1 structured binding `auto [a, b] = f();` in Cpp2 code
+is reported (`cpp1-declaration`); with the experiment, the message gives the
+`(a, b) :=` spelling.
 
 The cost is small. The form is a statement, not an expression, and the
 types are always deduced: there is no `(a, b): T = ...` and no binding by
