@@ -1616,34 +1616,55 @@ private:
         return names;
     }
 
-    // The value an alternative's bindings name: the one type's `as`, or the
-    // subject itself.
+    // The value an alternative's bindings name: the one type's `as` or, for a
+    // template, the subject (`cpp2::impl::bound_value`), or the subject
+    // itself for a concept, whose test is of the subject's type, or a list.
     auto matched_value(const inspect_alternative& parts, const std::string& subject)
         -> std::string {
         const auto& patterns = parts.patterns;
-        return patterns.size() == 1 && !parts.wildcard &&
-                patterns.front()->kind == expression_kind::sequence
-            ? "cpp2::impl::as<" + render_cpp1_expression_type(type_of(*patterns.front())) +
-                  ">(" + subject + ")"
-            : subject;
+        if (patterns.size() != 1 || parts.wildcard ||
+            patterns.front()->kind != expression_kind::sequence) {
+            return subject;
+        }
+        const auto type = type_of(*patterns.front());
+        return names_concept(type) ? subject
+            : "cpp2::impl::bound_value<" + render_cpp1_expression_type(type) + ">(" + subject +
+                ")";
     }
 
     // The compile-time conditions, nested in turn, under which an
     // alternative's bindings are valid: in a template the subject may not
-    // convert to the tested type (`as` is invalid or yields `nonesuch`), or may
-    // not be a type that a structured binding takes apart.
+    // convert to the tested type (`bound_value` is invalid or yields
+    // `nonesuch`), may fail statically every test of the types and concepts
+    // whose binding is the subject, or may not be a type that a structured
+    // binding takes apart.
     auto binding_guards(const inspect_alternative& parts, const std::string& subject)
         -> std::vector<std::string> {
+        if (parts.destructuring == nullptr && parts.binding == nullptr) return {};
         const auto matched = matched_value(parts, subject);
-        if (matched != subject && (parts.destructuring != nullptr || parts.binding != nullptr)) {
+        if (matched != subject) {
             return {"requires{" + matched + ";}",
                     "!std::is_same_v<CPP2_TYPEOF((" + matched + ")), cpp2::nonesuch_>"};
         }
-        if (parts.destructuring != nullptr) {
-            return {"cpp2::impl::destructurable<CPP2_TYPEOF(" + matched + "), " +
-                    std::to_string(parts.destructuring->children.size()) + ">"};
+        auto result = std::vector<std::string>{};
+        const auto& patterns = parts.patterns;
+        if (!patterns.empty() && !parts.wildcard &&
+            std::ranges::all_of(patterns, [](const expression* pattern) {
+                return pattern->kind == expression_kind::sequence;
+            })) {
+            auto possible = std::string{};
+            for (const auto* pattern : patterns) {
+                const auto test = render_is(subject, *pattern);
+                possible += (possible.empty() ? "" : " || ") + (names_concept(type_of(*pattern))
+                    ? test : "!std::is_same_v<decltype(" + test + "), std::false_type>");
+            }
+            result.push_back(possible);
         }
-        return {};
+        if (parts.destructuring != nullptr) {
+            result.push_back("cpp2::impl::destructurable<CPP2_TYPEOF(" + matched + "), " +
+                             std::to_string(parts.destructuring->children.size()) + ">");
+        }
+        return result;
     }
 
     // The condition and the bindings of an `is` alternative under the
