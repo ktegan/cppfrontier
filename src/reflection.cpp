@@ -1648,6 +1648,10 @@ auto is_empty_list(const parsed_expression& value) -> bool {
 // leaves to Cpp1. A member set by none of these is diagnosed.
 auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& diagnostics)
     -> void {
+    // The default initializers diagnosed for each function position, which a
+    // constructor and the assignment generated from it share.
+    auto hidden =
+        std::set<std::pair<const ir_declaration*, std::pair<std::uint32_t, std::uint32_t>>>{};
     auto objects = std::vector<const ir_declaration*>{};
     for (const auto& member : type.members) {
         if (is_instance_object(member)) objects.push_back(&member);
@@ -1691,6 +1695,44 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
                 }
             }
             return nullptr;
+        };
+        // A default initializer that the function evaluates is diagnosed when a
+        // parameter or template parameter of it hides a name that the
+        // initializer uses, other than after `.`, `..` or `::` or one it declares.
+        const auto check_hidden = [&](const ir_declaration& object) {
+            const auto& tokens = object.body.tree().tokens;
+            auto declared = std::unordered_set<std::string_view>{};
+            for (std::size_t index = 0; index + 1 < tokens.size(); ++index) {
+                if (tokens[index + 1].text == ":") declared.insert(tokens[index].text);
+            }
+            for (std::size_t index = 0; index < tokens.size(); ++index) {
+                const auto& name = tokens[index].text;
+                if (declared.contains(name) ||
+                    (index > 0 && (tokens[index - 1].text == "." ||
+                                   tokens[index - 1].text == ".." ||
+                                   tokens[index - 1].text == "::"))) {
+                    continue;
+                }
+                const auto hides = [&](const auto& parameter) {
+                    return parameter.name == name && name != "this" && name != "that";
+                };
+                if (std::ranges::any_of(function.parameters, hides) ||
+                    std::ranges::any_of(function.template_parameters, hides)) {
+                    if (!hidden.insert({&object, {function.span.begin.line,
+                                                  function.span.begin.column}}).second) {
+                        return;
+                    }
+                    const auto& member = is_base_member(object) ? object.type.text : object.name;
+                    diagnostics.push_back({"parameter-hides-default", diagnostic_severity::error,
+                        object.span,
+                        "the default initializer of '" + member + "' names '" + name +
+                        "', which a parameter of the operator= at " +
+                        std::to_string(function.span.begin.line) + ":" +
+                        std::to_string(function.span.begin.column) +
+                        " that sets it from this initializer hides - rename the parameter"});
+                    return;
+                }
+            }
         };
         auto set_members = std::unordered_set<std::string_view>{};
         for (const auto& set : target) set_members.insert(set.member);
@@ -1744,6 +1786,7 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
                     // A parenthesized initializer becomes a typed temporary.
                     const auto& value = object->body.source();
                     if (object->generated_by.empty()) {
+                        check_hidden(*object);
                         initializers.push_back(is_base_member(*object)
                             ? ir_declaration::member_initializer{object->type.text, value, true}
                             : ir_declaration::member_initializer{object->name,
@@ -1752,13 +1795,16 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
                     }
                 }
                 else if (is_base_member(*object)) {
+                    check_hidden(*object);
                     initializers.push_back({object->type.text, object->body.source(), true});
                 }
                 else if (is_helper) {
+                    check_hidden(*object);
                     initializers.push_back({object->base_helper, object->body.source(), true, {},
                                             false, object->type});
                 }
                 else if (checks_preconditions && !is_empty_list(object->body)) {
+                    check_hidden(*object);
                     initializers.push_back({object->name, object->body.source()});
                 }
             }

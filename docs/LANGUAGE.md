@@ -1037,7 +1037,14 @@ leaves open.
   compile-time context and a member function call are not reads.
   A skipped `member = _;` or `Base = _;` takes the default initializer; one
   without a default initializer is `member-not-initialized`, since only an
-  assignment (`inout this`) may leave a member as it is.
+  assignment (`inout this`) may leave a member as it is. An assignment, the
+  one generated from `(out this, ...)` included, evaluates a default
+  initializer in its body, as does a constructor for a base, for a member a
+  helper holds or after its preconditions, so a parameter or template
+  parameter of it named as a name the initializer uses, other than after
+  `.`, `..` or `::` or as one the initializer declares, would hide that name:
+  `y: int = k;` with `operator=: (out this, k: int)` is
+  `parameter-hides-default`.
 - **`unevaluated` contracts** are never evaluated and emit nothing, so only
   their grammar is checked: nothing they mention is a read or a use, as in
   `pre<unevaluated>(x > 0)` on an `out` parameter `x`, or

@@ -505,6 +505,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - In a `@cpp1_rule_of_zero` type without a constructor, a base initializer
   other than `()`, `this: B = (7);`, is `rule-of-zero-base-initializer`,
   since Cpp1's default constructor never runs it. Upstream drops it.
+- A parameter of an `operator=` named as a name that a default initializer
+  it evaluates uses, `y: int = k;` with `operator=: (out this, k: int)`, is
+  `parameter-hides-default`. Upstream's generated assignment then assigns the
+  parameter.
 - In a constructor or assignment, a `Base = value;` or `member = _;`
   statement after the leading statements that set the bases and data members
   in declaration order (types.md "memberwise operator="), or in a nested
