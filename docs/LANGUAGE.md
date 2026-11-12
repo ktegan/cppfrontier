@@ -848,7 +848,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   code: it ends at the first `)`, so its fill may be a quote, as in
   `(x:'^9)$`, or a `$`, as in `(x:$^9)$`, but not `)`, and a `(` before
   that `)` begins an interpolation in it, so `(Name: (x)$)` is text around
-  `(x)$`. It formats
+  `(x)$`, and the last `)$` of `(x:>(y)$)$` matches no `(`. It formats
   one value, so it holds no nested replacement field: a `{` or `}` in it, as
   in `(x:{})$`, is an error, which `std::format` would throw at run time.
   An empty interpolation, `()$` or `( )$`, is `empty-interpolation`.

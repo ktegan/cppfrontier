@@ -513,6 +513,7 @@ inline auto scan_interpolations(std::string_view literal) -> string_interpolatio
                     return false;
                 });
             if (const auto colon = format_colon(expression); colon != std::string_view::npos) {
+                close = std::string_view::npos;
                 for (auto at = spelling[colon] + 1; at < end && literal[at] != '('; ++at) {
                     if (!raw && literal[at] == '\\') ++at;
                     else if (literal[at] == ')') {
