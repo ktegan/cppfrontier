@@ -110,7 +110,16 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   type declared after it, a member of a type (`A: type == Z::inner`, also
   through an alias of the type), or
   (for a constant) any type, or follows a Cpp1
-  line or directive that may declare what it names. A concept that names
+  line or directive that may declare what it names. Every type alias that
+  can be defined there is, whether or not one names it, so an alias of a
+  type or of a specialization, `J: type == J_t<int>;`, is declared ahead of
+  the type definitions, as the type it names is, unless its value is an
+  expression, `decltype(W())`, which needs that type complete. Everywhere
+  the order asks which types a declaration holds whole, an alias stands for
+  the types it holds whole, through other aliases too: a type that holds
+  `node: type == node_t<int>;` in a `std::variant` follows `node_t`, and a
+  nested type that holds its enclosing type through an alias is defined
+  after it. A concept that names
   one that is not, or such a concept, is defined in source order, and a type
   whose template head, `requires` clause or template parameter defaults name
   one is declared with its definition. A type template whose template parameter types or `requires` clause
@@ -169,14 +178,16 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   or one of that type's nested types, whose constructors and enumerators
   cannot be evaluated in it, or a type enclosing that type or a nested type
   of one, also through a type alias (`inner: type = { k: point == 5; }`
-  beside a nested `point`), is defined right after its outermost type when
+  beside a nested `point`, or `origin: point == 3;` in `point_t` for a
+  namespace-scope `point: type == point_t;`), is defined right after its outermost type when
   that type defines its constexpr functions in it (they name no type outside it) and the alias
   names no function, no member function defined after the type and nothing declared later, so a constant after the type
   can evaluate it; otherwise it is defined after all type definitions. So is
   a typed one whose value names its type, one of its nested types or a member
   function of either, which the class cannot evaluate before it is complete,
   other than as the qualifier of a constant defined in the class
-  (`outer::k`, `inner::j` of a complete nested type), which it follows there,
+  (`outer::k`, `inner::j` of a complete nested type, also through an alias
+  of a type that is not a template), which it follows there,
   or as the operand of `sizeof` or `alignof` naming a complete nested type
   (`sizeof(inner)`). So is a typed one that names an alias of another type
   defined after all type definitions (`k: int == point::origin.x;` when

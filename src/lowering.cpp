@@ -376,8 +376,78 @@ auto add_held_type_names(const type_id& type, std::set<std::string>& names) -> v
     }
 }
 
+// For each type alias of the program being lowered on this thread, by name,
+// the first names of the types it holds whole, through other aliases too.
+thread_local const std::map<std::string, std::set<std::string>, std::less<>>* program_alias_types =
+    nullptr;
+
+// The types that a type alias named `name` holds whole, which a type that
+// holds the alias whole needs complete as it needs those named directly; none
+// for a name that is not an alias.
+auto alias_types(std::string_view name) -> const std::set<std::string>& {
+    static const auto none = std::set<std::string>{};
+    if (program_alias_types == nullptr) return none;
+    const auto found = program_alias_types->find(name);
+    return found == program_alias_types->end() ? none : found->second;
+}
+
+// Sets `program_alias_types` for `program` while it is lowered.
+class program_alias_types_scope final {
+public:
+    explicit program_alias_types_scope(const ir_program& program)
+        : previous_{program_alias_types} {
+        auto direct = std::map<std::string, std::set<std::string>, std::less<>>{};
+        ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
+            if (value.kind != declaration_kind::type || value.alias.empty()) return;
+            auto& held = direct[value.name];
+            add_held_type_names(parse_type(value.alias), held);
+            for (const auto& parameter : value.template_parameters) held.erase(parameter.name);
+        });
+        // Each alias after the aliases it holds; one in a cycle adds nothing
+        // for the alias that leads back to it.
+        auto seen = std::set<std::string>{};
+        auto done = std::set<std::string>{};
+        for (const auto& [root, unused] : direct) {
+            for (auto pending = std::vector<std::pair<const std::string*, bool>>{{&root, false}};
+                 !pending.empty();) {
+                const auto [name, ready] = pending.back();
+                pending.pop_back();
+                if (ready) {
+                    auto& types = types_[*name];
+                    for (const auto& held : direct.find(*name)->second) {
+                        if (!direct.contains(held)) types.insert(held);
+                        else if (done.contains(held)) {
+                            const auto& more = types_[held];
+                            types.insert(more.begin(), more.end());
+                        }
+                    }
+                    done.insert(*name);
+                    continue;
+                }
+                if (!seen.insert(*name).second) continue;
+                pending.push_back({name, true});
+                for (const auto& held : direct.find(*name)->second) {
+                    const auto found = direct.find(held);
+                    if (found != direct.end() && !seen.contains(held)) {
+                        pending.push_back({&found->first, false});
+                    }
+                }
+            }
+        }
+        program_alias_types = &types_;
+    }
+    ~program_alias_types_scope() { program_alias_types = previous_; }
+    program_alias_types_scope(const program_alias_types_scope&) = delete;
+    auto operator=(const program_alias_types_scope&) -> program_alias_types_scope& = delete;
+
+private:
+    std::map<std::string, std::set<std::string>, std::less<>> types_;
+    const std::map<std::string, std::set<std::string>, std::less<>>* previous_;
+};
+
 // The names of the types that `member` needs complete where it is defined:
-// an object's type, and those of a nested type's objects and bases.
+// an object's type, and those of a nested type's objects and bases, and the
+// types an alias among them holds whole.
 auto complete_type_names(const ir_declaration& member) -> std::set<std::string> {
     auto names = std::set<std::string>{};
     if (member.kind == declaration_kind::object && !member.is_lazy) {
@@ -385,6 +455,10 @@ auto complete_type_names(const ir_declaration& member) -> std::set<std::string> 
     }
     if (member.kind == declaration_kind::type && member.alias.empty()) {
         for (const auto& nested : member.members) names.merge(complete_type_names(nested));
+    }
+    for (const auto& name : std::vector<std::string>(names.begin(), names.end())) {
+        const auto& types = alias_types(name);
+        names.insert(types.begin(), types.end());
     }
     return names;
 }
@@ -3058,8 +3132,11 @@ auto nested_type_complete_in(const ir_declaration& outer, std::string_view name)
 // names: `type` itself or nested types complete in it.
 auto complete_scope_in(const ir_declaration& type, const std::vector<std::string_view>& parts,
                        std::size_t count) -> const ir_declaration* {
-    const auto* scope =
-        parts.front() == type.name ? &type : nested_type_complete_in(type, parts.front());
+    // Also through an alias of `type` when it is not a template.
+    const auto names_type = parts.front() == type.name ||
+        (type.template_parameters.empty() &&
+         alias_types(parts.front()) == std::set<std::string>{type.name});
+    const auto* scope = names_type ? &type : nested_type_complete_in(type, parts.front());
     for (std::size_t index = 1; scope != nullptr && index < count; ++index) {
         scope = nested_type_complete_in(*scope, parts[index]);
     }
@@ -3101,9 +3178,17 @@ auto alias_defined_out_of_line(const ir_declaration& type, const ir_declaration&
     auto aliases_seen = std::set<const ir_declaration*>{};
     const auto names_type_in = [&](const auto& self, const type_id& named,
                                    const ir_declaration& scope) -> bool {
-        return mentions_name(named, scope.name) ||
+        // The types that the program's type aliases `named` names hold whole.
+        auto names = std::set<std::string>{};
+        add_type_names(named, names);
+        auto held = std::set<std::string>{};
+        for (const auto& name : names) held.insert(alias_types(name).begin(), alias_types(name).end());
+        const auto mentions = [&](const std::string& name) {
+            return mentions_name(named, name) || held.contains(name);
+        };
+        return mentions(scope.name) ||
             std::ranges::any_of(scope.members, [&](const ir_declaration& nested) {
-                if (nested.kind != declaration_kind::type || !mentions_name(named, nested.name)) {
+                if (nested.kind != declaration_kind::type || !mentions(nested.name)) {
                     return false;
                 }
                 if (nested.alias.empty()) return true;
@@ -3165,6 +3250,9 @@ auto alias_defined_out_of_line(const ir_declaration& type, const ir_declaration&
                 const auto part_end = std::min(text.find("::", begin), text.size());
                 const auto name = text.substr(begin, part_end - begin);
                 result = has_type_or_member_function(type, name) ||
+                    std::ranges::any_of(alias_types(name), [&](const std::string& held) {
+                        return has_type_or_member_function(type, held);
+                    }) ||
                     std::ranges::any_of(type.members, [&](const ir_declaration& other) {
                         return other.name == name &&
                             alias_defined_out_of_line(type, other, decided);
@@ -4510,6 +4598,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             program.declarations.push_back(declaration);
         }
     }
+    const auto alias_types_scope = program_alias_types_scope{program};
     auto aliases_scope = program_aliases_scope{program};
     const auto guides_scope = cpp1_guides_scope{source};
     auto expression_options = lowering_options{};
@@ -5174,12 +5263,16 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     const auto names_late = [&](const ir_declaration& declaration,
                                 const std::set<std::string>& complete = {},
                                 const ir_declaration* before = nullptr) {
-        return names_any(declaration, [&](const std::string& part) {
+        const auto late_type = [&](const std::string& part) {
             const auto end = type_ends.find(part);
-            return (type_names.contains(part) && !complete.contains(part) &&
-                    (before == nullptr || end == type_ends.end() ||
-                     end->second >= at(before->span.begin) ||
-                     (is_type(*before) && holders_of(*before).contains(part)))) ||
+            return type_names.contains(part) && !complete.contains(part) &&
+                (before == nullptr || end == type_ends.end() ||
+                 end->second >= at(before->span.begin) ||
+                 (is_type(*before) && holders_of(*before).contains(part)));
+        };
+        // A type alias names the types it holds whole.
+        return names_any(declaration, [&](const std::string& part) {
+            return late_type(part) || std::ranges::any_of(alias_types(part), late_type) ||
                 (unhoisted_names.contains(part) &&
                  (before == nullptr ||
                   !defined_before(defined_before, part, at(before->span.begin)))) ||
@@ -5798,28 +5891,13 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         }
         return found->second;
     };
-    // The types that an alias in `names` holds whole, through aliases too.
+    // The type aliases by name.
     auto type_aliases = std::multimap<std::string, const ir_declaration*, std::less<>>{};
     ir_detail::visit_declarations(input.declarations, [&](const ir_declaration& value) {
         if (value.kind == declaration_kind::type && !value.alias.empty()) {
             type_aliases.emplace(value.name, &value);
         }
     });
-    const auto alias_held_names = [&](const std::set<std::string>& names) {
-        auto held = std::set<std::string>{};
-        for (auto pending = std::vector<std::string>(names.begin(), names.end()); !pending.empty();) {
-            const auto name = std::move(pending.back());
-            pending.pop_back();
-            for (auto [entry, last] = type_aliases.equal_range(name); entry != last; ++entry) {
-                auto found = std::set<std::string>{};
-                add_held_type_names(parse_type(entry->second->alias), found);
-                for (const auto& other : found) {
-                    if (!names.contains(other) && held.insert(other).second) pending.push_back(other);
-                }
-            }
-        }
-        return held;
-    };
     const auto position = [](source_position value) { return std::pair{value.line, value.column}; };
     // The names in a function expression's source, which its placeholder in
     // rendered text stands for until it is substituted.
@@ -5879,6 +5957,11 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 }
                 at = end;
             }
+        }
+        // A type alias names the types it holds whole.
+        for (const auto& name : std::vector<std::string>(names.begin(), names.end())) {
+            const auto& types = alias_types(name);
+            names.insert(types.begin(), types.end());
         }
         return names;
     };
@@ -6140,10 +6223,55 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             }
             const auto& rendering = cached->second;
             if (rendering.text.empty()) return false;
-            // What one defined early names may still need to move.
+            // A type alias may name `user` or a type moved for it, or a type
+            // that holds one of them whole, itself or through the types it
+            // holds whole, or a type in `user` when it is a namespace, which
+            // they cannot need complete, unless it names a member of that type
+            // or holds an expression, as in `decltype(T().m)`; every type is
+            // declared ahead but one first declared with its definition.
+            const auto alias_names_holder = [&](const ir_declaration& other) {
+                const auto& value = object->alias;
+                if (value.find('(') != std::string::npos) return false;
+                const auto qualifier = other.name + "::";
+                for (auto found = value.find(qualifier); found != std::string::npos;
+                     found = value.find(qualifier, found + 1)) {
+                    if (found == 0 || !detail::is_identifier_continue(value[found - 1])) return false;
+                }
+                // `other` and the types it holds whole, itself or through those
+                // it holds.
+                auto holds = std::set<std::string>{};
+                if (!is_declared_at_definition(other)) holds.insert(other.name);
+                for (auto pending = std::vector<const ir_declaration*>{&other}; !pending.empty();) {
+                    const auto* type = pending.back();
+                    pending.pop_back();
+                    for (const auto& name : complete_names(*type)) {
+                        if (!holds.insert(name).second) continue;
+                        const auto [first, last] = entries.objects.equal_range(name);
+                        for (auto item = first; item != last; ++item) {
+                            if (is_type(*item->second.object)) pending.push_back(item->second.object);
+                        }
+                    }
+                }
+                const auto held_part = [&](const auto& part, const ir_declaration& holder) -> bool {
+                    if (holds.contains(holder.name)) return true;
+                    if (!is_namespace(holder)) return false;
+                    return std::ranges::any_of(holder.members, [&](const ir_declaration& member) {
+                        return (is_type(member) || is_namespace(member)) && part(part, member);
+                    });
+                };
+                return std::ranges::any_of(holders, [&](const ir_declaration* holder) {
+                    return held_part(held_part, *holder);
+                });
+            };
+            // What one defined early names may still need to move, but a type
+            // alias does not move a type that `alias_names_holder` allows.
             if (early_objects.contains(object)) {
                 for (const auto* other : rendering.objects) {
-                    if (not_yet_defined(*other->object)) self(self, *other);
+                    if (not_yet_defined(*other->object) &&
+                        !(object->kind == declaration_kind::type && is_type(*other->object) &&
+                          alias_names_holder(*other->object))) {
+                        self(self, *other);
+                    }
                 }
                 return true;
             }
@@ -6208,46 +6336,9 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                         });
                     }
                     if (is_type(member)) return inner(inner, member, name);
-                    return names_any(member, [&](const std::string& part) { return part == name; });
-                });
-            };
-            // A type alias may name `user` or a type moved for it, or a type
-            // that holds one of them whole, itself or through the types it
-            // holds whole, or a type in `user` when it is a namespace, which
-            // they cannot need complete, unless it names a member of that type
-            // or holds an expression, as in `decltype(T().m)`; every type is
-            // declared ahead but one first declared with its definition.
-            const auto alias_names_holder = [&](const ir_declaration& other) {
-                const auto& value = object->alias;
-                if (value.find('(') != std::string::npos) return false;
-                const auto qualifier = other.name + "::";
-                for (auto found = value.find(qualifier); found != std::string::npos;
-                     found = value.find(qualifier, found + 1)) {
-                    if (found == 0 || !detail::is_identifier_continue(value[found - 1])) return false;
-                }
-                // `other` and the types it holds whole, itself or through those
-                // it holds.
-                auto holds = std::set<std::string>{};
-                if (!is_declared_at_definition(other)) holds.insert(other.name);
-                for (auto pending = std::vector<const ir_declaration*>{&other}; !pending.empty();) {
-                    const auto* type = pending.back();
-                    pending.pop_back();
-                    for (const auto& name : complete_names(*type)) {
-                        if (!holds.insert(name).second) continue;
-                        const auto [first, last] = entries.objects.equal_range(name);
-                        for (auto item = first; item != last; ++item) {
-                            if (is_type(*item->second.object)) pending.push_back(item->second.object);
-                        }
-                    }
-                }
-                const auto held_part = [&](const auto& part, const ir_declaration& holder) -> bool {
-                    if (!is_namespace(holder)) return holds.contains(holder.name);
-                    return std::ranges::any_of(holder.members, [&](const ir_declaration& member) {
-                        return (is_type(member) || is_namespace(member)) && part(part, member);
+                    return names_any(member, [&](const std::string& part) {
+                        return part == name || alias_types(part).contains(name);
                     });
-                };
-                return std::ranges::any_of(holders, [&](const ir_declaration* holder) {
-                    return held_part(held_part, *holder);
                 });
             };
             const auto names_holder = [&](const ir_declaration* other) {
@@ -6281,15 +6372,6 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                     [&](const auto& other) { return blocks(other) && !movable(other); })) {
                 return false;
             }
-            // Nor one that holds, through an alias, `user` or a type moved for it.
-            if (is_type(*object) && object->alias.empty()) {
-                const auto through_alias = alias_held_names(names);
-                if (std::ranges::any_of(holders, [&](const ir_declaration* holder) {
-                        return through_alias.contains(holder->name);
-                    })) {
-                    return false;
-                }
-            }
             // A type that holds it whole is defined after it, and stays when
             // that one cannot move.
             push_holder(*object);
@@ -6305,16 +6387,6 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                     !self(self, *other) && is_type(*other->object) &&
                     names.contains(other->object->name)) {
                     holds_unmoved = true;
-                }
-            }
-            // And a type it holds whole through an alias, which moves only
-            // with its declaration.
-            for (const auto& name : is_type(*object) ? alias_held_names(names) : std::set<std::string>{}) {
-                const auto [first, last] = entries.objects.equal_range(name);
-                for (auto item = first; item != last && !holds_unmoved; ++item) {
-                    const auto& other = item->second;
-                    holds_unmoved = is_type(*other.object) && not_yet_defined(*other.object) &&
-                        !self(self, other);
                 }
             }
             pop_holder(*object);
@@ -6433,8 +6505,6 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             std::erase_if(names, [&](const auto& name) { return own.contains(name); });
         }
         if (!is_type(user) && !is_namespace(user)) names.merge(called_operators(user));
-        // A type needs complete the types it holds whole through an alias.
-        if (is_type(user)) names.merge(alias_held_names(complete_names(user)));
         for (const auto& name : names) {
             for (auto [entry, last] = entries.objects.equal_range(name); entry != last; ++entry) {
                 const auto& value = *entry->second.object;
@@ -7003,12 +7073,16 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         }
         const auto is_alias_type = declaration.kind == declaration_kind::type;
         const auto text = render_type_definitions(render_type_definitions, declaration);
+        // `Z::m`, or an expression, `decltype(Z())`, needs a type `Z` complete.
+        const auto needs_complete = [&](const std::string& name) {
+            return names_member_of(text, name) || declaration.alias.find('(') != std::string::npos;
+        };
         for (const auto& name : names_in(text)) {
             if (name == declaration.name) continue;
             const auto [first, last] = early_candidates.equal_range(name);
             if (first != last) {
-                // `Z::m` for an alias `Z` of a type declared here needs it complete.
-                if (names_member_of(text, name) && std::any_of(first, last, [&](const auto& entry) {
+                // Also through an alias `Z` of a type declared here.
+                if (needs_complete(name) && std::any_of(first, last, [&](const auto& entry) {
                         const auto& named = *entry.second.declaration;
                         return named.kind == declaration_kind::type &&
                             aliases_type_here(aliases_type_here, named, 0);
@@ -7023,7 +7097,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             }
             if (concept_names.contains(name) || types_declared_late.contains(name) ||
                 unhoisted_names.contains(name) || function_names.contains(name) ||
-                (type_names.contains(name) && (!is_alias_type || names_member_of(text, name)))) {
+                (type_names.contains(name) && (!is_alias_type || needs_complete(name)))) {
                 return false;
             }
         }
@@ -7106,6 +7180,18 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         }
         emit_early_named(names);
     });
+    // So is every type alias that can be, as the types it names are declared
+    // there, so that it is ordered like a type.
+    {
+        auto aliases = std::vector<const early_entry*>{};
+        for (const auto& [name, entry] : early_candidates) {
+            if (entry.declaration->kind == declaration_kind::type) aliases.push_back(&entry);
+        }
+        std::ranges::sort(aliases, {}, [&](const early_entry* entry) {
+            return position(entry->declaration->span.begin);
+        });
+        for (const auto* entry : aliases) emit_early(emit_early, *entry);
+    }
     // A concept that names a type alias or constant not defined early, or such
     // a concept, is defined in source order after it.
     {
