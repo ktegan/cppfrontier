@@ -1,0 +1,41 @@
+// Source: written for cppfrontier. @autodiff: `float` and `longdouble`
+// values are active, as `double` ones are, with derivatives of the active
+// type, in forward, Taylor and reverse mode; a type whose name contains
+// `double` is not a floating-point type. The derivatives are checked against
+// their exact values. Upstream cppfront treats a `float` local as passive and
+// generates `longcpp2::taylor<double, 2>` for a `longdouble` in Taylor mode.
+#include <cmath>
+#include <iostream>
+
+doubler: type = { public k: int = 0; }
+
+fw: @autodiff type = {
+    a: (x: double) -> (r: double) = { y: float = x; r = y * y; }
+    b: (x: float) -> (r: double) = { r = x * x * x; }
+    c: (x: double) -> (r: longdouble) = { y: longdouble = x; r = y * x; }
+    d: (x: double) -> (r: double) = { d: doubler = (); d.k = 2; r = d.k * x; }
+}
+taylor: @autodiff<"order=2"> type = {
+    a: (x: double) -> (r: double) = { y: float = x; r = y * y * x; }
+    c: (x: double) -> (r: double) = { y: longdouble = x; r = y * x; }
+}
+rv: @autodiff<"reverse"> type = {
+    a: (x: double) -> (r: double) = { y: float = x; r = y * y; }
+    b: (x: float) -> (r: double) = { r = x * x * x; }
+}
+
+main: () = {
+    x := 1.5;
+    std::cout << fw::a_d(x, 1.0).r_d << " " << fw::b_d(1.5f, 1.0).r_d << " "
+              << (fw::c_d(x, 1.0).r_d as double) << " " << fw::d_d(x, 1.0).r_d << "\n";
+    std::cout << taylor::a_d(x, 1.0).r_d[1] << " " << taylor::c_d(x, 1.0).r_d[1] << "\n";
+    x_b := 0.0;
+    r_b := 1.0;
+    _ = rv::a_b(x, x_b, r_b);
+    std::cout << x_b << " ";
+    x_b = 0.0;
+    r_b = 1.0;
+    _ = rv::b_b(1.5f, x_b, r_b);
+    _ = r_b;
+    std::cout << x_b << "\n";
+}
