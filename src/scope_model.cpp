@@ -1,5 +1,7 @@
 #include "scope_model.hpp"
 
+#include <cppfrontier/expression.hpp>
+
 #include <algorithm>
 #include <iterator>
 #include <unordered_set>
@@ -580,25 +582,34 @@ auto scope_model::in_type_template(std::size_t scope) const -> bool {
 
 auto scope_model::base_type(const type_id& base, scope_point point, scope_point arguments_at,
                             bool& dependent, int depth) const -> const entry* {
-    // Whether a template argument names, at `arguments_at`, a template
-    // parameter or a member of a type template; one that is not a name, as
-    // `N + 1`, is taken to.
+    // Whether the name `name` is, at `arguments_at`, a template parameter or a
+    // member of a type template.
+    const auto dependent_name = [&](std::string_view name) {
+        const auto* found = unqualified(name, arguments_at, false, depth + 1);
+        return found != nullptr &&
+            (found->kind == entry_kind::template_parameter || in_type_template(found->scope));
+    };
+    // Whether a template argument names a dependent name, also in an
+    // expression, as `N` in `N + 1`.
     const auto names_dependent = [&](const auto& self, const type_id& argument) -> bool {
         if (argument.kind == type_kind::decltype_of || argument.kind == type_kind::expression ||
             argument.kind == type_kind::cpp1) {
-            return true;
+            const auto tokens = parse_expression_text(argument.text).tokens;
+            return std::ranges::any_of(tokens, [&](const expression_token& value) {
+                const auto at = &value - tokens.data();
+                return value.kind == expression_token_kind::identifier &&
+                    !value.text.starts_with("::") &&
+                    (at == 0 || (tokens[at - 1].text != "." && tokens[at - 1].text != "..")) &&
+                    dependent_name(std::string_view{value.text}.substr(0, value.text.find("::")));
+            });
         }
         if (argument.kind != type_kind::name) {
             return std::ranges::any_of(argument.children,
                 [&](const type_id& child) { return self(self, child); });
         }
-        if (!argument.is_global && !argument.components.empty()) {
-            const auto* found =
-                unqualified(argument.components.front().identifier, arguments_at, false, depth + 1);
-            if (found != nullptr &&
-                (found->kind == entry_kind::template_parameter || in_type_template(found->scope))) {
-                return true;
-            }
+        if (!argument.is_global && !argument.components.empty() &&
+            dependent_name(argument.components.front().identifier)) {
+            return true;
         }
         return std::ranges::any_of(argument.components, [&](const type_name_component& component) {
             return std::ranges::any_of(component.arguments,
