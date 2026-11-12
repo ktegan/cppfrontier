@@ -1426,6 +1426,20 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
             if (fault.validated) return std::nullopt;
             if (fault.problem) return fault.problem;
         }
+        // `(xs > 0 && ...)`: a fold operand is a prefix expression. The `...`
+        // has an operator and an operand on each side it has one.
+        if (const auto ellipsis = tree.tokens[*first].text == "..." ? *first : *first + 1;
+            holder && ellipsis >= 1 && ellipsis + 1 < tree.tokens.size() &&
+            tree.tokens[ellipsis].text == "...") {
+            const auto text = [&](std::size_t at) {
+                return at < tree.tokens.size() ? std::string_view{tree.tokens[at].text}
+                                               : std::string_view{};
+            };
+            if ((text(ellipsis - 1) == "(" || (ellipsis >= 2 && text(ellipsis - 2) != "(")) &&
+                (text(ellipsis + 1) == ")" || text(ellipsis + 2) != ")")) {
+                return problem("fold-operand", *first);
+            }
+        }
         return problem(tree.tokens[*first].text == "{" ? "braced-list" : "incomplete-expression",
                        *first);
     }
@@ -1832,6 +1846,10 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                                          "or a ';' after it?"}
                            : std::string{"a braced list '{...}' is not Cpp2; write '(...)' or a "
                                          "typed value ':T = (...)'"}
+                   : code == "fold-operand"
+                       ? std::string{"each operand of a fold is a prefix expression, possibly "
+                                     "with 'is' or 'as' - parenthesize a binary one, as "
+                                     "'((xs > 0) && ...)'"}
                    : code == "fold-argument"
                        ? std::string{"a fold expression has its own parentheses, also as an "
                                      "argument: write 'f((xs + ...))'"}

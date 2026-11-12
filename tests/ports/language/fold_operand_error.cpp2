@@ -1,0 +1,17 @@
+// Source: as in Cpp1, each operand of a fold is a prefix expression,
+// possibly with `is` or `as`, so a binary operand needs its own
+// parentheses, `((xs > 0) && ...)`. Upstream emits `(xs > 0 && ...)`, which
+// compiles only because it lowers the comparison to a call. [hunt]
+// expect-error: (11,17): error: each operand of a fold is a prefix expression
+// expect-error: (12,10): error: each operand of a fold is a prefix expression
+// expect-error: (13,17): error: each operand of a fold is a prefix expression
+// expect-error: (14,12): error: each operand of a fold is a prefix expression
+// expect-error: (15,26): error: each operand of a fold is a prefix expression
+f: <Ts...: type> (xs...: Ts) = {
+    _ = (xs > 0 && ...);
+    _ = (... && xs > 0);
+    _ = (xs * 2 + ...);
+    _ = (1 + ... + xs * 2);
+    _ = std::max((xs + 1 + ...), 0);
+}
+main: () = f(1, 2);
