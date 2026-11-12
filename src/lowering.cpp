@@ -5271,6 +5271,33 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     auto declared_at_definition = std::set<const ir_declaration*>{};
     // The type of each `operator=` member, which names it as a constructor.
     auto constructed_types = std::map<const ir_declaration*, const ir_declaration*>{};
+    // The namespace-scope aliases that name each name, `V: type == V_t;` for
+    // `V_t`, which name that type too.
+    auto aliases_of = std::multimap<std::string, const ir_declaration*, std::less<>>{};
+    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
+        if (value.kind != declaration_kind::type || value.alias.empty() ||
+            value.scope == declaration_scope::type_scope) {
+            return;
+        }
+        auto names = std::set<std::string>{};
+        add_identifiers(parse_expression_text(value.alias).tokens, names);
+        for (const auto& name : names) {
+            if (name != value.name) aliases_of.emplace(name, &value);
+        }
+    });
+    // `declaration` and the aliases that name it, through aliases.
+    const auto named_with_aliases = [&](const ir_declaration& declaration) {
+        auto named = std::vector<const ir_declaration*>{&declaration};
+        for (std::size_t index = 0; index < named.size(); ++index) {
+            for (auto [entry, last] = aliases_of.equal_range(named[index]->name); entry != last;
+                 ++entry) {
+                if (std::ranges::find(named, entry->second) == named.end()) {
+                    named.push_back(entry->second);
+                }
+            }
+        }
+        return named;
+    };
     {
         // The outermost type of each type-scope constant defined out of line,
         // and those constants of each outermost type.
@@ -5337,7 +5364,15 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                 if (const auto found = referenced.find(at((*first)->span.begin));
                     found != referenced.end()) {
                     if (found->second != declaration.symbol) by_symbol.emplace(found->second, &declaration);
-                    continue;
+                    // `M::w::f` found only as a scope that holds `f`, as the
+                    // alias `w` of a template specialization, names it by name.
+                    const auto* named = find_symbol(input, found->second);
+                    const auto& text = (*first)->text;
+                    const auto last = text.rfind("::");
+                    if (named == nullptr || last == std::string::npos ||
+                        std::string_view{text}.substr(last + 2) == named->name) {
+                        continue;
+                    }
                 }
                 const auto& text = (*first)->text;
                 for (std::size_t begin = 0; begin < text.size();) {
@@ -5396,14 +5431,16 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     found != constructed_types.end()) {
                     declaration = found->second;
                 }
-                for (auto [entry, last] = by_name.equal_range(declaration->name); entry != last;
-                     ++entry) {
-                    make_late(*entry->second);
-                }
-                if (declaration->symbol == invalid_symbol) continue;
-                for (auto [entry, last] = by_symbol.equal_range(declaration->symbol); entry != last;
-                     ++entry) {
-                    make_late(*entry->second);
+                for (const auto* value : named_with_aliases(*declaration)) {
+                    for (auto [entry, last] = by_name.equal_range(value->name); entry != last;
+                         ++entry) {
+                        make_late(*entry->second);
+                    }
+                    if (value->symbol == invalid_symbol) continue;
+                    for (auto [entry, last] = by_symbol.equal_range(value->symbol); entry != last;
+                         ++entry) {
+                        make_late(*entry->second);
+                    }
                 }
             }
             auto late_names = std::set<std::string, std::less<>>{};
@@ -7215,12 +7252,16 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             if (defined.kind == declaration_kind::using_declaration) {
                 return names_of[index].contains(using_declared_name(defined));
             }
-            // A constant waits for the constructors of a type it names.
+            // A constant waits for the constructors of a type it names, also
+            // through an alias.
             return names_of[index].contains(defined.name) ||
                 operators_of[index].contains(defined.name) ||
                 (constructed_types.contains(&defined) &&
                  definitions[index].declaration->kind == declaration_kind::object &&
-                 text_names_of[index].contains(constructed_types.at(&defined)->name));
+                 std::ranges::any_of(named_with_aliases(*constructed_types.at(&defined)),
+                     [&](const ir_declaration* type) {
+                         return text_names_of[index].contains(type->name);
+                     }));
         };
         // The constants and deduced functions not yet emitted that each
         // definition waits for, counted, and the definitions that wait for each.
@@ -7241,6 +7282,22 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             wait(deduced, names_of[index]);
             // A constant names a type whose constructors it calls.
             wait(deduced, text_names_of[index]);
+            // Also through an alias it names, `V: type == V_t;`.
+            auto aliased_names = std::set<std::string>{};
+            for (auto next = std::vector<std::string>(text_names_of[index].begin(),
+                                                      text_names_of[index].end());
+                 !next.empty();) {
+                const auto name = std::move(next.back());
+                next.pop_back();
+                for (auto [entry, last] = type_aliases.equal_range(name); entry != last; ++entry) {
+                    auto found = std::set<std::string>{};
+                    add_identifiers(parse_expression_text(entry->second->alias).tokens, found);
+                    for (const auto& other : found) {
+                        if (aliased_names.insert(other).second) next.push_back(other);
+                    }
+                }
+            }
+            wait(deduced, aliased_names);
             wait(deduced, operators_of[index]);
             waited_count[index] = waited.size();
             for (const auto other : waited) waiters[other].push_back(index);

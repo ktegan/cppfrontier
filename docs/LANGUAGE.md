@@ -97,7 +97,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `#endif`) whose branch holds only one of the two. A constant
   that evaluates what is defined after the types (a constexpr member function
   defined after them, a type-scope constant defined after all type
-  definitions, or a constexpr function or constant that names one) is
+  definitions, or a constexpr function or constant that names one, also a
+  constructor or member through an alias of its type, `V: type == V_t;` or
+  `w: type == v<int>;`) is
   defined with the function definitions, after what it names, and a
   constexpr member function that names one is defined after the types; a
   namespace function whose signature, or object whose type, names such a
