@@ -1427,6 +1427,15 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
             combination_error(diagnostics, declaration, "union", member);
             return false;
         }
+        // An alternative may not be named like a member the union generates
+        // beside the accessors, which its accessors would clash with.
+        if (member.name == "_storage" || member.name == "_discriminator" ||
+            member.name == "_destroy" || member.name == "_take") {
+            error("metafunction-reserved-name", member.span,
+                  "in a '@union' type, the name '" + member.name + "' is reserved for use by "
+                  "the '@union' implementation");
+            return true;
+        }
         if (member.name.starts_with("is_") || member.name.starts_with("set_")) {
             error("union-alternative-name", member.span,
                   "a union alternative's name cannot start with 'is_' or 'set_' - that could "

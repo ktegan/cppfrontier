@@ -1257,6 +1257,13 @@ TEST_CASE("A generated name is reserved at the member that reuses it", "[reflect
     // @singleton always generates instance().
     CHECK(reserved_at("S: @singleton type = { instance: int = 0; }\n") == 24u);
     CHECK(reserved_at("S: @singleton type = { instance: (x: int) -> int = x; }\n") == 24u);
+    // A union alternative's accessors would clash with the functions and data
+    // the union generates beside them.
+    for (const auto* name : {"_destroy", "_take", "_storage", "_discriminator"}) {
+        INFO(name);
+        CHECK(reserved_at(std::string{"U: @union type = { a: int; "} + name + ": int; }\n") ==
+              28u);
+    }
     // Two written enumerators are a redeclaration, which Cpp1 reports.
     CHECK_FALSE(reserved_at("E: @enum type = { a; b := 1; a := 2; }\n"));
     CHECK_FALSE(reserved_at("E: @flag_enum type = { a; a; }\n"));
