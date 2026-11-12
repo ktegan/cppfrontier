@@ -1,0 +1,15 @@
+// Experiment adt: an inspect is proven exhaustive by the type its subject is
+// declared with, named where the subject is declared. `s` is a `::Shape`, so
+// in `N`, where `Shape` names `N::Shape`, `is Shape::A` covers none of its
+// cases.
+// flags: -experiment=adt -experiment=patterns
+// expect-error: inspect of 'Shape' does not cover Shape::A, Shape::B - add alternatives or 'is _'
+Shape: @adt type = { A: (); B: (); }
+s: Shape = Shape::B();
+N: namespace = {
+    Shape: @adt type = { A: (); }
+    name: () -> std::string = inspect s -> std::string { is Shape::A = "A"; };
+}
+main: () = {
+    std::cout << N::name() << "\n";
+}

@@ -159,8 +159,10 @@ private:
             declared = unqualified(&declared->children.front());
         }
         if (declared->kind == type_kind::pointer) return nullptr;
-        const auto& type_text = declared->text;
-        const auto* type = scopes_.lookup(type_text, point);
+        // The type is named where the subject is declared.
+        const auto declared_at = entry->scope == scope_point::none
+            ? point : scope_point{entry->scope, entry->ordinal};
+        const auto* type = scopes_.lookup(declared->text, declared_at);
         // An alias of a type that is not a specialization names that type.
         for (auto depth = 0; type != nullptr && depth < 8; ++depth) {
             type = scopes_.resolve(*type);
