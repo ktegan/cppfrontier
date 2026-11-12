@@ -10,12 +10,14 @@ checks under [Verification Layers](#verification-layers).
 ```text
 source bytes
   -> source_text: immutable text plus mixed-mode line categories
+  -> validate_preprocessor, validate_cpp1_braces: unmatched `#else`/`#endif`, Cpp1 `}`
   -> tokenize: tokens for each bounded Cpp2 section
   -> extract_function_expressions: unnamed functions become generated declarations
   -> validate_cpp2: source-form diagnostics for unsupported Cpp2 spellings
   -> parse_cpp2: AST plus parser diagnostics
   -> build_ir: ir_program with stable symbol IDs
   -> apply_reflection: built-in metafunction expansion and metaclass diagnostics
+  -> name_named_return_types: distinct `f_ret` types for overloads in one scope
   -> resolve_symbols: token-to-symbol references by scope lookup
   -> check_constraints: `_ is C` constraints against concepts declared here
   -> analyze_safety: initialization diagnostics and the deferred-construction plan
@@ -26,8 +28,17 @@ source bytes
 
 `translator::translate_source` runs the pipeline and returns a
 `translation_result`; the command line, the parallel driver and the language
-server are adapters over it. If any diagnostic has error severity, emission is
-skipped and `cpp1` is empty. Diagnostics are sorted by source position.
+server are adapters over it. After reflection it collects the words of the
+Cpp1 lines and directives in `ir_program::cpp1_words`, the names Cpp1 code
+may declare, which `known_types` and lowering's declaration order consult.
+No stage after `apply_reflection` changes the program, so the later stages
+share one `scope_model` of it. If any diagnostic has error severity,
+emission is skipped and `cpp1` is empty. A statement keeps only its first
+syntax error; the metafunctions' and flow analyses' diagnostics in a
+declaration that recovery from a syntax error left are dropped; after a
+lexical error only the lexical errors are kept, and after an unmatched brace
+only the unmatched braces and the first error. Diagnostics are sorted by
+source position.
 Parallel translation runs whole files as independent jobs, at most `-j N` at
 a time, each with its own translation state, and returns results in request
 order. The language rules the stages implement are in
@@ -43,8 +54,10 @@ The project, its namespace, include paths and targets are named
 - `include/cppfrontier/token.hpp`, `src/lexy_lexer.cpp`: lexy scanner and the
   token post-pass for qualified names and multi-character operators.
 - `include/cppfrontier/pipeline.hpp`, `src/cpp2_validation.cpp`:
-  token-level validation for Cpp1-only type spellings, prefix address-of, and
-  unsupported capture syntax.
+  token-level validation: Cpp1-only spellings (types, declarations, `?:`,
+  pointers to members, prefix address-of), declaration names, captures,
+  template arguments, `throw`, `inspect` forms and nesting depth, and the
+  source-level checks of preprocessor conditionals and Cpp1 braces.
 - `include/cppfrontier/pipeline.hpp`, `src/function_expressions.cpp`:
   `extract_function_expressions`, which replaces each unnamed function
   expression with a generated name and appends its declaration to the tokens.
@@ -119,9 +132,9 @@ The project, its namespace, include paths and targets are named
   directives are followed. The symbol resolver, the initialization and
   forwarding-return checks, the last-use analysis, the pointer checks, the
   UFCS member-call decision and the wrapping of deferred locals and `out`
-  parameters each build one from the IR when they need it, so the IR holds no
-  lookup results. `CPP2_UFCS_NONLOCAL` follows the emitting context, as
-  upstream, rather than lookup.
+  parameters use the one the translator builds from the reflected IR, so the
+  IR holds no lookup results. `CPP2_UFCS_NONLOCAL` follows the emitting
+  context, as upstream, rather than lookup.
 - `src/symbol_resolver.cpp`: token-to-symbol references by scope lookup; a
   capture `x$` refers to what `x` names where its function expression appears,
   and the name of a call `x.f()` on an object that visibly has no member `f`
@@ -137,10 +150,18 @@ The project, its namespace, include paths and targets are named
 - `src/include_policy.cpp`: standard-header inference and shared `#include`
   parsing.
 - `src/parser_context.*`: shared token cursors, balanced-delimiter scans, and
-  parser diagnostics.
-- `src/lowering.cpp`, `src/lowering_detail.cpp`,
+  parser diagnostics, including those that give a Cpp1 declaration's Cpp2
+  spelling (`token_cursor::diagnose_cpp1_declaration`).
+- `src/brackets.hpp`, `src/cpp1_text.hpp`: bracket and template-list
+  matching over tokens, and the scanning of Cpp1 text: literals, comments,
+  pp-numbers, whole-word matches and the reading of interpolations
+  (`detail::read_interpolation`).
+- `src/mentions.hpp`: the names an expression mentions (`for_each_mention`)
+  and its compile-time contexts, for the flow analyses and checks.
+- `src/lowering.cpp`, `src/lowering_detail.*`,
   `src/cpp1_expression_renderer.cpp`: Cpp1 rendering, expression text lowering,
-  include deduplication, and source mapping.
+  include deduplication, and source mapping (`lowering_detail::line_text`,
+  `output_builder`).
 - `include/cppfrontier/options.hpp`, `include/cppfrontier/experiments.hpp`:
   `translation_options`, and the table of opt-in language experiments that
   stages query through `options.experiments.enabled("name")`; see
@@ -217,14 +238,17 @@ to UTF-16. The lexer emits only non-empty lexemes, the last token of a
 section ends at the section's end, and the parser appends an end-of-file token
 positioned at the end of the source.
 
-Lowering produces pieces of text that each begin on a recorded source line,
-and both the `#line` directives and the source map are derived from those
-lines. A statement whose source line differs from the line the output would
-map to gets a `#line`, including a `next` clause, whose directive goes back,
-and a constructor's member initializer from a `member = value;` statement.
-A value on a later line than its statement begins, such as an initializer
-after `x :=` or a returned value after `return`, keeps the line breaks
-before it.
+Lowering produces pieces of text (`line_text`) that each begin on a
+recorded source line, and both the `#line` directives and the source map are
+derived from those lines. A statement on a later source line than the line
+the output would map to is preceded by line breaks, and one on an earlier
+line gets a `#line` (`place_on_line`), as does a `next` clause, whose
+directive goes back. A constructor's member initializer from a `member =
+value;` statement is placed on the line of its value, and a named return
+value on the line of its name. A value on a later line than its statement
+begins, such as an initializer after `x :=`, a returned value after
+`return` or a UFCS call's first argument, keeps the line breaks before
+it.
 A function expression's name in a text is followed by the line breaks the
 expression spans, which its lambda's lines replace, and text after a lambda
 whose line differs from the text's gets a `#line`; an unevaluated copy of an
@@ -249,8 +273,9 @@ Restricted-runtime output must be compiled with matching `-fno-exceptions` and
 `-fno-rtti` flags. These options configure the support header; they do not
 remove exception or RTTI syntax from user source.
 
-- The AST is syntactic. Expressions are retained as source text where a typed
-  expression tree is not yet available.
+- The AST is syntactic. Expressions are kept as their source text with the
+  untyped tree parsed from it (`parsed_expression`); there is no typed
+  expression tree.
 - The IR has declaration signatures, function statements, stable symbol IDs,
   parent scope IDs, and reference records. It is not fully type checked.
 - Semantic transforms consume IR by reference and return new IR or diagnostics.
@@ -386,9 +411,9 @@ translation test alone does not establish compatibility.
   to `using namespace namespace;`. The Cpp1 `using namespace` spelling is
   rejected with a diagnostic.
 - Function parameters: `in`, `in_ref`, `copy`, `inout`, `out`, `move`, and
-  `forward`. A non-dependent typed `in T` lowers to `cpp2::impl::in<T>`, a
-  dependent `in T`, or a constructor's `in T` naming a template parameter of
-  its class, lowers to `T const&`, and deduced `in` lowers to
+  `forward`. A typed `in T` lowers to `cpp2::impl::in<T>`, one whose type
+  names a template parameter of the function, or of its class for a
+  constructor, lowers to `T const&`, and deduced `in` lowers to
   `auto const&`; this matches upstream's use of its support type without
   copying its semantic analysis. `in_ref` always lowers to `T const&`.
   A non-dependent typed `out T` lowers to `cpp2::impl::out<T>`; an omitted or
@@ -591,8 +616,10 @@ absence of Cpp1 type information.
   constructor, and for `@value` a strong `operator<=>`), `@ordered`,
   `@weakly_ordered`, `@partially_ordered` and their `_value` forms, `@hashable`,
   `@print` (pretty-prints the declaration as upstream), the supported `@singleton`
-  shape, `@copy_constructible`, `@struct` (a Cpp1 aggregate, or a memberwise
-  constructor when it has a base or a later metafunction generates its copy
+  shape, `@copyable`, `@copy_constructible`, `@noncopyable` (deleted copy
+  functions), `@encapsulated` (no public data), `@cpp1_rule_of_zero` (no
+  special members, which Cpp1 provides), `@struct` (a Cpp1 aggregate, or a
+  memberwise constructor when it has a base or a later metafunction generates its copy
   and move members), `@interface`,
   `@polymorphic_base`, `@enum` and `@flag_enum` (a class with `inline
   constexpr` enumerators), `@sample_traverser` (upstream's test helper,
@@ -656,8 +683,11 @@ absence of Cpp1 type information.
   `x.N::f(args)`. `x..f()`, data members, and a call named after the local
   being initialized, as in `f := y.f()` (upstream's #550 lookup rule, extended
   to typed locals for #863 and #864), and a call in a function expression
-  named after a local of an enclosing function, stay member accesses. A member call inside `decltype` in a
-  type, and calls in metafunction-generated members, are emitted unchanged.
+  named after a local of an enclosing function, stay member accesses, as
+  does a call whose `f` finds only member functions of an enclosing type
+  that cannot take `x, args`. A member call inside `decltype` in a type or
+  in a template's `requires` clause, and calls in metafunction-generated
+  members, are emitted unchanged.
 - Whole-file cancellation is the only cancellation mode. Requests are checked
   between files; a translation already in progress is not interrupted.
 - Typed `out` parameters use `cpp2::impl::out<T>`. Assignment to an out
@@ -718,7 +748,14 @@ documentation.
 ## Verification Layers
 
 - Unit tests cover lexing, validation, parsing, IR construction, transforms,
-  safety diagnostics, and focused lowering rules.
+  safety diagnostics, and focused lowering rules. Scaling tests
+  (`tests/unit/scaling_test.cpp`) require translating an input four times as
+  large to take less than eight times as long: a quadratic pass takes
+  sixteen.
+- Ports (`tests/ports/`, label `ports`; see `tests/ports/README.md`) are
+  programs written in Cpp2 from Cpp1 material; `tools/run-port.sh`
+  translates, compiles and runs each and compares its output, or checks its
+  expected errors.
 - Runtime tests compile and execute generated Cpp1, including upstream
   regression programs, and compare its output and exit status. They run the
   compiler and the program through `fork` and `execvp` with a timeout
@@ -727,7 +764,10 @@ documentation.
   compile, and run it, and check its error tests.
 - Scripts in `tools/` measure the whole upstream corpus; each defaults to
   `../cppfront` for upstream and `build/cppfrontier` for the binary (override
-  with `UPSTREAM` and `BIN`), and writes under `build/corpus/`:
+  with `UPSTREAM` and `BIN`), and writes under `build/corpus/`. Upstream
+  tests named in `REWRITTEN` are first rewritten where the rules differ
+  (`tools/upstream-rewrites.pl`), and an expected output in `tests/corpus/`
+  replaces upstream's where it deliberately differs:
   - `corpus-pure2.sh` translates and compiles every `pure2-*` test.
   - `corpus-mixed.sh` also runs every `mixed-*` test and compares its output
     with upstream's gcc-14 results.
@@ -783,6 +823,9 @@ documentation.
   Each exits with a failure status on any regression, and CMake registers
   them as tests with the `corpus` label, except `wild-corpus.py`, which
   downloads; its `--check-manifest` mode is the `wild-corpus-manifest` test.
+  `tools/scaling.py` (the `scaling` test, label `scaling`) translates large
+  generated inputs that once took quadratic time or worse, under a time
+  limit.
 - When libclang is available, a test-only semantic oracle compares normalized
   Clang AST declarations and statements from generated Cpp1 against upstream
   Cpp1. If `CPPFRONTIER_UPSTREAM_BIN` points to a live upstream compiler, the
