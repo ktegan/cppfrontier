@@ -768,6 +768,20 @@ public:
 
     auto leave_function() -> void { stack.back().variables.pop_back(); }
 
+    // The variables a block or loop declares, which are visible only in it.
+    class block_scope final {
+    public:
+        explicit block_scope(context& value) : ctx_{value} {
+            ctx_.stack.back().variables.emplace_back();
+        }
+        block_scope(const block_scope&) = delete;
+        auto operator=(const block_scope&) -> block_scope& = delete;
+        ~block_scope() { ctx_.stack.back().variables.pop_back(); }
+
+    private:
+        context& ctx_;
+    };
+
     auto push_stack(ir_declaration& value) -> void { stack.push_back({&value}); }
 
     auto pop_stack() -> void;
@@ -1644,6 +1658,7 @@ public:
     // block overwrites; its backprop pass restores them, reruns the block to
     // record what the block's backprop needs, and runs that backprop.
     auto compound(const statement_list& statements) -> void {
+        const auto scope = context::block_scope{ctx};
         auto handler = statement_handler{ctx, *function_};
         handler.plain = true;
         handler.checks = checks;
@@ -1955,6 +1970,7 @@ private:
     auto loop(const statement& value, const std::vector<initialized_parameter>& parameters)
         -> void {
         const auto& form = value.as<statement::loop_form>();
+        const auto scope = context::block_scope{ctx};
         const auto diff_params = handle_stmt_parameters(parameters);
         const auto is_while = value.kind == statement_kind::while_statement;
         const auto is_do = value.kind == statement_kind::do_statement;
