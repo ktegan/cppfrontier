@@ -1150,6 +1150,12 @@ TEST_CASE("a declared name is not qualified", "[validation][recovery][hunt]") {
                        "qualified-declaration-name", 2, 1));
     CHECK(rejects_once("a::t: type = { }\n", "qualified-declaration-name", 1, 1));
     CHECK(rejects_once("a::x := 1;\n", "qualified-declaration-name", 1, 1));
+    CHECK(rejects_once("a: namespace = { }\na::f: () -> int = 6;\n", "qualified-declaration-name",
+                       2, 1));
+    CHECK(rejects_once("a: namespace = { }\na::x: int = 3;\n", "qualified-declaration-name", 2, 1));
+    // A line that continues a Cpp1 line ending in `?` is Cpp1.
+    CHECK(!translates("namespace a { int x = 1; }\nint y = 2;\nint z = true ?\n  a::x : y;\n"
+                      "main: () = std::cout << z;\n").has_errors());
     CHECK(rejects_once("a::t: <T> type = { }\n", "qualified-declaration-name", 1, 1));
     CHECK(rejects_once("f: (x::y) = { }\n", "invalid-parameter-declaration", 1, 5));
     CHECK(rejects_once("main: () = {\n    for (1, 2) do (a::b) { }\n}\n",

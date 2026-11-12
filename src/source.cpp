@@ -144,12 +144,12 @@ auto begins_cpp2_declaration(std::string_view text, const experiment_set& experi
             if (text.substr(position, 2) == "[]") position += 2;
         }
     }
-    // `a::b: namespace = { }`, a qualified name declared as Cpp2, which the
-    // parser diagnoses; one followed by another `:` may be Cpp1.
-    auto qualified = false;
+    // `a::b: namespace = { }` or `a::f: () = { }`, a qualified name declared
+    // as Cpp2, which the parser diagnoses; no Cpp1 line outside brackets
+    // begins with a qualified name and a `:`, other than one continuing a line
+    // that ends in `?`.
     while (name != "operator" && text.substr(position, 2) == "::" && position + 2 < text.size() &&
            (std::isalpha(static_cast<unsigned char>(text[position + 2])) || text[position + 2] == '_')) {
-        qualified = true;
         position += 2;
         while (position < text.size() && is_identifier_character(text[position])) ++position;
     }
@@ -173,16 +173,7 @@ auto begins_cpp2_declaration(std::string_view text, const experiment_set& experi
             return false;
         }
     }
-    if (!qualified) return true;
-    ++position;
-    skip_blanks();
-    const auto rest = text.substr(position);
-    const auto starts_word = [&](std::string_view word) {
-        return rest.starts_with(word) &&
-            (rest.size() == word.size() || !is_identifier_character(rest[word.size()]));
-    };
-    return rest.starts_with('=') || rest.starts_with('@') || rest.starts_with('<') ||
-        starts_word("namespace") || starts_word("type");
+    return true;
 }
 
 // The name of the directive on a line that begins with `#`.

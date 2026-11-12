@@ -1218,10 +1218,12 @@ leaves open.
 
 - **`using` lines.** A `using` line is Cpp2 exactly in the documented forms
   `using a::b;` and `using a::_;`.
-- **Qualified declarations.** A line that declares a qualified name as Cpp2,
-  `a::b: namespace`, `a::t: type`, `a::t: <T>`, `a::m: @`, or `a::x :=`, is
+- **Qualified declarations.** A line that begins a declaration of a
+  qualified name, `a::b: namespace`, `a::f: () = ...` or `a::x: int = 1;`, is
   Cpp2, so it is `qualified-declaration-name`, as such a declaration is
-  after another Cpp2 one on its line.
+  after another Cpp2 one on its line; no Cpp1 line outside brackets begins
+  with a qualified name and `:`, other than one continuing a line that ends
+  in an operator such as `?`, which is Cpp1.
 - **Byte order mark.** A leading UTF-8 byte order mark is skipped.
 - **Includes.** `#include "x.h2"` includes the generated `x.h`, also when a
   comment follows it on its line. Every `#include` line is copied, each
