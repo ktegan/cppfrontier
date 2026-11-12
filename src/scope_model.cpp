@@ -95,7 +95,7 @@ scope_model::scope_model(const ir_program& program) {
             for (auto& directive : scopes_[scope].using_namespaces) {
                 if (directive.named != none) continue;
                 const auto* named =
-                    qualified(directive.target, {scope, directive.ordinal}, 0, true);
+                    qualified(directive.target, {scope, directive.ordinal}, 0, finds::name_space);
                 if (named != nullptr) named = resolve(*named);
                 if (named == nullptr || named->inner == none) continue;
                 directive.named = named->inner;
@@ -488,17 +488,19 @@ auto scope_model::ordered(std::size_t scope) const -> bool {
 }
 
 auto scope_model::find_in(std::size_t scope, std::size_t ordinal, std::string_view name,
-                          bool qualifier, int depth) const -> const entry* {
+                          finds kind, int depth) const -> const entry* {
     const auto& names = scopes_[scope].names;
     const auto found = names.find(name);
     if (found == names.end()) return nullptr;
-    // Before `::`, as in Cpp1, only a namespace or a type is found.
+    // As in Cpp1, only a namespace or a type is found before `::`, and only a
+    // namespace as a using-directive's or namespace alias's.
     const auto eligible = [&](const entry& candidate) {
-        if (!qualifier) return true;
+        if (kind == finds::any) return true;
         const auto* resolved = resolve(candidate, depth + 1);
         return resolved->kind == entry_kind::namespace_node ||
-            resolved->kind == entry_kind::type ||
-            (resolved->kind == entry_kind::template_parameter && resolved->type.empty());
+            (kind == finds::qualifier && resolved->kind == entry_kind::type) ||
+            (kind == finds::qualifier && resolved->kind == entry_kind::template_parameter &&
+             resolved->type.empty());
     };
     const entry* result = nullptr;
     for (const auto index : found->second) {
@@ -513,7 +515,7 @@ auto scope_model::find_in(std::size_t scope, std::size_t ordinal, std::string_vi
     return result;
 }
 
-auto scope_model::unqualified(std::string_view name, scope_point point, bool qualifier,
+auto scope_model::unqualified(std::string_view name, scope_point point, finds kind,
                               int depth, std::vector<const entry*>* set) const -> const entry* {
     // The namespaces that using-directives passed so far name. As in Cpp1, the
     // names of each are visible as if declared in the nearest enclosing
@@ -533,8 +535,8 @@ auto scope_model::unqualified(std::string_view name, scope_point point, bool qua
     };
     for (auto scope = point.scope, ordinal = point.ordinal; scope != none;
          ordinal = scopes_[scope].anchor, scope = scopes_[scope].parent) {
-        const auto* found = find_in(scope, ordinal, name, qualifier, depth);
-        if (found == nullptr) found = find_in_bases(scope, name, qualifier, depth);
+        const auto* found = find_in(scope, ordinal, name, kind, depth);
+        if (found == nullptr) found = find_in_bases(scope, name, kind, depth);
         if (found != nullptr) add(*found, found->scope);
         const auto is_namespace = scopes_[scope].kind == scope_kind::namespace_scope;
         if (found != nullptr && (set == nullptr || !is_namespace)) return found;
@@ -547,7 +549,7 @@ auto scope_model::unqualified(std::string_view name, scope_point point, bool qua
         // The overload set also holds the names of the namespaces nominated here.
         for (const auto named : nominated) {
             if (!encloses(scope, named)) continue;
-            if (const auto* member = find_member(named, name, qualifier, depth)) {
+            if (const auto* member = find_member(named, name, kind, depth)) {
                 if (found == nullptr) found = member;
                 if (set == nullptr) return found;
                 add(*member, member->scope);
@@ -564,7 +566,7 @@ auto scope_model::lookup_overloads(std::string_view name, scope_point point) con
     auto result = std::vector<const entry*>{};
     if (!point.valid() || name.empty()) return result;
     if (name.find("::") == std::string_view::npos) {
-        static_cast<void>(unqualified(name, point, false, 0, &result));
+        static_cast<void>(unqualified(name, point, finds::any, 0, &result));
     } else if (const auto* found = lookup(name, point)) {
         result = overloads(*found);
     }
@@ -586,7 +588,7 @@ auto scope_model::base_type(const type_id& base, scope_point point, scope_point 
     // Whether the name `name` is, at `arguments_at`, a template parameter or a
     // member of a type template.
     const auto dependent_name = [&](std::string_view name) {
-        const auto* found = unqualified(name, arguments_at, false, depth + 1);
+        const auto* found = unqualified(name, arguments_at, finds::any, depth + 1);
         return found != nullptr &&
             (found->kind == entry_kind::template_parameter || in_type_template(found->scope));
     };
@@ -644,7 +646,7 @@ auto scope_model::base_type(const type_id& base, scope_point point, scope_point 
     return nullptr;
 }
 
-auto scope_model::find_in_bases(std::size_t scope, std::string_view name, bool qualifier,
+auto scope_model::find_in_bases(std::size_t scope, std::string_view name, finds kind,
                                 int depth, bool* dependent_found) const -> const entry* {
     if (scopes_[scope].kind != scope_kind::type || scopes_[scope].owner == none || depth > 8 ||
         !member_names_.contains(name)) {
@@ -663,11 +665,11 @@ auto scope_model::find_in_bases(std::size_t scope, std::string_view name, bool q
             const auto* found = base_type(base, {owner.scope, owner.ordinal},
                 in_type_template(searched_scope) ? scope_point{searched_scope, 0} : scope_point{},
                 dependent, depth);
-            if (found == nullptr || (dependent && qualifier) ||
+            if (found == nullptr || (dependent && kind != finds::any) ||
                 !seen.insert(found->inner).second) {
                 continue;
             }
-            if (const auto* member = find_in(found->inner, none, name, qualifier, depth);
+            if (const auto* member = find_in(found->inner, none, name, kind, depth);
                 member != nullptr && member->kind != entry_kind::template_parameter &&
                 (!dependent || member->kind == entry_kind::object ||
                  member->kind == entry_kind::function)) {
@@ -680,12 +682,12 @@ auto scope_model::find_in_bases(std::size_t scope, std::string_view name, bool q
     return nullptr;
 }
 
-auto scope_model::find_member(std::size_t scope, std::string_view name, bool qualifier,
+auto scope_model::find_member(std::size_t scope, std::string_view name, finds kind,
                               int depth) const -> const entry* {
     auto searched = std::vector<std::size_t>{scope};
     for (auto index = std::size_t{0}; index < searched.size(); ++index) {
-        if (const auto* found = find_in(searched[index], none, name, qualifier, depth)) return found;
-        if (const auto* found = find_in_bases(searched[index], name, qualifier, depth)) {
+        if (const auto* found = find_in(searched[index], none, name, kind, depth)) return found;
+        if (const auto* found = find_in_bases(searched[index], name, kind, depth)) {
             return found;
         }
         if (scopes_[searched[index]].kind != scope_kind::namespace_scope) continue;
@@ -700,18 +702,18 @@ auto scope_model::find_member(std::size_t scope, std::string_view name, bool qua
 }
 
 auto scope_model::qualified(std::string_view name, scope_point point, int depth,
-                            bool qualifier) const -> const entry* {
+                            finds kind) const -> const entry* {
     if (depth > 8) return nullptr;
     // The parts are read as the lookup reaches them.
     auto next = std::size_t{0};
     auto part = qualified_part(name, next);
-    if (next == std::string_view::npos) return unqualified(part, point, qualifier, depth);
+    if (next == std::string_view::npos) return unqualified(part, point, kind, depth);
     auto scope = std::size_t{0};
     for (auto first = true; next != std::string_view::npos;
          first = false, part = qualified_part(name, next)) {
         if (first && part.empty()) continue;
-        const auto* found = first ? unqualified(part, point, true, depth)
-                                  : find_member(scope, part, true, depth);
+        const auto* found = first ? unqualified(part, point, finds::qualifier, depth)
+                                  : find_member(scope, part, finds::qualifier, depth);
         if (found != nullptr) found = resolve(*found, depth + 1);
         // An alias of a type, as `A` in `A::f`; of a specialization, the
         // template's members.
@@ -728,13 +730,14 @@ auto scope_model::qualified(std::string_view name, scope_point point, int depth,
         }
         scope = found->inner;
     }
-    return find_member(scope, part, qualifier, depth);
+    return find_member(scope, part, kind, depth);
 }
 
 auto scope_model::resolve(const entry& value, int depth) const -> const entry* {
     if (value.target.empty() || depth > 8) return &value;
     const auto* found = qualified(value.target, {value.scope, value.ordinal}, depth + 1,
-                                  value.kind == entry_kind::namespace_node);
+                                  value.kind == entry_kind::namespace_node ? finds::name_space
+                                                                           : finds::any);
     if (found == nullptr || found == &value) return &value;
     return resolve(*found, depth + 1);
 }
@@ -745,9 +748,9 @@ auto scope_model::in_dependent_base(std::string_view name, scope_point point) co
     for (auto scope = point.scope, ordinal = point.ordinal;
          point.valid() && scope != none && scopes_[scope].kind != scope_kind::namespace_scope;
          ordinal = scopes_[scope].anchor, scope = scopes_[scope].parent) {
-        if (find_in(scope, ordinal, name, false, 0) != nullptr) return false;
+        if (find_in(scope, ordinal, name, finds::any, 0) != nullptr) return false;
         auto dependent = false;
-        if (find_in_bases(scope, name, false, 0, &dependent) != nullptr) return dependent;
+        if (find_in_bases(scope, name, finds::any, 0, &dependent) != nullptr) return dependent;
     }
     return false;
 }
@@ -757,10 +760,10 @@ auto scope_model::lookup(std::string_view name, scope_point point) const -> cons
     return qualified(name, point, 0);
 }
 
-auto scope_model::lookup_qualifier(std::string_view name, scope_point point) const
+auto scope_model::lookup_namespace(std::string_view name, scope_point point) const
     -> const entry* {
     if (!point.valid() || name.empty()) return nullptr;
-    return qualified(name, point, 0, true);
+    return qualified(name, point, 0, finds::name_space);
 }
 
 auto scope_model::aliased(const entry& value) const -> const entry* {
