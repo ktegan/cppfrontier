@@ -2259,6 +2259,12 @@ private:
             ctx.span = saved_span;
             return;
         }
+        if (const auto pack = std::ranges::find_if(f.parameters, &parameter::is_variadic);
+            pack != f.parameters.end()) {
+            ctx.error("AD: Alpha limitation: a parameter pack: " + pack->name);
+            ctx.span = saved_span;
+            return;
+        }
         ctx.enter_function(f);
         const auto unnamed_return = f.named_returns.empty() && !f.type.empty() && !f.type.is_void();
         ctx.unnamed_return = unnamed_return;

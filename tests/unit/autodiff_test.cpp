@@ -529,3 +529,14 @@ TEST_CASE("@autodiff diagnoses a qualified type declared outside its scopes",
                                   "and namespaces that enclose the @autodiff type"));
     }
 }
+
+TEST_CASE("@autodiff diagnoses a parameter pack", "[autodiff][hunt]") {
+    for (const auto* options : {"", "<\"reverse\">"}) {
+        const auto result = cppfrontier::translator{}.translate_source(
+            std::string{"ad: @autodiff"} + options + " type = {\n"
+            "    g: (x: double, args...: double) -> (r: double) = { r = x * x; }\n"
+            "}\n");
+        INFO(options);
+        CHECK(has_message(result, "AD: Alpha limitation: a parameter pack: args"));
+    }
+}
