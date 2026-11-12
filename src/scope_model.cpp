@@ -671,10 +671,12 @@ auto scope_model::qualified(std::string_view name, scope_point point, int depth)
         const auto* found = first ? unqualified(part, point, true, depth)
                                   : find_member(scope, part, true, depth);
         if (found != nullptr) found = resolve(*found, depth + 1);
-        // An alias of a type that is not a specialization, as `A` in `A::f`.
-        if (found != nullptr && found->kind == entry_kind::type && !found->alias.empty() &&
-            found->alias.find('<') == std::string::npos) {
-            found = qualified(found->alias, {found->scope, found->ordinal}, depth + 1);
+        // An alias of a type, as `A` in `A::f`; of a specialization, the
+        // template's members.
+        if (found != nullptr && found->kind == entry_kind::type && !found->alias.empty()) {
+            found = found->alias.find('<') == std::string::npos
+                ? qualified(found->alias, {found->scope, found->ordinal}, depth + 1)
+                : aliased(*found);
         }
         if (found == nullptr || found->inner == none ||
             found->kind == entry_kind::function) {

@@ -156,7 +156,9 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   are reached through `this->`; a namespace that a Cpp2 using-directive names
   is searched where Cpp1 searches it, its functions joining the overload set
   of the namespace where its names are visible, as a using-declaration's join
-  its scope's, and the name before `::` finds only a namespace or a type. `x.m` resolves only through `this` or an object whose
+  its scope's, and the name before `::` finds only a namespace or a type,
+  through an alias of one (of a specialization, `B: type == B_t<int>`, the
+  template's members). `x.m` resolves only through `this` or an object whose
   declared type names a Cpp2 type or an alias of one. Overloads, ADL, members
   of other bases and Cpp1 declarations, a Cpp1 `using namespace` line
   included, are not modeled.
