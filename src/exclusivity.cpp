@@ -320,6 +320,7 @@ private:
         }
         else if (const auto* type = scopes_.enclosing_type(point);
                  callee.kind == expression_kind::name && type != nullptr &&
+                 !candidates.constructs &&
                  std::any_of(candidates.functions.begin(), candidates.functions.end(),
                      [](const auto* value) { return cppfrontier::receiver(*value) != nullptr; })) {
             arguments[0] = {nullptr, {type, {}}, {{{type, {}}, callee.first}}};
