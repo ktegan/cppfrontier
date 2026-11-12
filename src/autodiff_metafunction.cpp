@@ -483,8 +483,8 @@ public:
         return result;
     }
 
-    // The type a type-id names: the Cpp2 type that an unqualified name, or an alias of
-    // one, declares, with its template arguments, and the type-id with aliases replaced.
+    // The type a type-id names: the Cpp2 type that a name or an alias declares, with its
+    // template arguments, and the type-id with aliases replaced.
     struct named_type final {
         std::string text;
         // The `n::` that qualifies the declaration's name.
@@ -494,10 +494,12 @@ public:
         bool has_arguments = false;
     };
 
-    // The namespace or type that the qualifier of a qualified name names.
-    auto qualified_scope(const type_id& type) -> ir_declaration* {
+    // The namespace or type that the first `count` components of a qualified name
+    // name, through namespace aliases.
+    auto qualified_scope(const type_id& type, std::size_t count, int depth = 0)
+        -> ir_declaration* {
         ir_declaration* scope = nullptr;
-        for (std::size_t index = 0; index + 1 < type.components.size(); ++index) {
+        for (std::size_t index = 0; index < count; ++index) {
             const auto& component = type.components[index];
             if (component.has_arguments) return nullptr;
             auto found = std::vector<ir_declaration*>{};
@@ -512,11 +514,17 @@ public:
                 }
             }
             std::erase_if(found, [](const ir_declaration* value) {
-                return (value->kind != declaration_kind::namespace_node &&
-                        value->kind != declaration_kind::type) || !value->alias.empty();
+                return value->kind != declaration_kind::namespace_node &&
+                    value->kind != declaration_kind::type;
             });
             if (found.empty()) return nullptr;
             scope = found.front();
+            if (!scope->alias.empty()) {
+                if (scope->kind != declaration_kind::namespace_node || depth == 8) return nullptr;
+                const auto aliased = parse_type(scope->alias);
+                scope = qualified_scope(aliased, aliased.components.size(), depth + 1);
+                if (scope == nullptr) return nullptr;
+            }
         }
         return scope;
     }
@@ -530,7 +538,7 @@ public:
             auto qualifier = std::string{};
             auto declarations = std::vector<ir_declaration*>{};
             if (type.is_global || type.components.size() != 1) {
-                auto* scope = qualified_scope(type);
+                auto* scope = qualified_scope(type, type.components.size() - 1);
                 if (scope == nullptr) break;
                 for (auto* block : blocks(*scope)) {
                     for (auto& member : block->members) {
