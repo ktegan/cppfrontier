@@ -40,6 +40,10 @@ struct call_candidates final {
     // The functions are the constructors of a type, `T(...)`, whose `this`
     // no argument binds.
     bool constructs = false;
+    // The type of a constructor call of one argument whose copy and move
+    // constructors and assignments `functions` omit, which an argument that
+    // may be of that type may call.
+    const scope_model::entry* copied = nullptr;
 
     // The parameter of `function` that argument `argument` binds, or null.
     [[nodiscard]] auto parameter_for(const ir_declaration& function, std::size_t argument) const
@@ -120,8 +124,9 @@ private:
     // scope it is declared in and its name.
     std::map<std::string, const ir_declaration*, std::less<>> function_expressions_;
     std::map<std::pair<std::size_t, std::string>, const ir_declaration*> function_objects_;
-    // The types whose copy and move constructors and assignments Cpp1 declares.
-    std::unordered_set<symbol_id> cpp1_copied_;
+    // The types whose copy and move constructors are not among their members:
+    // Cpp1 declares them, or the copy constructor is deleted.
+    std::unordered_set<symbol_id> uncopied_;
     // The initializers of statement parameters, and the ranges of range-for parameters.
     std::unordered_map<const parameter*, initializer> initializers_;
     std::unordered_map<const parameter*, initializer> ranges_;

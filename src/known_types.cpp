@@ -73,10 +73,9 @@ known_types::known_types(const ir_program& program, const scope_model& scopes)
         if (value.kind == declaration_kind::type && value.symbol != invalid_symbol &&
             std::ranges::none_of(value.members, [](const ir_declaration& member) {
                 return member.special_member == copy_constructor ||
-                    member.special_member == move_constructor ||
-                    member.special_member == deleted_copy_constructor;
+                    member.special_member == move_constructor;
             })) {
-            cpp1_copied_.insert(value.symbol);
+            uncopied_.insert(value.symbol);
         }
         if (value.kind != declaration_kind::function) return;
         if (is_function_expression_name(value.name)) function_expressions_.emplace(value.name, &value);
@@ -449,14 +448,13 @@ auto known_types::constructors(const known_type& type, std::size_t arguments,
     const auto* declared = declared_type(type);
     if (declared != nullptr) declared = scopes_.aliased(*declared);
     if (declared == nullptr) return {{}, false, true};
-    // Cpp1 declares the copy and move functions that a type's members omit.
-    auto result = call_candidates{overloads(scopes_.member(*declared, "operator=")), false,
-                                  cpp1_copied_.contains(declared->symbol)};
+    auto result = call_candidates{overloads(scopes_.member(*declared, "operator="))};
     std::erase_if(result.functions, [&](const ir_declaration* function) {
         return !is_value_set_constructor(*function) &&
             !(assigns && is_value_set_assignment(*function));
     });
     result.constructs = true;
+    if (arguments == 1 && uncopied_.contains(declared->symbol)) result.copied = declared;
     return viable(result, arguments);
 }
 

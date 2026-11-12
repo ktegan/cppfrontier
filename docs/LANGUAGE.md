@@ -1020,10 +1020,11 @@ leaves open.
   constructors of a type this translation unit declares: `T(x)`, `:T = x`,
   a declaration `v: T = x` or `v: T = (x, y)`, and an assignment `v = x`
   to `v` of such a type, which also takes its assignments, as an `out`
-  parameter's or a member's initialization does. A type that declares no
-  copy or move constructor and does not delete them, as a
-  `@cpp1_rule_of_zero` type, has the ones Cpp1 declares, so its
-  constructions are not diagnosed.
+  parameter's or a member's initialization does. Of a type that declares no
+  copy or move constructor, whose copy constructor Cpp1 declares, as for a
+  `@cpp1_rule_of_zero` type, or is deleted, a construction from one argument
+  is not diagnosed when the argument may be of that type: its type is that
+  type, a type with bases or not known.
 - **Packs.** A `move` or `forward` pack is moved or forwarded at its definite
   last use, in its own expansion: `g(CPP2_FORWARD(xs)...)`. A pack indexed
   there, `xs...[i]`, is not, since its other elements remain.

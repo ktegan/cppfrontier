@@ -3066,14 +3066,14 @@ private:
                 constructors = callees_.types().constructors({*constructed, point}, count);
             }
         }
-        const auto passes_inout = [&](const mention& value) {
+        const auto passes_inout = [&](const mention& value, const scope_entry* target) {
             const auto found = arguments.find(value.token);
-            if (value.text != &text.tree() || found == arguments.end()) {
-                return known_callees::passes_inout(value, candidates(value));
-            }
+            const auto declaration = value.text == &text.tree() && found != arguments.end();
+            const auto& called = declaration ? constructors : candidates(value);
             auto argument = value;
-            argument.argument = found->second;
-            return known_callees::passes_inout(argument, constructors);
+            if (declaration) argument.argument = found->second;
+            return known_callees::passes_inout(argument, called) &&
+                !may_copy(called, target);
         };
         for_each_mention(text.tree(), [&](const mention& value) {
             const auto first = output.size();
@@ -3096,7 +3096,7 @@ private:
                                   value.subject || indexed || (move_only_to_known_callees_ &&
                                                     unmoved(value, target, candidates(value))),
                                   value.alternatives});
-                if (passes_inout(value)) {
+                if (passes_inout(value, target)) {
                     if (const auto at = text.position_of(value.path.front())) {
                         const auto begin = interpolated_span(text, value.path)
                             .value_or(source_span{*at, *at}).begin;
@@ -3112,6 +3112,21 @@ private:
                 for (auto site = first; site < output.size(); ++site) output[site].compile_time = true;
             }
         });
+    }
+
+    // Whether `target`, the argument of a constructor call `candidates`, may
+    // be of the type whose copy or move constructor the call may call: its
+    // type is unknown, that type or a type with bases.
+    [[nodiscard]] auto may_copy(const call_candidates& candidates,
+                                const scope_entry* target) const -> bool {
+        if (candidates.copied == nullptr) return false;
+        const auto& types = callees_.types();
+        const auto type = target != nullptr ? types.type_of(*target) : std::nullopt;
+        if (!type) return true;
+        if (types.is_scalar(*type)) return false;
+        const auto* declared = types.declared_type(*type);
+        if (declared != nullptr) declared = scopes_.aliased(*declared);
+        return declared == nullptr || declared == candidates.copied || !declared->bases.empty();
     }
 
     // Whether a mention is a whole argument of a call whose callee is not
