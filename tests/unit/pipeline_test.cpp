@@ -4691,9 +4691,11 @@ TEST_CASE("each contract check keeps the line of its clause", "[pipeline][contra
         "}\n");
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
-    const auto pre = result.cpp1.find("#line 2\n    if (cpp2::cpp2_default.is_active() && !(cpp2::impl::cmp_greater(x,cpp2::impl::zero))");
+    // The named return value is on line 1, the precondition follows on line 2,
+    // the postcondition on line 3, and the statement on line 5.
+    const auto pre = result.cpp1.find("#line 1\n    cpp2::impl::deferred_init<int> r;\n"
+                                      "    if (cpp2::cpp2_default.is_active() && !(cpp2::impl::cmp_greater(x,cpp2::impl::zero))");
     REQUIRE(pre != std::string::npos);
-    // The postcondition follows on line 3, and the statement on line 5.
     CHECK(result.cpp1.find("\n    cpp2_finally_presuccess.add(", pre) != std::string::npos);
     CHECK(result.cpp1.find("\n\n    r.construct(std::type_identity_t<int>{x});", pre) != std::string::npos);
 }

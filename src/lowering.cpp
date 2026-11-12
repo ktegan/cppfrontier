@@ -3477,14 +3477,12 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                    statements[postconditions]->as<statement::declaration_form>().declaration->is_named_return) {
                 ++postconditions;
             }
-            // The named return values are declared on the lines after the
-            // header; the contract checks and the statements keep their lines.
+            // The named return values, the contract checks and the statements
+            // keep their lines.
+            expression_options_with_out.anchor = &anchor;
             for (auto index = declaration.initializer_statements; index < statements.size();
                  ++index) {
-                if (index == postconditions) {
-                    expression_options_with_out.anchor = &anchor;
-                    contracts();
-                }
+                if (index == postconditions) contracts();
                 render_statement(*statements[index], body, 1, expression_options_with_out);
             }
             if (postconditions >= statements.size()) contracts();

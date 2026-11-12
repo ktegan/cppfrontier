@@ -1279,7 +1279,9 @@ these differences.
   later one when there are named return values or the body is on the
   header's line. A constructor's member initializers and an assignment's
   leading member assignments are each on the line of their `member = value;`
-  statement (`member_initializer_lines` port); upstream's follow the header. A violation of a contract whose condition spans lines, or
+  statement (`member_initializer_lines` port), and a named return value on
+  the line of its name (`named_return_lines` port); upstream's follow the
+  header. A violation of a contract whose condition spans lines, or
   begins on a later line, names the contract's first line: the check keeps
   the condition's lines and its report gets a `#line` back to the first
   (`contract_lines` port); upstream joins the lines of an `assert`. Statements
