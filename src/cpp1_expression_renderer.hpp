@@ -139,6 +139,9 @@ struct cpp1_expression_options {
     // Experiment `checked-arithmetic`: `+`, `-`, `*`, unary `-`, `+=`, `-=`,
     // `*=`, `++` and `--` on known integers through `cpp2::checked_*`.
     bool check_arithmetic = false;
+    // The captures of the function expression whose body is rendered that
+    // are known integers, as `_0` for `x$` of an `int` `x`.
+    std::vector<std::string> integer_captures;
     // UFCS calls use the `_NONLOCAL` macros, for code outside function bodies.
     bool nonlocal = false;
     // `x.f(args)` is a member call, as in the operand of `decltype` in a type,
@@ -207,6 +210,11 @@ inline auto disable_runtime_checks(cpp1_expression_options& options) -> void {
     std::string_view text, cpp1_expression_options options = {}) -> std::string;
 [[nodiscard]] auto render_cpp1_expression(
     const parsed_expression& expression, cpp1_expression_options options = {}) -> std::string;
+
+// Whether `expression` is known to have an integer type at `options.point`,
+// for the `checked-arithmetic` experiment.
+[[nodiscard]] auto is_known_integer(const parsed_expression& expression,
+                                    const cpp1_expression_options& options) -> bool;
 
 // Each item of `expression` when it is a list `(a, b, ...)` (see `whole_list`),
 // else the whole expression.

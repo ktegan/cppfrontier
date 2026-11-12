@@ -1,0 +1,9 @@
+violation: integer addition overflow
+violation: integer addition overflow
+violation: integer multiplication overflow
+2.5
+violation: integer addition overflow
+-2147483648
+violation: integer addition overflow
+contract violation
+done

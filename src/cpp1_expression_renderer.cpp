@@ -149,9 +149,10 @@ auto is_integer_literal_token(std::string_view text) -> bool {
 
 // Decides which expressions of a statement are known to have an integer
 // type, for the `checked-arithmetic` experiment. Known are an integer
-// literal; a local, parameter or data member declared with an integer type,
-// a data member named `x`, `this.x` or `that.x`, or a local whose deduced
-// type comes from a known integer initializer; `x as T` and `: T = x` with
+// literal; a local, parameter or data member declared with an integer type
+// or an alias of one, a data member named `x`, `this.x` or `that.x`, a local
+// or statement parameter whose deduced type comes from a known integer
+// initializer, or a capture of a known integer; `x as T` and `: T = x` with
 // an integer `T`; and the arithmetic, shift, bitwise, sign, `~`, `++` and
 // `--` operators applied to known operands. Anything else, such as a call, a
 // member of another object or a deduced type, is not known and keeps the
@@ -161,8 +162,9 @@ public:
     // `bound` names the locals bound within the text, which `scopes` does not know.
     integer_knowledge(const std::vector<expression_token>& tokens, const scope_model* scopes,
                       scope_point point, const std::vector<std::string>& bound = {},
-                      int depth = 0)
-        : tokens_{tokens}, scopes_{scopes}, point_{point}, bound_{bound}, depth_{depth} {}
+                      int depth = 0, const std::vector<std::string>* captures = nullptr)
+        : tokens_{tokens}, scopes_{scopes}, point_{point}, bound_{bound}, depth_{depth},
+          captures_{captures} {}
 
     [[nodiscard]] auto known(const expression& node) const -> bool {
         switch (node.kind) {
@@ -213,9 +215,10 @@ public:
             return std::all_of(node.children.begin(), node.children.end(),
                                [&](const expression& child) { return known(child); });
         case expression_kind::is_as:
-            return tokens_[node.op].text == "as" && is_integer_type(type_of(node.children[1]));
+            return tokens_[node.op].text == "as" &&
+                integer_type(type_of(node.children[1]), point_);
         case expression_kind::typed_value:
-            return is_integer_type(type_of(node.children[0]));
+            return integer_type(type_of(node.children[0]), point_);
         default:
             return false;
         }
@@ -228,6 +231,8 @@ private:
     const std::vector<std::string>& bound_;
     // Initializers of deduced locals followed so far, which bounds the recursion.
     int depth_;
+    // The captures known to be integers, which name lookup does not find.
+    const std::vector<std::string>* captures_;
 
     [[nodiscard]] auto type_of(const expression& node) const -> type_id {
         return parse_dependent_type(tokens_, node.first, node.last, scopes_, point_);
@@ -237,6 +242,9 @@ private:
         if (scopes_ == nullptr || !point_.valid() ||
             std::find(bound_.begin(), bound_.end(), name) != bound_.end()) {
             return false;
+        }
+        if (captures_ != nullptr && std::ranges::find(*captures_, name) != captures_->end()) {
+            return true;
         }
         return integer_object(scopes_->lookup(name, point_));
     }
@@ -259,6 +267,34 @@ private:
             integer_object(scopes_->member(*type, tokens_[member.first].text));
     }
 
+    // Whether `type`, named at `point`, is an integer type, also through the
+    // type aliases declared here, `I: type == int`.
+    [[nodiscard]] auto integer_type(type_id type, scope_point point) const -> bool {
+        for (auto step = 0; step < 8; ++step) {
+            if (is_integer_type(type)) return true;
+            const auto& core = type.core();
+            if (scopes_ == nullptr || !point.valid() || pointer_depth(type) != 0 ||
+                core.kind != type_kind::name ||
+                std::ranges::any_of(core.components, &type_name_component::has_arguments)) {
+                return false;
+            }
+            auto name = std::string{core.is_global ? "::" : ""};
+            for (const auto& component : core.components) {
+                name += (&component == &core.components.front() ? "" : "::") +
+                    component.identifier;
+            }
+            const auto* found = scopes_->lookup(name, point);
+            if (found != nullptr) found = scopes_->resolve(*found);
+            if (found == nullptr || found->kind != scope_model::entry_kind::type ||
+                found->alias.empty()) {
+                return false;
+            }
+            type = parse_type(found->alias);
+            point = {found->scope, found->ordinal};
+        }
+        return false;
+    }
+
     // Whether `found` is an object declared with an integer type, or a local
     // deduced from a known integer initializer.
     [[nodiscard]] auto integer_object(const scope_model::entry* found) const -> bool {
@@ -270,19 +306,32 @@ private:
             found->kind != kind::statement_parameter) {
             return false;
         }
-        if (!found->type.is_wildcard()) return is_integer_type(found->type);
-        // `x := 1` deduces its type from the initializer.
+        if (!found->type.is_wildcard()) {
+            return integer_type(found->type, {found->scope, found->ordinal});
+        }
+        // `x := 1` and a statement parameter `(i := 1)` deduce their types
+        // from their initializers.
         const auto* statement = found->declaring_statement;
-        if (found->type.constraint() != nullptr || statement == nullptr || depth_ >= 8 ||
-            !statement->is<statement::declaration_form>()) {
+        if (found->type.constraint() != nullptr || statement == nullptr || depth_ >= 8) {
             return false;
         }
+        const auto deduced = [&](const parsed_expression& text, scope_point point) {
+            const auto& initializer = text.tree();
+            return !text.empty() &&
+                integer_knowledge{initializer.tokens, scopes_, point, {}, depth_ + 1}
+                    .known(initializer.root);
+        };
+        if (const auto* block = std::get_if<statement::block_form>(&statement->form)) {
+            for (const auto& parameter : block->parameters) {
+                if (&parameter.value == found->declared_parameter) {
+                    return deduced(parameter.initializer, scopes_->at(parameter));
+                }
+            }
+            return false;
+        }
+        if (!statement->is<statement::declaration_form>()) return false;
         const auto& declaration = statement->as<statement::declaration_form>().declaration;
-        if (!declaration || declaration->initializer.empty()) return false;
-        const auto& initializer = declaration->initializer.tree();
-        return integer_knowledge{initializer.tokens, scopes_, scopes_->at(*statement), {},
-                                 depth_ + 1}
-            .known(initializer.root);
+        return declaration && deduced(declaration->initializer, scopes_->at(*statement));
     }
 };
 
@@ -2140,7 +2189,8 @@ private:
     }
 
     [[nodiscard]] auto known_integer(const expression& node) const -> bool {
-        return integer_knowledge{*tokens_, options_.scopes, options_.point, bound_names_}
+        return integer_knowledge{*tokens_, options_.scopes, options_.point, bound_names_, 0,
+                                 &options_.integer_captures}
             .known(node);
     }
 
@@ -2384,6 +2434,14 @@ auto render_cpp1_expression(const parsed_expression& expression, cpp1_expression
     -> std::string {
     const auto applied = applicable(expression, std::move(options));
     return tree_renderer{applied}.render_parsed(expression.tree());
+}
+
+auto is_known_integer(const parsed_expression& expression,
+                      const cpp1_expression_options& options) -> bool {
+    const auto& tree = expression.tree();
+    return integer_knowledge{tree.tokens, options.scopes, options.point, {}, 0,
+                             &options.integer_captures}
+        .known(tree.root);
 }
 
 auto render_cpp1_expression_items(const parsed_expression& expression,
