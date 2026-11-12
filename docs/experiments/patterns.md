@@ -210,7 +210,7 @@ read as the binding only after a pattern.
   `as c`, matches anything; `is _ if c` and `is (a, b) if c` do not. The
   base check still requires such an alternative in every inspect.
   `check_inspect_patterns` (`src/inspect_patterns.cpp`) removes that error
-  when the subject is a name or a member `this.m` declared with an `@adt`
+  when the subject is a name, qualified or not, or a member `this.m` declared with an `@adt`
   or `@enum` type (or an alias of one, `const` or not), or a `@sealed`
   base type with that experiment, the dereference `p*` of one declared as
   a pointer to such a type, or `this` in a member function of one, each
