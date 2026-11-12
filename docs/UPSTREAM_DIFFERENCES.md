@@ -694,7 +694,7 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   is `own-initializer` in every scope; upstream rejects it only for a local
   object.
 - A declaration name that is reserved in Cpp1 and outside the `cpp2_<name>`
-  escape set, such as `namespace`, is `cpp1-keyword-name`; upstream emits it
+  escape set, such as `mutable` or `__identifier__namespace`, is `cpp1-keyword-name`; upstream emits it
   as is or reports a parse error. An operator name declares only a function,
   so `operator+: type = { }`, `operator+ := 1;` or a parameter `operator+: int`
   is `operator-name`; upstream emits it. Such a keyword after `.` or `..`,
