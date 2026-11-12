@@ -1190,7 +1190,7 @@ TEST_CASE("expression-bodied constructors do not return a value",
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
     CHECK(result.cpp1.find("holder(int& v) : view{&(v)} {\n}") != std::string::npos);
-    CHECK(result.cpp1.find("{\n    view = &(v); \n    return *this;\n}") != std::string::npos);
+    CHECK(result.cpp1.find("{\n#line 4\n    view = &(v); \n    return *this;\n}") != std::string::npos);
 }
 
 TEST_CASE("concepts reject scopes and missing template parameters",
@@ -3384,7 +3384,7 @@ TEST_CASE("constructors and assignments set members in declaration order",
         "}\n"
         "main: () = { x: X = \"v\"; x = \"w\"; std::cout << x.a << x.b << x.c; }\n");
     INFO(cpp1);
-    CHECK(cpp1.find("X::X(std::string&& v) : b{CPP2_FORWARD(v)} {") != std::string::npos);
+    CHECK(cpp1.find("X::X(std::string&& v) \n    : b{CPP2_FORWARD(v)} {") != std::string::npos);
     CHECK(cpp1.find("a = 1; b = CPP2_FORWARD(v); c = 3; \n    std::cout << \"body \";") !=
           std::string::npos);
     CHECK(run_mixed_program(cpp1, "member-order") == "body body 1w4");
