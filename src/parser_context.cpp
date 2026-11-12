@@ -1400,7 +1400,7 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
     if (found) return problem(code, *found);
     // Otherwise the first token outside every parsed expression. An
     // assignment whose right operand does not parse, or an operator whose
-    // parenthesized or inspect operand does not, leaves its operator unparsed;
+    // parenthesized, inspect or typed operand does not, leaves its operator unparsed;
     // the operand's first token is the error.
     if (!unparsed.empty()) {
         // `x as T.f()`: a postfix operator after the type of `is` or `as`.
@@ -1431,7 +1431,7 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
             return std::find(assignments.begin(), assignments.end(), text) != assignments.end() ||
                 (tree.tokens[at].kind == expression_token_kind::punctuation &&
                  !(text.size() == 1 && brackets.find(text[0]) != std::string_view::npos) &&
-                 (next == "(" || next == "inspect"));
+                 (next == "(" || next == "inspect" || next == ":"));
         };
         const auto parsed = [&](std::size_t at) {
             return !std::ranges::binary_search(unparsed, at);
@@ -1444,6 +1444,20 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
             if (next != unparsed.end() && *next == *first + 1 && before_operand(*first)) {
                 ++first;
                 continue;
+            }
+            // A typed value `:T = v` whose value does not parse: the value holds the error.
+            if (tree.tokens[*first].text == ":") {
+                constexpr auto ends_type = std::string_view{"=,;(){}[]"};
+                auto equals = next;
+                while (equals != unparsed.end() &&
+                       ends_type.find(tree.tokens[*equals].text) == std::string_view::npos) {
+                    ++equals;
+                }
+                if (equals != unparsed.end() && tree.tokens[*equals].text == "=" &&
+                    std::next(equals) != unparsed.end()) {
+                    first = std::next(equals);
+                    continue;
+                }
             }
             // A `,` between parsed items of a list that does not parse
             // separates them; a later token is why the list does not.

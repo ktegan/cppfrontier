@@ -2307,3 +2307,14 @@ TEST_CASE("a postfix operator after the type of 'is' or 'as' asks for parenthese
           "'.' cannot follow the type after 'as' - to apply it to the result, parenthesize "
           "the 'as' expression, as in '(x as T).'");
 }
+
+TEST_CASE("an operand missing in a typed value's value is reported there", "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    x := :std::vector<int> = (1, 2 +);\n}\n",
+                       "incomplete-expression", 2, 36));
+    CHECK(rejects_once("main: () = {\n    for :std::vector<int> = (1, std::) do (s) { }\n}\n",
+                       "incomplete-expression", 2, 36));
+    CHECK(rejects_once("main: () = {\n    x := 1 + :int = (2 +);\n}\n",
+                       "incomplete-expression", 2, 24));
+    CHECK(rejects_once("main: () = {\n    x := f(:int = 2 +, 3);\n}\n",
+                       "incomplete-expression", 2, 21));
+}
