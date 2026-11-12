@@ -1828,15 +1828,23 @@ constexpr auto is( X const& x ) -> auto {
     {
         return x == X();
     }
+    //  A pointer is tested by its pointee, which the cv-qualifiers of
+    //  C's pointee do not change; a 'void*' is only a 'void*'
     else if constexpr (
         std::is_pointer_v<C>
         && std::is_pointer_v<X>
     )
     {
-        if (x != nullptr) {
-            return bool{is<std::remove_pointer_t<C>>(*x)};
+        using P = std::remove_cv_t<std::remove_pointer_t<C>>;
+        if constexpr (std::is_void_v<std::remove_pointer_t<X>>) {
+            return std::bool_constant<std::is_void_v<P>>{};
         }
-        return false;
+        else {
+            if (x != nullptr) {
+                return bool{is<P>(*x)};
+            }
+            return false;
+        }
     }
     else {
         return std::false_type{};

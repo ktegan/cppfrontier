@@ -2275,3 +2275,35 @@ TEST_CASE("an inspect alternative keeps a literal's suffix", "[validation][inspe
                            "    is \"c\"s = 1;\n    is _ = 0;\n};\n")
                     .has_errors());
 }
+
+TEST_CASE("'is' and 'as' after a postfix '&' or '*' are operators of one chain",
+          "[validation][hunt]") {
+    CHECK(rejects_once("main: () = {\n    x := 3;\n    _ = x& is *int as bool;\n}\n",
+                       "mixed-is-as", 3, 20));
+    CHECK(rejects_once("main: () = {\n    x := 3;\n    _ = x&* is int as bool;\n}\n",
+                       "mixed-is-as", 3, 20));
+    CHECK(rejects_once("main: () = {\n    x := 3;\n    _ = x& as *_;\n}\n",
+                       "deduced-type-operand", 3, 16));
+}
+
+TEST_CASE("adjacent literals are juxtaposed unless both are strings",
+          "[validation][expressions][juxtaposition][hunt]") {
+    for (const auto* source : {"f: () = { x := 'a'\"b\"; }\n", "f: () = { x := 1\"b\"; }\n",
+                               "f: () = { x := \"a\"'b'; }\n", "f: () = { x := 'a'1; }\n"}) {
+        CAPTURE(source);
+        CHECK(translates(source).has_errors());
+    }
+    CHECK_FALSE(translates("f: () = { using std::literals::_; x := \"a\"s\"b\"; }\n").has_errors());
+}
+
+TEST_CASE("a postfix operator after the type of 'is' or 'as' asks for parentheses",
+          "[validation][expressions][hunt]") {
+    CHECK(rejects_once("f: (x: int) -> long = x as long.f();\n", "postfix-after-is-as", 1, 32));
+    CHECK(rejects_once("f: (x: int) = { _ = x is int[0]; }\n", "postfix-after-is-as", 1, 29));
+    CHECK(rejects_once("f: (x: int) = { _ = \"(x as long++)$\"; }\n", "postfix-after-is-as", 1, 32));
+    const auto result = translates("f: (x: std::string) -> long = x as std::string_view.size();\n");
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics[0].message ==
+          "'.' cannot follow the type after 'as' - to apply it to the result, parenthesize "
+          "the 'as' expression, as in '(x as T).'");
+}

@@ -315,7 +315,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `const` qualify in one (`*_`, `* const _ is C`, lowered as `C auto*`), or a
   function type's return type. It is rejected in a template argument, a type
   operator's operand and a function type's parameter (`nested-wildcard`). An
-  operator constraint `_ is C` applies only to a whole `_`.
+  operator constraint `_ is C` applies only to a whole `_`. The type-id after
+  `as` or `is` names a type, so a `_` or `auto` in it, as in `x as _`,
+  `x as *_` or `x is std::vector<_>`, is `deduced-type-operand`; only a whole
+  `is _` matches anything.
 - **Every type position is checked alike**: a declared type, an alias's
   value, a typed value `:T = v` and an inspect's result type `-> T {`.
 - **No Cpp1 references.** A written `T&` or `T&&` in a type, a type
@@ -701,8 +704,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `(... * xs)`; with an initial value, fold the pack alone, `(... * xs) * 2`,
   or the compound assignment, `(r *= ... *= xs)`.
 - **An expansion ends its list item.** `xs...` expands the whole list item
-  before the `...`, as in Cpp1, so `f(1 + xs...)` and `f(-xs...)` are
-  `f((1 + xs)...)` and `f((-xs)...)`. An operator, call or member access
+  before the `...`, as in Cpp1, so `f(1 + xs...)`, `f(-xs...)` and
+  `f(xs as long...)` are `f((1 + xs)...)`, `f((-xs)...)` and
+  `f((xs as long)...)`. An operator, call or member access
   after it, `xs... + 1`, `xs... is int` or `xs....size()`, is
   `expansion-operand`, and a parenthesized expansion `(xs...)` is a list,
   which an operand or argument is not (`comma-operator`). `xs...[i]` indexes
