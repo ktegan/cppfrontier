@@ -755,6 +755,11 @@ TEST_CASE("a chain of operators counts toward the nesting limit", "[validation][
     // Brackets and chains add up.
     too_deep("f: (x: int) -> int = " + repeat("(", 200) + "x" + repeat(".abs()", 120) +
              repeat(")", 200) + ";\n", 1, 222);
+    // A block after a block nests nothing.
+    CHECK_FALSE(translates("f: () = { x := 0; " + repeat("{ x = 3; } ", 2000) + "_ = x; }\n")
+                    .has_errors());
+    CHECK_FALSE(translates("f: (c: bool) = { x := 0; if c { x = 1; } " +
+                           repeat("{ x = 3; } ", 2000) + "_ = x; }\n").has_errors());
 }
 
 TEST_CASE("an enum of many enumerators is within the nesting limit", "[validation][limits][hunt]") {

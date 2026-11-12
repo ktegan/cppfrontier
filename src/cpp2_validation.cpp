@@ -1396,11 +1396,12 @@ auto nesting_depth_error(const token_list& tokens, int base) -> std::optional<di
         return is_value(at) || word == "::" || word == ":" || word == "!" ||
             (word == "(" && text(at + 1) != ")");
     };
-    // A bracket whose close is followed by a postfix operator applies one.
+    // A bracket whose close is followed by a postfix operator applies one. A `{`
+    // after a `}` begins a block.
     const auto continues = [&](std::size_t at) {
         if (at >= size) return false;
         const auto word = text(at);
-        return word == "(" || word == "[" || word == "{" || word == "." || word == "++" ||
+        return word == "(" || word == "[" || word == "." || word == "++" ||
             word == "--" || word == "..." || word == "$" || word == "?" || word == "~" ||
             word == "*" || word == "&" || is_word(tokens[at], "is") || is_word(tokens[at], "as");
     };
@@ -1435,7 +1436,9 @@ auto nesting_depth_error(const token_list& tokens, int base) -> std::optional<di
             if (after_operand) role = nesting_role::postfix;
         }
         else if (word == "{") {
-            if (after_operand && continues(brace_close[at] + 1)) role = nesting_role::postfix;
+            if (after_operand && text(at - 1) != "}" && continues(brace_close[at] + 1)) {
+                role = nesting_role::postfix;
+            }
         }
         else if (word == "*" || word == "&" || value.kind == token_kind::pointer_dereference) {
             const auto left = value.kind == token_kind::pointer_dereference || after_operand;
