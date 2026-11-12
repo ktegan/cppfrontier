@@ -191,8 +191,10 @@ auto ends_with_splice(std::string_view line) -> bool {
 }
 
 struct scanned_line final {
-    // Change in the depth of `{`, `(` and `[`, and in that of `{` alone.
+    // Change in the depth of `{`, `(` and `[`, its lowest point in the line,
+    // and the change in the depth of `{` alone.
     int depth_delta = 0;
+    int lowest_depth = 0;
     int brace_delta = 0;
     char last_code = '\0';
     std::size_t first_code = std::string_view::npos;
@@ -241,7 +243,9 @@ auto scan_line(std::string_view line, detail::line_scanner& state,
         else result.last_code = character;
         if (kind != detail::lexeme_kind::none) return;
         if (character == '{' || character == '(' || character == '[') ++result.depth_delta;
-        else if (character == '}' || character == ')' || character == ']') --result.depth_delta;
+        else if (character == '}' || character == ')' || character == ']') {
+            result.lowest_depth = std::min(result.lowest_depth, --result.depth_delta);
+        }
         if (character == '{') ++result.brace_delta;
         else if (character == '}') --result.brace_delta;
     });
@@ -358,7 +362,8 @@ auto categorize_lines(std::string_view text, const experiment_set& experiments)
         const auto in_later_branch = std::any_of(later_branches.begin(), later_branches.end(),
             [](const conditional& value) { return value.later; });
         if (category == source_category::cpp1) {
-            cpp1_depth = std::max(0, cpp1_depth + scanned.depth_delta);
+            // A closer that matches no opener leaves the depth at 0.
+            cpp1_depth += scanned.depth_delta - std::min(0, cpp1_depth + scanned.lowest_depth);
         }
         cpp2_comment = category == source_category::cpp2 && state.in_block_comment;
         if (state.in_block_comment && !comment_at_line_start) comment_line = lines.size();
