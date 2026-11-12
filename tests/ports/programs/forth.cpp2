@@ -1,0 +1,192 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a Forth interpreter: an @enum word kind dispatched
+// by inspect, builtins as std::function values taking (inout _: machine)
+// that a constructor registers through a function expression capturing a
+// member by pointer, user words defined at run time, if/else/then and
+// do/loop by recursive runs over token slices, a named return with an out
+// parameter, precondition checks, and exceptions caught by type. Upstream:
+// an inspect initializing a local, which upstream reports as an unsupported
+// inspect statement.
+#include <iostream>
+#include <string>
+#include <vector>
+#include <map>
+#include <functional>
+#include <sstream>
+#include <stdexcept>
+#include <variant>
+
+word_kind: @enum type = { number; builtin; user; control; }
+
+stack_error: @struct type = { what: std::string; }
+
+machine: type = {
+    public data: std::vector<i64> = ();
+    public out: std::string = ();
+    public builtins: std::map<std::string, std::function<(inout _: machine) -> void>> = ();
+    public words: std::map<std::string, std::vector<std::string>> = ();
+
+    operator=: (out this) = {
+        add := :(name: std::string, f: std::function<(inout _: machine) -> void>) = {
+            // captures by copy of a pointer to this machine's map
+            (builtins&$*)[name] = f;
+        };
+        add("+", :(inout m: machine) = { b := m.pop(); a := m.pop(); m.push(a + b); });
+        add("-", :(inout m: machine) = { b := m.pop(); a := m.pop(); m.push(a - b); });
+        add("*", :(inout m: machine) = { b := m.pop(); a := m.pop(); m.push(a * b); });
+        add("/", :(inout m: machine) = {
+            b := m.pop();
+            a := m.pop();
+            if b == 0 { throw(stack_error("division by zero")); }
+            m.push(a / b);
+        });
+        add("mod", :(inout m: machine) = { b := m.pop(); a := m.pop(); m.push(a % b); });
+        add("dup", :(inout m: machine) = { a := m.peek(); m.push(a); });
+        add("drop", :(inout m: machine) = { _ = m.pop(); });
+        add("swap", :(inout m: machine) = { b := m.pop(); a := m.pop(); m.push(b); m.push(a); });
+        add("over", :(inout m: machine) = { b := m.pop(); a := m.peek(); m.push(b); m.push(a); });
+        add("=", :(inout m: machine) = { b := m.pop(); a := m.pop(); m.push(-(a == b) as i64); });
+        add("<", :(inout m: machine) = { b := m.pop(); a := m.pop(); m.push(-(a < b) as i64); });
+        add(".", :(inout m: machine) = { m.out += "(m.pop())$ "; });
+        add("cr", :(inout m: machine) = { m.out += "\n"; });
+    }
+
+    push: (inout this, v: i64) = { data.push_back(v); }
+    peek: (this) -> i64 = {
+        if data.empty() { throw(stack_error("stack underflow")); }
+        return data.back();
+    }
+    pop: (inout this) -> i64 = {
+        v := peek();
+        data.pop_back();
+        return v;
+    }
+
+    classify: (this, tok: std::string) -> word_kind = {
+        if tok == "if" || tok == "else" || tok == "then" || tok == "do" || tok == "loop" || tok == "i" {
+            return word_kind::control;
+        }
+        if words.contains(tok) { return word_kind::user; }
+        if builtins.contains(tok) { return word_kind::builtin; }
+        return word_kind::number;
+    }
+
+    // Finds the matching else/then for the if at pos, at the same depth.
+    find_branch: (toks: std::vector<std::string>, pos: size_t, out else_at: size_t) -> (then_at: size_t)
+        pre(toks[pos] == "if")
+    = {
+        else_at = 0;
+        then_at = 0;
+        depth := 0;
+        (copy j := pos + 1)
+        while j < toks.ssize() as size_t next j++ {
+            t := toks[j];
+            if t == "if" { depth++; }
+            else if t == "then" {
+                if depth == 0 { then_at = j; return; }
+                depth--;
+            }
+            else if t == "else" && depth == 0 { else_at = j; }
+        }
+        throw(stack_error("unterminated if"));
+    }
+
+    run: (inout this, toks: std::vector<std::string>, loop_index: i64) = {
+        pos: size_t = 0;
+        while pos < toks.size() {
+            tok := toks[pos];
+            k := classify(tok);
+            if k == word_kind::control {
+                if tok == "i" { push(loop_index); pos++; }
+                else if tok == "if" {
+                    else_at: size_t;
+                    then_at := find_branch(toks, pos, out else_at);
+                    cond := pop();
+                    if cond != 0 {
+                        end := then_at;
+                        if else_at != 0 { end = else_at; }
+                        run(std::vector<std::string>(toks.begin() + (pos + 1) as std::ptrdiff_t, toks.begin() + end as std::ptrdiff_t), loop_index);
+                    } else if else_at != 0 {
+                        run(std::vector<std::string>(toks.begin() + (else_at + 1) as std::ptrdiff_t, toks.begin() + then_at as std::ptrdiff_t), loop_index);
+                    }
+                    pos = then_at + 1;
+                }
+                else if tok == "do" {
+                    start := pop();
+                    limit := pop();
+                    close := pos + 1;
+                    while toks[close] != "loop" { close++; }
+                    body: std::vector<std::string> = (toks.begin() + (pos + 1) as std::ptrdiff_t, toks.begin() + close as std::ptrdiff_t);
+                    (copy n := start) while n < limit next n++ {
+                        run(body, n);
+                    }
+                    pos = close + 1;
+                }
+                else {
+                    throw(stack_error("unexpected " + tok));
+                }
+                continue;
+            }
+            action := inspect k -> int {
+                is (word_kind::user) = 1;
+                is (word_kind::builtin) = 2;
+                is _ = 0;
+            };
+            if action == 1 { run(words[tok], loop_index); }
+            else if action == 2 { builtins[tok](this); }
+            else {
+                v: i64 = 0;
+                ss: std::istringstream = (tok);
+                if !(ss >> v) { throw(stack_error("unknown word " + tok)); }
+                push(v);
+            }
+            pos++;
+        }
+    }
+
+    interpret: (inout this, line: std::string) -> std::string = {
+        toks: std::vector<std::string> = ();
+        ss: std::istringstream = (line);
+        t: std::string = ();
+        while ss >> t { toks.push_back(t); }
+        out = "";
+        // a definition is ": name body ;"
+        if !toks.empty() && toks.front() == ":" {
+            words[toks[1]] = std::vector<std::string>(toks.begin() + 2, toks.end() - 1);
+            return "ok";
+        }
+        run(toks, 0);
+        return out + "ok";
+    }
+}
+
+main: () = {
+    m: machine = ();
+    session: std::vector<std::string> = (
+        "2 3 + 4 * .",
+        ": square dup * ;",
+        ": cube dup square * ;",
+        "5 square . 3 cube .",
+        "10 0 do i . loop",
+        ": sign dup 0 < if drop -1 else 0 = if 0 else 1 then then ;",
+        "-7 sign . 0 sign . 9 sign .",
+        ": fizz 15 1 do i 15 mod 0 = if 99 . else i 3 mod 0 = if 3 . then then loop ;",
+        "fizz",
+        "1 2 over . . .",
+        "drop",
+        "4 0 /",
+        "frob"
+    );
+    for session do (line) {
+        std::cout << "> " << line << "\n";
+        result: std::string = ();
+        try {
+            result = m.interpret(line);
+        } catch (e: stack_error) {
+            result = "error: " + e.what;
+            m.data.clear();
+        }
+        std::cout << result << "\n";
+    }
+    std::cout << "stack depth " << m.data.ssize() << ", words " << m.words.ssize() << "\n";
+}

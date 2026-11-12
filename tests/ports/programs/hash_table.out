@@ -1,0 +1,22 @@
+distinct words: 12 in 16 slots
+  and: 1
+  barks: 1
+  brown: 1
+  dog: 2
+  fox: 2
+  hill: 1
+  jumps: 1
+  lazy: 1
+  over: 2
+  quick: 1
+  runs: 1
+  the: 5
+fox: bloom says 1, map has 1
+cat: bloom says 0, map has 0
+hill: bloom says 1, map has 1
+zebra: bloom says 0, map has 0
+erase the: 1, again: 0
+size after erase: 11
+the is back: 100
+copy has 13, original 12, moved-from 0
+numbers: 666 in 2048 slots, sum of k-v 1996002

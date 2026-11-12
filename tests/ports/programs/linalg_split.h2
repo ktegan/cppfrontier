@@ -1,0 +1,124 @@
+// The header that linalg_split.cpp2 and linalg_split.tu.cpp2 include.
+#include <array>
+#include <iostream>
+#include <string>
+#include <sstream>
+#include <iomanip>
+#include <cmath>
+
+linalg: namespace = {
+
+products: int = 0;
+
+epsilon: double == 1e-9;
+
+matrix: @value <T, R: int, C: int> type = {
+    public cells: std::array<T, R * C> = ();
+
+    operator=: (out this, rows: std::initializer_list<std::initializer_list<T>>)
+        pre(rows.size() == R, "need (R)$ rows")
+    = {
+        cells = ();
+        i := 0;
+        for rows do (row) {
+            assert(row.size() == C);
+            for row do (v) { cells[i] = v; i++; }
+        }
+    }
+
+    rows: () -> int == R;
+    cols: () -> int == C;
+
+    operator(): (this, r: int, c: int) -> forward T
+        pre(0 <= r && r < R && 0 <= c && c < C)
+    = cells[r * C + c];
+
+    at: (inout this, r: int, c: int) -> forward T = cells[r * C + c];
+
+    operator+: (this, that) -> matrix = {
+        out := this;
+        for 0 ..< R * C do (i) { out.cells[i] += that.cells[i]; }
+        return out;
+    }
+
+    operator*: <K: int> (this, b: matrix<T, C, K>) -> matrix<T, R, K> = {
+        result: matrix<T, R, K> = ();
+        for 0 ..< R do (i) {
+            for 0 ..< K do (j) {
+                sum: T = ();
+                for 0 ..< C do (k) { sum += this(i, k) * b(k, j); }
+                result.at(i, j) = sum;
+            }
+        }
+        products++;
+        return result;
+    }
+
+    transpose: (this) -> matrix<T, C, R> = {
+        t: matrix<T, C, R> = ();
+        for 0 ..< R do (i) {
+            for 0 ..< C do (j) { t.at(j, i) = this(i, j); }
+        }
+        return t;
+    }
+
+    to_string: (this) -> std::string = {
+        s: std::ostringstream = ();
+        for 0 ..< R do (i) {
+            s << "[";
+            for 0 ..< C do (j) {
+                if j > 0 { s << " "; }
+                s << std::setw(6) << this(i, j);
+            }
+            s << "]\n";
+        }
+        return s.str();
+    }
+}
+
+identity: <T, N: int> () -> matrix<T, N, N> = {
+    m: matrix<T, N, N> = ();
+    for 0 ..< N do (i) { m.at(i, i) = T(1); }
+    return m;
+}
+
+power: <T, N: int> (m: matrix<T, N, N>, e: int) -> matrix<T, N, N>
+    pre(e >= 0)
+= {
+    if e == 0 { return identity<T, N>(); }
+    half := power(m, e / 2);
+    sq := half * half;
+    if e % 2 == 1 { return sq * m; }
+    return sq;
+}
+
+// Determinant by Gaussian elimination, for doubles.
+determinant: <N: int> (copy m: matrix<double, N, N>) -> double = {
+    det := 1.0;
+    for 0 ..< N do (col) {
+        pivot := col;
+        for (col + 1) ..< N do (r) {
+            if std::abs(m(r, col)) > std::abs(m(pivot, col)) { pivot = r; }
+        }
+        if std::abs(m(pivot, col)) < epsilon { return 0.0; }
+        if pivot != col {
+            for 0 ..< N do (c) { std::swap(m.at(pivot, c), m.at(col, c)); }
+            det = -det;
+        }
+        det *= m(col, col);
+        for (col + 1) ..< N do (r) {
+            f := m(r, col) / m(col, col);
+            for col ..< N do (c) { m.at(r, c) -= f * m(col, c); }
+        }
+    }
+    return det;
+}
+
+mat2: type == matrix<i64, 2, 2>;
+
+fibonacci: (n: int) -> i64 = {
+    q: mat2 = ((1, 1), (1, 0));
+    return power(q, n)(0, 1);
+}
+
+}

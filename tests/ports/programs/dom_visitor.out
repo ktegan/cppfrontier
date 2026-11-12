@@ -1,0 +1,35 @@
+<html>
+  <body class="page">
+    <h1 class="title loud">
+      hello dom
+    </h1>
+    <!-- generated -->
+    <p id="intro">
+      a visitor walks the tree
+      <em class="loud">
+        twice
+      </em>
+    </p>
+    <hr/>
+  </body>
+</html>
+body=1 comment=1 em=1 h1=1 hr=1 html=1 p=1 text=3 
+deepest text at 4, words 8
+leaf kind text, parent em, depth 4
+as node: text, is text: 1, is element: 0
+styled view has loud: 1
+<html>
+  <body class="page">
+    <h1 class="title loud">
+      HELLO DOM
+    </h1>
+    <p id="intro">
+      a visitor walks the tree
+      <em class="loud">
+        TWICE
+      </em>
+    </p>
+    <hr/>
+  </body>
+</html>
+root use count 1, body parent alive 1

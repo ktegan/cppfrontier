@@ -1,0 +1,166 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: A* search on a weighted grid: an @value @ordered
+// cell as a std::map key, a function template taking the heuristic, a
+// std::priority_queue ordered by a function expression, std::optional
+// results, contracts with messages, a loop whose next clause follows the
+// came-from map, and std::views::take over the path.
+#include <iostream>
+#include <string>
+#include <vector>
+#include <queue>
+#include <map>
+#include <optional>
+#include <algorithm>
+#include <cstdlib>
+
+cell: @value @ordered type = {
+    public r: int = 0;
+    public c: int = 0;
+    operator=: (out this, row: int, col: int) = { r = row; c = col; }
+    operator+: (this, that) -> cell = (r + that.r, c + that.c);
+    to_string: (this) -> std::string = "((r)$,(c)$)";
+}
+
+manhattan: (a: cell, b: cell) -> int = std::abs(a.r - b.r) + std::abs(a.c - b.c);
+
+grid: type = {
+    rows: std::vector<std::string>;
+
+    operator=: (out this, lines: std::vector<std::string>)
+        pre(!lines.empty(), "a grid has at least one row")
+    = {
+        rows = lines;
+    }
+    operator=: (out this, that) = { rows = that.rows; }
+
+    height: (this) -> int = unchecked_narrow<int>(rows.ssize());
+    width: (this) -> int = unchecked_narrow<int>(rows[0].ssize());
+    inside: (this, p: cell) -> bool = p.r >= 0 && p.c >= 0 && p.r < height() && p.c < width();
+    at: (this, p: cell) -> char
+        pre(inside(p))
+    = rows[p.r][p.c];
+    cost: (this, p: cell) -> int = {
+        ch := at(p);
+        if ch == '~' { return 5; }
+        if ch >= '1' && ch <= '9' { return ch - '0'; }
+        return 1;
+    }
+    find: (this, ch: char) -> std::optional<cell> = {
+        (copy r := 0) while r < height() next r++ {
+            (copy c := 0) while c < width() next c++ {
+                if rows[r][c] == ch { return cell(r, c); }
+            }
+        }
+        return std::nullopt;
+    }
+    mark: (inout this, path: std::vector<cell>) = {
+        for path do (p) {
+            if rows[p.r][p.c] == '.' || rows[p.r][p.c] == '~' { rows[p.r][p.c] = '*'; }
+        }
+    }
+    print: (this) = {
+        for rows do (row) { std::cout << "  " << row << "\n"; }
+    }
+}
+
+search_result: @struct type = {
+    path: std::vector<cell> = ();
+    total: int = 0;
+    expanded: int = 0;
+}
+
+entry: @struct type = { f: int; g: int; at: cell; }
+
+// A* over 4-neighbours, with the heuristic passed as a function.
+astar: <H> (g: grid, start: cell, goal: cell, h: H) -> std::optional<search_result> = {
+    later := :(a: entry, b: entry) -> bool = {
+        if a.f != b.f { return a.f > b.f; }
+        return b.at < a.at;
+    };
+    open: std::priority_queue<entry, std::vector<entry>, decltype(later)> = (later);
+    best: std::map<cell, int> = ();
+    came: std::map<cell, cell> = ();
+    open.push(entry(h(start, goal), 0, start));
+    best[start] = 0;
+    steps: std::vector<cell> = (cell(-1, 0), cell(1, 0), cell(0, -1), cell(0, 1));
+    expanded := 0;
+    while !open.empty() {
+        cur := open.top();
+        open.pop();
+        if cur.g > best[cur.at] { continue; }
+        expanded++;
+        if cur.at == goal {
+            result: search_result = ();
+            result.total = cur.g;
+            result.expanded = expanded;
+            (copy p := goal) while p != start next p = came[p] {
+                result.path.push_back(p);
+            }
+            result.path.push_back(start);
+            std::ranges::reverse(result.path);
+            return result;
+        }
+        for steps do (d) {
+            n := cur.at + d;
+            if !g.inside(n) || g.at(n) == '#' { continue; }
+            ng := cur.g + g.cost(n);
+            if best.contains(n) && best[n] <= ng { continue; }
+            best[n] = ng;
+            came[n] = cur.at;
+            open.push(entry(ng + h(n, goal), ng, n));
+        }
+    }
+    return std::nullopt;
+}
+
+solve: (name: std::string, lines: std::vector<std::string>) = {
+    std::cout << name << ":\n";
+    g: grid = (lines);
+    s := g.find('S');
+    t := g.find('G');
+    if !s || !t {
+        std::cout << "  missing endpoints\n";
+        return;
+    }
+    zero := :(_: cell, _: cell) -> int = 0;
+    informed := astar(g, s*, t*, manhattan);
+    blind := astar(g, s*, t*, zero);
+    if !informed {
+        std::cout << "  no path\n";
+        return;
+    }
+    r := informed*;
+    std::cout << "  cost (r.total)$, length (r.path.ssize())$, expanded (r.expanded)$ vs (blind*.expanded)$ blind\n";
+    std::cout << "  same cost: (r.total == blind*.total)$\n";
+    std::cout << "  first steps:";
+    for std::views::take(r.path, 4) do (p) { std::cout << " " << p.to_string(); }
+    std::cout << "\n";
+    copy_of := g;
+    copy_of.mark(r.path);
+    copy_of.print();
+}
+
+main: () = {
+    solve("open field", :std::vector<std::string> = (
+        "S.....",
+        "......",
+        ".....G"));
+    solve("maze", :std::vector<std::string> = (
+        "S.#.....",
+        ".##.###.",
+        "....#...",
+        "###.#.#.",
+        "....#.#G"));
+    solve("swamp", :std::vector<std::string> = (
+        "S~~~~G",
+        ".~~~~.",
+        "......"));
+    solve("weights", :std::vector<std::string> = (
+        "S19",
+        "1#1",
+        "11G"));
+    solve("walled", :std::vector<std::string> = (
+        "S#.",
+        "##.",
+        "..G"));
+}
