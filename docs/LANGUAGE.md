@@ -180,12 +180,13 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   result type is declared, which need only their declarations, is defined
   first, else the
   earliest, then each that waited only for it. A default argument or a data member's initializer is part of a declaration,
-  so it cannot call a later one. A declaration that names a concept is
-  ordered as if it named what the concept uses, through the concepts that
-  one names too, since checking the concept evaluates it: a type template
+  so it cannot call a later one. A declaration that names a concept, or a
+  type template, is ordered as if it named what the concept uses, or what
+  the type's template parameter defaults name, through the concepts and
+  types those name too, since naming it may evaluate them: a type template
   constrained by `ok`, where `ok: <T> concept = fits<T>();`, follows the
-  definition of a later `==` function `fits`, so a type that holds one of
-  its specializations can check it.
+  definition of a later `==` function `fits`, and so does a type holding a
+  `box<int>` where `box: <T, N: int = fits<T>()> type`.
 - **Object aliases** are `constexpr` in a function, `inline constexpr` at
   namespace scope and `static constexpr` members at type scope. A typed one
   is list-initialized, `k: P == 4;` as `P k {4}`, as a typed object is.
