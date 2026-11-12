@@ -95,6 +95,10 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   `return`, `throw`, `break`, `continue` and a fixed list of `std` functions
   as leaving the block.
 - **Default constructibility** of a type (#1071) is not diagnosed.
+- **List assignments.** `v = ()` and `v = (a, b)` are `v = T{}` and
+  `v = T{a, b}` only for a `v` declared with its type `T`; to a deduced
+  local, `d := Box<int>(5);`, they are `d = {}` and `d = {a, b}`, which a
+  converting assignment takes (`()` as `0` for one from `int`).
 
 ## Safety checks
 
@@ -258,6 +262,12 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
 - **Postfix `++`/`--`** counterparts are generated unless reflection sees a
   deleted copy constructor on a type declared here.
 - **`@enum` values** must fit the underlying type, computed from literals.
+- **Generated assignments.** A written assignment from a converting
+  constructor's type is found by the Cpp1 spelling of the type, so
+  `x: ::std::string` and `x: std::string` differ, and `that` is required for
+  a parameter spelled with the type's own name, not for `Outer::X` or an
+  alias of it; each such pair is left to the Cpp1 compiler's redeclaration
+  error.
 
 ## Declaration order
 
