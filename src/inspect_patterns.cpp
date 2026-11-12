@@ -142,8 +142,12 @@ private:
             }
             entry = scopes_.lookup(spelling(text, name), point);
         }
-        if (entry == nullptr || entry->kind == scope_model::entry_kind::type ||
-            entry->type.is_wildcard()) {
+        if (entry != nullptr) entry = scopes_.resolve(*entry);
+        // An object or parameter; a function's type is not its value's.
+        using kind = scope_model::entry_kind;
+        if (entry == nullptr || entry->type.is_wildcard() ||
+            (entry->kind != kind::object && entry->kind != kind::parameter &&
+             entry->kind != kind::statement_parameter && entry->kind != kind::template_parameter)) {
             return nullptr;
         }
         // The declared type below its `const`, and for `p*` below its pointer.

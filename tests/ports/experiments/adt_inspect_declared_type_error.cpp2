@@ -1,15 +1,19 @@
 // Experiment adt: an inspect is proven exhaustive by the type its subject is
 // declared with, named where the subject is declared. `s` is a `::Shape`, so
 // in `N`, where `Shape` names `N::Shape`, `is Shape::A` covers none of its
-// cases.
+// cases. A function's name is not a value of its return type, so `inspect mk`
+// needs `is _`.
 // flags: -experiment=adt -experiment=patterns
 // expect-error: inspect of 'Shape' does not cover Shape::A, Shape::B - add alternatives or 'is _'
+// expect-error: an inspect expression must have an `is _` match-anything wildcard alternative
 Shape: @adt type = { A: (); B: (); }
 s: Shape = Shape::B();
 N: namespace = {
     Shape: @adt type = { A: (); }
     name: () -> std::string = inspect s -> std::string { is Shape::A = "A"; };
 }
+mk: () -> Shape = Shape::A();
+made: () -> std::string = inspect mk -> std::string { is Shape::A = "A"; is Shape::B = "B"; };
 main: () = {
-    std::cout << N::name() << "\n";
+    std::cout << N::name() << made() << "\n";
 }
