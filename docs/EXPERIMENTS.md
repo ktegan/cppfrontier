@@ -294,7 +294,9 @@ entry here is the reference for its exact rules and implementation.
   template parameters, parameters and return form that calls
   `this.member.f<Ts>(args...)`, as ordinary IR members. Names in its
   parameter types, return type and default values that name a type,
-  namespace or alias declared in the member type's scopes are qualified from
+  namespace or alias declared in the member type's scopes, or a name a
+  using-declaration there declares or a using-directive there brings from a
+  namespace declared beside it, are qualified from
   the global namespace (`::lib::Counter::Kind`), and named return values
   return the member type's `f_ret`, `f_ret<Ts>` for a function template. A function the type has is kept,
   `@delegate<member, f, g>` forwards only those (one it cannot forward is

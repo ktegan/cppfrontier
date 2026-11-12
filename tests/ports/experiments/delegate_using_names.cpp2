@@ -1,0 +1,25 @@
+// Experiment delegate (docs/EXPERIMENTS.md): a forwarded signature's name
+// that a using-declaration in the member type's namespace declares, `Unit`,
+// or that a using-directive there brings from a namespace beside it,
+// `Scale`, is qualified from that namespace, `::lib::Unit`, which qualified
+// lookup finds through the using.
+// flags: -experiment=delegate
+lib: namespace = {
+    detail: namespace = { Unit: type == int; }
+    units: namespace = { Scale: type == int; one: int == 1; }
+    using detail::Unit;
+    using units::_;
+    Counter: @struct type = {
+        n: int = 0;
+        add: (inout this, by: Unit) -> Unit = { n += by; return n; }
+        get: (this, scale: Scale = one) -> int = n * scale;
+    }
+}
+app: namespace = {
+    Wrapper: @delegate<c> @struct type = { c: lib::Counter = (); }
+}
+main: () = {
+    w: app::Wrapper = ();
+    _ = w.add(3);
+    std::cout << w.get() << " " << w.get(2) << "\n";
+}
