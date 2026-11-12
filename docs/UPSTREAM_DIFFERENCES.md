@@ -1062,13 +1062,14 @@ these differences.
 ## Metafunctions
 
 - A metafunction written twice on one type with the same arguments is
-  `metafunction-repeated`; upstream applies it twice, which redefines what it
-  generates.
+  `metafunction-repeated`; upstream applies it twice, which for most, such as
+  `@hashable` and `@copyable`, redefines what it generates.
 - A metafunction whose check rejects a member that an earlier metafunction
   generated says the two cannot be combined (`metafunction-combination`);
-  upstream reports the member as if it were written, or emits Cpp1 that does
-  not compile, as for `@singleton @value`, `@enum @polymorphic_base` and
-  `@hashable @enum`. `@polymorphic_base` after `@struct` or
+  upstream reports the member as if it were written, as for `@value @singleton`
+  and `@enum @polymorphic_base`, emits Cpp1 that does not compile, as for
+  `@hashable @enum`, or accepts the combination, as `@singleton @value`, whose
+  singleton can then be copied. `@polymorphic_base` after `@struct` or
   `@cpp1_rule_of_zero`, whose type stays copyable, is rejected; upstream
   accepts it. `@noncopyable` deletes the copy functions, so it cannot follow
   `@struct`, `@enum`, `@flag_enum` or `@cpp1_rule_of_zero`, and they and the
