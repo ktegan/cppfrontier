@@ -1,0 +1,13 @@
+// The second translation unit of header_link.cpp2, which includes the same
+// header.
+#include "header_link.h2"
+
+other_unit: () -> int = {
+    p: point = (1, 2);
+    t: tally = 3;
+    t++;
+    c := calls::count();
+    sq := shapes::make(3);
+    trail += "o";
+    return twice(p.sum()) + t.n + c.doubled + sq.area() + first(std::vector<int>(1, 100));
+}

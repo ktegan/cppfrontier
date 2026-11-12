@@ -1136,6 +1136,10 @@ leaves open.
   comment follows it on its line. Every `#include` line is copied, each
   repetition included, except one of a header the generated code already
   includes, such as `"cpp2util.h"` or an inferred standard header.
+- **Headers.** In a header (an output named `x.h`, as for `x.h2`), every
+  function defined outside its class, other than `main`, and every
+  namespace-scope object is `inline`, so each translation unit that includes
+  the header may define it and the program has one of each.
 - **`#if` branches.** Each branch of an `#if` counts Cpp1 braces from the
   depth at the `#if`, and the first branch's set the depth after the
   `#endif`, as if it were taken. Cpp2 declarations inside `#if` branches are

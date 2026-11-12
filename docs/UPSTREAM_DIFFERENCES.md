@@ -1368,6 +1368,10 @@ these differences.
   (`d1/x.cpp2 d2/x.cpp2`) is an error; upstream overwrites the file.
 - `-pure-cpp2` rejects a `.h2` input, which upstream splits into `.h` and
   `.hpp` files.
+- In a header, each function defined outside its class, other than `main`,
+  and each namespace-scope object is `inline`, so two translation units may
+  include the header; upstream defines them non-inline, so such a program
+  does not link.
 - The header guard of an output name that begins with a digit (`3d.h`)
   begins with `_` (`_3D_H_CPP2`); upstream's is not an identifier.
 - A deferred local that is never initialized reports
