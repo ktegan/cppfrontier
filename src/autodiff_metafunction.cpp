@@ -1729,7 +1729,15 @@ public:
     // only the variables that held a value.
     std::optional<std::size_t> assigned_before;
 
+    // Errors are reported on the statement they are found in.
     auto traverse(const statement& value) -> void {
+        const auto saved_span = ctx.span;
+        if (value.span.begin.line != 0) ctx.span = value.span;
+        traverse_statement(value);
+        ctx.span = saved_span;
+    }
+
+    auto traverse_statement(const statement& value) -> void {
         switch (value.kind) {
         case statement_kind::declaration_statement: {
             const auto& form = value.as<statement::declaration_form>();

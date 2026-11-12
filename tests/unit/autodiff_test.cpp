@@ -561,3 +561,21 @@ TEST_CASE("@autodiff diagnoses a template parameter's type with order=", "[autod
     const auto first_order = cppfrontier::translator{}.translate_source(program(""));
     CHECK(first_order.diagnostics.empty());
 }
+
+TEST_CASE("@autodiff reports an error in a statement at that statement", "[autodiff][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "ad: @autodiff type = {\n"
+        "    f: (x: double) -> (r: double) = {\n"
+        "        r = x;\n"
+        "        if x > 0.0 {\n"
+        "            r = x & 1;\n"
+        "        }\n"
+        "    }\n"
+        "}\n");
+    REQUIRE(has_message(result, "AD: Bit and expressions are not yet handled."));
+    for (const auto& diagnostic : result.diagnostics) {
+        if (diagnostic.code != "autodiff") continue;
+        CHECK(diagnostic.span.begin.line == 5);
+        CHECK(diagnostic.span.begin.column == 13);
+    }
+}
