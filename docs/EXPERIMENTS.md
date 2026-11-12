@@ -50,7 +50,9 @@ translator flags chooses the experiments too.
    enables, why that is useful, prior art in other languages or proposals,
    an example with its output, a grammar rule for any lexing or parsing
    change (in the `//G` notation of upstream's `parse.h`), and its rules and
-   diagnostics.
+   diagnostics. A diagnostic is shown as `file:line:col: error: message
+   [code]`, the `-format-colon-errors` form with the code that the language
+   server reports.
 
 ## Removing one
 
@@ -184,7 +186,9 @@ entry here is the reference for its exact rules and implementation.
   such as `std::unique_ptr` of the type itself; a `@value` default-constructs
   to the first case. The runtime overloads `is` and `as` for such types
   (`runtime/experiments.patch`), so `inspect` and `x as Case` work
-  unchanged. Diagnostics: `adt-case-form`, `adt-duplicate-case`, `adt-empty`.
+  unchanged. Diagnostics: `adt-case-form`, `adt-duplicate-case`, `adt-empty`,
+  and `metafunction-combination` for data members or cases an earlier
+  metafunction generated (`@enum @adt`).
   Touches `src/reflection.cpp` (`apply_adt`) and `runtime/cpp2util.h`.
 - [`patterns`](experiments/patterns.md) (none): an `is` alternative of `inspect` may destructure,
   `is T(a, _)` (a structured binding of `s as T`) or `is (a, b)` (of the
@@ -236,7 +240,8 @@ entry here is the reference for its exact rules and implementation.
   Touches `src/expression_parser.cpp` (through `token_cursor::expression`),
   `src/cpp2_validation.cpp`, `src/cpp1_expression_renderer.cpp`
   (`render_try`), `src/lowering.cpp` (hoisting), `src/include_policy.cpp`,
-  `src/try_operator.cpp` and `src/translator.cpp`.
+  `src/safety.cpp` (the early returns), `src/try_operator.cpp` and
+  `src/translator.cpp`.
 - [`newtype`](experiments/newtype.md) (none): `@newtype<U>` makes a distinct value type holding one `U`
   in the private member `value`, with an explicit constructor from `U` and no
   assignment from it, copy, `<=>`, an explicit conversion to `U` and a
@@ -314,8 +319,9 @@ entry here is the reference for its exact rules and implementation.
   throw from. Touches `src/safety.cpp` and `src/known_types.cpp`.
 - [`linear`](experiments/linear.md) (none): `@linear` rejects a copy `operator=` (`linear-copy`),
   generates a missing memberwise move constructor and move assignment and
-  deletes the copy functions; it cannot follow a metafunction that leaves
-  the type's copy to Cpp1, such as `@struct` (`metafunction-combination`). The flow analysis of `use-after-move` then
+  deletes the copy functions; it cannot follow a metafunction that
+  generates the copy functions or leaves them to Cpp1, such as `@value` or
+  `@struct`, nor such a one follow it (`metafunction-combination`). The flow analysis of `use-after-move` then
   follows each value of a `@linear` type of this translation unit (without
   needing that experiment): a local, binding or non-`in` parameter whose
   type is known to be that type, as for `use-after-move`, including a range
@@ -344,7 +350,8 @@ entry here is the reference for its exact rules and implementation.
   arguments), including captures and string interpolations. The receiver of
   a member or UFCS call, `x.f()`, `(x).f()` or the implicit `this` of
   `f()`, is the first argument, bound as for `linear`. Parts are member
-  paths of the expression tree. Unknown callees are skipped, and overloads
+  paths of the expression tree. Unknown callees, and namespace functions
+  whose name a Cpp1 line or directive holds, are skipped, and overloads
   must agree on the passing.
   Touches `src/exclusivity.cpp` and `src/translator.cpp`.
 - [`interface-defaults`](experiments/interface-defaults.md) (none): a function of an `@interface` type may have a
@@ -412,7 +419,7 @@ entry here is the reference for its exact rules and implementation.
   Touches `src/expression_parser.cpp` (through `token_cursor::expression`),
   `src/parser_context.cpp`, `src/statement_parser.cpp`,
   `src/cpp1_expression_renderer.cpp` (`render_comprehension`),
-  `src/safety.cpp` (`for_each_mention`), `src/include_policy.cpp` and
+  `src/mentions.hpp` (`for_each_mention`), `src/include_policy.cpp` and
   `src/lowering.cpp`.
 - [`type-operators`](experiments/type-operators.md) (none): in a type position (an object, parameter or return
   type, a `type`-marked template argument, a type alias's target, an `inspect`'s
@@ -480,8 +487,8 @@ entry here is the reference for its exact rules and implementation.
   T` (`let-else-initializer`), and the block's last statement `return`,
   `throw`, `break`, `continue`, a call to `std::terminate`, `std::abort`,
   `std::exit`, `std::quick_exit` or `std::unreachable`, an `if` with an
-  `else` whose branches each end so, or a block that ends so
-  (`let-else-falls-through`). The names
+  `else` whose branches each end so, a block that ends so, or a `try`
+  whose body and handlers each end so (`let-else-falls-through`). The names
   are declared at a scope item after the statement, so they are not in
   scope in the initializer or the block. The flow analyses treat the block
   as a path that leaves; the names are references into the value, which is

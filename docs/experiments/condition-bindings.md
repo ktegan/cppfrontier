@@ -15,8 +15,10 @@ of a [`patterns`](patterns.md) alternative:
 
 The names are in scope in the later operands of the chain and in the body
 the condition guards, and nowhere else: not in the `else`, not in a
-`while`'s `next` clause, and not after the statement. An `is` that binds
-nothing stays the ordinary `bool` expression.
+`while`'s `next` clause, and not after the statement. An `is` with neither
+a binding nor a destructuring stays the ordinary `bool` expression; one
+that destructures only `_`, `s is Shape::Rect(_, _)`, is a pattern test
+that binds nothing.
 
 ## Why it is useful
 
@@ -166,8 +168,8 @@ condition-binding:
 ```
 
 `tuple-pattern` and `pattern-binding` are the `patterns` productions. A
-`condition-binding` binds at least one name; one that does not is the
-ordinary `is-as-expression`. There is no lexing change. The expression
+`condition-binding` has a tuple pattern or a binding; one with neither is
+the ordinary `is-as-expression`. There is no lexing change. The expression
 parser (`pattern_test` in `src/expression_parser.cpp`) reads `as name`
 after `is T` as a binding when the name is unqualified and has no template
 arguments, so `v is T as U::V` stays the `mixed-is-as` error; it reads
@@ -183,7 +185,8 @@ arguments, so `v is T as U::V` stays the `mixed-is-as` error; it reads
 - A binding is a name; `_` skips a destructured element, `as _` is
   rejected, and a condition binds each name once
   (`invalid-condition-binding`). A binding hides an outer name of the same
-  spelling.
+  spelling, and a capture `n$` of it, in a function expression whose body
+  holds the test, is `capture-own-name`.
 - Bindings are `auto&&` references into the subject, as in `patterns`. The
   subject is bound by reference, so its last use is not moved into the
   binding; a use of a binding counts as a use of the names the subject
@@ -210,9 +213,10 @@ Diagnostics:
 - A binding's type is not known to the translator (it is `auto&&`), so
   `use-after-move` and `linear` do not track moves out of a binding, and a
   binding passed to a `move` parameter needs an explicit `move`.
-- An `if` with an `else` whose every branch returns still ends in Cpp1
-  that `g++ -Wreturn-type` cannot see through, since the `else` is behind
-  the flag.
+- An `if` with an `else` whose body returns only inside a nested
+  statement, rather than ending with `return`, `break` or `continue`, ends
+  in Cpp1 that `g++ -Wreturn-type` cannot see through, since the `else` is
+  behind the flag.
 
 Full entry: [`docs/EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
 

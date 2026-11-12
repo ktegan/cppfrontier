@@ -113,7 +113,7 @@ The checks produce no code:
 ```cpp
 struct Conn {
 int id;
-Conn(cpp2::impl::in<int> id_);
+explicit Conn(cpp2::impl::in<int> id_);
 auto close()&& -> void;
 // ...
 Conn(Conn const&) = delete;
@@ -180,7 +180,11 @@ lcopy.cpp2:4:5: error: a @linear type cannot be copied: operator= must take 'mov
 ## Rules and diagnostics
 
 - `@linear` deletes the copy constructor and copy assignment and generates
-  a missing memberwise move constructor and move assignment.
+  a missing memberwise move constructor and move assignment. It cannot
+  follow a metafunction that generates copy functions, such as `@value` or
+  `@union`, or that leaves the copy to Cpp1, such as `@struct`, `@enum` or
+  `@adt`, and one that generates them cannot follow it
+  (`metafunction-combination`).
 - Followed values: a local, binding or non-`in` parameter whose type is
   known to be a `@linear` type of this translation unit. The type is known
   as in [`use-after-move`](use-after-move.md#rules-and-diagnostics): written,
@@ -214,6 +218,8 @@ lcopy.cpp2:4:5: error: a @linear type cannot be copied: operator= must take 'mov
 Diagnostics:
 
 - `linear-copy`: the type declares a copy `operator=` taking `that`.
+- `metafunction-combination`: `@linear` combined with a metafunction that
+  makes the type copyable, as in `@value @linear`.
 - `linear-not-consumed`: some path leaves the value's scope without
   consuming it (reported at the declaration), the value is assigned over
   before it is consumed, an `inout` or `out` parameter is left moved
@@ -228,6 +234,7 @@ Full entry: [`docs/EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
 
 Tests: [`linear.cpp2`](../../tests/ports/experiments/linear.cpp2),
 [`linear_error.cpp2`](../../tests/ports/experiments/linear_error.cpp2),
+[`linear_combination_error.cpp2`](../../tests/ports/experiments/linear_combination_error.cpp2),
 [`linear_defer.cpp2`](../../tests/ports/experiments/linear_defer.cpp2),
 [`linear_defer_error.cpp2`](../../tests/ports/experiments/linear_defer_error.cpp2),
 [`experiment_linear_test.cpp`](../../tests/unit/experiment_linear_test.cpp).

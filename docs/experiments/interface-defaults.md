@@ -84,7 +84,7 @@ struct Formatter {
 [[nodiscard]] virtual auto prefix() const -> std::string;
 [[nodiscard]] virtual auto format(cpp2::impl::in<int> n) const -> std::string;
 Formatter() = default;
-protected: Formatter(Formatter const& that);
+protected: Formatter([[maybe_unused]] Formatter const& that);
 // ...
 };
 // ...
