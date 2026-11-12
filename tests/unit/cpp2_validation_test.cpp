@@ -2452,3 +2452,20 @@ TEST_CASE("a qualifier with no type in a template argument is reported at the qu
     CHECK(result.diagnostics.front().message.starts_with(
         "'const' with no type after it deduces '_', which cannot be part of a template argument"));
 }
+
+TEST_CASE("a template argument list left open is reported at its '<'",
+          "[validation][recovery][hunt]") {
+    const auto message = [](const std::string& source) {
+        const auto result = translates(source);
+        return result.diagnostics.empty() ? std::string{} : result.diagnostics.front().message;
+    };
+    CHECK(rejects_once("f: (w: std::vector<int) = { }\n", "unexpected-type-token", 1, 19));
+    CHECK(message("f: (w: std::vector<int) = { }\n") ==
+          "expected '>' to close the template argument list");
+    // A ';' ends the list, so a '>' in a later statement does not close it.
+    const auto result = translates("main: () = {\n    w: std::vector<int; = (1, 2);\n"
+                                   "    i := 2;\n    while i > 1 next i-- { }\n}\n");
+    REQUIRE(!result.diagnostics.empty());
+    CHECK(result.diagnostics.front().span.begin.line == 2);
+    CHECK(result.diagnostics.front().span.begin.column == 19);
+}

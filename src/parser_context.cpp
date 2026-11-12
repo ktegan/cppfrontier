@@ -441,6 +441,10 @@ auto token_cursor::check_type_tokens(std::size_t begin, std::size_t end) -> void
                    stray.text == "["
                        ? std::string{"C-style array types are not allowed, use std::array instead"}
                        : used == begin ? "expected a type, not '" + stray.text + "'"
+                       : stray.text == "<" && used > begin &&
+                               token_at(used - 1).kind == token_kind::identifier &&
+                               !is_fundamental_type_name(token_at(used - 1).text)
+                       ? std::string{"expected '>' to close the template argument list"}
                        : stray.text == ":="
                        ? std::string{"':=' is not part of the type - write 'name: type = value', "
                                      "or 'name := value' to deduce the type"}
