@@ -317,7 +317,7 @@ auto known_types::unqualified_functions(const expression_text& text, const expre
     auto result = functions_of(set);
     // Argument-dependent lookup adds the functions of the namespaces of the
     // argument types, unless ordinary lookup finds a member, a local or an object.
-    const auto adl = name.find("::") == std::string::npos && !set.empty() &&
+    const auto adl = name.find("::") == std::string::npos &&
         std::ranges::all_of(set, [&](const scope_model::entry* entry) {
             const auto* found = scopes_.resolve(*entry);
             return found != nullptr && found->kind == entry_kind::function;
@@ -345,7 +345,9 @@ auto known_types::unqualified_functions(const expression_text& text, const expre
             }
         }
     }
-    else {
+    // Of an argument whose type may be of any namespace, a call that ordinary
+    // lookup does not resolve here may call a function of Cpp1 code.
+    else if (!set.empty()) {
         add(others->second);
     }
     return result;

@@ -127,10 +127,10 @@ in `store` again.
 - A definite last use that is a whole argument of a call `f(..., x, ...)` is
   moved only when `f` finds functions of this program and every overload
   whose parameter count fits the call takes that position by `copy`,
-  `move` or `forward`, with at least one such overload. When ordinary lookup
-  finds only namespace functions, argument-dependent lookup adds those named
-  `f` of the namespaces of the argument types, as for `inout-last-use`
-  ([LANGUAGE.md](../LANGUAGE.md#moves-and-last-use)). Default arguments
+  `move` or `forward`, with at least one such overload. When ordinary
+  lookup finds only namespace functions, or none, argument-dependent lookup
+  adds those named `f` of the namespaces of the argument types, as for
+  `inout-last-use` ([LANGUAGE.md](../LANGUAGE.md#moves-and-last-use)). Default arguments
   and a trailing pack count when the overloads are matched. A whole
   argument `xs...` passes any number of arguments, so it is moved only when
   every such overload takes that position in a `copy`, `move` or `forward`
