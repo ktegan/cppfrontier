@@ -1,0 +1,12 @@
+// Source: functions.md (definite last use) and function-expressions.md. A
+// function expression called where it appears is the call's only candidate,
+// so a last use passed to its `inout` parameter is `inout-last-use`, as for
+// a named function.
+// expect-error: function_expression_call_inout_last_use_error.cpp2(10,40): error: 'x' is passed 'inout' at its last use
+T: type = { public v: int = 0; }
+
+main: () = {
+    x: T = ();
+    n := :(inout t: T) -> int = t.v++;(x);
+    std::cout << n;
+}

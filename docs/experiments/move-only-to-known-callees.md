@@ -20,6 +20,7 @@ With the experiment, a last use that is a whole call argument, `f(x)`, is
 moved only when the callee is known to take it by value or rvalue
 reference: `f` names functions of this program, or an object of a deduced
 type that a function expression initializes, `f := :(move s: std::string) = ...`,
+or is a function expression called where it appears,
 and every overload viable for the argument count has a `copy`, `move` or
 `forward` parameter in that position. Under UFCS the object of `x.f()` is the first argument: it is
 moved when `f` is a member function of `x`'s type that takes `move this`,

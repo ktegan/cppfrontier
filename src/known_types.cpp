@@ -305,7 +305,13 @@ auto known_types::callee_functions(const expression_text& text, const expression
                                    scope_point point, int depth) const -> call_candidates {
     const auto& tokens = text.tokens;
     if (callee.kind == expression_kind::name) {
-        return {unqualified_functions(name_spelling(text, callee), point)};
+        const auto name = name_spelling(text, callee);
+        // A function expression called where it appears.
+        if (const auto found = function_expressions_.find(name);
+            found != function_expressions_.end()) {
+            return {{found->second}};
+        }
+        return {unqualified_functions(name, point)};
     }
     if (callee.kind != expression_kind::member || tokens[callee.op].text != "." ||
         callee.children.size() != 2) {
