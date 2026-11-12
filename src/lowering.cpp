@@ -6160,8 +6160,19 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     const auto [first, last] = deduced_functions.equal_range(name);
                     return name != object->name && !std::all_of(first, last, defined_before_user);
                 }) || calls_later_overload());
-            // One declared before `user` needs nothing more.
+            // One declared before `user` needs nothing more, nor does one
+            // defined in place, so hoisted, that calls such a function in `user`.
             if (declared_only && position(object->span.begin) < position(user.span.begin)) {
+                return true;
+            }
+            if (object->kind == declaration_kind::function && is_defined_in_place(*object) &&
+                std::ranges::any_of(names_in(rendering.text), [&](const auto& name) {
+                    const auto [first, last] = deduced_functions.equal_range(name);
+                    return name != object->name && std::any_of(first, last, [&](const auto& entry) {
+                        const auto at = position(entry.second.first->span.begin);
+                        return position(user.span.begin) <= at && at < position(user.span.end);
+                    });
+                })) {
                 return true;
             }
             // Nor before a function it names that is declared in place after it,
