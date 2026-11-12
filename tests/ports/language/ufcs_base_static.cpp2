@@ -1,0 +1,50 @@
+// Source: written for this suite, after `this.Base::f()` in types.md.
+// Exercises: a UFCS call qualified by a base of the enclosing type, where the
+// base declares the function only without `this` (the direct call
+// `Base::f(x)`) or with and without it (`CPP2_UFCS(Base::f)`, which tries
+// both), in a type and a type template, a qualified call whose qualifier
+// alone has template arguments, and one of a member template through a
+// dependent qualifier, `tbase<T>::template tboth<T>`.
+#include <iostream>
+
+base: type = {
+    public v: int = 5;
+    sget: (b: base) -> int = b.v * 2;
+    both: (this) -> int = v + 100;
+    both: (b: base, k: int) -> int = b.v + k;
+}
+
+derived: type = {
+    this: base = ();
+    go: (this) -> int = this.base::sget();
+    go2: (this) -> int = this.base::both() + this.base::both(1);
+}
+
+tbase: <T> type = {
+    public v: T = 5;
+    sget: (b: tbase<T>) -> T = b.v * 2;
+    both: (this) -> T = v + 100;
+    both: (b: tbase<T>, k: T) -> T = b.v + k;
+    mem: (this) -> T = v + 1;
+    tboth: <U> (this) -> U = v + 200;
+    tboth: <U> (b: tbase<T>, k: U) -> U = b.v + k + 300;
+}
+
+tderived: <T> type = {
+    this: tbase<T> = ();
+    go: (this) -> T = this.tbase<T>::sget() + this.tbase<T>::both() + this.tbase<T>::both(1) +
+        this.tbase<T>::mem();
+    go2: (this) -> T = this.tbase<T>::tboth<T>() + this.tbase<T>::tboth<T>(2);
+}
+
+user: <T> (b: tbase<T>) -> T = b.tbase<T>::tboth<T>() + b.tbase<T>::tboth<T>(4);
+
+main: () = {
+    d: derived = ();
+    std::cout << d.go() << " " << d.go2() << "\n";
+    t: tderived<int> = ();
+    std::cout << t.go() << " " << t.go2() << " " << user(tbase<int>()) << "\n";
+    b: tbase<long> = ();
+    std::cout << b.tbase<long>::both() << " " << b.tbase<long>::both(3) << "\n";
+    std::cout << tderived<long>().tbase<long>::both() << "\n";
+}

@@ -1,0 +1,46 @@
+// Source: written for this suite, after `x.f()` in expressions.md (UFCS).
+// Exercises: `w.get()` in a type template whose dependent base declares a
+// member `get: (this)`, which Cpp1 lookup of `get(w)` skips, so the call
+// reaches the free `get` through UFCS: in a member function, a function
+// expression, a nested type and a nested type whose own base is dependent,
+// and the member through `this` and through a base that is not dependent.
+#include <iostream>
+
+widget: @value type = { public n: int = 7; }
+get: (w: widget) -> int = w.n + 1000;
+
+base: <T> type = {
+    public t: T = ();
+    get: (this) -> int = 1;
+}
+
+derived: <T> type = {
+    this: base<T> = ();
+    use: (this, w: widget) -> int = w.get();
+    lam: (this, w: widget) -> int = {
+        f := :() -> int = w$.get();
+        return f() + this.get();
+    }
+    nested: type = {
+        run: (this, w: widget) -> int = w.get();
+    }
+}
+
+outer: <T> type = {
+    inner: type = {
+        this: base<T> = ();
+        use: (this, w: widget) -> int = w.get() + this.get();
+    }
+}
+
+plain: type = {
+    this: base<int> = ();
+    use: (this) -> int = this.get();
+}
+
+main: () = {
+    d: derived<int> = ();
+    w: widget = ();
+    std::cout << d.use(w) << " " << d.lam(w) << " " << derived<int>::nested().run(w) << "\n";
+    std::cout << outer<int>::inner().use(w) << " " << plain().use() << "\n";
+}
