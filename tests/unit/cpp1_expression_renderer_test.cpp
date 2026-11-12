@@ -327,6 +327,21 @@ TEST_CASE("deferred initialization keeps typed construction in the caller",
           "return small.value();");
 }
 
+TEST_CASE("deferred initialization converts a value to a standard or Cpp2 arithmetic alias",
+          "[emitter][expressions][initializers][hunt]") {
+    const auto constructions = std::vector<cppfrontier::construction>{{0, "n"}};
+    for (const auto* type : {"size_t", "::size_t", "std::ptrdiff_t", "cpp2::u16",
+                             "std::uint_least8_t", "std::int_fast16_t", "std::uintptr_t"}) {
+        const auto options = cppfrontier::cpp1_expression_options{
+            .wrapped_parameters = {{"n", type, false}}, .constructions = &constructions};
+        CHECK(cppfrontier::render_cpp1_expression("n = 0;", options) ==
+              "n.construct(std::type_identity_t<" + std::string{type} + ">{0});");
+    }
+    const auto options = cppfrontier::cpp1_expression_options{
+        .wrapped_parameters = {{"n", "std::int_fast_t", false}}, .constructions = &constructions};
+    CHECK(cppfrontier::render_cpp1_expression("n = 0;", options) == "n.construct(0);");
+}
+
 TEST_CASE("initializer-list assignments preserve brace construction",
           "[emitter][expressions][initializers][upstream-1446]") {
     auto options = cppfrontier::cpp1_expression_options{};

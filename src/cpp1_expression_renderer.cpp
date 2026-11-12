@@ -57,16 +57,27 @@ constexpr std::array wrapping_names{
 };
 
 // Whether the Cpp1 type `type` is arithmetic, so that a constant converts to it
-// without narrowing only before it is forwarded.
+// without narrowing only before it is forwarded: a fundamental type, a Cpp2
+// alias, or a `<cstdint>` or `<cstddef>` alias, qualified or not.
 auto is_arithmetic_type(std::string_view type) -> bool {
-    static constexpr auto fixed_width = std::array<std::string_view, 10>{
-        "std::int8_t", "std::int16_t", "std::int32_t", "std::int64_t", "std::uint8_t",
-        "std::uint16_t", "std::uint32_t", "std::uint64_t", "std::size_t", "std::ptrdiff_t"};
-    static constexpr auto single_words = std::array<std::string_view, 6>{
-        "bool", "float", "wchar_t", "char8_t", "char16_t", "char32_t"};
-    if (std::find(fixed_width.begin(), fixed_width.end(), type) != fixed_width.end() ||
-        std::find(single_words.begin(), single_words.end(), type) != single_words.end()) {
+    if (type.starts_with("::")) type.remove_prefix(2);
+    if (type.starts_with("cpp2::")) return !cpp1_fundamental_spelling(type.substr(6)).empty();
+    if (type.starts_with("std::")) type.remove_prefix(5);
+    static constexpr auto single_words = std::array<std::string_view, 8>{
+        "bool", "float", "wchar_t", "char8_t", "char16_t", "char32_t", "size_t", "ptrdiff_t"};
+    if (std::find(single_words.begin(), single_words.end(), type) != single_words.end()) {
         return true;
+    }
+    // `[u]int{8,16,32,64}_t`, with `_least` or `_fast`, and `[u]int{max,ptr}_t`.
+    if (auto rest = type.substr(type.starts_with('u') ? 1 : 0); rest.starts_with("int")) {
+        rest.remove_prefix(3);
+        const auto least = rest.starts_with("_least");
+        const auto sized = least || rest.starts_with("_fast");
+        if (sized) rest.remove_prefix(least ? 6 : 5);
+        if (rest == "8_t" || rest == "16_t" || rest == "32_t" || rest == "64_t" ||
+            (!sized && (rest == "max_t" || rest == "ptr_t"))) {
+            return true;
+        }
     }
     auto words = 0;
     for (auto position = std::size_t{0}; position < type.size();) {
