@@ -2690,7 +2690,8 @@ private:
         if (kind == token_kind::punctuation || kind == token_kind::pointer_suffix) {
             return text(next) != "::" && text(next) != "!" && text(next) != ":";
         }
-        return kind == token_kind::end_of_file || detail::is_statement_word(text(next));
+        return kind == token_kind::end_of_file ||
+            (detail::is_statement_word(text(next)) && !(*tokens_)[next].escaped_identifier);
     }
 
     // Whether the `(` at `index` groups rather than calls or begins a list.
@@ -2698,7 +2699,7 @@ private:
         if (index == 0) return true;
         const auto& previous = (*tokens_)[index - 1];
         if (previous.kind == token_kind::identifier) {
-            return detail::is_statement_word(previous.text);
+            return detail::is_statement_word(previous.text) && !previous.escaped_identifier;
         }
         return previous.text != ")" && previous.text != "]" && previous.text != ">" &&
             previous.text != "$" && previous.text != "...";

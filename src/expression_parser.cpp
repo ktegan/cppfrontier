@@ -199,7 +199,7 @@ private:
         const auto operand = [&](std::size_t index) {
             return index < tokens.size() &&
                 tokens[index].kind != expression_token_kind::punctuation &&
-                !detail::is_statement_word(tokens[index].text);
+                !detail::is_statement_word(keyword_text(tokens[index]));
         };
         return detail::template_argument_closes(spelling, operand, tokens.size());
     }
@@ -1016,7 +1016,8 @@ auto juxtaposed_operand(const expression_text& text, const expression& node)
             (first.kind != expression_token_kind::punctuation || first.text == "(" ||
              first.text == "::" ||
              child.kind == expression_kind::typed_value || child.kind == expression_kind::prefix) &&
-            (!detail::is_statement_word(first.text) || contains(contextual_names, first.text));
+            (!detail::is_statement_word(keyword_text(first)) ||
+             contains(contextual_names, first.text));
     };
     for (auto index = std::size_t{0}; index < node.children.size(); ++index) {
         const auto& child = node.children[index];

@@ -1408,7 +1408,7 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
         constexpr auto brackets = std::string_view{"()[]{};"};
         const auto before_operand = [&](std::size_t at) {
             const auto& text = tree.tokens[at].text;
-            const auto& next = tree.tokens[at + 1].text;
+            const auto next = keyword_text(tree.tokens[at + 1]);
             return std::find(assignments.begin(), assignments.end(), text) != assignments.end() ||
                 (tree.tokens[at].kind == expression_token_kind::punctuation &&
                  !(text.size() == 1 && brackets.find(text[0]) != std::string_view::npos) &&
@@ -1447,7 +1447,7 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
             ++first;
         }
         // An inspect expression that does not parse holds the problem.
-        if (tree.tokens[*first].text == "inspect") {
+        if (keyword_text(tree.tokens[*first]) == "inspect") {
             auto fault = find_inspect_fault(tree, *first, try_operator, comprehension);
             if (fault.validated) return std::nullopt;
             if (fault.problem) return fault.problem;

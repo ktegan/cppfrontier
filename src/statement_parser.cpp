@@ -398,7 +398,7 @@ struct block_parser final {
             const auto& text = context.token_at(index).text;
             auto close = std::optional<std::size_t>{};
             if (text == "(" || text == "[") close = bracket_close(tokens, index, last);
-            else if (text == "inspect") {
+            else if (text == "inspect" && !context.token_at(index).escaped_identifier) {
                 // The alternatives follow the subject and `-> T` in braces.
                 auto body = index + 1;
                 while (body < last && context.token_at(body).text != "{" &&

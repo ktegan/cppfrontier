@@ -219,7 +219,8 @@ auto function_expression_extent(const Tokens& tokens, std::size_t begin)
         // `f(:() = 0;)`, `T{:() = 0;}` and the invocation `:() = x;(a)`;
         // otherwise it ends the enclosing statement or inspect alternative.
         // An `is` or `as` that a `:` follows begins a declaration of that name.
-        const auto following = position + 1 < end ? tokens[position + 1].text : "";
+        const auto following = position + 1 < end && !tokens[position + 1].escaped_identifier
+            ? tokens[position + 1].text : "";
         const auto declares = position + 2 < end &&
             (tokens[position + 2].text == ":" || tokens[position + 2].text == ":=");
         if ((following == "(" && is_argument_list(tokens, position + 1, end)) ||
@@ -241,7 +242,7 @@ auto is_word(char character) -> bool {
 auto joined_text(const token_list& tokens, std::size_t begin, std::size_t end) -> std::string {
     auto result = std::string{};
     for (auto position = begin; position < end; ++position) {
-        const auto& text = tokens[position].text;
+        const auto text = parser_detail::written_text(tokens[position]);
         if (!result.empty() && !text.empty() && is_word(result.back()) && is_word(text.front())) {
             result += ' ';
         }
@@ -270,7 +271,7 @@ auto spaced_text(const token_list& tokens, std::size_t begin, std::size_t end) -
             result += ' ';
             ++at.column;
         }
-        for (const auto character : value.text) {
+        for (const auto character : parser_detail::written_text(value)) {
             result += character;
             if (character == '\n') {
                 ++at.line;
