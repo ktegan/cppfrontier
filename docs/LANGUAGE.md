@@ -200,9 +200,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   nested type is defined after a later nested type whose constant a constant
   defined in it names, at any depth (`first: type = { k: int == second::k; }`),
   and a member template after a later nested type that its template parameter
-  defaults name (`box: <T: type = inner, N: int = inner::k> type`). A
-  constexpr member function is defined in its type unless it names a type
-  outside its outermost type that is declared after it or needs it complete
+  defaults name (`box: <T: type = inner, N: int = inner::k> type`), and a
+  member type alias after a later nested type whose member it names
+  (`m: type == inner::value_type`). A constexpr member function is defined
+  in its type unless it names a type outside its outermost type that is declared after it or needs it complete
   (holding it whole, deriving from it or naming it in its template head,
   directly or through another type), a nested type that derives from or
   holds its enclosing type (which is defined after it), something declared
@@ -218,10 +219,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`member-named-type`), which in Cpp1 names its constructors; a function,
   nested type or data member with it does not compile there.
 - **Types and functions.** A name cannot declare both a type (or type
-  alias) and a function in one scope, a namespace across its blocks or a
-  type (`type-and-function`, at the later one), since in Cpp1 the function
-  hides the type. Overloaded functions, and a type and a function with one
-  name in different scopes, are accepted.
+  alias) and a function or object in one scope, a namespace across its
+  blocks or a type (`type-and-function`, at the later one), since in Cpp1 the
+  function or object hides the type. Overloaded functions, and a type and a
+  function or object with one name in different scopes, are accepted.
 - **Templates.** Metafunctions come before template parameters, and a
   trailing comma in `<...>` is dropped, as in every list; any other empty
   template parameter or argument is diagnosed, as is a `=` without a
@@ -367,10 +368,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `std::array<int, k>`, and a dependent base's nested type or type alias are
   named qualified, `b<T>::k`, `b<T>::vt`. A base is dependent when a
   template argument names a template parameter or a member of a type
-  template, or is not a name (`N + 1`), directly or through an alias; in a
-  template, `b<int>` is not, so its nested types and aliases hide outer
-  names as in a type that is not a template (`template_nondependent_base`
-  port).
+  template, also in an expression (`N + 1`), directly or through an alias;
+  in a template, `b<int>` and `b<k + 1>` are not, so their nested types and
+  aliases hide outer names as in a type that is not a template
+  (`template_nondependent_base` port).
 - **Pack bases.** `this: Ts...` declares one base per pack element, and
   `Ts... = ts...;` initializes or assigns each from the matching element of
   `ts`; any other value, `Ts... = (k);`, sets every base from it.

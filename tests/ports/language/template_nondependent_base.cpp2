@@ -2,8 +2,10 @@
 // arguments name no template parameter and no member of a type template,
 // `b<int>`, is not dependent, so its alias `Small` hides the namespace's
 // concept `Small` as in a type that is not a template; `x is Small` tests
-// the alias. `b<std::vector<X>>` is dependent, so `x is Small` in `g` tests
-// the concept, as does `h`, whose base is the alias template `B<X>`.
+// the alias, as does `m`, whose base `c<k + 1>` names no template parameter
+// in its expression. `b<std::vector<X>>` is dependent, so `x is Small` in
+// `g` tests the concept, as do `h`, whose base is the alias template `B<X>`,
+// and `n`, whose base `c<sizeof(X)>` names `X` in its expression.
 Small: <T> concept = sizeof(T) <= 2u;
 b: @struct <U> type = {
     Small: type == int;
@@ -24,9 +26,22 @@ h: @struct <X> type = {
     this: B<X> = ();
     tests: (this, x: _) -> bool = x is Small;
 }
+k: int == 2;
+c: @struct <N: int> type = { Small: type == int; }
+m: @struct <X> type = {
+    this: c<k + 1> = ();
+    tests: (this, x: _) -> bool = x is Small;
+}
+n: @struct <X> type = {
+    this: c<sizeof(X)> = ();
+    tests: (this, x: _) -> bool = x is Small;
+}
 main: () = {
     y: e<int> = ();
     z: g<int> = ();
     w: h<long> = ();
+    u: m<int> = ();
+    v: n<int> = ();
     std::cout << y.tests(1) << y.tests('a') << z.tests('a') << w.tests('a') << " " << y.sum() << "\n";
+    std::cout << u.tests(1) << u.tests('a') << v.tests('a') << "\n";
 }
