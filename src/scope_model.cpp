@@ -578,15 +578,43 @@ auto scope_model::in_type_template(std::size_t scope) const -> bool {
     return false;
 }
 
-auto scope_model::base_type(const type_id& base, scope_point point, bool in_template,
+auto scope_model::base_type(const type_id& base, scope_point point, scope_point arguments_at,
                             bool& dependent, int depth) const -> const entry* {
+    // Whether a template argument names, at `arguments_at`, a template
+    // parameter or a member of a type template; one that is not a name, as
+    // `N + 1`, is taken to.
+    const auto names_dependent = [&](const auto& self, const type_id& argument) -> bool {
+        if (argument.kind == type_kind::decltype_of || argument.kind == type_kind::expression ||
+            argument.kind == type_kind::cpp1) {
+            return true;
+        }
+        if (argument.kind != type_kind::name) {
+            return std::ranges::any_of(argument.children,
+                [&](const type_id& child) { return self(self, child); });
+        }
+        if (!argument.is_global && !argument.components.empty()) {
+            const auto* found =
+                unqualified(argument.components.front().identifier, arguments_at, false, depth + 1);
+            if (found != nullptr &&
+                (found->kind == entry_kind::template_parameter || in_type_template(found->scope))) {
+                return true;
+            }
+        }
+        return std::ranges::any_of(argument.components, [&](const type_name_component& component) {
+            return std::ranges::any_of(component.arguments,
+                [&](const type_id& nested) { return self(self, nested); });
+        });
+    };
     auto alias = type_id{};
     const auto* type = &base;
     for (auto step = 0; step < 8; ++step) {
         if (type->kind != type_kind::name || type->components.empty()) return nullptr;
         dependent = dependent ||
-            (in_template &&
-             std::ranges::any_of(type->components, &type_name_component::has_arguments));
+            (arguments_at.valid() &&
+             std::ranges::any_of(type->components, [&](const type_name_component& component) {
+                 return std::ranges::any_of(component.arguments,
+                     [&](const type_id& argument) { return names_dependent(names_dependent, argument); });
+             }));
         auto name = std::string{type->is_global ? "::" : ""};
         for (const auto& component : type->components) {
             if (&component != &type->components.front()) name += "::";
@@ -599,7 +627,7 @@ auto scope_model::base_type(const type_id& base, scope_point point, bool in_temp
         alias = parse_type(found->alias);
         type = &alias;
         point = {found->scope, found->ordinal};
-        in_template = in_type_template(found->scope);
+        arguments_at = in_type_template(found->scope) ? point : scope_point{};
     }
     return nullptr;
 }
@@ -621,7 +649,8 @@ auto scope_model::find_in_bases(std::size_t scope, std::string_view name, bool q
         for (const auto& base : owner.bases) {
             auto dependent = searched_dependent;
             const auto* found = base_type(base, {owner.scope, owner.ordinal},
-                                          in_type_template(searched_scope), dependent, depth);
+                in_type_template(searched_scope) ? scope_point{searched_scope, 0} : scope_point{},
+                dependent, depth);
             if (found == nullptr || (dependent && qualifier) ||
                 !seen.insert(found->inner).second) {
                 continue;
@@ -677,7 +706,7 @@ auto scope_model::qualified(std::string_view name, scope_point point, int depth)
             auto dependent = false;
             found = found->alias.find('<') == std::string::npos
                 ? qualified(found->alias, {found->scope, found->ordinal}, depth + 1)
-                : base_type(parse_type(found->alias), {found->scope, found->ordinal}, false,
+                : base_type(parse_type(found->alias), {found->scope, found->ordinal}, {},
                             dependent, depth + 1);
         }
         if (found == nullptr || found->inner == none ||
@@ -706,7 +735,7 @@ auto scope_model::lookup(std::string_view name, scope_point point) const -> cons
 auto scope_model::aliased(const entry& value) const -> const entry* {
     if (value.kind != entry_kind::type || value.alias.empty()) return &value;
     auto dependent = false;
-    return base_type(parse_type(value.alias), {value.scope, value.ordinal}, false, dependent, 0);
+    return base_type(parse_type(value.alias), {value.scope, value.ordinal}, {}, dependent, 0);
 }
 
 auto scope_model::member(const entry& owner, std::string_view name) const -> const entry* {
@@ -726,7 +755,7 @@ auto scope_model::base_member(const type_id& base, std::string_view name,
     for (auto index = std::size_t{0}; index < searched.size() && index < 16; ++index) {
         const auto& [type, at] = searched[index];
         auto dependent = false;
-        const auto* found = base_type(*type, at, false, dependent, 0);
+        const auto* found = base_type(*type, at, {}, dependent, 0);
         if (found == nullptr) continue;
         if (const auto* value = member(*found, name); value != nullptr) {
             return value->kind == entry_kind::object || value->kind == entry_kind::function

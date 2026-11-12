@@ -364,7 +364,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   is declared, so a local or parameter with the base's name does not hide
   it. A name in a type, as `k` in
   `std::array<int, k>`, and a dependent base's nested type or type alias are
-  named qualified, `b<T>::k`, `b<T>::vt`.
+  named qualified, `b<T>::k`, `b<T>::vt`. A base is dependent when a
+  template argument names a template parameter or a member of a type
+  template, or is not a name (`N + 1`), directly or through an alias; in a
+  template, `b<int>` is not, so its nested types and aliases hide outer
+  names as in a type that is not a template (`template_nondependent_base`
+  port).
 - **Pack bases.** `this: Ts...` declares one base per pack element, and
   `Ts... = ts...;` initializes or assigns each from the matching element of
   `ts`; any other value, `Ts... = (k);`, sets every base from it.

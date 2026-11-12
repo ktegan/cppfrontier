@@ -1,0 +1,32 @@
+// Source: Cpp1 [temp.dep.type]: in a type template, a base whose template
+// arguments name no template parameter and no member of a type template,
+// `b<int>`, is not dependent, so its alias `Small` hides the namespace's
+// concept `Small` as in a type that is not a template; `x is Small` tests
+// the alias. `b<std::vector<X>>` is dependent, so `x is Small` in `g` tests
+// the concept, as does `h`, whose base is the alias template `B<X>`.
+Small: <T> concept = sizeof(T) <= 2u;
+b: @struct <U> type = {
+    Small: type == int;
+    p: int = 5;
+    q: U = ();
+}
+e: @struct <X> type = {
+    this: b<int> = ();
+    tests: (this, x: _) -> bool = x is Small;
+    sum: (this) -> X = p + 1;
+}
+g: @struct <X> type = {
+    this: b<std::vector<X>> = ();
+    tests: (this, x: _) -> bool = x is Small;
+}
+B: <X> type == b<X>;
+h: @struct <X> type = {
+    this: B<X> = ();
+    tests: (this, x: _) -> bool = x is Small;
+}
+main: () = {
+    y: e<int> = ();
+    z: g<int> = ();
+    w: h<long> = ();
+    std::cout << y.tests(1) << y.tests('a') << z.tests('a') << w.tests('a') << " " << y.sum() << "\n";
+}
