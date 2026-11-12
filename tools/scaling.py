@@ -33,7 +33,8 @@ inputs = {
     'comparisons': 'f: (xs...: bool) = { }\n' + body(['a := 1;', 'b := 2;',
                                                       'f(' + ', '.join(['a<b'] * 8000) + ');']),
     # Type parsing per `*`.
-    'pointers': 'f: (p: ' + '*' * 8000 + 'int) = { }\nmain: () = { }\n',
+    'pointers': ''.join(f'f{i}: (p: ' + '*' * 200 + 'int) = { }\n' for i in range(40)) +
+                'main: () = { }\n',
     # Moving a later type ahead of each type that names it.
     'type-chain': ''.join(f'T{i}: type = {{ public p: *T{i + 1} = unchecked_cast<*T{i + 1}>(nullptr); '
                           f'public q: *T{max(i - 1, 0)} = unchecked_cast<*T{max(i - 1, 0)}>(nullptr); }}\n'

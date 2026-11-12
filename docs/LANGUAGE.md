@@ -1231,3 +1231,27 @@ leaves open.
   preprocessor directive or an `import` there is diagnosed at that line.
 - **Nested Cpp2.** A Cpp2 declaration nested in a Cpp1 body is left to the
   Cpp1 compiler.
+
+## Limits
+
+- **Nesting depth.** A Cpp2 section nests at most 256 levels deep
+  (`nesting-too-deep`, the only diagnostic then reported for it), counted on
+  its tokens as written, so a function expression is nested where it
+  appears and an interpolation's expression inside its string literal. Each
+  bracket and template argument list is a level for the tokens inside it. So
+  is each operator the parse applies to the result of another: a postfix
+  operator (`.`, a call, a subscript, `++`, `--`, `*`, `&`, `...`, `$`, `~`,
+  `?`), `is` or `as` for each token of its operand, the part between binary
+  operators, and an assignment, `..<`, `..=`, `else` or the `:` of a function
+  expression or typed value for each token of its part of the list or
+  statement, between `,` and `;` or the `}` that ends a statement. So
+  `x.f().g()` nests `x` four levels, a chain of `else if`s one level for each
+  `else`, and `:() = :() = 0` four levels, while binary and prefix operators
+  nest nothing, so `a.f() + b.g()` nests each operand two levels.
+  Statements are likewise nested at most 256 levels deep, braced or not, as
+  in `for r do (x) for s do (y) f(x, y);` (`statement-depth-limit-exceeded`).
+- **Declaration order depth.** A declaration defined ahead of one that names
+  it, and those defined ahead of it in turn, nest at most 256 levels deep
+  (`nesting-too-deep`): so `t0: type == t1; t1: type == t2; ...` may have up
+  to 256 aliases, and so may a chain of constants that a concept or template
+  head names, in any order, or of members of one type.

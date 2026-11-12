@@ -463,6 +463,14 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 These programs are rejected during translation. In most cases upstream emits
 Cpp1 that the Cpp1 compiler rejects, and the item says so.
 
+- A Cpp2 section nested more than 256 levels deep is `nesting-too-deep`,
+  counting each bracket, template argument list and chained operator, so an
+  `else if` chain of more than 256 links or a chain of more than 128 UFCS
+  calls is rejected ([LANGUAGE.md](LANGUAGE.md#limits)). Upstream translates
+  such chains, and overflows its stack on brackets nested a few thousand
+  levels deep. Declarations defined ahead of those that name them also nest
+  at most 256 levels deep; upstream emits them in source order, where the
+  Cpp1 compiler rejects the uses before them.
 - A namespace, type or type template parameter named `cpp2` or `std`, other
   than a namespace at file scope, is `reserved-namespace-name`; upstream
   emits it, and the `cpp2::` and `std::` names of the code it hides do not

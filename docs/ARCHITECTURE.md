@@ -12,6 +12,7 @@ source bytes
   -> source_text: immutable text plus mixed-mode line categories
   -> validate_preprocessor, validate_cpp1_braces: unmatched `#else`/`#endif`, Cpp1 `}`
   -> tokenize: tokens for each bounded Cpp2 section
+  -> validate_nesting_depth: a section nested too deep is reported and skipped
   -> extract_function_expressions: unnamed functions become generated declarations
   -> validate_cpp2: source-form diagnostics for unsupported Cpp2 spellings
   -> parse_cpp2: AST plus parser diagnostics
