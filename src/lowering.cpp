@@ -6253,6 +6253,16 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
                     holds_unmoved = true;
                 }
             }
+            // And a type it holds whole through an alias, which moves only
+            // with its declaration.
+            for (const auto& name : is_type(*object) ? alias_held_names(names) : std::set<std::string>{}) {
+                const auto [first, last] = entries.objects.equal_range(name);
+                for (auto item = first; item != last && !holds_unmoved; ++item) {
+                    const auto& other = item->second;
+                    holds_unmoved = is_type(*other.object) && not_yet_defined(*other.object) &&
+                        !self(self, other);
+                }
+            }
             pop_holder(*object);
             if (holds_unmoved) return false;
             // A constexpr function cannot call a function whose result type is
@@ -6369,6 +6379,8 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             std::erase_if(names, [&](const auto& name) { return own.contains(name); });
         }
         if (!is_type(user) && !is_namespace(user)) names.merge(called_operators(user));
+        // A type needs complete the types it holds whole through an alias.
+        if (is_type(user)) names.merge(alias_held_names(complete_names(user)));
         for (const auto& name : names) {
             for (auto [entry, last] = entries.objects.equal_range(name); entry != last; ++entry) {
                 const auto& value = *entry->second.object;
