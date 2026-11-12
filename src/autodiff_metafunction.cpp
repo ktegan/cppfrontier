@@ -1039,6 +1039,14 @@ public:
         return {term.to_string(), "", "", false};
     }
 
+    // The derivative of variable `name`, which is a member of `this` derivative for a
+    // data member.
+    auto member_derivative(const std::string& name, const std::string& suffix) -> std::string {
+        const auto* variable = ctx.find_variable_declaration(name);
+        return (variable != nullptr && variable->is_member ? "this" + suffix + "." : "") + name +
+            suffix;
+    }
+
     auto handle_function_call(const postfix_form& form, bool has_return) -> void {
         const auto& terms = form.terms;
         auto is_func = true;
@@ -1061,8 +1069,8 @@ public:
         auto args = std::vector<names>{};
         if (terms.size() != 1) {
             object = form.primary.to_string();
-            object_d = object + ctx.fwd_suffix;
-            object_b = object + ctx.rws_suffix;
+            object_d = member_derivative(object, ctx.fwd_suffix);
+            object_b = member_derivative(object, ctx.rws_suffix);
         }
         else {
             function_name = form.primary.to_string();
@@ -1548,7 +1556,7 @@ private:
                       value.to_string());
         }
         auto access = form.primary.to_string();
-        auto access_d = access + ctx.fwd_suffix;
+        auto access_d = member_derivative(access, ctx.fwd_suffix);
         for (const auto& term : form.terms) {
             const auto name = term.value.to_string();
             access += term.op + name;
