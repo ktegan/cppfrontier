@@ -269,6 +269,8 @@ set_tests_properties(scaling PROPERTIES LABELS scaling TIMEOUT 900)
 
 # Programs ported by hand from Cpp1 material (label `ports`); see tests/ports/README.md.
 file(GLOB_RECURSE CPPFRONTIER_PORTS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/ports/*.cpp2)
+# A `.tu.cpp2` file is a translation unit that a port links (`// link:`).
+list(FILTER CPPFRONTIER_PORTS EXCLUDE REGEX "\\.tu\\.cpp2$")
 foreach(port ${CPPFRONTIER_PORTS})
   file(RELATIVE_PATH port_name ${CMAKE_CURRENT_SOURCE_DIR}/tests/ports ${port})
   string(REGEX REPLACE "\\.cpp2$" "" port_name ${port_name})

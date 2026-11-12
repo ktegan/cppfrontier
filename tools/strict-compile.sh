@@ -197,7 +197,7 @@ check() {
     n=ports/$(realpath --relative-to="$REPO/tests/ports" "${f%.cpp2}"); fi
   dir=$OUT/$n; mkdir -p "$dir"; cd "$dir" || return
   result() { echo "$1 $n${2:+: $2}" > "$OUT/${n//\//-}.result"; }
-  base=$(basename "$f" .cpp2) std=c++23 tflags=() defines=() status_expected=0
+  base=$(basename "$f" .cpp2) std=c++23 tflags=() defines=() status_expected=0 links=()
   if [ "$kind" = reg ]; then
     src=$R
     if [[ " ${REWRITTEN:-} " == *" $n "* ]]; then
@@ -214,12 +214,20 @@ check() {
     std=$(setting cxx-std); std=${std:-c++23}
     read -ra tflags <<< "$(setting flags)"
     status_expected=$(setting exit); status_expected=${status_expected:-0}
+    mapfile -t links < <(sed -n 's|^[[:space:]]*// link:[[:space:]]*||p' "$f")
   fi
   if ! (cd "$src" && timeout 60 "$BIN" "${tflags[@]}" "$base.cpp2" -o "$dir/test.cpp") > tr 2>&1; then
     result tfail "$(grep -m1 ': error:' tr)"; return
   fi
-  # The .h2 headers a port includes, translated beside test.cpp, as tools/run-port.sh does.
-  pending=("$f") translated=()
+  # The translation units a port links and the .h2 headers they include,
+  # translated beside test.cpp, as tools/run-port.sh does.
+  units=(test.cpp) pending=("$f") translated=()
+  for link in "${links[@]}"; do
+    if ! timeout 60 "$BIN" "${tflags[@]}" "$src/$link" > tr 2>&1; then
+      result tfail "$(grep -m1 ': error:' tr)"; return
+    fi
+    units+=("${link%2}") pending+=("$src/$link")
+  done
   while [ "$kind" != reg ] && (( ${#pending[@]} )); do
     file=${pending[0]} pending=("${pending[@]:1}")
     for header in $(sed -n 's|^[[:space:]]*#[[:space:]]*include[[:space:]]*"\([^"]*\.h2\)".*|\1|p' "$file"); do
@@ -231,7 +239,7 @@ check() {
       fi
     done
   done
-  if ! timeout 120 $CXX $FLAGS -std=$std "${defines[@]}" -I"$RUNTIME" -I"$src" -x c++ test.cpp -o test.exe 2> cc; then
+  if ! timeout 120 $CXX $FLAGS -std=$std "${defines[@]}" -I"$RUNTIME" -I"$src" -x c++ "${units[@]}" -o test.exe 2> cc; then
     result cfail "$(grep -m1 'error' cc)"; return
   fi
   # Warnings, each marked by whether upstream's Cpp1 has the same one.
@@ -285,7 +293,8 @@ elif [ $# -gt 0 ]; then
   done
 else
   ls "$R"/pure2-*.cpp2 "$R"/mixed-*.cpp2 | grep -v -- '-error\.cpp2$' | sed 's/^/reg:/'
-  grep -rL --include='*.cpp2' '// expect-error:' "$REPO/tests/ports" | sort | sed 's/^/port:/'
+  grep -rL --include='*.cpp2' --exclude='*.tu.cpp2' '// expect-error:' "$REPO/tests/ports" |
+    sort | sed 's/^/port:/'
 fi > programs.txt
 xargs -P "${JOBS:-4}" -I{} bash -c 'check {}' < programs.txt
 

@@ -79,6 +79,10 @@ struct lowering_options final : cpp1_expression_options {
     // A function definition that is the function's first declaration, which
     // carries its default arguments.
     bool first_declaration = false;
+    // The output is a header, so a function defined outside its class and a
+    // namespace-scope object are `inline`, to be defined in every translation
+    // unit that includes it.
+    bool inline_definitions = false;
 };
 
 namespace {
@@ -2609,9 +2613,10 @@ auto postfix_counterpart(const ir_declaration& declaration) -> std::optional<ir_
 }
 
 auto render_postfix_signature(const ir_declaration& postfix, const scope_model* scopes,
-                              std::string_view qualifier = {})
+                              std::string_view qualifier = {}, bool is_inline = false)
     -> std::string {
-    return render_template_prefix(postfix, scopes) + (postfix.is_constexpr ? "constexpr " : "") +
+    return render_template_prefix(postfix, scopes) + (is_inline ? "inline " : "") +
+        (postfix.is_constexpr ? "constexpr " : "") +
         render_function_signature(postfix, false, qualifier) +
         render_function_constraint(postfix, scopes);
 }
@@ -2913,6 +2918,23 @@ auto is_deferred_object(const ir_declaration& declaration) -> bool {
         !declaration.type.is_wildcard() &&
         (declaration.scope == declaration_scope::file ||
          declaration.scope == declaration_scope::namespace_scope);
+}
+
+// Whether a definition in a header is `inline`: a function defined outside its
+// class, other than `main`, or an object at namespace scope that is not
+// already `inline constexpr`.
+auto is_inline_in_header(const ir_declaration& declaration, member_mode mode,
+                         std::string_view lambda_head) -> bool {
+    const auto at_namespace_scope = declaration.scope == declaration_scope::file ||
+        declaration.scope == declaration_scope::namespace_scope;
+    if (declaration.kind == declaration_kind::object) {
+        return at_namespace_scope && declaration.alias.empty();
+    }
+    return declaration.kind == declaration_kind::function && lambda_head.empty() &&
+        !is_function_expression_name(declaration.name) &&
+        (mode == member_mode::definition ||
+         (mode == member_mode::inline_body && at_namespace_scope)) &&
+        !declaration.is_entry_point;
 }
 
 // Whether a type member function is defined outside its type in `declaration`
@@ -3225,6 +3247,9 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         !is_defined_out_of_line(declaration, expression_options)) {
         mode = member_mode::inline_body;
     }
+    const auto inline_prefix = std::string{
+        std::exchange(expression_options.inline_definitions, false) &&
+        is_inline_in_header(declaration, mode, lambda_head) ? "inline " : ""};
     if (expression_options.scopes != nullptr) {
         expression_options = options_at(expression_options,
                                         expression_options.scopes->inside(declaration.symbol));
@@ -3241,8 +3266,8 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
     switch (declaration.special_member) {
     case ir_declaration::special_member_kind::default_constructor:
         if (mode == member_mode::definition) {
-            return std::string{qualifier} + render_name(declaration.special_member_owner) +
-                "() {}";
+            return inline_prefix + std::string{qualifier} +
+                render_name(declaration.special_member_owner) + "() {}";
         }
         return "explicit " + render_name(declaration.special_member_owner) +
             (mode == member_mode::declaration ? "();" : "() {}");
@@ -3269,7 +3294,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
     case ir_declaration::special_member_kind::converting_assignment:
         break;
     case ir_declaration::special_member_kind::destructor: {
-        auto result = (declaration.is_constexpr ? "constexpr " : "") +
+        auto result = inline_prefix + (declaration.is_constexpr ? "constexpr " : "") +
             render_function_signature(declaration, false,
                 mode == member_mode::definition ? qualifier : std::string_view{});
         if (mode == member_mode::declaration) {
@@ -3287,8 +3312,10 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         add_function_contracts(declaration, false, anchor, body, expression_options);
         add_function_contracts(declaration, true, anchor, body, expression_options);
         if (declaration.function_statements) {
+            auto statement_options = expression_options;
+            statement_options.anchor = &anchor;
             render_statements(declaration.function_statements->statements, body, 1,
-                              expression_options);
+                              statement_options);
         }
         else if (!declaration.body.empty()) {
             auto body_options = expression_options;
@@ -3361,7 +3388,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
               declaration.special_member == ir_declaration::special_member_kind::none));
         auto result = !lambda_head.empty() ? lambda_head
             : render_template_prefix(declaration, scopes, with_defaults) + nodiscard_prefix(declaration) +
-                (is_static ? "static " : "") + (declaration.is_constexpr ? "constexpr " : "") +
+                inline_prefix + (is_static ? "static " : "") + (declaration.is_constexpr ? "constexpr " : "") +
                 render_function_signature(declaration, with_defaults, definition_qualifier,
                                           scopes);
         if (lambda_head.empty()) result += render_function_constraint(declaration, scopes);
@@ -3922,12 +3949,12 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         const auto name = render_name(declaration.name);
         if (declaration.is_lazy) {
             return render_template_prefix(declaration, scopes) + render_constraint(declaration, scopes) +
-                render_lazy_declarator(declaration.type, name) +
+                inline_prefix + render_lazy_declarator(declaration.type, name) +
                 render_lazy_initializer(declaration.type, declaration.body, expression_options) +
                 ";";
         }
         auto result = render_template_prefix(declaration, scopes) + render_constraint(declaration, scopes) +
-            (declaration.type.is_wildcard()
+            inline_prefix + (declaration.type.is_wildcard()
                 ? render_deduced_type(declaration.type) + " " + name
                 : render_cpp1_type_declaration(declaration.type, name)) +
             (declaration.body.empty() ? ";" : " " +
@@ -4039,6 +4066,8 @@ auto render_declaration(const ir_declaration& declaration,
         !is_defined_out_of_line(declaration, expression_options)) {
         mode = member_mode::inline_body;
     }
+    const auto is_inline = expression_options.inline_definitions &&
+        is_inline_in_header(declaration, mode, expression_options.lambda_head);
     // An out-of-line definition repeats the template heads of its enclosing types.
     auto result = line_text{mode == member_mode::definition ? std::string{heads} : std::string{}};
     result.append(
@@ -4053,10 +4082,10 @@ auto render_declaration(const ir_declaration& declaration,
         }
         if (mode == member_mode::definition) {
             result += "\n\n" + std::string{heads} +
-                render_postfix_signature(*postfix, scopes, qualifier);
+                render_postfix_signature(*postfix, scopes, qualifier, is_inline);
         }
         else {
-            result += "\n" + render_postfix_signature(*postfix, scopes);
+            result += "\n" + render_postfix_signature(*postfix, scopes, {}, is_inline);
         }
         result += " { auto ret = " +
             postfix_operand(*postfix) + "; " + postfix->name.substr(8) + postfix_operand(*postfix) +
@@ -4418,6 +4447,7 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     expression_options.check_subscripts = options.check_subscripts;
     expression_options.check_null_dereference = options.check_null_dereference;
     expression_options.check_comparisons = options.check_comparisons;
+    expression_options.inline_definitions = !options.header_guard.empty();
     expression_options.experiments = options.experiments;
     auto try_hoists = try_hoisting{};
     if (options.experiments.enabled("try-operator")) expression_options.try_hoists = &try_hoists;

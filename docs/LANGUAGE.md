@@ -1149,6 +1149,10 @@ leaves open.
   translator reads only its input, so "declared here" and "this translation
   unit" exclude an included `.h2` header, whose declarations are known as
   Cpp1 ones are ([TYPE_INFORMATION.md](TYPE_INFORMATION.md#included-h2-headers)).
+- **Headers.** In a header (an output named `x.h`, as for `x.h2`), every
+  function defined outside its class, other than `main`, and every
+  namespace-scope object is `inline`, so each translation unit that includes
+  the header may define it and the program has one of each.
 - **`#if` branches.** Each branch of an `#if` counts Cpp1 braces from the
   depth at the `#if`, and the first branch's set the depth after the
   `#endif`, as if it were taken. Cpp2 declarations inside `#if` branches are
