@@ -1166,7 +1166,8 @@ private:
                 if (is_as_literal(node.children[0])) {
                     return as + type + ", " + raw(node.children[0]) + ">()";
                 }
-                return as + type + ">(" + render(node.children[0]) + ")";
+                return as + type + ">(" + render(node.children[0]) +
+                    (options_.constant ? " CPP2_SOURCE_LOCATION_NONE_AS)" : ")");
             }
             if (raw(node.children[1]) == "_") return "true";
             if (const auto subject = subject_type(node.children[0])) {
@@ -1424,11 +1425,10 @@ private:
             const auto guard = parts.guard != nullptr ? render(*parts.guard) : std::string{};
             bound_names_.resize(bound_names_.size() - names.size());
             // The value is used when it initializes the result as `return` does,
-            // as a parameter of the result type. A requires-expression outside
-            // a template cannot hold a lambda that captures, so there a value
-            // holding one is only checked for convertibility.
-            const auto returns = "if constexpr( " + (holds_capture(*parts.value) &&
-                    (options_.scopes == nullptr || !options_.scopes->in_template(options_.point))
+            // as a parameter of the result type. A requires-expression cannot
+            // hold a lambda that captures, so a value holding one is only
+            // checked for convertibility.
+            const auto returns = "if constexpr( " + (holds_capture(*parts.value)
                 ? "std::is_convertible_v<CPP2_TYPEOF((" + checked + "))," + type + ">"
                 : "requires (void (&__cpp2_result)(" + type + ")) { __cpp2_result(" + checked +
                       "); }") + " ) return " + value + ";";
@@ -1692,7 +1692,9 @@ private:
     // the member can be meant when `f` finds an object whose initializer this
     // is (#550, #863, #864), or a local of a function outside the enclosing
     // function expression, which cannot name it, or when `f<T>` names an
-    // object, which is not a template (#889).
+    // object, which is not a template (#889), or when `f` finds member
+    // functions with `this` of an enclosing type, none of which takes `x,
+    // args`: `f(x, args)` could only call one of them.
     [[nodiscard]] auto call_kind_of(const expression& node) const -> call_kind {
         const auto& callee = node.children.front();
         if (callee.kind != expression_kind::member || token(callee.op) != "." ||
@@ -1725,6 +1727,13 @@ private:
             (found->kind == kind::object || found->kind == kind::parameter ||
              found->kind == kind::statement_parameter)) {
             return call_kind::member_template;
+        }
+        const auto expands = std::any_of(node.children.begin() + 1, node.children.end(),
+            [&](const expression& argument) {
+                return argument.kind == expression_kind::postfix && token(argument.op) == "...";
+            });
+        if (!expands && options_.scopes->no_member_takes(*found, node.children.size())) {
+            return templated ? call_kind::member_template : call_kind::member;
         }
         return call_kind::ufcs;
     }
@@ -1768,22 +1777,27 @@ private:
             const auto separator = last_separator(member);
             const auto overloads = separator ? member_function_overloads(member)
                                              : receiver_kind::none;
-            // Where the call is a member call, so is one of overloads of both kinds.
+            // The qualifier ends at the last `::` outside template arguments.
+            auto end = std::size_t{0};
+            auto depth = 0;
+            for (auto index = std::size_t{0}; separator && index + 1 < name.size(); ++index) {
+                if (name[index] == '<') ++depth;
+                else if (name[index] == '>') --depth;
+                else if (depth == 0 && name.compare(index, 2, "::") == 0) end = index;
+            }
+            // Where the call is a member call, so is one of overloads of both kinds;
+            // `x.N::template f<T>()`, since `x` may be dependent.
             if (separator && (overloads == receiver_kind::all ||
                               (overloads == receiver_kind::some && options_.member_calls) ||
                               names_base_member(member, *separator))) {
+                const auto last = name.substr(end + 2);
+                if (last.find('<') != std::string::npos && !last.starts_with("template ")) {
+                    name.insert(end + 2, "template ");
+                }
                 return object + "." + name + "(" + call_arguments(node, false) + ")";
             }
             // Member and non-member overloads: the call tries each, as upstream.
             if (overloads == receiver_kind::some) {
-                // The qualifier ends at the last `::` outside template arguments.
-                auto end = std::size_t{0};
-                auto depth = 0;
-                for (auto index = std::size_t{0}; index + 1 < name.size(); ++index) {
-                    if (name[index] == '<') ++depth;
-                    else if (name[index] == '>') --depth;
-                    else if (depth == 0 && name.compare(index, 2, "::") == 0) end = index;
-                }
                 const auto qualifier = name.substr(0, end);
                 const auto nonlocal = options_.nonlocal || requirements_ > 0 ? "_NONLOCAL" : "";
                 return (has_template_arguments(member)
@@ -2087,7 +2101,7 @@ private:
                 continue;
             }
             auto text = texts[index];
-            if ((op == "/" || op == "%") && options_.check_division_by_zero) {
+            if ((op == "/" || op == "%") && options_.check_division_by_zero && !options_.constant) {
                 text = checked_denominator(result, operand, text);
             }
             result += leading(node.children[index - 1].last) + op + leading(operand.first) + text;
@@ -2103,7 +2117,7 @@ private:
         if (options_.check_arithmetic) {
             if (auto chain = render_checked_arithmetic(node, texts)) return *std::move(chain);
         }
-        if (options_.check_division_by_zero) {
+        if (options_.check_division_by_zero && !options_.constant) {
             // The numerator is everything before the operator: `a * b / c` divides `a * b`.
             auto numerator = texts.front();
             for (auto index = std::size_t{1}; index < node.children.size(); ++index) {
@@ -2133,21 +2147,13 @@ private:
                 if (!reassigned && value.kind == expression_kind::group && value.children.empty()) {
                     return cpp1_identifier(name) + ".construct()";
                 }
-                // A list, and a literal of arithmetic type, is converted before it
-                // is forwarded, so a constant such as `42` does not narrow and a
-                // list initializes an aggregate; a list constructs the object from
-                // a returned prvalue and another single value initializes it in
+                // A list, and a value of arithmetic type, is converted before it is
+                // forwarded, so a constant such as `42` or `sizeof(T)` does not narrow
+                // and a list initializes an aggregate; a list constructs the object
+                // from a returned prvalue and another single value initializes it in
                 // place, either of which needs no copy or move constructor.
-                const auto has_literal = std::any_of(
-                    tokens_->begin() + static_cast<std::ptrdiff_t>(value.first),
-                    tokens_->begin() + static_cast<std::ptrdiff_t>(value.last),
-                    [](const expression_token& token) {
-                        return token.kind == expression_token_kind::number ||
-                            token.kind == expression_token_kind::character ||
-                            token.kind == expression_token_kind::string;
-                    });
                 if (!parameter->type.empty() && (value.kind == expression_kind::group ||
-                        (has_literal && is_arithmetic_type(parameter->type) && !reassigned))) {
+                        (is_arithmetic_type(parameter->type) && !reassigned))) {
                     text = "std::type_identity_t<" +
                         parameter->type + ">{" +
                         (value.kind == expression_kind::group ? text.substr(1, text.size() - 2)

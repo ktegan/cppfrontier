@@ -886,8 +886,8 @@ public:
             return;
         }
         // A declared function takes a derivative for each active parameter: a passive argument
-        // of one passes a copy with a zero derivative, and an active argument of a passive
-        // one passes none.
+        // of one passes a copy, converted as an argument is, with a zero derivative, and an
+        // active argument of a passive one passes none.
         if (const auto parameters = callee_parameters(object, function_name);
             parameters && parameters->size() == args.size()) {
             for (std::size_t index = 0; index < args.size(); ++index) {
@@ -897,7 +897,7 @@ public:
                 if (!active) arg.active = false;
                 if (!active || arg.active || ctx.get_fwd_ad_type(type) != ctx.fwd_ad_type) continue;
                 auto handler = expression_handler{ctx};
-                handler.primal_expr = arg.primal;
+                handler.primal_expr = "unchecked_narrow<" + type + ">(" + arg.primal + ")";
                 handler.fwd_expr = "()";
                 const auto temporary = ctx.gen_temporary();
                 handler.gen_declaration(temporary, type);

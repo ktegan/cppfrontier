@@ -147,7 +147,9 @@ struct cpp1_expression_options {
     // The text is a `requires` clause or part of a type, which is a constant
     // or unevaluated, so a chained comparison repeats its middle operands
     // instead of holding them in a lambda, which differs in each declaration
-    // of a template.
+    // of a template. A division is not checked, since dividing by zero is not
+    // a constant, and an `as` passes no source location, a default argument
+    // that Clang cannot mangle in a template's signature.
     bool constant = false;
     // Name lookup for the rendered text, which appears at `point`.
     const scope_model* scopes = nullptr;

@@ -122,6 +122,8 @@ struct mention final {
     std::vector<std::pair<const expression*, const expression*>> alternatives;
     // The call whose callee is this unqualified name, `f()`.
     const expression* callee_of = nullptr;
+    // The names bound where the mention is, which it does not name.
+    std::vector<std::string_view> bound;
 
     [[nodiscard]] auto name() const -> const std::string& { return text->tokens[token].text; }
 };
@@ -150,6 +152,10 @@ auto for_each_mention(const expression_text& text, const Visit& visit,
     // The inspect expressions being walked, and the alternative values.
     auto inspects = std::vector<const expression*>{};
     auto alternatives = std::vector<std::pair<const expression*, const expression*>>{};
+    // The names bound by the enclosing for-comprehensions (experiment
+    // `comprehension`), inspect alternatives (experiment `patterns`) and
+    // earlier pattern tests of a condition (experiment `condition-bindings`).
+    auto bound = std::vector<std::string_view>{};
     const auto report = [&](std::size_t index, const context& where, bool function_name) {
         auto path = prefix;
         path.push_back(index);
@@ -165,12 +171,8 @@ auto for_each_mention(const expression_text& text, const Visit& visit,
         }
         visit(mention{&text, index, std::move(path), where.role, where.compile_time,
                       where.expanded, function_name, capture, where.call, where.argument,
-                      where.spread, subjects > 0, alternatives, where.callee_of});
+                      where.spread, subjects > 0, alternatives, where.callee_of, bound});
     };
-    // The names bound by the enclosing for-comprehensions (experiment
-    // `comprehension`), inspect alternatives (experiment `patterns`) and
-    // earlier pattern tests of a condition (experiment `condition-bindings`).
-    auto bound = std::vector<std::string_view>{};
     const auto walk = [&](const auto& self, const expression& node, const context& where) -> void {
         // A context that is not a whole argument, callee or assignment target.
         const auto plain = context{where.compile_time, where.expanded};

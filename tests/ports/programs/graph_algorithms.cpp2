@@ -55,7 +55,7 @@ graph: <K> type = {
         out: std::vector<K> = ();
         q: std::deque<K> = ();
         q.push_back(start);
-        seen.insert(start);
+        _ = seen.insert(start);
         while !q.empty() {
             k := q.front();
             q.pop_front();
@@ -116,7 +116,7 @@ graph: <K> type = {
 
     components: (this) -> int = {
         parent: std::map<K, K> = ();
-        for order do (k) { parent.insert_or_assign(k, k); }
+        for order do (k) { _ = parent.insert_or_assign(k, k); }
         root := :(copy k: K) -> K = {
             p := parent&$;
             while p*.at(k) != k { k = p*.at(k); }
@@ -126,7 +126,7 @@ graph: <K> type = {
             for neighbors(k) do (e) {
                 a := root(k);
                 b := root(e.to);
-                if a != b { parent.insert_or_assign(a, b); }
+                if a != b { _ = parent.insert_or_assign(a, b); }
             }
         }
         n := 0;

@@ -4318,11 +4318,13 @@ auto distinct_types_of(const ir_program& program) -> std::map<symbol_id, std::st
     return result;
 }
 
-// Calls `visit(text, span, point)` with each expression text of `program`:
-// statements, contracts and expression bodies, with the statement or
-// declaration that holds it and the scope point it is evaluated at.
+// Calls `visit(text, span, point)` with each expression text of
+// `declaration`, not of its members: statements, contracts and an expression
+// body, with the statement or declaration that holds it and the scope point
+// it is evaluated at. A body in `checked` is not visited, and is added to it.
 template<class Visit>
-auto visit_texts(const ir_program& program, const scope_model& scopes, const Visit& visit)
+auto visit_declaration_texts(const ir_declaration& declaration, const scope_model& scopes,
+                             const Visit& visit, std::set<const function_body*>& checked)
     -> void {
     auto point = scope_point{};
     const auto check = [&](const parsed_expression& text, source_span span) {
@@ -4366,27 +4368,35 @@ auto visit_texts(const ir_program& program, const scope_model& scopes, const Vis
             }
         }, value.form);
     };
+    if (!declaration.is_generated) {
+        for (const auto& contract : declaration.contracts) {
+            point = scopes.inside(declaration.symbol);
+            check_contract(contract, declaration.span);
+        }
+    }
+    if (declaration.function_statements) {
+        if (checked.insert(declaration.function_statements.get()).second) {
+            ir_detail::visit_statements(declaration.function_statements->statements,
+                                        check_statement);
+        }
+    }
+    else if (!declaration.is_generated && !declaration.body.empty() &&
+             (declaration.kind == declaration_kind::object ||
+              declaration.kind == declaration_kind::function)) {
+        point = scopes.inside(declaration.symbol);
+        check(expression_body_text(declaration.body), declaration.span);
+    }
+}
+
+// Calls `visit(text, span, point)` with each expression text of `program`, as
+// `visit_declaration_texts` does.
+template<class Visit>
+auto visit_texts(const ir_program& program, const scope_model& scopes, const Visit& visit)
+    -> void {
     // A generated member may share its source member's body, which is visited once.
     auto checked = std::set<const function_body*>{};
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
-        if (!declaration.is_generated) {
-            for (const auto& contract : declaration.contracts) {
-                point = scopes.inside(declaration.symbol);
-                check_contract(contract, declaration.span);
-            }
-        }
-        if (declaration.function_statements) {
-            if (checked.insert(declaration.function_statements.get()).second) {
-                ir_detail::visit_statements(declaration.function_statements->statements,
-                                            check_statement);
-            }
-        }
-        else if (!declaration.is_generated && !declaration.body.empty() &&
-                 (declaration.kind == declaration_kind::object ||
-                  declaration.kind == declaration_kind::function)) {
-            point = scopes.inside(declaration.symbol);
-            check(expression_body_text(declaration.body), declaration.span);
-        }
+        visit_declaration_texts(declaration, scopes, visit, checked);
     });
 }
 
@@ -4758,6 +4768,148 @@ auto check_own_initializers(const ir_program& program, const scope_model& scopes
     });
 }
 
+// Rejects a capture that names a parameter or local of its own function
+// expression, or of a function outside an enclosing function expression,
+// neither of which is in scope where the capture is evaluated, and a capture
+// of a member function, `x.f$()`, or of a type, namespace or concept declared
+// here, none of which is a value.
+auto check_capture_scopes(const ir_program& program, const scope_model& scopes,
+                          const known_types& types, std::vector<diagnostic>& diagnostics)
+    -> void {
+    const auto key = [](source_position at) { return std::pair{at.line, at.column}; };
+    // A function expression written in another's capture, `(:() = x$;)$`, is
+    // evaluated where that capture is.
+    auto captured_in = std::unordered_map<std::string_view, const ir_declaration*>{};
+    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
+        if (!is_function_expression_name(declaration.name)) return;
+        const auto* expression = find_function_expression(program.function_expressions,
+                                                          declaration.name);
+        if (expression == nullptr) return;
+        for (const auto& capture : expression->captures) {
+            for (const auto& token : capture.expression.tree().tokens) {
+                if (is_function_expression_name(token.text)) captured_in[token.text] = &declaration;
+            }
+        }
+    });
+    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
+        if (!is_function_expression_name(declaration.name)) return;
+        const auto* expression = find_function_expression(program.function_expressions,
+                                                          declaration.name);
+        if (expression == nullptr || expression->captures.empty()) return;
+        const auto* written_in = &declaration;
+        for (auto found = captured_in.find(declaration.name); found != captured_in.end();
+             found = captured_in.find(written_in->name)) {
+            written_in = found->second;
+        }
+        const auto outside = scopes.outside(written_in->symbol);
+        // The names that a binding in the body's expressions hides where each
+        // capture's name `_N` is mentioned: a for-comprehension's, an inspect
+        // alternative's or a pattern test's.
+        auto hidden = std::unordered_map<std::string_view, std::vector<std::string_view>>{};
+        auto checked = std::set<const function_body*>{};
+        visit_declaration_texts(declaration, scopes,
+            [&](const parsed_expression& text, source_span, scope_point) {
+                for_each_mention(text.tree(), [&](const mention& value) {
+                    if (value.bound.empty()) return;
+                    auto& names = hidden[value.name()];
+                    names.insert(names.end(), value.bound.begin(), value.bound.end());
+                });
+            }, checked);
+        for (const auto& capture : expression->captures) {
+            const auto& tree = capture.expression.tree();
+            if (tree.root.children.size() == 1 &&
+                tree.root.children.front().kind == expression_kind::member) {
+                const auto& member = tree.root.children.front();
+                const auto object = types.type_of(tree, member.children[0], outside);
+                const auto* type = object ? types.declared_type(*object) : nullptr;
+                const auto* found = type != nullptr && is_single_name(member.children[1])
+                    ? scopes.member(*type, tree.tokens[member.children[1].first].text) : nullptr;
+                if (found != nullptr && found->kind == scope_model::entry_kind::function) {
+                    const auto& written = capture.expression.source();
+                    auto object_text = written.substr(0, written.rfind('.'));
+                    while (!object_text.empty() && object_text.back() == ' ') object_text.pop_back();
+                    diagnostics.push_back({"invalid-capture", diagnostic_severity::error,
+                        token_span(capture.expression, member.first, declaration.span),
+                        "'" + written + "' is a member function, which a '$' capture cannot "
+                        "copy - capture the object, '" + object_text + "$." + found->name +
+                        "()', or the result of the call, '" + written + "()$'"});
+                    continue;
+                }
+            }
+            if (tree.root.children.size() == 1 && is_single_name(tree.root.children.front())) {
+                const auto& name = tree.tokens[tree.root.children.front().first].text;
+                const auto* found = scopes.lookup(name, outside);
+                if (found != nullptr) found = scopes.resolve(*found);
+                if (found != nullptr && found->kind == scope_model::entry_kind::function &&
+                    scopes.enclosing_type({found->scope, found->ordinal}) != nullptr &&
+                    scopes.overload_has_this(*found)) {
+                    diagnostics.push_back({"invalid-capture", diagnostic_severity::error,
+                        token_span(capture.expression, 0, declaration.span),
+                        "'" + name + "' is a member function, which a '$' capture cannot copy - "
+                        "call it, '" + name + "()', or capture the result of the call, '" +
+                        name + "()$'"});
+                    continue;
+                }
+                using enum scope_model::entry_kind;
+                if (found != nullptr &&
+                    (found->kind == type || found->kind == namespace_node ||
+                     found->kind == concept_declaration)) {
+                    diagnostics.push_back({"invalid-capture", diagnostic_severity::error,
+                        token_span(capture.expression, 0, declaration.span),
+                        "'" + name + "' is not a value, which a '$' capture copies - use '" +
+                        name + "' without '$'"});
+                    continue;
+                }
+            }
+            auto reported = false;
+            if (const auto found = hidden.find(capture.name); found != hidden.end()) {
+                for_each_mention(capture.expression.tree(), [&](const mention& value) {
+                    if (reported || value.function_name ||
+                        std::ranges::find(found->second, value.name()) == found->second.end() ||
+                        scopes.lookup(value.name(), outside) != nullptr) {
+                        return;
+                    }
+                    reported = true;
+                    diagnostics.push_back({"capture-own-name", diagnostic_severity::error,
+                        mention_span(capture.expression, value, declaration.span),
+                        "'" + value.name() + "' is bound in this function expression, but a "
+                        "'$' capture is evaluated where the function expression is written - "
+                        "use '" + value.name() + "' without '$'"});
+                });
+            }
+            for_each_mention(capture.expression.tree(), [&](const mention& value) {
+                if (reported || value.function_name) return;
+                const auto span = mention_span(capture.expression, value, declaration.span);
+                // Where the capture is evaluated, in another function expression,
+                // a local of a function outside that one is not in scope.
+                if (const auto* named = scopes.lookup(value.name(), outside)) {
+                    if (value.compile_time || !scopes.outside_function_expression(*named, outside)) {
+                        return;
+                    }
+                    reported = true;
+                    diagnostics.push_back({"invalid-capture", diagnostic_severity::error, span,
+                        "'" + value.name() + "' is declared in a function outside the function "
+                        "expression where this '$' capture is evaluated - capture it there first, "
+                        "as '" + value.name() + " := " + value.name() + "$;'"});
+                    return;
+                }
+                const auto* entry = scopes.lookup(value.name(),
+                    capture.expression.position_of(0) ? scopes.at(span.begin)
+                                                      : scopes.inside(declaration.symbol));
+                if (entry == nullptr || key(entry->span.begin) < key(declaration.span.begin) ||
+                    key(declaration.span.end) < key(entry->span.end)) {
+                    return;
+                }
+                reported = true;
+                diagnostics.push_back({"capture-own-name", diagnostic_severity::error, span,
+                    "'" + value.name() + "' is declared in this function expression, but a "
+                    "'$' capture is evaluated where the function expression is written - "
+                    "use '" + value.name() + "' without '$'"});
+            });
+        }
+    });
+}
+
 // Rejects a local without an initializer whose type is visibly a reference,
 // which must be bound where it is declared.
 auto check_deferred_references(const ir_program& program, const scope_model& scopes,
@@ -4822,6 +4974,7 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
     // A generated member may share its source member's body, which is analyzed once.
     auto analyzed = std::set<const function_body*>{};
     check_own_initializers(program, scopes, diagnostics);
+    check_capture_scopes(program, scopes, types, diagnostics);
     check_deferred_references(program, scopes, diagnostics);
     check_member_reads(program, scopes, diagnostics);
     check_namespace_object_reads(program, scopes, diagnostics);

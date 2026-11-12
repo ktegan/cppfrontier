@@ -58,15 +58,15 @@ TEST_CASE("@delegate forwards the public functions of a member's type", "[experi
     const auto& cpp1 = result.cpp1;
     // The same signature, `this` passing style and return type as the original.
     CHECK(contains(cpp1, "auto Service::log(cpp2::impl::in<std::string> s) const& -> void  {\n"
-                         "    CPP2_UFCS(log)((*this).inner, s);\n}"));
+                         "    (*this).inner.log(s);\n}"));
     CHECK(contains(cpp1, "auto Service::set_level(cpp2::impl::in<int> l)& -> void  {\n"
-                         "    CPP2_UFCS(set_level)((*this).inner, l);\n}"));
+                         "    (*this).inner.set_level(l);\n}"));
     CHECK(contains(cpp1, "[[nodiscard]] auto Service::take(std::string&& s) const& -> std::string  {\n"
-                         "    return CPP2_UFCS(take)((*this).inner, CPP2_FORWARD(s));\n}"));
+                         "    return (*this).inner.take(CPP2_FORWARD(s));\n}"));
     CHECK(contains(cpp1, "auto Service::twice(auto const& x) const& -> decltype(auto) "
-                         "{ return CPP2_UFCS(twice)((*this).inner, x); }"));
+                         "{ return (*this).inner.twice(x); }"));
     CHECK(contains(cpp1, "auto Service::bump(int& n) const& -> void  {\n"
-                         "    CPP2_UFCS(bump)((*this).inner, n);\n}"));
+                         "    (*this).inner.bump(n);\n}"));
     // A function the type already has is kept; private functions and operators
     // are not forwarded.
     CHECK(contains(cpp1, "auto Service::level() const& -> int { return 42; }"));
@@ -126,9 +126,9 @@ TEST_CASE("several @delegates forward from several members", "[experiments][dele
         "B: type = { h: (this) -> int = 3; }\n"
         "Both: @delegate<a> @delegate<b> type = { a: A = (); b: B = (); }\n");
     REQUIRE_FALSE(result.has_errors());
-    CHECK(contains(result.cpp1, "return CPP2_UFCS(f)((*this).a);"));
-    CHECK(contains(result.cpp1, "return CPP2_UFCS(g)((*this).a);"));
-    CHECK(contains(result.cpp1, "return CPP2_UFCS(h)((*this).b);"));
+    CHECK(contains(result.cpp1, "return (*this).a.f();"));
+    CHECK(contains(result.cpp1, "return (*this).a.g();"));
+    CHECK(contains(result.cpp1, "return (*this).b.h();"));
 }
 
 TEST_CASE("a function two @delegates would forward is ambiguous", "[experiments][delegate]") {
@@ -155,9 +155,9 @@ TEST_CASE("@delegate finds nested, namespaced and later types", "[experiments][d
         "After: type = { f: (this) -> int = 3; g: (this) -> int = 4; }\n");
     for (const auto& issue : result.diagnostics) INFO(issue.message);
     REQUIRE_FALSE(result.has_errors());
-    CHECK(contains(result.cpp1, "return CPP2_UFCS(nested)((*this).n);"));
-    CHECK(contains(result.cpp1, "return CPP2_UFCS(f)((*this).l);"));
-    CHECK_FALSE(contains(result.cpp1, "return CPP2_UFCS(f)((*this).a);"));
+    CHECK(contains(result.cpp1, "return (*this).n.nested();"));
+    CHECK(contains(result.cpp1, "return (*this).l.f();"));
+    CHECK_FALSE(contains(result.cpp1, "return (*this).a.f();"));
 }
 
 TEST_CASE("@delegate diagnoses what it cannot forward", "[experiments][delegate]") {
@@ -220,8 +220,8 @@ TEST_CASE("@delegate forwards through this, with the source's types and template
     REQUIRE_FALSE(result.has_errors());
     const auto& cpp1 = result.cpp1;
     CHECK(contains(cpp1, "auto Service::add(cpp2::impl::in<::lib::Counter::Kind> counter)& "
-                         "-> void  {\n    CPP2_UFCS(add)((*this).counter, counter);\n}"));
+                         "-> void  {\n    (*this).counter.add(counter);\n}"));
     CHECK(contains(cpp1, "auto Service::at(cpp2::impl::in<::lib::Point> p) const& -> ::lib::Point"));
     CHECK(contains(cpp1, "auto Service::pair() const& -> ::lib::Counter::pair_ret"));
-    CHECK(contains(cpp1, "return CPP2_UFCS_TEMPLATE(conv<T>)((*this).counter);"));
+    CHECK(contains(cpp1, "return (*this).counter.template conv<T>();"));
 }

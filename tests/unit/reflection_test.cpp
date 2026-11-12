@@ -528,7 +528,7 @@ TEST_CASE("a move function moves only at the definite last use of that",
         REQUIRE_FALSE(result.has_errors());
         // A use of `that` as a whole keeps the generated defaults copies.
         CHECK(result.cpp1.find(": a{that.a}, b{that.b}, id{that.id}") != std::string::npos);
-        CHECK(result.cpp1.find("auto x {CPP2_UFCS(get)(cpp2::move(that))};") !=
+        CHECK(result.cpp1.find("auto x {cpp2::move(that).get()};") !=
               std::string::npos);
         CHECK(compile_check(result.cpp1));
     }
@@ -924,6 +924,28 @@ TEST_CASE("base types are initialized, copied, and assigned", "[reflection][base
     CHECK(compile_check(result.cpp1));
 }
 
+TEST_CASE("a helper base compares as its member only where the type defaults a comparison",
+          "[reflection][bases][hunt]") {
+    // Clang warns on a defaulted comparison that is deleted, as for a member
+    // without one.
+    const auto result = cppfrontier::translator{}.translate_source(
+        "x: @ordered type = { }\n"
+        "y: @ordered type = {\n"
+        "    public a: int = 0;\n"
+        "    this: x = ();\n"
+        "}\n"
+        "m: type = { operator=: (out this) = { } }\n"
+        "z: type = {\n"
+        "    public c: m = ();\n"
+        "    this: x = ();\n"
+        "}\n");
+    INFO(result.cpp1);
+    REQUIRE_FALSE(result.has_errors());
+    CHECK(result.cpp1.find("struct y_a_as_base { int a; auto operator<=>(y_a_as_base "
+                           "const&) const = default; };") != std::string::npos);
+    CHECK(result.cpp1.find("struct z_c_as_base { m c; };") != std::string::npos);
+}
+
 TEST_CASE("data members before a base live in helper bases",
           "[reflection][bases][upstream-372][upstream-373]") {
     const auto result = cppfrontier::translator{}.translate_source(
@@ -941,8 +963,7 @@ TEST_CASE("data members before a base live in helper bases",
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
-    CHECK(result.cpp1.find("struct y_a_as_base { int a; auto operator<=>(y_a_as_base "
-                           "const&) const = default; };\n"
+    CHECK(result.cpp1.find("struct y_a_as_base { int a; };\n"
                            "struct y : public y_a_as_base, public x {") != std::string::npos);
     CHECK(result.cpp1.find("{ using y_a_as_base::a;") != std::string::npos);
     CHECK(result.cpp1.find("y(cpp2::impl::in<int> v) : y_a_as_base{int{v}}, x{} {") !=
@@ -1350,7 +1371,7 @@ TEST_CASE("a constructor checks its preconditions before its member initializers
                            "} }(), CPP2_FORWARD(n))}, v{1, 2}") != std::string::npos);
     CHECK(result.cpp1.find("name{}, v{([&]{ if (cpp2::cpp2_default.is_active() && "
                            "!(cpp2::impl::cmp_greater(a,cpp2::impl::zero)) ) { cpp2::cpp2_default."
-                           "report_violation(\"\"); } }(), r.construct(a), a), 2}") !=
+                           "report_violation(\"\"); } }(), r.construct(std::type_identity_t<int>{a}), a), 2}") !=
           std::string::npos);
     // With no member initializer, the body checks them first.
     const auto bare = result.cpp1.find("X::X(cpp2::impl::in<int> a)  {\n");

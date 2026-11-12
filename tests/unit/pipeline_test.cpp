@@ -2884,8 +2884,8 @@ TEST_CASE("member calls lower to UFCS macros", "[ufcs]") {
         "    std::cout << a << b << c << d << e << p << x.size();\n"
         "}\n");
     INFO(cpp1);
-    CHECK(cpp1.find("return CPP2_UFCS(f)((*this)) + f();") != std::string::npos);
-    CHECK(cpp1.find("CPP2_UFCS(f)(o) + o.f()") != std::string::npos);
+    CHECK(cpp1.find("return (*this).f() + f();") != std::string::npos);
+    CHECK(cpp1.find("o.f() + o.f()") != std::string::npos);
     CHECK(cpp1.find("CPP2_UFCS(push_back)(x, 3);") != std::string::npos);
     CHECK(cpp1.find("CPP2_UFCS_TEMPLATE(front<int>)(x)") != std::string::npos);
     CHECK(cpp1.find("ns::g(x)") != std::string::npos);
@@ -3521,6 +3521,84 @@ TEST_CASE("UFCS calls an operator function by its full name", "[review][ufcs]") 
     CHECK(cpp1.find("CPP2_UFCS(operator==)(x, y)") != std::string::npos);
 }
 
+TEST_CASE("a qualified member template call takes template before its name", "[pipeline][hunt]") {
+    // The object may be dependent, where Clang requires `template`.
+    const auto result = cppfrontier::translator{}.translate_source(
+        "ns: namespace = { S: type = { gt: <T> (this) -> T = 2; } }\n"
+        "f: <X> (x: X) -> long = x.ns::S::gt<long>();\n"
+        "g: (x: ns::S) -> long = x.ns::S::gt<long>();\n"
+        "W: <T> type = { get: (this) -> int = 1; }\n"
+        "h: (w: W<int>) -> int = w.W<int>::get();\n");
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    CHECK(result.cpp1.find("{ return x.ns::S::template gt<long>(); }") != std::string::npos);
+    CHECK(result.cpp1.find("x.ns::S::template template") == std::string::npos);
+    CHECK(result.cpp1.find("{ return w.W<int>::get(); }") != std::string::npos);
+}
+
+TEST_CASE("a type-scope constant defined after its type finds names in the type",
+          "[pipeline][hunt]") {
+    // `twice` finds only the member with `this`, so the call is a member call.
+    const auto result = cppfrontier::translator{}.translate_source(
+        "P: type = {\n"
+        "    public v: int = 0;\n"
+        "    operator=: (out this, x: int) == { v = x; }\n"
+        "    twice: (this) -> int == v * 2;\n"
+        "    k: int == P(3).twice();\n"
+        "}\n");
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    CHECK(result.cpp1.find("inline constexpr int P::k {P(3).twice()};") != std::string::npos);
+}
+
+TEST_CASE("an inspect value that holds a capture in a template is checked for convertibility",
+          "[pipeline][inspect][hunt]") {
+    // Clang rejects a lambda that captures in a requires-expression, in a template too.
+    const auto result = cppfrontier::translator{}.translate_source(
+        "g: <T> (k: T, j: int) -> std::string = inspect k -> std::string {\n"
+        "    is int = \"(:() -> int = j$ + 1;())$\";\n"
+        "    is _ = \"other\";\n"
+        "};\n");
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    CHECK(result.cpp1.find("if constexpr( std::is_convertible_v<CPP2_TYPEOF((") != std::string::npos);
+    CHECK(result.cpp1.find("requires (void (&__cpp2_result)") == std::string::npos);
+}
+
+TEST_CASE("a UFCS call of a name that finds only member functions with this is a member call",
+          "[pipeline][hunt]") {
+    // The fallback `f(x)` could only call the enclosing type's `f`, which Clang
+    // rejects before its deduced return type is deduced, unless an `f` takes `x`.
+    const auto result = cppfrontier::translator{}.translate_source(
+        "owner: type = { get: (this, h: int) -> int = h; }\n"
+        "handle: type = {\n"
+        "    o: owner = ();\n"
+        "    items: std::vector<int> = ();\n"
+        "    get: (this) -> _ = o.get(1);\n"
+        "    size: (this) -> _ = items.size();\n"
+        "    make: (x: int) -> handle = { _ = x; return (); }\n"
+        "    make: (this) -> handle = (1).make();\n"
+        "    count: (this) -> _ = :(v: std::vector<int>) -> _ = v.size();(items);\n"
+        "    scale: (this, x: int, y: int = 1) -> int = x * y;\n"
+        "    scaled: (this, m: int) -> int = m.scale() + m.scale(2) + :(n: int) -> _ = n.scale();(m);\n"
+        "    sum: (this, xs...: int) -> int = (0 + ... + xs);\n"
+        "    summed: (this, m: int) -> int = m.sum(1, 2);\n"
+        "}\n");
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    CHECK(result.cpp1.find("{ return o.get(1); }") != std::string::npos);
+    CHECK(result.cpp1.find("{ return items.size(); }") != std::string::npos);
+    // An overload without `this` keeps the fallback.
+    CHECK(result.cpp1.find("CPP2_UFCS(make)((1))") != std::string::npos);
+    // The function expression calls `v.size()` and needs no `this`.
+    CHECK(result.cpp1.find("[](cpp2::impl::in<std::vector<int>> v) -> auto { return v.size(); }") !=
+          std::string::npos);
+    // `scale(m)`, `scale(m, 2)` and `sum(m, 1, 2)` call the members.
+    CHECK(result.cpp1.find("CPP2_UFCS(scale)(m) + CPP2_UFCS(scale)(m, 2) + [this](cpp2::impl::in<int> n) "
+                           "-> auto { return CPP2_UFCS(scale)(n); }(m)") != std::string::npos);
+    CHECK(result.cpp1.find("return CPP2_UFCS(sum)(m, 1, 2);") != std::string::npos);
+}
+
 TEST_CASE("a UFCS function name is not a member of a move this receiver", "[review][last-use]") {
     const auto cpp1 = last_use_output(
         "X: type = {\n"
@@ -3530,8 +3608,8 @@ TEST_CASE("a UFCS function name is not a member of a move this receiver", "[revi
         "    h: (move this) -> int = this.g();\n"
         "}\n");
     INFO(cpp1);
-    CHECK(cpp1.find("return CPP2_UFCS(size)(o);") != std::string::npos);
-    CHECK(cpp1.find("return CPP2_UFCS(g)(cpp2::move((*this)));") != std::string::npos);
+    CHECK(cpp1.find("return o.size();") != std::string::npos);
+    CHECK(cpp1.find("return cpp2::move((*this)).g();") != std::string::npos);
 }
 
 TEST_CASE("postconditions are checked after a returned value is computed", "[review][last-use]") {
@@ -4617,7 +4695,7 @@ TEST_CASE("each contract check keeps the line of its clause", "[pipeline][contra
     REQUIRE(pre != std::string::npos);
     // The postcondition follows on line 3, and the statement on line 5.
     CHECK(result.cpp1.find("\n    cpp2_finally_presuccess.add(", pre) != std::string::npos);
-    CHECK(result.cpp1.find("\n\n    r.construct(x);", pre) != std::string::npos);
+    CHECK(result.cpp1.find("\n\n    r.construct(std::type_identity_t<int>{x});", pre) != std::string::npos);
 }
 
 TEST_CASE("positions after not are those of the source", "[pipeline][names]") {
@@ -4684,6 +4762,23 @@ TEST_CASE("a function expression in a member function captures this only to name
     // A base that is a template parameter may declare any name.
     CHECK(result.cpp1.find("[this](cpp2::impl::in<int> x) -> int { return x; }") !=
           std::string::npos);
+}
+
+TEST_CASE("a function expression that names a member only in an unevaluated operand "
+          "captures nothing", "[pipeline][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "s: type = {\n"
+        "    n: int = 2;\n"
+        "    f: (this) -> int = {\n"
+        "        a := :(x: int) -> int = x + unchecked_narrow<int>(sizeof(n) + alignof(decltype(n)));\n"
+        "        b := :(x: int) -> type_of(n) = x + unchecked_narrow<int>(sizeof(n)) + n;\n"
+        "        return a(1) + b(2);\n"
+        "    }\n"
+        "}\n");
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    CHECK(result.cpp1.find("auto a {[](cpp2::impl::in<int> x)") != std::string::npos);
+    CHECK(result.cpp1.find("auto b {[this](cpp2::impl::in<int> x)") != std::string::npos);
 }
 
 TEST_CASE("a deduced move statement or loop parameter takes only an rvalue, and a typed "

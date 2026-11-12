@@ -32,7 +32,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `cpp2_<name>`, also in a using-declaration, using-directive or namespace
   alias. A name that is reserved in Cpp1 and outside that set, such
   as `namespace`, is `cpp1-keyword-name`, since it has no valid Cpp1
-  spelling.
+  spelling. Such a keyword cannot name a member after `.` or `..` either,
+  so `x.this()` and `x.true` are errors at the `.`.
   Structural words (`this`, `that`, statement keywords) are never names, even
   escaped, so `that: int` and `__identifier__that: int` are
   `cpp1-keyword-name`.
@@ -457,7 +458,16 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   in its signature outside its contracts and its named return value's
   initializer, which the body evaluates, in its parameters `:(a: int = k$)`,
   its return type or its `requires` clause, is `capture-in-signature`, since
-  the lambda's signature cannot read its captures.
+  the lambda's signature cannot read its captures. A capture is evaluated
+  where its function expression is written, so one that names the
+  expression's own parameter or local, `:(y: int) = y$ + 1`, or a name
+  bound in its body by an inspect alternative, a for-comprehension or a
+  pattern test, is `capture-own-name`, unless the name is also declared
+  where the expression is written, whose declaration it then captures. In
+  a function expression nested in another, a capture of a parameter or
+  local of a function outside the outer expression is `invalid-capture`,
+  since it is not in scope where the capture is evaluated; the outer
+  expression captures it first, `y := y$;`.
 - **Virtual functions** may have an expression body. One that deduces its
   return type is `virtual-deduced-return`, since Cpp1 forbids it, and one
   with named returns is `virtual-named-returns`: each class would declare
@@ -720,7 +730,14 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **UFCS member-only calls.** `x.f(args)` is the member call `x.f(args)`
   when `f` finds an object it cannot call: the object `x.f()` initializes,
   or, in a function expression, an automatic local or parameter of an
-  enclosing function, which the function expression cannot name.
+  enclosing function, which the function expression cannot name. It is also
+  the member call when `f` finds member functions of an enclosing type that
+  all have `this` and none of which takes `x, args` by count: there the
+  fallback `f(x, args)` could only call one of them, since Cpp1 lookup that
+  finds a member skips argument-dependent lookup. So
+  `size: (this) -> _ = items.size();` is `items.size()`, which Clang also
+  compiles, where the fallback would name the `size` being deduced, and
+  `m.scale()` stays a UFCS call where `scale: (this, x: int)` is a member.
 - **Qualified UFCS.** When `N::f` resolves to a function with a `this`
   parameter of a type this translation unit declares (`N` may be an alias
   of one or of a specialization of one, and the name may begin with `::`), or `N` is a base the
@@ -746,7 +763,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `unsupported-capture`. A `$` follows the expression it captures
   (`invalid-capture`), which the type-id after `is` or `as` is not, so
   `x is k$` is an error and `x is (k$)` captures `k`, and appears at most once in a postfix expression, so
-  `x$.show$()` and `v$[0]$` are `repeated-capture`, and a capture's
+  `x$.show$()` and `v$[0]$` are `repeated-capture`, a capture's expression
+  is one value, checked as any other, so `(x + )$`, `(a, b)$` and `(x = 2)$`
+  are errors, as is `x.get$()` for a member function `get` of a type declared
+  here, also `get$()` in one of its member functions, and `T$` for a type,
+  namespace or concept `T` declared here (`invalid-capture`),
+  and a capture's
   expression holds no capture, also in an interpolation, so `(n$)$` and
   `("(n$)$")$` are `nested-capture`: every capture is evaluated where its
   function expression or postcondition is written. A capture in an
@@ -933,10 +955,11 @@ leaves open.
 - **Deferred locals.** An uninitialized typed local lowers to
   `cpp2::impl::deferred_init<T>`, which constructs once. Its first direct
   assignment of a list constructs from the prvalue
-  `std::type_identity_t<T>{elements}` with `.construct_from`; of an
-  arithmetic literal, with `.construct(std::type_identity_t<T>{value})`; and
+  `std::type_identity_t<T>{elements}` with `.construct_from`; of any value to
+  an arithmetic `T`, with `.construct(std::type_identity_t<T>{value})`; and
   otherwise with `.construct(value)`. List initialization keeps narrowing
-  diagnostics. Later reads use `.value()` and later assignments assign to
+  diagnostics, and a constant such as `sizeof...(xs)` that fits `T` does not
+  narrow. Later reads use `.value()` and later assignments assign to
   `.value()`. `decltype(x)` of a deferred local or an `out` parameter is its
   declared type `T` wherever `x` finds it, in a type and an expression alike,
   in a statement or `for` parameter, a local alias, the signature, `requires`
@@ -1022,7 +1045,11 @@ leaves open.
   (`pointer-null-initialization`, `pointer-null-assignment`).
 - **Division by zero.** A `/` or `%` is checked when its numerator, everything
   before the operator, and its denominator are integers. A fold over `/` or
-  `%` is not checked, since its denominators are not single operands.
+  `%` is not checked, since its denominators are not single operands, and
+  neither is one in a `requires` clause or a type, which is a constant, where
+  dividing by zero is an error, or unevaluated. There `x as T` passes no
+  source location (`CPP2_SOURCE_LOCATION_NONE_AS`), whose default argument
+  Clang cannot mangle in a template's signature.
 - **Constant expressions.** A bounds-checked subscript works in a constant
   expression: the runtime builds the failure message only on failure.
 

@@ -16,7 +16,7 @@ main: () = {
     c := new<int>(3)* + 1;
     d := std::make_unique<int>(4)* * 2;
     e: int = :int = 3 + 1;
-    f := int(a) + i32(2) - u8(3);
+    f := int(a) - u8(3) + i32(2);
     fn: std::function<(x: i32) -> i32> = :(x: i32) -> i32 = x + 1;
     s: S = (5);
     k := s.get<i64>() + 1;

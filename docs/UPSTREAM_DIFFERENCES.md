@@ -293,13 +293,11 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - In an `inspect` alternative whose value is a function expression with an
   expression body, `is 1 = :(a) = a;`, the `;` ends the alternative too;
   upstream reads the next alternative as part of the function expression.
-- Outside a template, an `inspect` alternative whose value holds a function
-  expression that may capture, or another `inspect`, also in a string
-  interpolation, keeps only its convertibility check, since a requires-expression there cannot hold a
-  lambda that captures; in a template (a template parameter or a parameter
-  whose type is deduced is in scope) its value is checked in the
-  requires-expression as any other. Upstream puts the value in
-  `requires{...}`, which the Cpp1 compiler rejects outside a template.
+- An `inspect` alternative whose value holds a function expression that may
+  capture, or another `inspect`, also in a string interpolation, keeps only
+  its convertibility check, since a requires-expression cannot hold a lambda
+  that captures. Upstream puts the value in `requires{...}`, which GCC
+  rejects outside a template and Clang rejects everywhere.
 - When an `inspect` result type is not a simple name (a pointer, reference,
   array, function or multi-word type), its fallback value is
   `std::type_identity_t<T>{}`; upstream emits `return char const*{};` for
@@ -364,6 +362,11 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   free-call test names uncaptured. When `f` in `y.f<T>()` finds an object,
   the call is `y.template f<T>()`, where upstream's
   `CPP2_UFCS_TEMPLATE(f<T>)` does not compile (#889).
+- `x.f(args)` is the member call `x.f(args)` when `f` finds member functions
+  of an enclosing type that all have `this` and none of which takes `x, args`
+  by count, so that the fallback `f(x, args)` could not call them. Upstream
+  emits `CPP2_UFCS(f)(x, args)`, which Clang rejects when that `f` has a
+  deduced return type not yet deduced, as in `size: (this) -> _ = items.size();`.
 - A constructor or destructor with an expression body emits the expression as
   a statement, not a `return` (#822).
 - A body-less virtual destructor, `operator=: (virtual move this);`, is pure
@@ -558,6 +561,18 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   is `capture-in-signature`, since the lambda's signature cannot read its
   captures. Upstream emits a signature that names the capture, which does
   not compile.
+- A capture's expression is one value, checked as any other expression, in
+  a function expression and in a postcondition: `(x + )$`, `(a, b)$` and
+  `(x = 2)$` are errors, and so are `x.get$()` for a member function `get`
+  of a type declared here and `T$` for a type, namespace or concept `T`
+  declared here. Upstream emits most of them, which then do not
+  compile, or runs the assignment where the capture is taken.
+- A capture that names a parameter or local of its own function expression,
+  `:(y: int) = y$ + 1`, is `capture-own-name`, since the capture is evaluated
+  where the function expression is written, outside it. In a function
+  expression nested in another, a capture of a parameter or local of a
+  function outside the outer one is `invalid-capture`, since it is not in
+  scope there. Upstream emits both captures, which do not compile.
 - Contracts on a function without a body (a pure virtual or `@interface`
   function, a defaulted `operator==`) are `contract-without-body`, since
   they are checked in the body; upstream drops them silently.
@@ -599,7 +614,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   so `x / i / 0` with a `double x` divides a `double` and is not checked.
   Upstream takes the type of the operand just before it, `i`, and reports a
   division by zero. A fold over `/` or `%` is not checked; upstream's check
-  of `(... / xs)` does not compile.
+  of `(... / xs)` does not compile. Nor is a division in a `requires` clause
+  or a type, a constant or unevaluated, and an `as` there passes no source
+  location; upstream checks it, and Clang cannot mangle the check's default
+  source location in a template's signature (`signature_checks` port).
 - An operand of a division, a subscript or `type_of` that holds a comma
   outside parentheses, such as `f<a, b>()`, is parenthesized in its checking
   macro; upstream passes it as two macro arguments, which does not compile.
@@ -679,7 +697,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   escape set, such as `namespace`, is `cpp1-keyword-name`; upstream emits it
   as is or reports a parse error. An operator name declares only a function,
   so `operator+: type = { }`, `operator+ := 1;` or a parameter `operator+: int`
-  is `operator-name`; upstream emits it. Names
+  is `operator-name`; upstream emits it. Such a keyword after `.` or `..`,
+  `x.this()`, is an error, where upstream emits it. Names
   beginning with `__cpp2_` are reserved for the translator (`reserved-name`).
   A name in the escape set is spelled `cpp2_<name>` in using-declarations,
   using-directives and namespace aliases too; upstream emits `using and::or;`.
@@ -984,8 +1003,9 @@ these differences.
   nested in others, captures `[this]` when its text names `this`, a
   non-static data member or a member function with `this` (in an
   interpolation too), or any name a base not declared here may declare, so
-  it reads members and calls member functions by UFCS; one that names none
-  captures nothing, which Clang's `-Wunused-lambda-capture` asks for. A local or parameter of the member function named
+  it reads members and calls member functions by UFCS; a name in an
+  unevaluated operand (`decltype`, `type_of`, `sizeof`, `alignof`,
+  `noexcept`) does not count. One that names none captures nothing, which Clang's `-Wunused-lambda-capture` asks for. A local or parameter of the member function named
   without `$` is rejected by the Cpp1 compiler, as in any other function.
   Upstream captures `[&]` in the outermost one, which captures such a name by
   reference, so a stored lambda then dangles, and nothing in nested ones

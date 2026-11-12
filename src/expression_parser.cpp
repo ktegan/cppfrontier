@@ -616,7 +616,12 @@ private:
             else if (value == "." || value == ".." ||
                      (value == "::" && is_decltype(*operand))) {
                 ++position_;
-                auto member = name();
+                // A Cpp1 keyword without a `cpp2_` spelling, as `this`, names no member.
+                const auto word = text(position_);
+                auto member = is_cpp1_reserved_name(word) && !is_escapable_cpp1_name(word) &&
+                        word != "operator"
+                    ? std::nullopt
+                    : name();
                 if (!member) {
                     position_ = op;
                     break;

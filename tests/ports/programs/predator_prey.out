@@ -1,66 +1,62 @@
 turn  1: 6 rabbits, 1 foxes
-turn  2: 5 rabbits, 1 foxes
-turn  3: 5 rabbits, 1 foxes
-turn  4: 9 rabbits, 1 foxes
+turn  2: 6 rabbits, 1 foxes
+turn  3: 6 rabbits, 1 foxes
+turn  4: 10 rabbits, 1 foxes
 turn  5: 10 rabbits, 1 foxes
 turn  6: 9 rabbits, 1 foxes
-turn  7: 9 rabbits, 1 foxes
-turn  8: 13 rabbits, 1 foxes
-turn  9: 16 rabbits, 1 foxes
-turn 10: 18 rabbits, 1 foxes
-turn 11: 18 rabbits, 1 foxes
-turn 12: 19 rabbits, 1 foxes
-..r""r.r
-rr"""Fr"
-""rr"".r
-""r"""r"
-"r""""""
+turn  7: 10 rabbits, 1 foxes
+turn  8: 11 rabbits, 1 foxes
+turn  9: 14 rabbits, 1 foxes
+turn 10: 14 rabbits, 1 foxes
+turn 11: 16 rabbits, 1 foxes
+turn 12: 16 rabbits, 1 foxes
+.r""""""
+rr."r""r
+"r"""rr.
+"r""""rF
+rr""""r"
 note: quiet turn 1
 note: quiet turn 2
 note: quiet turn 3
 births: 4
-births: 1
+note: quiet turn 5
 note: quiet turn 6
-note: quiet turn 7
-births: 4
-births: 3
 births: 2
-note: quiet turn 11
-births: 1
-fox eats at (2,3)
+births: 2
+births: 3
+note: quiet turn 10
+births: 2
+note: quiet turn 12
 rabbit1 breeds
 rabbit2 breeds
+rabbit3 breeds
 rabbit4 breeds
-rabbit6 breeds
+fox eats at (4,3)
 rabbit5 breeds
-fox eats at (3,4)
-rabbit10 breeds
+rabbit6 breeds
+fox eats at (4,2)
+fox eats at (5,1)
 rabbit21 breeds
-rabbit42 breeds
-rabbit63 breeds
-rabbit1 breeds
+rabbit43 breeds
 rabbit2 breeds
-rabbit6 breeds
-rabbit5 breeds
+rabbit3 breeds
+rabbit4 breeds
 rabbit50 breeds
-rabbit633 breeds
-rabbit1@(0,1) e=8 (none)
-rabbit2@(7,0) e=8 (none)
-rabbit5@(6,3) e=7 (none)
-rabbit6@(1,4) e=8 (none)
-fox@(5,1) e=12 (fast)
-rabbit10@(2,3) e=9 (none)
-rabbit21@(5,1) e=9 (none)
-rabbit42@(5,0) e=9 (none)
-rabbit63@(2,2) e=8 (none)
-rabbit50@(3,2) e=7 (none)
-rabbit100@(3,2) e=6 (none)
-rabbit211@(7,0) e=8 (none)
-rabbit422@(6,1) e=9 (none)
-rabbit633@(1,1) e=5 (none)
-rabbit10@(7,0) e=6 (none)
-rabbit21@(6,1) e=7 (none)
-rabbit62@(2,0) e=9 (none)
-rabbit50@(7,2) e=6 (hungry)
-rabbit501@(3,2) e=6 (none)
-rabbit6330@(1,1) e=6 (none)
+rabbit61 breeds
+rabbit2@(6,2) e=7 (none)
+rabbit3@(1,0) e=5 (hungry)
+rabbit4@(1,4) e=7 (none)
+rabbit5@(1,2) e=7 (none)
+rabbit6@(4,1) e=8 (none)
+fox@(7,3) e=18 (fast)
+rabbit21@(1,3) e=9 (none)
+rabbit43@(7,1) e=8 (none)
+rabbit50@(6,3) e=6 (hungry)
+rabbit61@(0,4) e=6 (hungry)
+rabbit210@(5,2) e=8 (none)
+rabbit431@(1,1) e=6 (none)
+rabbit20@(6,4) e=9 (none)
+rabbit31@(0,4) e=7 (none)
+rabbit42@(1,1) e=3 (hungry)
+rabbit500@(6,3) e=7 (none)
+rabbit611@(0,1) e=6 (none)

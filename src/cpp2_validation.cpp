@@ -1435,8 +1435,16 @@ auto validate_cpp2(const token_list& tokens, const experiment_set& experiments,
     validate_interpolations(tokens, experiments, diagnostics, source);
     for (const auto& expression : expressions) {
         for (const auto& capture : expression.captures) {
-            validate_expression(parser_detail::source_tokens(capture.expression), experiments,
-                                diagnostics);
+            const auto captured = parser_detail::source_tokens(capture.expression);
+            const auto reported = diagnostics.size();
+            validate_expression(captured, experiments, diagnostics);
+            // A capture's expression is one value, as an interpolation's is.
+            if (source == nullptr || captured.empty() || diagnostics.size() != reported) continue;
+            auto cursor = parser_detail::token_cursor{*source, captured, diagnostics, {},
+                                                      nullptr, &experiments};
+            static_cast<void>(cursor.diagnose_juxtaposition(
+                cursor.expression(capture.expression.source(), captured.front().span.begin), 0,
+                captured.size()));
         }
     }
     std::sort(diagnostics.begin(), diagnostics.end(), compare_by_source);

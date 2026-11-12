@@ -3707,18 +3707,20 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                     render_cpp1_type(member.type);
                 continue;
             }
-            // A helper base compares as its member does, for the type's
+            // A helper base compares as its member does, where the type has
             // defaulted comparisons. Each constructor of the type gives the
             // helper its member's default initializer, which may name the
             // type's members; without one, Cpp1's default constructor uses
             // the helper's own.
             if (!member.base_helper.empty()) {
+                const auto compared = std::ranges::any_of(declaration.members, is_defaulted_comparison);
                 helpers += "struct " + member.base_helper + " { " +
                     render_cpp1_type_declaration(member.type, render_name(member.name)) +
                     (member.body.empty() || has_constructor ? "" : " " +
                         render_object_initializer(member.body, expression_options)) +
-                    "; auto operator<=>(" + member.base_helper +
-                    " const&) const = default; };\n";
+                    (compared ? "; auto operator<=>(" + member.base_helper +
+                                    " const&) const = default; };\n"
+                              : "; };\n");
                 bases += (bases.empty() ? " : public " : ", public ") + member.base_helper;
             }
             const auto member_rendered = member.special_member !=
@@ -3917,12 +3919,15 @@ auto render_out_of_line_members(
                                  parse_type(scope->second + nested.name), in_template);
                 }
             }
+            // The value's names are found where the member is declared.
+            const auto member_options = scopes == nullptr ? expression_options
+                : options_at(expression_options, scopes->inside(member.symbol));
             if (member.is_lazy) {
                 result.push_back({member.span.begin.line,
                     heads + "inline " +
                     render_lazy_declarator(alias_type, qualifier + render_name(member.name)) +
                     render_lazy_initializer(alias_type, member.body,
-                                            nonlocal_options(expression_options)) + ";",
+                                            nonlocal_options(member_options)) + ";",
                     member.span.end.line});
                 continue;
             }
@@ -3931,7 +3936,7 @@ auto render_out_of_line_members(
             result.push_back({member.span.begin.line,
                 heads + render_template_prefix(member, scopes) + render_constraint(member, scopes) +
                 "inline constexpr " + declarator + " " +
-                render_object_initializer(member.alias, nonlocal_options(expression_options)) +
+                render_object_initializer(member.alias, nonlocal_options(member_options)) +
                 ";", member.span.end.line, &member});
         }
     }
@@ -6400,8 +6405,9 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     // A lambda in a member function with `this` captures `this` when its text,
     // its interpolations and the captures of the lambdas nested in it
     // included, names `this`, a non-static data member or member function of
-    // a type, or a name that a base not declared here may declare. A name
-    // after `.` that is not called names a member of that object. Its own
+    // a type, or a name that a base not declared here may declare, outside an
+    // unevaluated operand. A name after `.` that is not called, or that the
+    // call makes a member call, names a member of that object. Its own
     // captures are evaluated outside it, and its text has none.
     const auto captures_this = [&](const ir_declaration& lambda) {
         if (!in_member_with_this(lambda)) return false;
@@ -6440,6 +6446,30 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             }
             return names_member(value.text, value.span.begin);
         };
+        // `x.f(args)`, with `call` at its `(`, is the member call when `f`
+        // finds only member functions with `this` that do not take `x, args`.
+        const auto only_member_calls = [&](const token& value, auto call) {
+            if ((*call)->text != "(") return false;
+            auto count = std::size_t{1};
+            auto depth = 0;
+            auto empty = true;
+            for (auto current = std::next(call); current != source_tokens.end(); ++current) {
+                const auto& text = (*current)->text;
+                if (depth == 0 && (text == ")" || text == "]" || text == "}")) break;
+                if (text == "(" || text == "[" || text == "{") ++depth;
+                else if (text == ")" || text == "]" || text == "}") --depth;
+                else if (depth == 0 && text == "...") return false;
+                if (depth == 0 && text == ",") {
+                    empty = true;
+                    continue;
+                }
+                if (empty) ++count;
+                empty = false;
+            }
+            const auto* found = scopes.lookup(value.text, scopes.at(value.span.begin));
+            if (found != nullptr) found = scopes.resolve(*found);
+            return found != nullptr && scopes.no_member_takes(*found, count);
+        };
         auto pending = std::vector<token>{};
         const auto first = std::lower_bound(source_tokens.begin(), source_tokens.end(),
             at(lambda.span.begin), [&](const token* value, const auto& position) {
@@ -6451,7 +6481,20 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             const auto next = std::next(current);
             if (current != first && (*std::prev(current))->text == "." &&
                 (next == source_tokens.end() ||
-                 ((*next)->text != "(" && (*next)->text != "<"))) {
+                 ((*next)->text != "(" && (*next)->text != "<") ||
+                 only_member_calls(value, next))) {
+                continue;
+            }
+            // An unevaluated operand needs no capture.
+            if (next != source_tokens.end() && (*next)->text == "(" &&
+                (value.text == "decltype" || value.text == "type_of" || value.text == "sizeof" ||
+                 value.text == "alignof" || value.text == "noexcept")) {
+                current = next;
+                for (auto depth = 0; current != source_tokens.end(); ++current) {
+                    depth += (*current)->text == "(" ? 1 : (*current)->text == ")" ? -1 : 0;
+                    if (depth == 0) break;
+                }
+                if (current == source_tokens.end()) break;
                 continue;
             }
             if (needs_this(value)) return true;

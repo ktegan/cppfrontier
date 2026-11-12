@@ -17,7 +17,7 @@ indexed: <Tuple> (t: Tuple) -> std::string = {
     out: std::string = ();
     walk := :<I...: size_t> (seq: std::index_sequence<I...>) = {
         _ = seq;
-        (out&$*.append(std::to_string(I) + "=" + cpp2::to_string(std::get<I>(t$)) + " "), ...);
+        out&$* = (std::string() + ... + (std::to_string(I) + "=" + cpp2::to_string(std::get<I>(t$)) + " "));
     };
     walk(std::make_index_sequence<std::tuple_size_v<Tuple>>());
     return out;

@@ -1734,6 +1734,8 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                    : code == "unmatched-open-parenthesis" ? std::string{"expected ')'"}
                    : code == "unmatched-open-bracket" ? std::string{"expected ']'"}
                    : code == "unmatched-open-brace" ? std::string{"expected '}'"}
+                   : code == "incomplete-expression" && (word == "." || word == "..")
+                       ? "'" + word + "' must be followed by a member name"
                    : code == "incomplete-expression"
                        ? "'" + word + "' is not part of an expression - is an operand missing?"
                    : code == "type-as-operand"
@@ -2156,6 +2158,9 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
                                 token_at(*captured - 1).span.end.column ? " " : "");
             }
             text += add(syntax_text(*captured, position), token_at(*captured).span.begin);
+            if (diagnose_juxtaposition(captures->back().expression, *captured, position)) {
+                return std::nullopt;
+            }
             piece = position + 1;
             if (piece < end && token_at(piece).span.begin.column > value.span.end.column) {
                 text += " ";

@@ -1,14 +1,14 @@
 #!/bin/bash
 # Translate, compile, and run each upstream mixed-*.cpp2 regression test, and
 # compare its output with upstream's gcc-14 .execution results. A result in
-# tests/corpus/ replaces upstream's where the output deliberately differs.
+# tests/corpus/ replaces upstream's where the output deliberately differs (see
+# expected_execution in common.sh).
 # usage: [BIN=...] [UPSTREAM=...] [OUT=...] tools/corpus-mixed.sh
 # Exits with status 1 on any failure other than the files named in $ALLOW
 # (space-separated), including a program killed by a signal or the timeout, or
 # when a *-error test is not rejected with status 1.
 source "$(dirname "$0")/common.sh"
 OUT=${OUT:-$REPO/build/corpus/mixed}; mkdir -p "$OUT"; OUT=$(realpath "$OUT"); cd "$OUT" || exit 1
-E=$R/test-results/$RESULTS
 : > tfail.txt; : > cfail.txt; : > wrong.txt; : > ok.txt; : > errtests.txt
 for f in "$R"/mixed-*.cpp2; do
   n=$(basename "$f" .cpp2)
@@ -30,8 +30,7 @@ for f in "$R"/mixed-*.cpp2; do
     echo "$n: $(grep -m1 'error' "$n.cc")" >> cfail.txt; continue
   fi
   timeout 10 ./test.exe > "$n.execution" 2>&1; status=$?; rm -f test.exe
-  expected=$E/$n.cpp.execution
-  [ -f "$REPO/tests/corpus/$n.cpp.execution" ] && expected=$REPO/tests/corpus/$n.cpp.execution
+  expected=$(expected_execution "$n" "$RESULTS")
   # A program killed by a signal or by the timeout is wrong whatever it printed.
   if [ $status -ge 124 ] ||
      { [ -f "$expected" ] && ! diff -q <(sed -E 's/auto:[0-9]+/auto:N/g' "$expected") \

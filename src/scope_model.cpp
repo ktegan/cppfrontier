@@ -793,6 +793,37 @@ auto scope_model::overload_has_this(const entry& value) const -> bool {
         });
 }
 
+auto scope_model::no_member_takes(const entry& value, std::size_t count) const -> bool {
+    if (value.kind != entry_kind::function || value.scope == none ||
+        scopes_[value.scope].kind != scope_kind::type) {
+        return false;
+    }
+    const auto takes = [&](const entry& function) {
+        if (function.inner == none) return true;
+        auto required = std::size_t{0};
+        auto allowed = std::size_t{0};
+        auto variadic = false;
+        for (const auto& [name, indexes] : scopes_[function.inner].names) {
+            for (const auto index : indexes) {
+                const auto* parameter = entries_[index].declared_parameter;
+                if (entries_[index].kind != entry_kind::parameter || parameter == nullptr ||
+                    entries_[index].scope != function.inner || name == "this") {
+                    continue;
+                }
+                variadic = variadic || parameter->is_variadic;
+                if (parameter->is_variadic) continue;
+                ++allowed;
+                if (parameter->default_value.empty()) ++required;
+            }
+        }
+        return count >= required && (variadic || count <= allowed);
+    };
+    const auto found = overloads(value);
+    return std::all_of(found.begin(), found.end(), [&](const entry* overload) {
+        return overload->kind == entry_kind::function && overload->has_this && !takes(*overload);
+    });
+}
+
 auto scope_model::declared_by(const statement& value) const -> const entry* {
     const auto found = statement_entries_.find(&value);
     return found == statement_entries_.end() ? nullptr : &entries_[found->second];

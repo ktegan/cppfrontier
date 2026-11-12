@@ -85,7 +85,7 @@ store: <Cs...: type> type = {
     create: (inout this) -> int = next++;
 
     put: <C> (inout this, id: int, c: C) = {
-        std::get<std::map<int, C>>(data).insert_or_assign(id, c);
+        _ = std::get<std::map<int, C>>(data).insert_or_assign(id, c);
     }
 
     get: <C> (inout this, id: int) -> *C = {

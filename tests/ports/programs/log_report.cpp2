@@ -47,7 +47,7 @@ host_stats: @value type = {
         if severity::of_status(r.status) >= severity::client_error {
             errors++;
         }
-        paths.insert(r.path);
+        _ = paths.insert(r.path);
     }
 }
 
@@ -89,7 +89,7 @@ sum_numbers: (p: patterns, text: std::string) -> (total: i64, n: int) = {
 parse_settings: (p: patterns, text: std::string) -> std::vector<std::pair<std::string, std::string>> = {
     out: std::vector<std::pair<std::string, std::string>> = ();
     p.regex_kv..find_all(:(m) -> bool == {
-        out&$*.emplace_back(m.group("key"), m.group("val"));
+        _ = out&$*.emplace_back(m.group("key"), m.group("val"));
         return true;
     }, text);
     return out;

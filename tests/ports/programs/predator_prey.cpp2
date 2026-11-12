@@ -215,7 +215,10 @@ main: () = {
     w: world = (8, 5);
     (copy i := 0)
     while i < 6 next i++ {
-        w.creatures.push_back(unique.new<rabbit>(pos(r.below(8), r.below(5)), i + 1));
+        // Arguments are evaluated in an unspecified order, so the calls are sequenced.
+        x := r.below(8);
+        y := r.below(5);
+        w.creatures.push_back(unique.new<rabbit>(pos(x, y), i + 1));
     }
     w.creatures.push_back(unique.new<fox>(pos(0, 0)));
 

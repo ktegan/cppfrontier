@@ -132,6 +132,9 @@ public:
     [[nodiscard]] auto declared_in(const entry& value, const entry& owner) const -> bool;
     // Whether the function `value` or an overload of it in its scope has `this`.
     [[nodiscard]] auto overload_has_this(const entry& value) const -> bool;
+    // Whether `value` is a member function of a type whose overloads all have
+    // `this` and none takes `count` arguments after it.
+    [[nodiscard]] auto no_member_takes(const entry& value, std::size_t count) const -> bool;
     // The local a declaration statement declares.
     [[nodiscard]] auto declared_by(const statement& value) const -> const entry*;
     // The local a binding declares; none for `_`.
