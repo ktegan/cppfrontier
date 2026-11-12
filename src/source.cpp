@@ -80,6 +80,13 @@ auto begins_cpp2_declaration(std::string_view text, const experiment_set& experi
         if (rest.empty() || rest.starts_with('{')) return true;
     }
     if (starts_with(text, "using ")) return is_cpp2_using(text);
+    // `@value S: type = { }`, a metafunction before a Cpp2 declaration, which
+    // validation reports; `@` begins no Cpp1 line.
+    if (text.starts_with('@')) {
+        auto rest = text.substr(1);
+        while (!rest.empty() && is_identifier_character(rest.front())) rest.remove_prefix(1);
+        return rest.size() + 1 < text.size() && begins_cpp2_declaration(rest, experiments);
+    }
     if (starts_with(text, "public ") || starts_with(text, "protected ") ||
         starts_with(text, "private ")) {
         text.remove_prefix(text.find(' ') + 1);

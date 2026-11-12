@@ -192,6 +192,16 @@ auto validate_cpp1_words(const token_list& tokens, std::vector<diagnostic>& diag
                 "Cpp2 - use unique.new<T> or shared.new<T> instead in that order (or, in the "
                 "future, gc.new<T>, but that is not yet implemented)");
         }
+        // `new T`; `new` is otherwise a name, as in `unique.new<T>(args)`.
+        else if (value.text == "new" && text(position - 1) != "operator" &&
+                 text(position - 1) != "." && text(position - 1) != ".." &&
+                 text(position - 1) != "::" && position + 1 < tokens.size() &&
+                 (tokens[position + 1].kind == token_kind::identifier ||
+                  tokens[position + 1].kind == token_kind::pointer_dereference) &&
+                 text(position + 1) != "is" && text(position + 1) != "as") {
+            add(value, "cpp1-new", "a Cpp1 'new' expression is not supported in Cpp2 - use "
+                "'unique.new<T>(args)' or 'shared.new<T>(args)' instead, in that order");
+        }
         else if (value.text == "NULL") {
             add(value, "cpp1-null", "'NULL' is not supported in Cpp2 - for a local pointer "
                 "variable, leave it uninitialized instead, and set it to a non-null value when "
@@ -759,11 +769,13 @@ auto validate_metafunction_markers(const token_list& tokens, const token_roles& 
     }
     for (auto index = std::size_t{0}; index < tokens.size(); ++index) {
         if (tokens[index].text != "@") continue;
-        auto previous = index;
-        if (previous != 0 && roles.closed_lists[previous - 1] != 0) previous = opens[previous - 1];
-        const auto follows_metafunction = previous >= 2 &&
-            tokens[previous - 1].kind == token_kind::identifier &&
-            tokens[previous - 2].text == "@";
+        // Whether a metafunction ends right before `at`.
+        const auto after_metafunction = [&](std::size_t at) {
+            if (at != 0 && roles.closed_lists[at - 1] != 0) at = opens[at - 1];
+            return at >= 2 && tokens[at - 1].kind == token_kind::identifier &&
+                tokens[at - 2].text == "@";
+        };
+        const auto follows_metafunction = after_metafunction(index);
         // A misplaced `final`, as in `x: final @m type`, is the parser's to report.
         const auto follows_final = index >= 2 && tokens[index - 1].text == "final" &&
             tokens[index - 2].text == ":";
@@ -771,10 +783,14 @@ auto validate_metafunction_markers(const token_list& tokens, const token_roles& 
             follows_metafunction || follows_final) {
             continue;
         }
+        const auto listed = index != 0 && tokens[index - 1].text == "," &&
+            after_metafunction(index - 1);
         diagnostics.push_back({"unexpected-metafunction", diagnostic_severity::error,
-                               tokens[index].span,
-                               "unexpected text '@' - a metafunction '@name' is written "
-                               "after a declaration's ':'"});
+                               tokens[listed ? index - 1 : index].span,
+                               listed ? "metafunctions are separated by spaces, not ',', as in "
+                                        "'x: @a @b type'"
+                                      : "unexpected text '@' - a metafunction '@name' is "
+                                        "written after a declaration's ':'"});
     }
 }
 
@@ -1145,6 +1161,16 @@ auto validate_declaration_names(const token_list& tokens,
     for (auto position = std::size_t{0}; position + 1 < tokens.size(); ++position) {
         const auto& name = tokens[position];
         const auto& next = tokens[position + 1].text;
+        // The labels of a Cpp1 `switch`, which is reported, are not declarations.
+        if (name.text == "switch" && !name.escaped_identifier && next == "(") {
+            const auto close = parser_detail::bracket_close(tokens, position + 1, tokens.size());
+            const auto body = close && *close + 1 < tokens.size() && tokens[*close + 1].text == "{"
+                ? parser_detail::bracket_close(tokens, *close + 1, tokens.size()) : std::nullopt;
+            if (body) {
+                position = *body;
+                continue;
+            }
+        }
         parentheses += name.text == "(" ? 1 : name.text == ")" ? -1 : 0;
         // A declaration's type, signature or kind follows its `:`; a
         // parameter's may be omitted, as in `(x:, y:)`.
