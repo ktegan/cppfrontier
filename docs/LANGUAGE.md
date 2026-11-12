@@ -115,7 +115,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   can be defined there is, whether or not one names it, so an alias of a
   type or of a specialization, `J: type == J_t<int>;`, is declared ahead of
   the type definitions, as the type it names is, unless its value is an
-  expression, `decltype(W())`, which needs that type complete. Everywhere
+  expression, `decltype(W())`, which needs that type complete, or names a
+  name that a using-declaration declares, which is emitted in place. Everywhere
   the order asks which types a declaration holds whole, an alias stands for
   the types it holds whole, through other aliases too: a type that holds
   `node: type == node_t<int>;` in a `std::variant` follows `node_t`, and a

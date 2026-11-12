@@ -7125,6 +7125,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         };
         for (const auto& name : names_in(text)) {
             if (name == declaration.name) continue;
+            // A using-declaration of the name is emitted in place.
+            if (using_names.contains(name)) return false;
             const auto [first, last] = early_candidates.equal_range(name);
             if (first != last) {
                 // Also through an alias `Z` of a type declared here.
