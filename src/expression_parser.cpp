@@ -338,6 +338,12 @@ private:
             const auto last = type->last;
             operand = node(expression_kind::is_as, first, last, op,
                            *std::move(operand), *std::move(type));
+            // `xs as T...` expands the whole `xs as T`, as `xs + 1...` does.
+            if (at("...")) {
+                const auto ellipsis = position_++;
+                operand = node(expression_kind::postfix, first, position_, ellipsis,
+                               *std::move(operand));
+            }
         }
         return operand;
     }

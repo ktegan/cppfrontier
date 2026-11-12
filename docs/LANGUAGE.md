@@ -696,8 +696,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `(... * xs)`; with an initial value, fold the pack alone, `(... * xs) * 2`,
   or the compound assignment, `(r *= ... *= xs)`.
 - **An expansion ends its list item.** `xs...` expands the whole list item
-  before the `...`, as in Cpp1, so `f(1 + xs...)` and `f(-xs...)` are
-  `f((1 + xs)...)` and `f((-xs)...)`. An operator, call or member access
+  before the `...`, as in Cpp1, so `f(1 + xs...)`, `f(-xs...)` and
+  `f(xs as long...)` are `f((1 + xs)...)`, `f((-xs)...)` and
+  `f((xs as long)...)`. An operator, call or member access
   after it, `xs... + 1`, `xs... is int` or `xs....size()`, is
   `expansion-operand`, and a parenthesized expansion `(xs...)` is a list,
   which an operand or argument is not (`comma-operator`). `xs...[i]` indexes
