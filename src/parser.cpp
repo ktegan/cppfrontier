@@ -489,6 +489,9 @@ private:
                 text == "virtual" || text == "override" || text == "final"
                     ? "'" + text + "' is written on a member function's 'this' parameter, as "
                       "'" + output.name + ": (" + text + " this)'"
+                : text == "pre" || text == "post"
+                    ? "'" + text + "' is out of order - a function's parameters are followed by "
+                      "'throws', then '->' and the return type, then the contracts"
                 : text == "inline" || text == "static" || text == "constexpr" ||
                   text == "consteval" || text == "explicit" || text == "friend" ||
                   text == "extern"

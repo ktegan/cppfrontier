@@ -44,6 +44,11 @@ auto is_type_marker(const token_list& tokens, std::size_t position) -> bool {
         return false;
     }
     const auto& next = tokens[position + 1];
+    // `type pre(` begins a contract after the kind `type`.
+    if ((next.text == "pre" || next.text == "post") && !next.escaped_identifier &&
+        position + 2 < tokens.size() && tokens[position + 2].text == "(") {
+        return false;
+    }
     return next.text == "::" || next.text == "decltype" || next.kind == token_kind::identifier;
 }
 

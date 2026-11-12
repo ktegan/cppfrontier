@@ -1930,6 +1930,17 @@ TEST_CASE("a misplaced 'throws' or contract is reported at it", "[validation][re
     CHECK_FALSE(translates("throws: type = { }\nh: (t: throws) -> throws = t;\n").has_errors());
 }
 
+TEST_CASE("a contract before a function's parameters, or on a type, is reported at it",
+          "[validation][contracts][hunt]") {
+    CHECK(rejects_once("f: <T> pre(true) (x: T) = { }\n", "signature-order", 1, 8));
+    CHECK(rejects_once("t: type pre(true) = { }\n", "signature-on-object", 1, 9));
+    CHECK(rejects_once("t: @value type post(true) = { }\n", "signature-on-object", 1, 16));
+    const auto bare = translates("f: pre(true) (x: int) = { }\n");
+    CHECK(std::any_of(bare.diagnostics.begin(), bare.diagnostics.end(), [](const auto& value) {
+        return value.message.starts_with("'pre' is out of order");
+    }));
+}
+
 TEST_CASE("an enumerator without its ';' is reported as missing it",
           "[validation][recovery][hunt]") {
     CHECK(rejects_once("t: @flag_enum<int> type = {\n    a;\n    b\n}\n", "missing-semicolon", 3, 5));

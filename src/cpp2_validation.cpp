@@ -1254,6 +1254,9 @@ auto validate_declaration_names(const token_list& tokens,
                 passing_style()
                     ? "'" + word + "' is a passing style, written before a parameter's name, as '" +
                           word + " " + name.text + ": T'; other objects are not references"
+                    : word == "pre" || word == "post"
+                    ? "'" + word + "' is out of order - a function's parameters are followed "
+                      "by 'throws', then '->' and the return type, then the contracts"
                     : "expected a type, not '" + word + "'"});
         }
         if (position != 0 && tokens[position - 1].text == ":") continue;
