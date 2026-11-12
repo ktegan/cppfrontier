@@ -2,7 +2,7 @@
 // `for` whose `next` clause is not followed by `do`, with a braced or an
 // unbraced body. functions.md "Loops": a range loop is
 // `for range do (e) statement`, and a `while` body is braced.
-// expect-error: for_do_error.cpp2(14,15): error: a range 'for' must be followed by 'do (parameter)'
+// expect-error: for_do_error.cpp2(14,11): error: a range 'for' must be followed by 'do (parameter)'
 // expect-error: for_do_error.cpp2(17,11): error: a range 'for' must be followed by 'do (parameter)'
 // expect-error: for_do_error.cpp2(20,20): error: a range 'for' must be followed by 'do (parameter)'
 // expect-error: for_do_error.cpp2(23,20): error: a range 'for' must be followed by 'do (parameter)'

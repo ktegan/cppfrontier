@@ -83,6 +83,14 @@ private:
         return context_.token_at(position);
     }
 
+    // A function expression's name stands for a member that begins with ':',
+    // where a function expression does not begin; the declaration generated
+    // for one has its ':' after the name.
+    auto is_unnamed_member(std::size_t position) const -> bool {
+        return is_function_expression_name(token_at(position).text) &&
+            (position + 1 >= context_.token_count() || token_at(position + 1).text != ":");
+    }
+
     auto at_eof() const -> bool {
         return index_ >= context_.token_count() - 1;
     }
@@ -924,8 +932,8 @@ private:
                     skip_member(before);
                     continue;
                 }
-                if (at_eof() || (!is_declaration_name(token_at(index_)) &&
-                                 token_at(index_).text != "this")) {
+                if (at_eof() || is_unnamed_member(index_) ||
+                    (!is_declaration_name(token_at(index_)) && token_at(index_).text != "this")) {
                     add_diagnostic("invalid-member-start", token_at(index_).span,
                                    "member declaration must begin with a name");
                     skip_member(before);
@@ -958,7 +966,7 @@ private:
             // `this: Base` declares a base subobject.
             const auto is_base = token_at(index_).text == "this" &&
                 index_ + 1 < context_.token_count() && token_at(index_ + 1).text == ":";
-            if (!is_base && !is_declaration_name(token_at(index_))) {
+            if (!is_base && (!is_declaration_name(token_at(index_)) || is_unnamed_member(index_))) {
                 add_diagnostic("invalid-member-start", token_at(index_).span,
                                "member declaration must begin with a name");
                 skip_member(before);
@@ -1387,7 +1395,8 @@ private:
 
     // A type or namespace is defined by its `= { ... }` body; there are no
     // forward declarations to write. One whose `=` has another value, at
-    // `at`, may be meant as an alias.
+    // `at`, may be meant as an alias (a namespace alias names a namespace),
+    // or, when the value begins a declaration, as a body missing its braces.
     auto diagnose_missing_body(const declaration& output, std::size_t at) -> bool {
         if (output.kind != declaration_kind::type &&
             output.kind != declaration_kind::namespace_node) {
@@ -1400,13 +1409,40 @@ private:
                 parser_detail::angle_rule::expression, [&](std::size_t position) {
                     return token_at(position).text == ";" || token_at(position).text == "}";
                 });
+            const auto ended = end < context_.token_count() && token_at(end).text == ";";
+            const auto begins_declaration = token_at(at).kind == token_kind::identifier &&
+                                            at + 1 < context_.token_count() &&
+                                            (token_at(at + 1).text == ":" || token_at(at + 1).text == ":=");
+            auto qualified_name = ended && token_at(end - 1).kind == token_kind::identifier;
+            for (auto position = at; qualified_name && position < end; ++position) {
+                qualified_name = token_at(position).kind == token_kind::identifier
+                                     ? position + 1 == end || token_at(position + 1).text == "::"
+                                     : token_at(position).text == "::";
+            }
+            if (begins_declaration) {
+                // The declaration ends at its `;` or at the end of its braced body or value.
+                auto last = std::optional<std::size_t>{};
+                const auto stop = parser_detail::find_top_level(tokens_, at, context_.token_count() - 1,
+                    parser_detail::angle_rule::declaration, [&](std::size_t position) {
+                        return token_at(position).text == ";" || token_at(position).text == "{";
+                    });
+                if (stop < context_.token_count() && token_at(stop).text == ";") last = stop;
+                else if (stop < context_.token_count() && token_at(stop).text == "{") last = matching_token(stop);
+                if (last && *last + 1 < context_.token_count() && token_at(*last).text == "}" &&
+                    token_at(*last + 1).text == ";") {
+                    ++*last;
+                }
+                hint = " = { " + (last ? syntax_text(at, *last + 1) : std::string{"..."}) +
+                       " }', with the declarations in braces";
+            }
             // A value not ended by `;` is left to the expression's diagnostics.
-            if (end >= context_.token_count() || token_at(end).text != ";") return false;
-            hint = " == " + syntax_text(at, end) + ";' for an alias";
+            else if (!ended) return false;
+            else if (output.kind == declaration_kind::namespace_node && !qualified_name) hint.clear();
+            else hint = " == " + syntax_text(at, end) + ";' for an alias";
         }
         add_diagnostic("missing-body", token_at(at).span,
-                       "a " + kind + " must have a '= { ... }' body - write '" + output.name +
-                           ": " + kind + hint);
+                       "a " + kind + " must have a '= { ... }' body" +
+                           (hint.empty() ? "" : " - write '" + output.name + ": " + kind + hint));
         return true;
     }
 

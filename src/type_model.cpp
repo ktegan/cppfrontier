@@ -115,10 +115,17 @@ public:
         }
         else if (text(first) == "*" || word(first, "const")) {
             result.kind = text(first) == "*" ? type_kind::pointer : type_kind::constant;
-            // A type that ends in a qualifier omits the `_` wildcard: `p: * = x&;`.
-            result.children.push_back(first + 1 < last
-                ? parse(first + 1, last, true)
-                : type_id{.kind = type_kind::deduced, .text = "_"});
+            // A type that ends in a qualifier omits the `_` wildcard, which is
+            // located at the qualifier: `p: * = x&;`.
+            if (first + 1 < last) {
+                result.children.push_back(parse(first + 1, last, true));
+            }
+            else {
+                auto& omitted = result.children.emplace_back();
+                locate(omitted, first, last);
+                omitted.kind = type_kind::deduced;
+                omitted.text = "_";
+            }
         }
         else {
             result = core(first, last);

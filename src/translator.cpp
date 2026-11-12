@@ -292,6 +292,9 @@ translation_result translator::translate_source(const std::string& source_data,
     const auto source_checks = result.diagnostics.size();
     auto all_tokens = token_list{};
     auto program = ir_program{};
+    // The tokens of the declarations generated for function expressions,
+    // which follow each section's source tokens, where those leave a `{` open.
+    auto swallowed = std::vector<source_span>{};
     for (const auto& section : source.cpp2_sections()) {
         auto tokens = tokenize(source, section.begin_line, section.end_line_exclusive,
                                &result.diagnostics);
@@ -324,6 +327,18 @@ translation_result translator::translate_source(const std::string& source_data,
         auto extracted = extract_function_expressions(std::move(tokens),
                                                       program.function_expressions.size());
         auto section_tokens = std::move(extracted.tokens);
+        auto open_braces = 0;
+        for (auto at = std::size_t{0}; at + 1 < section_tokens.size(); ++at) {
+            if (is_function_expression_name(section_tokens[at].text) &&
+                section_tokens[at + 1].text == ":") {
+                for (; open_braces > 0 && at < section_tokens.size(); ++at) {
+                    swallowed.push_back(section_tokens[at].span);
+                }
+                break;
+            }
+            if (section_tokens[at].text == "{") ++open_braces;
+            if (section_tokens[at].text == "}") --open_braces;
+        }
         result.diagnostics.insert(result.diagnostics.end(), extracted.diagnostics.begin(),
                                   extracted.diagnostics.end());
         auto validation_issues = validate_cpp2(section_tokens, result.options.experiments,
@@ -419,12 +434,18 @@ translation_result translator::translate_source(const std::string& source_data,
         reserve_template_parameters(reserve_template_parameters, declaration);
     }
     // A declaration has the tokens up to the next one, which recovery from
-    // its error skips.
+    // its error skips; the declarations generated for function expressions
+    // follow the source, within the declarations that hold them.
     auto recovered = std::vector<source_span>{};
-    for (auto index = std::size_t{0}; index < program.declarations.size(); ++index) {
-        auto span = program.declarations[index].span;
-        if (index + 1 < program.declarations.size()) {
-            span.end = program.declarations[index + 1].span.begin;
+    const auto& declarations = program.declarations;
+    for (auto index = std::size_t{0}; index < declarations.size(); ++index) {
+        auto span = declarations[index].span;
+        auto next = index + 1;
+        while (next < declarations.size() && is_function_expression_name(declarations[next].name)) {
+            ++next;
+        }
+        if (next < declarations.size() && !is_function_expression_name(declarations[index].name)) {
+            span.end = declarations[next].span.begin;
         }
         if (std::any_of(result.diagnostics.begin(), result.diagnostics.end(),
                         [&](const diagnostic& value) {
@@ -462,10 +483,15 @@ translation_result translator::translate_source(const std::string& source_data,
                     return contains(span, value.span.begin);
                 });
         });
-    // The first error of the parse, which no unmatched brace after it caused.
+    // The first error of the parse, which no unmatched brace after it caused;
+    // a function expression's generated declaration after a brace left open
+    // is not where the scopes first went wrong.
     auto first_error = std::optional<diagnostic>{};
     for (const auto& value : result.diagnostics) {
         if (value.severity == diagnostic_severity::error &&
+            std::none_of(swallowed.begin(), swallowed.end(), [&](const source_span& span) {
+                return contains(span, value.span.begin);
+            }) &&
             (!first_error || compare_by_source(value, *first_error))) {
             first_error = value;
         }
@@ -490,16 +516,16 @@ translation_result translator::translate_source(const std::string& source_data,
             return contains(span, value.span.begin);
         });
     };
-    std::erase_if(reflected.diagnostics, in_recovered);
     // A mixed 'is' and 'as', and with `patterns` a missing `is _`, is
     // confirmed by the parse and the metafunctions of the declarations it
     // uses, so it is not reported when one may have been dropped or a
-    // metafunction failed.
-    if (declaration_dropped ||
-        std::any_of(reflected.diagnostics.begin(), reflected.diagnostics.end(),
-                    [](const diagnostic& value) {
-                        return value.severity == diagnostic_severity::error;
-                    })) {
+    // metafunction failed, though on a declaration with a syntax error.
+    const auto metafunction_failed = std::any_of(reflected.diagnostics.begin(),
+        reflected.diagnostics.end(), [](const diagnostic& value) {
+            return value.severity == diagnostic_severity::error;
+        });
+    std::erase_if(reflected.diagnostics, in_recovered);
+    if (declaration_dropped || metafunction_failed) {
         std::erase_if(result.diagnostics, [&](const diagnostic& value) {
             return value.code == "mixed-is-as" ||
                 (result.options.experiments.enabled("patterns") &&
@@ -546,8 +572,8 @@ translation_result translator::translate_source(const std::string& source_data,
         result.diagnostics.insert(result.diagnostics.end(), exclusivity_issues.begin(),
                                   exclusivity_issues.end());
     }
-    // Text the lexer could not read leaves the tokens around it incomplete, so
-    // after a lexical error only the lexical errors are reported. A brace
+    // Text the lexer could not read, other than a directive, leaves the tokens
+    // around it incomplete, so after one only the lexical errors are reported. A brace
     // without its match moves the declarations between it and the missing
     // brace into or out of the wrong scope, so after one only the unmatched
     // braces and the first error are reported: that error is where the scopes
@@ -560,7 +586,13 @@ translation_result translator::translate_source(const std::string& source_data,
                            [&](const diagnostic& value) { return !kept(value); }),
             result.diagnostics.end());
     };
-    keep_only([](const diagnostic& value) { return value.code == "lexer"; });
+    if (std::any_of(result.diagnostics.begin(), result.diagnostics.end(),
+                    [](const diagnostic& value) {
+                        return value.code == "lexer" &&
+                            value.message != directive_in_declaration_message;
+                    })) {
+        keep_only([](const diagnostic& value) { return value.code == "lexer"; });
+    }
     const auto unmatched_brace = [](const diagnostic& value) {
         return value.code == "unterminated-block" || value.code == "unterminated-do-body" ||
             value.code == "unmatched-open-brace" || value.code == "unmatched-close-brace";

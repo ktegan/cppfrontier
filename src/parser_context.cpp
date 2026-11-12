@@ -362,11 +362,14 @@ auto token_cursor::syntax_text(std::size_t begin, std::size_t end) const -> std:
 
 auto token_cursor::has_unlexed_text(std::size_t begin, std::size_t end) const -> bool {
     // The gap after the last token holds text the lexer dropped from the end, too.
+    // The `#` of a directive is reported apart from the code around it.
     end = std::min(end + 1, token_count());
     for (auto position = begin; position + 1 < end; ++position) {
         const auto gap = source_at(token_at(position).span.end, token_at(position + 1).span.begin);
         const auto first = gap.find_first_not_of(" \t\r\n");
-        if (first != std::string::npos && gap.compare(first, 2, "//") != 0 &&
+        const auto directive = first != std::string::npos && gap[first] == '#' &&
+            gap.find('\n') < first;
+        if (first != std::string::npos && !directive && gap.compare(first, 2, "//") != 0 &&
             gap.compare(first, 2, "/*") != 0) {
             return true;
         }
@@ -438,6 +441,10 @@ auto token_cursor::check_type_tokens(std::size_t begin, std::size_t end) -> void
                    stray.text == "["
                        ? std::string{"C-style array types are not allowed, use std::array instead"}
                        : used == begin ? "expected a type, not '" + stray.text + "'"
+                       : stray.text == "<" && used > begin &&
+                               token_at(used - 1).kind == token_kind::identifier &&
+                               !is_fundamental_type_name(token_at(used - 1).text)
+                       ? std::string{"expected '>' to close the template argument list"}
                        : stray.text == ":="
                        ? std::string{"':=' is not part of the type - write 'name: type = value', "
                                      "or 'name := value' to deduce the type"}
@@ -635,8 +642,14 @@ auto token_cursor::check_type_parts(const type_id& type, bool placeholder, bool 
     if (type.kind == type_kind::deduced) {
         const auto* constraint = type.constraint();
         if (!placeholder) {
+            // A qualifier with no type after it, as `const`, omits the `_`.
+            const auto written = type.span.begin.line == 0 ? type.text
+                                                            : source_at(type.span.begin, type.span.end);
             add_diagnostic("nested-wildcard", diagnostic_severity::error, type.span,
-                           "'" + type.text + "' cannot be part of a template argument, a type "
+                           (written == type.text ? "'" + type.text + "'"
+                                                 : "'" + written + "' with no type after it "
+                                                   "deduces '_', which") +
+                           " cannot be part of a template argument, a type "
                            "operator or a function type's parameter; only a declared type, "
                            "its pointee or a function type's return type can be deduced");
         }
@@ -1213,20 +1226,23 @@ auto find_inspect_fault(const expression_text& tree, std::size_t start, bool try
         }
         return at;
     };
-    // The problem of the expression in [begin, end), or of its absence at `end`.
-    const auto piece = [&](std::size_t begin, std::size_t end) -> std::optional<expression_problem> {
-        if (begin == end) return expression_problem{"incomplete-expression", end, tokens[end].text};
+    // The problem of the expression in [begin, end), or of its absence at
+    // `end`; one that does not parse without a problem, as an inspect in it
+    // that validation reports, is validated.
+    const auto piece = [&](std::size_t begin, std::size_t end) -> inspect_fault {
+        if (begin == end) return {expression_problem{"incomplete-expression", end, tokens[end].text}};
         const auto parsed = parse_expression_text(spaced_text(tokens, begin, end), try_operator,
                                                   comprehension);
-        if (parsed.tokens.size() != end - begin) return std::nullopt;
+        if (parsed.tokens.size() != end - begin) return {};
         auto found = find_expression_problem(parsed, false, true, try_operator, comprehension);
-        if (found) found->token += begin;
-        return found;
+        if (!found) return {.validated = !find_unparsed_tokens(parsed).empty()};
+        found->token += begin;
+        return {found};
     };
     const auto subject = start + 1 + (text(start + 1) == "constexpr" ? 1 : 0);
     const auto arrow = find(subject, {"->", "{", ";"});
     if (text(arrow) != "->" || arrow == subject) return {};
-    if (auto found = piece(subject, arrow)) return {found};
+    if (auto found = piece(subject, arrow); found.problem || found.validated) return found;
     auto at = find(arrow + 1, {"{", ";"});
     if (text(at) != "{") return {};
     for (++at; at < tokens.size() && text(at) != "}";) {
@@ -1235,12 +1251,11 @@ auto find_inspect_fault(const expression_text& tree, std::size_t start, bool try
         // A guard may hold braces.
         if (text(equals) == "if") equals = find(equals + 1, {"=", ";", "}"});
         if (text(equals) != "=" || text(equals + 1) == "{") return {.validated = true};
-        if (equals == at + 1) return {expression_problem{"incomplete-expression", equals, "="}};
-        if (ends_pattern(text(at + 1))) return {.validated = true};
-        // A value pattern is parenthesized; validation reports any other
-        // pattern that does not parse.
-        if (text(at + 1) == "(" && find(at + 2, {")"}) == equals - 1) {
-            if (auto found = piece(at + 2, equals - 1)) return {found};
+        if (equals == at + 1 || ends_pattern(text(at + 1))) return {.validated = true};
+        // A value pattern is parenthesized, without the commas of a tuple pattern;
+        // validation reports any other pattern that does not parse.
+        if (text(at + 1) == "(" && find(at + 2, {")", ","}) == equals - 1) {
+            if (auto found = piece(at + 2, equals - 1); found.problem || found.validated) return found;
         }
         else if (inspect_pattern_end(tokens, at + 1, equals, try_operator, comprehension) <
                  equals) {
@@ -1248,7 +1263,7 @@ auto find_inspect_fault(const expression_text& tree, std::size_t start, bool try
         }
         const auto end = find(equals + 1, {";", "}"});
         if (text(end) != ";") return {.validated = true};
-        if (auto found = piece(equals + 1, end)) return {found};
+        if (auto found = piece(equals + 1, end); found.problem || found.validated) return found;
         at = end + 1;
     }
     return {};
@@ -1329,6 +1344,22 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
             tree.tokens[index].spelling.empty();
     });
     if (thrown != unparsed.end()) return problem("statement-as-initializer", *thrown);
+    // An inspect expression that does not parse holds the problem, which its
+    // patterns, not operands, may be in.
+    if (!unparsed.empty() && tree.tokens[unparsed.front()].text == "inspect") {
+        auto fault = find_inspect_fault(tree, unparsed.front(), try_operator, comprehension);
+        if (fault.validated) return std::nullopt;
+        if (fault.problem) return fault.problem;
+    }
+    // A block after an expression holds statements, which are not operands,
+    // unless an operand juxtaposed before it ends the expression.
+    if (!unparsed.empty() && tree.tokens[unparsed.front()].text == "{") {
+        const auto juxtaposed = find_juxtaposed_operand(tree);
+        if (auto found = problem("braced-list", unparsed.front());
+            found.after == ";" && (!juxtaposed || *juxtaposed > unparsed.front())) {
+            return found;
+        }
+    }
     // A leading `throw(value)` is the whole statement, so nothing applies to it.
     if (tree.tokens.size() > 2 && tree.tokens[0].text == "throw" && tree.tokens[1].text == "(" &&
         tree.tokens[0].kind == expression_token_kind::identifier) {
@@ -1425,7 +1456,7 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
     if (found) return problem(code, *found);
     // Otherwise the first token outside every parsed expression. An
     // assignment whose right operand does not parse, or an operator whose
-    // parenthesized or inspect operand does not, leaves its operator unparsed;
+    // parenthesized, inspect or typed operand does not, leaves its operator unparsed;
     // the operand's first token is the error.
     if (!unparsed.empty()) {
         // `x as T.f()`: a postfix operator after the type of `is` or `as`.
@@ -1456,7 +1487,7 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
             return std::find(assignments.begin(), assignments.end(), text) != assignments.end() ||
                 (tree.tokens[at].kind == expression_token_kind::punctuation &&
                  !(text.size() == 1 && brackets.find(text[0]) != std::string_view::npos) &&
-                 (next == "(" || next == "inspect"));
+                 (next == "(" || next == "inspect" || next == ":"));
         };
         const auto parsed = [&](std::size_t at) {
             return !std::ranges::binary_search(unparsed, at);
@@ -1469,6 +1500,20 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
             if (next != unparsed.end() && *next == *first + 1 && before_operand(*first)) {
                 ++first;
                 continue;
+            }
+            // A typed value `:T = v` whose value does not parse: the value holds the error.
+            if (tree.tokens[*first].text == ":") {
+                constexpr auto ends_type = std::string_view{"=,;(){}[]"};
+                auto equals = next;
+                while (equals != unparsed.end() &&
+                       ends_type.find(tree.tokens[*equals].text) == std::string_view::npos) {
+                    ++equals;
+                }
+                if (equals != unparsed.end() && tree.tokens[*equals].text == "=" &&
+                    std::next(equals) != unparsed.end()) {
+                    first = std::next(equals);
+                    continue;
+                }
             }
             // A `,` between parsed items of a list that does not parse
             // separates them; a later token is why the list does not.

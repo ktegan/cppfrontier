@@ -37,7 +37,8 @@ share one `scope_model` of it. If any diagnostic has error severity,
 emission is skipped and `cpp1` is empty. A statement keeps only its first
 syntax error; the metafunctions' and flow analyses' diagnostics in a
 declaration that recovery from a syntax error left are dropped; after a
-lexical error only the lexical errors are kept, and after an unmatched brace
+lexical error other than a directive inside a declaration only the lexical
+errors are kept, and after an unmatched brace
 only the unmatched braces and the first error. Diagnostics are sorted by
 source position.
 Parallel translation runs whole files as independent jobs, at most `-j N` at
