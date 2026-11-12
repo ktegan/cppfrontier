@@ -125,7 +125,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   before that use, as a constant is. A declaration after a
   using-directive, in its namespace or one enclosing it, that moves ahead of
   an earlier use moves the directive ahead first, so its names are found as
-  in source order. A
+  in source order. A using-declaration of another name, `using M::T;`, named
+  earlier in its namespace is declared before that use, as a constant is; a
+  concept that names a using-declaration's name is defined in source order,
+  and a type whose template head or `requires` clause names one is declared
+  with its definition. A
   using-declaration `using M::f;` of a Cpp2 function is declared where it
   appears; when an `f` declared after it is declared in source order, as
   one whose signature names a type is, it waits until each such `f` is

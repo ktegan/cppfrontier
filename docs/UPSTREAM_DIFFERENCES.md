@@ -177,6 +177,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   declares it with the types, where it does not compile.
 - A using-directive may precede the namespace it names, which is declared
   first; upstream emits the directive before any declaration of it.
+- A using-declaration of a type, alias or constant moves ahead of an earlier
+  member of its namespace that names it; upstream emits it in source order.
 - A `==` (constexpr) function that names no Cpp2 type declared after it and no
   later function is defined at its source position, so a file-scope Cpp1 `static_assert` after
   it can call it (#1074).
