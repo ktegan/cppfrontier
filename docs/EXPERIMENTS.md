@@ -362,7 +362,8 @@ entry here is the reference for its exact rules and implementation.
   constructor of the base private and declares each derived type a friend
   (the generated member `__cpp2_sealed_friends`), and records the derived
   types as the base's `sum_cases`, so an `inspect` of `s: Shape`, or `s*` for
-  `s: *Shape`, that covers each needs no `is _`, and `inspect-not-exhaustive`
+  `s: *Shape`, that covers each needs no `is _` (a class template case is
+  covered by no pattern), and `inspect-not-exhaustive`
   lists the missing ones. Diagnostics:
   `sealed-not-polymorphic`, `sealed-template`, `sealed-scope` (nested in a
   type), `sealed-derived-scope` (a derived type in another scope) and the
