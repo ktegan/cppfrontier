@@ -1739,8 +1739,9 @@ private:
     // is (#550, #863, #864), or a local of a function outside the enclosing
     // function expression, which cannot name it, or when `f<T>` names an
     // object, which is not a template (#889), or when `f` finds member
-    // functions with `this` of an enclosing type, none of which takes `x,
-    // args`: `f(x, args)` could only call one of them.
+    // functions with `this` of an enclosing type or a base that is not
+    // dependent, none of which takes `x, args`: `f(x, args)` could only call
+    // one of them.
     [[nodiscard]] auto call_kind_of(const expression& node) const -> call_kind {
         const auto& callee = node.children.front();
         if (callee.kind != expression_kind::member || token(callee.op) != "." ||
@@ -1778,7 +1779,9 @@ private:
             [&](const expression& argument) {
                 return argument.kind == expression_kind::postfix && token(argument.op) == "...";
             });
-        if (!expands && options_.scopes->no_member_takes(*found, node.children.size())) {
+        // Cpp1 lookup of `f(x, args)` skips a dependent base.
+        if (!expands && options_.scopes->no_member_takes(*found, node.children.size()) &&
+            !options_.scopes->in_dependent_base(token(member.first), options_.point)) {
             return templated ? call_kind::member_template : call_kind::member;
         }
         return call_kind::ufcs;

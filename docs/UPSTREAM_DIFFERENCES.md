@@ -385,7 +385,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   the call is `y.template f<T>()`, where upstream's
   `CPP2_UFCS_TEMPLATE(f<T>)` does not compile (#889).
 - `x.f(args)` is the member call `x.f(args)` when `f` finds member functions
-  of an enclosing type that all have `this` and none of which takes `x, args`
+  of an enclosing type, or of a base that is not dependent, that all have
+  `this` and none of which takes `x, args`
   by count, so that the fallback `f(x, args)` could not call them. Upstream
   emits `CPP2_UFCS(f)(x, args)`, which Clang rejects when that `f` has a
   deduced return type not yet deduced, as in `size: (this) -> _ = items.size();`.

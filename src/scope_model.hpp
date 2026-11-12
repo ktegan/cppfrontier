@@ -142,6 +142,9 @@ public:
     [[nodiscard]] auto declared_in(const entry& value, const entry& owner) const -> bool;
     // Whether the function `value` or an overload of it in its scope has `this`.
     [[nodiscard]] auto overload_has_this(const entry& value) const -> bool;
+    // Whether unqualified `name` at `point` is found in a dependent base, which
+    // Cpp1 lookup skips.
+    [[nodiscard]] auto in_dependent_base(std::string_view name, scope_point point) const -> bool;
     // Whether `value` is a member function of a type whose overloads all have
     // `this` and none takes `count` arguments after it.
     [[nodiscard]] auto no_member_takes(const entry& value, std::size_t count) const -> bool;
@@ -256,9 +259,10 @@ private:
     // `arguments_at` for the base; none outside a template.
     [[nodiscard]] auto base_type(const type_id& base, scope_point point, scope_point arguments_at,
                                  bool& dependent, int depth) const -> const entry*;
-    // A member of a base of the type whose scope is `scope`.
+    // A member of a base of the type whose scope is `scope`; `dependent`, if
+    // given, is set when that base is dependent.
     [[nodiscard]] auto find_in_bases(std::size_t scope, std::string_view name, bool qualifier,
-                                     int depth) const -> const entry*;
+                                     int depth, bool* dependent = nullptr) const -> const entry*;
     // A member of `scope`, or of a namespace a using-directive in it names.
     [[nodiscard]] auto find_member(std::size_t scope, std::string_view name,
                                    bool qualifier = false, int depth = 0) const -> const entry*;

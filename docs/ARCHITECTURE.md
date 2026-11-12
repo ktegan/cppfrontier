@@ -689,7 +689,7 @@ absence of Cpp1 type information.
   to typed locals for #863 and #864), and a call in a function expression
   named after a local of an enclosing function, stay member accesses, as
   does a call whose `f` finds only member functions of an enclosing type
-  that cannot take `x, args`. A member call inside `decltype` in a type or
+  or a base that is not dependent that cannot take `x, args`. A member call inside `decltype` in a type or
   in a template's `requires` clause, and calls in metafunction-generated
   members, are emitted unchanged.
 - Whole-file cancellation is the only cancellation mode. Requests are checked
