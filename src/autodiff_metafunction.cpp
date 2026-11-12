@@ -27,6 +27,34 @@ auto replace_all(std::string text, std::string_view from, std::string_view to) -
     return text;
 }
 
+// `text` with each identifier that `words` maps replaced by its value.
+auto replace_words(std::string_view text,
+                   const std::unordered_map<std::string, std::string>& words) -> std::string {
+    const auto is_word = [](char c) {
+        return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
+    };
+    auto result = std::string{};
+    for (std::size_t at = 0; at < text.size();) {
+        if (!is_word(text[at])) {
+            result += text[at++];
+            continue;
+        }
+        auto end = at;
+        while (end < text.size() && is_word(text[end])) ++end;
+        const auto word = std::string{text.substr(at, end - at)};
+        const auto found = words.find(word);
+        result += found == words.end() ? word : found->second;
+        at = end;
+    }
+    return result;
+}
+
+auto join(const std::vector<std::string>& values) -> std::string {
+    auto result = std::string{};
+    for (const auto& value : values) result += (result.empty() ? "" : ", ") + value;
+    return result;
+}
+
 auto passing_name(passing_style value) -> std::string {
     switch (value) {
     case passing_style::in: return "in";
@@ -360,6 +388,8 @@ public:
                 return {name, type_or_wildcard(declaration->type), false, false};
             }
         }
+        // So is a template parameter.
+        if (is_template_parameter(name)) return {name, "_", false, false};
         error("AD: Could not find declaration of variable with name `" + name + "`.");
         return {};
     }
@@ -439,37 +469,84 @@ public:
         return result;
     }
 
-    // The type that an alias `type` names, through aliases of a plain name,
-    // or `type`.
-    auto aliased(const std::string& type) -> std::string {
-        auto result = type;
+    // The type a type-id names: the Cpp2 type that an unqualified name, or an alias of
+    // one, declares, with its template arguments, and the type-id with aliases replaced.
+    struct named_type final {
+        std::string text;
+        ir_declaration* declaration = nullptr;
+        std::vector<std::string> arguments;
+        bool has_arguments = false;
+    };
+
+    auto resolve(const std::string& written) -> named_type {
+        auto result = named_type{written};
         for (auto depth = 0; depth < 8; ++depth) {
-            const auto declarations = lookup_type_declaration(result);
-            if (declarations.empty() || declarations.front()->alias.empty() ||
-                !std::ranges::all_of(declarations.front()->alias, [](char c) {
-                    return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
-                })) {
+            const auto type = parse_type(result.text);
+            if (type.is_global || type.components.size() != 1) break;
+            const auto& component = type.components.front();
+            const auto declarations = lookup_type_declaration(component.identifier);
+            if (declarations.empty()) break;
+            auto& declaration = *declarations.front();
+            auto arguments = std::vector<std::string>{};
+            for (const auto& argument : component.arguments) arguments.push_back(argument.text);
+            if (declaration.alias.empty()) {
+                result.declaration = &declaration;
+                result.arguments = std::move(arguments);
+                result.has_arguments = component.has_arguments;
                 break;
             }
-            result = declarations.front()->alias;
+            // An alias template names its type with the arguments in place of its parameters.
+            const auto& parameters = declaration.template_parameters;
+            if (parameters.size() != arguments.size() ||
+                std::ranges::any_of(parameters, &template_parameter::is_variadic)) {
+                break;
+            }
+            auto words = std::unordered_map<std::string, std::string>{};
+            for (std::size_t index = 0; index < parameters.size(); ++index) {
+                words.emplace(parameters[index].name, arguments[index]);
+            }
+            result.text = replace_words(declaration.alias, words);
         }
         return result;
     }
 
-    auto is_type_active(const std::string& written) -> bool {
-        auto result = false;
-        const auto type = aliased(written);
-        const auto declarations = lookup_type_declaration(type);
-        if (!declarations.empty()) {
-            for (const auto& member : declarations.front()->members) {
-                if (member.kind == declaration_kind::object && member.alias.empty() &&
-                    member.name != "this") {
-                    result |= is_object_active(type_or_wildcard(member.type), member.body.source());
-                }
+    // The template parameters of the class templates being differentiated.
+    [[nodiscard]] auto template_names() const -> const std::vector<std::string>& {
+        static const auto none = std::vector<std::string>{};
+        for (auto item = stack.rbegin(); item != stack.rend(); ++item) {
+            if (item->decl->kind == declaration_kind::type) {
+                return item->decl->template_names_in_scope;
             }
         }
-        // Without a declaration that decides, assume `double` is the active type.
-        return result || type.find("double") != std::string::npos;
+        return none;
+    }
+
+    [[nodiscard]] auto is_template_parameter(const std::string& name) const -> bool {
+        return std::ranges::find(template_names(), name) != template_names().end();
+    }
+
+    // Whether `type` names a template parameter, which a specialization may make active.
+    auto is_dependent(const std::string& type) -> bool {
+        const auto parsed = parse_type(type);
+        return std::ranges::any_of(template_names(),
+            [&](const std::string& name) { return mentions_name(parsed, name); });
+    }
+
+    auto is_type_active(const std::string& written) -> bool {
+        const auto type = resolve(written);
+        if (type.declaration == nullptr) {
+            // Without a declaration that decides, assume `double` is the active type.
+            return is_dependent(type.text) || type.text.find("double") != std::string::npos;
+        }
+        auto result = false;
+        for (const auto& member : type.declaration->members) {
+            if (member.kind == declaration_kind::object && member.alias.empty() &&
+                member.name != "this") {
+                result |= is_object_active(type_or_wildcard(member.type), member.body.source());
+            }
+        }
+        for (const auto& argument : type.arguments) result |= is_type_active(argument);
+        return result;
     }
 
     auto is_object_active(const std::string& type, const std::string& initializer) -> bool {
@@ -688,17 +765,23 @@ private:
 
     auto ad_type(const std::string& type, const std::string& suffix, const std::string& ad)
         -> std::string {
-        auto result = type;
-        if (type != "double") {
-            const auto target = aliased(type);
-            const auto declarations = lookup_type_declaration(target);
-            if (!declarations.empty() && declarations.front()->alias.empty()) {
-                // A Cpp2 type, or an alias of one: differentiate it too.
-                add_for_differentiation(*declarations.front());
-                result = target + suffix;
+        if (type == "double") return ad;
+        const auto resolved = resolve(type);
+        if (resolved.declaration == nullptr) return replace_all(resolved.text, "double", ad);
+        // A Cpp2 type, or an alias of one: differentiate it too. The derivative of a
+        // specialization is the derivative template's specialization with the same arguments.
+        add_for_differentiation(*resolved.declaration);
+        auto result = resolved.declaration->name + suffix;
+        if (resolved.has_arguments) {
+            for (const auto& argument : resolved.arguments) {
+                if (ad_type(argument, suffix, ad) != argument) {
+                    error("AD: Alpha limitation: a template argument that has a derivative type: " +
+                          type);
+                }
             }
+            result += "<" + join(resolved.arguments) + ">";
         }
-        return replace_all(result, "double", ad);
+        return result;
     }
 };
 
@@ -912,10 +995,14 @@ public:
             parameters && parameters->size() == args.size()) {
             for (std::size_t index = 0; index < args.size(); ++index) {
                 auto& arg = args[index];
-                const auto type = type_or_wildcard((*parameters)[index].type);
-                const auto active = ctx.is_object_active(type, {});
+                const auto& [type, active] = (*parameters)[index];
                 if (!active) arg.active = false;
-                if (!active || arg.active || ctx.get_fwd_ad_type(type) != ctx.fwd_ad_type) continue;
+                // A scalar's derivative is the active type, or of its own type when it
+                // names a template parameter.
+                const auto type_d = ctx.get_fwd_ad_type(type);
+                if (!active || arg.active || (type_d != ctx.fwd_ad_type && type_d != type)) {
+                    continue;
+                }
                 auto handler = expression_handler{ctx};
                 handler.primal_expr = "unchecked_narrow<" + type + ">(" + arg.primal + ")";
                 handler.fwd_expr = "()";
@@ -999,8 +1086,8 @@ public:
         auto functions = std::vector<ir_declaration*>{};
         if (!object.empty()) {
             const auto object_decl = ctx.lookup_variable_declaration(object);
-            const auto types = ctx.lookup_type_declaration(object_decl.decl);
-            if (types.empty()) {
+            auto* type = ctx.resolve(object_decl.decl).declaration;
+            if (type == nullptr) {
                 ctx.error("AD: Could not find type declaration for `" + object + " with type " +
                           object_decl.decl + "`.\n"
                           "    If cpp2 object: this is an alpha limitation, please declare its "
@@ -1010,8 +1097,8 @@ public:
                           "function.");
                 return;
             }
-            functions = context::lookup_member_function_declaration(*types.front(), function_name);
-            ctx.add_for_differentiation(*types.front());
+            functions = context::lookup_member_function_declaration(*type, function_name);
+            ctx.add_for_differentiation(*type);
             if (functions.empty()) {
                 ctx.error("AD: Could not find member function declaration for `" +
                           function_name + "`.");
@@ -1063,23 +1150,46 @@ public:
         rws_expr = "_ = " + call_rws;
     }
 
+    // A parameter of a called function, of the type the caller passes, and whether
+    // it takes a derivative.
+    struct callee_parameter final {
+        std::string type;
+        bool active = false;
+    };
+
     // The parameters, without `this`, of the function a call names, when the program
-    // declares one function of that name.
+    // declares one function of that name. A member function of a specialization takes
+    // a derivative of a parameter whose type names a template parameter.
     auto callee_parameters(const std::string& object, const std::string& name)
-        -> std::optional<std::vector<parameter>> {
+        -> std::optional<std::vector<callee_parameter>> {
         auto functions = std::vector<ir_declaration*>{};
+        auto template_names = std::vector<std::string>{};
+        auto words = std::unordered_map<std::string, std::string>{};
         if (object.empty()) {
             functions = ctx.lookup_function_declaration(name);
         }
         else if (const auto* variable = ctx.find_variable_declaration(object)) {
-            const auto types = ctx.lookup_type_declaration(variable->decl);
-            if (!types.empty()) {
-                functions = context::lookup_member_function_declaration(*types.front(), name);
+            const auto type = ctx.resolve(variable->decl);
+            if (type.declaration != nullptr) {
+                functions = context::lookup_member_function_declaration(*type.declaration, name);
+                template_names = type.declaration->template_names_in_scope;
+                const auto& parameters = type.declaration->template_parameters;
+                for (std::size_t index = 0;
+                     index < parameters.size() && index < type.arguments.size(); ++index) {
+                    words.emplace(parameters[index].name, type.arguments[index]);
+                }
             }
         }
         if (functions.size() != 1) return std::nullopt;
-        auto result = functions.front()->parameters;
-        std::erase_if(result, [](const parameter& value) { return value.name == "this"; });
+        auto result = std::vector<callee_parameter>{};
+        for (const auto& parameter : functions.front()->parameters) {
+            if (parameter.name == "this") continue;
+            const auto type = type_or_wildcard(parameter.type);
+            const auto dependent = std::ranges::any_of(template_names,
+                [&](const std::string& value) { return mentions_name(parameter.type, value); });
+            result.push_back({replace_words(type, words),
+                              dependent || ctx.is_object_active(type, {})});
+        }
         return result;
     }
 
@@ -1927,6 +2037,17 @@ private:
     ir_declaration* decl_;
     diff_code diff;
 
+    // The type a member function's `this` has: a class template's is specialized with its
+    // parameters.
+    static auto self_type(const ir_declaration& type) -> std::string {
+        if (type.template_parameters.empty()) return type.name;
+        auto arguments = std::vector<std::string>{};
+        for (const auto& parameter : type.template_parameters) {
+            arguments.push_back(parameter.name + (parameter.is_variadic ? "..." : ""));
+        }
+        return type.name + "<" + join(arguments) + ">";
+    }
+
     static auto is_data_member(const ir_declaration& value) -> bool {
         return value.kind == declaration_kind::object && value.alias.empty() &&
             value.name != "this";
@@ -1975,8 +2096,8 @@ private:
             const auto fwd_style = passing_name(parameter.passing);
             const auto rws_style = std::string{"inout"};
             if (name == "this") {
-                const auto fwd_ad_type = ctx.get_fwd_ad_type(decl_->name);
-                const auto rws_ad_type = ctx.get_rws_ad_type(decl_->name);
+                const auto fwd_ad_type = ctx.get_fwd_ad_type(self_type(*decl_));
+                const auto rws_ad_type = ctx.get_rws_ad_type(self_type(*decl_));
                 diff.add_forward(fwd_style + " " + name + ", ");
                 diff.add_forward(fwd_style + " " + name + ctx.fwd_suffix + ": " + fwd_ad_type +
                                  ", ");
@@ -2155,9 +2276,21 @@ private:
         for (auto& member : t.members) handler.traverse(member);
         ctx.pop_stack();
         ctx.add_as_differentiated(t);
-        // Generated even when empty, as the type of member functions' `this` derivative.
+        // Generated even when empty, as the type of member functions' `this` derivative;
+        // a class template's is a template with the same parameters.
+        auto parameters = std::vector<std::string>{};
+        for (const auto& parameter : t.template_parameters) {
+            auto text = parameter.name + (parameter.is_variadic ? "..." : "") + ": " +
+                (parameter.is_type_parameter() ? "type" : parameter.type.text);
+            if (!parameter.default_type.empty()) text += " = " + parameter.default_type.text;
+            if (!parameter.default_value.empty()) {
+                text += " = " + parameter.default_value.source();
+            }
+            parameters.push_back(std::move(text));
+        }
         ctx.add_member(*decl_, t.name + (ctx.is_forward() ? ctx.fwd_suffix : ctx.rws_suffix) +
-                       " : type = {\n" + handler.diff_ad_type + "}", &t);
+                       " : " + (parameters.empty() ? "" : "<" + join(parameters) + "> ") +
+                       "type = {\n" + handler.diff_ad_type + "}", &t);
         ctx.span = saved_span;
     }
 };

@@ -1272,7 +1272,10 @@ these differences.
   function may read a data member declared after it, and a type in a
   reopened namespace may use what the namespace's other blocks declare,
   which upstream cannot find. A local of an alias of a type's name,
-  `point: type == point_t;`, is differentiated as one of that type. A `==`
+  `point: type == point_t;`, is differentiated as one of that type, and one
+  of a class template's specialization, such as `point_t<int>` or an alias
+  of one, with a derivative template specialized with the same arguments,
+  where upstream treats it as passive. A `==`
   constant is passive, and an `operator=` has no derivative, where upstream
   cannot find the constant and generates `operator=_d`. A passive
   expression has a zero derivative and a passive parenthesized

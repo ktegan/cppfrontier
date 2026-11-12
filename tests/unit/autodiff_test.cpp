@@ -465,3 +465,22 @@ TEST_CASE("@autodiff on a function is reported once", "[autodiff][hunt]") {
               "'@autodiff' can only be applied to a type declaration");
     }
 }
+
+TEST_CASE("@autodiff diagnoses a template argument that has a derivative type",
+          "[autodiff][hunt]") {
+    for (const auto* options : {"<\"order=2\">", ""}) {
+        const auto result = cppfrontier::translator{}.translate_source(
+            "point: type = { public x: double = 0.0; }\n"
+            "box: <T: type> type = { public v: T = (); }\n"
+            "ad: @autodiff" + std::string{options} + " type = {\n"
+            "    f: (x: double) -> (r: double) = {\n"
+            "        b: box<" + (*options != '\0' ? "double" : "point") + "> = ();\n"
+            "        r = x;\n"
+            "    }\n"
+            "}\n");
+        INFO(options);
+        CHECK(has_message(result,
+                          "AD: Alpha limitation: a template argument that has a derivative type"));
+        CHECK_FALSE(has_message(result, "Generated code is not valid"));
+    }
+}

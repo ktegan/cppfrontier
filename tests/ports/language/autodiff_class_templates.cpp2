@@ -1,0 +1,75 @@
+// Source: written for cppfrontier. @autodiff with class templates: a local
+// whose type is a specialization, through an alias or an alias template, is
+// differentiated with the derivative template specialized with the same
+// arguments; a member function of a specialization takes the derivative of a
+// parameter whose type names a template parameter; a template's value
+// parameter is passive; and an @autodiff class template has a template
+// derivative type. The derivatives are checked against central finite
+// differences. Upstream cppfront treats such a local as passive.
+#include <cmath>
+#include <iostream>
+
+point_t: <T: type> type = {
+    public x: T = ();
+    public y: double = 0.0;
+    scaled: (this, s: T) -> (r: double) = { r = x * s + y; }
+    norm2: (this) -> (r: double) = { r = x * x + y * y; }
+}
+holder: <T: type, N: int> type = {
+    public w: double = 0.0;
+    get: (this, s: double) -> (r: double) = { r = (w + N) * s; }
+}
+pt: <T: type> type == point_t<T>;
+pti: type == pt<int>;
+
+n: namespace = {
+    point: <T: type> type = { public x: double = 0.0; }
+}
+n: namespace = {
+    fw: @autodiff type = {
+        h: (x: double) -> (r: double) = { p: point<int> = (); p.x = x; r = p.x * x; }
+    }
+}
+
+fw: @autodiff type = {
+    a: (x: double) -> (r: double) = {
+        p: point_t<double> = ();
+        p.x = x;
+        p.y = x * x;
+        r = p.x * p.y;
+    }
+    b: (x: double) -> (r: double) = { p: pt<double> = (); p.x = x; r = p.scaled(x); }
+    c: (x: double) -> (r: double) = { p: pti = (); p.y = x; p.x = 3; r = p.scaled(2) * x; }
+    d: (x: double) -> (r: double) = { p: point_t<double> = (); p.x = x; p.y = 2.0 * x; r = p.norm2(); }
+    e: (x: double) -> (r: double) = { p: holder<int, 3> = (); p.w = x * x; r = p.get(x); }
+}
+taylor: @autodiff<"order=2", "suffix=_t"> type = {
+    h: (x: double) -> (r: double) = { p: holder<int, 2> = (); p.w = x * x; r = p.w * x; }
+}
+scaler: @autodiff <T: type> type = {
+    public k: T = ();
+    g: (this, x: double) -> (r: double) = { r = k * x * x; }
+}
+
+check: (name: std::string_view, derivative: double, f: _) = {
+    x := 1.3;
+    h := 1e-6;
+    std::cout << name << " " << (std::abs(derivative - (f(x + h) - f(x - h)) / (2.0 * h)) < 1e-5)
+              << "\n";
+}
+
+main: () = {
+    x := 1.3;
+    check("h", n::fw::h_d(x, 1.0).r_d, :(v: double) = n::fw::h(v));
+    check("a", fw::a_d(x, 1.0).r_d, :(v: double) = fw::a(v));
+    check("b", fw::b_d(x, 1.0).r_d, :(v: double) = fw::b(v));
+    check("c", fw::c_d(x, 1.0).r_d, :(v: double) = fw::c(v));
+    check("d", fw::d_d(x, 1.0).r_d, :(v: double) = fw::d(v));
+    check("e", fw::e_d(x, 1.0).r_d, :(v: double) = fw::e(v));
+    check("taylor", taylor::h_t(x, 1.0).r_t[1], :(v: double) = taylor::h(v));
+    s: scaler<double> = ();
+    s.k = 2.0;
+    s_d: scaler_d<double> = ();
+    s_d.k_d = 1.0;
+    std::cout << "k " << (std::abs(s.g_d(s_d, x, 0.0).r_d - x * x) < 1e-12) << "\n";
+}
