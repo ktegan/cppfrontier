@@ -1156,6 +1156,10 @@ TEST_CASE("a declared name is not qualified", "[validation][recovery][hunt]") {
                        "invalid-for-parameter", 2, 19));
 }
 
+TEST_CASE("a namespace declares no base", "[validation][hunt]") {
+    CHECK(rejects_once("N: namespace = {\n    this: int = 1;\n}\n", "invalid-base", 2, 5));
+}
+
 TEST_CASE("the wildcard '_' is only the last part of a using-directive", "[validation][hunt]") {
     CHECK(rejects_once("M: namespace = { }\nusing M::_::_;\n", "invalid-using-declaration", 2, 1));
     CHECK(rejects_once("M: namespace = { }\nusing M :: _ :: x;\n", "invalid-using-declaration", 2, 1));
