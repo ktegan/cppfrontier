@@ -178,6 +178,13 @@ auto known_types::type_of(const expression_text& text, const expression& node, s
         if (found.unseen_function || functions.empty() || functions.front()->type.is_wildcard()) {
             return std::nullopt;
         }
+        // Overloads that return different types leave the call's type unknown.
+        const auto same_type = [&](const ir_declaration* function) {
+            return function->type.text == functions.front()->type.text &&
+                scopes_.outside(function->symbol).scope ==
+                    scopes_.outside(functions.front()->symbol).scope;
+        };
+        if (!std::ranges::all_of(functions, same_type)) return std::nullopt;
         return known_type{functions.front()->type, scopes_.outside(functions.front()->symbol)};
     }
     default:
@@ -205,17 +212,34 @@ auto known_types::is_scalar(const known_type& type) -> bool {
 
 auto known_types::overloads(const scope_model::entry* found) const
     -> std::vector<const ir_declaration*> {
-    if (found != nullptr) found = scopes_.resolve(*found);
-    if (found == nullptr || found->kind != entry_kind::function) return {};
-    const auto functions = functions_.find({found->scope, found->name});
-    return functions != functions_.end() ? functions->second : std::vector<const ir_declaration*>{};
+    if (found == nullptr) return {};
+    return functions_of(scopes_.overloads(*found));
+}
+
+auto known_types::functions_of(const std::vector<const scope_model::entry*>& set) const
+    -> std::vector<const ir_declaration*> {
+    auto result = std::vector<const ir_declaration*>{};
+    auto scopes = std::vector<std::size_t>{};
+    for (const auto* entry : set) {
+        const auto* found = scopes_.resolve(*entry);
+        if (found == nullptr || found->kind != entry_kind::function ||
+            std::ranges::find(scopes, found->scope) != scopes.end()) {
+            continue;
+        }
+        scopes.push_back(found->scope);
+        if (const auto functions = functions_.find({found->scope, found->name});
+            functions != functions_.end()) {
+            result.insert(result.end(), functions->second.begin(), functions->second.end());
+        }
+    }
+    return result;
 }
 
 auto known_types::callee_functions(const expression_text& text, const expression& callee,
                                    scope_point point, int depth) const -> call_candidates {
     const auto& tokens = text.tokens;
     if (callee.kind == expression_kind::name) {
-        return {overloads(scopes_.lookup(name_spelling(text, callee), point))};
+        return {functions_of(scopes_.lookup_overloads(name_spelling(text, callee), point))};
     }
     if (callee.kind != expression_kind::member || tokens[callee.op].text != "." ||
         callee.children.size() != 2) {
@@ -226,7 +250,7 @@ auto known_types::callee_functions(const expression_text& text, const expression
     // first argument.
     if (!is_member_name(text, callee.children[1])) {
         if (name.find("::") == std::string::npos) return {};
-        return {overloads(scopes_.lookup(name, point)), true};
+        return {functions_of(scopes_.lookup_overloads(name, point)), true};
     }
     const auto object = type_of(text, callee.children[0], point, depth);
     const auto* type = object ? declared_type(*object) : nullptr;
@@ -246,7 +270,7 @@ auto known_types::callee_functions(const expression_text& text, const expression
             else types.push_back(found);
         }
     }
-    return {overloads(scopes_.lookup(name, point)), true, unseen};
+    return {functions_of(scopes_.lookup_overloads(name, point)), true, unseen};
 }
 
 auto known_types::callees(const expression_text& text, const expression& call,
