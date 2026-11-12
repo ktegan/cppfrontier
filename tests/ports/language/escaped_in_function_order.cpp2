@@ -1,0 +1,12 @@
+// Source: hello-world.md "Order-independent by default", with common.md
+// "Identifiers": a function named `__identifier__in` whose default argument
+// constructs a type declared later is declared after that type, as a
+// function with another name is; the runtime's `cpp2::impl::in` that the
+// type's constructor names is not the function.
+__identifier__in: (p: Pt = Pt(1, 2)) -> int = p.x + p.y;
+Pt: @value type = {
+    public x: int = 0;
+    public y: int = 0;
+    operator=: (out this, a: int, b: int) = { x = a; y = b; }
+}
+main: () = { std::cout << __identifier__in() << "\n"; }

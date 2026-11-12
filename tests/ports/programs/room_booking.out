@@ -1,0 +1,12 @@
+merged: {01:00-04:20, 05:00-05:10} total 210
+after removal: {01:00-01:40, 03:30-04:20, 05:00-05:10}
+covers 70-90: true, covers 90-110: false
+atrium at 09:00 for 90: booked -> atrium 09:00-10:30
+atrium at 10:00 for 60: moved -> library 10:00-11:00
+library at 10:00 for 120: moved -> atrium 10:30-12:30
+atrium at 10:30 for 30: moved -> library 11:00-11:30
+atrium at 16:00 for 120: rejected
+gym at 12:00 for 30: moved -> library 12:00-12:30
+library at 09:00 for 480: rejected
+  atrium: 43% {09:00-12:30}
+  library: 25% {10:00-11:30, 12:00-12:30}

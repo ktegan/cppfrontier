@@ -1,0 +1,150 @@
+// The shape library that shape_scene.cpp2 and shape_scene.tu.cpp2 include.
+#include <memory>
+#include <vector>
+#include <string>
+#include <cmath>
+#include <format>
+
+geo: namespace = {
+
+    pi: double == 3.14159265358979;
+
+    // The erased interface.
+    shape_concept: @interface type = {
+        area: (this) -> double;
+        perimeter: (this) -> double;
+        name: (this) -> std::string;
+        clone: (this) -> std::unique_ptr<shape_concept>;
+        scale: (inout this, k: double);
+    }
+
+    shape_model: <T> type = {
+        this: shape_concept;
+        object: T;
+
+        operator=: (out this, x: T) = {
+            shape_concept = ();
+            object = x;
+        }
+
+        area: (override this) -> double = object.area();
+        perimeter: (override this) -> double = object.perimeter();
+        name: (override this) -> std::string = object.name();
+        clone: (override this) -> std::unique_ptr<shape_concept> = std::make_unique<shape_model<T>>(object);
+        scale: (override inout this, k: double) = { object.scale(k); }
+        get: (this) -> forward T = object;
+    }
+
+    shape_like: <T> concept = requires(t: T) {
+        { t.area() } -> std::convertible_to<double>;
+        t.name();
+    };
+
+    // A value-semantic wrapper over any shape-like type.
+    any_shape: type = {
+        impl: std::unique_ptr<shape_concept>;
+
+        operator=: <T: shape_like> (implicit out this, x: T) = {
+            impl = std::make_unique<shape_model<T>>(x);
+        }
+        operator=: (out this, that) = {
+            impl = that.impl*.clone();
+        }
+        operator=: (out this, move that) = {
+            impl = (move that.impl);
+        }
+
+        area: (this) -> double = impl*.area();
+        perimeter: (this) -> double = impl*.perimeter();
+        name: (this) -> std::string = impl*.name();
+        scale: (inout this, k: double) = impl*.scale(k);
+
+        // Recover the concrete type, if it is T.
+        target: <T> (this) -> *const T = {
+            m := impl.get() as *const shape_model<T>;
+            if m { return m*.get()&; }
+            return nullptr;
+        }
+    }
+
+    circle: @value type = {
+        public r: double = 1.0;
+        operator=: (out this, radius: double) = { r = radius; }
+        area: (this) -> double = pi * r * r;
+        perimeter: (this) -> double = 2.0 * pi * r;
+        name: (this) -> std::string = "circle";
+        scale: (inout this, k: double) = { r *= k; }
+    }
+
+    rect: @value type = {
+        public w: double = 1.0;
+        public h: double = 1.0;
+        operator=: (out this, width: double, height: double) = { w = width; h = height; }
+        area: (this) -> double = w * h;
+        perimeter: (this) -> double = 2.0 * (w + h);
+        name: (this) -> std::string = "rect (w)$x(h)$";
+        scale: (inout this, k: double) = { w *= k; h *= k; }
+    }
+
+    polygon: type = {
+        public points: std::vector<std::pair<double, double>> = ();
+        operator=: (out this, pts: std::vector<std::pair<double, double>>)
+            pre(pts.ssize() >= 3, "a polygon needs three points")
+        = { points = pts; }
+        operator=: (out this, that) = { points = that.points; }
+
+        area: (this) -> double = {
+            sum := 0.0;
+            for 0 ..< points.ssize() do (i) {
+                (a := points[i], b := points[(i + 1) % points.ssize()]) {
+                    sum += a.first * b.second - b.first * a.second;
+                }
+            }
+            return std::abs(sum) / 2.0;
+        }
+        perimeter: (this) -> double = {
+            sum := 0.0;
+            for 0 ..< points.ssize() do (i) {
+                a := points[i];
+                b := points[(i + 1) % points.ssize()];
+                sum += std::hypot(b.first - a.first, b.second - a.second);
+            }
+            return sum;
+        }
+        name: (this) -> std::string = "(points.size())$-gon";
+        scale: (inout this, k: double) = {
+            for points do (inout p) {
+                p.first *= k;
+                p.second *= k;
+            }
+        }
+    }
+
+    // A classic hierarchy, for comparison with the erased one.
+    solid: @polymorphic_base type = {
+        volume: (virtual this) -> double;
+        label: (virtual this) -> std::string = "solid";
+    }
+
+    cube: type = {
+        this: solid = ();
+        side: double = 1.0;
+        operator=: (out this, s: double) = { side = s; }
+        volume: (override this) -> double = side * side * side;
+        label: (override this) -> std::string = "cube";
+    }
+
+    sphere: type = {
+        this: solid = ();
+        radius: double = 1.0;
+        operator=: (out this, r: double) = { radius = r; }
+        volume: (override this) -> double = 4.0 / 3.0 * pi * radius * radius * radius;
+    }
+}
+
+// Defined in shape_scene.tu.cpp2.
+namespace scene {
+    auto make(double scale) -> std::vector<geo::any_shape>;
+    auto solids() -> std::vector<std::unique_ptr<geo::solid>>;
+    extern int created;
+}

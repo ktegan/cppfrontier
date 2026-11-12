@@ -9,8 +9,12 @@ Token: @linear type = {
     public id: int = 0;
     operator=: (out this, i: int) = { id = i; }
     operator=: (out this, move that) = { id = that.id; }
+    release: (move this) = { }
 }
-consume: (move t: Token) = std::cout << "consumed " << t.id << "\n";
+consume: (move t: Token) = {
+    std::cout << "consumed " << t.id << "\n";
+    t.release();
+}
 N: namespace = {
     consume: (x: int) = std::cout << "N::consume " << x << "\n";
 }

@@ -150,7 +150,8 @@ exponent-list:
   `value`.
 - `@newtype` and `@quantity` combine only with `@hashable`, `@delegate` and
   `@print`, and `@unit` only with `@print`. Any other metafunction would
-  generate members of its own.
+  generate members of its own. `@hashable` and `@delegate` use the member
+  `value`, so they follow the metafunction that generates it.
 - The `k * q` operator of a `@quantity` type is a Cpp2 function at
   namespace scope, declared after the outermost type the quantity is nested
   in (`k: A::Q::cpp2_newtype_rep, q: A::Q`), where argument-dependent
@@ -183,7 +184,8 @@ exponent-list:
 - `newtype-member-name`: a `@newtype` or `@quantity` type declares a
   member named `value`.
 - `newtype-composition`: a metafunction other than those listed above is
-  combined with `@newtype`, `@quantity` or `@unit`.
+  combined with `@newtype`, `@quantity` or `@unit`, or `@hashable` or
+  `@delegate` comes before it.
 - `quantity-scope`: a `@quantity` type is a private or protected member, is
   nested in one, or is nested in a template type.
 - `unit-duplicate`: two `@unit` types have the same underlying type and

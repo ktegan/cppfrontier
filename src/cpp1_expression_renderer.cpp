@@ -488,6 +488,12 @@ private:
                                        : std::string_view{};
     }
 
+    // The token at `index` as keyword rules read it, `__identifier__type` for
+    // an escaped name.
+    [[nodiscard]] auto keyword(std::size_t index) const -> std::string_view {
+        return index < tokens_->size() ? keyword_text((*tokens_)[index]) : std::string_view{};
+    }
+
     [[nodiscard]] auto leading(std::size_t index) const -> std::string {
         const auto& value = (*tokens_)[index].leading;
         if (one_line_ > 0 && value.find('\n') != std::string::npos) return " ";
@@ -981,7 +987,7 @@ private:
 
     // A name marked `type` is a type: `type T::y<int>` is `typename T::template y<int>`.
     [[nodiscard]] auto is_marked_type(std::size_t index) const -> bool {
-        return token(index) == "type" && index + 1 < tokens_->size() &&
+        return keyword(index) == "type" && index + 1 < tokens_->size() &&
             (token(index + 1) == "::" ||
              (*tokens_)[index + 1].kind == expression_token_kind::identifier);
     }
@@ -1062,7 +1068,7 @@ private:
                 return argument.first < argument.second &&
                     (token(argument.first) == "*" || token(argument.first) == "const" ||
                      is_marked_type(argument.first) || is_function_type(argument) ||
-                     (type_options().type_operators && token(argument.first) == "type" &&
+                     (type_options().type_operators && keyword(argument.first) == "type" &&
                       argument.first + 1 < argument.second && token(argument.first + 1) == "("));
             };
             if (std::none_of(arguments.begin(), arguments.end(), is_type)) continue;
@@ -1920,7 +1926,7 @@ private:
             // `(type T::x)(args)` constructs a `T::x`, written `typename T::x(args)`.
             if (callee.kind == expression_kind::group && callee.children.size() == 1 &&
                 callee.children.front().kind == expression_kind::name &&
-                token(callee.children.front().first) == "type") {
+                keyword(callee.children.front().first) == "type") {
                 return render(callee.children.front());
             }
             // `x.template f<T>()`, since `x` may be dependent and `f` is a member.

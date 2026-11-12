@@ -1133,6 +1133,15 @@ TEST_CASE("a contract left open is reported at its '('", "[validation][recovery]
 TEST_CASE("an invalid parameter is reported at it", "[validation][recovery][hunt]") {
     CHECK(rejects_once("f: (in x: int, inout) = { }\n", "invalid-parameter-declaration", 1, 16));
     CHECK(rejects_once("f: (a, , b) = { }\n", "invalid-parameter-declaration", 1, 8));
+    // A parameter named after a passing style needs a passing style first.
+    CHECK(rejects_once("f: (x: int, forward: bool) = { }\n", "invalid-parameter-declaration", 1,
+                       13));
+    CHECK(translates("f: (x: int, forward: bool) = { }\n").diagnostics.front().message ==
+          "'forward' begins a parameter as its passing style - a parameter named 'forward' "
+          "takes its passing style first, as in 'in forward: bool'");
+    CHECK(rejects_once("g := :(out: std::vector<int>) = 0;\n", "invalid-parameter-declaration", 1,
+                       8));
+    CHECK(!translates("f: (in forward: bool, copy out: int) = { }\n").has_errors());
 }
 
 TEST_CASE("a statement parameter is not an alias", "[validation][recovery][hunt]") {
@@ -1224,6 +1233,13 @@ TEST_CASE("a Cpp1 declaration with specifiers or a declarator is named with its 
           "to define a variable c of type int, write 'static c: int = /* initializer */'");
     CHECK(message("constexpr int c = 1;") ==
           "to define a compile-time constant c of type int, write 'c: int == /* value */'");
+    const auto binding = std::string{"a structured binding is Cpp1 - declare one object, as "
+                                     "'value := /* initializer */', and use its elements"};
+    CHECK(message("auto [a, b] = std::pair(1, 2);") == binding);
+    CHECK(message("const auto& [a, b] = std::pair(1, 2);") == binding);
+    CHECK(message("auto&& [a, b]{std::pair(1, 2)};") == binding);
+    CHECK(rejects_once("main: () = {\n    static auto [a, b] = std::pair(1, 2);\n}\n",
+                       "cpp1-declaration", 2, 5));
     CHECK(message("constexpr auto c = 1;") ==
           "to define a compile-time constant c with deduced type, write 'c :== /* value */'");
     CHECK(message("int* p = nullptr;") ==
@@ -1316,6 +1332,9 @@ TEST_CASE("a metafunction's place and separators are reported", "[validation][re
     CHECK(rejects_once("@value S: type = { x: int = 0; }\nmain: () = { }\n",
                        "unexpected-metafunction", 1, 1));
     CHECK(translates("S: @value @ordered type = { x: int = 0; }\n").diagnostics.empty());
+    // A metafunction after one whose arguments end in '>>' or '> >'.
+    CHECK(translates("E: @enum<std::make_unsigned_t<int>> @print type = { a; }\n").diagnostics.empty());
+    CHECK(translates("E: @enum<std::make_unsigned_t<int> > @print type = { a; }\n").diagnostics.empty());
 }
 
 TEST_CASE("a Cpp1 for loop is named with its Cpp2 spelling", "[validation][recovery][hunt]") {

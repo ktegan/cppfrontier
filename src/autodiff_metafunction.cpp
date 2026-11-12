@@ -44,7 +44,10 @@ auto replace_words(std::string_view text,
         auto end = at;
         while (end < text.size() && is_word(text[end])) ++end;
         const auto word = std::string{text.substr(at, end - at)};
-        const auto found = words.find(word);
+        // `__identifier__x` is the name `x`.
+        constexpr auto escape = std::string_view{"__identifier__"};
+        const auto found = words.find(word.starts_with(escape) && word.size() > escape.size()
+            ? word.substr(escape.size()) : word);
         result += found == words.end() ? word
             : replacement ? std::string{*replacement} : found->second;
         at = end;
@@ -2266,6 +2269,9 @@ public:
 
     context& ctx;
     bool is_type_context = false;
+    // A type differentiated because an @autodiff calls its members: the functions
+    // that another @autodiff generated in it are not differentiated.
+    bool is_requested = false;
     std::string diff_ad_type;
 
     auto traverse(ir_declaration& value) -> void {
@@ -2542,13 +2548,18 @@ private:
         ctx.push_stack(t);
         auto handler = declaration_handler{ctx, t};
         handler.is_type_context = true;
+        handler.is_requested = is_requested;
         // A member function may read a data member declared after it.
         for (const auto& member : t.members) {
             if (is_data_member(member)) {
                 ctx.add_variable_declaration(member.name, type_or_wildcard(member.type), true, true);
             }
         }
-        for (auto& member : t.members) handler.traverse(member);
+        for (auto& member : t.members) {
+            if (!is_requested || !member.is_generated || member.kind != declaration_kind::function) {
+                handler.traverse(member);
+            }
+        }
         ctx.pop_stack();
         ctx.add_as_differentiated(t);
         // Generated even when empty, as the type of member functions' `this` derivative;
@@ -2578,6 +2589,7 @@ auto context::pop_stack() -> void {
         const auto& done = stack.back().diff_done;
         if (std::find(done.begin(), done.end(), request) == done.end()) {
             auto handler = declaration_handler{*this, *parent_of(*request)};
+            handler.is_requested = true;
             handler.traverse(*request);
         }
     }

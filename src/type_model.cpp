@@ -174,7 +174,9 @@ private:
         result.text = spelling(first, last);
         if (!span_ || first >= last) return;
         result.span.begin = starts_[first];
-        result.span.end = advance(starts_[last - 1], std::string_view{tokens_[last - 1].text});
+        const auto& final_token = tokens_[last - 1];
+        result.span.end = advance(starts_[last - 1], std::string_view{
+            final_token.spelling.empty() ? final_token.text : final_token.spelling});
     }
 
     // The index of the token closing the bracket opened at `open`, or nullopt.
@@ -395,6 +397,12 @@ private:
         result.kind = type_kind::expression;
         result.type_operators = options_.type_operators;
         locate(result, first, last);
+        // A value keeps the escapes of its names, which its parse reads.
+        result.text.clear();
+        for (auto index = first; index < last; ++index) {
+            if (index > first) result.text += tokens_[index].leading;
+            result.text += keyword_text(tokens_[index]);
+        }
         return result;
     }
 

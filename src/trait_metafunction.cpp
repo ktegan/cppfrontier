@@ -354,7 +354,8 @@ auto collect_traits(const ir_program& program) -> trait_table {
                 arguments->empty()) {
                 continue;
             }
-            const auto* entry = scopes.lookup(arguments->front(), scopes.outside(declaration.symbol));
+            const auto* entry = scopes.lookup(unescaped_names(arguments->front()),
+                                              scopes.outside(declaration.symbol));
             if (entry != nullptr) entry = scopes.resolve(*entry);
             if (entry != nullptr && result.traits.contains(entry->symbol)) {
                 result.named[declaration.symbol] = entry->symbol;
@@ -411,10 +412,19 @@ auto apply_trait(ir_program& program, ir_declaration& type, const ir_declaration
     return {std::move(before), std::move(after)};
 }
 
+// The arguments of `type`'s `@metaclass`, which name declarations.
+static auto unescaped_arguments(const ir_declaration& type, std::string_view metaclass)
+    -> std::vector<std::string> {
+    auto result = std::vector<std::string>{};
+    if (const auto* listed = metaclass_arguments_of(type, metaclass)) {
+        for (const auto& argument : *listed) result.push_back(unescaped_names(argument));
+    }
+    return result;
+}
+
 auto apply_impl(const ir_program& program, ir_declaration& type, const trait_table& traits,
                 std::vector<diagnostic>& diagnostics) -> bool {
-    const auto* listed = metaclass_arguments_of(type, "impl");
-    const auto arguments = listed == nullptr ? std::vector<std::string>{} : *listed;
+    const auto arguments = unescaped_arguments(type, "impl");
     const auto error = [&](std::string code, std::string message) {
         add_error(diagnostics, type.span, std::move(code), std::move(message));
     };
@@ -451,8 +461,7 @@ auto apply_impl(const ir_program& program, ir_declaration& type, const trait_tab
 auto apply_given(ir_program& program, ir_declaration& type, const ir_declaration* parent,
                  const trait_table& traits, std::vector<diagnostic>& diagnostics)
     -> surrounding_declarations {
-    const auto* listed = metaclass_arguments_of(type, "given");
-    const auto arguments = listed == nullptr ? std::vector<std::string>{} : *listed;
+    const auto arguments = unescaped_arguments(type, "given");
     const auto error = [&](const source_span& span, std::string code, std::string message) {
         add_error(diagnostics, span, std::move(code), std::move(message));
     };

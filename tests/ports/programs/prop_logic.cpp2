@@ -1,0 +1,275 @@
+// Source: written for cppfrontier. A propositional logic tool: a tokenizer
+// and recursive-descent parser for !, &, |, -> and <-> with the usual
+// precedence and right-associative implication, an AST of shared nodes in a
+// std::variant, evaluation, truth tables, tautology checks and conversion to
+// negation normal form.
+// Upstream: an inspect initializing a declared local, which
+// upstream reports as an unsupported inspect statement.
+
+logic: namespace = {
+
+    tok: @enum type = { ident; not_op; and_op; or_op; implies; iff; lparen; rparen; end; }
+
+    token: @struct type = {
+        kind: tok = tok::end;
+        text: std::string = ();
+        pos: i32 = 0;
+    }
+
+    lex: (s: std::string_view) -> std::vector<token> = {
+        out: std::vector<token> = ();
+        i: i32 = 0;
+        n := cpp2::unchecked_narrow<i32>(s.ssize());
+        while i < n {
+            c := s[i];
+            start := i;
+            if std::isspace(c) != 0 { i++; continue; }
+            if std::isalpha(c) != 0 {
+                while i < n && std::isalnum(s[i]) != 0 { i++; }
+                out.push_back(token(tok::ident, std::string(s.substr(start, i - start)), start));
+                continue;
+            }
+            if s.substr(i).starts_with("<->") { out.push_back(token(tok::iff, "<->", start)); i += 3; continue; }
+            if s.substr(i).starts_with("->") { out.push_back(token(tok::implies, "->", start)); i += 2; continue; }
+            kind := inspect c -> tok {
+                is '!' = tok::not_op;
+                is '&' = tok::and_op;
+                is '|' = tok::or_op;
+                is '(' = tok::lparen;
+                is ')' = tok::rparen;
+                is _ = tok::end;
+            };
+            if kind == tok::end {
+                throw(std::runtime_error("unexpected '(c)$' at (i)$"));
+            }
+            out.push_back(token(kind, std::string(1, c), start));
+            i++;
+        }
+        out.push_back(token(tok::end, "", n));
+        return out;
+    }
+
+    expr: type == std::shared_ptr<const node>;
+
+    var: @struct type = { name: std::string; }
+    negation: @struct type = { operand: expr; }
+    binary: @struct type = { op: tok; lhs: expr; rhs: expr; }
+
+    node: type = {
+        public value: std::variant<var, negation, binary>;
+        operator=: (out this, v: std::variant<var, negation, binary>) = { value = v; }
+    }
+
+    make_var: (n: std::string) -> expr = std::make_shared<const node>(var(n));
+    make_not: (e: expr) -> expr = std::make_shared<const node>(negation(e));
+    make_bin: (op: tok, l: expr, r: expr) -> expr = std::make_shared<const node>(binary(op, l, r));
+
+    parser: type = {
+        tokens: std::vector<token>;
+        at: size_t = 0;
+
+        operator=: (out this, s: std::string_view) = { tokens = lex(s); }
+
+        peek: (this) -> tok = tokens[at].kind;
+        take: (inout this) -> token = {
+            t := tokens[at];
+            if at + 1 < tokens.size() { at++; }
+            return t;
+        }
+        expect: (inout this, k: tok) = {
+            if peek() != k {
+                throw(std::runtime_error("expected (k.to_string())$ at (tokens[at].pos)$, found '(tokens[at].text)$'"));
+            }
+            _ = take();
+        }
+
+        // iff := implies ('<->' implies)*
+        parse_iff: (inout this) -> expr = {
+            e := parse_implies();
+            while peek() == tok::iff {
+                _ = take();
+                e = make_bin(tok::iff, e, parse_implies());
+            }
+            return e;
+        }
+        // implies := or ('->' implies)?    (right associative)
+        parse_implies: (inout this) -> expr = {
+            e := parse_or();
+            if peek() == tok::implies {
+                _ = take();
+                return make_bin(tok::implies, e, parse_implies());
+            }
+            return e;
+        }
+        parse_or: (inout this) -> expr = {
+            e := parse_and();
+            while peek() == tok::or_op {
+                _ = take();
+                e = make_bin(tok::or_op, e, parse_and());
+            }
+            return e;
+        }
+        parse_and: (inout this) -> expr = {
+            e := parse_unary();
+            while peek() == tok::and_op {
+                _ = take();
+                e = make_bin(tok::and_op, e, parse_unary());
+            }
+            return e;
+        }
+        parse_unary: (inout this) -> expr = {
+            if peek() == tok::not_op {
+                _ = take();
+                return make_not(parse_unary());
+            }
+            if peek() == tok::lparen {
+                _ = take();
+                e := parse_iff();
+                expect(tok::rparen);
+                return e;
+            }
+            if peek() == tok::ident { return make_var(take().text); }
+            throw(std::runtime_error("unexpected '(tokens[at].text)$' at (tokens[at].pos)$"));
+        }
+
+        parse: (inout this) -> expr = {
+            e := parse_iff();
+            expect(tok::end);
+            return e;
+        }
+    }
+
+    parse: (s: std::string_view) -> expr = {
+        p: parser = s;
+        e := p.parse();
+        _ = p;   // the parser's final state is not needed
+        return e;
+    }
+
+    show: (e: expr) -> std::string = {
+        return inspect e*.value -> std::string {
+            is var = (e*.value as var).name;
+            is negation = "!(show((e*.value as negation).operand))$";
+            is binary = show_binary(e*.value as binary);
+            is _ = "?";
+        };
+    }
+
+    show_binary: (b: binary) -> std::string = {
+        sym := inspect b.op -> std::string {
+            is (tok::and_op) = " & ";
+            is (tok::or_op) = " | ";
+            is (tok::implies) = " -> ";
+            is _ = " <-> ";
+        };
+        return "((show(b.lhs))$(sym)$(show(b.rhs))$)";
+    }
+
+    env: type == std::map<std::string, bool>;
+
+    eval: (e: expr, values: env) -> bool = {
+        v := e*.value&;
+        if v* is var { return values.at((v* as var).name); }
+        if v* is negation { return !eval((v* as negation).operand, values); }
+        b := v* as binary;
+        l := eval(b.lhs, values);
+        r := eval(b.rhs, values);
+        return inspect b.op -> bool {
+            is (tok::and_op) = l && r;
+            is (tok::or_op) = l || r;
+            is (tok::implies) = !l || r;
+            is _ = l == r;
+        };
+    }
+
+    variables: (e: expr, inout out: std::set<std::string>) = {
+        if e*.value is var { _ = out.insert((e*.value as var).name); }
+        else if e*.value is negation { variables((e*.value as negation).operand, out); }
+        else {
+            b := e*.value as binary;
+            variables(b.lhs, out);
+            variables(b.rhs, out);
+        }
+    }
+
+    // Every assignment, in binary order of the sorted variables.
+    for_each_assignment: (e: expr, visit: std::function<void(env, bool)>) = {
+        names: std::set<std::string> = ();
+        variables(e, names);
+        ordered: std::vector<std::string> = (names.begin(), names.end());
+        rows := 1u << ordered.size();
+        for 0u ..< rows do (mask) {
+            values: env = ();
+            for 0 ..< ordered.ssize() do (i) {
+                bit := ordered.ssize() - 1 - i;
+                values[ordered[i]] = ((mask >> bit) & 1u) != 0u;
+            }
+            visit(values, eval(e, values));
+        }
+    }
+
+    tautology: (e: expr) -> bool = {
+        all := true;
+        for_each_assignment(e, :(_: env, result: bool) = { all&$* = all&$* && result; });
+        return all;
+    }
+
+    // Negation normal form: only variables are negated, only & and | remain.
+    nnf: (e: expr, negate: bool) -> expr = {
+        if e*.value is var {
+            if negate { return make_not(e); }
+            return e;
+        }
+        if e*.value is negation { return nnf((e*.value as negation).operand, !negate); }
+        b := e*.value as binary;
+        if b.op == tok::implies { return nnf(make_bin(tok::or_op, make_not(b.lhs), b.rhs), negate); }
+        if b.op == tok::iff {
+            both := make_bin(tok::and_op, b.lhs, b.rhs);
+            neither := make_bin(tok::and_op, make_not(b.lhs), make_not(b.rhs));
+            return nnf(make_bin(tok::or_op, both, neither), negate);
+        }
+        op := b.op;
+        if negate {
+            if op == tok::and_op { op = tok::or_op; } else { op = tok::and_op; }
+        }
+        return make_bin(op, nnf(b.lhs, negate), nnf(b.rhs, negate));
+    }
+}
+
+main: () = {
+    formulas: std::vector<std::string> = (
+        "a & b | !c",
+        "p -> q -> p",
+        "(p -> q) <-> (!q -> !p)",
+        "!(a | b) <-> !a & !b",
+        "a -> b",
+        "x & !x"
+    );
+    for formulas do (f) {
+        e := logic::parse(f);
+        std::cout << (logic::show(e)) << "  tautology: (logic::tautology(e))$\n";
+    }
+
+    std::cout << "\ntruth table of a & b | !c:\n";
+    t := logic::parse("a & b | !c");
+    logic::for_each_assignment(t, :(values: logic::env, result: bool) = {
+        line: std::string = ();
+        for values do (entry) { line += "(entry.first)$=(entry.second as int)$ "; }
+        std::cout << line << "-> (result as int)$\n";
+    });
+
+    n := logic::nnf(logic::parse("!(a -> (b <-> !c))"), false);
+    std::cout << "\nnnf: (logic::show(n))$\n";
+    same := logic::tautology(logic::make_bin(logic::tok::iff, n, logic::parse("!(a -> (b <-> !c))")));
+    std::cout << "equivalent: (same)$\n";
+
+    for ("a &", "(a | b", "a $ b", "a b", "!!a") do (text) {
+        try {
+            e := logic::parse(text);
+            std::cout << "'(text)$' parsed as (logic::show(e))$\n";
+        }
+        catch (err: std::runtime_error) {
+            std::cout << "'(text)$': (err.what())$\n";
+        }
+    }
+}

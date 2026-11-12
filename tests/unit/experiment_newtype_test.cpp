@@ -162,7 +162,7 @@ TEST_CASE("@quantity's k * q of a nested type is declared after the outermost ty
 }
 
 TEST_CASE("@newtype, @quantity and @unit reject what clashes with what they generate",
-          "[experiments][newtype]") {
+          "[experiments][newtype][hunt]") {
     struct rejected final {
         std::string_view source;
         std::string_view code;
@@ -178,6 +178,10 @@ TEST_CASE("@newtype, @quantity and @unit reject what clashes with what they gene
                       "'@value" + std::string{generates}},
              rejected{"C: @enum @newtype<i32> type = { a; b; }\n", "newtype-composition",
                       "'@enum" + std::string{generates}},
+             rejected{"C: @hashable @newtype<i32> type = { }\n", "newtype-composition",
+                      "'@hashable' must follow '@newtype', which generates the member it uses"},
+             rejected{"C: @hashable @quantity<i64> type = { }\n", "newtype-composition",
+                      "'@hashable' must follow '@quantity', which generates the member it uses"},
              rejected{"C: @unit<float, 1> @struct type = { }\n", "newtype-composition",
                       "'@struct' cannot be combined with '@unit', which makes the type an "
                       "alias; only @print can"},
@@ -196,6 +200,16 @@ TEST_CASE("@newtype, @quantity and @unit reject what clashes with what they gene
         REQUIRE(result.diagnostics.size() == 1);
         CHECK(result.diagnostics.front().code == code);
         CHECK(result.diagnostics.front().message == message);
+    }
+    {
+        auto options = cppfrontier::translation_options{};
+        REQUIRE(options.experiments.enable("newtype"));
+        REQUIRE(options.experiments.enable("delegate"));
+        const auto result = cppfrontier::translator{}.translate_source(
+            "C: @delegate<value> @newtype<std::string> type = { }\n", options);
+        REQUIRE(result.diagnostics.size() == 1);
+        CHECK(result.diagnostics.front().message ==
+              "'@delegate' must follow '@newtype', which generates the member it uses");
     }
     for (const auto* source : {"C: @newtype<i32> @hashable type = { }\n",
                                "M: @unit<float, 1> type = { }\nS: @unit<double, 1> type = { }\n"}) {

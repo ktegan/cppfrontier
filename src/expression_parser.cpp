@@ -199,7 +199,7 @@ private:
         const auto operand = [&](std::size_t index) {
             return index < tokens.size() &&
                 tokens[index].kind != expression_token_kind::punctuation &&
-                !detail::is_statement_word(tokens[index].text);
+                !detail::is_statement_word(keyword_text(tokens[index]));
         };
         return detail::template_argument_closes(spelling, operand, tokens.size());
     }
@@ -1022,7 +1022,8 @@ auto juxtaposed_operand(const expression_text& text, const expression& node)
             (first.kind != expression_token_kind::punctuation || first.text == "(" ||
              first.text == "::" ||
              child.kind == expression_kind::typed_value || child.kind == expression_kind::prefix) &&
-            (!detail::is_statement_word(first.text) || contains(contextual_names, first.text));
+            (!detail::is_statement_word(keyword_text(first)) ||
+             contains(contextual_names, first.text));
     };
     for (auto index = std::size_t{0}; index < node.children.size(); ++index) {
         const auto& child = node.children[index];
@@ -1078,11 +1079,15 @@ auto comma_list(const expression_text& text, const expression& node, bool list)
     if (is_list && !list) return node.first;
     for (std::size_t index = 0; index < node.children.size(); ++index) {
         const auto last = index + 1 == node.children.size();
-        // An argument `()` is the parameter's default value, and a
-        // comprehension's range `()` has no element type.
+        // An argument `()` is the parameter's default value, except in
+        // `x.f(args)`, whose fallback `f(x, args)` cannot take a braced list,
+        // and a comprehension's range `()` has no element type.
         const auto& child = node.children[index];
         if (node.kind == expression_kind::call && index > 0 &&
-            child.kind == expression_kind::group && child.children.empty()) {
+            child.kind == expression_kind::group && child.children.empty() &&
+            !(node.children.front().kind == expression_kind::member &&
+              text.tokens[node.children.front().op].text == "." &&
+              text.tokens[node.op].text == "(")) {
             continue;
         }
         if (node.kind == expression_kind::comprehension && index == 0) {

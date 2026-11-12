@@ -399,7 +399,8 @@ private:
         // would declare different templates. An inspect lowers to a lambda.
         auto has_lambda = false;
         for (auto position = begin; position < index_; ++position) {
-            const auto inspect = token_at(position).text == "inspect";
+            const auto inspect = token_at(position).text == "inspect" &&
+                !token_at(position).escaped_identifier;
             if (!inspect && !is_function_expression_name(token_at(position).text)) continue;
             has_lambda = true;
             add_diagnostic("requires-function-expression", token_at(position).span,
@@ -692,7 +693,7 @@ private:
                 return false;
             }
             // `out` (the default) and `forward` are the documented return passing styles.
-            if (token_at(begin).text == "in" ||
+            if ((token_at(begin).text == "in" && !token_at(begin).escaped_identifier) ||
                 (value.value.passing != passing_style::in &&
                  value.value.passing != passing_style::out &&
                  value.value.passing != passing_style::forward)) {
@@ -1473,7 +1474,9 @@ private:
         }
         output.body_span = {token_at(begin).span.begin, token_at(index_ - 1).span.end};
         expect_semicolon();
-        output.alias = syntax_text(begin, index_);
+        // A namespace alias names its target, which lookup reads.
+        output.alias = output.kind == declaration_kind::namespace_node
+            ? unescaped_names(syntax_text(begin, index_)) : syntax_text(begin, index_);
         check_alias_value(output, begin, index_);
         return true;
     }

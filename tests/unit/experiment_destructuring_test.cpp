@@ -207,6 +207,13 @@ TEST_CASE("destructuring diagnostics", "[experiments][destructuring][diagnostics
     }
 }
 
+TEST_CASE("a Cpp1 structured binding is reported with the destructuring spelling",
+          "[experiments][destructuring][hunt]") {
+    CHECK(has_diagnostic(translate("main: () = {\n    const auto& [a, b] = std::pair(1, 2);\n}\n"),
+                         "cpp1-declaration", 2, 5,
+                         "a structured binding is Cpp1 - write '(a, b) := /* initializer */'"));
+}
+
 TEST_CASE("destructuring syntax is unchanged without the experiment",
           "[experiments][destructuring][review]") {
     // As before the experiment: a Cpp1 line at file scope, and in a function

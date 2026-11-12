@@ -1,0 +1,18 @@
+utf8 bytes: 23 hex: 68c3a96c6c6f2c2077c3b6726c6420e282ac20f09f9880
+decoded 16 points, round trip: true
+  616263c3: truncated at 3
+  c328: bad_continuation at 0
+  c0af: overlong at 0
+  eda080: surrogate at 0
+  f4908080: out_of_range at 0
+  ff: bad_continuation at 0
+'' true crc=65535
+'Zg==' true crc=60816
+'Zm8=' true crc=8650
+'Zm9v' true crc=25354
+'Zm9vYg==' true crc=6689
+'Zm9vYmE=' true crc=61180
+'Zm9vYmFy' true crc=48693
+'aMOpbGxvLCB3w7ZybGQg4oKsIPCfmIA=' true crc=65006
+rejects bad length
+rejects bad char

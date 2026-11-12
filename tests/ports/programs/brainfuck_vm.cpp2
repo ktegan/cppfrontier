@@ -1,0 +1,198 @@
+// Source: written for cppfrontier. A Brainfuck compiler and VM: source is
+// folded into run-length instructions, loops are matched into a jump table
+// (with errors for unbalanced brackets), common idioms such as [-] become
+// single instructions, and the VM runs with a bounded tape and step limit.
+// Upstream: an inspect initializing a declared local, which
+// upstream reports as an unsupported inspect statement.
+
+bf: namespace = {
+
+    op: @enum<u8> type = {
+        add;        // cell += arg
+        move;       // ptr += arg
+        output;
+        input;
+        jump_zero;  // if cell == 0 goto arg
+        jump_back;  // if cell != 0 goto arg
+        clear;      // cell = 0
+        transfer;   // cell[ptr + arg] += cell; cell = 0
+    }
+
+    instruction: @struct type = {
+        code: op = op::add;
+        arg: i32 = 0;
+    }
+
+    compile_error: @struct type = {
+        message: std::string = ();
+        position: i32 = 0;
+    }
+
+    program: @struct type = {
+        code: std::vector<instruction> = ();
+        error: std::optional<compile_error> = ();
+
+        ok: (this) -> bool = !error.has_value();
+    }
+
+    is_command: (c: char) -> bool = std::string_view("+-<>.,[]").contains(c);
+
+    // Recognize "[-]" / "[+]" and "[->+<]"-style transfers at the end of `code`.
+    peephole: (inout code: std::vector<instruction>) = {
+        n := code.ssize();
+        if n >= 3 && code[n - 3].code == op::jump_zero && code[n - 2].code == op::add
+           && std::abs(code[n - 2].arg) == 1 && code[n - 1].code == op::jump_back {
+            code.resize(n - 3);
+            code.push_back(instruction(op::clear, 0));
+            return;
+        }
+        if n >= 6 && code[n - 6].code == op::jump_zero
+           && code[n - 5].code == op::add && code[n - 5].arg == -1
+           && code[n - 4].code == op::move
+           && code[n - 3].code == op::add && code[n - 3].arg == 1
+           && code[n - 2].code == op::move && code[n - 2].arg == -code[n - 4].arg
+           && code[n - 1].code == op::jump_back {
+            offset := code[n - 4].arg;
+            code.resize(n - 6);
+            code.push_back(instruction(op::transfer, offset));
+        }
+    }
+
+    compile: (source: std::string_view) -> (result: program = ()) = {
+        open: std::vector<i32> = ();
+        for 0 ..< source.ssize() do (i) {
+            c := source[i];
+            if !is_command(c) { continue; }
+            delta := inspect c -> i32 {
+                is '+' = 1;
+                is '-' = -1;
+                is '>' = 1;
+                is '<' = -1;
+                is _ = 0;
+            };
+            kind: op = op::add;
+            if c == '>' || c == '<' { kind = op::move; }
+            if delta != 0 {
+                if !result.code.empty() && result.code.back().code == kind {
+                    result.code.back().arg += delta;
+                    if result.code.back().arg == 0 { result.code.pop_back(); }
+                }
+                else {
+                    result.code.push_back(instruction(kind, delta));
+                }
+                continue;
+            }
+            if c == '.' { result.code.push_back(instruction(op::output, 0)); }
+            else if c == ',' { result.code.push_back(instruction(op::input, 0)); }
+            else if c == '[' {
+                open.push_back(cpp2::unchecked_narrow<i32>(result.code.ssize()));
+                result.code.push_back(instruction(op::jump_zero, -1));
+            }
+            else if c == ']' {
+                if open.empty() {
+                    result.error = compile_error("unmatched ']'", cpp2::unchecked_narrow<i32>(i));
+                    return;
+                }
+                start := open.back();
+                open.pop_back();
+                result.code.push_back(instruction(op::jump_back, start));
+                result.code[start].arg = cpp2::unchecked_narrow<i32>(result.code.ssize()) - 1;
+                peephole(result.code);
+            }
+        }
+        if !open.empty() {
+            result.error = compile_error("unmatched '['", open.back());
+        }
+    }
+
+    run_result: @struct type = {
+        output: std::string = ();
+        steps: i64 = 0;
+        halted: bool = true;
+    }
+
+    run: (p: program, input: std::string_view, max_steps: i64) -> run_result
+        pre(p.ok(), "cannot run a program that failed to compile")
+    = {
+        tape: std::array<u8, 30000> = ();
+        ptr: i32 = 0;
+        pc: i32 = 0;
+        in_pos: size_t = 0;
+        r: run_result = ();
+        while pc < p.code.ssize() next pc++ {
+            if r.steps == max_steps {
+                r.halted = false;
+                break;
+            }
+            r.steps++;
+            ins := p.code[pc];
+            if ins.code == op::add {
+                tape[ptr] = cpp2::unchecked_narrow<u8>(tape[ptr] + ins.arg);
+            }
+            else if ins.code == op::move {
+                ptr += ins.arg;
+                assert(0 <= ptr && ptr < 30000, "tape pointer out of range");
+            }
+            else if ins.code == op::output { r.output.push_back(std::bit_cast<char>(tape[ptr])); }
+            else if ins.code == op::input {
+                if in_pos < input.size() {
+                    tape[ptr] = std::bit_cast<u8>(input[in_pos]);
+                    in_pos++;
+                }
+                else { tape[ptr] = 0; }
+            }
+            else if ins.code == op::jump_zero { if tape[ptr] == 0 { pc = ins.arg; } }
+            else if ins.code == op::jump_back { if tape[ptr] != 0 { pc = ins.arg; } }
+            else if ins.code == op::clear { tape[ptr] = 0; }
+            else if ins.code == op::transfer {
+                tape[ptr + ins.arg] = cpp2::unchecked_narrow<u8>(tape[ptr + ins.arg] + tape[ptr]);
+                tape[ptr] = 0;
+            }
+        }
+        return r;
+    }
+
+    disassemble: (p: program) -> std::string = {
+        out: std::string = ();
+        for p.code do (ins) {
+            out += ins.code.to_string();
+            if ins.code != op::output && ins.code != op::input && ins.code != op::clear {
+                out += "((ins.arg)$)";
+            }
+            out += ' ';
+        }
+        return out;
+    }
+}
+
+main: () = {
+    hello := "++++++++[>++++[>++>+++>+++>+<<<<-]>+>+>->>+[<]<-]>>.>---.+++++++..+++.>>.<-.<.+++.------.--------.>>+.>++.";
+    p := bf::compile(hello);
+    std::cout << "hello: (p.code.size())$ instructions\n";
+    r := bf::run(p, "", 100000);
+    std::cout << r.output << "steps (r.steps)$\n";
+
+    // reverse the input: read until 0, then print backwards
+    rev := bf::compile(">,[>,]<[.<]");
+    std::cout << "reverse: '(bf::run(rev, \"stressed\", 1000).output)$'\n";
+
+    // add two digits: transfer idiom
+    add := bf::compile(",>,[-<+>]<------------------------------------------------.");
+    std::cout << "disassembly: (bf::disassemble(add))$\n";
+    std::cout << "3+4 = (bf::run(add, \"34\", 1000).output)$\n";
+
+    clear := bf::compile("+++++[-]+++[+]+.");
+    std::cout << "clear: (bf::disassemble(clear))$\n";
+
+    for (std::string_view("+[-]]"), std::string_view("[[+]"), std::string_view("+[]-")) do (src) {
+        q := bf::compile(src);
+        if q.error {
+            std::cout << "'(src)$': error (q.error*.message)$ at (q.error*.position)$\n";
+        } else {
+            std::cout << "'(src)$': ok, (bf::disassemble(q))$\n";
+        }
+    }
+    looping := bf::compile("+[]");
+    lr := bf::run(looping, "", 50);
+    std::cout << "infinite loop halted: (lr.halted)$ after (lr.steps)$ steps\n";
+}
