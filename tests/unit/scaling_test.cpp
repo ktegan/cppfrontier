@@ -120,13 +120,16 @@ TEST_CASE("a chain of deduced functions each calling the next is ordered in line
     }, 250) < 8);
 }
 
-TEST_CASE("a chain of types each holding the next is ordered in linear time",
+// Chains of declarations each defined ahead of the one before are at most
+// `max_nesting_depth` long, so these chains are of 50.
+TEST_CASE("chains of types each holding the next are ordered in linear time",
           "[scaling][hunt]") {
     CHECK(growth([](int count) {
         auto text = std::string{};
         for (auto index = 0; index < count; ++index) {
             text += "T" + std::to_string(index) + ": type = { public t: T" +
                 std::to_string(index + 1) + " = (); }\n";
+            if (index % 50 == 49) text += "T" + std::to_string(++index) + ": type = { }\n";
         }
         return text + "T" + std::to_string(count) + ": type = { }\nmain: () = { }\n";
     }, 150) < 8);
@@ -202,26 +205,30 @@ TEST_CASE("deeply nested parentheses are translated in quadratic time at most",
     }, 60) < 24);
 }
 
-TEST_CASE("a chain of constants each waiting for a later function is ordered in linear time",
+TEST_CASE("chains of constants each waiting for a later function are ordered in linear time",
           "[scaling][hunt]") {
     CHECK(growth([](int count) {
         auto text = std::string{};
         for (auto index = 0; index < count; ++index) {
             text += "k" + std::to_string(index) + ": int == u::f() + k" +
                 std::to_string(index + 1) + ";\n";
+            if (index % 50 == 49) text += "k" + std::to_string(++index) + ": int == 0;\n";
         }
         return text + "k" + std::to_string(count) +
             ": int == 0;\nu: namespace = { f: () -> int == 1; }\nmain: () = { }\n";
     }, 250) < 8);
 }
 
-TEST_CASE("a chain of concepts each naming a later one is ordered in linear time",
+TEST_CASE("chains of concepts each naming a later one are ordered in linear time",
           "[scaling][hunt]") {
     CHECK(growth([](int count) {
         auto text = std::string{};
         for (auto index = 0; index < count; ++index) {
             text += "C" + std::to_string(index) + ": <T> concept = C" +
                 std::to_string(index + 1) + "<T> || std::is_integral_v<T>;\n";
+            if (index % 50 == 49) {
+                text += "C" + std::to_string(++index) + ": <T> concept = sizeof(T) > limit;\n";
+            }
         }
         return text + "C" + std::to_string(count) +
             ": <T> concept = sizeof(T) > limit;\nsize_of_int: () -> std::size_t == sizeof(int);\n"

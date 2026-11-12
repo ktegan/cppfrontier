@@ -578,6 +578,7 @@ translation_result translator::translate_source(const std::string& source_data,
                                  safety.plan);
         result.cpp1 = std::move(emitted.cpp1);
         result.source_map = std::move(emitted.source_map);
+        if (emitted.error) result.diagnostics.push_back(*std::move(emitted.error));
     }
     return result;
 }

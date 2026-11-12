@@ -1236,3 +1236,8 @@ leaves open.
   nest nothing, so `a.f() + b.g()` nests each operand two levels.
   Statements are likewise nested at most 256 levels deep, braced or not, as
   in `for r do (x) for s do (y) f(x, y);` (`statement-depth-limit-exceeded`).
+- **Declaration order depth.** A declaration defined ahead of one that names
+  it, and those defined ahead of it in turn, nest at most 256 levels deep
+  (`nesting-too-deep`): so `t0: type == t1; t1: type == t2; ...` may have up
+  to 256 aliases, and so may a chain of constants that a concept or template
+  head names, in any order, or of members of one type.

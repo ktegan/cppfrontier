@@ -764,6 +764,43 @@ TEST_CASE("an enum of many enumerators is within the nesting limit", "[validatio
                     .has_errors());
 }
 
+TEST_CASE("declarations defined ahead of those that name them count toward the nesting limit",
+          "[validation][limits][hunt]") {
+    const auto chain = [](int count, const auto& link, const std::string& last) {
+        auto text = std::string{};
+        for (auto index = 0; index < count; ++index) text += link(index);
+        return text + last + "main: () = { }\n";
+    };
+    const auto too_deep = [](const std::string& source, std::uint32_t line, std::uint32_t column,
+                             const std::string& first) {
+        const auto result = translates(source);
+        REQUIRE(result.diagnostics.size() == 1);
+        CHECK(result.diagnostics.front().code == "nesting-too-deep");
+        CHECK(result.diagnostics.front().span.begin.line == line);
+        CHECK(result.diagnostics.front().span.begin.column == column);
+        CHECK(result.diagnostics.front().message.starts_with("'" + first + "' names declarations"));
+    };
+    const auto aliases = [&](int count) {
+        return chain(count, [](int index) {
+            return "t" + std::to_string(index) + ": type == t" + std::to_string(index + 1) + ";\n";
+        }, "t" + std::to_string(count) + ": type == int;\n");
+    };
+    CHECK_FALSE(translates(aliases(250)).has_errors());
+    too_deep(aliases(300), 1, 1, "t0");
+    too_deep(aliases(20000), 1, 1, "t0");
+    too_deep(chain(300, [](int index) {
+        return "t" + std::to_string(index) + ": type = { m: t" + std::to_string(index + 1) +
+            " = (); }\n";
+    }, "t300: type = { }\n"), 1, 1, "t0");
+    // Members of a type, and constants a concept names, in source order or not.
+    too_deep("o: type = {\n" + chain(300, [](int index) {
+        return "  k" + std::to_string(index) + ": int == k" + std::to_string(index + 1) + " + 1;\n";
+    }, "  k300: int == 0;\n}\n"), 2, 3, "k0");
+    too_deep("k0: int == 0;\n" + chain(300, [](int index) {
+        return "k" + std::to_string(index + 1) + ": int == k" + std::to_string(index) + ";\n";
+    }, "c: <T> concept = sizeof(T) > k300;\n"), 301, 1, "k300");
+}
+
 TEST_CASE("a requires expression is part of a condition", "[validation][conditions][review]") {
     const auto result = translates(
         "f: (x: _) -> int = {\n"
