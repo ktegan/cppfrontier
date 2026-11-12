@@ -827,11 +827,14 @@ auto validate_is_as_chains(const token_list& tokens, const token_roles& roles,
 // a template parameter list is left to the parser to diagnose.
 auto validate_metafunction_markers(const token_list& tokens, const token_roles& roles,
                                    std::vector<diagnostic>& diagnostics) -> void {
+    // The outermost `<` that each `>`, `>>` ... closes.
     auto opens = std::vector<std::size_t>(tokens.size());
     // The `>` closing a template parameter list `: <...>`.
     auto closes_parameters = std::vector<bool>(tokens.size());
     for (auto index = std::size_t{0}; index < tokens.size(); ++index) {
-        if (roles.template_close[index]) opens[*roles.template_close[index]] = index;
+        if (const auto close = roles.template_close[index]; close && opens[*close] == 0) {
+            opens[*close] = index;
+        }
         if (tokens[index].text == "<" && index != 0 && tokens[index - 1].text == ":") {
             const auto close = parser_detail::angle_close(tokens, index, tokens.size());
             if (close) closes_parameters[*close] = true;

@@ -1315,6 +1315,9 @@ TEST_CASE("a metafunction's place and separators are reported", "[validation][re
     CHECK(rejects_once("@value S: type = { x: int = 0; }\nmain: () = { }\n",
                        "unexpected-metafunction", 1, 1));
     CHECK(translates("S: @value @ordered type = { x: int = 0; }\n").diagnostics.empty());
+    // A metafunction after one whose arguments end in '>>' or '> >'.
+    CHECK(translates("E: @enum<std::make_unsigned_t<int>> @print type = { a; }\n").diagnostics.empty());
+    CHECK(translates("E: @enum<std::make_unsigned_t<int> > @print type = { a; }\n").diagnostics.empty());
 }
 
 TEST_CASE("a Cpp1 for loop is named with its Cpp2 spelling", "[validation][recovery][hunt]") {
