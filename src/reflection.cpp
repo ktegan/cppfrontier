@@ -489,15 +489,10 @@ auto generate_value_set(ir_program& program, ir_declaration& type) -> void {
     std::erase_if(conversions, [](const ir_declaration* conversion) {
         return conversion->generates_no_assignment;
     });
+    // Each converting constructor gives its own assignment, so constructors
+    // that differ in passing style or constraints give overloads.
     for (const auto* conversion : conversions) {
-        const auto source_type = render_cpp1_type(conversion->parameters[1].type);
-        const auto has_conversion_assignment = std::any_of(
-            generated.begin(), generated.end(), [&](const ir_declaration& member) {
-                return is_assignment(member) && member.parameters.size() == 2 &&
-                    !is_assignment_with_that(member) &&
-                    render_cpp1_type(member.parameters[1].type) == source_type;
-            });
-        if (!has_assignment_from(type, source_type) && !has_conversion_assignment) {
+        if (!has_assignment_from(type, render_cpp1_type(conversion->parameters[1].type))) {
             generated.push_back(make_value_set_member(
                 *conversion, type,
                 ir_declaration::special_member_kind::copy_assignment));

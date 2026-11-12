@@ -434,8 +434,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Generated assignments** follow types.md's graphic. A copy constructor
   `(out this, that)` gives the move constructor, and also both assignments
   when no more specific copy or move function is written; a copy assignment
-  gives the move assignment; and a converting constructor gives the
-  assignment from its parameter's type, except in a polymorphic type. So a
+  gives the move assignment; and each converting constructor gives the
+  assignment from its parameter, with its passing style, unless an
+  assignment from that type is written, except in a polymorphic type. So a
   type that writes its copy and move constructors, as `@copy_constructible`
   does, is not assignable, which Cpp2, without `= delete`, says no other way.
   A `@copyable` type has a copy assignment, so one that declares
