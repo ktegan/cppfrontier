@@ -1107,10 +1107,11 @@ TEST_CASE("an inspect that does not parse is reported inside it", "[validation][
     };
     CHECK(rejects_once(source("x", "is 1 = 2 +; is _ = 0;"), "incomplete-expression", 3, 18));
     CHECK(rejects_once(source("x", "is 1 = ; is _ = 0;"), "incomplete-expression", 3, 16));
-    CHECK(rejects_once(source("x", "is = 1; is _ = 0;"), "incomplete-expression", 3, 12));
+    CHECK(rejects_once(source("x", "is = 1; is _ = 0;"), "invalid-inspect", 3, 12));
+    CHECK(rejects_once(source("x", "is 1 = 0; is = 1;"), "invalid-inspect", 3, 22));
     CHECK(rejects_once(source("x +", "is _ = 0;"), "incomplete-expression", 2, 22));
     CHECK(rejects_once(source("x", "is 1 = inspect x -> int { is = 1; is _ = 2; }; is _ = 3;"),
-                       "incomplete-expression", 3, 38));
+                       "invalid-inspect", 3, 38));
     CHECK(rejects_once(source("x", "is 1 = 1; _ = 0;"), "invalid-inspect", 3, 19));
     CHECK(rejects_once(source("x", "is (1 = 1; is _ = 0;"), "invalid-inspect", 3, 9));
     CHECK(rejects_once(source("x", "is 1 = (1; is _ = 0;"), "invalid-inspect", 3, 28));

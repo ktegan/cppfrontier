@@ -1217,8 +1217,7 @@ auto find_inspect_fault(const expression_text& tree, std::size_t start, bool try
         // A guard may hold braces.
         if (text(equals) == "if") equals = find(equals + 1, {"=", ";", "}"});
         if (text(equals) != "=" || text(equals + 1) == "{") return {.validated = true};
-        if (equals == at + 1) return {expression_problem{"incomplete-expression", equals, "="}};
-        if (ends_pattern(text(at + 1))) return {.validated = true};
+        if (equals == at + 1 || ends_pattern(text(at + 1))) return {.validated = true};
         // A value pattern is parenthesized, without the commas of a tuple pattern;
         // validation reports any other pattern that does not parse.
         if (text(at + 1) == "(" && find(at + 2, {")", ","}) == equals - 1) {

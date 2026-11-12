@@ -1103,7 +1103,7 @@ auto validate_inspect(const token_list& tokens, const experiment_set& experiment
                     "inspect expression");
                 valid = false;
             }
-            else if (parser_detail::ends_pattern(text(pattern))) {
+            else if (pattern == index || parser_detail::ends_pattern(text(pattern))) {
                 add(tokens[pattern], "expected a pattern after 'is', not '" +
                                          std::string{text(pattern)} + "'");
                 valid = false;
