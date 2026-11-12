@@ -1,0 +1,28 @@
+// Source: written for cppfrontier. Exercises: the random-access operations of
+// a range's iterator and the post-decrement of `args`' iterator, which
+// standard algorithms use: `end - begin` is the range's size, so a vector
+// constructed from a range's iterators has its elements, `n + it` is `it + n`,
+// and `it--` steps back. Upstream: `end - begin` is the negated size, so
+// constructing the vector throws `std::length_error`, `n + it` does not
+// compile, and `it--` steps forward.
+
+main: (args) = {
+    r := 1 ..= 5;
+    std::cout << (r.end() - r.begin()) << " " << std::distance(r.begin(), r.end()) << "\n";
+    v: std::vector<int> = (r.begin(), r.end());
+    for v do (e) std::cout << e << " ";
+    std::cout << "\n";
+
+    b := r.begin();
+    std::cout << (2 + b)* << " " << (b + 2)* << "\n";
+
+    e := r.end();
+    before := e.operator--(0);
+    std::cout << (before == r.end()) << " " << e* << "\n";
+    for r | std::views::reverse do (i) std::cout << i << " ";
+    std::cout << "\n";
+
+    a := args.end();
+    _ = a.operator--(0);
+    std::cout << (a == args.begin()) << "\n";
+}
