@@ -1004,6 +1004,29 @@ auto token_cursor::diagnose_cpp1_declaration(std::size_t begin, std::size_t end,
         }
     }
     const auto specified = at != begin + (passing.empty() ? 0 : 1);
+    // A Cpp1 class or enumeration, `struct S { ... };`, `class S : B { };`,
+    // `enum class E : int { ... };` or `union U;`.
+    if (!parameter && (word(at, "struct") || word(at, "class") || word(at, "union") ||
+                       word(at, "enum"))) {
+        const auto key = text(at);
+        auto declared = at + 1;
+        if (key == "enum" && (word(declared, "class") || word(declared, "struct"))) ++declared;
+        const auto& after = text(declared + 1);
+        if (declared < end && is_declaration_name(token_at(declared)) &&
+            (after == "{" || after == ":" || after == ";" || word(declared + 1, "final"))) {
+            const auto& name_text = token_at(declared).text;
+            add_diagnostic("cpp1-declaration", diagnostic_severity::error, token_at(begin).span,
+                           key == "enum"
+                               ? "to define an enumeration " + name_text + ", write '" + name_text +
+                                     ": @enum type = { /* enumerators */ }'"
+                           : key == "union"
+                               ? "to define a union " + name_text + ", write '" + name_text +
+                                     ": @union type = { /* alternatives */ }'"
+                               : "to define a type " + name_text + ", write '" + name_text +
+                                     ": type = { /* body */ }'");
+            return declared;
+        }
+    }
     // The type: `const` and `volatile`, then a name, possibly qualified and
     // with template arguments, or the words of a Cpp1 fundamental type.
     const auto type = at;

@@ -298,7 +298,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `cpp1-declaration`, which names the Cpp2 spelling: `const int c = 1;`,
   `static int c;`, `constexpr int c = 1;` (`c: int == ...`), `S* p;`,
   `auto& r = s;`, `int a[3];`, `typedef int* P;` (`P: type == *int;`),
-  `int f(int x) { ... }` and the structured binding `auto [a, b] = v;`
+  `int f(int x) { ... }`, a class or enumeration, `struct S : B { ... };`
+  (`S: type = { ... }`) or `enum class E { ... };` (`E: @enum type`), and the
+  structured binding `auto [a, b] = v;`
   (`(a, b) := v;` under `-experiment=destructuring`); so is a Cpp1 parameter, in a function, function
   expression or `catch`, with its passing style: `const std::string& s` is
   `s: std::string`, `T& v` is `inout v: T` and `T&& s` is `move s: T`. A `*`, `&` or `&&`
