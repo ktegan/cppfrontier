@@ -2412,3 +2412,17 @@ TEST_CASE("flow errors are dropped in a function with a syntax error after a fun
                        "    m = w +;\n    std::cout << m;\n}\n",
                        "incomplete-expression", 5, 11));
 }
+
+TEST_CASE("a directive after an unclosed brace is reported as the brace",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    f(b{ 1);\n}\n#define X 1\n", "unterminated-block", 1, 12));
+}
+
+TEST_CASE("a syntax error before a directive in a declaration is reported with it",
+          "[validation][recovery][hunt]") {
+    const auto result = translates("main: () = {\n    x := 1 +;\n#define Y 1\n}\n");
+    REQUIRE(result.diagnostics.size() == 2);
+    CHECK(result.diagnostics[0].code == "incomplete-expression");
+    CHECK(result.diagnostics[1].message ==
+          "a preprocessor directive cannot appear inside a Cpp2 declaration");
+}

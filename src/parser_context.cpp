@@ -362,11 +362,14 @@ auto token_cursor::syntax_text(std::size_t begin, std::size_t end) const -> std:
 
 auto token_cursor::has_unlexed_text(std::size_t begin, std::size_t end) const -> bool {
     // The gap after the last token holds text the lexer dropped from the end, too.
+    // The `#` of a directive is reported apart from the code around it.
     end = std::min(end + 1, token_count());
     for (auto position = begin; position + 1 < end; ++position) {
         const auto gap = source_at(token_at(position).span.end, token_at(position + 1).span.begin);
         const auto first = gap.find_first_not_of(" \t\r\n");
-        if (first != std::string::npos && gap.compare(first, 2, "//") != 0 &&
+        const auto directive = first != std::string::npos && gap[first] == '#' &&
+            gap.find('\n') < first;
+        if (first != std::string::npos && !directive && gap.compare(first, 2, "//") != 0 &&
             gap.compare(first, 2, "/*") != 0) {
             return true;
         }

@@ -216,6 +216,11 @@ inline constexpr auto forward_return_message = std::string_view{
 inline constexpr auto forward_temporary_message = std::string_view{
     "a 'forward' return cannot return a temporary"};
 
+// The `lexer` error at a preprocessor directive inside a Cpp2 declaration,
+// which leaves the tokens around it complete.
+inline constexpr auto directive_in_declaration_message = std::string_view{
+    "a preprocessor directive cannot appear inside a Cpp2 declaration"};
+
 // The `invalid-inspect` error `validate_cpp2` reports at an inspect that has
 // no alternative matching anything.
 inline constexpr auto inspect_wildcard_message = std::string_view{

@@ -496,7 +496,7 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
                 .find_first_not_of(" \t") == std::string_view::npos;
         diagnostics->push_back({"lexer", diagnostic_severity::error,
             {begin, position_after(line_starts, offset + end)},
-            directive ? "a preprocessor directive cannot appear inside a Cpp2 declaration"
+            directive ? std::string{directive_in_declaration_message}
                       : unlexable_message(text.substr(position, end - position))});
     };
     // Checks the string literal `literal`, followed by `after`, whose offset

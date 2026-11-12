@@ -552,8 +552,8 @@ translation_result translator::translate_source(const std::string& source_data,
         result.diagnostics.insert(result.diagnostics.end(), exclusivity_issues.begin(),
                                   exclusivity_issues.end());
     }
-    // Text the lexer could not read leaves the tokens around it incomplete, so
-    // after a lexical error only the lexical errors are reported. A brace
+    // Text the lexer could not read, other than a directive, leaves the tokens
+    // around it incomplete, so after one only the lexical errors are reported. A brace
     // without its match moves the declarations between it and the missing
     // brace into or out of the wrong scope, so after one only the unmatched
     // braces and the first error are reported: that error is where the scopes
@@ -566,7 +566,13 @@ translation_result translator::translate_source(const std::string& source_data,
                            [&](const diagnostic& value) { return !kept(value); }),
             result.diagnostics.end());
     };
-    keep_only([](const diagnostic& value) { return value.code == "lexer"; });
+    if (std::any_of(result.diagnostics.begin(), result.diagnostics.end(),
+                    [](const diagnostic& value) {
+                        return value.code == "lexer" &&
+                            value.message != directive_in_declaration_message;
+                    })) {
+        keep_only([](const diagnostic& value) { return value.code == "lexer"; });
+    }
     const auto unmatched_brace = [](const diagnostic& value) {
         return value.code == "unterminated-block" || value.code == "unterminated-do-body" ||
             value.code == "unmatched-open-brace" || value.code == "unmatched-close-brace";
