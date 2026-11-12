@@ -1,0 +1,218 @@
+// Source: written for cppfrontier. A text editor core: a gap buffer with
+// cursor movement, insert and delete, an undo/redo history of commands held
+// in an @union, word motions written with function expressions, and a
+// search that wraps around.
+
+edit: namespace = {
+
+    gap_buffer: type = {
+        buf: std::vector<char> = ();
+        gap_start: size_t = 0;
+        gap_end: size_t = 0;
+
+        operator=: (out this) = {
+            buf.resize(8);
+            gap_end = 8;
+        }
+
+        size: (this) -> size_t = buf.size() - (gap_end - gap_start);
+        cursor: (this) -> size_t = gap_start;
+
+        grow: (inout this, needed: size_t) = {
+            if gap_end - gap_start >= needed { return; }
+            new_size := std::max(buf.size() * 2, buf.size() + needed);
+            tail := buf.size() - gap_end;
+            next := std::vector<char>(new_size, '\0');
+            std::copy_n(buf.begin(), gap_start, next.begin());
+            std::copy_n(buf.begin() + gap_end as std::ptrdiff_t, tail, next.end() - tail as std::ptrdiff_t);
+            gap_end = new_size - tail;
+            buf = next;
+        }
+
+        move_to: (inout this, pos: size_t)
+            pre(pos <= size())
+        = {
+            while gap_start > pos {
+                gap_start--;
+                gap_end--;
+                buf[gap_end] = buf[gap_start];
+            }
+            while gap_start < pos {
+                buf[gap_start] = buf[gap_end];
+                gap_start++;
+                gap_end++;
+            }
+        }
+
+        insert: (inout this, text: std::string_view) = {
+            grow(text.size());
+            for text do (c) {
+                buf[gap_start] = c;
+                gap_start++;
+            }
+        }
+
+        // Delete `n` characters after the cursor and return them.
+        erase: (inout this, n: size_t) -> std::string
+            pre(gap_end + n <= buf.size())
+        = {
+            removed := std::string(buf.begin() + gap_end as std::ptrdiff_t, buf.begin() + (gap_end + n) as std::ptrdiff_t);
+            gap_end += n;
+            return removed;
+        }
+
+        at: (this, i: size_t) -> char = {
+            if i < gap_start { return buf[i]; }
+            return buf[i + (gap_end - gap_start)];
+        }
+
+        text: (this) -> std::string = {
+            s: std::string = ();
+            _ = s.append(buf.begin(), buf.begin() + gap_start as std::ptrdiff_t);
+            _ = s.append(buf.begin() + gap_end as std::ptrdiff_t, buf.end());
+            return s;
+        }
+    }
+
+    inserted: @struct type = { pos: size_t = 0; text: std::string = (); }
+    deleted: @struct type = { pos: size_t = 0; text: std::string = (); }
+
+    command: @union type = {
+        ins: inserted;
+        del: deleted;
+    }
+
+    editor: type = {
+        buffer: gap_buffer = ();
+        undo_stack: std::vector<command> = ();
+        redo_stack: std::vector<command> = ();
+
+        operator=: (out this) = { }
+
+        text: (this) -> std::string = buffer.text();
+        cursor: (this) -> size_t = buffer.cursor();
+        go: (inout this, pos: size_t) = buffer.move_to(std::min(pos, buffer.size()));
+
+        apply: (inout this, c: command) = {
+            if c.is_ins() {
+                buffer.move_to(c.ins().pos);
+                buffer.insert(c.ins().text);
+            }
+            else if c.is_del() {
+                buffer.move_to(c.del().pos);
+                _ = buffer.erase(c.del().text.size());
+            }
+        }
+
+        inverse: (c: command) -> command = {
+            r: command = ();
+            if c.is_ins() { r.set_del(deleted(c.ins().pos, c.ins().text)); }
+            else { r.set_ins(inserted(c.del().pos, c.del().text)); }
+            return r;
+        }
+
+        type_text: (inout this, s: std::string_view) = {
+            c: command = ();
+            c.set_ins(inserted(cursor(), std::string(s)));
+            apply(c);
+            undo_stack.push_back(c);
+            redo_stack.clear();
+        }
+
+        backspace: (inout this, n: size_t) = {
+            k := std::min(n, cursor());
+            if k == 0 { return; }
+            buffer.move_to(cursor() - k);
+            removed := buffer.erase(k);
+            c: command = ();
+            c.set_del(deleted(cursor(), removed));
+            undo_stack.push_back(c);
+            redo_stack.clear();
+        }
+
+        undo: (inout this) -> bool = {
+            if undo_stack.empty() { return false; }
+            c := undo_stack.back();
+            undo_stack.pop_back();
+            apply(inverse(c));
+            redo_stack.push_back(c);
+            return true;
+        }
+
+        redo: (inout this) -> bool = {
+            if redo_stack.empty() { return false; }
+            c := redo_stack.back();
+            redo_stack.pop_back();
+            apply(c);
+            undo_stack.push_back(c);
+            return true;
+        }
+
+        // Move to the start of the next or previous word.
+        word: (inout this, ahead: bool) = {
+            n := buffer.size();
+            is_space := :(i: size_t) -> bool = std::isspace(buffer&$*.at(i)) != 0;
+            pos := cursor();
+            if ahead {
+                while pos < n && !is_space(pos) { pos++; }
+                while pos < n && is_space(pos) { pos++; }
+            } else {
+                while pos != 0 && is_space(pos - 1) { pos--; }
+                while pos != 0 && !is_space(pos - 1) { pos--; }
+            }
+            buffer.move_to(pos);
+        }
+
+        find: (inout this, needle: std::string_view) -> bool = {
+            t := text();
+            from := std::min(cursor() + 1, t.size());
+            hit := t.find(needle, from);
+            if hit == std::string::npos { hit = t.find(needle); }
+            if hit == std::string::npos { return false; }
+            buffer.move_to(hit);
+            return true;
+        }
+
+        show: (this) -> std::string = {
+            t := text();
+            return "\"(t.substr(0, cursor()))$|(t.substr(cursor()))$\"";
+        }
+    }
+}
+
+main: () = {
+    e: edit::editor = ();
+    e.type_text("hello world");
+    std::cout << e.show() << "\n";
+    e.go(5);
+    e.type_text(", brave new");
+    std::cout << e.show() << "\n";
+    e.backspace(4);
+    std::cout << e.show() << "\n";
+    e.go(0);
+    e.word(true);
+    e.word(true);
+    std::cout << "two words on: " << e.show() << "\n";
+    e.word(false);
+    std::cout << "one word back: " << e.show() << "\n";
+    while e.undo() { std::cout << "undo: " << e.show() << "\n"; }
+    _ = e.redo();
+    _ = e.redo();
+    std::cout << "redo x2: " << e.show() << "\n";
+    e.type_text("!");
+    std::cout << "redo after edit: (e.redo())$ " << e.show() << "\n";
+    e.go(0);
+    found := e.find("o");
+    std::cout << "find o: (found)$ " << e.show() << "\n";
+    _ = e.find("o");
+    std::cout << "again: " << e.show() << "\n";
+    _ = e.find("o");
+    std::cout << "wrapped: " << e.show() << "\n";
+    std::cout << "find z: (e.find(\"z\"))$ " << e.show() << "\n";
+
+    big: edit::editor = ();
+    for 0 ..< 100 do (i) { big.type_text(std::to_string(i % 10)); }
+    big.go(50);
+    big.backspace(25);
+    std::cout << "big size (big.text().size())$ starts (big.text().substr(0, 30))$\n";
+}

@@ -1,0 +1,195 @@
+// Source: written for cppfrontier. Meeting-room booking over interval sets:
+// a half-open interval type, an interval set that merges and subtracts
+// ranges in a std::map, free-slot search across rooms, and booking
+// requests that are accepted, moved or rejected.
+// Upstream: a list of lists initializing a vector of tuples is
+// emitted as one braced list that no constructor takes.
+
+sched: namespace = {
+
+    interval: @value type = {
+        public lo: i32 = 0;
+        public hi: i32 = 0;
+
+        operator=: (out this, l: i32, h: i32)
+            pre(l <= h, "an interval's start is after its end")
+        = {
+            lo = l;
+            hi = h;
+        }
+
+        length: (this) -> i32 = hi - lo;
+        empty: (this) -> bool = lo == hi;
+        overlaps: (this, o: interval) -> bool = lo < o.hi && o.lo < hi;
+        contains: (this, o: interval) -> bool = lo <= o.lo && o.hi <= hi;
+    }
+
+    clock: (minutes: i32) -> std::string = std::format("{:02}:{:02}", minutes / 60, minutes % 60);
+    show: (i: interval) -> std::string = "(clock(i.lo))$-(clock(i.hi))$";
+
+    interval_set: type = {
+        spans: std::map<i32, i32> = ();   // lo -> hi, disjoint and non-adjacent
+
+        operator=: (out this) = { }
+        operator=: (out this, that) = { spans = that.spans; }
+
+        add: (inout this, i: interval) = {
+            if i.empty() { return; }
+            lo := i.lo;
+            hi := i.hi;
+            it := spans.upper_bound(lo);
+            if it != spans.begin() {
+                prev := std::prev(it);
+                if prev*.second >= lo {
+                    lo = prev*.first;
+                    hi = std::max(hi, prev*.second);
+                    it = spans.erase(prev);
+                }
+            }
+            while it != spans.end() && it*.first <= hi {
+                hi = std::max(hi, it*.second);
+                it = spans.erase(it);
+            }
+            spans[lo] = hi;
+        }
+
+        remove: (inout this, i: interval) = {
+            pieces: std::vector<interval> = ();
+            for spans do (s) {
+                (span := interval(s.first, s.second)) {
+                    if !span.overlaps(i) {
+                        pieces.push_back(span);
+                    } else {
+                        if span.lo < i.lo { pieces.push_back(interval(span.lo, i.lo)); }
+                        if i.hi < span.hi { pieces.push_back(interval(i.hi, span.hi)); }
+                    }
+                }
+            }
+            spans.clear();
+            for pieces do (p) { spans[p.lo] = p.hi; }
+        }
+
+        covers: (this, i: interval) -> bool = {
+            it := spans.upper_bound(i.lo);
+            if it == spans.begin() { return false; }
+            prev := std::prev(it);
+            return interval(prev*.first, prev*.second).contains(i);
+        }
+
+        intersects: (this, i: interval) -> bool =
+            std::ranges::any_of(spans, :(s) = interval(s.first, s.second).overlaps(i$));
+
+        total: (this) -> i32 = {
+            sum := 0;
+            for spans do (s) { sum += s.second - s.first; }
+            return sum;
+        }
+
+        gaps_within: (this, day: interval) -> std::vector<interval> = {
+            out: std::vector<interval> = ();
+            cursor := day.lo;
+            for spans do (s) {
+                if s.second <= day.lo || s.first >= day.hi { continue; }
+                if s.first > cursor { out.push_back(interval(cursor, s.first)); }
+                cursor = std::max(cursor, s.second);
+            }
+            if cursor < day.hi { out.push_back(interval(cursor, day.hi)); }
+            return out;
+        }
+
+        to_string: (this) -> std::string = {
+            s: std::string = "{";
+            for spans do (p) {
+                if s != "{" { s += ", "; }
+                s += show(interval(p.first, p.second));
+            }
+            return s + "}";
+        }
+    }
+
+    outcome: @enum type = { booked; moved; rejected; }
+
+    calendar: type = {
+        day: interval;
+        busy: std::map<std::string, interval_set> = ();
+
+        operator=: (out this, d: interval, rooms: std::vector<std::string>) = {
+            day = d;
+            for rooms do (r) { busy[r] = interval_set(); }
+        }
+
+        // Book `length` minutes in `room` at `start`, else the earliest slot
+        // in any room on or after `start`.
+        request: (inout this, room: std::string, start: i32, length: i32)
+            -> (result: outcome = outcome::rejected, where: std::string = (), when: interval = ())
+            pre(length > 0)
+        = {
+            wanted := interval(start, start + length);
+            if busy.contains(room) && day.contains(wanted) && !busy[room].intersects(wanted) {
+                busy[room].add(wanted);
+                result = outcome::booked;
+                where = room;
+                when = wanted;
+                return;
+            }
+            best: std::optional<std::pair<interval, std::string>> = ();
+            for busy do (entry) {
+                for entry.second.gaps_within(day) do (gap) {
+                    begin := std::max(gap.lo, start);
+                    if begin + length <= gap.hi {
+                        candidate := interval(begin, begin + length);
+                        if !best || candidate.lo < best*.first.lo {
+                            best = std::pair(candidate, entry.first);
+                        }
+                        break;
+                    }
+                }
+            }
+            if best {
+                busy[best*.second].add(best*.first);
+                result = outcome::moved;
+                where = best*.second;
+                when = best*.first;
+            }
+        }
+
+        utilization: (this) -> std::string = {
+            out: std::string = ();
+            for busy do (entry) {
+                pct := 100 * entry.second.total() / day.length();
+                out += "  (entry.first)$: (pct)$% (entry.second.to_string())$\n";
+            }
+            return out;
+        }
+    }
+}
+
+main: () = {
+    s: sched::interval_set = ();
+    s.add(sched::interval(60, 120));
+    s.add(sched::interval(200, 260));
+    s.add(sched::interval(110, 150));
+    s.add(sched::interval(150, 200));
+    s.add(sched::interval(300, 310));
+    std::cout << "merged: (s.to_string())$ total (s.total())$\n";
+    s.remove(sched::interval(100, 210));
+    std::cout << "after removal: (s.to_string())$\n";
+    std::cout << "covers 70-90: (s.covers(sched::interval(70, 90)))$, covers 90-110: (s.covers(sched::interval(90, 110)))$\n";
+
+    cal: sched::calendar = (sched::interval(9 * 60, 17 * 60), :std::vector<std::string> = ("atrium", "library"));
+    requests: std::vector<std::tuple<std::string, i32, i32>> = (
+        ("atrium", 9 * 60, 90), ("atrium", 10 * 60, 60), ("library", 10 * 60, 120),
+        ("atrium", 10 * 60 + 30, 30), ("atrium", 16 * 60, 120), ("gym", 12 * 60, 30),
+        ("library", 9 * 60, 480)
+    );
+    for requests do (r) {
+        res := cal.request(std::get<0>(r), std::get<1>(r), std::get<2>(r));
+        std::cout << std::get<0>(r) << " at " << sched::clock(std::get<1>(r)) << " for " << std::get<2>(r) << ": "
+                  << res.result.to_string();
+        if res.result != sched::outcome::rejected {
+            std::cout << " -> " << res.where << " " << sched::show(res.when);
+        }
+        std::cout << "\n";
+    }
+    std::cout << cal.utilization();
+}

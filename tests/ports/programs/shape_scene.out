@@ -1,0 +1,18 @@
+      circle area    3.142 perimeter    6.283
+rect 3.000000x4.000000 area   12.000 perimeter   14.000
+       3-gon area    6.000 perimeter   12.000
+rect 1.000000x1.000000 area    1.000 perimeter    4.000
+after scaling the copies:
+      circle area   12.566 perimeter   12.566
+rect 6.000000x8.000000 area   48.000 perimeter   28.000
+       3-gon area   24.000 perimeter   24.000
+rect 2.000000x2.000000 area    4.000 perimeter    8.000
+originals unchanged: true
+total area at scale 3: 190.274
+largest: rect 3.000000x4.000000
+a rect with aspect 0.750000
+a rect with aspect 1.000000
+cube (is cube) volume 8.000
+solid (is sphere) volume 4.189
+cylinder (other) volume 6.283
+objects created by the scene unit: 9

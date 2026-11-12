@@ -1,0 +1,201 @@
+// Source: written for cppfrontier. A CSV report generator: an RFC 4180
+// parser with quoted fields, escaped quotes and embedded newlines, typed
+// column conversion with std::from_chars into a std::variant, a group-by
+// with aggregates chosen by function expressions, labeled loops, and
+// formatted interpolations.
+
+csv: namespace = {
+
+    cell: type == std::variant<std::monostate, i64, double, std::string>;
+
+    parse_error: @struct type = {
+        line: i32 = 0;
+        message: std::string = ();
+    }
+
+    // Split text into records of raw fields.
+    parse: (text: std::string_view) -> std::expected<std::vector<std::vector<std::string>>, parse_error> = {
+        rows: std::vector<std::vector<std::string>> = ();
+        row: std::vector<std::string> = ();
+        field: std::string = ();
+        quoted := false;
+        line := 1;
+        i: size_t = 0;
+        while i < text.size() next i++ {
+            c := text[i];
+            if quoted {
+                if c == '"' {
+                    if i + 1 < text.size() && text[i + 1] == '"' {
+                        field += '"';
+                        i++;
+                    } else {
+                        quoted = false;
+                    }
+                } else {
+                    if c == '\n' { line++; }
+                    field += c;
+                }
+                continue;
+            }
+            if c == '"' {
+                if !field.empty() {
+                    return std::unexpected(parse_error(line, "quote inside an unquoted field"));
+                }
+                quoted = true;
+            }
+            else if c == ',' {
+                row.push_back(field);
+                field.clear();
+            }
+            else if c == '\n' {
+                row.push_back(field);
+                field.clear();
+                rows.push_back(row);
+                row.clear();
+                line++;
+            }
+            else if c != '\r' {
+                field += c;
+            }
+        }
+        if quoted { return std::unexpected(parse_error(line, "unterminated quoted field")); }
+        if !field.empty() || !row.empty() {
+            row.push_back(field);
+            rows.push_back(row);
+        }
+        return rows;
+    }
+
+    convert: (s: std::string) -> cell = {
+        if s.empty() { return std::monostate(); }
+        n: i64 = 0;
+        r := std::from_chars(s.data(), s.data() + s.size(), n);
+        if r.ec == std::errc() && r.ptr == s.data() + s.size() { return n; }
+        d: double = 0.0;
+        r2 := std::from_chars(s.data(), s.data() + s.size(), d);
+        if r2.ec == std::errc() && r2.ptr == s.data() + s.size() { return d; }
+        return s;
+    }
+
+    as_number: (c: cell) -> std::optional<double> = {
+        return inspect c -> std::optional<double> {
+            is i64 = double(c as i64);
+            is double = c as double;
+            is _ = std::nullopt;
+        };
+    }
+
+    describe: (c: cell) -> std::string = {
+        return inspect c -> std::string {
+            is std::monostate = "-";
+            is i64 = std::to_string(c as i64);
+            is double = std::format("{:.2f}", c as double);
+            is std::string = c as std::string;
+            is _ = "?";
+        };
+    }
+
+    table: type = {
+        public header: std::vector<std::string> = ();
+        public rows: std::vector<std::vector<cell>> = ();
+
+        operator=: (out this, raw: std::vector<std::vector<std::string>>)
+            pre(!raw.empty(), "a table needs a header row")
+        = {
+            header = raw.front();
+            for raw | std::views::drop(1) do (r) {
+                converted: std::vector<cell> = ();
+                for r do (f) { converted.push_back(convert(f)); }
+                converted.resize(header.size());
+                rows.push_back(converted);
+            }
+        }
+
+        column: (this, name: std::string_view) -> std::optional<size_t> = {
+            for 0 ..< header.ssize() do (i) {
+                if header[i] == name { return cpp2::unchecked_narrow<size_t>(i); }
+            }
+            return std::nullopt;
+        }
+    }
+
+    aggregate: type == std::function<double(std::vector<double>)>;
+
+    group_by: (t: table, key: std::string_view, value: std::string_view, agg: aggregate)
+        -> std::map<std::string, double> = {
+        out: std::map<std::string, double> = ();
+        k := t.column(key);
+        v := t.column(value);
+        if !k || !v { return out; }
+        groups: std::map<std::string, std::vector<double>> = ();
+        for t.rows do (r) {
+            num := as_number(r[v*]);
+            if num { groups[describe(r[k*])].push_back(num*); }
+        }
+        for groups do (g) { out[g.first] = agg(g.second); }
+        return out;
+    }
+}
+
+main: () = {
+    data := "region,product,units,price,note\n"
+            "north,widget,10,2.50,\n"
+            "south,widget,4,2.50,\"bulk, discounted\"\n"
+            "north,gadget,7,10.00,\"said \"\"hi\"\"\"\n"
+            "east,widget,,2.50,missing units\n"
+            "south,gadget,3,9.50,\"two\nlines\"\n"
+            "north,widget,6,2.75,\n";
+    parsed := csv::parse(data);
+    if !parsed {
+        std::cout << "error at line (parsed.error().line)$: (parsed.error().message)$\n";
+    }
+    else {
+        report(parsed.value());
+    }
+    for ("a,\"b\nc", "a,b\"c\",d", "x,y\r\n1,2\r\n") do (bad) {
+        r := csv::parse(bad);
+        if r { std::cout << "ok: (r.value().size())$ rows\n"; }
+        else { std::cout << "error at line (r.error().line)$: (r.error().message)$\n"; }
+    }
+}
+
+report: (raw: std::vector<std::vector<std::string>>) = {
+    t: csv::table = raw;
+    std::cout << "(t.rows.size())$ rows, columns:";
+    for t.header do (h) { std::cout << " " << h; }
+    std::cout << "\n";
+    for t.rows do (r) {
+        line: std::string = ();
+        for r do (c) { line += "[(csv::describe(c))$]"; }
+        std::cout << line << "\n";
+    }
+
+    sum := :(xs: std::vector<double>) -> double = std::accumulate(xs.begin(), xs.end(), 0.0);
+    mean := :(xs: std::vector<double>) -> double = std::accumulate(xs.begin(), xs.end(), 0.0) / double(xs.size());
+    max := :(xs: std::vector<double>) -> double = std::ranges::max(xs);
+    aggregates: std::vector<std::pair<std::string, csv::aggregate>> = (
+        std::pair("sum", csv::aggregate(sum)),
+        std::pair("mean", csv::aggregate(mean)),
+        std::pair("max", csv::aggregate(max))
+    );
+    for aggregates do (a) {
+        by_region := csv::group_by(t, "region", "units", a.second);
+        std::cout << a.first << " units by region:";
+        for by_region do (entry) { std::cout << std::format(" {}={:.1f}", entry.first, entry.second); }
+        std::cout << "\n";
+    }
+
+    // First product sold in more than one region, with a labeled loop.
+    found: std::string = "none";
+    outer: for 0 ..< t.rows.ssize() do (i) {
+        for (i + 1) ..< t.rows.ssize() do (j) {
+            if csv::describe(t.rows[i][1]) == csv::describe(t.rows[j][1])
+               && csv::describe(t.rows[i][0]) != csv::describe(t.rows[j][0]) {
+                found = csv::describe(t.rows[i][1]);
+                break outer;
+            }
+        }
+    }
+    std::cout << "first product in two regions: (found)$\n";
+
+}
