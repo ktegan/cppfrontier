@@ -250,6 +250,9 @@ auto check_inspect_patterns(const ir_program& program, const scope_model& scopes
 struct emit_result final {
     std::string cpp1;
     std::vector<std::pair<source_position, source_position>> source_map;
+    // Set, with nothing emitted, when the declarations moved ahead of one
+    // another are nested too deep.
+    std::optional<diagnostic> error;
 };
 
 [[nodiscard]] auto emit_cpp1(const ir_program& program, const scope_model& scopes,

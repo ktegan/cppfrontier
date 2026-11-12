@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <array>
 #include <initializer_list>
 #include <optional>
@@ -1340,32 +1341,190 @@ auto validate_contract_condition(const token_list& tokens,
     }
 }
 
-auto validate_nesting_depth(const token_list& tokens) -> std::optional<diagnostic> {
-    // Each bracket and template argument list adds one level from its open
-    // through its close. `closes` holds the closes of the open levels.
+namespace {
+
+// How a token nests the tokens around it, for `nesting_depth_error`.
+enum class nesting_role : std::uint8_t {
+    none,
+    // A postfix operator, `is` or `as`: it nests the operand before it.
+    postfix,
+    // An assignment, range, `else` or the `:` of a function expression or
+    // typed value: it nests what follows it.
+    wrap,
+    // A binary operator, which ends the operand before it.
+    binary,
+};
+
+// The first token of `tokens`, whose depth starts at `base`, nested deeper than
+// `max_nesting_depth`. Each bracket and template argument list is a level for
+// the tokens inside it. Within each bracket, a part between `,` and `;`, or a
+// statement ended by its `}`, is nested once for each `wrap` token in it,
+// and each operand between binary operators once for each `postfix` token
+// in it, as the parse nests them.
+auto nesting_depth_error(const token_list& tokens, int base) -> std::optional<diagnostic> {
+    const auto size = tokens.size();
     const auto lists = parser_detail::template_argument_closes(tokens);
-    auto closes = std::priority_queue<std::size_t, std::vector<std::size_t>, std::greater<>>{};
-    auto depth = 0;
-    for (auto position = std::size_t{0}; position < tokens.size(); ++position) {
-        for (; !closes.empty() && closes.top() < position; closes.pop()) --depth;
-        const auto& text = tokens[position].text;
-        if (text == "(" || text == "[" || text == "{") ++depth;
-        else if (text == ")" || text == "]" || text == "}") closes.push(position);
-        else if (text == "<" && position != 0 &&
-                 tokens[position - 1].kind == token_kind::identifier) {
-            if (const auto close = lists[position]) {
-                ++depth;
-                closes.push(*close);
-            }
+    auto list_closes = std::vector<bool>(size);
+    for (const auto& close : lists) {
+        if (close) list_closes[*close] = true;
+    }
+    const auto text = [&](std::size_t at) -> std::string_view {
+        return at < size ? std::string_view{tokens[at].text} : std::string_view{};
+    };
+    auto roles = std::vector<nesting_role>(size);
+    // `const` is part of a type, as in `* const * int`.
+    const auto is_value = [&](std::size_t at) {
+        return is_operand(tokens[at]) && !is_word(tokens[at], "const");
+    };
+    const auto ends_operand = [&](std::size_t at) {
+        const auto word = text(at);
+        return is_value(at) || list_closes[at] || roles[at] == nesting_role::postfix ||
+            word == ")" || word == "]" || word == "}";
+    };
+    const auto starts_operand = [&](std::size_t at) {
+        if (at >= size) return false;
+        const auto word = text(at);
+        return is_value(at) || word == "::" || word == ":" || word == "!" ||
+            (word == "(" && text(at + 1) != ")");
+    };
+    // A bracket whose close is followed by a postfix operator applies one.
+    const auto continues = [&](std::size_t at) {
+        if (at >= size) return false;
+        const auto word = text(at);
+        return word == "(" || word == "[" || word == "{" || word == "." || word == "++" ||
+            word == "--" || word == "..." || word == "$" || word == "?" || word == "~" ||
+            word == "*" || word == "&" || is_word(tokens[at], "is") || is_word(tokens[at], "as");
+    };
+    static constexpr auto binary_operators = std::array<std::string_view, 17>{
+        "+", "-", "/", "%", "<<", ">>", "<", ">", "<=", ">=", "==", "!=", "<=>", "&&", "||",
+        "|", "^"};
+    static constexpr auto assignment_operators = std::array<std::string_view, 12>{
+        "=", ":=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>="};
+    const auto among = [](const auto& words, std::string_view word) {
+        return std::find(words.begin(), words.end(), word) != words.end();
+    };
+    // The matching close of each `{`, to tell a braced argument list.
+    auto brace_opens = std::vector<std::size_t>{};
+    auto brace_close = std::vector<std::size_t>(size, size);
+    for (auto at = std::size_t{0}; at < size; ++at) {
+        if (text(at) == "{") brace_opens.push_back(at);
+        else if (text(at) == "}" && !brace_opens.empty()) {
+            brace_close[brace_opens.back()] = at;
+            brace_opens.pop_back();
         }
-        if (depth > max_nesting_depth) {
-            return diagnostic{
-                "nesting-too-deep", diagnostic_severity::error, tokens[position].span,
-                "brackets and template argument lists are nested more than " +
-                    std::to_string(max_nesting_depth) + " levels deep"};
+    }
+    for (auto at = std::size_t{0}; at < size; ++at) {
+        const auto& value = tokens[at];
+        const auto word = text(at);
+        const auto after_operand = at != 0 && ends_operand(at - 1);
+        auto& role = roles[at];
+        if (word == "." && text(at + 1) == "." && (text(at + 2) == "<" || text(at + 2) == "=")) {
+            roles[at + 2] = nesting_role::wrap;
+            at += 2;
+        }
+        else if (word == "(" || word == "[") {
+            if (after_operand) role = nesting_role::postfix;
+        }
+        else if (word == "{") {
+            if (after_operand && continues(brace_close[at] + 1)) role = nesting_role::postfix;
+        }
+        else if (word == "*" || word == "&" || value.kind == token_kind::pointer_dereference) {
+            const auto left = value.kind == token_kind::pointer_dereference || after_operand;
+            role = left && starts_operand(at + 1) ? nesting_role::binary : nesting_role::postfix;
+        }
+        else if (word == "." || word == "++" || word == "--" || word == "..." || word == "$" ||
+                 word == "?" || word == "~" || is_word(value, "is") || is_word(value, "as")) {
+            role = nesting_role::postfix;
+        }
+        else if (among(assignment_operators, word) || is_word(value, "else") ||
+                 (word == ":" && !(at != 0 && (tokens[at - 1].kind == token_kind::identifier ||
+                                               tokens[at - 1].kind == token_kind::keyword)))) {
+            role = nesting_role::wrap;
+        }
+        else if (among(binary_operators, word) && !list_closes[at] &&
+                 !((word == "-" || word == "+") && !after_operand) &&
+                 !(word == "<" && lists[at])) {
+            role = nesting_role::binary;
+        }
+    }
+    // Each open bracket: its close when it is a template argument list, and the
+    // depth of the tokens directly inside it before their own nesting.
+    struct level final {
+        std::optional<std::size_t> list_close;
+        int depth = 0;
+        std::size_t part = 0;
+        std::size_t operand = 0;
+    };
+    // The `wrap` and `postfix` counts of each part and operand, in two passes.
+    auto wraps = std::vector<int>{0};
+    auto postfixes = std::vector<int>{0};
+    for (auto pass = 0; pass < 2; ++pass) {
+        auto levels = std::vector<level>{{std::nullopt, base, 0, 0}};
+        auto parts = std::size_t{0};
+        auto operands = std::size_t{0};
+        const auto new_part = [&] {
+            levels.back().part = ++parts;
+            levels.back().operand = ++operands;
+            if (pass == 0) {
+                wraps.push_back(0);
+                postfixes.push_back(0);
+            }
+        };
+        const auto new_operand = [&] {
+            levels.back().operand = ++operands;
+            if (pass == 0) postfixes.push_back(0);
+        };
+        for (auto at = std::size_t{0}; at < size; ++at) {
+            const auto word = text(at);
+            const auto& current = levels.back();
+            const auto depth = current.depth + wraps[current.part] + postfixes[current.operand];
+            if (pass == 0) {
+                if (roles[at] == nesting_role::wrap) ++wraps[current.part];
+                else if (roles[at] == nesting_role::postfix) ++postfixes[current.operand];
+            }
+            else {
+                if (depth > max_nesting_depth) {
+                    return diagnostic{
+                        "nesting-too-deep", diagnostic_severity::error, tokens[at].span,
+                        "brackets, template argument lists and chained operators are nested "
+                        "more than " + std::to_string(max_nesting_depth) + " levels deep"};
+                }
+                if (tokens[at].kind == token_kind::string_literal) {
+                    for (const auto& part : parser_detail::interpolation_tokens(tokens[at])) {
+                        if (auto found = nesting_depth_error(part, depth + 1)) return found;
+                    }
+                }
+            }
+            if (word == "(" || word == "[" || word == "{" || (word == "<" && lists[at])) {
+                levels.push_back({word == "<" ? lists[at] : std::nullopt, depth + 1, 0, 0});
+                new_part();
+                continue;
+            }
+            if (word == ")" || word == "]" || word == "}") {
+                while (levels.size() > 1 && levels.back().list_close) levels.pop_back();
+                if (levels.size() > 1) levels.pop_back();
+                // A block ends its statement unless `else` or a postfix operator follows.
+                if (word == "}" && at + 1 < size && !continues(at + 1) &&
+                    !is_word(tokens[at + 1], "else") &&
+                    (tokens[at + 1].kind != token_kind::punctuation)) {
+                    new_part();
+                }
+                continue;
+            }
+            while (levels.size() > 1 && levels.back().list_close == at) levels.pop_back();
+            if (word == "," || word == ";") new_part();
+            else if (roles[at] == nesting_role::binary || roles[at] == nesting_role::wrap) {
+                new_operand();
+            }
         }
     }
     return std::nullopt;
+}
+
+}
+
+auto validate_nesting_depth(const token_list& tokens) -> std::optional<diagnostic> {
+    return nesting_depth_error(tokens, 0);
 }
 
 auto validate_preprocessor(const source_text& source) -> std::vector<diagnostic> {

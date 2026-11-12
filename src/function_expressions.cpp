@@ -218,12 +218,15 @@ auto function_expression_extent(const Tokens& tokens, std::size_t begin)
         // The `;` ends the body inside a larger expression, as in
         // `f(:() = 0;)`, `T{:() = 0;}` and the invocation `:() = x;(a)`;
         // otherwise it ends the enclosing statement or inspect alternative.
+        // An `is` or `as` that a `:` follows begins a declaration of that name.
         const auto following = position + 1 < end ? tokens[position + 1].text : "";
+        const auto declares = position + 2 < end &&
+            (tokens[position + 2].text == ":" || tokens[position + 2].text == ":=");
         if ((following == "(" && is_argument_list(tokens, position + 1, end)) ||
             following == ")" || following == "]" ||
             following == "," || following == "." ||
-            (following == "is" && !in_inspect_alternatives(tokens, begin)) ||
-            following == "as" || following == ">" || following == ">>" ||
+            (following == "is" && !declares && !in_inspect_alternatives(tokens, begin)) ||
+            (following == "as" && !declares) || following == ">" || following == ">>" ||
             (following == "}" && is_braced_initializer_close(tokens, position + 1))) {
             ++position;
         }

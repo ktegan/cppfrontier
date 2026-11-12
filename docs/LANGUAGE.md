@@ -97,7 +97,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `#endif`) whose branch holds only one of the two. A constant
   that evaluates what is defined after the types (a constexpr member function
   defined after them, a type-scope constant defined after all type
-  definitions, or a constexpr function or constant that names one) is
+  definitions, or a constexpr function or constant that names one, also a
+  constructor or member through an alias of its type, `V: type == V_t;` or
+  `w: type == v<int>;`) is
   defined with the function definitions, after what it names, and a
   constexpr member function that names one is defined after the types; a
   namespace function whose signature, or object whose type, names such a
@@ -144,9 +146,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   name it declares follows it.
 - **Deduced return types and `==` functions.** A function whose return type
   is deduced, such as `f: () = 10;`, may be called, and a `==` function
-  evaluated, before its definition: a function or object definition that
-  names a later one, or uses a later operator's
-  token, is defined after it, in its namespaces, and namespace-scope objects
+  evaluated, before its definition: a function, object or `==` constant
+  definition that names a later one, or uses a later operator's
+  token, is defined after it, in its namespaces (a constant names a deduced
+  function in a function expression's body, `f :== :() = g();`), and namespace-scope objects
   keep their order of initialization, so an initializer that reads one
   declared later, `a: int = b + 1;` or `N::b + 1` before `b`, is
   `use-before-initialization`; its address `b&`, a compile-time context and
@@ -477,7 +480,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   body, `:(x) = f(x);(a)` invokes the function when the parenthesized text is an
   expression list. Before `)`, `]`, `,`, `.`, `is`, `as`, a template argument
   list's `>` or a braced initializer's `}`, the `;` ends only the function
-  expression, as in `f(:() = 0;)`; otherwise it ends the statement. An
+  expression, as in `f(:() = 0;)`; otherwise, also before an `is` or `as`
+  that a `:` follows, which declares that name, it ends the statement. An
   `is` that begins an inspect's next alternative does not keep it, so in
   `is 1 = :(a) = a;` the `;` ends the alternative too. A capture
   in its signature outside its contracts and its named return value's
@@ -537,7 +541,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **`operator++` and `operator--`** take a single `inout` parameter
   (`increment-parameters`), since they update their operand in place; the
   postfix form that Cpp1 callers use is generated, member or not, unless the
-  operand is a type declared here that cannot be copied.
+  operand is a type declared here that cannot be copied, or an alias of one.
+  For a non-member one whose operand is another type, as of Cpp1 code, that
+  form is a template that requires the operand be that type and copyable,
+  `template<typename CPP2_T> ... requires (std::same_as<CPP2_T, X> &&
+  std::copy_constructible<CPP2_T>)`. One whose prefix form returns `void`
+  returns `void` and applies it.
 - **Comparison operators**, member or not, have their return type checked:
   `==` to `>=` declare `-> bool`, and `<=>` is deduced or a `std::` ordering
   category (`comparison-return-type`). An `==` or `<=>` without a body is
@@ -959,7 +968,8 @@ leaves open.
   than moved, as `s: std::string` is, may be a reference, which binds, so
   its call is left to the Cpp1 compiler.
 - **Packs.** A `move` or `forward` pack is moved or forwarded at its definite
-  last use, in its own expansion: `g(CPP2_FORWARD(xs)...)`.
+  last use, in its own expansion: `g(CPP2_FORWARD(xs)...)`. A pack indexed
+  there, `xs...[i]`, is not, since its other elements remain.
 - **Returned names.** Where the return type is deduced by `decltype`, a
   returned name is not moved, since `cpp2::move(x)` would return a reference;
   elsewhere `return x;` is left to Cpp1's implicit move. A grouped `(x)`
@@ -1221,3 +1231,27 @@ leaves open.
   preprocessor directive or an `import` there is diagnosed at that line.
 - **Nested Cpp2.** A Cpp2 declaration nested in a Cpp1 body is left to the
   Cpp1 compiler.
+
+## Limits
+
+- **Nesting depth.** A Cpp2 section nests at most 256 levels deep
+  (`nesting-too-deep`, the only diagnostic then reported for it), counted on
+  its tokens as written, so a function expression is nested where it
+  appears and an interpolation's expression inside its string literal. Each
+  bracket and template argument list is a level for the tokens inside it. So
+  is each operator the parse applies to the result of another: a postfix
+  operator (`.`, a call, a subscript, `++`, `--`, `*`, `&`, `...`, `$`, `~`,
+  `?`), `is` or `as` for each token of its operand, the part between binary
+  operators, and an assignment, `..<`, `..=`, `else` or the `:` of a function
+  expression or typed value for each token of its part of the list or
+  statement, between `,` and `;` or the `}` that ends a statement. So
+  `x.f().g()` nests `x` four levels, a chain of `else if`s one level for each
+  `else`, and `:() = :() = 0` four levels, while binary and prefix operators
+  nest nothing, so `a.f() + b.g()` nests each operand two levels.
+  Statements are likewise nested at most 256 levels deep, braced or not, as
+  in `for r do (x) for s do (y) f(x, y);` (`statement-depth-limit-exceeded`).
+- **Declaration order depth.** A declaration defined ahead of one that names
+  it, and those defined ahead of it in turn, nest at most 256 levels deep
+  (`nesting-too-deep`): so `t0: type == t1; t1: type == t2; ...` may have up
+  to 256 aliases, and so may a chain of constants that a concept or template
+  head names, in any order, or of members of one type.

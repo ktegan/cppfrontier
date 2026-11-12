@@ -671,10 +671,12 @@ auto scope_model::qualified(std::string_view name, scope_point point, int depth)
         const auto* found = first ? unqualified(part, point, true, depth)
                                   : find_member(scope, part, true, depth);
         if (found != nullptr) found = resolve(*found, depth + 1);
-        // An alias of a type that is not a specialization, as `A` in `A::f`.
-        if (found != nullptr && found->kind == entry_kind::type && !found->alias.empty() &&
-            found->alias.find('<') == std::string::npos) {
-            found = qualified(found->alias, {found->scope, found->ordinal}, depth + 1);
+        // An alias of a type, as `A` in `A::f`; of a specialization, the
+        // template's members.
+        if (found != nullptr && found->kind == entry_kind::type && !found->alias.empty()) {
+            found = found->alias.find('<') == std::string::npos
+                ? qualified(found->alias, {found->scope, found->ordinal}, depth + 1)
+                : aliased(*found);
         }
         if (found == nullptr || found->inner == none ||
             found->kind == entry_kind::function) {
@@ -699,13 +701,15 @@ auto scope_model::lookup(std::string_view name, scope_point point) const -> cons
     return qualified(name, point, 0);
 }
 
+auto scope_model::aliased(const entry& value) const -> const entry* {
+    if (value.kind != entry_kind::type || value.alias.empty()) return &value;
+    auto dependent = false;
+    return base_type(parse_type(value.alias), {value.scope, value.ordinal}, false, dependent, 0);
+}
+
 auto scope_model::member(const entry& owner, std::string_view name) const -> const entry* {
     const auto* resolved = resolve(owner);
-    if (resolved != nullptr && resolved->kind == entry_kind::type && !resolved->alias.empty()) {
-        auto dependent = false;
-        resolved = base_type(parse_type(resolved->alias), {resolved->scope, resolved->ordinal},
-                             false, dependent, 0);
-    }
+    if (resolved != nullptr) resolved = aliased(*resolved);
     if (resolved == nullptr || resolved->inner == none ||
         resolved->kind == entry_kind::function) {
         return nullptr;

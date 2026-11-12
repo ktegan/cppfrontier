@@ -703,6 +703,104 @@ TEST_CASE("nesting that is too deep is the only diagnostic", "[validation][limit
     CHECK(result.diagnostics.front().code == "nesting-too-deep");
 }
 
+TEST_CASE("a chain of operators counts toward the nesting limit", "[validation][limits][hunt]") {
+    const auto repeat = [](std::string_view text, int count) {
+        auto result = std::string{};
+        for (auto index = 0; index < count; ++index) result += text;
+        return result;
+    };
+    const auto else_ifs = [&](int count) {
+        auto text = std::string{"f: (x: int) -> int = {\n    if x == 0 { return 0; }\n"};
+        for (auto index = 1; index < count; ++index) {
+            text += "    else if x == " + std::to_string(index) + " { return 1; }\n";
+        }
+        return text + "    return 2;\n}\n";
+    };
+    const auto too_deep = [](const std::string& source, std::uint32_t line, std::uint32_t column) {
+        const auto result = translates(source);
+        REQUIRE(result.diagnostics.size() == 1);
+        CHECK(result.diagnostics.front().code == "nesting-too-deep");
+        CHECK(result.diagnostics.front().span.begin.line == line);
+        CHECK(result.diagnostics.front().span.begin.column == column);
+    };
+    // Each `else` of an else-if chain is a level for the whole chain.
+    CHECK_FALSE(translates(else_ifs(250)).has_errors());
+    too_deep(else_ifs(260), 2, 5);
+    too_deep(else_ifs(50000), 2, 5);
+    // Each postfix operator is a level for its operand: a UFCS call is two.
+    const auto ufcs = [&](int count) {
+        return "g: (x: int) -> int = x + 1;\nmain: () = { x := 1; y := x" +
+            repeat(".g()", count) + "; _ = y; }\n";
+    };
+    CHECK_FALSE(translates(ufcs(120)).has_errors());
+    too_deep(ufcs(130), 2, 27);
+    too_deep(ufcs(50000), 2, 27);
+    too_deep("f: (p: " + repeat("*", 300) + "int) = { }\n", 1, 5);
+    too_deep("f: (v: std::vector<int>) = { _ = v" + repeat("[0]", 300) + "; }\n", 1, 34);
+    too_deep("f: (p: *int) = { _ = p" + repeat("*", 300) + "; }\n", 1, 22);
+    too_deep("f: (x: int) = { _ = x" + repeat(" as int", 300) + "; }\n", 1, 21);
+    // A range nests its whole statement.
+    too_deep("f: (x: int) = { _ = x" + repeat(" ..< x", 300) + "; }\n", 1, 17);
+    // Function expressions are counted where they are written.
+    too_deep("f: () = { g := " + repeat(":() = ", 300) + "{ }; }\n", 1, 11);
+    too_deep("f: () = { g := " + repeat(":() = { h := ", 200) + "0;" + repeat(" };", 200) +
+             " }\n", 1, 16 + 13 * 62 + 8);
+    // So is the expression of an interpolation.
+    too_deep("f: (x: int) = { s := \"(" + repeat("(", 300) + "x" + repeat(")", 300) +
+             ")$\"; }\n", 1, 24 + 253);
+    // Binary and prefix operators nest nothing.
+    CHECK_FALSE(translates("f: (x: int) -> int = x" + repeat(" + x.g()", 2000) + ";\n"
+                           "g: (x: int) -> int = x;\n").has_errors());
+    CHECK_FALSE(translates("f: (x: bool) -> bool = " + repeat("!", 2000) + "x;\n").has_errors());
+    // Brackets and chains add up.
+    too_deep("f: (x: int) -> int = " + repeat("(", 200) + "x" + repeat(".abs()", 30) +
+             repeat(")", 200) + ";\n", 1, 222);
+}
+
+TEST_CASE("an enum of many enumerators is within the nesting limit", "[validation][limits][hunt]") {
+    auto source = std::string{"e: @enum type = {\n"};
+    for (auto index = 0; index < 300; ++index) source += "    v" + std::to_string(index) + ";\n";
+    CHECK_FALSE(translates(source + "}\nmain: () = { _ = e::from_string(\"v1\"); }\n")
+                    .has_errors());
+}
+
+TEST_CASE("declarations defined ahead of those that name them count toward the nesting limit",
+          "[validation][limits][hunt]") {
+    const auto chain = [](int count, const auto& link, const std::string& last) {
+        auto text = std::string{};
+        for (auto index = 0; index < count; ++index) text += link(index);
+        return text + last + "main: () = { }\n";
+    };
+    const auto too_deep = [](const std::string& source, std::uint32_t line, std::uint32_t column,
+                             const std::string& first) {
+        const auto result = translates(source);
+        REQUIRE(result.diagnostics.size() == 1);
+        CHECK(result.diagnostics.front().code == "nesting-too-deep");
+        CHECK(result.diagnostics.front().span.begin.line == line);
+        CHECK(result.diagnostics.front().span.begin.column == column);
+        CHECK(result.diagnostics.front().message.starts_with("'" + first + "' names declarations"));
+    };
+    const auto aliases = [&](int count) {
+        return chain(count, [](int index) {
+            return "t" + std::to_string(index) + ": type == t" + std::to_string(index + 1) + ";\n";
+        }, "t" + std::to_string(count) + ": type == int;\n");
+    };
+    CHECK_FALSE(translates(aliases(250)).has_errors());
+    too_deep(aliases(300), 1, 1, "t0");
+    too_deep(aliases(20000), 1, 1, "t0");
+    too_deep(chain(300, [](int index) {
+        return "t" + std::to_string(index) + ": type = { m: t" + std::to_string(index + 1) +
+            " = (); }\n";
+    }, "t300: type = { }\n"), 1, 1, "t0");
+    // Members of a type, and constants a concept names, in source order or not.
+    too_deep("o: type = {\n" + chain(300, [](int index) {
+        return "  k" + std::to_string(index) + ": int == k" + std::to_string(index + 1) + " + 1;\n";
+    }, "  k300: int == 0;\n}\n"), 2, 3, "k0");
+    too_deep("k0: int == 0;\n" + chain(300, [](int index) {
+        return "k" + std::to_string(index + 1) + ": int == k" + std::to_string(index) + ";\n";
+    }, "c: <T> concept = sizeof(T) > k300;\n"), 301, 1, "k300");
+}
+
 TEST_CASE("a requires expression is part of a condition", "[validation][conditions][review]") {
     const auto result = translates(
         "f: (x: _) -> int = {\n"

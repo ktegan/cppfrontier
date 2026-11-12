@@ -2792,7 +2792,8 @@ struct use_site final {
     bool compile_time = false;
     // A use that is not moved: with experiment `move-only-to-known-callees`,
     // a call argument not known to be taken by value or rvalue reference; a
-    // pattern test's subject, or a mention of a name its bindings refer to.
+    // pattern test's subject, or a mention of a name its bindings refer to;
+    // a pack indexed, `xs...[i]`, whose other elements remain.
     bool unmoved_argument = false;
     // The inspect alternatives whose value holds the mention; see `mention`.
     std::vector<std::pair<const expression*, const expression*>> alternatives;
@@ -3025,9 +3026,12 @@ private:
             }
             else {
                 const auto* target = named_at(scopes_, value.name(), point);
+                const auto& tokens = value.text->tokens;
+                const auto indexed = value.token + 2 < tokens.size() &&
+                    tokens[value.token + 1].text == "..." && tokens[value.token + 2].text == "[";
                 output.push_back({key, value.path, value.name(), target, value.expanded,
                                   value.function_name, false,
-                                  value.subject || (move_only_to_known_callees_ &&
+                                  value.subject || indexed || (move_only_to_known_callees_ &&
                                                     unmoved(value, target, point)),
                                   value.alternatives});
                 if (callees_.passes_inout(value, point)) {

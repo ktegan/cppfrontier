@@ -40,6 +40,13 @@ auto is_object(const scope_model::entry& value) -> bool {
         value.kind == entry_kind::statement_parameter;
 }
 
+// `text` without the whitespace around it, as a multi-line initializer's.
+auto trimmed(std::string_view text) -> std::string {
+    const auto begin = text.find_first_not_of(" \t\r\n");
+    if (begin == std::string_view::npos) return {};
+    return std::string{text.substr(begin, text.find_last_not_of(" \t\r\n") - begin + 1)};
+}
+
 }
 
 auto call_candidates::parameter_for(const ir_declaration& function, std::size_t argument) const
@@ -54,8 +61,15 @@ auto call_candidates::parameter_for(const ir_declaration& function, std::size_t 
 
 known_types::known_types(const ir_program& program, const scope_model& scopes)
     : scopes_{scopes}, cpp1_words_{program.cpp1_words} {
+    auto objects = std::vector<const ir_declaration*>{};
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
-        if (value.kind != declaration_kind::function || value.symbol == invalid_symbol) return;
+        if (value.kind == declaration_kind::object && value.symbol != invalid_symbol &&
+            value.type.is_wildcard()) {
+            objects.push_back(&value);
+        }
+        if (value.kind != declaration_kind::function) return;
+        if (is_function_expression_name(value.name)) function_expressions_.emplace(value.name, &value);
+        if (value.symbol == invalid_symbol) return;
         const auto scope = scopes.outside(value.symbol).scope;
         if (scope != scope_point::none) functions_[{scope, value.name}].push_back(&value);
     }, [&](const statement& value) {
@@ -70,6 +84,14 @@ known_types::known_types(const ir_program& program, const scope_model& scopes)
             ranges_[&*loop->range_parameter] = {&loop->condition, scopes.at(value)};
         }
     });
+    for (const auto* object : objects) {
+        const auto found = function_expressions_.find(trimmed(
+            object->alias.empty() ? object->body.source() : object->alias));
+        const auto scope = scopes.outside(object->symbol).scope;
+        if (found != function_expressions_.end() && scope != scope_point::none) {
+            function_objects_.emplace(std::pair{scope, object->name}, found->second);
+        }
+    }
 }
 
 auto known_types::type_of(const scope_model::entry& value) const -> std::optional<known_type> {
@@ -222,6 +244,22 @@ auto known_types::functions_of(const std::vector<const scope_model::entry*>& set
     auto scopes = std::vector<std::size_t>{};
     for (const auto* entry : set) {
         const auto* found = scopes_.resolve(*entry);
+        // An object that a function expression initializes calls it.
+        if (found != nullptr && found->kind == entry_kind::object) {
+            if (const auto object = function_objects_.find({found->scope, found->name});
+                object != function_objects_.end()) {
+                result.push_back(object->second);
+                continue;
+            }
+            const auto* form = found->declaring_statement == nullptr ? nullptr
+                : std::get_if<statement::declaration_form>(&found->declaring_statement->form);
+            if (form != nullptr && form->declaration && form->declaration->type.is_wildcard()) {
+                const auto lambda =
+                    function_expressions_.find(trimmed(form->declaration->initializer.source()));
+                if (lambda != function_expressions_.end()) result.push_back(lambda->second);
+            }
+            continue;
+        }
         if (found == nullptr || found->kind != entry_kind::function ||
             std::ranges::find(scopes, found->scope) != scopes.end()) {
             continue;
@@ -261,6 +299,11 @@ auto known_types::callee_functions(const expression_text& text, const expression
     auto unseen = type == nullptr &&
         (!object || (object->type.core().kind != type_kind::fundamental &&
                      pointer_depth(object->type) == 0));
+    // An alias names the type it aliases, which may be one of Cpp1 code.
+    if (type != nullptr) {
+        type = scopes_.aliased(*type);
+        unseen = type == nullptr;
+    }
     auto types = std::vector<const scope_model::entry*>{type};
     for (auto index = std::size_t{0}; type != nullptr && !unseen && index < types.size() &&
          index < 16; ++index) {
