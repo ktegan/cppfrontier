@@ -1555,7 +1555,12 @@ auto base_initializer(const statement& statement, const std::string& base_type)
         }
         return result;
     };
-    auto target = without_spaces(source.substr(0, equals));
+    // The target is read from the tokens, which spell an escaped name as the name.
+    auto target = std::string{};
+    for (const auto& value : statement.as<statement::expression_form>().text.tree().tokens) {
+        if (value.text == "=") break;
+        target += value.text;
+    }
     if (target.starts_with("this.")) target.erase(0, 5);
     if (target != without_spaces(base_type)) return std::nullopt;
     auto value = source.substr(std::min(source.find_first_not_of(" \t\n", equals + 1), source.size()));
