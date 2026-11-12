@@ -4760,6 +4760,52 @@ auto check_namespace_object_reads(const ir_program& program, const scope_model& 
     }
 }
 
+// A using-declaration names no namespace, and a using-directive and a
+// namespace alias name only a namespace, where the name is declared in Cpp2.
+auto check_namespace_names(const ir_program& program, const scope_model& scopes,
+                           std::vector<diagnostic>& diagnostics) -> void {
+    const auto check = [&](const std::string& name, bool alias, source_span span) {
+        const auto directive = name.ends_with("::_");
+        const auto target = directive ? name.substr(0, name.size() - 3) : name;
+        const auto* entry = scopes.lookup(target, scopes.at(span.begin));
+        if (entry != nullptr) entry = scopes.resolve(*entry);
+        if (entry == nullptr) return;
+        const auto is_namespace = entry->kind == scope_model::entry_kind::namespace_node;
+        if (alias || directive) {
+            if (is_namespace) return;
+            diagnostics.push_back({alias ? "invalid-namespace-alias" : "invalid-using-declaration",
+                diagnostic_severity::error, span, std::string{alias ? "a namespace alias"
+                : "a using-directive"} + " names a namespace, and '" + target + "' is not one"});
+        }
+        else if (is_namespace) {
+            diagnostics.push_back({"invalid-using-declaration", diagnostic_severity::error, span,
+                "'" + target + "' is a namespace, which a using-declaration cannot name - write "
+                "'using " + target + "::_;' for its names"});
+        }
+    };
+    const auto check_declaration = [&](const ir_declaration& declaration) {
+        if (declaration.kind == declaration_kind::using_declaration) {
+            check(declaration.using_name, false, declaration.span);
+        }
+        else if (declaration.kind == declaration_kind::namespace_node &&
+                 !declaration.alias.empty()) {
+            check(declaration.alias, true, declaration.span);
+        }
+    };
+    ir_detail::visit_declarations(program.declarations, check_declaration,
+        [&](const statement& value) {
+            if (const auto* form = std::get_if<statement::using_form>(&value.form)) {
+                check(form->name, false, value.span);
+            }
+            else if (const auto* local = std::get_if<statement::declaration_form>(&value.form);
+                     local != nullptr && local->declaration &&
+                     local->declaration->kind == declaration_kind::namespace_node &&
+                     !local->declaration->alias.empty()) {
+                check(local->declaration->alias, true, value.span);
+            }
+        });
+}
+
 // Rejects an object, object alias, local or statement parameter whose
 // initializer uses its own name: the mention finds the declaration being
 // initialized.
@@ -5019,6 +5065,7 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
     check_deferred_references(program, scopes, diagnostics);
     check_member_reads(program, scopes, diagnostics);
     check_namespace_object_reads(program, scopes, diagnostics);
+    check_namespace_names(program, scopes, diagnostics);
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
         if (declaration.kind == declaration_kind::object &&
             declaration.scope == declaration_scope::namespace_scope &&
