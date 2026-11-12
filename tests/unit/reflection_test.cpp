@@ -679,7 +679,7 @@ TEST_CASE("that members initialize unassigned members from that", "[reflection][
     CHECK(result.cpp1.find("V([[maybe_unused]] V const& that) : x{that.x}, y{7} {") != std::string::npos);
     CHECK(result.cpp1.find("V([[maybe_unused]] V&& that) noexcept : x{cpp2::move(that).x}, y{7} {") !=
           std::string::npos);
-    CHECK(result.cpp1.find("x = that.x; y = 7; ") != std::string::npos);
+    CHECK(result.cpp1.find("x = that.x; \n#line 5\n    y = 7; ") != std::string::npos);
     CHECK(compile_check(result.cpp1));
 }
 

@@ -2026,8 +2026,8 @@ TEST_CASE("converting assignments set members in declaration order",
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
-    CHECK(result.cpp1.find("v = std::vector<int>{1, 2, 3}; s = std::string{}; n = x; m = 6; ") !=
-          std::string::npos);
+    CHECK(result.cpp1.find("v = std::vector<int>{1, 2, 3}; s = std::string{}; \n#line 6\n"
+                           "    n = x; m = 6; ") != std::string::npos);
 }
 
 TEST_CASE("function parameter packs and fold expressions", "[pipeline][misc-fixes]") {

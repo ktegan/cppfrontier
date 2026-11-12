@@ -2753,13 +2753,22 @@ auto append_pieces(line_anchor& anchor, line_text& output, const line_pieces& pi
     }
 }
 
+// The source line of `position` in `declaration`, or 0 for a generated one,
+// at a generated column or where a generated declaration begins. A member
+// generated from a written one, as the assignment from `(out this, x)`,
+// shares its statements and their lines.
+auto own_line(const ir_declaration& declaration, source_position position) -> std::uint32_t {
+    return position.column >= generated_column ||
+            (declaration.is_generated && position.line == declaration.span.begin.line &&
+             position.column == declaration.span.begin.column)
+        ? 0 : position.line;
+}
+
 // The source line of the statement `source` of `declaration`, or 0 for none
 // or a generated one.
 auto statement_line(const ir_declaration& declaration, const statement* source)
     -> std::uint32_t {
-    return source == nullptr || declaration.is_generated ||
-            source->span.begin.column >= generated_column
-        ? 0 : source->span.begin.line;
+    return source == nullptr ? 0 : own_line(declaration, source->span.begin);
 }
 
 // The source line of the value of the `member = value;` statement `source` of
@@ -2781,8 +2790,7 @@ auto precondition_expression(const ir_declaration& declaration,
                              const lowering_options& expression_options) -> line_pieces {
     auto checks = line_pieces{};
     for (const auto* contract : function_contracts(declaration, false)) {
-        const auto line = declaration.is_generated || contract->begin.column >= generated_column
-            ? 0 : contract->begin.line;
+        const auto line = own_line(declaration, contract->begin);
         auto separator = std::string{" "};
         for (auto& segment : render_contract_check(*contract, expression_options)) {
             checks.emplace_back(line, separator + segment);

@@ -1,8 +1,8 @@
 // Source: the #line mapping of a constructor's member initializers, each on
 // the line of its value, an assignment's leading member assignments, each on
-// the line of its statement, and a precondition checked in the first
-// initializer, on the line of its `pre`, so a failing check there reports
-// that line. Each `z(__LINE__, n)` is on source line n.
+// the line of its statement, also in one a converting constructor generates,
+// and a precondition checked in the first initializer, on the line of its
+// `pre`, so a failing check reports that line. `z(__LINE__, n)` is on line n.
 failures: int = 0;
 z: (got: int, want: int) -> int = {
     if got != want { std::cout << "line " << want << " reported as " << got << "\n"; failures++; }
@@ -55,6 +55,14 @@ split: type = {
             v[x];
     }
 }
+converted: type = {
+    p: int;
+    q: int;
+    operator=: (out this, x: int) = {
+        p = v[x - 1];
+        q = v[x];
+    }
+}
 main: () = {
     cpp2::bounds_safety.set_handler(record);
     cpp2::cpp2_default.set_handler(record);
@@ -71,5 +79,6 @@ main: () = {
     expect(45, :() = { k: holder = 1; k = 2; });
     expect(47, :() = { k: holder = 1; k = 0; });
     expect(55, :() = { _ = split(2); });
+    expect(63, :() = { k: converted = 1; k = 2; });
     std::cout << n << " failures: " << failures << "\n";
 }
