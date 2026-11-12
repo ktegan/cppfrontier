@@ -1156,6 +1156,17 @@ TEST_CASE("a declared name is not qualified", "[validation][recovery][hunt]") {
                        "invalid-for-parameter", 2, 19));
 }
 
+TEST_CASE("the wildcard '_' is only the last part of a using-directive", "[validation][hunt]") {
+    CHECK(rejects_once("M: namespace = { }\nusing M::_::_;\n", "invalid-using-declaration", 2, 1));
+    CHECK(rejects_once("M: namespace = { }\nusing M :: _ :: x;\n", "invalid-using-declaration", 2, 1));
+    CHECK(rejects_once("using _::x;\n", "invalid-using-declaration", 1, 1));
+    CHECK(rejects_once("using ::_;\n", "invalid-using-declaration", 1, 1));
+    CHECK(rejects_once("main: () = {\n    using M::_::x;\n}\n", "invalid-using-declaration", 2, 5));
+    CHECK(rejects_once("M: namespace = { }\nA: namespace == M::_;\n", "invalid-namespace-alias", 2, 17));
+    CHECK(rejects_once("M: namespace = { }\nA: namespace == M :: _;\n", "invalid-namespace-alias", 2, 17));
+    CHECK(rejects_once("A: namespace == _;\n", "invalid-namespace-alias", 1, 17));
+}
+
 TEST_CASE("a '{' after a declared type is missing its '='", "[validation][recovery][hunt]") {
     CHECK(rejects_once("f: (x: int) -> int {\n    return x;\n}\n", "missing-equal-before-body", 1, 20));
     CHECK(rejects_once("x: int { 1 };\n", "missing-equal-before-body", 1, 8));
