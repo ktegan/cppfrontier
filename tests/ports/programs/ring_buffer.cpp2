@@ -138,7 +138,7 @@ ring_buffer: <T: type, Alloc: type = std::allocator<T>> type = {
         post(len < cap)
     = {
         p := slots[head]&;
-        result := std::move(p*);
+        result := (move p*);
         std::destroy_at(p);
         head = (head + 1) % cap;
         len--;

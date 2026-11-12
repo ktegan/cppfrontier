@@ -2249,6 +2249,25 @@ TEST_CASE("upstream parse diagnostics for invalid declarations", "[diagnostics-p
                     "1:1: #else does not match a prior #if"));
 }
 
+TEST_CASE("std::move of one argument and std::forward are reported as upstream does",
+          "[diagnostics-parity][hunt]") {
+    const auto move_message = std::string{"std::move(one_argument) is not needed in Cpp2 - use "
+                                          "'move' parameters/arguments instead"};
+    CHECK(has_error(error_lines("f: (copy s: std::string) -> std::string = std::move(s);\n"),
+                    "1:43: " + move_message));
+    CHECK(has_error(error_lines("f: (inout v: std::vector<int>) -> _ = std::move(v[f(1, 2)]);\n"),
+                    "1:39: " + move_message));
+    CHECK(has_error(error_lines("f: (forward x: _) -> _ = g(std::forward<decltype(x)>(x));\n"),
+                    "1:28: std::forward is not needed in Cpp2 - use 'forward' "
+                    "parameters/arguments instead"));
+    // The algorithm `std::move(first, last, out)`, other names and Cpp1 code are accepted.
+    CHECK(error_lines("f: (a: std::vector<int>, inout b: std::vector<int>) = "
+                      "_ = std::move(a.begin(), a.end(), b.begin());\n"
+                      "g: (copy s: std::string) -> std::string = (move s);\n"
+                      "h: () -> std::forward_list<int> = ();\n"
+                      "auto k(int x) { return std::move(x); }\n").empty());
+}
+
 TEST_CASE("forward returns cannot return references into locals or by-value parameters",
           "[diagnostics-parity]") {
     const auto message = std::string{cppfrontier::forward_return_message};
@@ -4795,6 +4814,26 @@ TEST_CASE("a function expression in a member function captures this only to name
     // A base that is a template parameter may declare any name.
     CHECK(result.cpp1.find("[this](cpp2::impl::in<int> x) -> int { return x; }") !=
           std::string::npos);
+}
+
+TEST_CASE("an interpolation in a function expression names a member as its text does",
+          "[pipeline][captures][interpolation][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "m: type = {\n"
+        "    public s: std::string = ();\n"
+        "    size: (this) -> int = 7;\n"
+        "    h: (this) = {\n"
+        "        a := :(x: m) -> std::string = \"(x.s)$ (x.size())$ (sizeof(s))$\";\n"
+        "        b := :() -> std::string = \"(s)$\";\n"
+        "        c := :() -> std::string = \"(size())$\";\n"
+        "        std::cout << a(this) << b() << c();\n"
+        "    }\n"
+        "}\n");
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    CHECK(result.cpp1.find("auto a {[](cpp2::impl::in<m> x)") != std::string::npos);
+    CHECK(result.cpp1.find("auto b {[this]()") != std::string::npos);
+    CHECK(result.cpp1.find("auto c {[this]()") != std::string::npos);
 }
 
 TEST_CASE("a function expression that names a member only in an unevaluated operand "

@@ -1,0 +1,14 @@
+t=0 #1 tick count=3
+t=2 #2 message text=hello
+  handled message of length 5
+t=2 #3 key letter=a
+t=3 #4 key letter=b
+t=4 #5 key letter=c
+t=4 #9 message text=typed abc
+  handled message of length 9
+t=10 #8 tick count=2
+t=20 #10 tick count=1
+t=30 #11 tick count=0
+t=50 #6 stop -
+stopped at 50 after 10 events, 1 pending
+sequence numbers used: 11

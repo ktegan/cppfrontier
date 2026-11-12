@@ -1,0 +1,203 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a document object model: a @polymorphic_base node
+// with a std::weak_ptr parent, an @interface visitor for double dispatch,
+// an element with two bases, std::shared_ptr children made by shared.new, a
+// function template that links a child to its parent, `is` and `as` on
+// pointers to a base, a cross cast to the second base, and visitors that
+// render, count and transform the tree. Upstream: `as *T` from a pointer to
+// a base, which upstream rejects as an unsafe pointer conversion.
+#include <iostream>
+#include <string>
+#include <vector>
+#include <memory>
+#include <map>
+#include <sstream>
+#include <algorithm>
+#include <cctype>
+
+
+visitor: @interface type = {
+    visit_text: (inout this, n: text_node);
+    visit_element: (inout this, n: element);
+    visit_comment: (inout this, n: comment);
+}
+
+node: @polymorphic_base type = {
+    public parent: std::weak_ptr<element> = ();
+    accept: (virtual this, inout v: visitor);
+    kind: (virtual this) -> std::string = "node";
+    depth: (this) -> int = {
+        d := 0;
+        p := parent.lock();
+        while p { d++; p = p*.parent.lock(); }
+        return d;
+    }
+}
+
+styled: type = {
+    public classes: std::vector<std::string> = ();
+    operator=: (out this) = { }
+    operator=: (out this, that) = { classes = that.classes; }
+    has_class: (this, c: std::string) -> bool = std::ranges::find(classes, c) != classes.end();
+    operator=: (virtual move this) = { }
+}
+
+text_node: type = {
+    this: node = ();
+    public text: std::string;
+    operator=: (out this, t: std::string) = { text = t; }
+    accept: (override this, inout v: visitor) = { v.visit_text(this); }
+    kind: (override this) -> std::string = "text";
+}
+
+comment: type = {
+    this: node = ();
+    public note: std::string;
+    operator=: (out this, t: std::string) = { note = t; }
+    accept: (override this, inout v: visitor) = { v.visit_comment(this); }
+    kind: (override this) -> std::string = "comment";
+}
+
+element: type = {
+    this: node = ();
+    this: styled = ();
+    public tag: std::string;
+    public children: std::vector<std::shared_ptr<node>> = ();
+    public attributes: std::map<std::string, std::string> = ();
+
+    operator=: (out this, t: std::string) = { tag = t; }
+    accept: (override this, inout v: visitor) = { v.visit_element(this); }
+    kind: (override this) -> std::string = "element";
+}
+
+// Appends child to parent and links it back; returns the child.
+adopt: <T> (parent: std::shared_ptr<element>, child: std::shared_ptr<T>) -> std::shared_ptr<T> = {
+    child*.parent = parent;
+    parent*.children.push_back(child);
+    return child;
+}
+
+make_element: (tag: std::string, classes: std::vector<std::string>) -> std::shared_ptr<element> = {
+    e := shared.new<element>(tag);
+    e*.classes = classes;
+    return e;
+}
+
+renderer: type = {
+    this: visitor = ();
+    public out: std::ostringstream = ();
+    indent: int = 0;
+    pad: (this) -> std::string = std::string(unchecked_narrow<size_t>(indent * 2), ' ');
+
+    visit_text: (override inout this, n: text_node) = { out << pad() << n.text << "\n"; }
+    visit_comment: (override inout this, n: comment) = { out << pad() << "<!-- " << n.note << " -->\n"; }
+    visit_element: (override inout this, n: element) = {
+        out << pad() << "<" << n.tag;
+        if !n.classes.empty() {
+            out << " class=\"";
+            (copy i := 0) for n.classes next i++ do (c) {
+                if i > 0 { out << " "; }
+                out << c;
+            }
+            out << "\"";
+        }
+        for n.attributes do (a) { out << " " << a.first << "=\"" << a.second << "\""; }
+        if n.children.empty() {
+            out << "/>\n";
+            return;
+        }
+        out << ">\n";
+        indent++;
+        for n.children do (c) { c*.accept(this); }
+        indent--;
+        out << pad() << "</" << n.tag << ">\n";
+    }
+}
+
+counter: type = {
+    this: visitor = ();
+    public counts: std::map<std::string, int> = ();
+    public deepest: int = 0;
+    public words: int = 0;
+    visit_text: (override inout this, n: text_node) = {
+        counts["text"]++;
+        deepest = std::max(deepest, n.depth());
+        ss: std::istringstream = (n.text);
+        w: std::string = ();
+        while ss >> w { words++; }
+    }
+    visit_comment: (override inout this, _: comment) = { counts["comment"]++; }
+    visit_element: (override inout this, n: element) = {
+        counts[n.tag]++;
+        for n.children do (c) { c*.accept(this); }
+    }
+}
+
+// Removes comments and upper-cases text inside elements with class "loud".
+transformer: type = {
+    this: visitor = ();
+    loud: int = 0;
+    visit_text: (override inout this, _: text_node) = { }
+    visit_comment: (override inout this, _: comment) = { }
+    visit_element: (override inout this, n: element) = {
+        if n.has_class("loud") { loud++; }
+        for n.children do (c) { c*.accept(this); }
+        if n.has_class("loud") { loud--; }
+    }
+
+    run: (inout this, root: std::shared_ptr<element>) = {
+        kept: std::vector<std::shared_ptr<node>> = ();
+        for root*.children do (c) {
+            if c.get() is *comment { continue; }
+            if c.get() is *text_node && loud > 0 {
+                t := c.get() as *text_node;
+                for t*.text do (inout ch) { ch = unchecked_narrow<char>(std::toupper(ch)); }
+            }
+            if c.get() is *element {
+                e := std::dynamic_pointer_cast<element>(c);
+                if e*.has_class("loud") { loud++; }
+                run(e);
+                if e*.has_class("loud") { loud--; }
+            }
+            kept.push_back(c);
+        }
+        root*.children = kept;
+    }
+}
+
+main: () = {
+    root := make_element("html", ());
+    body := adopt(root, make_element("body", :std::vector<std::string> = ("page")));
+    h := adopt(body, make_element("h1", :std::vector<std::string> = ("title", "loud")));
+    _ = adopt(h, shared.new<text_node>("hello dom"));
+    _ = adopt(body, shared.new<comment>("generated"));
+    p := adopt(body, make_element("p", ()));
+    p*.attributes["id"] = "intro";
+    _ = adopt(p, shared.new<text_node>("a visitor walks the tree"));
+    em := adopt(p, make_element("em", :std::vector<std::string> = ("loud")));
+    leaf := adopt(em, shared.new<text_node>("twice"));
+    _ = adopt(body, make_element("hr", ()));
+
+    r: renderer = ();
+    root*.accept(r);
+    std::cout << r.out.str();
+
+    c: counter = ();
+    root*.accept(c);
+    for c.counts do (e) { std::cout << e.first << "=" << e.second << " "; }
+    std::cout << "\ndeepest text at " << c.deepest << ", words " << c.words << "\n";
+    std::cout << "leaf kind " << leaf*.kind() << ", parent " << leaf*.parent.lock()*.tag << ", depth " << leaf*.depth() << "\n";
+
+    base: *node = leaf.get();
+    std::cout << "as node: " << base*.kind() << ", is text: " << (base is *text_node) << ", is element: " << (base is *element) << "\n";
+    as_styled := (em.get() as *styled);
+    std::cout << "styled view has loud: " << as_styled*.has_class("loud") << "\n";
+
+    t: transformer = ();
+    t.run(root);
+    _ = t;
+    r2: renderer = ();
+    root*.accept(r2);
+    std::cout << r2.out.str();
+    std::cout << "root use count " << root.use_count() << ", body parent alive " << !body*.parent.expired() << "\n";
+}

@@ -1,0 +1,275 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a regular expression engine: a recursive-descent
+// parser that throws a @struct error, an AST of @struct node types in a
+// std::variant behind std::shared_ptr, Thompson construction into a
+// @basic_value NFA by an inspect over the variant, a member function
+// template, an epsilon closure taking a copy parameter, subset simulation,
+// and errors caught by type. Upstream: an inspect as an `=` function body,
+// which upstream reports as an unsupported inspect statement.
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <vector>
+#include <variant>
+#include <memory>
+#include <set>
+#include <stdexcept>
+
+syntax_error: @struct type = { message: std::string; at: size_t; }
+
+// AST
+any_char: @struct type = { }
+literal: @struct type = { c: char; }
+char_class: @struct type = { negated: bool = false; ranges: std::vector<std::pair<char, char>> = (); }
+alternation: @struct type = { options: std::vector<std::shared_ptr<node>> = (); }
+sequence: @struct type = { items: std::vector<std::shared_ptr<node>> = (); }
+repeat: @struct type = { body: std::shared_ptr<node> = (); min: int = 0; unbounded: bool = true; }
+
+node: @struct type = {
+    v: std::variant<any_char, literal, char_class, alternation, sequence, repeat>;
+}
+
+make: <T> (x: T) -> std::shared_ptr<node> = std::make_shared<node>(node(x));
+
+parser: type = {
+    text: std::string_view;
+    pos: size_t = 0;
+
+    operator=: (out this, t: std::string_view) = { text = t; }
+
+    at_end: (this) -> bool = pos >= text.size();
+    peek: (this) -> char = inspect at_end() -> char { is true = '\0'; is _ = text[pos]; };
+    fail: (this, what: std::string) = { throw(syntax_error(what, pos)); }
+    take: (inout this) -> char = {
+        if at_end() { fail("unexpected end"); }
+        c := text[pos];
+        pos++;
+        return c;
+    }
+
+    parse: (inout this) -> std::shared_ptr<node> = {
+        n := parse_alternation();
+        if !at_end() { fail("unexpected '(peek())$'"); }
+        return n;
+    }
+
+    parse_alternation: (inout this) -> std::shared_ptr<node> = {
+        alt: alternation = ();
+        alt.options.push_back(parse_sequence());
+        while peek() == '|' {
+            pos++;
+            alt.options.push_back(parse_sequence());
+        }
+        if alt.options.size() == 1u { return alt.options[0]; }
+        return make(alt);
+    }
+
+    parse_sequence: (inout this) -> std::shared_ptr<node> = {
+        seq: sequence = ();
+        while !at_end() && peek() != '|' && peek() != ')' {
+            seq.items.push_back(parse_repeat());
+        }
+        return make(seq);
+    }
+
+    parse_repeat: (inout this) -> std::shared_ptr<node> = {
+        atom := parse_atom();
+        while !at_end() {
+            c := peek();
+            if c == '*' { pos++; atom = make(repeat(atom, 0, true)); }
+            else if c == '+' { pos++; atom = make(repeat(atom, 1, true)); }
+            else if c == '?' { pos++; atom = make(repeat(atom, 0, false)); }
+            else { break; }
+        }
+        return atom;
+    }
+
+    parse_atom: (inout this) -> std::shared_ptr<node> = {
+        c := take();
+        if c == '(' {
+            inner := parse_alternation();
+            if take() != ')' { fail("expected ')'"); }
+            return inner;
+        }
+        if c == '.' { return make(any_char()); }
+        if c == '[' { return parse_class(); }
+        if c == '*' || c == '+' || c == '?' { fail("nothing to repeat"); }
+        if c == '\\' { return make(literal(take())); }
+        return make(literal(c));
+    }
+
+    parse_class: (inout this) -> std::shared_ptr<node> = {
+        cls: char_class = ();
+        if peek() == '^' { cls.negated = true; pos++; }
+        while peek() != ']' {
+            lo := take();
+            hi := lo;
+            if peek() == '-' && pos + 1 < text.size() && text[pos + 1] != ']' {
+                pos++;
+                hi = take();
+                if hi < lo { fail("bad range (lo)$-(hi)$"); }
+            }
+            _ = cls.ranges.emplace_back(lo, hi);
+        }
+        pos++;
+        return make(cls);
+    }
+}
+
+// NFA: each state has an optional test and up to two epsilon edges.
+state: @struct type = {
+    test: std::variant<std::monostate, any_char, literal, char_class> = ();
+    next: int = -1;
+    eps: std::vector<int> = ();
+}
+
+fragment: @struct type = { start: int; accept: int; }
+
+nfa: @basic_value type = {
+    public states: std::vector<state> = ();
+
+    add: (inout this) -> int = {
+        states.push_back(state());
+        return unchecked_narrow<int>(states.ssize() - 1);
+    }
+
+    build: (inout this, n: node) -> fragment = {
+        return inspect n.v -> fragment {
+            is sequence = build_sequence(n.v as sequence);
+            is alternation = build_alternation(n.v as alternation);
+            is repeat = build_repeat(n.v as repeat);
+            is any_char = build_test(n.v as any_char);
+            is literal = build_test(n.v as literal);
+            is _ = build_test(n.v as char_class);
+        };
+    }
+
+    build_test: <T> (inout this, t: T) -> fragment = {
+        s := add();
+        a := add();
+        states[s].test = t;
+        states[s].next = a;
+        return (s, a);
+    }
+
+    build_sequence: (inout this, seq: sequence) -> fragment = {
+        s := add();
+        cur := s;
+        for seq.items do (item) {
+            f := build(item*);
+            states[cur].eps.push_back(f.start);
+            cur = f.accept;
+        }
+        return (s, cur);
+    }
+
+    build_alternation: (inout this, alt: alternation) -> fragment = {
+        s := add();
+        a := add();
+        for alt.options do (o) {
+            f := build(o*);
+            states[s].eps.push_back(f.start);
+            states[f.accept].eps.push_back(a);
+        }
+        return (s, a);
+    }
+
+    build_repeat: (inout this, r: repeat) -> fragment = {
+        s := add();
+        a := add();
+        f := build(r.body*);
+        states[s].eps.push_back(f.start);
+        if r.min == 0 { states[s].eps.push_back(a); }
+        states[f.accept].eps.push_back(a);
+        if r.unbounded { states[f.accept].eps.push_back(f.start); }
+        return (s, a);
+    }
+}
+
+in_class: (cls: char_class, c: char) -> bool = {
+    inside := false;
+    for cls.ranges do (r) {
+        if r.first <= c && c <= r.second { inside = true; }
+    }
+    return inside != cls.negated;
+}
+
+accepts: (t: state, c: char) -> bool = inspect t.test -> bool {
+    is any_char = true;
+    is literal = (t.test as literal).c == c;
+    is char_class = in_class(t.test as char_class, c);
+    is _ = false;
+};
+
+regex: type = {
+    machine: nfa = ();
+    start: int = 0;
+    accept: int = 0;
+    public steps: int = 0;
+
+    operator=: (out this, pattern: std::string_view) = {
+        p: parser = (pattern);
+        root := p.parse();
+        _ = p;
+        f := machine.build(root*);
+        start = f.start;
+        accept = f.accept;
+    }
+
+    closure: (inout this, copy set: std::set<int>) -> std::set<int> = {
+        work: std::vector<int> = (set.begin(), set.end());
+        while !work.empty() {
+            s := work.back();
+            work.pop_back();
+            for machine.states[s].eps do (e) {
+                steps++;
+                if set.insert(e).second { work.push_back(e); }
+            }
+        }
+        return set;
+    }
+
+    full_match: (inout this, input: std::string_view) -> bool = {
+        current := closure(:std::set<int> = (start));
+        for input do (c) {
+            next: std::set<int> = ();
+            for current do (s) {
+                st := machine.states[s];
+                if st.next >= 0 && accepts(st, c) { _ = next.insert(st.next); }
+            }
+            if next.empty() { return false; }
+            current = closure(next);
+        }
+        return current.contains(accept);
+    }
+
+    size: (this) -> size_t = machine.states.size();
+}
+
+main: () = {
+    cases: std::vector<std::pair<std::string, std::vector<std::string>>> = ();
+    cases.push_back(std::make_pair("a(b|c)*d", :std::vector<std::string> = ("ad", "abd", "abcbcd", "abca", "")));
+    cases.push_back(std::make_pair("[a-z]+@[a-z]+\\.(com|org)", :std::vector<std::string> = ("me@site.com", "x@y.org", "me@site.net", "@a.com")));
+    cases.push_back(std::make_pair("colou?r", :std::vector<std::string> = ("color", "colour", "colouur")));
+    cases.push_back(std::make_pair("[^0-9]*[0-9][0-9]?", :std::vector<std::string> = ("abc7", "x42", "123", "")));
+    cases.push_back(std::make_pair("(a*)*b", :std::vector<std::string> = ("aaaaaaaaaaaaaaaaaaaaaaaaaaaaab", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")));
+    cases.push_back(std::make_pair(".?.?.?x", :std::vector<std::string> = ("x", "abcx", "abcdx")));
+
+    for cases do (c) {
+        re: regex = (c.first);
+        std::cout << c.first << " (" << re.size() << " states):";
+        for c.second do (input) {
+            std::cout << " \"" << input << "\"=" << re.full_match(input);
+        }
+        std::cout << " [" << re.steps << " epsilon steps]\n";
+    }
+
+    for (:std::vector<std::string> = ("a(b", "*a", "[z-a]", "a)")) do (bad) {
+        try {
+            re: regex = (bad);
+            std::cout << bad << " parsed with " << re.size() << " states\n";
+        } catch (e: syntax_error) {
+            std::cout << bad << ": " << e.message << " at " << e.at << "\n";
+        }
+    }
+}

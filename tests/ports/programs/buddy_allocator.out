@@ -1,0 +1,15 @@
+arena of 1024 bytes, check 1
+alloc 100 -> 0
+alloc 16 -> 128
+alloc 40 -> 192
+alloc 300 -> 512
+alloc 16 -> 144
+alloc 17 -> 160
+alloc 64 -> 256
+ddddddddaabbcccccccc............ffffffffffffffffffffffffffffffff free 192 largest 128 check 1
+sum of written bytes 4950
+dddddddd.a..cccccccc............................................ free 752 largest 512 check 1
+................................................................ free 1024 largest 1024 check 1
+splits 8, merges 8
+leases valid 1 0, map eeeeeeeeeeeeeeee................................................
+after leases ................................................................ free 1024

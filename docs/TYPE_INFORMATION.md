@@ -85,8 +85,10 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   alias declared here). A Cpp1 alias of a reference gets the Cpp1 error.
 - **First assignment of a deferred local.** The construction form is chosen
   by syntax: a braced list is `construct_from(std::type_identity_t<T>{...})`,
-  an arithmetic literal is `construct(std::type_identity_t<T>{value})`, and
-  anything else is `.construct(value)`. Narrowing and aggregate checks come
+  a value of a `T` spelled as an arithmetic type (a fundamental type, or a
+  Cpp2, `<cstdint>` or `<cstddef>` alias) is
+  `construct(std::type_identity_t<T>{value})`, and anything else is
+  `.construct(value)`. Narrowing and aggregate checks come
   from the Cpp1 compiler.
 - **`[[noreturn]]` calls** join the following path, since the attribute is
   not visible. A `throw` ends a path. `let-else` likewise counts only

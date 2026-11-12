@@ -21,14 +21,14 @@ handle: type = {
     }
     operator=: (out this, move that) = {
         id = std::exchange(that.id, -1);
-        name = std::move(that.name);
+        name = (move that.name);
     }
     operator=: (inout this, move that) = {
         id = _;
         name = _;
         release();
         id = std::exchange(that.id, -1);
-        name = std::move(that.name);
+        name = (move that.name);
     }
     operator=: (move this) = { release(); _ = this; }
 
@@ -60,7 +60,7 @@ pool: <T> type = {
             created++;
             return make(created);
         }
-        t := std::move(free_list.back());
+        t := (move free_list.back());
         free_list.pop_back();
         return t;
     }
