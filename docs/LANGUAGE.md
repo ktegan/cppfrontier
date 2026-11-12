@@ -124,10 +124,17 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Using and namespace aliases.** `using M::_;` may precede the definition of `M`: a
   namespace that a using-directive or a namespace alias names is declared
   first, and a namespace alias named earlier in its namespace is declared
-  before that use, as a constant is. A declaration after a
-  using-directive, in its namespace or one enclosing it, that moves ahead of
-  an earlier use moves the directive ahead first, so its names are found as
-  in source order. A using-declaration of another name, `using M::T;`, named
+  before that use, as a constant is. A namespace-scope using-directive
+  applies to its whole namespace, its other blocks and the namespaces in
+  it, as upstream emits it at the top of the namespace: it is emitted ahead
+  of every declaration, after the namespaces it names, so signatures, type
+  members and bodies before it find its names too. One that names a
+  namespace alias or a namespace that a Cpp1 line after the leading lines
+  may declare, and a Cpp1 `using namespace M;` line, apply from where they
+  appear, and a declaration after one, in its namespace or one enclosing
+  it, that moves ahead of an earlier use moves it ahead first. In a function
+  body a using-directive applies from where it appears to the end of its
+  block, as in Cpp1. A using-declaration of another name, `using M::T;`, named
   earlier in its namespace is declared before that use, as a constant is; a
   concept that names a using-declaration's name is defined in source order,
   and a type whose template head or `requires` clause names one is declared
@@ -198,6 +205,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Member names.** A member of a type cannot have the type's name
   (`member-named-type`), which in Cpp1 names its constructors; a function,
   nested type or data member with it does not compile there.
+- **Types and functions.** A name cannot declare both a type (or type
+  alias) and a function in one scope, a namespace across its blocks or a
+  type (`type-and-function`, at the later one), since in Cpp1 the function
+  hides the type. Overloaded functions, and a type and a function with one
+  name in different scopes, are accepted.
 - **Templates.** Metafunctions come before template parameters, and a
   trailing comma in `<...>` is dropped, as in every list; any other empty
   template parameter or argument is diagnosed, as is a `=` without a

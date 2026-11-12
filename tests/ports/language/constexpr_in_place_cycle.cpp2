@@ -1,0 +1,11 @@
+// Source: hello-world.md "Order-independent by default": `==` functions that
+// call each other in separate declarations of a reopened namespace, each
+// defined where it appears: `fall`, which calls `rise`, whose result type is
+// deduced, stays after it rather than moving ahead of the block that defines
+// `rise`, which calls it.
+M: namespace = { rise: (n: int) -> _ == { if n <= 0 { return 1; } return fall(n - 1) + 1; } }
+M: namespace = { fall: (n: int) -> int == { if n <= 0 { return 3; } return rise(n - 1) * 10; } }
+main: () = {
+    static_assert(M::rise(3) == 41);
+    std::cout << M::rise(3) << " " << M::fall(3) << "\n";
+}
