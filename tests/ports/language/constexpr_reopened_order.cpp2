@@ -1,6 +1,5 @@
 // Source: hello-world.md "Order-independent by default": `==` functions that
-// call each other in separate declarations of a reopened namespace, after a
-// using-directive (so neither is declared ahead of the definitions), are
+// call each other in separate declarations of a reopened namespace are
 // defined in an order that works: `up`, whose result type is deduced, before
 // `down`, which calls it, and both after `down` is declared, also when `rise`,
 // whose result type is deduced, comes before the `fall` it calls. A default

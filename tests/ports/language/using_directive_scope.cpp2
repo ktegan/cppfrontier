@@ -1,0 +1,37 @@
+// Source: namespaces.md "using": a namespace-scope `using M::_;` applies to
+// its whole namespace, as upstream emits it at the top of the namespace: a
+// signature, a data member's type, a template default and a body before it
+// find its names, as do the namespaces in it and the other blocks of its
+// namespace. In a function body it applies from where it appears. One that
+// names a namespace a Cpp1 line declares, or an alias, applies from where it
+// appears too, since the namespace is not declared before.
+N: namespace = {
+    f: (x: T) -> int = x.v;
+    S: type = { public x: T = (); }
+    h: <U: type = T> () -> int = U().v;
+    using M::_;
+}
+N: namespace = {
+    I: namespace = {
+        g: (x: T) -> int = x.v * 2;
+    }
+}
+P: namespace = { S: type = { public t: T = (); } k: () -> int = twice(4); }
+P: namespace = { using M::_; }
+M: namespace = {
+    T: @value type = { public v: int = 6; }
+    twice: (x: int) -> int = 2 * x;
+}
+A: namespace = { B: namespace = { using M::_; c: (x: T) -> int = x.v + 1; } }
+namespace C { inline int c() { return 3; } }
+using C::_;
+E: namespace == C;
+using E::_;
+main: () = {
+    s: N::S = ();
+    p: P::S = ();
+    std::cout << N::f(M::T()) << s.x.v << N::h() << N::I::g(M::T()) << p.t.v << P::k()
+              << A::B::c(M::T()) << c() << " ";
+    using M::_;
+    std::cout << twice(5) << "\n";
+}

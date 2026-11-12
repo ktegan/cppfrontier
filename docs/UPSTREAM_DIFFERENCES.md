@@ -176,7 +176,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   its definition, after it (`constant_late_signatures` port); upstream
   declares it with the types, where it does not compile.
 - A using-directive may precede the namespace it names, which is declared
-  first; upstream emits the directive before any declaration of it.
+  first; upstream emits the directive before any declaration of it. One
+  that names a namespace alias or a namespace a Cpp1 line may declare
+  applies from where it appears; upstream emits it at the top of its
+  namespace, before the alias or the Cpp1 line.
 - A using-declaration of a type, alias or constant moves ahead of an earlier
   member of its namespace that names it; upstream emits it in source order.
 - A `==` (constexpr) function that names no Cpp2 type declared after it and no
@@ -1147,6 +1150,9 @@ these differences.
 - A member with its type's name is `member-named-type`; upstream emits it,
   and the Cpp1 compiler reports a misplaced constructor or that the name is
   not a type.
+- A type and a function with one name in one scope are `type-and-function`;
+  upstream emits both, and the Cpp1 compiler reports a use of the type as
+  "expected ';' before 'x'".
 - Two `@enum` or `@flag_enum` enumerators with the same name are
   `enum-duplicate-enumerator`, at the second. Upstream generates both, and
   the Cpp1 compiler reports the redeclaration in generated code.

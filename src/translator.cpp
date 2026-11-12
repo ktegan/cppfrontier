@@ -351,6 +351,10 @@ translation_result translator::translate_source(const std::string& source_data,
                                             extracted.expressions.end());
         result.diagnostics.insert(result.diagnostics.end(), built.diagnostics.begin(), built.diagnostics.end());
     }
+    {
+        auto names = check_type_function_names(program);
+        result.diagnostics.insert(result.diagnostics.end(), names.begin(), names.end());
+    }
     result.tokens = std::move(all_tokens);
     keep_first_error_per_statement(result.tokens, result.diagnostics, source_checks);
     drop_hidden_unused_labels(result.tokens, result.diagnostics);
