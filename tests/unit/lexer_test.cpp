@@ -458,7 +458,17 @@ TEST_CASE("lexer checks the character literals in an interpolation",
     CHECK(lexer_messages("s := \"a (int('ab'))$ b ('\\\\n')$\";\n") ==
           strings{message("'ab'"), message("'\\\\n'")});
     CHECK(lexer_messages("s := $R\"((u8'')$)\";\n") == strings{message("u8''")});
-    CHECK(lexer_messages("s := \"('\\n')$ ('\\\\')$ (1'000)$ (\\\"it's\\\")$ (x'y)$\";\n").empty());
+    CHECK(lexer_messages("s := \"('\\n')$ ('\\\\')$ (1'000)$ (\\\"it's\\\")$\";\n").empty());
+}
+
+TEST_CASE("lexer reports an unterminated character literal in an interpolation",
+          "[lexer][lexy][diagnostics][interpolation][hunt]") {
+    using strings = std::vector<std::string>;
+    const auto message = std::string{"character literal is missing its closing '"};
+    CHECK(lexer_messages("s := \"a (')$ b\";\n") == strings{message});
+    CHECK(lexer_messages("s := \"('\\\\'')$\" + \"(x'y)$\";\n") == strings{message, message});
+    CHECK(lexer_messages("s := $R\"((')$)\";\n") == strings{message});
+    CHECK(lexer_messages("s := \"(')')$ ('\\'')$ (1'000:')$\";\n").empty());
 }
 
 TEST_CASE("lexer reports a backslash that escapes no quote or backslash in an interpolation",

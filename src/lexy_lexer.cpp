@@ -596,6 +596,13 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
                         ++next;
                     }
                 }
+                else if (found.kind != detail::lexeme_kind::none && !found.terminated) {
+                    next = std::min(next, code);
+                    diagnostics->push_back({"lexer", diagnostic_severity::error,
+                        {position_after(line_starts, source_of(origin[at])),
+                         position_after(line_starts, source_of(origin[next]))},
+                        unlexable_message(std::string_view{expression}.substr(at, next - at))});
+                }
                 else if ((found.kind == detail::lexeme_kind::string ||
                           found.kind == detail::lexeme_kind::raw_string) && found.terminated) {
                     check_string(std::string_view{expression}.substr(at, next - at),
