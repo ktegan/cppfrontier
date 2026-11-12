@@ -2264,3 +2264,13 @@ TEST_CASE("'is' and 'as' after a postfix '&' or '*' are operators of one chain",
     CHECK(rejects_once("main: () = {\n    x := 3;\n    _ = x& as *_;\n}\n",
                        "deduced-type-operand", 3, 16));
 }
+
+TEST_CASE("adjacent literals are juxtaposed unless both are strings",
+          "[validation][expressions][juxtaposition][hunt]") {
+    for (const auto* source : {"f: () = { x := 'a'\"b\"; }\n", "f: () = { x := 1\"b\"; }\n",
+                               "f: () = { x := \"a\"'b'; }\n", "f: () = { x := 'a'1; }\n"}) {
+        CAPTURE(source);
+        CHECK(translates(source).has_errors());
+    }
+    CHECK_FALSE(translates("f: () = { using std::literals::_; x := \"a\"s\"b\"; }\n").has_errors());
+}
