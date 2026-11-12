@@ -2,8 +2,10 @@
 // each evaluated where its own function expression is written: a level
 // captures the level outside it, a name of an outer function is captured into
 // a local of each level first, an interpolation captures a parameter that
-// hides an outer name, a pack is captured in a fold, contracts capture, and a
-// member function's nested expressions read a member through `this`.
+// hides an outer name, a pack is captured in a fold, contracts capture, a
+// function expression captured whole by another, `(:() = x$;)$`, captures
+// where that capture is evaluated, and a member function's nested
+// expressions read a member through `this`.
 Counter: type = {
     public n: int = 10;
     adders: (this, k: int) -> int = {
@@ -43,6 +45,9 @@ main: () = {
         return check(v + 1);
     };
     std::cout << bounded(3) << "\n";
+    copied := :() -> int = (:() = base$ + 1;)$();
+    deep := :() -> int = (:() -> int = (:() = base$ + 2;)$();)$();
+    std::cout << copied() << " " << deep() << "\n";
     c: Counter = ();
     std::cout << c.adders(2) << "\n";
 }

@@ -4777,12 +4777,31 @@ auto check_capture_scopes(const ir_program& program, const scope_model& scopes,
                           const known_types& types, std::vector<diagnostic>& diagnostics)
     -> void {
     const auto key = [](source_position at) { return std::pair{at.line, at.column}; };
+    // A function expression written in another's capture, `(:() = x$;)$`, is
+    // evaluated where that capture is.
+    auto captured_in = std::unordered_map<std::string_view, const ir_declaration*>{};
+    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
+        if (!is_function_expression_name(declaration.name)) return;
+        const auto* expression = find_function_expression(program.function_expressions,
+                                                          declaration.name);
+        if (expression == nullptr) return;
+        for (const auto& capture : expression->captures) {
+            for (const auto& token : capture.expression.tree().tokens) {
+                if (is_function_expression_name(token.text)) captured_in[token.text] = &declaration;
+            }
+        }
+    });
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
         if (!is_function_expression_name(declaration.name)) return;
         const auto* expression = find_function_expression(program.function_expressions,
                                                           declaration.name);
         if (expression == nullptr || expression->captures.empty()) return;
-        const auto outside = scopes.outside(declaration.symbol);
+        const auto* written_in = &declaration;
+        for (auto found = captured_in.find(declaration.name); found != captured_in.end();
+             found = captured_in.find(written_in->name)) {
+            written_in = found->second;
+        }
+        const auto outside = scopes.outside(written_in->symbol);
         // The names that a binding in the body's expressions hides where each
         // capture's name `_N` is mentioned: a for-comprehension's, an inspect
         // alternative's or a pattern test's.
