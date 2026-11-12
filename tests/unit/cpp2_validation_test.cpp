@@ -723,37 +723,37 @@ TEST_CASE("a chain of operators counts toward the nesting limit", "[validation][
         CHECK(result.diagnostics.front().span.begin.line == line);
         CHECK(result.diagnostics.front().span.begin.column == column);
     };
-    // Each `else` of an else-if chain is a level for the whole chain.
-    CHECK_FALSE(translates(else_ifs(250)).has_errors());
-    too_deep(else_ifs(260), 2, 5);
+    // Each `else` of an else-if chain is a link for the whole chain.
+    CHECK_FALSE(translates(else_ifs(1000)).has_errors());
+    too_deep(else_ifs(1030), 2, 5);
     too_deep(else_ifs(50000), 2, 5);
-    // Each postfix operator is a level for its operand: a UFCS call is two.
+    // Each postfix operator is a link for its operand: a UFCS call is two.
     const auto ufcs = [&](int count) {
         return "g: (x: int) -> int = x + 1;\nmain: () = { x := 1; y := x" +
             repeat(".g()", count) + "; _ = y; }\n";
     };
-    CHECK_FALSE(translates(ufcs(120)).has_errors());
-    too_deep(ufcs(130), 2, 27);
+    CHECK_FALSE(translates(ufcs(500)).has_errors());
+    too_deep(ufcs(520), 2, 27);
     too_deep(ufcs(50000), 2, 27);
-    too_deep("f: (p: " + repeat("*", 300) + "int) = { }\n", 1, 5);
-    too_deep("f: (v: std::vector<int>) = { _ = v" + repeat("[0]", 300) + "; }\n", 1, 34);
-    too_deep("f: (p: *int) = { _ = p" + repeat("*", 300) + "; }\n", 1, 22);
-    too_deep("f: (x: int) = { _ = x" + repeat(" as int", 300) + "; }\n", 1, 21);
-    // A range nests its whole statement.
+    too_deep("f: (p: " + repeat("*", 1100) + "int) = { }\n", 1, 5);
+    too_deep("f: (v: std::vector<int>) = { _ = v" + repeat("[0]", 1100) + "; }\n", 1, 34);
+    too_deep("f: (p: *int) = { _ = p" + repeat("*", 1100) + "; }\n", 1, 22);
+    too_deep("f: (x: int) = { _ = x" + repeat(" as int", 1100) + "; }\n", 1, 21);
+    // A range nests its whole statement a level.
     too_deep("f: (x: int) = { _ = x" + repeat(" ..< x", 300) + "; }\n", 1, 17);
     // Function expressions are counted where they are written.
-    too_deep("f: () = { g := " + repeat(":() = ", 300) + "{ }; }\n", 1, 11);
-    too_deep("f: () = { g := " + repeat(":() = { h := ", 200) + "0;" + repeat(" };", 200) +
-             " }\n", 1, 16 + 13 * 62 + 8);
+    too_deep("f: () = { g := " + repeat(":() = ", 600) + "{ }; }\n", 1, 11);
+    too_deep("f: () = { g := " + repeat(":() = { h := ", 160) + "0;" + repeat(" };", 160) +
+             " }\n", 1, 16 + 13 * 145 + 2);
     // So is the expression of an interpolation.
     too_deep("f: (x: int) = { s := \"(" + repeat("(", 300) + "x" + repeat(")", 300) +
-             ")$\"; }\n", 1, 24 + 253);
+             ")$\"; }\n", 1, 24 + 254);
     // Binary and prefix operators nest nothing.
     CHECK_FALSE(translates("f: (x: int) -> int = x" + repeat(" + x.g()", 2000) + ";\n"
                            "g: (x: int) -> int = x;\n").has_errors());
     CHECK_FALSE(translates("f: (x: bool) -> bool = " + repeat("!", 2000) + "x;\n").has_errors());
     // Brackets and chains add up.
-    too_deep("f: (x: int) -> int = " + repeat("(", 200) + "x" + repeat(".abs()", 30) +
+    too_deep("f: (x: int) -> int = " + repeat("(", 200) + "x" + repeat(".abs()", 120) +
              repeat(")", 200) + ";\n", 1, 222);
 }
 

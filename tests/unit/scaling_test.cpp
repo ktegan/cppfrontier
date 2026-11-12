@@ -42,14 +42,14 @@ auto repeat(std::string_view text, int count) -> std::string {
 TEST_CASE("a chain of postfix operators is rejected in linear time", "[scaling][hunt]") {
     CHECK(growth([](int count) {
         return "f: (p: _) -> int = p" + repeat("*", count) + ";\nmain: () = { }\n";
-    }, 1000, true) < 8);
+    }, 1100, true) < 8);
 }
 
 TEST_CASE("a chain of UFCS calls is rejected in linear time", "[scaling][hunt]") {
     CHECK(growth([](int count) {
         return "g: (x: int) -> int = x + 1;\nmain: () = { x := 1; std::cout << x" +
             repeat(".g()", count) + "; }\n";
-    }, 250, true) < 8);
+    }, 600, true) < 8);
 }
 
 TEST_CASE("an else-if chain is rejected in linear time", "[scaling][hunt]") {
@@ -60,7 +60,7 @@ TEST_CASE("an else-if chain is rejected in linear time", "[scaling][hunt]") {
                 " { return " + std::to_string(index) + "; }\n";
         }
         return text + "    return -1;\n}\nmain: () = { }\n";
-    }, 500, true) < 8);
+    }, 1100, true) < 8);
 }
 
 TEST_CASE("a chain of bases is translated in linear time", "[scaling][hunt]") {
@@ -186,7 +186,7 @@ TEST_CASE("many capturing function expressions in one function are translated in
     }, 250) < 8);
 }
 
-TEST_CASE("a long else-if chain is rejected in linear time", "[scaling][hunt]") {
+TEST_CASE("a long else-if chain is translated in linear time", "[scaling][hunt]") {
     CHECK(growth([](int count) {
         auto text = std::string{"f: (s: std::string) -> int = {\n    x := s;\n"};
         for (auto index = 0; index < count; ++index) {
@@ -194,7 +194,7 @@ TEST_CASE("a long else-if chain is rejected in linear time", "[scaling][hunt]") 
                 std::to_string(index) + "\" { return " + std::to_string(index) + "; }\n";
         }
         return text + "    return -1;\n}\n";
-    }, 300, true) < 8);
+    }, 250) < 8);
 }
 
 TEST_CASE("deeply nested parentheses are translated in quadratic time at most",
