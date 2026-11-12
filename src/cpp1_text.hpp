@@ -36,6 +36,21 @@ inline auto names_word(std::string_view text, std::string_view word) -> bool {
     return false;
 }
 
+// Calls `function` with each identifier in `text`; a word that begins with a
+// digit is part of a number.
+template <class Function>
+auto for_each_word(std::string_view text, const Function& function) -> void {
+    for (auto position = std::size_t{0}; position < text.size();) {
+        auto end = position;
+        while (end < text.size() && is_identifier_continue(text[end])) ++end;
+        if (end == position) ++end;
+        else if (!std::isdigit(static_cast<unsigned char>(text[position]))) {
+            function(text.substr(position, end - position));
+        }
+        position = end;
+    }
+}
+
 // End of the pp-number starting at `position`. `..` is excluded because it
 // begins a Cpp2 range operator, and `.` before an identifier or `::` because
 // `0.f()` and `0.::f()` are UFCS calls. A sign follows only an exponent, which is `e` in a decimal

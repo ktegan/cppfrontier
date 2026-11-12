@@ -2758,13 +2758,22 @@ auto append_pieces(line_anchor& anchor, line_text& output, const line_pieces& pi
     }
 }
 
+// The source line of `position` in `declaration`, or 0 for a generated one,
+// at a generated column or where a generated declaration begins. A member
+// generated from a written one, as the assignment from `(out this, x)`,
+// shares its statements and their lines.
+auto own_line(const ir_declaration& declaration, source_position position) -> std::uint32_t {
+    return position.column >= generated_column ||
+            (declaration.is_generated && position.line == declaration.span.begin.line &&
+             position.column == declaration.span.begin.column)
+        ? 0 : position.line;
+}
+
 // The source line of the statement `source` of `declaration`, or 0 for none
 // or a generated one.
 auto statement_line(const ir_declaration& declaration, const statement* source)
     -> std::uint32_t {
-    return source == nullptr || declaration.is_generated ||
-            source->span.begin.column >= generated_column
-        ? 0 : source->span.begin.line;
+    return source == nullptr ? 0 : own_line(declaration, source->span.begin);
 }
 
 // The source line of the value of the `member = value;` statement `source` of
@@ -2786,8 +2795,7 @@ auto precondition_expression(const ir_declaration& declaration,
                              const lowering_options& expression_options) -> line_pieces {
     auto checks = line_pieces{};
     for (const auto* contract : function_contracts(declaration, false)) {
-        const auto line = declaration.is_generated || contract->begin.column >= generated_column
-            ? 0 : contract->begin.line;
+        const auto line = own_line(declaration, contract->begin);
         auto separator = std::string{" "};
         for (auto& segment : render_contract_check(*contract, expression_options)) {
             checks.emplace_back(line, separator + segment);
@@ -4641,21 +4649,13 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
     // declare, or after an `#include` or import there any name but its own
     // parameters' and those of Cpp2 and the runtime, stays in source order.
     // Each word with the lines that hold it, in order. A line that names a
-    // macro holds the words of its definition too, which it may declare.
+    // macro holds the words of its definition too, which it may declare; a
+    // Cpp1 line that names a macro pasting tokens, `n##_t`, may declare any
+    // name, as an `#include` may.
     auto cpp1_words = std::map<std::string, std::vector<std::uint32_t>, std::less<>>{};
     auto include_lines = std::vector<std::uint32_t>{};
-    const auto for_each_word = [](std::string_view text, const auto& function) {
-        for (auto position = std::size_t{0}; position < text.size();) {
-            auto end = position;
-            while (end < text.size() && detail::is_identifier_continue(text[end])) ++end;
-            if (end == position) ++end;
-            else if (!std::isdigit(static_cast<unsigned char>(text[position]))) {
-                function(text.substr(position, end - position));
-            }
-            position = end;
-        }
-    };
     auto macro_words = std::map<std::string, std::vector<std::string>, std::less<>>{};
+    auto pasting_macros = std::set<std::string, std::less<>>{};
     for (std::size_t index = 0; index < source.lines().size(); ++index) {
         auto text = std::string_view{source.lines()[index].text};
         if (source.lines()[index].category != source_category::preprocessor ||
@@ -4669,10 +4669,14 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
         auto end = std::size_t{0};
         while (end < text.size() && detail::is_identifier_continue(text[end])) ++end;
         if (end == 0) continue;
-        auto& words = macro_words[std::string{text.substr(0, end)}];
+        const auto name = std::string{text.substr(0, end)};
+        auto& words = macro_words[name];
         for (auto line = index;; ++line) {
-            for_each_word(line == index ? text.substr(end) : source.lines()[line].text,
-                          [&](std::string_view word) { words.emplace_back(word); });
+            const auto definition =
+                line == index ? text.substr(end) : std::string_view{source.lines()[line].text};
+            detail::for_each_word(definition,
+                                  [&](std::string_view word) { words.emplace_back(word); });
+            if (definition.find("##") != std::string_view::npos) pasting_macros.insert(name);
             if (!continues_line(source, line + 1)) break;
         }
     }
@@ -4689,14 +4693,17 @@ auto emit_cpp1(const ir_program& input, const scope_model& scopes, const source_
             include_lines.push_back(number);
         }
         auto expanded = std::set<std::string_view>{};
+        auto pastes = false;
         const auto add = [&](const auto& self, std::string_view word) -> void {
             auto& lines = cpp1_words[std::string{word}];
             if (lines.empty() || lines.back() != number) lines.push_back(number);
             const auto macro = macro_words.find(word);
             if (macro == macro_words.end() || !expanded.insert(macro->first).second) return;
+            pastes = pastes || pasting_macros.contains(word);
             for (const auto& inner : macro->second) self(self, inner);
         };
-        for_each_word(line.text, [&](std::string_view word) { add(add, word); });
+        detail::for_each_word(line.text, [&](std::string_view word) { add(add, word); });
+        if (pastes && line.category == source_category::cpp1) include_lines.push_back(number);
     }
     auto cpp2_names = std::set<std::string>{"cpp2"};
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {

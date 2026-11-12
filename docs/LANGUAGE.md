@@ -658,7 +658,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   which an operand or argument is not (`comma-operator`). `xs...[i]` indexes
   the pack. `move xs...` and `forward xs...` pass each element so.
 - **A fold has its own parentheses**, also as the only argument of a call:
-  `f(xs + ...)` is `fold-argument`; write `f((xs + ...))`.
+  `f(xs + ...)` is `fold-argument`; write `f((xs + ...))`. Each operand is
+  a prefix expression, possibly with `is` or `as`, as in Cpp1:
+  `(xs > 0 && ...)` is `fold-operand`; write `((xs > 0) && ...)`.
 - **Arithmetic on an address.** `x&` is a pointer, so `x& + 1`, `1 + x&`,
   `x&[i]`, `x&++` and the parenthesized `(x&) - 1` are `pointer-arithmetic`,
   as on a pointer object. So are `(p) + 1` and `pp* - 1` for a `**int pp`,
@@ -1163,7 +1165,9 @@ leaves open.
   `g /* c */ : () = ...` and `operator == : (a: X, b: X) -> bool = ...`.
   A line that begins inside a block comment begins one after the `*/` only
   when a Cpp2 line or a line holding only comments opened the comment, not a
-  Cpp1 code line.
+  Cpp1 code line. A directive or an import may follow a block comment, as in
+  `/* ... */ #include <x>`; when it is the first code line, the comment lines
+  that open its comment are copied with it.
   A line `enum : int { ... };` or `struct : B { ... } b;`, where the name is
   `enum`, `struct`, `class` or `union` and a `{` follows the `:` before any
   `=` or `;`, is an unnamed Cpp1 enum or class, and `module :private;`
@@ -1178,7 +1182,9 @@ leaves open.
   directive may declare what a Cpp2 declaration names, the line holds its
   own words and, for each macro it names, the words of that macro's
   definition, and of the macros those name, so `DECLARE_FOO` may declare
-  `foo` when `#define DECLARE_FOO struct foo { };` defines it.
+  `foo` when `#define DECLARE_FOO struct foo { };` defines it. A Cpp1 line
+  that names a macro pasting tokens, as `#define DECLARE(n) struct n##_t { };`
+  does, may declare any name, as an `#include` may.
 - **Directives in Cpp2.** A line inside a Cpp2 declaration is Cpp2, so a
   preprocessor directive or an `import` there is diagnosed at that line.
 - **Nested Cpp2.** A Cpp2 declaration nested in a Cpp1 body is left to the
