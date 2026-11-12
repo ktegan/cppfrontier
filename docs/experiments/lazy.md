@@ -99,7 +99,7 @@ cpp2::lazy<double> marathon_km{[]{ return double{42195.0 / CPP2_ASSERT_NOT_ZERO(
 
 cpp2::lazy<std::map<std::string, double>> units{[]{ return std::map<std::string, double>{make_units()}; }};
 // ...
-inline cpp2::lazy<double> Race::marathon_miles{[]{ return double{marathon_km.value() * 1000.0 / CPP2_ASSERT_NOT_ZERO(CPP2_TYPEOF(1000.0),meters_per("mile"))}; }};
+inline cpp2::lazy<double> Race::marathon_miles{[]{ return double{marathon_km.value() * 1000.0 / CPP2_ASSERT_NOT_ZERO(CPP2_TYPEOF(marathon_km.value() * 1000.0),meters_per("mile"))}; }};
 
 auto main() -> int  {
     std::cout << "main starts\n";

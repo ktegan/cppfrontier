@@ -14,7 +14,9 @@ translator reports it when it knows both types, and otherwise
 
 With the experiment, a decimal integer literal without a `u` suffix compares
 against either signedness. `s > 0` is accepted, and the translator emits it
-as `cpp2::impl::cmp_greater_literal(s,0)` instead of `cmp_greater(s,0)`.
+as `cpp2::impl::cmp_greater_literal(s,cpp2::impl::zero)` instead of
+`cmp_greater(s,cpp2::impl::zero)` (the literal `0` is passed as
+`cpp2::impl::zero` in every checked comparison; see `LANGUAGE.md`).
 
 ## Why it is useful
 
@@ -66,7 +68,8 @@ main: () = {
 Without the flag, the translator rejects both comparisons in `describe`:
 
 ```
-nn.cpp2:2:5: error: 'count > 1' is a mixed signed/unsigned comparison, which is unsafe - write '1u' for an unsigned literal, use 'as' to change the signedness of one operand, or unchecked_cmp_greater to opt out [mixed-sign-comparison]
+nn.cpp2:2:8: error: 'count > 1' is a mixed signed/unsigned comparison, which is unsafe - write '1u' for an unsigned literal, use 'as' to change the signedness of one operand, or unchecked_cmp_greater to opt out [mixed-sign-comparison]
+nn.cpp2:3:8: error: 'count > 0' is a mixed signed/unsigned comparison, which is unsafe - write '0u' for an unsigned literal, use 'as' to change the signedness of one operand, or unchecked_cmp_greater to opt out [mixed-sign-comparison]
 ```
 
 `v.size() >= 3` has no error from the translator, which does not know the
@@ -79,7 +82,7 @@ With the flag, every comparison calls a `_literal` helper:
 [[nodiscard]] auto describe(cpp2::impl::in<std::size_t> count) -> std::string  {
     if (cpp2::impl::cmp_greater_literal(count,1)) {
 // ...
-    if (cpp2::impl::cmp_greater_literal(count,0)) {
+    if (cpp2::impl::cmp_greater_literal(count,cpp2::impl::zero)) {
 // ...
     std::cout << (cpp2::impl::cmp_greater_eq_literal(CPP2_UFCS(size)(CPP2_FORWARD(v)),3)) << "\n";
 ```
@@ -100,7 +103,7 @@ many one none
   `cmp_less_eq_literal`, `cmp_greater_literal` or `cmp_greater_eq_literal`
   (`runtime/experiments.patch`). In a chain such as `0 <= s < 10`, the
   literal is not passed, only the other operands:
-  `[](auto&& _1){ return cpp2::impl::cmp_less_eq_literal(0,_1) && cpp2::impl::cmp_less_literal(_1,10); }(s)`.
+  `[](auto&& _1){ return cpp2::impl::cmp_less_eq_literal(cpp2::impl::zero,_1) && cpp2::impl::cmp_less_literal(_1,10); }(s)`.
 - The `_literal` helpers reject a `bool` operand as `cmp_*` does, so
   `b < 1` still fails when the Cpp1 is compiled.
 - Hexadecimal, octal and binary literals, `u`-suffixed literals, negated

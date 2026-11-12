@@ -14,8 +14,8 @@ cannot be mixed up:
   can be copied and is compared with `<=>`. It has no arithmetic and no
   assignment from `U`: `c = 5;` does not compile, `c = Count(5);` does.
 - `@quantity<U>` adds the arithmetic of one quantity: `+`, `-`, `+=`,
-  `-=` and unary `-` between values of the same type, `*` and `/` by a
-  `U` (also `k * q`), and the ratio of two values, which is a `U`. A
+  `-=` and unary `-` between values of the same type, `*`, `/`, `*=` and
+  `/=` by a `U` (also `k * q`), and the ratio of two values, which is a `U`. A
   quantity may be nested in a type, as `Shop::Price`.
 - `@unit<U, L, M, T, ...>` makes the type an alias of
   `cpp2::quantity<U, cpp2::dims<...>>` from `runtime/cpp2units.h`. The
@@ -34,7 +34,7 @@ underlying type. Units go further: adding metres to seconds, or passing a
 length where an area is expected, no longer compiles.
 
 Writing such a type by hand takes an explicit constructor, an explicit
-conversion, comparisons and, for a quantity, ten operators. The
+conversion, comparisons and, for a quantity, eleven operators. The
 metafunctions generate them. The cost is that every conversion is spelled
 out, and an operation the metafunction does not generate, such as
 `Length * Length -> Area` for `@quantity`, is a free function you write.
@@ -89,13 +89,13 @@ The relevant lowered Cpp1:
 struct UserId { private: std::int64_t value;
 public: using cpp2_newtype_rep = std::int64_t;
 explicit UserId(cpp2::impl::in<std::int64_t> v);
-UserId(UserId const& that);
-[[nodiscard]] auto operator<=>(UserId const& that) const& -> auto = default;
+UserId([[maybe_unused]] UserId const& that);
+[[nodiscard]] auto operator<=>([[maybe_unused]] UserId const& that) const& -> auto = default;
 constexpr explicit operator std::int64_t() const { return value; }
-template<typename C> requires std::same_as<C, std::int64_t> friend constexpr auto as(UserId const& x) -> std::int64_t { return x.value; }
-UserId(UserId&& that) noexcept;
-auto operator=(UserId const& that) -> UserId&;
-auto operator=(UserId&& that) noexcept -> UserId&;
+template<typename __cpp2_target> requires std::same_as<__cpp2_target, std::int64_t> friend constexpr auto as(UserId const& x) -> std::int64_t { return x.value; }
+UserId([[maybe_unused]] UserId&& that) noexcept;
+auto operator=([[maybe_unused]] UserId const& that) -> UserId&;
+auto operator=([[maybe_unused]] UserId&& that) noexcept -> UserId&;
 };
 // ...
 [[nodiscard]] auto operator*(cpp2::impl::in<Cents::cpp2_newtype_rep> k, cpp2::impl::in<Cents> q) -> Cents;
@@ -157,8 +157,8 @@ exponent-list:
   lookup finds it. A nested `@quantity` must be one namespace scope can name
   and deduce: no type on the way to it is private or protected, and none
   that encloses it is a template.
-- A unit is its dimensions: two `@unit` types with the same underlying type
-  and exponents would be one type, and are rejected.
+- A unit is its dimensions: two non-template `@unit` types with the same
+  underlying type and exponents would be one type, and are rejected.
 - The underlying type may be any type-id, such as `@newtype<std::vector<i32>>`.
 - `@unit` exponents are in the order length, mass, time, current,
   temperature, amount of substance, luminous intensity. Each is an integer
