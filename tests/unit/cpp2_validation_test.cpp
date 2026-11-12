@@ -2387,3 +2387,16 @@ TEST_CASE("a malformed pattern is reported, not a type in an earlier pattern",
     REQUIRE(result.diagnostics.size() == 1);
     CHECK(result.diagnostics.front().span.begin.line == 3);
 }
+
+TEST_CASE("a tuple pattern is not reported as a value when a later alternative does not parse",
+          "[validation][recovery][inspect][hunt]") {
+    auto options = cppfrontier::translation_options{};
+    REQUIRE(options.experiments.enable("patterns"));
+    const auto result = cppfrontier::translator{}.translate_source(
+        "first: <T> (t: T) -> std::string = inspect t -> std::string {\n"
+        "    is (a, b, c) = \"triple\";\n    is (a, b) = \"pair \" + std::to_string[a + b);\n"
+        "    is _ = \"not a pair\";\n};\n", options);
+    for (const auto& issue : result.diagnostics) UNSCOPED_INFO(issue.message);
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics.front().span.begin.line == 3);
+}
