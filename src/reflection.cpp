@@ -2307,9 +2307,9 @@ auto apply_encapsulated(const ir_declaration& declaration, std::vector<diagnosti
     -> void {
     for (const auto& member : declaration.members) {
         if (is_data_member(member) && member.access == access_kind::public_access) {
-            diagnostics.push_back({
-                "encapsulated-public-data", diagnostic_severity::error, member.span,
-                "an @encapsulated type must not have public data members"});
+            member_error(diagnostics, declaration, "encapsulated", member,
+                         "encapsulated-public-data",
+                         "an @encapsulated type must not have public data members");
         }
     }
 }
@@ -2663,6 +2663,7 @@ auto apply_adt(metafunction_context& context) -> void {
     std::erase_if(declaration.members, [&](const ir_declaration& member) {
         const auto is_object = is_data_member(member);
         const auto is_case = member.kind == declaration_kind::function &&
+            member.special_member == ir_declaration::special_member_kind::none &&
             receiver(member) == nullptr && member.body.empty() && !member.function_statements;
         if (!is_object && !is_case) return false;
         const auto well_formed = is_case && member.template_parameters.empty() &&
@@ -2675,9 +2676,9 @@ auto apply_adt(metafunction_context& context) -> void {
                         field.name != "_";
                 });
         if (!well_formed) {
-            error("adt-case-form", member.span,
-                  "an @adt case is a list of typed fields: '" + member.name +
-                  ": (name: type, ...);'");
+            member_error(diagnostics, declaration, "adt", member, "adt-case-form",
+                         "an @adt case is a list of typed fields: '" + member.name +
+                             ": (name: type, ...);'");
         }
         else if (std::any_of(cases.begin(), cases.end(),
                              [&](const adt_case& other) { return other.name == member.name; })) {

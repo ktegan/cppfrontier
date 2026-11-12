@@ -136,6 +136,17 @@ TEST_CASE("@adt diagnoses malformed, duplicate and missing cases", "[experiments
         const auto result = translate("S: @adt type = { f: (this) = { } }\n");
         REQUIRE(find_diagnostic(result, "adt-empty") != nullptr);
     }
+    SECTION("a member an earlier metafunction generated is no case") {
+        const auto result = translate("S: @enum @adt type = { a; b; }\n");
+        const auto* found = find_diagnostic(result, "metafunction-combination");
+        REQUIRE(found != nullptr);
+        CHECK(found->message == "'@adt' cannot follow '@enum', which generates '_value'");
+        CHECK(find_diagnostic(result, "adt-case-form") == nullptr);
+        // Nor is a generated constructor or destructor.
+        const auto interface = translate("S: @interface @adt type = { f: (this) -> int; }\n");
+        CHECK(find_diagnostic(interface, "adt-empty") != nullptr);
+        CHECK(find_diagnostic(interface, "metafunction-reserved-name") == nullptr);
+    }
 }
 
 TEST_CASE("@adt is unsupported unless the experiment is enabled", "[experiments][adt]") {
