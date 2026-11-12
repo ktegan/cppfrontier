@@ -292,6 +292,9 @@ translation_result translator::translate_source(const std::string& source_data,
     const auto source_checks = result.diagnostics.size();
     auto all_tokens = token_list{};
     auto program = ir_program{};
+    // The tokens of the declarations generated for function expressions,
+    // which follow each section's source tokens, where those leave a `{` open.
+    auto swallowed = std::vector<source_span>{};
     for (const auto& section : source.cpp2_sections()) {
         auto tokens = tokenize(source, section.begin_line, section.end_line_exclusive,
                                &result.diagnostics);
@@ -324,6 +327,18 @@ translation_result translator::translate_source(const std::string& source_data,
         auto extracted = extract_function_expressions(std::move(tokens),
                                                       program.function_expressions.size());
         auto section_tokens = std::move(extracted.tokens);
+        auto open_braces = 0;
+        for (auto at = std::size_t{0}; at + 1 < section_tokens.size(); ++at) {
+            if (is_function_expression_name(section_tokens[at].text) &&
+                section_tokens[at + 1].text == ":") {
+                for (; open_braces > 0 && at < section_tokens.size(); ++at) {
+                    swallowed.push_back(section_tokens[at].span);
+                }
+                break;
+            }
+            if (section_tokens[at].text == "{") ++open_braces;
+            if (section_tokens[at].text == "}") --open_braces;
+        }
         result.diagnostics.insert(result.diagnostics.end(), extracted.diagnostics.begin(),
                                   extracted.diagnostics.end());
         auto validation_issues = validate_cpp2(section_tokens, result.options.experiments,
@@ -468,10 +483,15 @@ translation_result translator::translate_source(const std::string& source_data,
                     return contains(span, value.span.begin);
                 });
         });
-    // The first error of the parse, which no unmatched brace after it caused.
+    // The first error of the parse, which no unmatched brace after it caused;
+    // a function expression's generated declaration after a brace left open
+    // is not where the scopes first went wrong.
     auto first_error = std::optional<diagnostic>{};
     for (const auto& value : result.diagnostics) {
         if (value.severity == diagnostic_severity::error &&
+            std::none_of(swallowed.begin(), swallowed.end(), [&](const source_span& span) {
+                return contains(span, value.span.begin);
+            }) &&
             (!first_error || compare_by_source(value, *first_error))) {
             first_error = value;
         }

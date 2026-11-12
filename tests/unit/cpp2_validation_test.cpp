@@ -2434,3 +2434,10 @@ TEST_CASE("a range for whose parameter has no 'do' is reported at the parameter"
                        "        std::cout << s;\n    }\n}\n",
                        "expected-for-do", 2, 36));
 }
+
+TEST_CASE("a brace left open is not reported with an earlier function expression",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("g: () -> int = :() -> int = 1;();\n"
+                       "h: (n: int) -> int = n + std::vector<int{int)> {\n    is _ = 1;\n};\n",
+                       "unmatched-open-brace", 2, 41));
+}
