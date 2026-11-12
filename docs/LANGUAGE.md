@@ -120,7 +120,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   the types it holds whole, through other aliases too: a type that holds
   `node: type == node_t<int>;` in a `std::variant` follows `node_t`, and a
   nested type that holds its enclosing type through an alias is defined
-  after it. A concept that names
+  after it. A type's template parameter or member type alias hides an alias
+  of the same name declared elsewhere. A concept that names
   one that is not, or such a concept, is defined in source order, and a type
   whose template head, `requires` clause or template parameter defaults name
   one is declared with its definition. A type template whose template parameter types or `requires` clause

@@ -463,13 +463,26 @@ private:
 // an object's type, and those of a nested type's objects and bases, and the
 // types an alias among them holds whole.
 auto complete_type_names(const ir_declaration& member) -> std::set<std::string> {
-    auto names = std::set<std::string>{};
-    if (member.kind == declaration_kind::object && !member.is_lazy) {
-        add_held_type_names(member.type, names);
-    }
-    if (member.kind == declaration_kind::type && member.alias.empty()) {
-        for (const auto& nested : member.members) names.merge(complete_type_names(nested));
-    }
+    // The names as written, where a type's template parameters and member
+    // aliases hide the program's aliases of those names.
+    const auto written = [](const auto& self, const ir_declaration& value) -> std::set<std::string> {
+        auto names = std::set<std::string>{};
+        if (value.kind == declaration_kind::object && !value.is_lazy) {
+            add_held_type_names(value.type, names);
+        }
+        if (value.kind == declaration_kind::type && value.alias.empty()) {
+            for (const auto& nested : value.members) names.merge(self(self, nested));
+            for (const auto& parameter : value.template_parameters) names.erase(parameter.name);
+            for (const auto& nested : value.members) {
+                if (nested.kind == declaration_kind::type && !nested.alias.empty() &&
+                    names.erase(nested.name) != 0) {
+                    add_held_type_names(parse_type(nested.alias), names);
+                }
+            }
+        }
+        return names;
+    };
+    auto names = written(written, member);
     for (const auto& name : std::vector<std::string>(names.begin(), names.end())) {
         const auto& types = alias_types(name);
         names.insert(types.begin(), types.end());
