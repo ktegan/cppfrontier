@@ -400,15 +400,24 @@ auto nested_types_defined_after(const ir_declaration& type)
             held.emplace(&member, complete_type_names(member));
         }
     }
+    // Each name a nested type holds whole, with that type.
+    auto holders = std::multimap<std::string, const ir_declaration*>{};
+    for (const auto& [member, names] : held) {
+        for (const auto& name : names) holders.emplace(name, member);
+    }
+    // The names of the nested types that hold `type`, or one of these, whole.
     auto after = std::set<std::string>{};
-    for (auto changed = true; changed;) {
-        changed = false;
-        for (const auto& [member, names] : held) {
-            if (!after.contains(member->name) && (names.contains(type.name) ||
-                    std::ranges::any_of(after, [&](const auto& name) { return names.contains(name); }))) {
-                changed = after.insert(member->name).second;
-            }
+    for (auto pending = std::vector<std::string>{type.name}; !pending.empty();) {
+        const auto name = std::move(pending.back());
+        pending.pop_back();
+        for (auto [entry, last] = holders.equal_range(name); entry != last; ++entry) {
+            if (after.insert(entry->second->name).second) pending.push_back(entry->second->name);
         }
+    }
+    // The index of each member of `type`, by name.
+    auto by_name = std::multimap<std::string_view, std::size_t>{};
+    for (std::size_t index = 0; index < type.members.size(); ++index) {
+        by_name.emplace(type.members[index].name, index);
     }
     auto order = std::vector<const ir_declaration*>{};
     auto placed = std::set<const ir_declaration*>{};
@@ -418,9 +427,14 @@ auto nested_types_defined_after(const ir_declaration& type)
             return;
         }
         const auto level = ordering_level{member};
-        for (const auto& other : type.members) {
-            if (held.at(&member).contains(other.name)) self(self, other);
+        auto named = std::vector<std::size_t>{};
+        for (const auto& name : held.at(&member)) {
+            for (auto [entry, last] = by_name.equal_range(name); entry != last; ++entry) {
+                named.push_back(entry->second);
+            }
         }
+        std::ranges::sort(named);
+        for (const auto index : named) self(self, type.members[index]);
         order.push_back(&member);
     };
     for (const auto& member : type.members) place(place, member);
