@@ -1051,7 +1051,10 @@ leaves open.
   object, `cpp2::move(*this).m`, as does the last one in each alternative of
   an inspect. A nested type, a type alias, an `==` member
   and a function with no overload that has `this` are not part of the
-  object: a mention of one is not a use, so `x := inner();` is not moved. A
+  object: a mention of one is not a use, so `x := inner();` is not moved.
+  The object itself, `this` or `this$`, and a call of a member function
+  overlap every member, so in a statement that uses one beside another use
+  of the object, `combine(this, s)`, neither is moved. A
   function expression there captures `this` by reference, so when one names
   a member, the object may be read wherever it is called, and no member is
   moved.

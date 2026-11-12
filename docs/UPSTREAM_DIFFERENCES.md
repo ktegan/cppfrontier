@@ -960,7 +960,10 @@ these differences.
   which upstream does not. When a function expression there names a member, which
   it reads through the `this` it captures by reference, no member is moved;
   upstream moves the member at its last mention outside the function
-  expression, which then reads a moved-from value.
+  expression, which then reads a moved-from value. A statement that uses
+  the object itself, `this` or `this$`, or calls a member function, beside
+  another use of the object moves neither; upstream moves `s` in
+  `combine(this, s)`, which may copy the object after the move.
 - In a function with a `move that` parameter, `that` is an ordinary `move`
   parameter: only its definite last use moves (`cpp2::move(that).m`).
   Upstream moves at every mention of `that`, so `that.id = 0;` assigns to an

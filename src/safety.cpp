@@ -3304,6 +3304,19 @@ private:
             const auto pack = use->target->declared_parameter != nullptr &&
                 use->target->declared_parameter->is_variadic;
             if (!alone || (use->expanded && !pack) || use->unmoved_argument) continue;
+            // The object itself, or a call of a member function, overlaps every
+            // member, so it does not move beside another use of the object.
+            const auto whole = [&](const use_site& site) {
+                return site.target == candidate_->target ||
+                    site.target->kind == scope_model::entry_kind::function;
+            };
+            if (candidate_->kind == last_use_kind::this_member &&
+                std::ranges::any_of(uses, [&](const use_site* other) {
+                    return other != use && !exclusive(*other, *use) &&
+                        (whole(*other) || whole(*use));
+                })) {
+                continue;
+            }
             const auto kind = candidate_->kind == last_use_kind::this_member &&
                     use->target == candidate_->target
                 ? last_use_kind::move : candidate_->kind;
