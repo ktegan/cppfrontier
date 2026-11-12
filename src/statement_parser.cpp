@@ -2311,7 +2311,11 @@ auto block_parser::parse_expression_statement(const token& current) -> step {
             " index=" + std::to_string(index));
     }
     const auto reported = context.diagnostic_count();
-    const auto last = context.token_at(index - 1).span;
+    auto last = context.token_at(index - 1).span;
+    // A function expression's `;` goes after its end.
+    if (is_function_expression_name(context.token_at(index - 1).text)) {
+        last.begin = {last.end.line, last.end.column - 1};
+    }
     if (index < tokens.size()) {
         flush();
     }

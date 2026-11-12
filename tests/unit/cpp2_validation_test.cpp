@@ -1780,7 +1780,7 @@ TEST_CASE("a statement keyword after an operand begins the next statement of one
     CHECK(rejects_once("main: () = {\n    for (1, 2) do (i) {\n        _ = i\n        break;\n"
                        "    }\n}\n", "missing-semicolon", 3, 13));
     CHECK(rejects_once("main: () = {\n    f := :() = { }\n    if true { }\n}\n",
-                       "missing-semicolon", 2, 10));
+                       "missing-semicolon", 2, 18));
     CHECK(rejects_once("f: () -> int = return 1;\n", "expression-body-return", 1, 16));
     CHECK(rejects_once("main: () = {\n    f := :() -> int = return 1;\n}\n",
                        "expression-body-return", 2, 23));
@@ -2317,4 +2317,17 @@ TEST_CASE("an operand missing in a typed value's value is reported there", "[val
                        "incomplete-expression", 2, 24));
     CHECK(rejects_once("main: () = {\n    x := f(:int = 2 +, 3);\n}\n",
                        "incomplete-expression", 2, 21));
+}
+
+TEST_CASE("a missing ';' after a function expression is reported at its end",
+          "[validation][recovery][hunt]") {
+    CHECK(rejects_once("main: () = {\n    f := :(copy k: int) = {\n        k++;\n    }\n"
+                       "    g := 1;\n}\n",
+                       "missing-semicolon", 4, 5));
+    // So an error inside its body, before that, is the one kept.
+    const auto result = translates("main: () = {\n    f := :(copy k: int) = {\n"
+                                   "        if k { k = k.}(k); }\n    };\n}\n");
+    REQUIRE(!result.diagnostics.empty());
+    CHECK(result.diagnostics.front().message == "'.' must be followed by a member name");
+    CHECK(result.diagnostics.front().span.begin.line == 3);
 }
