@@ -1933,8 +1933,9 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                                      "the whole item, as '(xs + 1)...'"}
                    : code == "empty-list"
                        ? std::string{"an empty list '()' has no type here - it is a default "
-                                     "value where a list of a known type or an argument goes; "
-                                     "write a typed value ':T = ()'"}
+                                     "value where a list of a known type goes, or an argument "
+                                     "of 'f(...)' but not of 'x.f(...)'; write a typed value "
+                                     "':T = ()'"}
                    : code == "comma-operator"
                        ? problem->after.empty()
                            ? std::string{"Cpp2 has no comma operator, and a list '(a, b)' is "

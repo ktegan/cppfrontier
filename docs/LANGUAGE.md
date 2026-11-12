@@ -673,7 +673,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **`()` is a default value** where a list goes, and as an argument, where
   it takes the parameter's type. As an operand, condition or index it has
   no type, and as a `for` range no element type: `1 + ()`, `x is ()`,
-  `if ()` and `for ()` are `empty-list`.
+  `if ()` and `for ()` are `empty-list`. So is an argument of `x.f(...)`,
+  as `v.assign(())`, since the UFCS fallback `f(x, ...)` forwards its
+  arguments and a braced list cannot be forwarded.
   A list has no type of its own, so a function that deduces its return type
   (`-> _`, `-> forward _`, or none with an expression body) cannot return
   one: `f: () -> _ = (1, 2);` and `return ();` there are
