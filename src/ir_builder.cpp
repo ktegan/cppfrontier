@@ -451,8 +451,11 @@ auto build_ir(const ast& tree, ir_program program, std::vector<std::string> temp
                     result.diagnostics.push_back({std::move(code), diagnostic_severity::error,
                                                   built.span, std::move(message)});
                 };
-                if (output.kind != declaration_kind::type ||
-                    built.kind != declaration_kind::object || !built.alias.empty()) {
+                if (output.kind != declaration_kind::type) {
+                    error("invalid-base", "'this: Base' declares a base subobject, which "
+                          "only a type can have, not a namespace");
+                }
+                else if (built.kind != declaration_kind::object || !built.alias.empty()) {
                     error("invalid-base", "a member named 'this' declares a base subobject, "
                           "and must be followed by a base type name");
                 }

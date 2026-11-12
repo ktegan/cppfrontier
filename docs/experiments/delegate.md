@@ -148,7 +148,10 @@ Any others name functions of the member's type.
   same way.
 - A name in a parameter type, the return type or a default value that
   names a type, namespace or alias declared in the member type's scopes is
-  qualified from the global namespace, as in `::lib::Counter::Kind`. A
+  qualified from the global namespace, as in `::lib::Counter::Kind`, and so
+  is one that a using-declaration in such a scope declares, or that a
+  using-directive there brings from a namespace declared beside it,
+  `::lib::Unit` for `using detail::Unit;` in `lib`. A
   function with a named return list returns the member type's `f_ret`:
   `minmax: (this, v: std::vector<int>) -> (lo: int, hi: int)` forwards as
   `auto Wrapper::minmax(...) const& -> ::Stats::minmax_ret`, and a function

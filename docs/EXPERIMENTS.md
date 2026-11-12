@@ -208,7 +208,8 @@ entry here is the reference for its exact rules and implementation.
   unguarded `_` or tuple pattern, with or without `as c`, matches anything;
   `validate_cpp2` still requires one in every inspect, and
   `check_inspect_patterns` removes that error from an inspect whose subject
-  (a name, `this`, a member `this.m` or the dereference `p*` of a pointer)
+  (a name, qualified or not, `this`, a member `this.m` or the dereference
+  `p*` of a pointer)
   is declared with an `@adt` or `@enum` type (the cases reflection records
   in `sum_cases`; a `@flag_enum` has none) and whose unguarded alternatives
   cover every case, or reports `inspect-not-exhaustive` with the missing
@@ -270,7 +271,8 @@ entry here is the reference for its exact rules and implementation.
   (`ir_declaration::generates_no_assignment`) and `runtime/cpp2util.h`.
 - [`checked-arithmetic`](experiments/checked-arithmetic.md) (none): `+`, `-`, `*`, unary `-`, `+=`, `-=`, `*=`,
   `++` and `--` whose operands are all known integers (integer literals,
-  names declared with an integer type or deduced from a known initializer,
+  names, qualified or not, declared with an integer type or deduced from a
+  known initializer, or declared by a using-declaration of such a name,
   data members declared with an integer type named as `x`, `this.x` or
   `that.x`, `as`/typed values of an integer type, and integer operators
   over those)
@@ -292,7 +294,9 @@ entry here is the reference for its exact rules and implementation.
   template parameters, parameters and return form that calls
   `this.member.f<Ts>(args...)`, as ordinary IR members. Names in its
   parameter types, return type and default values that name a type,
-  namespace or alias declared in the member type's scopes are qualified from
+  namespace or alias declared in the member type's scopes, or a name a
+  using-declaration there declares or a using-directive there brings from a
+  namespace declared beside it, are qualified from
   the global namespace (`::lib::Counter::Kind`), and named return values
   return the member type's `f_ret`, `f_ret<Ts>` for a function template. A function the type has is kept,
   `@delegate<member, f, g>` forwards only those (one it cannot forward is
@@ -388,6 +392,7 @@ entry here is the reference for its exact rules and implementation.
   `static` member defined `inline` after the types, which generated and
   memberwise functions leave out, and which is no enumerator or alternative.
   A use renders as `name.value()` where lookup of the (qualified) name finds the lazy object,
+  also through a using-declaration,
   so a local or member that hides it is left alone; every mention is
   rewritten the same way, default arguments and signatures included.
   Diagnostics: `lazy-scope` (a local), `lazy-initializer` (no `=`

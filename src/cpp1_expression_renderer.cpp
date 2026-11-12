@@ -174,10 +174,18 @@ public:
             return node.last == node.first + 1 &&
                 tokens_[node.first].kind == expression_token_kind::number &&
                 is_integer_literal_token(tokens_[node.first].text);
-        case expression_kind::name:
-            return node.last == node.first + 1 &&
-                tokens_[node.first].kind == expression_token_kind::identifier &&
-                declared_integer(tokens_[node.first].text);
+        case expression_kind::name: {
+            // A name, possibly qualified, as `M::n`.
+            auto spelling = std::string{};
+            for (auto index = node.first; index < node.last; ++index) {
+                if (tokens_[index].kind != expression_token_kind::identifier &&
+                    tokens_[index].text != "::") {
+                    return false;
+                }
+                spelling += tokens_[index].text;
+            }
+            return declared_integer(spelling);
+        }
         case expression_kind::group:
             return node.children.size() == 1 && node.last == node.children.front().last + 1 &&
                 known(node.children.front());
@@ -255,6 +263,8 @@ private:
     // deduced from a known integer initializer.
     [[nodiscard]] auto integer_object(const scope_model::entry* found) const -> bool {
         if (found == nullptr) return false;
+        // A using-declaration names the object it declares.
+        found = scopes_->resolve(*found);
         using kind = scope_model::entry_kind;
         if (found->kind != kind::object && found->kind != kind::parameter &&
             found->kind != kind::statement_parameter) {
@@ -619,7 +629,9 @@ private:
              (*tokens_)[at - 2].kind == expression_token_kind::identifier; at -= 2) {
             qualified = (*tokens_)[at - 2].text + "::" + qualified;
         }
+        // Also through a using-declaration.
         const auto* found = options_.scopes->lookup(qualified, options_.point);
+        if (found != nullptr) found = options_.scopes->resolve(*found);
         return found != nullptr && std::any_of(objects.begin(), objects.end(),
             [&](const auto& object) { return named(object) && object.symbol == found->symbol; });
     }

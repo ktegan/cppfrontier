@@ -3858,9 +3858,10 @@ public:
             parameter_ = &parameter;
             that_uses_ = parameter.name == "that" ? plan_.that_last_uses_in(function.symbol)
                                                   : nullptr;
-            const auto* type = parameter.name == "that" ? scopes_.enclosing_type(inside)
+            auto* type = parameter.name == "that" ? scopes_.enclosing_type(inside)
                 : parameter.type.is_wildcard() ? nullptr
                 : scopes_.lookup(parameter.type.text, inside);
+            if (type != nullptr) type = scopes_.resolve(*type);
             type_ = type != nullptr && type->kind == scope_model::entry_kind::type ? type
                                                                                    : nullptr;
             // Moving a member in a leading `member = value;` statement that a later
@@ -4690,6 +4691,7 @@ auto check_namespace_object_reads(const ir_program& program, const scope_model& 
             if (reported || address_taken(in, after)) return;
             const auto* entry = scopes.lookup(name, point);
             if (entry == nullptr) return;
+            entry = scopes.resolve(*entry);
             const auto last = last_of.find(entry->symbol);
             if (last == last_of.end() ||
                 last->second <= static_cast<std::size_t>(reader - objects.begin())) {
@@ -4757,6 +4759,65 @@ auto check_namespace_object_reads(const ir_program& program, const scope_model& 
         };
         qualified(qualified, &text, {}, text.tree(), text.tree().root, (*reader)->span);
     }
+}
+
+// A using-declaration names no namespace, and a using-directive and a
+// namespace alias name only a namespace, where the name is declared in Cpp2.
+auto check_namespace_names(const ir_program& program, const scope_model& scopes,
+                           std::vector<diagnostic>& diagnostics) -> void {
+    const auto check = [&](const std::string& name, bool alias, source_span span) {
+        const auto directive = name.ends_with("::_");
+        const auto target = directive ? name.substr(0, name.size() - 3) : name;
+        const auto* entry = scopes.lookup(target, scopes.at(span.begin));
+        if (entry == nullptr) return;
+        // Namespace aliases that name each other.
+        auto seen = std::vector<const scope_model::entry*>{};
+        for (const auto* next = entry; next != nullptr && !next->target.empty() &&
+             next->kind == scope_model::entry_kind::namespace_node;
+             next = scopes.lookup(next->target, {next->scope, next->ordinal})) {
+            if (std::find(seen.begin(), seen.end(), next) != seen.end()) {
+                diagnostics.push_back({alias ? "invalid-namespace-alias" : "invalid-using-declaration",
+                    diagnostic_severity::error, span, "'" + target + "' is a namespace alias that "
+                    "names itself through namespace aliases, so it names no namespace"});
+                return;
+            }
+            seen.push_back(next);
+        }
+        entry = scopes.resolve(*entry);
+        const auto is_namespace = entry->kind == scope_model::entry_kind::namespace_node;
+        if (alias || directive) {
+            if (is_namespace) return;
+            diagnostics.push_back({alias ? "invalid-namespace-alias" : "invalid-using-declaration",
+                diagnostic_severity::error, span, std::string{alias ? "a namespace alias"
+                : "a using-directive"} + " names a namespace, and '" + target + "' is not one"});
+        }
+        else if (is_namespace) {
+            diagnostics.push_back({"invalid-using-declaration", diagnostic_severity::error, span,
+                "'" + target + "' is a namespace, which a using-declaration cannot name - write "
+                "'using " + target + "::_;' for its names"});
+        }
+    };
+    const auto check_declaration = [&](const ir_declaration& declaration) {
+        if (declaration.kind == declaration_kind::using_declaration) {
+            check(declaration.using_name, false, declaration.span);
+        }
+        else if (declaration.kind == declaration_kind::namespace_node &&
+                 !declaration.alias.empty()) {
+            check(declaration.alias, true, declaration.span);
+        }
+    };
+    ir_detail::visit_declarations(program.declarations, check_declaration,
+        [&](const statement& value) {
+            if (const auto* form = std::get_if<statement::using_form>(&value.form)) {
+                check(form->name, false, value.span);
+            }
+            else if (const auto* local = std::get_if<statement::declaration_form>(&value.form);
+                     local != nullptr && local->declaration &&
+                     local->declaration->kind == declaration_kind::namespace_node &&
+                     !local->declaration->alias.empty()) {
+                check(local->declaration->alias, true, value.span);
+            }
+        });
 }
 
 // Rejects an object, object alias, local or statement parameter whose
@@ -5018,6 +5079,7 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
     check_deferred_references(program, scopes, diagnostics);
     check_member_reads(program, scopes, diagnostics);
     check_namespace_object_reads(program, scopes, diagnostics);
+    check_namespace_names(program, scopes, diagnostics);
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
         if (declaration.kind == declaration_kind::object &&
             declaration.scope == declaration_scope::namespace_scope &&
