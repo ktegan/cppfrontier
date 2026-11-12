@@ -781,6 +781,7 @@ auto block_parser::flush() -> void {
                     "':=' deduces the type; write '" + tokens[prefix.name].text + ": " +
                         tokens[initializer_begin].text + " = ...' to declare one");
             }
+            if (!is_deduced_alias) context.diagnose_statement_initializer(initializer_begin);
             auto initializer_text =
                 statement_text_between(tokens, initializer_begin, index, context);
             text = context.initialization(tokens[prefix.name].text, initializer_text);
@@ -933,6 +934,7 @@ auto block_parser::flush() -> void {
             }
             if (declaration_type_end + 1 < statement_end &&
                 (tokens[declaration_type_end].text == "=" || is_alias)) {
+                if (!is_alias) context.diagnose_statement_initializer(declaration_type_end + 1);
                 auto initializer = context.source_at(
                     tokens[declaration_type_end + 1].span.begin,
                     tokens[statement_end - 1].span.end);

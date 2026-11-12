@@ -568,6 +568,42 @@ TEST_CASE("a try where a body or an operand goes is reported at the try",
     CHECK(result.diagnostics.size() == 3);
 }
 
+TEST_CASE("an initializer that begins with assert is reported at the assert",
+          "[validation][contracts][hunt]") {
+    const auto result = translates(
+        "x: bool = assert(true);\n"
+        "f: (x: int) = assert<cpp2::testing>(x > 0);\n"
+        "g: () == assert(true);\n"
+        "t: type = { m: bool = assert(true); }\n"
+        "h: () = {\n"
+        "    y := assert(true);\n"
+        "    z: bool = assert(true);\n"
+        "    l := :(v: int) = assert(v > 0);\n"
+        "}\n");
+    const auto at = [&](std::uint32_t line, std::uint32_t column) {
+        return std::any_of(result.diagnostics.begin(), result.diagnostics.end(),
+            [&](const auto& diagnostic) {
+                return diagnostic.code == "statement-as-initializer" &&
+                    diagnostic.span.begin.line == line && diagnostic.span.begin.column == column;
+            });
+    };
+    CHECK(at(1, 11));
+    CHECK(at(2, 15));
+    CHECK(at(3, 10));
+    CHECK(at(4, 23));
+    CHECK(at(6, 10));
+    CHECK(at(7, 15));
+    CHECK(at(8, 22));
+    CHECK(result.diagnostics.size() == 7);
+    // An alias's value is an expression, as is a parenthesized initializer.
+    const auto valid = translates(
+        "assert: (b: bool) -> bool = b;\n"
+        "a: bool == assert(true);\n"
+        "f: () = { b :== assert(true); c: bool = (assert(true)); }\n");
+    INFO(valid.cpp1);
+    CHECK_FALSE(valid.has_errors());
+}
+
 TEST_CASE("a contract after the requires constraint is rejected",
           "[validation][contracts][review]") {
     const auto result = translates(

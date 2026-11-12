@@ -896,6 +896,19 @@ auto token_cursor::diagnose_unparenthesized_contract(std::size_t index) -> bool 
     return true;
 }
 
+auto token_cursor::diagnose_statement_initializer(std::size_t index) -> bool {
+    if (index + 1 >= token_count()) return false;
+    const auto& first = token_at(index);
+    const auto& next = token_at(index + 1).text;
+    if (first.kind != token_kind::identifier || first.escaped_identifier ||
+        first.text != "assert" || (next != "(" && next != "<")) {
+        return false;
+    }
+    add_diagnostic("statement-as-initializer", diagnostic_severity::error, first.span,
+                   "'assert' begins a statement, not an expression");
+    return true;
+}
+
 auto token_cursor::diagnose_function_only(std::size_t index) -> bool {
     const auto& found = token_at(index);
     const auto contract = found.kind == token_kind::identifier &&
