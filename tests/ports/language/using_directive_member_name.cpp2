@@ -1,7 +1,8 @@
 // Source: namespaces.md "using": `using util::_;` and `util: namespace ==
-// ...` name a namespace, so, as in Cpp1, where a data member or member
-// function `util` is in scope they still find the namespace `util`, as the
-// qualifier of `using util::twice;` does.
+// ...` name a namespace, so, as in Cpp1, where a data member, member
+// function or type `util` is in scope they still find the namespace `util`;
+// the qualifier of `using util::twice;` finds the namespace past a data
+// member or function.
 // Upstream: emits them unchanged, which also compiles.
 util: namespace = { twice: (x: int) -> int = 2 * x; }
 S: type = {
@@ -26,6 +27,16 @@ T: type = {
         return twice(util());
     }
 }
+N: namespace = {
+    util: @struct type = { k: int = 0; }
+    go: () -> int = {
+        using util::_;
+        return twice(3);
+    }
+    U: namespace == util;
+    go2: () -> int = U::twice(4);
+}
 main: () = {
-    std::cout << S().go() << " " << S().go2() << " " << S().go3() << " " << T().go() << "\n";
+    std::cout << S().go() << " " << S().go2() << " " << S().go3() << " " << T().go() << " ";
+    std::cout << N::go() << " " << N::go2() << "\n";
 }

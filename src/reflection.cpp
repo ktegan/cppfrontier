@@ -2883,7 +2883,10 @@ auto declaration_path(const std::vector<ir_declaration>& declarations,
 // The declaration of the type named `type` as seen from `type_scope`, declared
 // in `parent` (null at file scope): a nested type, one declared beside it, or
 // one at file scope; a qualified name descends from where its first component
-// is found. An alias names the type it aliases, as `score: type == score_t;`.
+// is found. An alias names the type it aliases, as `score: type == score_t;`,
+// a using-declaration the type it names, as `using lib::score;`, a namespace
+// alias the namespace it names, and a using-directive brings the names of the
+// namespace it names into the scope it is in.
 // Null when no such type is declared in this translation unit.
 auto find_type_declaration(const ir_program& program, const ir_declaration& type_scope,
                            const ir_declaration* parent, const type_id& type, int depth = 0)
@@ -2891,16 +2894,121 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
     if (type.kind != type_kind::name || type.components.empty()) return nullptr;
     // A type, or every declaration of a namespace, since a namespace may be reopened.
     using scope = std::vector<const ir_declaration*>;
-    const auto find_in = [](const scope& within, std::string_view name) -> scope {
+    // Every namespace declaration with its qualified name, as "::a::b".
+    auto namespaces = std::vector<std::pair<std::string, const ir_declaration*>>{};
+    const auto collect = [&](const auto& self, const std::vector<ir_declaration>& declarations,
+                             const std::string& prefix) -> void {
+        for (const auto& declaration : declarations) {
+            if (declaration.kind != declaration_kind::namespace_node) continue;
+            auto name = prefix + "::" + declaration.name;
+            namespaces.emplace_back(name, &declaration);
+            self(self, declaration.members, name);
+        }
+    };
+    const auto qualified_name_of = [&](const ir_declaration& declaration) -> std::string {
+        if (namespaces.empty()) collect(collect, program.declarations, "");
+        const auto own = std::find_if(namespaces.begin(), namespaces.end(),
+            [&](const auto& entry) { return entry.second == &declaration; });
+        return own == namespaces.end() ? std::string{} : own->first;
+    };
+    const auto declarations_named = [&](const std::string& name) {
         auto result = scope{};
-        for (const auto* declaration : within) {
-            for (const auto& candidate : declaration->members) {
-                if (candidate.name != name) continue;
-                if (candidate.kind == declaration_kind::type) return {&candidate};
+        for (const auto& [qualified, declaration] : namespaces) {
+            if (!name.empty() && qualified == name) result.push_back(declaration);
+        }
+        return result;
+    };
+    // The qualified name of the namespace that `value` names as read in the
+    // namespace `prefix`: its first component found there, then in each
+    // enclosing namespace outward, and each namespace alias on the way
+    // followed. Empty when not found.
+    const auto namespace_named = [&](const auto& self, std::string_view value, std::string prefix,
+                                     int hops) -> std::string {
+        if (namespaces.empty()) collect(collect, program.declarations, "");
+        if (hops >= 8) return {};
+        // `name` itself, or what it names when it is an alias.
+        const auto canonical = [&](const std::string& name) -> std::optional<std::string> {
+            for (const auto& [qualified, declaration] : namespaces) {
+                if (qualified != name) continue;
+                if (declaration->alias.empty()) return name;
+                return self(self, declaration->alias,
+                            name.substr(0, name.size() - declaration->name.size() - 2), hops + 1);
+            }
+            return std::nullopt;
+        };
+        auto components = std::vector<std::string>{};
+        for (auto rest = value;;) {
+            const auto separator = rest.find("::");
+            components.emplace_back(rest.substr(0, separator));
+            if (separator == std::string_view::npos) break;
+            rest.remove_prefix(separator + 2);
+        }
+        auto found = std::optional<std::string>{};
+        if (components.front().empty()) {
+            if (components.size() < 2) return {};
+            found = canonical("::" + components[1]);
+            components.erase(components.begin());
+        } else {
+            while (!(found = canonical(prefix + "::" + components.front())) && !prefix.empty()) {
+                prefix.resize(prefix.rfind("::"));
+            }
+        }
+        for (auto position = std::size_t{1}; found && !found->empty() &&
+             position < components.size(); ++position) {
+            found = canonical(*found + "::" + components[position]);
+        }
+        return found.value_or("");
+    };
+    const auto declares = [](const ir_declaration& candidate, std::string_view name) {
+        return candidate.kind == declaration_kind::using_declaration
+            ? candidate.using_name.ends_with("::" + std::string{name})
+            : candidate.name == name;
+    };
+    // `name` as declared in the members of the namespace `prefix` (or of a
+    // type), or else as a using-directive among them brings it from the
+    // namespace it names.
+    const auto find_among = [&](const auto& self,
+        const std::vector<std::pair<const std::vector<ir_declaration>*, std::string>>& blocks,
+        std::string_view name, int hops) -> scope {
+        auto result = scope{};
+        for (const auto& [members, prefix] : blocks) {
+            for (const auto& candidate : *members) {
+                if (!declares(candidate, name)) continue;
+                if (candidate.kind == declaration_kind::type ||
+                    candidate.kind == declaration_kind::using_declaration) {
+                    return {&candidate};
+                }
                 if (candidate.kind == declaration_kind::namespace_node) result.push_back(&candidate);
             }
         }
+        if (!result.empty() || hops >= 8) return result;
+        for (const auto& [members, prefix] : blocks) {
+            for (const auto& candidate : *members) {
+                if (candidate.kind != declaration_kind::using_declaration ||
+                    !candidate.using_name.ends_with("::_")) {
+                    continue;
+                }
+                const auto nominated = namespace_named(namespace_named,
+                    std::string_view{candidate.using_name}.substr(0, candidate.using_name.size() - 3),
+                    prefix, 0);
+                auto inner = std::vector<std::pair<const std::vector<ir_declaration>*, std::string>>{};
+                for (const auto* declaration : declarations_named(nominated)) {
+                    inner.emplace_back(&declaration->members, nominated);
+                }
+                result = self(self, inner, name, hops + 1);
+                if (!result.empty()) return result;
+            }
+        }
         return result;
+    };
+    const auto find_in = [&](const scope& within, std::string_view name) -> scope {
+        auto blocks = std::vector<std::pair<const std::vector<ir_declaration>*, std::string>>{};
+        for (const auto* declaration : within) {
+            blocks.emplace_back(&declaration->members,
+                declaration->kind == declaration_kind::namespace_node ? qualified_name_of(*declaration)
+                                                                      : std::string{});
+        }
+        return find_among(find_among, blocks, name, 0);
     };
     // The scopes enclosing `parent`, outermost first, and `parent`'s.
     auto path = std::vector<const ir_declaration*>{};
@@ -2915,13 +3023,7 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
     };
     if (parent != nullptr && !find_path(find_path, program.declarations)) path = {parent};
     const auto at_file_scope = [&](std::string_view name) {
-        auto result = scope{};
-        for (const auto& candidate : program.declarations) {
-            if (candidate.name != name) continue;
-            if (candidate.kind == declaration_kind::type) return scope{&candidate};
-            if (candidate.kind == declaration_kind::namespace_node) result.push_back(&candidate);
-        }
-        return result;
+        return find_among(find_among, {{&program.declarations, std::string{}}}, name, 0);
     };
     auto enclosing = std::vector<scope>{};
     for (const auto* step : path) {
@@ -2929,6 +3031,33 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
             : enclosing.empty() ? at_file_scope(step->name) : find_in(enclosing.back(), step->name);
         enclosing.push_back(within.empty() ? scope{step} : std::move(within));
     }
+    // The type that an alias's value or a using-declaration's target names,
+    // seen from where it is declared.
+    const auto named = [&](const ir_declaration& value) -> const ir_declaration* {
+        if (depth >= 8) return nullptr;
+        const auto value_path = declaration_path(program.declarations, value);
+        const auto* value_parent = value_path.size() < 2 ? nullptr : value_path[value_path.size() - 2];
+        return find_type_declaration(program,
+            value_parent != nullptr && value_parent->kind == declaration_kind::type ? *value_parent
+                                                                                    : value,
+            value_parent,
+            parse_type(value.kind == declaration_kind::using_declaration ? value.using_name
+                                                                         : value.alias),
+            depth + 1);
+    };
+    const auto through_using = [&](scope value) {
+        if (value.size() != 1) return value;
+        if (value.front()->kind == declaration_kind::namespace_node &&
+            !value.front()->alias.empty()) {
+            const auto* alias = value.front();
+            const auto name = qualified_name_of(*alias);
+            return declarations_named(namespace_named(namespace_named, alias->alias,
+                name.substr(0, name.size() - std::min(name.size(), alias->name.size() + 2)), 0));
+        }
+        if (value.front()->kind != declaration_kind::using_declaration) return value;
+        const auto* target = named(*value.front());
+        return target != nullptr ? scope{target} : scope{};
+    };
     const auto& first = type.components.front().identifier;
     auto found = type.is_global ? scope{} : find_in({&type_scope}, first);
     for (auto within = enclosing.rbegin(); found.empty() && !type.is_global &&
@@ -2936,20 +3065,14 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
         found = find_in(*within, first);
     }
     if (found.empty()) found = at_file_scope(first);
+    found = through_using(std::move(found));
     for (auto position = std::size_t{1}; !found.empty() && position < type.components.size();
          ++position) {
-        found = find_in(found, type.components[position].identifier);
+        found = through_using(find_in(found, type.components[position].identifier));
     }
     if (found.size() != 1 || found.front()->kind != declaration_kind::type) return nullptr;
     const auto& alias = *found.front();
-    if (alias.alias.empty()) return &alias;
-    if (depth >= 8) return nullptr;
-    // Its value is seen from where the alias is declared.
-    const auto alias_path = declaration_path(program.declarations, alias);
-    const auto* alias_parent = alias_path.size() < 2 ? nullptr : alias_path[alias_path.size() - 2];
-    return find_type_declaration(program,
-        alias_parent != nullptr && alias_parent->kind == declaration_kind::type ? *alias_parent : alias,
-        alias_parent, parse_type(alias.alias), depth + 1);
+    return alias.alias.empty() ? &alias : named(alias);
 }
 
 // Likewise a non-member `++` or `--` whose operand is a type declared here

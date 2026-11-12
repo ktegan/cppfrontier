@@ -1,0 +1,42 @@
+// Experiment delegate (docs/EXPERIMENTS.md): a member whose type a
+// using-directive brings into scope, `Counter` for `using ::D::_;` with
+// `D: namespace == lib::detail;`, or `lib::Counter` for `using detail::_;`
+// in `lib`, forwards that type's functions.
+// flags: -experiment=delegate
+lib: namespace = {
+    detail: namespace = {
+        Counter: type = {
+            n: int = 0;
+            operator=: (out this) = { }
+            add: (inout this, k: int) = { n += k; }
+            get: (this) -> int = n;
+        }
+    }
+    using detail::_;
+}
+D: namespace == lib::detail;
+using lib::_;
+app: namespace = {
+    using ::D::_;
+    Service: @delegate<c> type = {
+        c: Counter = ();
+        operator=: (out this) = { }
+    }
+}
+Top: @delegate<c> type = {
+    c: lib::Counter = ();
+    operator=: (out this) = { }
+}
+Top2: @delegate<c> type = {
+    c: Counter = ();
+    operator=: (out this) = { }
+}
+main: () = {
+    s: app::Service = ();
+    s.add(6);
+    t: Top = ();
+    t.add(2);
+    t2: Top2 = ();
+    t2.add(1);
+    std::cout << s.get() << t.get() << t2.get() << "\n";
+}
