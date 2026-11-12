@@ -1087,7 +1087,8 @@ leaves open.
   generates, such as `_value`, `_storage`, `_discriminator` and `@union`'s
   `is_`/`set_` accessors; a member declared with one is
   `metafunction-reserved-name`, naming the metafunction. Other names that
-  begin with `_` are free.
+  begin with `_` are free, and the type may have the name of a parameter or
+  local of a function it generates, as `s` for an `@enum`.
 - **`@union`.** Two alternatives with the same name are
   `union-duplicate-alternative`, and an alternative named `_`, which its
   accessors cannot name, is `union-anonymous-alternative`. An alternative's
@@ -1106,7 +1107,8 @@ leaves open.
   Any Cpp2 type can be an alternative, a pointer or function pointer
   included. A move-only alternative keeps the generated copy members, since
   constraining them without types would work only in
-  template unions.
+  template unions. A union is not `@hashable`, before or after `@union`,
+  since its alternatives share storage (`hashable-union`).
 - **`@enum`** values start at 0, as metafunctions.md's prose ("one higher
   than the previous enumerator") says; the `skat_game` comment that says 1 is
   a documentation error. An enumerator `_;` is `enum-anonymous-enumerator`,
