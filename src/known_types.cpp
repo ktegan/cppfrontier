@@ -338,11 +338,15 @@ auto known_types::unqualified_functions(const expression_text& text, const expre
             if (std::ranges::find(result, function) == result.end()) result.push_back(function);
         }
     };
+    // The functions declared in an associated namespace, also by a
+    // using-declaration.
     if (const auto namespaces = associated_namespaces(text, call, point, depth)) {
         for (const auto scope : *namespaces) {
-            if (const auto found = functions_.find({scope, name}); found != functions_.end()) {
-                add(found->second);
-            }
+            auto declared = scopes_.declared(scope, name);
+            std::erase_if(declared, [](const scope_model::entry* entry) {
+                return entry->kind != entry_kind::function && entry->kind != entry_kind::using_name;
+            });
+            add(functions_of(declared));
         }
     }
     // Of an argument whose type may be of any namespace, a call that ordinary

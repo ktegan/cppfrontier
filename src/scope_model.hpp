@@ -142,6 +142,10 @@ public:
         -> bool;
     // The entries declared with `value`'s name in its scope, `value` included.
     [[nodiscard]] auto overloads(const entry& value) const -> std::vector<const entry*>;
+    // The entries declared as `name` directly in `scope`, using-declarations
+    // included.
+    [[nodiscard]] auto declared(std::size_t scope, std::string_view name) const
+        -> std::vector<const entry*>;
     // Whether `value` is declared directly in the scope `owner` opens.
     [[nodiscard]] auto declared_in(const entry& value, const entry& owner) const -> bool;
     // Whether the function `value` or an overload of it in its scope has `this`.

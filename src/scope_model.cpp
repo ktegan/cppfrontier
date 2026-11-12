@@ -877,6 +877,17 @@ auto scope_model::overloads(const entry& value) const -> std::vector<const entry
     return result;
 }
 
+auto scope_model::declared(std::size_t scope, std::string_view name) const
+    -> std::vector<const entry*> {
+    auto result = std::vector<const entry*>{};
+    if (scope >= scopes_.size()) return result;
+    const auto& names = scopes_[scope].names;
+    if (const auto found = names.find(name); found != names.end()) {
+        for (const auto index : found->second) result.push_back(&entries_[index]);
+    }
+    return result;
+}
+
 auto scope_model::declared_in(const entry& value, const entry& owner) const -> bool {
     const auto* resolved = resolve(owner);
     return resolved != nullptr && resolved->inner != none && value.scope == resolved->inner;
