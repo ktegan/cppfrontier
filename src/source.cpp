@@ -304,6 +304,7 @@ auto categorize_lines(std::string_view text, const experiment_set& experiments)
         // A line outside a Cpp2 declaration may begin one.
         auto line_braces = in_cpp2 ? braces : declaration_braces{};
         const auto scanned = scan_line(line, state, &line_braces);
+        const auto code = scanned.has_code() ? line.substr(scanned.first_code) : view;
         auto category = source_category::cpp1;
 
         const auto spliced_from_previous = spliced && !raw_string_at_line_start;
@@ -326,13 +327,14 @@ auto categorize_lines(std::string_view text, const experiment_set& experiments)
         else if (starts_with_two(view, '/', '/')) {
             category = source_category::comment;
         }
-        // Inside a Cpp2 declaration, a directive or an import is Cpp2 text.
-        else if (!in_cpp2 && (starts_with(view, "#import") || starts_with(view, "import "))) {
+        // Inside a Cpp2 declaration, a directive or an import is Cpp2 text. A
+        // block comment may come before it, as in `/* ... */ #include <x>`.
+        else if (!in_cpp2 && (starts_with(code, "#import") || starts_with(code, "import "))) {
             category = source_category::import;
         }
-        else if (!in_cpp2 && view.front() == '#') {
+        else if (!in_cpp2 && code.front() == '#') {
             category = source_category::preprocessor;
-            const auto directive = directive_name(view);
+            const auto directive = directive_name(code);
             if (directive == "if" || directive == "ifdef" || directive == "ifndef") {
                 later_branches.push_back({false, cpp1_depth, 0});
             }
@@ -557,12 +559,17 @@ auto code_begin_index(const source_text& source) -> std::size_t {
     };
     auto first = std::size_t{0};
     while (first < lines.size() && !is_code(first)) ++first;
-    // A first code line that begins inside a block comment that comment lines
-    // open begins with them, so that they are copied with it.
+    // A first code line or directive that begins inside a block comment that
+    // comment lines open begins with them, so that they are copied with it.
     auto scanner = detail::line_scanner{};
     auto opened = first;
     for (auto index = std::size_t{0}; index < first; ++index) {
         const auto before = scanner.in_block_comment;
+        if (before && lines[index].category != source_category::comment &&
+            lines[opened].category == source_category::comment) {
+            first = opened;
+            break;
+        }
         static_cast<void>(scan_line(lines[index].text, scanner));
         if (!before && scanner.in_block_comment) opened = index;
     }

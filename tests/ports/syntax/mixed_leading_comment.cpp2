@@ -1,9 +1,13 @@
 // Source: mixed.md side-by-side Cpp1 and Cpp2: the first code line closes a
-// block comment that lines of their own open, which are copied with it.
+// block comment that lines of their own open, which are copied with it. A
+// directive may follow a comment's `*/`, on its line or a later one; the
+// line after it may begin a Cpp2 declaration.
 #include <iostream>
 /* a block comment
    whose last line */ int first_value = 1;
 second: () -> int = first_value + 1;
+/* before a directive */ #include <vector>
+third: () -> int = std::vector<int>(3).ssize();
 main: () = {
-    std::cout << first_value << second() << "\n";
+    std::cout << first_value << second() << third() << "\n";
 }

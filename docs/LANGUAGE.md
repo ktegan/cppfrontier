@@ -1146,7 +1146,9 @@ leaves open.
   `g /* c */ : () = ...` and `operator == : (a: X, b: X) -> bool = ...`.
   A line that begins inside a block comment begins one after the `*/` only
   when a Cpp2 line or a line holding only comments opened the comment, not a
-  Cpp1 code line.
+  Cpp1 code line. A directive or an import may follow a block comment, as in
+  `/* ... */ #include <x>`; when it is the first code line, the comment lines
+  that open its comment are copied with it.
   A line `enum : int { ... };` or `struct : B { ... } b;`, where the name is
   `enum`, `struct`, `class` or `union` and a `{` follows the `:` before any
   `=` or `;`, is an unnamed Cpp1 enum or class, and `module :private;`
