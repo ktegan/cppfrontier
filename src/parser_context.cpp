@@ -2273,7 +2273,11 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
             ? std::optional{token_at(begin).span.begin} : std::nullopt;
         if (joined_close && &begin == &group_items.back().first) *text += ">";
         if (begin == group_items.front().first) {
-            output.group = *text;
+            // An escaped name is the name, as for a predefined group.
+            const auto& first = token_at(begin);
+            output.group = end == begin + 1 && first.escaped_identifier &&
+                    !is_cpp1_reserved_name(first.text)
+                ? first.text : *text;
             output.group_begin = at;
         }
         else {
