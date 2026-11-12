@@ -2502,6 +2502,27 @@ private:
         ctx.span = saved_span;
     }
 
+    // The derivative type copies and moves memberwise where the type copies or moves.
+    static auto copy_functions(const ir_declaration& t) -> std::string {
+        auto result = std::string{};
+        for (const auto& member : t.members) {
+            if (member.name == "operator=" && member.parameters.size() == 2 &&
+                member.parameters[1].name == "that") {
+                result += "operator=: (" + passing_name(member.parameters[0].passing) +
+                    " this, " + passing_name(member.parameters[1].passing) + " that) = {}\n";
+            }
+        }
+        static const auto copyable = std::vector<std::string_view>{
+            "basic_value", "copyable", "cpp1_rule_of_zero", "partially_ordered_value", "struct",
+            "value", "weakly_ordered_value"};
+        if (result.empty() && std::ranges::any_of(t.metaclasses, [](const std::string& name) {
+                return std::ranges::find(copyable, name) != copyable.end();
+            })) {
+            result = "operator=: (out this, that) = {}\n";
+        }
+        return result.empty() ? result : "operator=: (out this) = {}\n" + result;
+    }
+
     auto type(ir_declaration& t) -> void {
         const auto saved_span = std::exchange(ctx.span, t.span);
         if (ctx.has_other_derivative_type(t)) {
@@ -2536,7 +2557,7 @@ private:
         }
         ctx.add_member(*decl_, t.name + (ctx.is_forward() ? ctx.fwd_suffix : ctx.rws_suffix) +
                        " : " + (parameters.empty() ? "" : "<" + join(parameters) + "> ") +
-                       "type = {\n" + handler.diff_ad_type + "}", &t);
+                       "type = {\n" + handler.diff_ad_type + copy_functions(t) + "}", &t);
         ctx.span = saved_span;
     }
 };
