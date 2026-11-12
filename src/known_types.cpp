@@ -262,6 +262,11 @@ auto known_types::callee_functions(const expression_text& text, const expression
     auto unseen = type == nullptr &&
         (!object || (object->type.core().kind != type_kind::fundamental &&
                      pointer_depth(object->type) == 0));
+    // An alias names the type it aliases, which may be one of Cpp1 code.
+    if (type != nullptr) {
+        type = scopes_.aliased(*type);
+        unseen = type == nullptr;
+    }
     auto types = std::vector<const scope_model::entry*>{type};
     for (auto index = std::size_t{0}; type != nullptr && !unseen && index < types.size() &&
          index < 16; ++index) {

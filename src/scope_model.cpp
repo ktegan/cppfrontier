@@ -673,13 +673,15 @@ auto scope_model::lookup(std::string_view name, scope_point point) const -> cons
     return qualified(name, point, 0);
 }
 
+auto scope_model::aliased(const entry& value) const -> const entry* {
+    if (value.kind != entry_kind::type || value.alias.empty()) return &value;
+    auto dependent = false;
+    return base_type(parse_type(value.alias), {value.scope, value.ordinal}, false, dependent, 0);
+}
+
 auto scope_model::member(const entry& owner, std::string_view name) const -> const entry* {
     const auto* resolved = resolve(owner);
-    if (resolved != nullptr && resolved->kind == entry_kind::type && !resolved->alias.empty()) {
-        auto dependent = false;
-        resolved = base_type(parse_type(resolved->alias), {resolved->scope, resolved->ordinal},
-                             false, dependent, 0);
-    }
+    if (resolved != nullptr) resolved = aliased(*resolved);
     if (resolved == nullptr || resolved->inner == none ||
         resolved->kind == entry_kind::function) {
         return nullptr;

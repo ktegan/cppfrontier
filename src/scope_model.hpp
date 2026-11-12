@@ -108,6 +108,9 @@ public:
                                    scope_point point) const -> const entry*;
     // The declaration a using-declaration or namespace alias names, else `value`.
     [[nodiscard]] auto resolve(const entry& value) const -> const entry*;
+    // The type declared here that the type alias `value` names, through
+    // aliases, else null; `value` when it is not an alias.
+    [[nodiscard]] auto aliased(const entry& value) const -> const entry*;
     // The type whose members are visible at `point` through `this`.
     [[nodiscard]] auto enclosing_type(scope_point point) const -> const entry*;
     // Whether `point` is in a template: in the scope of a template parameter
