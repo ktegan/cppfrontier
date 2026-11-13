@@ -1469,4 +1469,12 @@ TEST_CASE("a local initialized with a member or an address of any operand takes 
                 "    j := s.a.size();\n    j++;\n"
                 "    k := s.a[1];\n    k++;\n"
                 "}\n") == "7 9 11 13 18 ");
+    CHECK(lines("N: namespace = { x: int = 0; g: *int = x&; f: () -> *int = g; }\n"
+                "h: *int = N::x&;\n"
+                "main: () = {\n"
+                "    a := N::g;\n    a++;\n"
+                "    b := ::h;\n    b++;\n"
+                "    c := N::f();\n    c++;\n"
+                "    d := N::x;\n    d++;\n"
+                "}\n") == "5 7 9 ");
 }

@@ -2572,6 +2572,12 @@ private:
         // Grouping parentheses around the whole initializer, `(p)`.
         auto groups = std::size_t{0};
         for (; text(index) == "("; ++index) ++groups;
+        // A qualified name is its last name, `N::p`.
+        if (text(index) == "::") ++index;
+        while (index + 2 < (*tokens_).size() && text(index + 1) == "::" &&
+               (*tokens_)[index].kind == token_kind::identifier) {
+            index += 2;
+        }
         if (index >= (*tokens_).size()) return result;
         // The initializer is a postfix expression on a name or `this`. Its
         // pointer depth follows the last name in it, `p`, `s.p` or `this.p`,

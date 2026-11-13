@@ -118,7 +118,7 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   checked.
 - **Pointers.** Null initialization and assignment, and pointer arithmetic,
   are checked for names declared `*T` (or deduced, `q := v` or `q: _ = v`,
-  from a `v` that is a pointer-valued name, call or member `s.p` or
+  from a `v` that is a pointer-valued name, qualified or not, call or member `s.p` or
   `this.p`, possibly dereferenced, or any postfix expression ending in `&`,
   as `this&` or `v[0]&`, also in grouping parentheses, or a typed value
   `:*T = x&`) found by scope lookup,
