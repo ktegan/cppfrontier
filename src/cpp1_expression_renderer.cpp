@@ -1583,15 +1583,15 @@ private:
                             });
     }
 
-    // Whether the unevaluated copy of `node` holds a function expression that
-    // may capture, which renders as a capturing lambda.
+    // Whether the unevaluated copy of `node` holds a comprehension or a
+    // function expression that may capture, which render as capturing lambdas.
     [[nodiscard]] auto holds_capture(const expression& node) const -> bool {
         return holds_capture(*tokens_, node.first, node.last);
     }
 
     // Whether tokens [first, last), or an interpolation in one of them, hold
-    // a function expression that may capture, other than in the alternatives
-    // of an inspect, which the unevaluated copy leaves out.
+    // a comprehension or a function expression that may capture, other than
+    // in the alternatives of an inspect, which the unevaluated copy leaves out.
     [[nodiscard]] auto holds_capture(const std::vector<expression_token>& tokens,
                                      std::size_t first, std::size_t last) const -> bool {
         auto inspects = 0;
@@ -1609,6 +1609,7 @@ private:
                 }
                 continue;
             }
+            if (value.text == "for" && value.kind != expression_token_kind::string) return true;
             if (value.text.starts_with("__cpp2_function_expression_") &&
                 (options_.capture_free_lambdas == nullptr ||
                  !options_.capture_free_lambdas->contains(value.text))) {
