@@ -1,0 +1,69 @@
+// Source: functions.md "throw, try, catch": `catch` uses Cpp2's parameter
+// syntax, so `catch (_: E)` catches an `E` without naming it, as `_: E`
+// declares an unnamed parameter, and `catch (inout _: E)` and
+// `catch (copy _: E)` too; objects.md "guaranteed initialization": an `out`
+// argument that its call initialized is destroyed when a later part of the
+// same statement throws, so a handler may initialize it again; and a handler
+// that leaves by `throw;`, `return`, `break` or `continue` in a loop.
+#include <iostream>
+#include <stdexcept>
+#include <string>
+
+noisy: type = {
+    public n: std::string;
+    operator=: (out this, x: std::string) = {
+        n = x;
+        if x == "boom" { throw(std::runtime_error("boom")); }
+        std::cout << "make " << n << "\n";
+    }
+    operator=: (move this) = { std::cout << "drop " << n << "\n"; }
+}
+
+E: @struct type = { code: int = 0; }
+
+fill: (out b: noisy, s: std::string) -> std::string = {
+    b = ("b");
+    return s;
+}
+
+classify: (i: int) -> std::string = {
+    try {
+        if i == 0 { throw(1); }
+        if i == 1 { throw(2.5); }
+        if i == 2 { throw(E(7)); }
+        if i == 3 { throw(std::string("text")); }
+        return "none";
+    }
+    catch (_: int) { return "int"; }
+    catch (copy _: double) { return "double"; }
+    catch (inout _: E) { return "E"; }
+    catch (_) { return "other"; }
+}
+
+loop: () = {
+    for (0, 1, 2, 3) do (i) {
+        try {
+            if i % 2 == 1 { throw(i); }
+            std::cout << "even " << i << "\n";
+        }
+        catch (_: int) {
+            if i == 3 { break; }
+            continue;
+        }
+    }
+}
+
+main: () = {
+    for (0, 1, 2, 3, 4) do (i) { std::cout << classify(i) << "\n"; }
+    loop();
+    b: noisy;
+    a: noisy;
+    try { a = (fill(out b, "boom")); }
+    catch (_: std::runtime_error) { b = ("b2"); a = ("a2"); }
+    std::cout << a.n << " " << b.n << "\n";
+    try {
+        try { throw(E(3)); }
+        catch (inout e: E) { e.code = 30; throw; }
+    }
+    catch (e: E) { std::cout << "rethrown " << e.code << "\n"; }
+}

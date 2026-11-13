@@ -389,7 +389,8 @@ private:
             if (!result.is_operator() &&
                 (result.kind != type_kind::cpp1 || result.core().has_type_marker || end == "*" ||
                  end == "&" || end == "&&" ||
-                 end == "]" || word(last - 1, "const"))) {
+                 end == "]" || word(last - 1, "const") ||
+                 (text(first) == "(" && word(last - 1, "throws")))) {
                 return result;
             }
         }

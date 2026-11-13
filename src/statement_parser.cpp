@@ -1745,14 +1745,6 @@ auto block_parser::parse_try(const token& current) -> step {
             handler_failed = true;
             return step::stop;
         }
-        if (caught.name == "_" && !caught.type.is_wildcard()) {
-            context.add_diagnostic(
-                "invalid-catch-all", diagnostic_severity::error,
-                caught.name_span,
-                "catch-all syntax is 'catch(_)' without a type");
-            handler_failed = true;
-            return step::stop;
-        }
         check_statement_parameter(context, caught, context.token_at(index + 1), "catch");
         index = *parameter_close + 1;
         const auto body_open = context.token_at(index);

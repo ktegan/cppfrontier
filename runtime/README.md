@@ -7,7 +7,7 @@ change the runtime too; the others are this project's own. `cpp2try.h` holds
 the `try-operator` experiment's `cpp2::try_hold` and `cpp2::try_failure`
 (docs/EXPERIMENTS.md), included when lowering hoists a `?` operand.
 
-Differences from upstream in `cpp2util.h`. The first sixteen are collected in
+Differences from upstream in `cpp2util.h`. The first seventeen are collected in
 `upstream.patch` for submission upstream, the rest in `experiments.patch`;
 `tools/runtime-patches.sh` checks that the patches reproduce the headers:
 
@@ -56,6 +56,10 @@ Differences from upstream in `cpp2util.h`. The first sixteen are collected in
 - `as_<C>(x)` passes its caller's location to an `as` that checks at run
   time, so a lossy `x as u32` reports the line of the cast; upstream's
   names the line inside `as_`.
+- `Throw` takes the location to report, and `as` for `std::variant`,
+  `std::any` and `std::optional` passes it its caller's, so with
+  `-fno-exceptions` a failed `v as int` reports the line of the cast;
+  upstream's names the line inside `Throw`.
 - `as` a type with a `value_type` that the operand narrows to, such as
   `x as std::optional<u8>` for an `int x`, is "No safe 'as' cast available";
   upstream's returns two types from one function, an unclear error.

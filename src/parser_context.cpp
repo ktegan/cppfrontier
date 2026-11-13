@@ -175,7 +175,7 @@ auto type_grammar_end(const token_list& tokens, std::size_t begin, std::size_t e
         const auto close = bracket_close(tokens, at, end);
         if (!close) return at;
         at = *close + 1;
-        if (text(at) == "throws" && text(at + 1) == "->") ++at;
+        if (text(at) == "throws") ++at;
         if (text(at) == "->") {
             ++at;
             if (text(at) == "forward" || text(at) == "forward_ref") ++at;
@@ -671,8 +671,13 @@ auto token_cursor::check_type_parts(const type_id& type, bool placeholder, bool 
         }
         return;
     }
-    // `(x: int)` without `-> R` is not a function type.
-    if (type.kind == type_kind::cpp1 && type.text.starts_with('(') && type.text.ends_with(')')) {
+    // `(x: int)` or `(x: int) throws` without `-> R` is not a function type.
+    auto parameters = std::string_view{type.text};
+    if (parameters.ends_with("throws")) {
+        parameters.remove_suffix(6);
+        while (parameters.ends_with(' ')) parameters.remove_suffix(1);
+    }
+    if (type.kind == type_kind::cpp1 && parameters.starts_with('(') && parameters.ends_with(')')) {
         add_diagnostic("function-type-return", diagnostic_severity::error, type.span,
                        "a function type needs '-> R' after its parameters, as in '" +
                            type.text + " -> void'");
@@ -1375,6 +1380,12 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
             tree.tokens[index].spelling.empty();
     });
     if (thrown != unparsed.end()) return problem("statement-as-initializer", *thrown);
+    // A leading `throw` begins a statement only where the expression is one.
+    if (!statement && !tree.tokens.empty() && tree.tokens[0].text == "throw" &&
+        tree.tokens[0].kind == expression_token_kind::identifier &&
+        tree.tokens[0].spelling.empty()) {
+        return problem("statement-as-initializer", 0);
+    }
     // An inspect expression that does not parse holds the problem, which its
     // patterns, not operands, may be in.
     if (!unparsed.empty() && tree.tokens[unparsed.front()].text == "inspect") {

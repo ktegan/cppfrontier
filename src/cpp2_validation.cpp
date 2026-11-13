@@ -909,10 +909,10 @@ auto validate_throw(const token_list& tokens, std::vector<diagnostic>& diagnosti
             add(tokens[position], "invalid-throw", "'throw' takes one value: use 'throw(value)'");
         }
         else if (tokens[position + 2].text == "(") {
-            // A list `(a, b)` lowers to a braced list, which has no type to throw.
+            // A list `(a, b)` or `()` lowers to a braced list, which has no type to throw.
             const auto close = parser_detail::bracket_close(tokens, position + 2, tokens.size());
             if (close && *close + 1 < tokens.size() && tokens[*close + 1].text == ")" &&
-                top_level_end(tokens, position + 3, {","}) < *close) {
+                (*close == position + 3 || top_level_end(tokens, position + 3, {","}) < *close)) {
                 add(tokens[position + 2], "invalid-throw",
                     "a list has no type to throw: name it, as in 'throw(T(a, b))'");
             }

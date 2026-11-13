@@ -1,0 +1,17 @@
+// Source: functions.md: `throw(x)` is a statement. A Cpp1 `return throw x;`
+// or a throw in a discard, an initializer, a default argument or a string
+// interpolation goes where a value goes, and is diagnosed there.
+// expect-error: throw_value_error.cpp2(10,12): error: 'throw' begins a statement, not an expression
+// expect-error: throw_value_error.cpp2(12,14): error: 'throw' begins a statement, not an expression
+// expect-error: throw_value_error.cpp2(13,14): error: 'throw' begins a statement, not an expression
+// expect-error: throw_value_error.cpp2(15,9): error: 'throw' begins a statement, not an expression
+// expect-error: throw_value_error.cpp2(16,20): error: 'throw' begins a statement, not an expression
+f: () -> int = {
+    return throw(1);
+}
+g: (x: int = throw(2)) = { _ = x; }
+total: int = throw(3);
+main: () = {
+    _ = throw(4);
+    std::cout << "(throw(5))$";
+}
