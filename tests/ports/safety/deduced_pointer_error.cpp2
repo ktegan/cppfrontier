@@ -1,0 +1,45 @@
+// Source: upstream's pointer rules (pure2-deducing-pointers-error,
+// pure2-bounds-safety-pointer-arithmetic-error): a local deduced from a
+// pointer is a pointer, whether its type is spelled `_`, `const _` or
+// `_ is C`, and whether its initializer is `this&`, a member reached through
+// `this` or an object, the address of any postfix expression, a qualified
+// name or a grouped one. Upstream checks only `x&` and names.
+// expect-error: (23,10): error: ++ - pointer arithmetic is illegal
+// expect-error: (25,10): error: -- - pointer arithmetic is illegal
+// expect-error: (27,15): error: + - pointer arithmetic is illegal
+// expect-error: (35,6): error: ++ - pointer arithmetic is illegal
+// expect-error: (37,10): error: [ - pointer arithmetic is illegal
+// expect-error: (39,11): error: - - pointer arithmetic is illegal
+// expect-error: (41,6): error: ++ - pointer arithmetic is illegal
+// expect-error: (44,7): error: = - pointer assignment from null or integer is illegal
+N: namespace = { x: int = 0; g: *int = x&; }
+
+S: type = {
+    public p: *int;
+    public v: std::array<int, 2> = ();
+    operator=: (out this, q: *int) = { p = q; }
+    f: (inout this) = {
+        a := this&;
+        a++;
+        b := this.p;
+        b--;
+        c := v[0]&;
+        _ = c + 1;
+    }
+}
+
+main: () = {
+    x := 1;
+    p := x&;
+    d: _ = p;
+    d++;
+    e: const _ = x&;
+    _ = e[1];
+    f: _ is std::copyable = (p);
+    _ = f - 1;
+    g := N::g;
+    g++;
+    s: S = (x&);
+    h := s.p;
+    h = 0;
+}
