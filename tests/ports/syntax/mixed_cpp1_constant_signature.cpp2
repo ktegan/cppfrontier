@@ -1,0 +1,41 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2, and declarations.md: Cpp2
+// declarations may be in any order. A constant that names a word of a Cpp1
+// line or directive, or is in an `#if` branch, stays after the line or the
+// `#if`, so a function or object whose declaration names that constant
+// earlier, in a parameter type, a default argument or a result type, is first
+// declared at its definition, after the constant, and so is one whose
+// declaration names that function. `plain` names the `k` before
+// it, not the later `legacy_ns::k`, so it is declared in place, before
+// `holder`, whose initializer calls it.
+#include <iostream>
+#include <array>
+plain: (x: int = k) -> int = x;
+k: int == 1;
+holder: type = { public v: int = plain(); }
+arr: std::array<int, M::kk> = ();
+use_pk: (a: std::array<int, pk>, b: std::array<int, pp>) -> int = a.size() * 10 + b.size();
+M: namespace = {
+    early: (x: int = kk) -> int = x;
+    later: () -> decltype(early()) = early() + 1;
+    sized: (a: std::array<int, kk>) -> int = a.size();
+}
+#define SEVEN 7
+M: namespace = {
+    kk: int == SEVEN;
+}
+namespace legacy { constexpr int base = 2; }
+legacy_ns: namespace = { k: int == legacy::base; }
+pk: int == legacy::base;
+#pragma GCC diagnostic push
+pp: int == 3;
+#pragma GCC diagnostic pop
+cond_user: (x: int = ck) -> int = x;
+#if 1
+ck: int == 4;
+#endif
+main: () = {
+    a: std::array<int, 7> = ();
+    std::cout << arr.size() << " " << M::early() << " " << M::later() << " " << M::sized(a)
+              << " " << use_pk(std::array<int, 2>(), std::array<int, 3>()) << " " << holder().v
+              << legacy_ns::k << " " << cond_user() << "\n";
+}

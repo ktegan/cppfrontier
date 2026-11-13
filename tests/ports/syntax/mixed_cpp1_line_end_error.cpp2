@@ -1,0 +1,21 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2: Cpp2 declarations are emitted
+// apart from the Cpp1 lines, so a Cpp1 attribute or specifier that ends the
+// line before a Cpp2 declaration would apply to the next Cpp1 declaration
+// instead (`g` here), and is reported at that line. One on the Cpp2 line, or
+// a macro use without a `;`, is not.
+// expect-error: (13,1): error: a Cpp1 attribute or specifier ends this line, so it applies to the next Cpp1 declaration, not to the Cpp2 declaration after it
+// expect-error: (16,1): error: a Cpp1 attribute or specifier ends this line, so it applies to the next Cpp1 declaration, not to the Cpp2 declaration after it
+// expect-error: (19,8): error: a Cpp1 attribute or specifier ends this line, so it applies to the next Cpp1 declaration, not to the Cpp2 declaration after it
+#include <iostream>
+#define DECLARE(n) inline int n() { return 1; }
+DECLARE(one)
+ok: () -> int = 2;
+[[deprecated]]
+f: () -> int = 1;
+int g() { return 2; }
+static // internal
+
+h: () -> int = 3;
+       extern "C"
+k: () -> int = 4;
+main: () = std::cout << f() << g() << h() << k() << ok() << one() << "\n";

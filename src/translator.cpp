@@ -289,6 +289,8 @@ translation_result translator::translate_source(const std::string& source_data,
     result.diagnostics = validate_preprocessor(source);
     auto braces = validate_cpp1_braces(source);
     result.diagnostics.insert(result.diagnostics.end(), braces.begin(), braces.end());
+    auto line_ends = validate_cpp1_line_ends(source);
+    result.diagnostics.insert(result.diagnostics.end(), line_ends.begin(), line_ends.end());
     const auto source_checks = result.diagnostics.size();
     auto all_tokens = token_list{};
     auto program = ir_program{};

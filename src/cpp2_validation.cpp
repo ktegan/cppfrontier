@@ -1669,6 +1669,48 @@ auto validate_cpp1_braces(const source_text& source) -> std::vector<diagnostic> 
     return diagnostics;
 }
 
+auto validate_cpp1_line_ends(const source_text& source) -> std::vector<diagnostic> {
+    auto diagnostics = std::vector<diagnostic>{};
+    auto scanner = detail::line_scanner{};
+    // The code of the last Cpp1 code line, with a literal as `"` and a space
+    // for what separates two lexemes, and where it begins.
+    auto code = std::string{};
+    auto begin = source_position{};
+    const auto& lines = source.lines();
+    for (auto index = std::size_t{0}; index < lines.size(); ++index) {
+        const auto& line = lines[index];
+        auto line_code = std::string{};
+        auto first = std::size_t{0};
+        auto previous_end = std::size_t{0};
+        scanner.scan(line.text, [&](std::size_t at, std::size_t end, detail::lexeme_kind kind) {
+            if (line_code.empty()) first = at;
+            else if (at > previous_end) line_code += ' ';
+            line_code += kind == detail::lexeme_kind::none ? line.text[at] : '"';
+            previous_end = end;
+        });
+        if (line_code.empty()) continue;
+        if (line.category == source_category::cpp2 && !code.empty()) {
+            const auto word_begin = code.find_last_not_of(
+                "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_");
+            const auto word = std::string_view{code}.substr(
+                word_begin == std::string::npos ? 0 : word_begin + 1);
+            constexpr auto specifiers = std::array<std::string_view, 13>{
+                "static", "inline", "extern", "constexpr", "consteval", "constinit",
+                "thread_local", "virtual", "explicit", "friend", "mutable", "register", "typedef"};
+            if (code.ends_with("]]") || code.ends_with("extern \"") ||
+                std::ranges::find(specifiers, word) != specifiers.end()) {
+                diagnostics.push_back({"cpp1-specifier", diagnostic_severity::error, {begin, begin},
+                                       "a Cpp1 attribute or specifier ends this line, so it "
+                                       "applies to the next Cpp1 declaration, not to the Cpp2 "
+                                       "declaration after it"});
+            }
+        }
+        code = line.category == source_category::cpp1 ? line_code : std::string{};
+        begin = {static_cast<std::uint32_t>(index + 1), static_cast<std::uint32_t>(first + 1)};
+    }
+    return diagnostics;
+}
+
 auto validate_expression(const token_list& tokens, const experiment_set& experiments,
                          std::vector<diagnostic>& diagnostics) -> void;
 

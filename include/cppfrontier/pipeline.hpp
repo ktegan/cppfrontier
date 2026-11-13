@@ -76,6 +76,10 @@ inline constexpr auto chain_links_per_level = 4;
 // A `}` in Cpp1 code that closes no `{`.
 [[nodiscard]] auto validate_cpp1_braces(const source_text& source) -> std::vector<diagnostic>;
 
+// A Cpp1 line ending in an attribute or a specifier, such as `[[nodiscard]]`
+// or `static`, that a Cpp2 declaration follows, which it would not apply to.
+[[nodiscard]] auto validate_cpp1_line_ends(const source_text& source) -> std::vector<diagnostic>;
+
 // Unmatched `#else` and `#endif` lines.
 [[nodiscard]] auto validate_preprocessor(const source_text& source) -> std::vector<diagnostic>;
 
