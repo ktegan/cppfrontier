@@ -5738,6 +5738,26 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 names = signature_names(value);
             }
             else if (is_deferred_object(value)) add_type_names(value.type, names);
+            // Whether a mention of `constant`'s name in `value` may name it: one
+            // that lookup found names what it found.
+            const auto names_constant = [&](const ir_declaration& constant) {
+                auto first = std::lower_bound(identifiers.begin(), identifiers.end(),
+                    at(value.span.begin), [&](const auto* token, const auto& position) {
+                        return at(token->span.begin) < position;
+                    });
+                for (; first != identifiers.end() && at((*first)->span.begin) <= source_end(value);
+                     ++first) {
+                    const auto& text = (*first)->text;
+                    const auto separator = text.rfind("::");
+                    if ((separator == std::string::npos ? text : text.substr(separator + 2)) !=
+                        constant.name) {
+                        continue;
+                    }
+                    const auto found = referenced.find(at((*first)->span.begin));
+                    if (found == referenced.end() || found->second == constant.symbol) return true;
+                }
+                return false;
+            };
             const auto keeps_after = [&](std::string_view name) {
                 const auto separator = name.rfind("::");
                 const auto [first, last] = in_namespace.equal_range(
@@ -5746,7 +5766,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                     const auto& constant = *entry.second;
                     return constant.kind == declaration_kind::object &&
                         constant.span.begin.line > value.span.begin.line &&
-                        cpp1_between(value.span.begin.line, constant.span.begin.line, constant);
+                        cpp1_between(value.span.begin.line, constant.span.begin.line, constant) &&
+                        names_constant(constant);
                 });
             };
             if (std::ranges::any_of(names, keeps_after)) {

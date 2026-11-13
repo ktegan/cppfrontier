@@ -3,9 +3,14 @@
 // line or directive stays after it, so a function or object whose declaration
 // names that constant earlier, in a parameter type, a default argument or a
 // result type, is first declared at its definition, after the constant, and so
-// is one whose declaration names that function.
+// is one whose declaration names that function. `plain` names the `k` before
+// it, not the later `legacy_ns::k`, so it is declared in place, before
+// `holder`, whose initializer calls it.
 #include <iostream>
 #include <array>
+plain: (x: int = k) -> int = x;
+k: int == 1;
+holder: type = { public v: int = plain(); }
 arr: std::array<int, M::kk> = ();
 use_pk: (a: std::array<int, pk>, b: std::array<int, pp>) -> int = a.size() * 10 + b.size();
 M: namespace = {
@@ -18,6 +23,7 @@ M: namespace = {
     kk: int == SEVEN;
 }
 namespace legacy { constexpr int base = 2; }
+legacy_ns: namespace = { k: int == legacy::base; }
 pk: int == legacy::base;
 #pragma GCC diagnostic push
 pp: int == 3;
@@ -25,5 +31,6 @@ pp: int == 3;
 main: () = {
     a: std::array<int, 7> = ();
     std::cout << arr.size() << " " << M::early() << " " << M::later() << " " << M::sized(a)
-              << " " << use_pk(std::array<int, 2>(), std::array<int, 3>()) << "\n";
+              << " " << use_pk(std::array<int, 2>(), std::array<int, 3>()) << " " << holder().v
+              << legacy_ns::k << "\n";
 }
