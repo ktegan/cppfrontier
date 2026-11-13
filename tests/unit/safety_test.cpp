@@ -1411,3 +1411,32 @@ TEST_CASE("a local of deduced type spelled with a type takes its initializer's p
     // A parameter of deduced type has no initializer to follow.
     CHECK(lines("f: (q: _, r: _) -> _ = q + r;\ng: (q: _) = q++;\n").empty());
 }
+
+TEST_CASE("a pointer member is found through an object of a const, qualified or specialized type",
+          "[safety][pointers][hunt]") {
+    const auto lines = [](const std::string& source) {
+        auto result = std::string{};
+        for (const auto& issue : cppfrontier::translator{}.translate_source(source).diagnostics) {
+            if (issue.code == "pointer-arithmetic") {
+                result += std::to_string(issue.span.begin.line) + " ";
+            }
+        }
+        return result;
+    };
+    CHECK(lines("A: namespace = {\n"
+                "    S: type = { public p: *int; operator=: (out this, q: *int) = { p = q; } }\n"
+                "}\n"
+                "T: <U> type = { public p: *U; operator=: (out this, q: *U) = { p = q; } }\n"
+                "main: () = {\n"
+                "    x := 1;\n"
+                "    a: A::S = (x&);\n    _ = a.p + 1;\n"
+                "    b: const A::S = (x&);\n    _ = b.p[1];\n"
+                "    c := :T<int> = (x&);\n    _ = c.p - 1;\n"
+                "}\n") == "8 10 12 ");
+    // A type of `std` is not the type of that name declared here.
+    CHECK(lines("pair: <A, B> type = {\n"
+                "    public first: *int;\n"
+                "    operator=: (out this, q: *int) = { first = q; }\n"
+                "}\n"
+                "main: () = { s: std::pair<int, int> = (1, 2); _ = s.first + 1; }\n").empty());
+}

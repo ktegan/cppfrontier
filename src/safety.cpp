@@ -2490,14 +2490,23 @@ private:
     }
 
     // The data member `index` names in `object.member`, when `object` is
-    // declared with a type that is one type with that member.
+    // declared with a type, possibly const, qualified or a template's
+    // specialization, whose name is that of one type with that member; no
+    // type of `std` is declared here.
     auto member_referenced(std::size_t index) const -> const symbol* {
         const auto* object = referenced(index - 2);
-        if (object == nullptr || object->kind != declaration_kind::object ||
-            object->type.kind != type_kind::name) {
+        if (object == nullptr || object->kind != declaration_kind::object) return nullptr;
+        const auto type = value_type(*object);
+        const auto* core = &type;
+        while (core->kind == type_kind::constant && !core->children.empty()) {
+            core = &core->children.front();
+        }
+        if (core->kind != type_kind::name || core->components.empty() ||
+            core->components.front().identifier == "std") {
             return nullptr;
         }
-        const auto found = members_.find({object->type.text, std::string{name_text(index)}});
+        const auto found = members_.find({core->components.back().identifier,
+                                          std::string{name_text(index)}});
         return found == members_.end() ? nullptr : found->second;
     }
 
