@@ -485,9 +485,15 @@ auto entry_captures(const token_list& body) -> entry_capture_set {
 // Whether the tokens [begin, end) of `body` are in a pack expansion there: in
 // an item of an enclosing bracket or block, delimited by `,` or `;`, that holds
 // a `...` outside nested brackets, as in `f(x...)`, `(... + x)` and
-// `sizeof...(x)`. Each round reads one enclosing bracket, whose other items
+// `sizeof...(x)`, or in a comma fold, a bracket with a `...` item, as
+// `(f(x), ...)`. Each round reads one enclosing bracket, whose other items
 // are not in the item.
 auto in_expansion(const token_list& body, std::size_t begin, std::size_t end) -> bool {
+    const auto fold = [&](std::size_t at) {
+        return body[at].text == "..." && at > 0 && at + 1 < body.size() &&
+            (body[at - 1].text == "(" || body[at - 1].text == ",") &&
+            (body[at + 1].text == ")" || body[at + 1].text == ",");
+    };
     for (;;) {
         auto found = false;
         auto left = begin;
@@ -497,7 +503,7 @@ auto in_expansion(const token_list& body, std::size_t begin, std::size_t end) ->
             if (is_close_bracket(text)) ++depth;
             else if (detail::is_open_bracket(text) && depth-- == 0) break;
             else if (depth == 0 && (text == "," || text == ";")) in_item = false;
-            else if (depth == 0 && in_item && text == "...") found = true;
+            else if (depth == 0 && (in_item || fold(left - 1)) && text == "...") found = true;
         }
         auto right = end;
         in_item = true;
@@ -506,7 +512,7 @@ auto in_expansion(const token_list& body, std::size_t begin, std::size_t end) ->
             if (detail::is_open_bracket(text)) ++depth;
             else if (is_close_bracket(text) && depth-- == 0) break;
             else if (depth == 0 && (text == "," || text == ";")) in_item = false;
-            else if (depth == 0 && in_item && text == "...") found = true;
+            else if (depth == 0 && (in_item || fold(right)) && text == "...") found = true;
         }
         if (found) return true;
         if (left == 0 || right == body.size()) return false;
@@ -542,8 +548,13 @@ public:
                 scan = {at, false};
             }
             else if (text == "," || text == ";") {
-                // The other items of the bracket are not in the item.
-                scan = {opens.empty() ? std::nullopt : std::optional{opens.back()}, false};
+                // The other items of the bracket are not in the item, but a
+                // `...` item makes it a comma fold.
+                const auto fold = text == "," && at >= 2 &&
+                    (left_[at - 1].scan.fold ||
+                     (body[at - 1].text == "..." &&
+                      (body[at - 2].text == "(" || body[at - 2].text == ",")));
+                scan = {opens.empty() ? std::nullopt : std::optional{opens.back()}, false, fold};
             }
             else {
                 if (at > 0) scan = left_[at - 1].scan;
@@ -558,6 +569,7 @@ public:
     auto push(const token& value) -> void {
         const auto& text = value.text;
         const auto at = right_.size();
+        pushed_.push_back(text == "..." ? '.' : text == "," || text == ")" ? ',' : ' ');
         auto scan = segment{};
         if (detail::is_open_bracket(text)) {
             if (!closes_.empty()) {
@@ -570,7 +582,10 @@ public:
             scan = {at, false};
         }
         else if (text == "," || text == ";") {
-            scan = {closes_.empty() ? std::nullopt : std::optional{closes_.back()}, false};
+            const auto fold = text == "," && at >= 2 &&
+                (right_[at - 1].scan.fold ||
+                 (pushed_[at - 1] == '.' && pushed_[at - 2] == ','));
+            scan = {closes_.empty() ? std::nullopt : std::optional{closes_.back()}, false, fold};
         }
         else {
             if (at > 0) scan = right_[at - 1].scan;
@@ -590,11 +605,13 @@ public:
 private:
     static constexpr auto never = std::numeric_limits<std::size_t>::max();
 
-    // One round's read from a token: the bracket that ends it, if any, and
-    // whether it finds a `...` in the item.
+    // One round's read from a token: the bracket that ends it, if any,
+    // whether it finds a `...` in the item, and whether one is an item of the
+    // bracket on that side, as in a comma fold.
     struct segment final {
         std::optional<std::size_t> stop;
         bool found = false;
+        bool fold = false;
     };
     // The rounds of a search from a token: the first that finds a `...`, and
     // the one that reaches the end.
@@ -610,14 +627,17 @@ private:
     // The rounds of a search whose first round reads `scan` and whose next
     // begins with `next`, or at the end when that is null.
     static auto rounds(const segment& scan, const progress* next) -> progress {
-        if (!scan.stop) return {scan.found ? 1 : never, 1};
+        const auto found = scan.found || scan.fold;
+        if (!scan.stop) return {found ? 1 : never, 1};
         const auto rest = next != nullptr ? *next : progress{};
-        return {scan.found ? 1 : rest.found == never ? never : rest.found + 1, rest.end + 1};
+        return {found ? 1 : rest.found == never ? never : rest.found + 1, rest.end + 1};
     }
 
     std::vector<position> left_;
     std::vector<position> right_;
     std::vector<std::size_t> closes_;
+    // Each pushed token as '.' for `...`, ',' for `,` or `)`, and ' ' otherwise.
+    std::vector<char> pushed_;
 };
 
 // Whether the postfix expression ending just before the `$` at `position`

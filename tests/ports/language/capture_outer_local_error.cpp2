@@ -2,14 +2,16 @@
 // expression is written, so in a function expression nested in another, a
 // capture of a parameter or local of a function outside the outer expression
 // is an error that shows how to capture it into the outer expression first,
-// also in an interpolation, and for a pack as a tuple of its elements.
+// also in an interpolation, for a pack as a tuple of its elements, and for
+// `that`, which cannot be declared again, as the value captured.
 // A member, a compile-time constant and a name the outer expression declares
 // may be captured. Upstream emits the capture, which does not compile.
-// expect-error: (17,43): error: 'a' is declared in a function outside the function expression where this '$' capture is evaluated - capture it there first, as 'a := a$;'
-// expect-error: (18,61): error: 'y' is declared in a function outside
-// expect-error: (22,23): error: 'y' is declared in a function outside
-// expect-error: (24,27): error: 'e' is declared in a function outside
-// expect-error: (32,24): error: 'xs' is declared in a function outside the function expression where this '$' capture is evaluated - capture it there first, as 'xs_tuple := std::tuple(xs$...);'
+// expect-error: (19,43): error: 'a' is declared in a function outside the function expression where this '$' capture is evaluated - capture it there first, as 'a := a$;'
+// expect-error: (20,61): error: 'y' is declared in a function outside
+// expect-error: (24,23): error: 'y' is declared in a function outside
+// expect-error: (26,27): error: 'e' is declared in a function outside
+// expect-error: (34,24): error: 'xs' is declared in a function outside the function expression where this '$' capture is evaluated - capture it there first, as 'xs_tuple := std::tuple(xs$...);'
+// expect-error: (40,63): error: 'that' is declared in a function outside the function expression where this '$' capture is evaluated - capture the value there first, as 'value := (that.m)$;'
 Box: type = {
     public m: int = 4;
     get: (this) -> int = (:() = (:() = m$;);)()();
@@ -31,4 +33,9 @@ main: () = {
 pack: <Ts...: type> (xs...: Ts) = {
     k := :() = (:() = (xs$ + ...););
     _ = k;
+}
+C: type = {
+    public m: int = 1;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { m = (:() = (:() -> int = (that.m)$;);)()(); }
 }

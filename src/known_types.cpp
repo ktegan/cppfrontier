@@ -454,7 +454,10 @@ auto known_types::constructors(const known_type& type, std::size_t arguments,
             !(assigns && is_value_set_assignment(*function));
     });
     result.constructs = true;
-    if (arguments == 1 && uncopied_.contains(declared->symbol)) result.copied = declared;
+    if (arguments == 1) {
+        result.constructed = declared;
+        result.implicitly_copied = uncopied_.contains(declared->symbol);
+    }
     return viable(result, arguments);
 }
 
