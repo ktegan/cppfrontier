@@ -27,11 +27,13 @@ namespace cppfrontier {
 using lowering_detail::line_text;
 
 // The function body `output` that keeps statements on their source lines, the
-// line at its end, and where the function begins.
+// line at its end, where the function begins, and whether it is generated, so
+// its generated statements are on its line.
 struct line_anchor final {
     const line_text* output = nullptr;
     lowering_detail::line_counter lines;
     source_position function;
+    bool generated = false;
 };
 
 // The options for the expressions at the current point, with the state of the
@@ -1061,14 +1063,16 @@ auto place_on_line(line_anchor& anchor, line_text& output, std::uint32_t line) -
 
 // The source line of `statement` if `output` is the function body that
 // `options` keeps on its source lines, else 0. A generated statement, at a
-// generated column or where its function begins, has no source line of its own.
+// generated column or where its function begins, has no source line of its own:
+// in a generated function it is on the function's line.
 auto kept_line(const lowering_options& options, const line_text& output,
                const statement& statement) -> std::uint32_t {
     const auto* anchor = options.anchor;
     const auto begin = statement.span.begin;
-    if (anchor == nullptr || anchor->output != &output || begin.column >= generated_column ||
+    if (anchor == nullptr || anchor->output != &output) return 0;
+    if (begin.column >= generated_column ||
         (begin.line == anchor->function.line && begin.column == anchor->function.column)) {
-        return 0;
+        return anchor->generated ? anchor->function.line : 0;
     }
     return begin.line;
 }
@@ -2938,15 +2942,17 @@ auto append_pieces(line_anchor& anchor, line_text& output, const line_pieces& pi
     }
 }
 
-// The source line of `position` in `declaration`, or 0 for a generated one,
-// at a generated column or where a generated declaration begins. A member
-// generated from a written one, as the assignment from `(out this, x)`,
-// shares its statements and their lines.
+// The source line of `position` in `declaration`. A generated position, at a
+// generated column or where a generated declaration begins, is on the line of
+// a generated declaration and on none (0) in a written one. A member generated
+// from a written one, as the assignment from `(out this, x)`, shares its
+// statements and their lines.
 auto own_line(const ir_declaration& declaration, source_position position) -> std::uint32_t {
-    return position.column >= generated_column ||
-            (declaration.is_generated && position.line == declaration.span.begin.line &&
-             position.column == declaration.span.begin.column)
-        ? 0 : position.line;
+    const auto generated = position.column >= generated_column ||
+        (declaration.is_generated && position.line == declaration.span.begin.line &&
+         position.column == declaration.span.begin.column);
+    if (!generated) return position.line;
+    return declaration.is_generated ? declaration.span.begin.line : 0;
 }
 
 // The source line of the statement `source` of `declaration`, or 0 for none
@@ -3512,7 +3518,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         }
         auto body = line_text{result + (contracts || declaration.function_statements
                                              ? " {\n" : " { ")};
-        auto anchor = line_anchor{&body, {declaration.span.begin.line}, declaration.span.begin};
+        auto anchor = line_anchor{&body, {declaration.span.begin.line}, declaration.span.begin, declaration.is_generated};
         body += postcondition_guard(declaration);
         add_function_contracts(declaration, false, anchor, body, expression_options);
         add_function_contracts(declaration, true, anchor, body, expression_options);
@@ -3684,7 +3690,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         if (declaration.function_statements) {
             auto body = line_text{result};
             auto anchor = line_anchor{&body, {declaration.span.begin.line},
-                                      declaration.span.begin};
+                                      declaration.span.begin, declaration.is_generated};
             append_pieces(anchor, body, initialization.pieces, "    ");
             body += " {\n";
             if (const auto prolog = function_prolog(declaration); !prolog.empty()) {
@@ -3786,17 +3792,17 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 // The prefix follows the `{ ` on the declaration's line.
                 prefix = line_text{"\n" + postcondition_guard(declaration)};
                 auto anchor = line_anchor{&prefix, {declaration.span.begin.line},
-                                          declaration.span.begin};
+                                          declaration.span.begin, declaration.is_generated};
                 if (!initialization.checked) {
                     add_function_contracts(declaration, false, anchor, prefix,
                                            expression_options_with_out);
                 }
                 add_function_contracts(declaration, true, anchor, prefix,
                                        expression_options_with_out);
-                if (const auto begin = declaration.body.position_of(0);
-                    !declaration.is_generated && begin && begin->column < generated_column) {
-                    place_on_line(anchor, prefix, begin->line);
-                }
+                const auto begin = declaration.body.position_of(0);
+                const auto line = begin ? own_line(declaration, *begin)
+                    : declaration.is_generated ? declaration.span.begin.line : 0;
+                if (line != 0) place_on_line(anchor, prefix, line);
                 prefix += "    " + prolog + (prolog.empty() ? "" : " ");
             }
             // A body on a later line than the signature's end begins on its line.

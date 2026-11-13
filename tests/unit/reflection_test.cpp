@@ -1108,9 +1108,10 @@ TEST_CASE("@hashable combines member hashes", "[reflection][hashable]") {
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
     CHECK(result.cpp1.find("auto hash() const& -> std::size_t") != std::string::npos);
-    CHECK(result.cpp1.find("cpp2::hash_combine(ret, base::hash());\n"
-                           "    cpp2::hash_combine(ret, std::hash<cpp2::i32>()((*this).i));\n"
-                           "    cpp2::hash_combine(ret, std::hash<std::string>()((*this).j));\n"
+    // Each generated statement is on the type's line.
+    CHECK(result.cpp1.find("cpp2::hash_combine(ret, base::hash());\n#line 2\n"
+                           "    cpp2::hash_combine(ret, std::hash<cpp2::i32>()((*this).i));\n#line 2\n"
+                           "    cpp2::hash_combine(ret, std::hash<std::string>()((*this).j));\n#line 2\n"
                            "    return ret;") != std::string::npos);
     CHECK(result.cpp1.find(": base{1}") != std::string::npos);
     CHECK(compile_check(result.cpp1));

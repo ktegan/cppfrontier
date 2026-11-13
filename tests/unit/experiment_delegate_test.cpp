@@ -58,14 +58,18 @@ TEST_CASE("@delegate forwards the public functions of a member's type", "[experi
     const auto& cpp1 = result.cpp1;
     // The same signature, `this` passing style and return type as the original.
     CHECK(contains(cpp1, "auto Service::log(cpp2::impl::in<std::string> s) const& -> void  {\n"
+                         "#line 14\n"
                          "    (*this).inner.log(s);\n}"));
     CHECK(contains(cpp1, "auto Service::set_level(cpp2::impl::in<int> l)& -> void  {\n"
+                         "#line 14\n"
                          "    (*this).inner.set_level(l);\n}"));
     CHECK(contains(cpp1, "[[nodiscard]] auto Service::take(std::string&& s) const& -> std::string  {\n"
+                         "#line 14\n"
                          "    return (*this).inner.take(CPP2_FORWARD(s));\n}"));
     CHECK(contains(cpp1, "auto Service::twice(auto const& x) const& -> decltype(auto) "
                          "{ return (*this).inner.twice(x); }"));
     CHECK(contains(cpp1, "auto Service::bump(int& n) const& -> void  {\n"
+                         "#line 14\n"
                          "    (*this).inner.bump(n);\n}"));
     // A function the type already has is kept; private functions and operators
     // are not forwarded.
@@ -220,7 +224,7 @@ TEST_CASE("@delegate forwards through this, with the source's types and template
     REQUIRE_FALSE(result.has_errors());
     const auto& cpp1 = result.cpp1;
     CHECK(contains(cpp1, "auto Service::add(cpp2::impl::in<::lib::Counter::Kind> counter)& "
-                         "-> void  {\n    (*this).counter.add(counter);\n}"));
+                         "-> void  {\n#line 11\n    (*this).counter.add(counter);\n}"));
     CHECK(contains(cpp1, "auto Service::at(cpp2::impl::in<::lib::Point> p) const& -> ::lib::Point"));
     CHECK(contains(cpp1, "auto Service::pair() const& -> ::lib::Counter::pair_ret"));
     CHECK(contains(cpp1, "return (*this).counter.template conv<T>();"));
