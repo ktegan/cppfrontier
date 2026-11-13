@@ -1,0 +1,14 @@
+// Source: metafunctions.md "ordered" and "union": an ordered metafunction
+// compares a type memberwise unless it has an operator<=> with a body, and a
+// @union's alternatives share storage, so a @union is ordered only by a
+// written comparison, in either order. Upstream emits Cpp1 that does not
+// compile once the types are compared.
+// expect-error: (10,1): error: a @union cannot be @ordered without an operator<=> with a body: its alternatives share storage, which a memberwise comparison cannot read
+// expect-error: (11,1): error: a @union cannot be @value without an operator<=> with a body: its alternatives share storage, which a memberwise comparison cannot read
+// expect-error: (12,1): error: a @union cannot be @weakly_ordered without an operator<=> with a body: its alternatives share storage, which a memberwise comparison cannot read
+// expect-error: (13,1): error: a @union cannot be @partially_ordered_value without an operator<=> with a body: its alternatives share storage, which a memberwise comparison cannot read
+first: @union @ordered type = { a: int; b: std::string; }
+second: @value @union type = { a: int; b: std::string; }
+third: @union @weakly_ordered type = { a: int; b: std::string; operator<=>: (this, that) -> std::weak_ordering; }
+fourth: @union @partially_ordered_value type = { a: int; b: double; }
+main: () = { }

@@ -2183,32 +2183,44 @@ auto ordering_of(std::string_view metaclass) -> std::string_view {
 // `@ordered` and its variants: a user-written `operator<=>` must return the
 // category; otherwise a defaulted memberwise one is generated. A written one
 // with a body, which Cpp1 gives no `==`, gets an `operator==` from it unless
-// one is written, so the type has every comparison.
+// one is written, so the type has every comparison. A `@union`, whose
+// alternatives share storage, cannot be compared memberwise. Returns false
+// if the type is rejected.
 auto apply_ordered(ir_program& program, ir_declaration& declaration, std::string_view name,
                    const experiment_set& experiments, std::vector<diagnostic>& diagnostics)
-    -> void {
+    -> bool {
     const auto ordering = ordering_of(name);
     auto has_spaceship = false;
     auto has_equality = false;
     auto needs_equality = false;
+    auto memberwise = true;
     for (const auto& member : declaration.members) {
         if (member.kind != declaration_kind::function) continue;
         has_equality = has_equality || member.name == "operator==";
         if (member.name != "operator<=>") continue;
         has_spaceship = true;
-        needs_equality = needs_equality || !member.body.empty() || member.function_statements;
+        const auto has_body = !member.body.empty() || member.function_statements;
+        needs_equality = needs_equality || has_body;
+        memberwise = memberwise && !has_body;
         // As upstream, any return type spelled with the category is accepted.
         if (member.type.text.find(ordering) == std::string::npos) {
             member_error(diagnostics, declaration, name, member, "ordered-return-type",
                          "operator<=> must return std::" + std::string{ordering});
         }
     }
+    if (memberwise && has_metaclass(declaration, "union")) {
+        diagnostics.push_back({
+            "ordered-union", diagnostic_severity::error, declaration.span,
+            "a @union cannot be @" + std::string{name} + " without an operator<=> with a "
+            "body: its alternatives share storage, which a memberwise comparison cannot read"});
+        return false;
+    }
     if (needs_equality && !has_equality) {
         add_generated_members(program, declaration,
                               "operator==: (this, that) -> bool = (this <=> that) == 0;",
                               experiments, diagnostics);
     }
-    if (has_spaceship) return;
+    if (has_spaceship) return true;
     auto spaceship = ir_declaration{};
     spaceship.kind = declaration_kind::function;
     spaceship.name = "operator<=>";
@@ -2222,6 +2234,7 @@ auto apply_ordered(ir_program& program, ir_declaration& declaration, std::string
         parameter{passing_style::in, parse_type(declaration.name), "that"},
     };
     add_member(program, declaration, std::move(spaceship));
+    return true;
 }
 
 // `@hashable`: `hash()` combines the hash of each base and data member.
@@ -2853,8 +2866,10 @@ auto apply_adt(metafunction_context& context) -> void {
 }
 
 auto apply_ordered_value(metafunction_context& context) -> void {
-    apply_ordered(context.program, context.type, context.name, context.experiments,
-                  context.diagnostics);
+    if (!apply_ordered(context.program, context.type, context.name, context.experiments,
+                       context.diagnostics)) {
+        return;
+    }
     if (context.name.ends_with("value")) {
         apply_basic_value(context.program, context.type, context.name, context.diagnostics);
     }
