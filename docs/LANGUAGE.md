@@ -617,7 +617,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   postcondition. `sizeof...(xs)$` is one value. A function expression
   captures each element only when it expands the capture, in an item of a
   list, block or fold that holds a `...`, as in `f(xs$...)`, `(... + xs$)` or
-  `sizeof...(xs$)`, but not in another item, as `xs$` in `f(xs$, ys...)`;
+  `sizeof...(xs$)`, or in a comma fold, `(f(xs$), ...)`, but not in another
+  item, as `xs$` in `f(xs$, ys...)`;
   otherwise it is the pattern of an expansion around it,
   `(:() = xs$ * 2;() + ...)`, and captures one element, `_0 = xs`, so
   `(:() = f(xs$, xs$...);(), ...)` captures `_0 = xs` and `..._1 = xs`.
