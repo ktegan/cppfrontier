@@ -2559,6 +2559,7 @@ private:
                 const auto token = text(index);
                 if (token == "(" || token == "[" || token == "<") ++depth;
                 else if (token == ")" || token == "]" || token == ">") --depth;
+                else if (token == ">>") depth -= 2;
                 if (depth < 0 || token.empty() ||
                     (depth == 0 && (token == "," || token == ";" || token == "{"))) {
                     return result;
