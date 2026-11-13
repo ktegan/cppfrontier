@@ -1485,6 +1485,10 @@ these differences.
   splices the next line onto it, so that line keeps its category. Upstream
   splices only directives, so a declaration after a splice inside a Cpp1
   string becomes Cpp2.
+- A Cpp1 line ending in an attribute, a specifier or `extern "C"` before a
+  Cpp2 declaration, `[[deprecated]]` or `static` on the line above
+  `f: () -> int = 1;`, is `cpp1-specifier`; upstream emits it before the next
+  Cpp1 declaration, which it then applies to.
 
 ## Experiments
 

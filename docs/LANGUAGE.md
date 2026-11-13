@@ -1304,6 +1304,10 @@ leaves open.
   `foo` when `#define DECLARE_FOO struct foo { };` defines it. A Cpp1 line
   that names a macro pasting tokens, as `#define DECLARE(n) struct n##_t { };`
   does, may declare any name, as an `#include` may.
+- **Cpp1 line ends.** A Cpp1 line that ends in an attribute (`]]`), a
+  specifier such as `static`, `inline` or `constexpr`, or `extern "C"`, and
+  that a Cpp2 declaration follows, is `cpp1-specifier`: the Cpp2 declaration
+  is emitted apart from it, so it would apply to the next Cpp1 declaration.
 - **Directives in Cpp2.** A line inside a Cpp2 declaration is Cpp2, so a
   preprocessor directive or an `import` there is diagnosed at that line.
 - **Nested Cpp2.** A Cpp2 declaration nested in a Cpp1 body is left to the
