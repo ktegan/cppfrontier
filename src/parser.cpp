@@ -179,6 +179,22 @@ private:
             (after_statement && token_at(index_ + 1).text == "=");
     }
 
+    // A member that does not begin with a name. An escaped name, as the
+    // enumerator `__identifier__delete;`, is a word Cpp1 reserves.
+    auto diagnose_member_name() -> void {
+        const auto& word = token_at(index_);
+        if (!word.escaped_identifier) {
+            add_diagnostic("invalid-member-start", word.span,
+                           "member declaration must begin with a name");
+        }
+        else {
+            add_diagnostic("cpp1-keyword-name", word.span, word.text == "that"
+                ? "'that' names the source object of a copy or move, so it cannot be "
+                  "declared as a name"
+                : "'" + word.text + "' is a Cpp1 keyword, so it cannot be declared as a name");
+        }
+    }
+
     // An operator Cpp2 cannot declare is diagnosed and skipped, through its
     // body: a Cpp1 conversion function `operator T`, `operator new`,
     // `operator delete`, `operator co_await`, and a literal operator `operator "" _x`.
@@ -935,8 +951,7 @@ private:
                 }
                 if (at_eof() || is_unnamed_member(index_) ||
                     (!is_declaration_name(token_at(index_)) && token_at(index_).text != "this")) {
-                    add_diagnostic("invalid-member-start", token_at(index_).span,
-                                   "member declaration must begin with a name");
+                    diagnose_member_name();
                     skip_member(before);
                     continue;
                 }
@@ -968,8 +983,7 @@ private:
             const auto is_base = token_at(index_).text == "this" &&
                 index_ + 1 < context_.token_count() && token_at(index_ + 1).text == ":";
             if (!is_base && (!is_declaration_name(token_at(index_)) || is_unnamed_member(index_))) {
-                add_diagnostic("invalid-member-start", token_at(index_).span,
-                               "member declaration must begin with a name");
+                diagnose_member_name();
                 skip_member(before);
                 continue;
             }
