@@ -280,6 +280,9 @@ auto categorize_lines(std::string_view text, const experiment_set& experiments)
     auto cpp1_comment = false;
     // The line that opened the block comment still open.
     auto comment_line = std::size_t{0};
+    // A block comment that a directive or an import opened is still open, so
+    // the next line continues it.
+    auto directive_comment = false;
     // The last Cpp1 code line ends with an operator, so the next continues it.
     auto cpp1_continues = false;
     auto braces = declaration_braces{};
@@ -304,7 +307,8 @@ auto categorize_lines(std::string_view text, const experiment_set& experiments)
         const auto code = scanned.has_code() ? line.substr(scanned.first_code) : view;
         auto category = source_category::cpp1;
 
-        const auto spliced_from_previous = spliced && !raw_string_at_line_start;
+        const auto spliced_from_previous =
+            (spliced && !raw_string_at_line_start) || directive_comment;
         // A directive after a line that ends in `;` outside the declaration's
         // braces follows it, though a `(` or `[` is left open in it.
         if (in_cpp2 && cpp2_braces == 0 && cpp2_last_code == ';' && !raw_string_at_line_start &&
@@ -315,7 +319,7 @@ auto categorize_lines(std::string_view text, const experiment_set& experiments)
         if (raw_string_at_line_start) {
             category = source_category::raw_string;
         }
-        else if (spliced) {
+        else if (spliced_from_previous) {
             category = lines.back().category;
         }
         else if (cpp2_comment) {
@@ -375,6 +379,8 @@ auto categorize_lines(std::string_view text, const experiment_set& experiments)
             cpp1_depth += scanned.depth_delta - std::min(0, cpp1_depth + scanned.lowest_depth);
         }
         cpp2_comment = category == source_category::cpp2 && state.in_block_comment;
+        directive_comment = state.in_block_comment &&
+            (category == source_category::preprocessor || category == source_category::import);
         if (state.in_block_comment && !comment_at_line_start) comment_line = lines.size();
         cpp1_comment = state.in_block_comment && !cpp2_comment &&
             (comment_at_line_start ? cpp1_comment : category != source_category::comment);

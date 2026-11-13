@@ -5014,3 +5014,23 @@ TEST_CASE("the leading Cpp1 includes precede the runtime's", "[pipeline][include
           at("#include \"x.h\"\n"));
     CHECK(at("#include \"x.h\"\n") < at("#include <vector>\n"));
 }
+
+TEST_CASE("a directive continues through a line splice and a block comment it opens",
+          "[pipeline][includes][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "#include <vector> /* a\n"
+        " b */\n"
+        "#define CHOOSE(c, a, b) if (c) a; \\\n"
+        "    else b;\n"
+        "#include \"x.h2\" /* c\n"
+        " d */ \n"
+        "main: () = { }\n");
+    REQUIRE_FALSE(result.has_errors());
+    CHECK(result.cpp1.find("#include <vector> /* a\n b */\n") != std::string::npos);
+    CHECK(result.cpp1.find("#include \"x.h\" /* c\n d */ \n") != std::string::npos);
+    auto options = cppfrontier::translation_options{};
+    options.pure_cpp2 = true;
+    CHECK_FALSE(cppfrontier::translator{}
+                    .translate_source("#include \"x.h2\" /* c\n d */\nmain: () = { }\n", options)
+                    .has_errors());
+}

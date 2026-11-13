@@ -1490,6 +1490,10 @@ these differences.
   splices the next line onto it, so that line keeps its category. Upstream
   splices only directives, so a declaration after a splice inside a Cpp1
   string becomes Cpp2.
+- A block comment that a directive or an import opens continues it to the
+  line that closes the comment, which is copied with it, as in
+  `#include <x> /* a` and ` b */` on the next line. Upstream drops a leading
+  directive's comment lines, which leaves the comment open.
 - A Cpp1 line ending in an attribute, a specifier or `extern "C"` before a
   Cpp2 declaration, `[[deprecated]]` or `static` on the line above
   `f: () -> int = 1;`, is `cpp1-specifier`; upstream emits it before the next

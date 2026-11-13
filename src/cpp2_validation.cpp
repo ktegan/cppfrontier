@@ -1606,7 +1606,10 @@ auto validate_preprocessor(const source_text& source) -> std::vector<diagnostic>
     auto seen_else = std::vector<bool>{false};
     const auto& lines = source.lines();
     for (auto index = std::size_t{0}; index < lines.size(); ++index) {
-        if (lines[index].category != source_category::preprocessor) continue;
+        if (lines[index].category != source_category::preprocessor ||
+            continues_line(source, index)) {
+            continue;
+        }
         auto directive = std::string_view{lines[index].text};
         const auto hash = directive.find('#');
         directive.remove_prefix(hash + 1);

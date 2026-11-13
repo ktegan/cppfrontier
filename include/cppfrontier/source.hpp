@@ -25,7 +25,8 @@ struct source_line final {
     // `#if`. Each branch counts braces from the depth at the `#if`, and the
     // first one's set the depth after the `#endif`, as if it were taken.
     bool in_later_branch = false;
-    // The line continues the one before it across a line splice.
+    // The line continues the one before it across a line splice, or a block
+    // comment that a directive or an import opens.
     bool spliced = false;
 };
 
@@ -70,7 +71,7 @@ private:
                                     const experiment_set& experiments = {})
     -> std::vector<source_line>;
 [[nodiscard]] auto category_name(source_category category) noexcept -> std::string_view;
-// Whether line `index` continues the line before it across a line splice.
+// Whether line `index` continues the line before it, as `source_line::spliced`.
 [[nodiscard]] auto continues_line(const source_text& source, std::size_t index) -> bool;
 [[nodiscard]] auto code_begin_index(const source_text& source) -> std::size_t;
 
