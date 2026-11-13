@@ -3,7 +3,8 @@
 // deduced from a known integer, `(copy i := big)`, and a capture of a known
 // integer, `big$` in a function expression or a postcondition, and a local
 // deduced from such a capture, `c := big$`, are known integers, so their
-// arithmetic is checked. A capture of a `double` is not.
+// arithmetic is checked, also where a nested function expression captures
+// that local, `c$`. A capture of a `double` is not.
 // flags: -experiment=checked-arithmetic
 I: type == i32;
 J: type == I;
@@ -30,6 +31,11 @@ main: () = {
         return :() -> i32 = k$ + 1;();
     };
     std::cout << n() << "\n";
+    p := :() -> i32 = {
+        c := big$;
+        return :() -> i32 = c$ + 1;();
+    };
+    std::cout << p() << "\n";
     x: i32 = big;
     bump(x);
     _ = x;
