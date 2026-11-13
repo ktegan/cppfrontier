@@ -8,6 +8,7 @@
 #include <cctype>
 #include <functional>
 #include <limits>
+#include <map>
 #include <numeric>
 #include <optional>
 #include <set>
@@ -484,25 +485,28 @@ auto entry_captures(const token_list& body) -> entry_capture_set {
 // Whether the tokens [begin, end) of `body` are in a pack expansion there: in
 // an item of an enclosing bracket or block, delimited by `,` or `;`, that holds
 // a `...` outside nested brackets, as in `f(x...)`, `(... + x)` and
-// `sizeof...(x)`.
+// `sizeof...(x)`. Each round reads one enclosing bracket, whose other items
+// are not in the item.
 auto in_expansion(const token_list& body, std::size_t begin, std::size_t end) -> bool {
     for (;;) {
         auto found = false;
         auto left = begin;
+        auto in_item = true;
         for (auto depth = 0; left > 0; --left) {
             const auto& text = body[left - 1].text;
             if (is_close_bracket(text)) ++depth;
             else if (detail::is_open_bracket(text) && depth-- == 0) break;
-            else if (depth == 0 && (text == "," || text == ";")) break;
-            else if (depth == 0 && text == "...") found = true;
+            else if (depth == 0 && (text == "," || text == ";")) in_item = false;
+            else if (depth == 0 && in_item && text == "...") found = true;
         }
         auto right = end;
+        in_item = true;
         for (auto depth = 0; right < body.size(); ++right) {
             const auto& text = body[right].text;
             if (detail::is_open_bracket(text)) ++depth;
             else if (is_close_bracket(text) && depth-- == 0) break;
-            else if (depth == 0 && (text == "," || text == ";")) break;
-            else if (depth == 0 && text == "...") found = true;
+            else if (depth == 0 && (text == "," || text == ";")) in_item = false;
+            else if (depth == 0 && in_item && text == "...") found = true;
         }
         if (found) return true;
         if (left == 0 || right == body.size()) return false;
@@ -515,9 +519,9 @@ auto in_expansion(const token_list& body, std::size_t begin, std::size_t end) ->
 // tokens left of the one being rewritten, which are as `body` has them, and
 // those `push`ed so far, the rewritten tokens right of it, nearest last.
 // Each search of `in_expansion` reads tokens on each side in rounds, each up
-// to a `,`, `;` or enclosing bracket, until a round finds a `...` or one side
-// reaches the end; each position keeps the round of its first `...` and of
-// its end, for a search that begins there.
+// to an enclosing bracket and finding a `...` before a `,` or `;`, until a
+// round finds one or one side reaches the end; each position keeps the round
+// of its first `...` and of its end, for a search that begins there.
 class expansion_finder final {
 public:
     explicit expansion_finder(const token_list& body) {
@@ -533,9 +537,13 @@ public:
                     opens.pop_back();
                 }
             }
-            else if (detail::is_open_bracket(text) || text == "," || text == ";") {
-                if (detail::is_open_bracket(text)) opens.push_back(at);
+            else if (detail::is_open_bracket(text)) {
+                opens.push_back(at);
                 scan = {at, false};
+            }
+            else if (text == "," || text == ";") {
+                // The other items of the bracket are not in the item.
+                scan = {opens.empty() ? std::nullopt : std::optional{opens.back()}, false};
             }
             else {
                 if (at > 0) scan = left_[at - 1].scan;
@@ -557,9 +565,12 @@ public:
                 closes_.pop_back();
             }
         }
-        else if (is_close_bracket(text) || text == "," || text == ";") {
-            if (is_close_bracket(text)) closes_.push_back(at);
+        else if (is_close_bracket(text)) {
+            closes_.push_back(at);
             scan = {at, false};
+        }
+        else if (text == "," || text == ";") {
+            scan = {closes_.empty() ? std::nullopt : std::optional{closes_.back()}, false};
         }
         else {
             if (at > 0) scan = right_[at - 1].scan;
@@ -579,8 +590,8 @@ public:
 private:
     static constexpr auto never = std::numeric_limits<std::size_t>::max();
 
-    // One round's read from a token: the `,`, `;` or bracket that ends it,
-    // if any, and whether it finds a `...` in the item.
+    // One round's read from a token: the bracket that ends it, if any, and
+    // whether it finds a `...` in the item.
     struct segment final {
         std::optional<std::size_t> stop;
         bool found = false;
@@ -1105,20 +1116,20 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
         // its first occurrence; one in a string interpolation has no place.
         // `sightings` orders the captures by their last sighting, which is
         // their first occurrence.
-        // Captures are the same when their tokens are, `keys` holding each one's.
+        // Captures are the same when their tokens are and both or neither are
+        // expanded, `keys` holding each one's.
         auto sightings = std::vector<std::size_t>{};
-        auto keys = std::unordered_map<std::string, std::size_t>{};
+        auto keys = std::map<std::pair<std::string, bool>, std::size_t>{};
         auto sighting = std::size_t{0};
         const auto capture_name = [&](const std::string& key, bool expanded,
                                       std::optional<source_position> begin = std::nullopt,
                                       const std::string* spelled = nullptr) {
             const auto& text = spelled != nullptr ? *spelled : key;
-            const auto found = keys.find(key);
+            const auto found = keys.find({key, expanded});
             if (found != keys.end()) {
                 const auto existing = expression.captures.begin() +
                     static_cast<std::ptrdiff_t>(found->second);
                 if (begin) existing->expression = parsed_expression{text, false, false, false, begin};
-                existing->expanded = existing->expanded || expanded;
                 sightings[static_cast<std::size_t>(existing - expression.captures.begin())] =
                     sighting++;
                 return existing->name;
@@ -1130,7 +1141,7 @@ auto extract(token_list& tokens, token_list& declarations, function_expression_r
             taken.insert(name);
             expression.captures.push_back(
                 {name, parsed_expression{text, false, false, false, begin}, expanded});
-            keys.try_emplace(key, expression.captures.size() - 1);
+            keys.try_emplace({key, expanded}, expression.captures.size() - 1);
             sightings.push_back(sighting++);
             return name;
         };
