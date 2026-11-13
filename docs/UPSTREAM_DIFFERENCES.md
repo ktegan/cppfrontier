@@ -1489,6 +1489,10 @@ these differences.
   Cpp2 declaration, `[[deprecated]]` or `static` on the line above
   `f: () -> int = 1;`, is `cpp1-specifier`; upstream emits it before the next
   Cpp1 declaration, which it then applies to.
+- A function whose return type is deduced and that a later Cpp1 line names
+  is defined where it appears when it names nothing declared after it, so
+  `auto n = twice(4);` after `twice: (x: int) -> _ = x * 2;` compiles;
+  upstream defines it with the other functions, after that line.
 - A Cpp2 declaration that names a macro is ordered as if it named the words
   of the macro's definition, so a constant that `#define TWICE_K (k * 2)`
   names is declared before a signature or initializer using `TWICE_K`;

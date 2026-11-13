@@ -5361,11 +5361,17 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     };
     // A hoisted constexpr function that names nothing declared later, such as
     // a type declared after it, is defined where it appears, so Cpp1 code after
-    // it, such as a `static_assert`, and constants can evaluate it. The others
-    // are defined with the other functions.
+    // it, such as a `static_assert`, and constants can evaluate it, as is one
+    // whose result type is deduced and that a later Cpp1 line names, so that
+    // line can call it. The others are defined with the other functions.
     auto is_defined_in_place = [&](const ir_declaration& declaration) {
-        return declaration.is_constexpr && is_hoisted_function(declaration) &&
-            !names_late(declaration, {}, &declaration);
+        const auto named_after = [&] {
+            const auto word = cpp1_words.find(declaration.name);
+            return word != cpp1_words.end() && word->second.back() > declaration.span.end.line;
+        };
+        return (declaration.is_constexpr ||
+                (deduced_runtime_names.contains(declaration.name) && named_after())) &&
+            is_hoisted_function(declaration) && !names_late(declaration, {}, &declaration);
     };
     // Likewise a constexpr member function that names nothing declared later is
     // defined in its type. Its body sees the types in its outermost enclosing

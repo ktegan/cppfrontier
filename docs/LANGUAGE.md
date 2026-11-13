@@ -188,7 +188,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   types those name too, since naming it may evaluate them: a type template
   constrained by `ok`, where `ok: <T> concept = fits<T>();`, follows the
   definition of a later `==` function `fits`, and so does a type holding a
-  `box<int>` where `box: <T, N: int = fits<T>()> type`.
+  `box<int>` where `box: <T, N: int = fits<T>()> type`. A namespace function
+  whose return type is deduced and that a later Cpp1 line names is defined
+  where it appears, so that line can call it, unless it names what is
+  declared after it, as a constexpr function is.
 - **Object aliases** are `constexpr` in a function, `inline constexpr` at
   namespace scope and `static constexpr` members at type scope. A typed one
   is list-initialized, `k: P == 4;` as `P k {4}`, as a typed object is.
