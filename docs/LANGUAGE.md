@@ -348,7 +348,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`int*`, `int const`, `const char*`, `int const* const`) is
   `cpp1-declarator`, with the Cpp2 spelling (`*int`, `const int`,
   `*const char`, `const *const int`); one that also has a `&` or `&&`
-  (`std::string const&`) is `cpp1-reference-type`.
+  (`std::string const&`) is `cpp1-reference-type`. After `is` or `as`, a
+  `*` with no operand after it, `p as int*`, is
+  `cpp1-declarator-after-is-as`.
 - **Template arguments** use Cpp2 type syntax: a Cpp1 declarator such as
   `T const` or `int*` is `cpp1-declarator-in-template-argument`. Since `Foo*`
   is a dereference in Cpp2 and `*Foo` the pointer type, a trailing `*` is
