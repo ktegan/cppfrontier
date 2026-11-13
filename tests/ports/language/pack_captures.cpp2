@@ -7,7 +7,9 @@
 // An expansion inside an interpolation, `"((xs$ + ...))$"`, expands the capture.
 // An expansion in another item of the same list, `sizeof...(xs$)` beside
 // `xs$ * 10`, does not expand a capture, and `xs$` and `xs$...` in one function
-// expression are two captures, one element and each element.
+// expression are two captures, one element and each element. A comma fold,
+// `(pr(xs$), ...)`, `(..., pr(xs$))` or `(pr(xs$), ..., pr(n$))`, expands a
+// capture in its operand, in code and in an interpolation, `"((shown(xs$ * 3), ...))$"`.
 sum: (xs...: int) -> int = (0 + ... + xs);
 counts: (xs...: int) -> int = {
     l := :() -> int = sum(xs$...) * 100 + sum((xs + 1)$...) * 10 + sizeof...(xs)$;
@@ -37,6 +39,17 @@ element_and_pack: (xs...: int) = {
     (:() = pr(xs$, xs$...);(), ...);
     std::cout << "\n";
 }
+shown: (x: int) -> int = { std::cout << x << "|"; return x; }
+comma_folds: (xs...: int) = {
+    n := 7;
+    l := :() = {
+        (pr(xs$), ...);
+        (..., pr(xs$ * 2));
+        (pr(xs$ + 1), ..., pr(n$));
+        std::cout << "((shown(xs$ * 3), ...))$\n";
+    };
+    l();
+}
 main: () = {
     std::cout << doubled(1, 2, 3) << "\n";
     each(4, 5);
@@ -48,4 +61,5 @@ main: () = {
     std::cout << v.ssize() << "\n";
     std::cout << folded(2, 3) << "\n";
     element_and_pack(1, 2);
+    comma_folds(1, 2);
 }
