@@ -5439,15 +5439,38 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 (part != declaration.name && deduced_runtime_names.contains(part));
         }) || names_later_cpp1(declaration);
     };
+    // The last line of a declaration that names each name where Cpp1 checks it
+    // as it is declared, among the types: in an object's type, a data member's
+    // initializer or a type alias.
+    auto declaration_name_lines = std::map<std::string, std::uint32_t, std::less<>>{};
+    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
+        auto names = std::set<std::string>{};
+        if (declaration.kind == declaration_kind::object && declaration.alias.empty()) {
+            add_type_names(declaration.type, names);
+            if (declaration.scope == declaration_scope::type_scope) {
+                add_identifiers(declaration.body.tree().tokens, names);
+            }
+        }
+        else if (declaration.kind == declaration_kind::type && !declaration.alias.empty()) {
+            add_type_names(parse_type(declaration.alias), names);
+        }
+        for (const auto& name : names) {
+            auto& line = declaration_name_lines[name];
+            line = std::max(line, declaration.span.begin.line);
+        }
+    });
     // A hoisted constexpr function that names nothing declared later, such as
     // a type declared after it, is defined where it appears, so Cpp1 code after
     // it, such as a `static_assert`, and constants can evaluate it, as is one
-    // whose result type is deduced and that a later Cpp1 line names, so that
-    // line can call it. The others are defined with the other functions.
+    // whose result type is deduced and that a later Cpp1 line, object type,
+    // data member or type alias names, so that it can call it. The others are
+    // defined with the other functions.
     auto is_defined_in_place = [&](const ir_declaration& declaration) {
         const auto named_after = [&] {
             const auto word = cpp1_words.find(declaration.name);
-            return word != cpp1_words.end() && word->second.back() > declaration.span.end.line;
+            const auto named = declaration_name_lines.find(declaration.name);
+            return (word != cpp1_words.end() && word->second.back() > declaration.span.end.line) ||
+                (named != declaration_name_lines.end() && named->second > declaration.span.end.line);
         };
         return (declaration.is_constexpr ||
                 (deduced_runtime_names.contains(declaration.name) && named_after())) &&
