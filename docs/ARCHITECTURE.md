@@ -247,7 +247,8 @@ the output would map to is preceded by line breaks, and one on an earlier
 line gets a `#line` (`place_on_line`), as does a `next` clause, whose
 directive goes back. A constructor's member initializer from a `member =
 value;` statement is placed on the line of its value, and a named return
-value on the line of its name. A value on a later line than its statement
+value on the line of its name. A statement or contract a metafunction
+generates is on its function's line, which is the type's. A value on a later line than its statement
 begins, such as an initializer after `x :=`, a returned value after
 `return` or a UFCS call's first argument, keeps the line breaks before
 it.
