@@ -1440,3 +1440,33 @@ TEST_CASE("a pointer member is found through an object of a const, qualified or 
                 "}\n"
                 "main: () = { s: std::pair<int, int> = (1, 2); _ = s.first + 1; }\n").empty());
 }
+
+TEST_CASE("a local initialized with a member or an address of any operand takes its pointer",
+          "[safety][pointers][hunt]") {
+    const auto lines = [](const std::string& source) {
+        auto result = std::string{};
+        for (const auto& issue : cppfrontier::translator{}.translate_source(source).diagnostics) {
+            if (issue.code == "pointer-arithmetic") {
+                result += std::to_string(issue.span.begin.line) + " ";
+            }
+        }
+        return result;
+    };
+    CHECK(lines("S: type = {\n"
+                "    public p: *int;\n"
+                "    public a: std::array<int, 2> = ();\n"
+                "    operator=: (out this, q: *int) = { p = q; }\n"
+                "    f: (this) = {\n"
+                "        b := this&;\n        b++;\n"
+                "        c := this.p;\n        c++;\n"
+                "        d := a[0]&;\n        d++;\n"
+                "        e := this.a&;\n        e++;\n"
+                "    }\n"
+                "}\n"
+                "g: (s: S) = {\n"
+                "    h := s.p;\n    h++;\n"
+                "    i := s.p*;\n    i++;\n"
+                "    j := s.a.size();\n    j++;\n"
+                "    k := s.a[1];\n    k++;\n"
+                "}\n") == "7 9 11 13 18 ");
+}

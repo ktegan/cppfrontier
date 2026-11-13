@@ -2573,24 +2573,59 @@ private:
         auto groups = std::size_t{0};
         for (; text(index) == "("; ++index) ++groups;
         if (index >= (*tokens_).size()) return result;
-        // The initializer is a name, a call, or either dereferenced or with its address taken.
+        // The initializer is a postfix expression on a name or `this`. Its
+        // pointer depth follows the last name in it, `p`, `s.p` or `this.p`,
+        // and the calls of a first name, dereferences and addresses after it;
+        // one that ends in `&`, as `v[0]&`, is a pointer.
         const auto& first = (*tokens_)[index];
+        const auto is_this = first.kind == token_kind::keyword && first.text == "this";
         if (first.kind != token_kind::pointer_dereference &&
-            first.kind != token_kind::identifier) {
+            first.kind != token_kind::identifier && !is_this) {
             return result;
         }
-        const auto* source = referenced(index);
+        auto base = index;
         auto next = index + 1;
         if (text(next) == "$") ++next;
         if (first.kind == token_kind::pointer_dereference) result.dereferences = 1;
-        const auto called = first.kind == token_kind::identifier && text(next) == "(";
-        if (called) next = detail::bracket_end(*tokens_, next, (*tokens_).size()) + 1;
-        for (; is_star_run(text(next)); ++next) {
-            result.dereferences += static_cast<int>(text(next).size());
-        }
-        if (text(next) == "&") {
-            result.addresses = 1;
-            ++next;
+        auto called = false;
+        auto unknown = false;
+        auto address_last = false;
+        for (;;) {
+            const auto token = text(next);
+            if (token != "." && token != "(" && token != "[" && token != "&" &&
+                !is_star_run(token)) {
+                break;
+            }
+            address_last = token == "&";
+            if (token == "." && next + 1 < (*tokens_).size() &&
+                ((*tokens_)[next + 1].kind == token_kind::identifier ||
+                 (*tokens_)[next + 1].kind == token_kind::pointer_dereference)) {
+                base = next + 1;
+                next += 2;
+                result.dereferences =
+                    (*tokens_)[base].kind == token_kind::pointer_dereference ? 1 : 0;
+                result.addresses = 0;
+                called = unknown = false;
+            }
+            else if (token == "(" || token == "[") {
+                const auto call_of_name = token == "(" && base == index && !is_this && !called &&
+                    !unknown && result.dereferences == 0 && result.addresses == 0 &&
+                    first.kind == token_kind::identifier;
+                called = called || call_of_name;
+                unknown = unknown || !call_of_name;
+                next = detail::bracket_end(*tokens_, next, (*tokens_).size()) + 1;
+            }
+            else if (is_star_run(token)) {
+                result.dereferences += static_cast<int>(token.size());
+                ++next;
+            }
+            else if (token == "&") {
+                ++result.addresses;
+                ++next;
+            }
+            else {
+                break;
+            }
         }
         for (; groups > 0; --groups, ++next) {
             if (text(next) != ")") return shape{};
@@ -2599,10 +2634,15 @@ private:
             text(next) != ",") {
             return shape{};
         }
+        if (address_last) return shape{.stars = 1};
+        if (unknown) return shape{};
+        const auto* source = base == index ? referenced(index)
+            : text(base - 2) == "this" ? referenced(base) : member_referenced(base);
         if (called && source != nullptr && source->kind != declaration_kind::function) {
             result.stars = call_pointer_depth(*source);
             return result;
         }
+        if (base != index && source == nullptr) return shape{};
         result.source = source;
         return result;
     }
