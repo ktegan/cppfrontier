@@ -2,11 +2,15 @@
 // alternative that binds `as T`, or destructures `T(a, b)`, is left out
 // where the subject does not convert to T, as its test fails there. A tuple
 // pattern `(a, b)` is left out where the subject is not a tuple-like type,
-// an array or an aggregate with one element per name.
+// an array or an aggregate with one element per name. A template or a
+// concept tests the subject's own type, so its binding is the subject; an
+// alternative that binds a list of types and concepts is left out where
+// every test fails statically.
 // flags: -experiment=patterns -experiment=adt
 #include <iostream>
 #include <string>
 #include <variant>
+#include <vector>
 
 Shape: @adt type = {
     Circle: (r: double);
@@ -27,6 +31,16 @@ first: <T> (t: T) -> std::string = inspect t -> std::string {
     is _ = "not a pair";
 };
 
+integral: <T> concept = std::integral<T>;
+
+kinds: <T> (t: T) -> std::string = inspect t -> std::string {
+    is std::vector as v = "vector of " + std::to_string(v.size());
+    is std::array as a = "array of " + std::to_string(a.size());
+    is integral as i if i % 2 == 0 = "even " + std::to_string(i);
+    is int | long as n = "odd " + std::to_string(n % 2);
+    is _ = "other";
+};
+
 Point: @struct type = { x: int; y: int; }
 Point3: @struct type = { x: int; y: int; z: int; }
 
@@ -44,4 +58,7 @@ main: () = {
     t: std::array<int, 3> = (1, 2, 3);
     std::cout << first(std::tuple(1, 2, 4)) << "\n" << first(t) << "\n"
               << first(:Point3 = (1, 2, 5)) << "\n";
+    w: std::vector<int> = (1, 2, 3);
+    std::cout << kinds(w) << "\n" << kinds(t) << "\n" << kinds(4) << "\n"
+              << kinds(7L) << "\n" << kinds('a') << "\n" << kinds(std::string("s")) << "\n";
 }

@@ -1436,11 +1436,11 @@ private:
 
     // An inspect alternative's value initializes the result type, as `:T = value`
     // does, so a list `(a, b)`, `()` or `((a, b))` is `T{a, b}`, `T{}` or
-    // `T{{a, b}}`.
+    // `T{{a, b}}`, and `(xs...)` is `T{xs...}`.
     auto alternative_value(const expression& value, const type_id& type) -> std::string {
-        const auto is_list = [](const auto& self, const expression& node) -> bool {
-            return node.kind == expression_kind::group &&
-                (node.children.size() != 1 || self(self, node.children.front()));
+        const auto is_list = [&](const auto& self, const expression& node) -> bool {
+            return is_list_group(*tokens_, node) ||
+                (node.kind == expression_kind::group && self(self, node.children.front()));
         };
         return is_list(is_list, value) ? value_initialized(type, inner(value)) : render(value);
     }
@@ -1469,6 +1469,13 @@ private:
         const auto type = render_cpp1_expression_type(result_type);
         const auto type_subject = subject_type(node.children[0]);
         const auto subject = type_subject.value_or("__cpp2_expr");
+        // In the unevaluated copy of an enclosing alternative's value, an
+        // inspect is its subject and a prvalue of its result type, so each
+        // nested inspect is rendered once.
+        if (one_line_ > 0) {
+            const auto value = "std::declval<" + type + "(&)()>()()";
+            return type_subject ? value : "(void(" + render(node.children[0]) + "), " + value + ")";
+        }
         // The subject is the argument of the lambda, so the temporaries it
         // refers to live until the inspect's full-expression ends. Its
         // parameter's type is the subject's, so outside a template the
@@ -1576,19 +1583,33 @@ private:
                             });
     }
 
-    // Whether `node` holds an inspect expression or a function expression
-    // that may capture, which render as capturing lambdas.
+    // Whether the unevaluated copy of `node` holds a comprehension or a
+    // function expression that may capture, which render as capturing lambdas.
     [[nodiscard]] auto holds_capture(const expression& node) const -> bool {
         return holds_capture(*tokens_, node.first, node.last);
     }
 
     // Whether tokens [first, last), or an interpolation in one of them, hold
-    // an inspect expression or a function expression that may capture.
+    // a comprehension or a function expression that may capture, other than
+    // in the alternatives of an inspect, which the unevaluated copy leaves out.
     [[nodiscard]] auto holds_capture(const std::vector<expression_token>& tokens,
                                      std::size_t first, std::size_t last) const -> bool {
+        auto inspects = 0;
         for (auto index = first; index < last; ++index) {
             const auto& value = tokens[index];
-            if (value.text == "inspect") return true;
+            // The first `{` after an inspect begins the latest one's alternatives.
+            if (value.text == "inspect" && value.kind == expression_token_kind::identifier) {
+                ++inspects;
+            }
+            if (value.text == "{" && inspects > 0) {
+                --inspects;
+                for (auto depth = 1; depth > 0 && index + 1 < last;) {
+                    const auto& text = tokens[++index].text;
+                    depth += text == "{" ? 1 : text == "}" ? -1 : 0;
+                }
+                continue;
+            }
+            if (value.text == "for" && value.kind != expression_token_kind::string) return true;
             if (value.text.starts_with("__cpp2_function_expression_") &&
                 (options_.capture_free_lambdas == nullptr ||
                  !options_.capture_free_lambdas->contains(value.text))) {
@@ -1616,34 +1637,55 @@ private:
         return names;
     }
 
-    // The value an alternative's bindings name: the one type's `as`, or the
-    // subject itself.
+    // The value an alternative's bindings name: the one type's `as` or, for a
+    // template, the subject (`cpp2::impl::bound_value`), or the subject
+    // itself for a concept, whose test is of the subject's type, or a list.
     auto matched_value(const inspect_alternative& parts, const std::string& subject)
         -> std::string {
         const auto& patterns = parts.patterns;
-        return patterns.size() == 1 && !parts.wildcard &&
-                patterns.front()->kind == expression_kind::sequence
-            ? "cpp2::impl::as<" + render_cpp1_expression_type(type_of(*patterns.front())) +
-                  ">(" + subject + ")"
-            : subject;
+        if (patterns.size() != 1 || parts.wildcard ||
+            patterns.front()->kind != expression_kind::sequence) {
+            return subject;
+        }
+        const auto type = type_of(*patterns.front());
+        return names_concept(type) ? subject
+            : "cpp2::impl::bound_value<" + render_cpp1_expression_type(type) + ">(" + subject +
+                ")";
     }
 
     // The compile-time conditions, nested in turn, under which an
     // alternative's bindings are valid: in a template the subject may not
-    // convert to the tested type (`as` is invalid or yields `nonesuch`), or may
-    // not be a type that a structured binding takes apart.
+    // convert to the tested type (`bound_value` is invalid or yields
+    // `nonesuch`), may fail statically every test of the types and concepts
+    // whose binding is the subject, or may not be a type that a structured
+    // binding takes apart.
     auto binding_guards(const inspect_alternative& parts, const std::string& subject)
         -> std::vector<std::string> {
+        if (parts.destructuring == nullptr && parts.binding == nullptr) return {};
         const auto matched = matched_value(parts, subject);
-        if (matched != subject && (parts.destructuring != nullptr || parts.binding != nullptr)) {
+        if (matched != subject) {
             return {"requires{" + matched + ";}",
                     "!std::is_same_v<CPP2_TYPEOF((" + matched + ")), cpp2::nonesuch_>"};
         }
-        if (parts.destructuring != nullptr) {
-            return {"cpp2::impl::destructurable<CPP2_TYPEOF(" + matched + "), " +
-                    std::to_string(parts.destructuring->children.size()) + ">"};
+        auto result = std::vector<std::string>{};
+        const auto& patterns = parts.patterns;
+        if (!patterns.empty() && !parts.wildcard &&
+            std::ranges::all_of(patterns, [](const expression* pattern) {
+                return pattern->kind == expression_kind::sequence;
+            })) {
+            auto possible = std::string{};
+            for (const auto* pattern : patterns) {
+                const auto test = render_is(subject, *pattern);
+                possible += (possible.empty() ? "" : " || ") + (names_concept(type_of(*pattern))
+                    ? test : "!std::is_same_v<decltype(" + test + "), std::false_type>");
+            }
+            result.push_back(possible);
         }
-        return {};
+        if (parts.destructuring != nullptr) {
+            result.push_back("cpp2::impl::destructurable<CPP2_TYPEOF(" + matched + "), " +
+                             std::to_string(parts.destructuring->children.size()) + ">");
+        }
+        return result;
     }
 
     // The condition and the bindings of an `is` alternative under the

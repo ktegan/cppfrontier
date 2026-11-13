@@ -251,7 +251,10 @@ auto scope_model::add_declaration(const ir_declaration& declaration, std::size_t
         value.target = declaration.alias;
     }
     switch (declaration.kind) {
-    // A concept's scope holds its template parameters.
+    // A concept's or variable template's scope holds its template parameters.
+    case declaration_kind::object:
+        if (declaration.template_parameters.empty()) break;
+        [[fallthrough]];
     case declaration_kind::function:
     case declaration_kind::concept_declaration:
         value.inner = add_function_scope(declaration, scope_kind::function, scope, ordinal,
@@ -291,6 +294,7 @@ auto scope_model::add_declaration(const ir_declaration& declaration, std::size_t
         }
     }
     if (inner == none || declaration.kind == declaration_kind::function ||
+        declaration.kind == declaration_kind::object ||
         declaration.kind == declaration_kind::concept_declaration) {
         return;
     }

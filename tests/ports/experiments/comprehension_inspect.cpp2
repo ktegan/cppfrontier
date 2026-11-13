@@ -1,0 +1,21 @@
+// Experiment comprehension (docs/EXPERIMENTS.md): a comprehension may be an
+// inspect alternative's value, and an inspect may be a comprehension's
+// guard or yielded value.
+// flags: -experiment=comprehension
+main: () = {
+    n := 2;
+    vs: std::vector<std::variant<int, std::string>> = (1, "a", 2);
+    std::cout << inspect n -> std::size_t {
+        is 2 = std::ranges::distance(for (1, 2, 3) do (k) if k > 1 yield k * n);
+        is _ = 0u;
+    } << "\n";
+    names := for vs do (v) yield inspect v -> std::string { is int = "i(v as int)$"; is _ = "s"; };
+    for names do (s) std::cout << s << " ";
+    evens := for vs do (v) if inspect v -> bool { is int = (v as int) % 2 == 0; is _ = false; } yield v as int;
+    for evens do (e) std::cout << e << " ";
+    tens := inspect n -> std::vector<int> {
+        is 2 = (for (1, 2, 3) do (k) yield k * 10 * n).std::ranges::to<std::vector<int>>();
+        is _ = ();
+    };
+    std::cout << tens.size() << " " << tens.back() << "\n";
+}

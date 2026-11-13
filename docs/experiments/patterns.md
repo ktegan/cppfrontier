@@ -87,18 +87,22 @@ main: () = {
 ```
 
 Each alternative becomes its own `if` inside the inspect's lambda, so a
-failed guard falls through. Bindings are references to `__cpp2_expr as T`,
-or to the elements of a structured binding. Bindings of `as T` are made only
-where that conversion yields a value, so in a template whose subject does
-not convert to `T` the alternative, whose test fails, is left out. A tuple
-pattern is made only where the subject's type is tuple-like
+failed guard falls through. Bindings are references to `__cpp2_expr as T`
+(`cpp2::impl::bound_value<T>`, which is the subject itself for a template
+`T` and `nonesuch` for a subject that is not a specialization of it), or to
+the subject itself for a concept or a list `A | B`, or to the elements of a
+structured binding. Bindings of `T` are made only where that yields a
+value, and bindings of the subject only where a test may succeed, so in a
+template whose subject does not convert to `T`, or fails every test of the
+types and concepts statically, the alternative, whose test fails, is left
+out. A tuple pattern is made only where the subject's type is tuple-like
 (`std::tuple_size<T>` is complete), an array or an aggregate with as many
 elements as the pattern has names (`cpp2::impl::destructurable`, in
 `runtime/cpp2util.h`), so in a template it is left out for any other
 subject:
 
 ```cpp
-    if (cpp2::impl::is<int>(__cpp2_expr)) { if constexpr( requires{cpp2::impl::as<int>(__cpp2_expr);} ) if constexpr( !std::is_same_v<CPP2_TYPEOF((cpp2::impl::as<int>(__cpp2_expr))), cpp2::nonesuch_> ) { [[maybe_unused]] auto&& n = cpp2::impl::as<int>(__cpp2_expr); if (cpp2::impl::cmp_less(n,cpp2::impl::zero)) { // ...
+    if (cpp2::impl::is<int>(__cpp2_expr)) { if constexpr( requires{cpp2::impl::bound_value<int>(__cpp2_expr);} ) if constexpr( !std::is_same_v<CPP2_TYPEOF((cpp2::impl::bound_value<int>(__cpp2_expr))), cpp2::nonesuch_> ) { [[maybe_unused]] auto&& n = cpp2::impl::bound_value<int>(__cpp2_expr); if (cpp2::impl::cmp_less(n,cpp2::impl::zero)) { // ...
     if (cpp2::impl::is<int>(__cpp2_expr) || cpp2::impl::is<double>(__cpp2_expr)) { // ...
     // ...
     { if constexpr( cpp2::impl::destructurable<CPP2_TYPEOF(__cpp2_expr), 2> ) { [[maybe_unused]] auto&& [x, y] = __cpp2_expr; if (x == y) { // ...
@@ -190,8 +194,11 @@ read as the binding only after a pattern.
   only in its guard and value, and there they hide outer names of the same
   spelling.
 - `is T(a, b)` binds a structured binding of `subject as T`; `is (a, b)`
-  binds one of the subject. `_` skips an element. In a template, an
-  alternative whose subject does not convert to `T`, or, for `is (a, b)`,
+  binds one of the subject. `_` skips an element. A template or a concept
+  `T` tests the subject's own type, so `is std::vector as v` and
+  `is C as c` bind the subject itself. In a template, an alternative whose
+  subject does not convert to `T`, whose subject binding fails every test
+  of its types and concepts statically, or, for `is (a, b)`,
   whose subject is not a tuple-like type, an array or an aggregate with
   one element per name, is left out.
 - `is A | B` matches if either test does. Each part is a type or a value,

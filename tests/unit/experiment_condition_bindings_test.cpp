@@ -79,10 +79,10 @@ TEST_CASE("an if condition's pattern tests lower to nested ifs",
     CHECK(contains(result,
         "    if (k) { if (auto&& __cpp2_subject_2_5_1 = v; "
         "cpp2::impl::is<int>(__cpp2_subject_2_5_1)) { "
-        "if constexpr (requires{cpp2::impl::as<int>(__cpp2_subject_2_5_1);}) "
-        "if constexpr (!std::is_same_v<CPP2_TYPEOF((cpp2::impl::as<int>(__cpp2_subject_2_5_1))), "
+        "if constexpr (requires{cpp2::impl::bound_value<int>(__cpp2_subject_2_5_1);}) "
+        "if constexpr (!std::is_same_v<CPP2_TYPEOF((cpp2::impl::bound_value<int>(__cpp2_subject_2_5_1))), "
         "cpp2::nonesuch_>) { "
-        "[[maybe_unused]] auto&& n = cpp2::impl::as<int>(__cpp2_subject_2_5_1); "
+        "[[maybe_unused]] auto&& n = cpp2::impl::bound_value<int>(__cpp2_subject_2_5_1); "
         "if (cpp2::impl::cmp_greater(n,cpp2::impl::zero)) {\n"
         "#line 2\n"
         "                    return CPP2_FORWARD(n);\n"));
@@ -92,10 +92,10 @@ TEST_CASE("an if condition's pattern tests lower to nested ifs",
         "#line 3\n"
         "        if (auto&& __cpp2_subject_3_5_0 = v; cpp2::impl::is<std::string>("
         "__cpp2_subject_3_5_0)) { "
-        "if constexpr (requires{cpp2::impl::as<std::string>(__cpp2_subject_3_5_0);}) "
-        "if constexpr (!std::is_same_v<CPP2_TYPEOF((cpp2::impl::as<std::string>("
+        "if constexpr (requires{cpp2::impl::bound_value<std::string>(__cpp2_subject_3_5_0);}) "
+        "if constexpr (!std::is_same_v<CPP2_TYPEOF((cpp2::impl::bound_value<std::string>("
         "__cpp2_subject_3_5_0))), cpp2::nonesuch_>) { "
-        "[[maybe_unused]] auto&& s = cpp2::impl::as<std::string>("
+        "[[maybe_unused]] auto&& s = cpp2::impl::bound_value<std::string>("
         "__cpp2_subject_3_5_0);\n"
         "#line 3\n"
         "                return 1;\n"
@@ -167,10 +167,10 @@ TEST_CASE("a while condition's pattern tests leave the loop when one fails",
         "        if (!(!CPP2_UFCS(empty)(q))) break; "
         "auto&& __cpp2_subject_3_5_1 = CPP2_UFCS(front)(q); "
         "if (!(cpp2::impl::is<int>(__cpp2_subject_3_5_1))) break; "
-        "if constexpr (!(requires{cpp2::impl::as<int>(__cpp2_subject_3_5_1);})) break; "
-        "else if constexpr (!(!std::is_same_v<CPP2_TYPEOF((cpp2::impl::as<int>("
+        "if constexpr (!(requires{cpp2::impl::bound_value<int>(__cpp2_subject_3_5_1);})) break; "
+        "else if constexpr (!(!std::is_same_v<CPP2_TYPEOF((cpp2::impl::bound_value<int>("
         "__cpp2_subject_3_5_1))), cpp2::nonesuch_>)) break; else { "
-        "[[maybe_unused]] auto&& x = cpp2::impl::as<int>(__cpp2_subject_3_5_1);\n"
+        "[[maybe_unused]] auto&& x = cpp2::impl::bound_value<int>(__cpp2_subject_3_5_1);\n"
         "#line 3\n"
         "            sum += CPP2_FORWARD(x);\n"
         "        }\n"
@@ -187,7 +187,7 @@ TEST_CASE("destructuring and tuple patterns bind in a condition",
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
     CHECK(contains(result, "[[maybe_unused]] auto&& [a, __cpp2_unused_0] = "
-                           "cpp2::impl::as<std::pair<int, int>>(__cpp2_subject_2_5_0);"));
+                           "cpp2::impl::bound_value<std::pair<int, int>>(__cpp2_subject_2_5_0);"));
     CHECK(contains(result, "if (auto&& __cpp2_subject_2_5_1 = p; true) {"));
     CHECK(contains(result, "[[maybe_unused]] auto&& [c, d] = __cpp2_subject_2_5_1;"));
 }
