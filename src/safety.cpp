@@ -5093,11 +5093,18 @@ auto check_capture_scopes(const ir_program& program, const scope_model& scopes,
                     reported = true;
                     const auto pack = named->declared_parameter != nullptr &&
                         named->declared_parameter->is_variadic;
+                    // `that` cannot be declared again, so the captured
+                    // expression is.
+                    const auto& written = capture.expression.source();
+                    const auto suggestion = pack
+                        ? value.name() + "_tuple := std::tuple(" + value.name() + "$...);"
+                        : value.name() != "that" ? value.name() + " := " + value.name() + "$;"
+                        : "value := " + written + "$;";
                     diagnostics.push_back({"invalid-capture", diagnostic_severity::error, span,
                         "'" + value.name() + "' is declared in a function outside the function "
-                        "expression where this '$' capture is evaluated - capture it there first, "
-                        "as '" + (pack ? value.name() + "_tuple := std::tuple(" + value.name() + "$...);"
-                                       : value.name() + " := " + value.name() + "$;") + "'"});
+                        "expression where this '$' capture is evaluated - capture " +
+                        (value.name() == "that" ? "the value" : "it") + " there first, as '" +
+                        suggestion + "'"});
                     return;
                 }
                 const auto* entry = scopes.lookup(value.name(),
