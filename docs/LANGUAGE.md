@@ -411,7 +411,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   as any type does (`in` and `copy` pass it by value), a function type may
   return a function pointer, and named returns in a function type are
   rejected (`function-type-named-returns`). A function type's `-> R` is
-  required, even for `void`: `*(x: int)` is `function-type-return`. A
+  required, even for `void`: `*(x: int)`, `*(x: int) throws` and
+  `std::function<() throws>` are `function-type-return`. A
   function type may declare `throws`, `*(x: int) throws -> int`, which, as
   for a function, does not change its Cpp1 type. A parameter declared with a
   function type, `f: (x: int) -> int`, declares a function, so it is
@@ -913,7 +914,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   throws needs no `out` parameter initialized. Nothing applies to
   `throw(value)`, which ends its statement, so `throw(a) + b;` and
   `throw(e).what();` are `throw-operand`: the thrown value goes in the
-  parentheses.
+  parentheses. A `throw` is a statement, so one where a value goes, as in
+  `return throw(1);`, `_ = throw(1);`, an initializer, a default argument or
+  `"(throw(1))$"`, is `statement-as-initializer`.
 - **Statement, loop and catch parameters** are passed as function
   parameters are, so only a `copy` one is declared `const`
   (`const-parameter`), and `copy` catches by value and `inout` by

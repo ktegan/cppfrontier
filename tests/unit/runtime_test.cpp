@@ -1091,6 +1091,38 @@ TEST_CASE("restricted runtime options compile with matching compiler flags",
     CHECK(run.exit_status == 0);
 }
 
+TEST_CASE("a failed as without exceptions reports the line of the as", "[runtime][as][exceptions][hunt]") {
+    const auto compiler = std::string{CPPFRONTIER_GXX};
+    if (compiler.empty()) SKIP("g++ is unavailable");
+    const auto scratch = test_support::scratch_directory("cppfrontier-as-no-exceptions");
+    std::filesystem::create_directories(scratch);
+    auto options = cppfrontier::translation_options{};
+    options.exceptions = false;
+    for (const auto* cast : {"v as std::string", "a as long", "o as int"}) {
+        CAPTURE(cast);
+        const auto translated = cppfrontier::translator{}.translate_source(
+            std::string{"main: () = {\n"
+                        "    v: std::variant<int, std::string> = 3;\n"
+                        "    a: std::any = 1;\n"
+                        "    o: std::optional<int> = ();\n"
+                        "    _ = "} + cast + ";\n}\n", options);
+        REQUIRE_FALSE(translated.has_errors());
+        const auto cpp1_path = scratch / "as_no_exceptions.cpp";
+        const auto executable_path = scratch / "as_no_exceptions";
+        test_support::write_file(cpp1_path, translated.cpp1);
+        const auto compiled = test_support::run_process({compiler, "-std=c++23", "-fno-exceptions",
+            "-I", CPPFRONTIER_RUNTIME_INCLUDE, "-o", executable_path.string(),
+            cpp1_path.string()}, scratch, std::chrono::seconds{60});
+        INFO("compiler output: " << compiled.output);
+        REQUIRE(compiled.exit_status == 0);
+        const auto run = test_support::run_process(
+            {executable_path.string()}, scratch, std::chrono::seconds{10});
+        INFO("program output: " << run.output);
+        CHECK(run.exit_status != 0);
+        CHECK(run.output.find("(5) int main(): Type safety violation") != std::string::npos);
+    }
+}
+
 TEST_CASE("an as with no conversion, or narrowing to a class with a value_type, says no safe "
           "cast is available", "[runtime][as][hunt]") {
     const auto compiler = std::string{CPPFRONTIER_GXX};

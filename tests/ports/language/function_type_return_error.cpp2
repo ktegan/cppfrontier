@@ -1,13 +1,20 @@
 // Source: declarations.md: a function type is `(parameters) -> R`; one
 // written without `-> R` is not a type and is diagnosed, in a parameter, an
-// object, a statement parameter and a return type.
-// expect-error: (8,12): error: a function type needs '-> R' after its parameters, as in '(x: int) -> void'
-// expect-error: (9,14): error: a function type needs '-> R' after its parameters, as in '(x: int) -> void'
-// expect-error: (11,9): error: a function type needs '-> R' after its parameters, as in '(x: int) -> void'
-// expect-error: (12,9): error: a function type needs '-> R' after its parameters, as in '() -> void'
+// object, a statement parameter and a return type, and with `throws`, also
+// in a template argument.
+// expect-error: (12,12): error: a function type needs '-> R' after its parameters, as in '(x: int) -> void'
+// expect-error: (13,14): error: a function type needs '-> R' after its parameters, as in '(x: int) -> void'
+// expect-error: (15,9): error: a function type needs '-> R' after its parameters, as in '(x: int) -> void'
+// expect-error: (16,9): error: a function type needs '-> R' after its parameters, as in '() -> void'
+// expect-error: (17,9): error: a function type needs '-> R' after its parameters, as in '(x: int) throws -> void'
+// expect-error: (18,22): error: a function type needs '-> R' after its parameters, as in '() throws -> void'
+// expect-error: (19,21): error: a function type needs '-> R' after its parameters, as in '(x: int) throws -> void'
 call: (f: *(x: int)) = { f(1); }
 make: () -> *(x: int) = nullptr;
 main: () = {
     p: *(x: int) = nullptr;
     (q: () = 1) { }
+    r: *(x: int) throws = nullptr;
+    s: std::function<() throws> = ();
+    t: std::vector<*(x: int) throws> = ();
 }

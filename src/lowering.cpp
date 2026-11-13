@@ -940,7 +940,7 @@ auto render_catch_parameter(const parameter& value) -> std::string {
     else if (value.passing == passing_style::move || value.passing == passing_style::forward) {
         type += "&&";
     }
-    return type + " " + render_parameter_name(value, 1);
+    return value.name == "_" ? type : type + " " + render_name(value.name);
 }
 
 struct loop_context final {
@@ -1774,7 +1774,10 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         }
         output += indent + "}";
         for (const auto& handler : form.handlers) {
-            output += " catch (" + render_catch_parameter(handler.caught) + ") {\n";
+            output += (continue_on_line(expression_options, output, statement,
+                                        handler.caught.name_span.begin.line)
+                           ? indent + "catch (" : std::string{" catch ("}) +
+                render_catch_parameter(handler.caught) + ") {\n";
             auto handler_options = expression_options;
             for (const auto& nested : handler.body) {
                 render_statement(*nested, output, depth + 1, handler_options, loop);
