@@ -1052,6 +1052,20 @@ TEST_CASE("try and catch preserve typed and catch-all handlers", "[pipeline][sta
     CHECK(result.cpp1.find("throw(42)") != std::string::npos);
 }
 
+TEST_CASE("an unnamed typed catch parameter catches its type", "[pipeline][exceptions][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "f: () = {\n"
+        "    try { throw(42); }\n"
+        "    catch (_: int) { }\n"
+        "    catch (inout _: std::exception) { }\n"
+        "}\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.code << ": " << diagnostic.message);
+    INFO(result.cpp1);
+    REQUIRE_FALSE(result.has_errors());
+    CHECK(result.cpp1.find("catch (cpp2::impl::in<int>) {") != std::string::npos);
+    CHECK(result.cpp1.find("catch (std::exception&) {") != std::string::npos);
+}
+
 TEST_CASE("loop clauses use the full expression renderer", "[pipeline][loops][division][safety]") {
     const auto result = cppfrontier::translator{}.translate_source(
         "main: () -> int = {\n"

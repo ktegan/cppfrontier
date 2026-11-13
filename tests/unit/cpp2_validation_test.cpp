@@ -237,10 +237,6 @@ TEST_CASE("try requires a reachable catch and well-formed catch bodies",
         "f: () = { try { throw(42); } catch (i: int) }\n");
     CHECK(has_diagnostic(missing_body, "expected-catch-body"));
 
-    const auto typed_catch_all = translates(
-        "f: () = { try { throw(42); } catch (_: int) { return; } }\n");
-    CHECK(has_diagnostic(typed_catch_all, "invalid-catch-all"));
-
     const auto untyped_named_catch = translates(
         "f: () = { try { throw(42); } catch (error) { return; } }\n");
     CHECK(has_diagnostic(untyped_named_catch, "catch-parameter-requires-type"));
