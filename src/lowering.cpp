@@ -7142,6 +7142,30 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     }
     const auto unsafe_blocks = options.experiments.enabled("unsafe")
         ? ir_detail::unsafe_spans(program.declarations) : std::vector<source_span>{};
+    // The captures of a function expression known to be integers in its body,
+    // where a function expression nested in it reads them.
+    auto integer_captures = std::unordered_map<const ir_declaration*, std::vector<std::string>>{};
+    const auto integer_captures_in = [&](const auto& self, const ir_declaration& lambda)
+        -> const std::vector<std::string>& {
+        if (const auto found = integer_captures.find(&lambda); found != integer_captures.end()) {
+            return found->second;
+        }
+        auto known = std::vector<std::string>{};
+        const auto* expression = find_function_expression(input.function_expressions, lambda.name);
+        if (expression_options.check_arithmetic && expression != nullptr &&
+            expression_options.scopes != nullptr) {
+            auto outside = options_at(expression_options,
+                                      expression_options.scopes->outside(lambda.symbol));
+            const auto* enclosing = enclosing_function(lambda);
+            if (enclosing != nullptr && is_function_expression_name(enclosing->name)) {
+                outside.integer_captures = self(self, *enclosing);
+            }
+            for (const auto& capture : expression->captures) {
+                if (is_known_integer(capture.expression, outside)) known.push_back(capture.name);
+            }
+        }
+        return integer_captures.emplace(&lambda, std::move(known)).first->second;
+    };
     const auto render_lambda = [&](const std::string& name) -> std::optional<rendered_lambda> {
         if (!is_function_expression_name(name)) return std::nullopt;
         const auto declaration = lambdas_named.find(name);
@@ -7155,6 +7179,10 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             lambda_options.that_last_uses = lambda_options.plan->that_last_uses_in(enclosing->symbol);
         }
         const auto& lambda = *declaration->second;
+        if (const auto* enclosing = enclosing_function(lambda);
+            enclosing != nullptr && is_function_expression_name(enclosing->name)) {
+            lambda_options.integer_captures = integer_captures_in(integer_captures_in, *enclosing);
+        }
         if (ir_detail::inside_any(unsafe_blocks, lambda.span)) {
             disable_runtime_checks(lambda_options);
         }

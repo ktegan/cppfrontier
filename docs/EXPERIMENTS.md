@@ -232,7 +232,8 @@ entry here is the reference for its exact rules and implementation.
   `runtime/cpp2try.h` is included when lowering hoists an operand. `?`
   outside a function body statement that can return early, as in a
   condition, a defer body (which runs in a scope guard), a comprehension's
-  guard or value (which run in a lambda), a `static` local, a contract, a
+  guard or value (which run in a lambda), a `$` capture, `half(x)?$` or
+  `(half(x)? + 1)$`, a `static` local, a contract, a
   parameter default, a requires clause or a named return value, is
   `try-operator-context`; in a function without a declared `expected` or
   `optional` return type it is `try-operator-return-type`, and right of `&&`

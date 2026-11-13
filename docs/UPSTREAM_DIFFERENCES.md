@@ -576,7 +576,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   (`operator=: (out this, that)`), in a function expression or a
   postcondition, is `copy-captures-that`: copying `that`
   calls the constructor again. Upstream crashes while translating either
-  form. Its members can be captured, `that.n$`.
+  form. Its members can be captured, `that.n$`. A capture of the object
+  whole there, `this$`, is the same error; upstream emits `_0 = (*this)`,
+  which recurses until the stack overflows.
 - In an expression, a joined `>=` or `>>=` is an operator and never closes a
   template argument list, so `std::is_same_v<int, int>>=0` is rejected; write
   `std::is_same_v<int, int> >= 0`. Upstream splits it when the `<` touches the
@@ -960,7 +962,10 @@ these differences.
   which upstream does not. When a function expression there names a member, which
   it reads through the `this` it captures by reference, no member is moved;
   upstream moves the member at its last mention outside the function
-  expression, which then reads a moved-from value.
+  expression, which then reads a moved-from value. A statement that uses
+  the object itself, `this` or `this$`, or calls a member function, beside
+  another use of the object moves neither; upstream moves `s` in
+  `combine(this, s)`, which may copy the object after the move.
 - In a function with a `move that` parameter, `that` is an ordinary `move`
   parameter: only its definite last use moves (`cpp2::move(that).m`).
   Upstream moves at every mention of `that`, so `that.id = 0;` assigns to an

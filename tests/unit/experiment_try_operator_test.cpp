@@ -217,6 +217,19 @@ TEST_CASE("try operator is rejected in a capture", "[experiments][try-operator][
     CHECK(issue->message.find("not in a capture") != std::string::npos);
 }
 
+TEST_CASE("a capture ending in a try operator is rejected as one", "[experiments][try-operator][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(std::string{prelude} +
+        "f: (n: int) -> std::optional<int> = {\n"
+        "    l := :() -> int = half(n)?$ + 1;\n"
+        "    return l();\n}\n", try_options());
+    REQUIRE(result.diagnostics.size() == 1);
+    const auto& issue = result.diagnostics.front();
+    CHECK(issue.code == "try-operator-context");
+    CHECK(issue.span.begin.line == 13);
+    CHECK(issue.span.begin.column == 30);
+    CHECK(issue.message.find("not in a capture") != std::string::npos);
+}
+
 TEST_CASE("a contract parses a try operator as the body does", "[experiments][try-operator][hunt]") {
     const auto result = translate(std::string{prelude} +
         "f: (n: int) -> std::optional<int> pre(half(n)? == 1) = {\n"
