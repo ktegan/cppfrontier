@@ -3083,8 +3083,18 @@ private:
             const auto& called = declaration ? constructors : candidates(value);
             auto argument = value;
             if (declaration) argument.argument = found->second;
-            return known_callees::passes_inout(argument, called) &&
-                !may_copy(called, target);
+            if (called.constructed == nullptr) return known_callees::passes_inout(argument, called);
+            // A copy or move constructor takes an argument of the type, and
+            // one of another type calls a constructor that takes it as it is.
+            if (may_be_of(target, *called.constructed)) {
+                return !called.implicitly_copied && known_callees::passes_inout(argument, called);
+            }
+            auto others = called;
+            std::erase_if(others.functions, [](const ir_declaration* function) {
+                return function->special_member == ir_declaration::special_member_kind::copy_constructor ||
+                    function->special_member == ir_declaration::special_member_kind::move_constructor;
+            });
+            return known_callees::passes_inout(argument, others);
         };
         for_each_mention(text.tree(), [&](const mention& value) {
             const auto first = output.size();
@@ -3125,19 +3135,17 @@ private:
         });
     }
 
-    // Whether `target`, the argument of a constructor call `candidates`, may
-    // be of the type whose copy or move constructor the call may call: its
-    // type is unknown, that type or a type with bases.
-    [[nodiscard]] auto may_copy(const call_candidates& candidates,
-                                const scope_entry* target) const -> bool {
-        if (candidates.copied == nullptr) return false;
+    // Whether `target` may be of type `constructed`: its type is unknown, that type
+    // or a type with bases.
+    [[nodiscard]] auto may_be_of(const scope_entry* target, const scope_entry& constructed) const
+        -> bool {
         const auto& types = callees_.types();
         const auto type = target != nullptr ? types.type_of(*target) : std::nullopt;
         if (!type) return true;
         if (types.is_scalar(*type)) return false;
         const auto* declared = types.declared_type(*type);
         if (declared != nullptr) declared = scopes_.aliased(*declared);
-        return declared == nullptr || declared == candidates.copied || !declared->bases.empty();
+        return declared == nullptr || declared == &constructed || !declared->bases.empty();
     }
 
     // Whether a mention is a whole argument of a call whose callee is not

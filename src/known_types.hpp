@@ -40,10 +40,11 @@ struct call_candidates final {
     // The functions are the constructors of a type, `T(...)`, whose `this`
     // no argument binds.
     bool constructs = false;
-    // The type of a constructor call of one argument whose copy and move
-    // constructors and assignments `functions` omit, which an argument that
-    // may be of that type may call.
-    const scope_model::entry* copied = nullptr;
+    // The type of a constructor call of one argument, and whether `functions`
+    // omit its copy and move constructors and assignments, which an argument
+    // that may be of that type may call.
+    const scope_model::entry* constructed = nullptr;
+    bool implicitly_copied = false;
 
     // The parameter of `function` that argument `argument` binds, or null.
     [[nodiscard]] auto parameter_for(const ir_declaration& function, std::size_t argument) const

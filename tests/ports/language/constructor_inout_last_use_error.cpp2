@@ -4,14 +4,17 @@
 // `r: T = (d, 1)`, an assignment `r = e` (by the assignment generated from
 // the constructor), an `out` parameter's `o = z`, and a member set from a
 // constructor's parameter. A `@cpp1_rule_of_zero` type's construction from
-// an `int`, which its copy constructor does not take, is diagnosed too.
-// expect-error: constructor_inout_last_use_error.cpp2(26,48): error: 'x' is passed 'inout' at its last use
-// expect-error: constructor_inout_last_use_error.cpp2(28,34): error: 'z' is passed 'inout' at its last use
-// expect-error: constructor_inout_last_use_error.cpp2(31,11): error: 'b' is passed 'inout' at its last use
-// expect-error: constructor_inout_last_use_error.cpp2(33,14): error: 'c' is passed 'inout' at its last use
-// expect-error: constructor_inout_last_use_error.cpp2(35,13): error: 'd' is passed 'inout' at its last use
-// expect-error: constructor_inout_last_use_error.cpp2(37,9): error: 'e' is passed 'inout' at its last use
-// expect-error: constructor_inout_last_use_error.cpp2(39,12): error: 'f' is passed 'inout' at its last use
+// an `int`, which its copy constructor does not take, is diagnosed too, as
+// is one of a type that declares a copy constructor, `k: C = g`, where `g`
+// is not a `C`, while `m: C = k` calls that copy constructor.
+// expect-error: constructor_inout_last_use_error.cpp2(29,48): error: 'x' is passed 'inout' at its last use
+// expect-error: constructor_inout_last_use_error.cpp2(31,34): error: 'z' is passed 'inout' at its last use
+// expect-error: constructor_inout_last_use_error.cpp2(34,11): error: 'b' is passed 'inout' at its last use
+// expect-error: constructor_inout_last_use_error.cpp2(36,14): error: 'c' is passed 'inout' at its last use
+// expect-error: constructor_inout_last_use_error.cpp2(38,13): error: 'd' is passed 'inout' at its last use
+// expect-error: constructor_inout_last_use_error.cpp2(40,9): error: 'e' is passed 'inout' at its last use
+// expect-error: constructor_inout_last_use_error.cpp2(42,12): error: 'f' is passed 'inout' at its last use
+// expect-error: constructor_inout_last_use_error.cpp2(44,12): error: 'g' is passed 'inout' at its last use
 T: type = {
     public v: int = 0;
     operator=: (out this, inout x: int) = { v = x; x = 0; }
@@ -37,4 +40,13 @@ main: () = {
     r = e;
     f := 5;
     z: Z = f;
+    g := 6;
+    k: C = g;
+    m: C = k;
+    _ = m;
+}
+C: type = {
+    public v: int = 0;
+    operator=: (out this, inout x: int) = { v = x; x = 0; }
+    operator=: (out this, that) = { v = that.v; }
 }
