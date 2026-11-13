@@ -913,7 +913,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   throws needs no `out` parameter initialized. Nothing applies to
   `throw(value)`, which ends its statement, so `throw(a) + b;` and
   `throw(e).what();` are `throw-operand`: the thrown value goes in the
-  parentheses.
+  parentheses. A `throw` is a statement, so one where a value goes, as in
+  `return throw(1);`, `_ = throw(1);`, an initializer, a default argument or
+  `"(throw(1))$"`, is `statement-as-initializer`.
 - **Statement, loop and catch parameters** are passed as function
   parameters are, so only a `copy` one is declared `const`
   (`const-parameter`), and `copy` catches by value and `inout` by

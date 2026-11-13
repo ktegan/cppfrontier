@@ -1380,6 +1380,12 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
             tree.tokens[index].spelling.empty();
     });
     if (thrown != unparsed.end()) return problem("statement-as-initializer", *thrown);
+    // A leading `throw` begins a statement only where the expression is one.
+    if (!statement && !tree.tokens.empty() && tree.tokens[0].text == "throw" &&
+        tree.tokens[0].kind == expression_token_kind::identifier &&
+        tree.tokens[0].spelling.empty()) {
+        return problem("statement-as-initializer", 0);
+    }
     // An inspect expression that does not parse holds the problem, which its
     // patterns, not operands, may be in.
     if (!unparsed.empty() && tree.tokens[unparsed.front()].text == "inspect") {
