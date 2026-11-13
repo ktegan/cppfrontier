@@ -1388,3 +1388,26 @@ TEST_CASE("an out argument in a condition initializes in the branch where it is 
     CHECK(messages("for (1, 2) do (e) { if s.empty() || !parse(s, out y) { continue; } } "
                    "return 0;") == "local variable y cannot be initialized inside a loop; ");
 }
+
+TEST_CASE("a local of deduced type spelled with a type takes its initializer's pointer",
+          "[safety][pointers][hunt]") {
+    const auto lines = [](const std::string& source) {
+        auto result = std::string{};
+        for (const auto& issue : cppfrontier::translator{}.translate_source(source).diagnostics) {
+            if (issue.code == "pointer-arithmetic") {
+                result += std::to_string(issue.span.begin.line) + " ";
+            }
+        }
+        return result;
+    };
+    CHECK(lines("main: () = {\n"
+                "    x := 1;\n    p := x&;\n"
+                "    a: _ = p;\n    a++;\n"
+                "    b: const _ = x&;\n    _ = b + 1;\n"
+                "    c: _ is std::copyable = p;\n    _ = c[0];\n"
+                "    d := (p);\n    d--;\n"
+                "    e: _ = (p*);\n    e++;\n"
+                "}\n") == "5 7 9 11 ");
+    // A parameter of deduced type has no initializer to follow.
+    CHECK(lines("f: (q: _, r: _) -> _ = q + r;\ng: (q: _) = q++;\n").empty());
+}

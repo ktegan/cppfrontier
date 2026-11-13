@@ -2525,23 +2525,44 @@ private:
         return value.type;
     }
 
+    // Whether `type` is deduced, possibly const: `_`, `const _` or `_ is C`.
+    static auto is_deduced(const type_id& type) -> bool {
+        const auto* core = &type;
+        while (core->kind == type_kind::constant && !core->children.empty()) {
+            core = &core->children.front();
+        }
+        return core->is_wildcard();
+    }
+
     auto shape_of(const symbol& value) const -> shape {
         auto result = shape{};
         if (const auto type = value_type(value);
-            value.kind == declaration_kind::function || (!type.empty() && !type.is_cpp1_auto())) {
+            value.kind == declaration_kind::function || !is_deduced(type)) {
             result.stars = pointer_depth(type);
             return result;
         }
         const auto name = name_token(value);
         if (!name) return result;
+        // The initializer follows `:=`, or the `=` after a deduced type.
         auto index = *name + 1;
-        if (text(index) == ":=") {
-            ++index;
+        if (text(index) == ":") {
+            for (auto depth = 0; text(index) != "=" || depth != 0; ++index) {
+                const auto token = text(index);
+                if (token == "(" || token == "[" || token == "<") ++depth;
+                else if (token == ")" || token == "]" || token == ">") --depth;
+                if (depth < 0 || token.empty() ||
+                    (depth == 0 && (token == "," || token == ";" || token == "{"))) {
+                    return result;
+                }
+            }
         }
-        else {
-            if (text(index) != ":" || text(index + 1) != "=") return result;
-            index += 2;
+        else if (text(index) != ":=") {
+            return result;
         }
+        ++index;
+        // Grouping parentheses around the whole initializer, `(p)`.
+        auto groups = std::size_t{0};
+        for (; text(index) == "("; ++index) ++groups;
         if (index >= (*tokens_).size()) return result;
         // The initializer is a name, a call, or either dereferenced or with its address taken.
         const auto& first = (*tokens_)[index];
@@ -2561,6 +2582,9 @@ private:
         if (text(next) == "&") {
             result.addresses = 1;
             ++next;
+        }
+        for (; groups > 0; --groups, ++next) {
+            if (text(next) != ")") return shape{};
         }
         if (next < (*tokens_).size() && text(next) != ";" && text(next) != ")" &&
             text(next) != ",") {
