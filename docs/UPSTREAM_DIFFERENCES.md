@@ -816,9 +816,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   a literal operator `operator "" _x` are `unsupported-operator`; they belong
   in Cpp1 code. Upstream gives generic errors, or passes a namespace-scope
   literal operator through as Cpp1.
-- `throw()`, `throw(a, b)` and `throw((a, b))` are `invalid-throw`. Upstream
-  emits `throw()`, the Cpp1 comma expression `throw(a, b)`, and
-  `throw({a, b})`.
+- `throw()`, `throw(a, b)`, `throw((a, b))` and `throw(())` are
+  `invalid-throw`. Upstream emits `throw()`, the Cpp1 comma expression
+  `throw(a, b)`, `throw({a, b})` and `throw({})`.
 - An operator after `throw(value)`, as in `throw(a) + b;` or
   `throw(e).what();`, is `throw-operand`; upstream emits the Cpp1
   `throw (a) + b`, which throws `a + b`, and applies a postfix operator to
