@@ -1148,6 +1148,13 @@ constexpr auto copy_captures_that_message = std::string_view{
     "capturing 'that' copies it with this copy constructor, which recurses; capture its "
     "members instead, as 'that.member$'"};
 
+// Whether a capture copies `that` whole, `that$` or `(that)$`.
+auto captures_that(const parsed_expression& capture) -> bool {
+    const auto& tree = capture.tree();
+    const auto* whole = whole_expression(tree);
+    return whole != nullptr && is_single_name(*whole) && tree.tokens[whole->first].text == "that";
+}
+
 // The uses in `text` of the locals of `state` its mentions name at `point`,
 // in declaration order. With `initializer`, the text initializes a value, as
 // a capture `x$` initializes the capture.
@@ -1179,7 +1186,7 @@ auto uses_of_locals(const parsed_expression& text, const analysis_state& state,
                 use.span = source_span{*begin, end};
             }
             const auto at = use.span.value_or(context.copy_span);
-            if (entry == context.copied_that && value.capture->source() == "that" &&
+            if (entry == context.copied_that && captures_that(*value.capture) &&
                 context.first_report(*entry, "copy-captures-that", at)) {
                 context.diagnostics.push_back({"copy-captures-that", diagnostic_severity::error,
                     at, std::string{copy_captures_that_message}});
@@ -2159,7 +2166,7 @@ auto check_entry_contracts(const ir_declaration& declaration, analysis_state& st
             for (const auto& capture : contract.captures) {
                 texts.push_back(&capture.expression);
                 const auto at = token_span(capture.expression, 0, declaration.span);
-                if (context.copied_that != nullptr && capture.expression.source() == "that" &&
+                if (context.copied_that != nullptr && captures_that(capture.expression) &&
                     context.first_report(*context.copied_that, "copy-captures-that", at)) {
                     context.diagnostics.push_back({"copy-captures-that",
                         diagnostic_severity::error, at, std::string{copy_captures_that_message}});

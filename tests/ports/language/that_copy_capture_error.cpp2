@@ -3,10 +3,12 @@
 // constructor again. Its members can be captured, and `that$` in a copy
 // assignment or a move constructor calls the copy constructor
 // (that_whole_captures.cpp2), also inside a string interpolation. A
-// postcondition's capture is the same copy.
-// expect-error: (15,29): error: capturing 'that' copies it with this copy constructor, which recurses; capture its members instead, as 'that.member$'
-// expect-error: (24,40): error: capturing 'that' copies it with this copy constructor, which recurses; capture its members instead, as 'that.member$'
-// expect-error: (32,43): error: capturing 'that' copies it with this copy constructor, which recurses; capture its members instead, as 'that.member$'
+// postcondition's capture is the same copy, and so is a grouped `(that)$`.
+// expect-error: (17,29): error: capturing 'that' copies it with this copy constructor, which recurses; capture its members instead, as 'that.member$'
+// expect-error: (26,40): error: capturing 'that' copies it with this copy constructor, which recurses; capture its members instead, as 'that.member$'
+// expect-error: (34,43): error: capturing 'that' copies it with this copy constructor, which recurses; capture its members instead, as 'that.member$'
+// expect-error: (40,43): error: capturing 'that' copies
+// expect-error: (41,30): error: capturing 'that' copies
 
 widget: type = {
     public n: int = 0;
@@ -30,6 +32,15 @@ sprocket: type = {
     public n: int = 0;
     operator=: (out this) = { }
     operator=: (out this, that) post(n == that$.n) = { }
+}
+
+bolt: type = {
+    public n: int = 0;
+    operator=: (out this) = { }
+    operator=: (out this, that) post(n == (that)$.n) = {
+        get := :() -> int = (that)$.n + that&$*.n;
+        n = get();
+    }
 }
 
 main: () = { }

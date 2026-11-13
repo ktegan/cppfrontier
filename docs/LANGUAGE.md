@@ -599,8 +599,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   category (`comparison-return-type`). An `==` or `<=>` without a body is
   memberwise, so the Cpp1 body `= default;` is `comparison-default`.
 - **`==` functions** with side effects are left to the Cpp1 constexpr rules.
-- **`that$` in a copy constructor** (`operator=: (out this, that)`), in a
-  function expression or a postcondition, is `copy-captures-that`, since
+- **`that$` in a copy constructor** (`operator=: (out this, that)`), also
+  grouped, `(that)$`, in a function expression or a postcondition, is
+  `copy-captures-that`, since
   copying `that` calls the constructor again. Its members can be captured,
   `that.n$`.
 - **Pack captures.** A capture whose expression mentions an unexpanded
