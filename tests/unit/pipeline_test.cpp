@@ -1066,6 +1066,21 @@ TEST_CASE("an unnamed typed catch parameter catches its type", "[pipeline][excep
     CHECK(result.cpp1.find("catch (std::exception&) {") != std::string::npos);
 }
 
+TEST_CASE("a catch handler is on the source line of its parameter", "[pipeline][exceptions][hunt]") {
+    const auto cpp1 = cppfrontier::translator{}.translate_source(
+        "f: () = {\n"
+        "    try { throw(1); } catch (_: int) { }\n"
+        "    try {\n"
+        "        throw(2);\n"
+        "\n"
+        "    }\n"
+        "    catch (e: int) { _ = e; }\n"
+        "}\n").cpp1;
+    INFO(cpp1);
+    CHECK(cpp1.find("    }\n#line 2\n    catch (cpp2::impl::in<int>) {") != std::string::npos);
+    CHECK(cpp1.find("    }\n\n    catch (cpp2::impl::in<int> e) {") != std::string::npos);
+}
+
 TEST_CASE("loop clauses use the full expression renderer", "[pipeline][loops][division][safety]") {
     const auto result = cppfrontier::translator{}.translate_source(
         "main: () -> int = {\n"
