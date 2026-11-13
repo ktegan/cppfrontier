@@ -1284,8 +1284,11 @@ leaves open.
   with a qualified name and `:`, other than one continuing a line that ends
   in an operator such as `?`, which is Cpp1.
 - **Byte order mark.** A leading UTF-8 byte order mark is skipped.
+- **Directive lines.** A directive or an import continues through a line
+  splice, and through a block comment it opens to the line that closes the
+  comment, which is copied with it and read as no directive of its own.
 - **Includes.** `#include "x.h2"` includes the generated `x.h`, also when a
-  comment follows it on its line. Every `#include` line is copied, each
+  comment precedes or follows it on its line. Every `#include` line is copied, each
   repetition included, except one of a header the generated code already
   includes, such as `"cpp2util.h"` or an inferred standard header. The
   translator reads only its input, so "declared here" and "this translation

@@ -1,0 +1,10 @@
+// The second translation unit of header_cpp1_mix.cpp2.
+#include "header_cpp1_mix.h2"
+
+mix: namespace = {
+    from_other: () -> int = {
+        log("other");
+        tally.push_back(3);
+        return cpp1_counter().bump() + cpp1_twice(4);
+    }
+}
