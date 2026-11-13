@@ -1,0 +1,18 @@
+// Source: metafunctions.md "enum": an enumerator's value is a numeric
+// literal, which may have an integer suffix; the values after it follow
+// from it. Upstream accepts only plain decimal values.
+sizes: @enum<u32> type = {
+    small := 10u;
+    medium;
+    large := 0x100UL;
+    huge;
+}
+flags: @flag_enum type = {
+    a := 4ull;
+    b;
+    c := 1'024z;
+}
+main: () = {
+    std::cout << sizes::medium.get_raw_value() << " " << sizes::huge.get_raw_value() << "\n";
+    std::cout << +flags::b.get_raw_value() << " " << sizeof(flags) << " " << (flags::b | flags::c).to_string() << "\n";
+}

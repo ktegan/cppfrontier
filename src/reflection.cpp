@@ -961,10 +961,23 @@ auto apply_basic_value(ir_program& program, ir_declaration& declaration, std::st
 }
 
 // The digits and base of the integer literal `text`, possibly negative and
-// without a suffix, as in `-1'000`, `0x7f`, `0b101` or `017`; nullopt if
+// with a suffix, as in `-1'000`, `0x7f`, `0b101`, `017` or `10u`; nullopt if
 // `text` is not one.
 auto integer_literal(std::string_view text) -> std::optional<std::pair<std::string, int>> {
     if (text.starts_with('-')) text.remove_prefix(1);
+    // A suffix is `u` and `l`, `ll` or `z`, in either order and either case.
+    const auto strip = [&](std::initializer_list<std::string_view> suffixes) {
+        for (const auto suffix : suffixes) {
+            if (text.size() > suffix.size() && text.ends_with(suffix)) {
+                text.remove_suffix(suffix.size());
+                return;
+            }
+        }
+    };
+    const auto unsigned_first = text.ends_with('u') || text.ends_with('U');
+    strip({"u", "U"});
+    strip({"ll", "LL", "l", "L", "z", "Z"});
+    if (!unsigned_first) strip({"u", "U"});
     auto base = 10;
     if (text.size() > 2 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X')) base = 16;
     else if (text.size() > 2 && text[0] == '0' && (text[1] == 'b' || text[1] == 'B')) base = 2;

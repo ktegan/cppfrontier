@@ -1,0 +1,14 @@
+// Source: LANGUAGE.md "Names": an escaped name is a name, and one that Cpp1
+// reserves outside upstream's escape set cannot be declared. An enumerator
+// `name;` is diagnosed as a member `name: ...` is, also after an
+// access-specifier; `__identifier__class` lowers to `cpp2_class`.
+// expect-error: (10,5): error: 'delete' is a Cpp1 keyword, so it cannot be declared as a name
+// expect-error: (11,12): error: 'mutable' is a Cpp1 keyword, so it cannot be declared as a name
+// expect-error: (12,5): error: 'that' names the source object of a copy or move, so it cannot be declared as a name
+kind: @enum type = {
+    __identifier__class;
+    __identifier__delete;
+    public __identifier__mutable;
+    __identifier__that;
+}
+main: () = { }

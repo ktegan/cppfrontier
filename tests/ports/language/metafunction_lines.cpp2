@@ -1,0 +1,32 @@
+// A run-time check in a member a metafunction generates reports the line of
+// the type that applies it: an @enum's or @flag_enum's from_string and
+// from_code, and a @union accessor's precondition. Upstream reports the
+// caller's line or an unrelated one.
+report: (msg: * const char, copy where: std::source_location) = {
+    std::cout << where.line() << ": " << msg << "\n";
+}
+
+shape: @union type = {
+    radius: double;
+    name: std::string;
+}
+
+color: @enum type = { red; green; }
+holder: <T> type = {
+    mode: @flag_enum type = {
+        read;
+        write;
+    }
+    value: T = ();
+}
+
+main: () = {
+    cpp2::default.set_handler(report&);
+    cpp2::type_safety.set_handler(report&);
+    s: shape = ();
+    s.set_radius(1.0);
+    _ = s.name();
+    _ = color::from_string("blue");
+    _ = color::from_code("color::blue");
+    _ = holder<int>::mode::from_string("(exec)");
+}
