@@ -1142,7 +1142,8 @@ these differences.
   generates it (`_value`, `_storage`, `_discriminator`); upstream rejects every
   such member name in a type that applies a metafunction.
 - An `@enum` value may be written in decimal, hexadecimal, binary or octal,
-  with digit separators; upstream accepts only plain decimal.
+  with digit separators and an integer suffix such as `u` or `ull`; upstream
+  accepts only plain decimal.
 - Each `@enum` value, written or implied, must fit the underlying type (or
   `i64` without one, `u64` for `@flag_enum`), so `@enum<u64>` holds the whole
   `u64` range. Upstream truncates a value outside the underlying type and
