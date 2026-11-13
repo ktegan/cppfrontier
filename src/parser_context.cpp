@@ -1845,19 +1845,45 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
     check_pattern_tests(value, begin, end, bindings);
     check_typed_values(value, begin, end);
     const auto& tree = value.tree();
-    const auto problem = find_expression_problem(tree, statement, list,
-                                                 experiment_enabled("try-operator"),
-                                                 experiment_enabled("comprehension"));
+    auto problem = find_expression_problem(tree, statement, list,
+                                           experiment_enabled("try-operator"),
+                                           experiment_enabled("comprehension"));
     // Validation reports each `@`, and each `?` without the `try-operator` experiment.
     if (!problem || problem->word == "@" ||
         (problem->word == "?" && !experiment_enabled("try-operator"))) {
         return false;
     }
+    end = std::min(end, token_count());
+    // The text the problem quotes from the tree, with each capture and
+    // function expression the tree renames as written.
+    const auto as_written = [&](std::string text) {
+        const auto word_at = [&](std::size_t at) {
+            return at < text.size() && (std::isalnum(static_cast<unsigned char>(text[at])) != 0 ||
+                                        text[at] == '_');
+        };
+        for (auto at = begin; at < end; ++at) {
+            const auto& renamed = token_at(at).text;
+            const auto written = quoted(token_at(at));
+            if (renamed.empty() || written == renamed) continue;
+            for (auto found = text.find(renamed); found != std::string::npos;
+                 found = text.find(renamed, found)) {
+                if ((found == 0 || !word_at(found - 1)) && !word_at(found + renamed.size())) {
+                    text.replace(found, renamed.size(), written);
+                    found += written.size();
+                }
+                else {
+                    found += renamed.size();
+                }
+            }
+        }
+        return text;
+    };
+    problem->after = as_written(problem->after);
+    problem->fold = as_written(problem->fold);
     // Cpp2 has no `->` member access.
     const auto code = problem->word == "->" ? std::string_view{"cpp1-member-arrow"}
                                             : problem->code;
     auto word = problem->word;
-    end = std::min(end, token_count());
     auto span = std::optional<source_span>{};
     if (const auto position = tree_token_position(tree, problem->token, begin, end)) {
         const auto& found = token_at(*position);
