@@ -1324,6 +1324,36 @@ TEST_CASE("a Cpp1 declaration with specifiers or a declarator is named with its 
     CHECK(rejects_once("S: type = {\n    public S* next;\n}\n", "cpp1-declaration", 2, 12));
 }
 
+TEST_CASE("a Cpp1 class or enumeration in Cpp2 code is named with its Cpp2 spelling",
+          "[validation][recovery][hunt]") {
+    const auto message = [](std::string_view scope, std::string_view declaration) {
+        const auto result = translates(std::string{scope} + " = {\n    " +
+                                       std::string{declaration} + "\n    y: int = 1;\n}\n");
+        for (const auto& issue : result.diagnostics) UNSCOPED_INFO(issue.message);
+        return result.diagnostics.size() == 1 && result.diagnostics.front().code == "cpp1-declaration"
+            ? result.diagnostics.front().message : "";
+    };
+    const auto type = std::string{"to define a type inner, write 'inner: type = { /* body */ }'"};
+    for (const auto* scope : {"S: type", "N: namespace", "f: ()"}) {
+        CAPTURE(scope);
+        CHECK(message(scope, "struct inner { int q; };") == type);
+        CHECK(message(scope, "class inner : public base { int q; };") == type);
+        CHECK(message(scope, "class inner final { };") == type);
+        CHECK(message(scope, "struct inner;") == type);
+        CHECK(message(scope, "enum class E : int { a };") ==
+              "to define an enumeration E, write 'E: @enum type = { /* enumerators */ }'");
+        CHECK(message(scope, "enum E { a, b };") ==
+              "to define an enumeration E, write 'E: @enum type = { /* enumerators */ }'");
+        CHECK(message(scope, "union U { int a; float b; };") ==
+              "to define a union U, write 'U: @union type = { /* alternatives */ }'");
+    }
+    // The escaped names `class` and `struct` declare and name Cpp2 objects.
+    const auto result = translates("main: () = {\n    class := 1;\n    struct: int = class;\n"
+                                   "    struct = class + 1;\n}\n");
+    for (const auto& issue : result.diagnostics) UNSCOPED_INFO(issue.message);
+    CHECK(result.diagnostics.empty());
+}
+
 TEST_CASE("a Cpp1 parameter is named with its Cpp2 spelling", "[validation][recovery][hunt]") {
     const auto message = [](const std::string& source) {
         const auto result = translates(source);

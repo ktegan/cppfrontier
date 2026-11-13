@@ -557,6 +557,23 @@ auto block_parser::parse_statement(const token& current) -> step {
         statement_begin = ++index;
         return step::next;
     }
+    // A Cpp1 class or enumeration, `class S : B { };`, which ends at its `;`.
+    if (statement_begin == index && !saw_expression_start && !current.escaped_identifier &&
+        (current.text == "struct" || current.text == "class" || current.text == "union" ||
+         current.text == "enum")) {
+        if (const auto name = context.diagnose_cpp1_declaration(index, tokens.size())) {
+            index = *name;
+            while (index < tokens.size() - 1 && tokens[index].text != ";" &&
+                   tokens[index].text != "}") {
+                const auto close = detail::is_open_bracket(tokens[index].text)
+                    ? bracket_close(tokens, index, tokens.size() - 1) : std::nullopt;
+                index = close ? *close + 1 : index + 1;
+            }
+            if (tokens[index].text == ";") ++index;
+            statement_begin = index;
+            return step::next;
+        }
+    }
     if (current.text == "return") return parse_return(current);
     if (current.kind == token_kind::keyword && current.text == "try") return parse_try(current);
     // Cpp1 `switch (x) { ... }` and `goto label;`, which are reported and skipped.

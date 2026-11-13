@@ -95,7 +95,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   not declared in Cpp2, as for a function declaration (see "Mixed Cpp1/Cpp2
   files" in UPSTREAM_AUDIT.md), a `#pragma`, which may change how what follows
   it is compiled, or a conditional directive (`#if`, `#elif`, `#else`,
-  `#endif`) whose branch holds only one of the two. A constant
+  `#endif`) whose branch holds only one of the two. A namespace function
+  or object whose declaration names a later constant that stays after such a
+  line is first declared at its definition, after it. A constant
   that evaluates what is defined after the types (a constexpr member function
   defined after them, a type-scope constant defined after all type
   definitions, or a constexpr function or constant that names one, also a
@@ -186,7 +188,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   types those name too, since naming it may evaluate them: a type template
   constrained by `ok`, where `ok: <T> concept = fits<T>();`, follows the
   definition of a later `==` function `fits`, and so does a type holding a
-  `box<int>` where `box: <T, N: int = fits<T>()> type`.
+  `box<int>` where `box: <T, N: int = fits<T>()> type`. A namespace function
+  whose return type is deduced and that a later Cpp1 line names is defined
+  where it appears, so that line can call it, unless it names what is
+  declared after it, as a constexpr function is.
 - **Object aliases** are `constexpr` in a function, `inline constexpr` at
   namespace scope and `static constexpr` members at type scope. A typed one
   is list-initialized, `k: P == 4;` as `P k {4}`, as a typed object is.
@@ -298,7 +303,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `cpp1-declaration`, which names the Cpp2 spelling: `const int c = 1;`,
   `static int c;`, `constexpr int c = 1;` (`c: int == ...`), `S* p;`,
   `auto& r = s;`, `int a[3];`, `typedef int* P;` (`P: type == *int;`),
-  `int f(int x) { ... }` and the structured binding `auto [a, b] = v;`
+  `int f(int x) { ... }`, a class or enumeration, `struct S : B { ... };`
+  (`S: type = { ... }`) or `enum class E { ... };` (`E: @enum type`), and the
+  structured binding `auto [a, b] = v;`
   (`(a, b) := v;` under `-experiment=destructuring`); so is a Cpp1 parameter, in a function, function
   expression or `catch`, with its passing style: `const std::string& s` is
   `s: std::string`, `T& v` is `inout v: T` and `T&& s` is `move s: T`. A `*`, `&` or `&&`
@@ -1300,6 +1307,14 @@ leaves open.
   `foo` when `#define DECLARE_FOO struct foo { };` defines it. A Cpp1 line
   that names a macro pasting tokens, as `#define DECLARE(n) struct n##_t { };`
   does, may declare any name, as an `#include` may.
+- **Cpp1 line ends.** A Cpp1 line that ends in an attribute (`]]`), a
+  specifier such as `static`, `inline` or `constexpr`, or `extern "C"`, and
+  that a Cpp2 declaration follows, is `cpp1-specifier`: the Cpp2 declaration
+  is emitted apart from it, so it would apply to the next Cpp1 declaration.
+- **Macros in Cpp2.** A Cpp2 declaration that names a macro defined in the
+  file names the words of its definition, and of the macros those name, so
+  `f: (x: int = TWICE_K)` with `#define TWICE_K (k * 2)` is ordered after a
+  later constant `k` as if it named `k`.
 - **Directives in Cpp2.** A line inside a Cpp2 declaration is Cpp2, so a
   preprocessor directive or an `import` there is diagnosed at that line.
 - **Nested Cpp2.** A Cpp2 declaration nested in a Cpp1 body is left to the
