@@ -1159,11 +1159,7 @@ these differences.
   does not compile.
 - A `@union` that is also `@hashable`, in either order, is `hashable-union`,
   since its alternatives share storage; upstream emits Cpp1 that does not
-  compile, or fails to parse its own generated hash. For the same reason a
-  `@union` with `@ordered`, `@value` or another ordering metafunction, in
-  either order, has an `operator<=>` with a body (`ordered-union`), which
-  the metafunction keeps instead of a memberwise one; upstream emits Cpp1
-  that does not compile once the union is compared.
+  compile, or fails to parse its own generated hash.
 - `@union` move construction and assignment move the active alternative;
   upstream copies it.
 - Two `@union` alternatives with the same name are

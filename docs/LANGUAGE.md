@@ -1246,9 +1246,7 @@ leaves open.
   included. A move-only alternative keeps the generated copy members, since
   constraining them without types would work only in
   template unions. A union is not `@hashable`, before or after `@union`,
-  since its alternatives share storage (`hashable-union`), and for the same
-  reason an ordering metafunction such as `@ordered` or `@value` on it needs
-  an `operator<=>` with a body (`ordered-union`).
+  since its alternatives share storage (`hashable-union`).
 - **`@enum`** values start at 0, as metafunctions.md's prose ("one higher
   than the previous enumerator") says; the `skat_game` comment that says 1 is
   a documentation error. An enumerator `_;` is `enum-anonymous-enumerator`,
