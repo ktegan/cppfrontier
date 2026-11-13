@@ -1483,9 +1483,9 @@ these differences.
   `@value S: type = { }`, is Cpp2, where the misplaced metafunction is
   reported; upstream reads it as Cpp1, which does not compile.
 - A leading UTF-8 byte order mark is skipped; upstream reads the file as Cpp1.
-- `#include "x.h2"` followed by a comment, spaces or the carriage return of
-  a CRLF line includes `x.h`; upstream changes the line only when it ends
-  with `.h2"`.
+- `#include "x.h2"` after a block comment, or followed by a comment, spaces
+  or the carriage return of a CRLF line, includes `x.h`; upstream changes the
+  line only when it ends with `.h2"`.
 - A backslash at the end of a directive, a Cpp1 line or a comment outside Cpp2
   splices the next line onto it, so that line keeps its category. Upstream
   splices only directives, so a declaration after a splice inside a Cpp1

@@ -5034,3 +5034,19 @@ TEST_CASE("a directive continues through a line splice and a block comment it op
                     .translate_source("#include \"x.h2\" /* c\n d */\nmain: () = { }\n", options)
                     .has_errors());
 }
+
+TEST_CASE("an include after a block comment is an include", "[pipeline][includes][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "g: () -> int = 2;\n"
+        "/* c */ #include \"y.h2\"\n"
+        "/* d\n"
+        " e */ #include \"z.h2\"\n"
+        "/* see #3 */ /* f */ #include \"w.h2\"\n"
+        "f: () -> hh_t = hh();\n");
+    REQUIRE_FALSE(result.has_errors());
+    const auto& cpp1 = result.cpp1;
+    CHECK(cpp1.find("/* c */ #include \"y.h\"\n") != std::string::npos);
+    CHECK(cpp1.find(" e */ #include \"z.h\"\n") != std::string::npos);
+    CHECK(cpp1.find("/* see #3 */ /* f */ #include \"w.h\"\n") != std::string::npos);
+    CHECK(cpp1.find("#include \"z.h\"") < cpp1.find("auto f() -> hh_t;"));
+}

@@ -8,9 +8,24 @@
 namespace cppfrontier {
 
 auto include_header(std::string_view line) -> std::string {
-    const auto begin = line.find_first_not_of(" \t\r");
-    if (begin == std::string_view::npos) return {};
-    line.remove_prefix(begin);
+    // Block comments may come before the `#`, and the line may begin inside
+    // one, as in `/* c */ #include <x>` or ` c */ #include <x>`.
+    const auto skip_spaces = [&] {
+        line.remove_prefix(std::min(line.find_first_not_of(" \t\r"), line.size()));
+    };
+    skip_spaces();
+    if (!line.starts_with('#') && !line.starts_with("/*")) {
+        const auto close = line.find("*/");
+        if (close == std::string_view::npos) return {};
+        line.remove_prefix(close + 2);
+        skip_spaces();
+    }
+    while (line.starts_with("/*")) {
+        const auto close = line.find("*/", 2);
+        if (close == std::string_view::npos) return {};
+        line.remove_prefix(close + 2);
+        skip_spaces();
+    }
     if (!line.starts_with('#')) return {};
     // Spaces may separate `#` from `include`.
     line.remove_prefix(std::min(line.find_first_not_of(" \t", 1), line.size()));
