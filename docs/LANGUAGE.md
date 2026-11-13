@@ -1308,6 +1308,10 @@ leaves open.
   specifier such as `static`, `inline` or `constexpr`, or `extern "C"`, and
   that a Cpp2 declaration follows, is `cpp1-specifier`: the Cpp2 declaration
   is emitted apart from it, so it would apply to the next Cpp1 declaration.
+- **Macros in Cpp2.** A Cpp2 declaration that names a macro defined in the
+  file names the words of its definition, and of the macros those name, so
+  `f: (x: int = TWICE_K)` with `#define TWICE_K (k * 2)` is ordered after a
+  later constant `k` as if it named `k`.
 - **Directives in Cpp2.** A line inside a Cpp2 declaration is Cpp2, so a
   preprocessor directive or an `import` there is diagnosed at that line.
 - **Nested Cpp2.** A Cpp2 declaration nested in a Cpp1 body is left to the

@@ -4907,6 +4907,19 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             if (!continues_line(source, line + 1)) break;
         }
     }
+    // Adds to `names` the words of the definitions of the macros it holds,
+    // through the macros those name, as a declaration naming a macro names them.
+    const auto add_macro_words = [&](std::set<std::string>& names) {
+        for (auto pending = std::vector<std::string>(names.begin(), names.end());
+             !pending.empty();) {
+            const auto macro = macro_words.find(pending.back());
+            pending.pop_back();
+            if (macro == macro_words.end()) continue;
+            for (const auto& word : macro->second) {
+                if (names.insert(word).second) pending.push_back(word);
+            }
+        }
+    };
     for (auto index = prologue ? prologue->end : code_begin_index(source);
          index < source.lines().size(); ++index) {
         const auto& line = source.lines()[index];
@@ -5022,7 +5035,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         };
         const auto collect = [&](const auto& self, const ir_declaration& declaration) -> void {
             if (declaration.kind == declaration_kind::function) {
-                const auto used = signature_names(declaration);
+                auto used = signature_names(declaration);
+                add_macro_words(used);
                 if (declaration.span.begin.line > directive_line || names_late(used) ||
                     names_later_function(declaration, used) || signature_names_cpp1(declaration)) {
                     unhoisted.push_back(declaration.name);
@@ -6136,7 +6150,9 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 at = end;
             }
         }
-        // A type alias names the types it holds whole.
+        // A macro names the words of its definition, and a type alias the
+        // types it holds whole.
+        add_macro_words(names);
         for (const auto& name : std::vector<std::string>(names.begin(), names.end())) {
             const auto& types = alias_types(name);
             names.insert(types.begin(), types.end());
