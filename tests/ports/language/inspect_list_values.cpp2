@@ -1,7 +1,8 @@
 // Source: expressions.md "inspect": an alternative's value is used as if
 // written `:Type = alternative;`, so a list initializes the result type:
 // `(a, b)` is `T{a, b}`, `()` is `T{}` and `((a, b))` is `T{{a, b}}`, as
-// in a typed value. Upstream emits the comma operator.
+// in a typed value, and `(xs...)` is `T{xs...}`. Upstream emits the comma
+// operator.
 #include <vector>
 #include <utility>
 digits: (n: int) -> std::vector<int> = inspect n -> std::vector<int> {
@@ -14,7 +15,12 @@ pair: (n: int) -> std::pair<int, std::string> = inspect n -> std::pair<int, std:
     is 1 = (1, "one");
     is _ = ();
 };
+packed: <Ts...: type> (xs...: Ts) -> std::vector<int> = inspect sizeof...(xs) -> std::vector<int> {
+    is 1u = ((xs...));
+    is _ = (xs...);
+};
 main: () = {
     std::cout << digits(0).ssize() << digits(12).ssize() << digits(345).ssize()
-              << digits(7).ssize() << " " << pair(1).second << pair(2).first << "\n";
+              << digits(7).ssize() << " " << pair(1).second << pair(2).first << " "
+              << packed(4).size() << packed(1, 2, 3).size() << "\n";
 }

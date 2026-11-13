@@ -221,3 +221,40 @@
      )
  constexpr auto as() -> auto
  {
+@@ -3090,6 +3232,36 @@
+     }
+ }
+ 
++//  The value that an inspect alternative `is P as c` or `is P(a, b)` binds
++//  (cppfrontier experiment `patterns`): `x as P` for a type `P`, and `x`
++//  itself for a template `P`, whose `is` tests the type of `x`, or `nonesuch`
++//  when `x` is not a specialization of `P`
++template< typename C, typename X >
++    requires requires (X& x) { as<C>(x); }
++constexpr auto bound_value( X& x ) -> decltype(auto) {
++    return as<C>(x);
++}
++
++template< template <typename...> class C, typename X >
++constexpr auto bound_value( X& x ) -> decltype(auto) {
++    if constexpr (specialization_of_template<X, C>) {
++        return (x);
++    }
++    else {
++        return nonesuch;
++    }
++}
++
++template< template <typename, auto> class C, typename X >
++constexpr auto bound_value( X& x ) -> decltype(auto) {
++    if constexpr (specialization_of_template_type_and_nttp<X, C>) {
++        return (x);
++    }
++    else {
++        return nonesuch;
++    }
++}
++
+ } // impl
+ 
+ 

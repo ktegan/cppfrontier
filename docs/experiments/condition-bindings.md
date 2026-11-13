@@ -93,8 +93,8 @@ big 42, small 3, text x
 
 The subject of each pattern test is evaluated once, into
 `auto&& __cpp2_subject_L_C_k`, and each binding is a reference declared in
-the branch where the test held: `auto&& n = cpp2::impl::as<int>(subject);`
-or `auto&& [w, h] = cpp2::impl::as<Shape::Rect>(subject);`. As in a
+the branch where the test held: `auto&& n = cpp2::impl::bound_value<int>(subject);`
+or `auto&& [w, h] = cpp2::impl::bound_value<Shape::Rect>(subject);`. As in a
 `patterns` alternative, the bindings are compiled only where they are valid,
 which a template's subject may not be: where `subject as T` converts to a
 value, or for `(a, b)`, where the subject is `cpp2::impl::destructurable`.
@@ -103,8 +103,8 @@ operands joined by `&&`:
 
 ```cpp
 if (auto&& __cpp2_subject_15_5_0 = s; cpp2::impl::is<Shape::Rect>(__cpp2_subject_15_5_0)) {
-    if constexpr (requires{cpp2::impl::as<Shape::Rect>(__cpp2_subject_15_5_0);}) if constexpr (!std::is_same_v<CPP2_TYPEOF((cpp2::impl::as<Shape::Rect>(__cpp2_subject_15_5_0))), cpp2::nonesuch_>) {
-        [[maybe_unused]] auto&& [w, h] = cpp2::impl::as<Shape::Rect>(__cpp2_subject_15_5_0);
+    if constexpr (requires{cpp2::impl::bound_value<Shape::Rect>(__cpp2_subject_15_5_0);}) if constexpr (!std::is_same_v<CPP2_TYPEOF((cpp2::impl::bound_value<Shape::Rect>(__cpp2_subject_15_5_0))), cpp2::nonesuch_>) {
+        [[maybe_unused]] auto&& [w, h] = cpp2::impl::bound_value<Shape::Rect>(__cpp2_subject_15_5_0);
         if (cpp2::impl::cmp_greater(w,0.0)) {
             return w * h;
         }
@@ -120,7 +120,7 @@ result, and the `else` runs when it is unset:
     bool __cpp2_matched_14_5 = false;
     if (auto&& __cpp2_subject_14_5_0 = s; cpp2::impl::is<Shape::Circle>(__cpp2_subject_14_5_0)) {
         if constexpr (/* as above */) {
-            [[maybe_unused]] auto&& [r] = cpp2::impl::as<Shape::Circle>(__cpp2_subject_14_5_0);
+            [[maybe_unused]] auto&& [r] = cpp2::impl::bound_value<Shape::Circle>(__cpp2_subject_14_5_0);
             __cpp2_matched_14_5 = true;
             area = 3.0 * r * r;
         }
@@ -144,8 +144,8 @@ for (;; CPP2_UFCS(pop)(queue)) {
     if (!(!CPP2_UFCS(empty)(queue))) break;
     auto&& __cpp2_subject_33_5_1 = CPP2_UFCS(front)(queue);
     if (!(cpp2::impl::is<int>(__cpp2_subject_33_5_1))) break;
-    if constexpr (!(requires{cpp2::impl::as<int>(__cpp2_subject_33_5_1);})) break; else if constexpr (!(!std::is_same_v<CPP2_TYPEOF((cpp2::impl::as<int>(__cpp2_subject_33_5_1))), cpp2::nonesuch_>)) break; else {
-        [[maybe_unused]] auto&& x = cpp2::impl::as<int>(__cpp2_subject_33_5_1);
+    if constexpr (!(requires{cpp2::impl::bound_value<int>(__cpp2_subject_33_5_1);})) break; else if constexpr (!(!std::is_same_v<CPP2_TYPEOF((cpp2::impl::bound_value<int>(__cpp2_subject_33_5_1))), cpp2::nonesuch_>)) break; else {
+        [[maybe_unused]] auto&& x = cpp2::impl::bound_value<int>(__cpp2_subject_33_5_1);
         sum += CPP2_FORWARD(x);
     }
 }

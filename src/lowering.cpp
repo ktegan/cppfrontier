@@ -4112,7 +4112,9 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                         ? std::string{"auto "} + render_name(member.name)
                         : render_cpp1_type_declaration(member.type, render_name(member.name))) +
                     " " +
-                    render_object_initializer(member.alias, nonlocal_options(expression_options)) + ";";
+                    render_object_initializer(member.alias, nonlocal_options(scopes == nullptr
+                        ? expression_options
+                        : options_at(expression_options, scopes->inside(member.symbol)))) + ";";
             }
             else {
                 fields += separator() + (member.type.is_wildcard()

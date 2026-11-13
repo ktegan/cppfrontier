@@ -198,8 +198,11 @@ entry here is the reference for its exact rules and implementation.
   and `_` and is not combined with `|`, and `_` takes neither. The bound
   names hide outer ones in the guard and the value. Alternatives lower to
   independent `if`s so a failed guard falls through, in a template an
-  alternative binding `s as T` is left out where that conversion is invalid
-  or yields `nonesuch` (its test fails there), a tuple pattern is left out
+  alternative binding `s as T` (`cpp2::impl::bound_value` in
+  `runtime/cpp2util.h`, the subject itself for a template `T`) is left out
+  where that conversion is invalid or yields `nonesuch`, one binding the
+  subject itself (for a concept or a list `A | B`) where every test of its
+  types and concepts is statically false, a tuple pattern is left out
   where the subject is not a tuple-like type, an array or an aggregate with
   one element per name (`cpp2::impl::destructurable` in
   `runtime/cpp2util.h`), and a chain

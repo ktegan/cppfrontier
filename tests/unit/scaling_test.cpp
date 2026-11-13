@@ -96,6 +96,18 @@ TEST_CASE("an inspect of many alternatives is translated in linear time", "[scal
     }, 250) < 8);
 }
 
+TEST_CASE("inspects nested in alternatives' values are translated in quadratic time at most",
+          "[scaling][hunt]") {
+    CHECK(growth([](int count) {
+        auto value = std::string{"0"};
+        for (auto index = 0; index < count; ++index) {
+            value = "inspect x -> int { is " + std::to_string(index) + " = " + value +
+                "; is _ = x; }";
+        }
+        return "f: (x: int) -> int = " + value + ";\nmain: () = { }\n";
+    }, 25) < 24);
+}
+
 TEST_CASE("many function expressions are translated in linear time", "[scaling][hunt]") {
     CHECK(growth([](int count) {
         auto text = std::string{};
