@@ -2,19 +2,22 @@
 // declarations may be in any order. A Cpp2 declaration that names a macro
 // names the words of its definition, through the macros it names, so the
 // constants `k` and `n` that the macros name are declared before the default
-// argument, result type, member initializer and constant that use them, as
-// if those named them directly.
+// argument, result type, member initializer and constant that use them, and
+// the type `box` that `HOLDER_T` names is defined before the type holding it,
+// as if those named them directly.
 #include <iostream>
 #include <array>
 #define TWICE_K (k * 2)
 #define ARR_T std::array<int, SIZE_N>
 #define SIZE_N n
+#define HOLDER_T box<int>
 f: (x: int = TWICE_K) -> int = x;
 g: () -> ARR_T = ();
-holder: type = { public v: int = TWICE_K; }
+holder: type = { public v: int = TWICE_K; public b: HOLDER_T = (); }
 struct legacy { int w = 4; };
 h: (x: int = SIZE_N + 1) -> int = x;
 total: int == TWICE_K + n;
 k: int == 3;
 n: int == 2;
-main: () = std::cout << f() << " " << g().size() << " " << holder().v << " " << h() << " " << total << "\n";
+box: <T> type = { public v: T = 5; }
+main: () = std::cout << f() << " " << g().size() << " " << holder().v << " " << h() << " " << total << " " << holder().b.v << "\n";
