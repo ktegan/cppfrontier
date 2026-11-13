@@ -60,6 +60,24 @@
          bounds_safety.report_violation(msg.c_str()  CPP2_SOURCE_LOCATION_ARG); \
      } \
      return CPP2_FORWARD(x) [ arg ]; \
+@@ -1320,7 +1332,7 @@
+ //-----------------------------------------------------------------------
+ //
+ 
+-[[noreturn]] auto Throw(auto&& x, [[maybe_unused]] char const* msg) -> void {
++[[noreturn]] auto Throw(auto&& x, [[maybe_unused]] char const* msg CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> void {
+ #ifdef CPP2_NO_EXCEPTIONS
+     auto err = std::string{"exceptions are disabled with -fno-exceptions - attempted to throw exception with type \""};
+  
+@@ -1333,7 +1345,7 @@
+     if (msg) {
+         err += std::string{" and the message \""} + msg + "\"";
+     }
+-    type_safety.report_violation( err.c_str() );
++    type_safety.report_violation( err.c_str() CPP2_SOURCE_LOCATION_ARG );
+     std::exit(EXIT_FAILURE);
+ #else
+     throw CPP2_FORWARD(x);
 @@ -1477,22 +1489,38 @@
  //
  template<typename T>
@@ -223,6 +241,15 @@
  auto as(X&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS) -> decltype(auto)
  {
      constness_like_t<C, decltype(x)>* ptr = nullptr;
+@@ -2050,7 +2112,7 @@
+         if constexpr (std::is_same_v< typename It::type, C >) { if (CPP2_FORWARD(x).index() ==  It::index) { ptr = &std::get<It::index>(x); return true; } }; 
+         return false;
+     });
+-    if (!ptr) { Throw( std::bad_variant_access(), "'as' cast failed for 'variant'"); }
++    if (!ptr) { Throw( std::bad_variant_access(), "'as' cast failed for 'variant'" CPP2_SOURCE_LOCATION_ARG_AS); }
+     return cpp2::forward_like<decltype(x)>(*ptr);
+ }
+ 
 @@ -2061,6 +2123,7 @@
  //  is Type
  //
@@ -231,14 +258,19 @@
  constexpr auto is( X const& x ) -> bool{
      if (!x.has_value()) {
          return std::is_same_v<T,empty>;
-@@ -2090,6 +2153,7 @@
+@@ -2090,9 +2153,10 @@
  //  as
  //
  template<typename T, same_type_as<std::any> X>
+-constexpr auto as( X && x ) -> decltype(auto) {
 +    requires (!std::is_same_v<T, std::any>)
- constexpr auto as( X && x ) -> decltype(auto) {
++constexpr auto as( X && x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS ) -> decltype(auto) {
      constness_like_t<T, X>* ptr = std::any_cast<T>( &x );
-     if (!ptr) { Throw( std::bad_any_cast(), "'as' cast failed for 'std::any'"); }
+-    if (!ptr) { Throw( std::bad_any_cast(), "'as' cast failed for 'std::any'"); }
++    if (!ptr) { Throw( std::bad_any_cast(), "'as' cast failed for 'std::any'" CPP2_SOURCE_LOCATION_ARG_AS); }
+     return cpp2::forward_like<X>(*ptr);
+ }
+ 
 @@ -2104,6 +2168,7 @@
  //  is Type
  //
@@ -247,14 +279,24 @@
  constexpr auto is( X const& x ) -> bool { 
      if (!x.has_value()) {
          return std::same_as<T, empty>;
-@@ -2133,6 +2198,7 @@
+@@ -2133,14 +2198,15 @@
  //  as
  //
  template<typename T, specialization_of_template<std::optional> X>
+-constexpr auto as( X&& x ) -> decltype(auto) { 
 +    requires (!std::is_same_v<T, std::remove_cvref_t<X>>)
- constexpr auto as( X&& x ) -> decltype(auto) { 
++constexpr auto as( X&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS ) -> decltype(auto) { 
      constness_like_t<T, X>* ptr = nullptr;
      if constexpr (requires { static_cast<constness_like_t<T, X>&>(*x); }) {
+         if (x.has_value()) {
+             ptr = &static_cast<constness_like_t<T, X>&>(*x);
+         }
+     }
+-    if (!ptr) { Throw( std::bad_optional_access(), "'as' cast failed for 'std::optional'"); }
++    if (!ptr) { Throw( std::bad_optional_access(), "'as' cast failed for 'std::optional'" CPP2_SOURCE_LOCATION_ARG_AS); }
+     return cpp2::forward_like<X>(*ptr);
+ }
+ 
 @@ -2306,24 +2372,43 @@
  
  class finally_presuccess
