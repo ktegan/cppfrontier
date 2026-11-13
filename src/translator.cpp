@@ -126,6 +126,7 @@ auto pure_cpp2_diagnostics(const source_text& source) -> std::vector<diagnostic>
     auto leading = !source.cpp2_sections().empty();
     for (std::size_t index = 0; index < source.lines().size(); ++index) {
         const auto& line = source.lines()[index];
+        if (continues_line(source, index)) continue;
         const auto position = source_position{static_cast<std::uint32_t>(index + 1), 1};
         const auto header = include_header(line.text);
         const auto include = !header.empty();

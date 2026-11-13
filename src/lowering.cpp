@@ -4591,6 +4591,13 @@ struct module_prologue final {
     std::size_t end = 0;
 };
 
+// The header that an include line names when the line begins with its `#`,
+// so that moving or dropping the line moves or drops no comment, else empty.
+auto whole_include_header(std::string_view text) -> std::string {
+    const auto begin = std::min(text.find_first_not_of(" \t"), text.size());
+    return text.substr(begin).starts_with('#') ? include_header(text) : std::string{};
+}
+
 auto find_module_prologue(const source_text& source) -> std::optional<module_prologue> {
     const auto& lines = source.lines();
     const auto text_at = [&](std::size_t index) {
@@ -4762,7 +4769,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 line.category == source_category::comment) {
                 continue;
             }
-            const auto header = include_header(line.text);
+            const auto header = whole_include_header(line.text);
             if (line.category != source_category::preprocessor || header.empty() ||
                 header.ends_with(".h2\"") || continues_line(source, leading_end + 1)) {
                 break;
@@ -6913,7 +6920,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 output.add_verbatim_line(line_number_at(index), line.text);
                 continue;
             }
-            const auto header = include_header(line.text);
+            const auto header = whole_include_header(line.text);
             if (!header.empty() && output.has_include(header)) continue;
             emit_line(line_number_at(index), lowering_detail::cpp1_include_line(line.text));
         }
@@ -6930,7 +6937,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 output.add_verbatim_line(line_number_at(index), line.text);
                 continue;
             }
-            const auto header = include_header(line.text);
+            const auto header = whole_include_header(line.text);
             if (!header.empty() && output.has_include(header)) continue;
             emit_line(line_number_at(index), line.text);
         }
@@ -7539,7 +7546,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         }
         if (line.category == source_category::preprocessor ||
             line.category == source_category::import) {
-            const auto header = include_header(line.text);
+            const auto header = whole_include_header(line.text);
             if (!header.empty() && output.has_include(header)) {
                 copied_through = 0;
                 continue;
