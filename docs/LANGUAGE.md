@@ -1049,8 +1049,9 @@ leaves open.
   `@cpp1_rule_of_zero` type, or is deleted, a construction from one argument
   is not diagnosed when the argument may be of that type: its type is that
   type, a type with bases or not known. An argument that cannot be of the
-  type is not taken by a copy or move constructor the type declares, so
-  `k: C = g` is diagnosed for an `int` `g` though `C` declares `(out this, that)`.
+  type is not taken by a copy or move function the type declares, so
+  `k: C = g` and `k = g` are diagnosed for an `int` `g` though `C` declares
+  `(out this, that)`.
 - **Packs.** A `move` or `forward` pack is moved or forwarded at its definite
   last use, in its own expansion: `g(CPP2_FORWARD(xs)...)`. A pack indexed
   there, `xs...[i]`, is not, since its other elements remain.

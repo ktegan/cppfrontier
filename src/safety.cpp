@@ -3084,15 +3084,17 @@ private:
             auto argument = value;
             if (declaration) argument.argument = found->second;
             if (called.constructed == nullptr) return known_callees::passes_inout(argument, called);
-            // A copy or move constructor takes an argument of the type, and
-            // one of another type calls a constructor that takes it as it is.
+            // A copy or move function takes an argument of the type, and one
+            // of another type calls a constructor that takes it as it is.
             if (may_be_of(target, *called.constructed)) {
                 return !called.implicitly_copied && known_callees::passes_inout(argument, called);
             }
             auto others = called;
             std::erase_if(others.functions, [](const ir_declaration* function) {
-                return function->special_member == ir_declaration::special_member_kind::copy_constructor ||
-                    function->special_member == ir_declaration::special_member_kind::move_constructor;
+                using enum ir_declaration::special_member_kind;
+                const auto kind = function->special_member;
+                return kind == copy_constructor || kind == move_constructor ||
+                    kind == copy_assignment || kind == move_assignment;
             });
             return known_callees::passes_inout(argument, others);
         };
