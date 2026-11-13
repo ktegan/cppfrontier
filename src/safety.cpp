@@ -2641,15 +2641,15 @@ private:
             text(next) != ",") {
             return shape{};
         }
-        if (address_last) return shape{.stars = 1};
-        if (unknown) return shape{};
-        const auto* source = base == index ? referenced(index)
+        const auto* source = unknown ? nullptr
+            : base == index ? referenced(index)
             : text(base - 2) == "this" ? referenced(base) : member_referenced(base);
-        if (called && source != nullptr && source->kind != declaration_kind::function) {
-            result.stars = call_pointer_depth(*source);
+        if (source == nullptr) return address_last ? shape{.stars = 1} : shape{};
+        if (called && source->kind != declaration_kind::function) {
+            result.stars = std::max(
+                0, call_pointer_depth(*source) + result.addresses - result.dereferences);
             return result;
         }
-        if (base != index && source == nullptr) return shape{};
         result.source = source;
         return result;
     }

@@ -1477,4 +1477,13 @@ TEST_CASE("a local initialized with a member or an address of any operand takes 
                 "    c := N::f();\n    c++;\n"
                 "    d := N::x;\n    d++;\n"
                 "}\n") == "5 7 9 ");
+    // The address of a pointer, and a dereferenced call through a function pointer.
+    CHECK(lines("f: (x: int) -> *int = x&;\n"
+                "main: () = {\n"
+                "    x := 1;\n    p := x&;\n    pp := p&;\n"
+                "    a := pp*;\n    a++;\n"
+                "    fp: *(x: int) -> *int = f&;\n"
+                "    b := fp(1)*;\n    b++;\n"
+                "    c := fp(1);\n    c++;\n"
+                "}\n") == "7 12 ");
 }
