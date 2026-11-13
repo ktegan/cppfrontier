@@ -1469,6 +1469,13 @@ private:
         const auto type = render_cpp1_expression_type(result_type);
         const auto type_subject = subject_type(node.children[0]);
         const auto subject = type_subject.value_or("__cpp2_expr");
+        // In the unevaluated copy of an enclosing alternative's value, an
+        // inspect is its subject and a prvalue of its result type, so each
+        // nested inspect is rendered once.
+        if (one_line_ > 0) {
+            const auto value = "std::declval<" + type + "(&)()>()()";
+            return type_subject ? value : "(void(" + render(node.children[0]) + "), " + value + ")";
+        }
         // The subject is the argument of the lambda, so the temporaries it
         // refers to live until the inspect's full-expression ends. Its
         // parameter's type is the subject's, so outside a template the
@@ -1576,19 +1583,32 @@ private:
                             });
     }
 
-    // Whether `node` holds an inspect expression or a function expression
-    // that may capture, which render as capturing lambdas.
+    // Whether the unevaluated copy of `node` holds a function expression that
+    // may capture, which renders as a capturing lambda.
     [[nodiscard]] auto holds_capture(const expression& node) const -> bool {
         return holds_capture(*tokens_, node.first, node.last);
     }
 
     // Whether tokens [first, last), or an interpolation in one of them, hold
-    // an inspect expression or a function expression that may capture.
+    // a function expression that may capture, other than in the alternatives
+    // of an inspect, which the unevaluated copy leaves out.
     [[nodiscard]] auto holds_capture(const std::vector<expression_token>& tokens,
                                      std::size_t first, std::size_t last) const -> bool {
+        auto inspects = 0;
         for (auto index = first; index < last; ++index) {
             const auto& value = tokens[index];
-            if (value.text == "inspect") return true;
+            // The first `{` after an inspect begins the latest one's alternatives.
+            if (value.text == "inspect" && value.kind == expression_token_kind::identifier) {
+                ++inspects;
+            }
+            if (value.text == "{" && inspects > 0) {
+                --inspects;
+                for (auto depth = 1; depth > 0 && index + 1 < last;) {
+                    const auto& text = tokens[++index].text;
+                    depth += text == "{" ? 1 : text == "}" ? -1 : 0;
+                }
+                continue;
+            }
             if (value.text.starts_with("__cpp2_function_expression_") &&
                 (options_.capture_free_lambdas == nullptr ||
                  !options_.capture_free_lambdas->contains(value.text))) {
