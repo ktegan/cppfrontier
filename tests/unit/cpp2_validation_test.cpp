@@ -1745,6 +1745,17 @@ TEST_CASE("a postfix * or & spaced from its operand cannot precede a prefix-look
     CHECK(suggestion("_ = (xs & ... & (1 + 2));") == "(... & xs) & ( 1 + 2 )'");
 }
 
+TEST_CASE("a suggestion quotes a capture as written", "[validation][captures][hunt]") {
+    const auto message = [](const std::string& body) {
+        const auto result = translates("f: (copy a: int, xs...: int) = {\n    " + body + "\n}\n");
+        REQUIRE_FALSE(result.diagnostics.empty());
+        return result.diagnostics.front().message;
+    };
+    CHECK(message("g := :() -> int = (xs$ * ... * 1);").ends_with("write '(... * xs$) * 1'"));
+    CHECK(message("g := :() = { b := move a$; _ = b; };") ==
+          "'move' marks a call argument, as 'f(move a$)' - elsewhere, write '(move a$)'");
+}
+
 TEST_CASE("arithmetic on an address is pointer arithmetic", "[validation][pointers]") {
     const auto in_body = [](const std::string& statement) {
         return translates("f: (copy a: int, p: *int) = {\n    " + statement + "\n}\n");

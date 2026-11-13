@@ -549,7 +549,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   a function expression nested in another, a capture of a parameter or
   local of a function outside the outer expression is `invalid-capture`,
   since it is not in scope where the capture is evaluated; the outer
-  expression captures it first, `y := y$;`.
+  expression captures it first, `y := y$;`. A capture of `this`, `this$` or
+  `this.m$`, is not, as the outer expression captures `this`.
 - **Virtual functions** may have an expression body. One that deduces its
   return type is `virtual-deduced-return`, since Cpp1 forbids it, and one
   with named returns is `virtual-named-returns`: each class would declare
@@ -605,18 +606,21 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   category (`comparison-return-type`). An `==` or `<=>` without a body is
   memberwise, so the Cpp1 body `= default;` is `comparison-default`.
 - **`==` functions** with side effects are left to the Cpp1 constexpr rules.
-- **`that$` in a copy constructor** (`operator=: (out this, that)`), in a
-  function expression or a postcondition, is `copy-captures-that`, since
-  copying `that` calls the constructor again. Its members can be captured,
-  `that.n$`.
+- **`that$` in a copy constructor** (`operator=: (out this, that)`), also
+  grouped, `(that)$`, in a function expression or a postcondition, is
+  `copy-captures-that`, as is `this$`, also in a function expression nested
+  in another, since copying `that` or the object calls the constructor
+  again. Their members can be captured, `that.n$` and `this.n$`.
 - **Pack captures.** A capture whose expression mentions an unexpanded
   parameter pack, `xs$...` or `(xs + 1)$...`, captures each element: it is
   the init-capture pack `..._0 = xs`, in a function expression or a
   postcondition. `sizeof...(xs)$` is one value. A function expression
   captures each element only when it expands the capture, in an item of a
   list, block or fold that holds a `...`, as in `f(xs$...)`, `(... + xs$)` or
-  `sizeof...(xs$)`; otherwise it is the pattern of an expansion around it,
-  `(:() = xs$ * 2;() + ...)`, and captures one element, `_0 = xs`.
+  `sizeof...(xs$)`, but not in another item, as `xs$` in `f(xs$, ys...)`;
+  otherwise it is the pattern of an expansion around it,
+  `(:() = xs$ * 2;() + ...)`, and captures one element, `_0 = xs`, so
+  `(:() = f(xs$, xs$...);(), ...)` captures `_0 = xs` and `..._1 = xs`.
 - **Postcondition captures in a function expression.** A capture in a
   function expression's postcondition, in its condition, message, group or
   flags and also in an interpolation, whose expression names one of its
@@ -1057,7 +1061,10 @@ leaves open.
   object, `cpp2::move(*this).m`, as does the last one in each alternative of
   an inspect. A nested type, a type alias, an `==` member
   and a function with no overload that has `this` are not part of the
-  object: a mention of one is not a use, so `x := inner();` is not moved. A
+  object: a mention of one is not a use, so `x := inner();` is not moved.
+  The object itself, `this` or `this$`, and a call of a member function
+  overlap every member, so in a statement that uses one beside another use
+  of the object, `combine(this, s)`, neither is moved. A
   function expression there captures `this` by reference, so when one names
   a member, the object may be read wherever it is called, and no member is
   moved.
