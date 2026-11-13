@@ -601,9 +601,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **`==` functions** with side effects are left to the Cpp1 constexpr rules.
 - **`that$` in a copy constructor** (`operator=: (out this, that)`), also
   grouped, `(that)$`, in a function expression or a postcondition, is
-  `copy-captures-that`, since
-  copying `that` calls the constructor again. Its members can be captured,
-  `that.n$`.
+  `copy-captures-that`, as is `this$`, also in a function expression nested
+  in another, since copying `that` or the object calls the constructor
+  again. Their members can be captured, `that.n$` and `this.n$`.
 - **Pack captures.** A capture whose expression mentions an unexpanded
   parameter pack, `xs$...` or `(xs + 1)$...`, captures each element: it is
   the init-capture pack `..._0 = xs`, in a function expression or a

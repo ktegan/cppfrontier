@@ -576,7 +576,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   (`operator=: (out this, that)`), in a function expression or a
   postcondition, is `copy-captures-that`: copying `that`
   calls the constructor again. Upstream crashes while translating either
-  form. Its members can be captured, `that.n$`.
+  form. Its members can be captured, `that.n$`. A capture of the object
+  whole there, `this$`, is the same error; upstream emits `_0 = (*this)`,
+  which recurses until the stack overflows.
 - In an expression, a joined `>=` or `>>=` is an operator and never closes a
   template argument list, so `std::is_same_v<int, int>>=0` is rejected; write
   `std::is_same_v<int, int> >= 0`. Upstream splits it when the `<` touches the

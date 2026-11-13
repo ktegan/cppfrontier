@@ -4,11 +4,17 @@
 // assignment or a move constructor calls the copy constructor
 // (that_whole_captures.cpp2), also inside a string interpolation. A
 // postcondition's capture is the same copy, and so is a grouped `(that)$`.
-// expect-error: (17,29): error: capturing 'that' copies it with this copy constructor, which recurses; capture its members instead, as 'that.member$'
-// expect-error: (26,40): error: capturing 'that' copies it with this copy constructor, which recurses; capture its members instead, as 'that.member$'
-// expect-error: (34,43): error: capturing 'that' copies it with this copy constructor, which recurses; capture its members instead, as 'that.member$'
-// expect-error: (40,43): error: capturing 'that' copies
-// expect-error: (41,30): error: capturing 'that' copies
+// A capture of `this` whole, `this$` or `(this)$`, copies the object being
+// constructed the same way, also in a nested function expression, while
+// `this.n$` and `this&$` copy no object.
+// expect-error: (23,29): error: capturing 'that' copies it with this copy constructor, which recurses; capture its members instead, as 'that.member$'
+// expect-error: (32,40): error: capturing 'that' copies it with this copy constructor, which recurses; capture its members instead, as 'that.member$'
+// expect-error: (40,43): error: capturing 'that' copies it with this copy constructor, which recurses; capture its members instead, as 'that.member$'
+// expect-error: (46,43): error: capturing 'that' copies
+// expect-error: (47,30): error: capturing 'that' copies
+// expect-error: (55,43): error: capturing 'this' copies it with this copy constructor, which recurses; capture its members instead, as 'this.member$'
+// expect-error: (57,30): error: capturing 'this' copies
+// expect-error: (58,56): error: capturing 'this' copies
 
 widget: type = {
     public n: int = 0;
@@ -40,6 +46,17 @@ bolt: type = {
     operator=: (out this, that) post(n == (that)$.n) = {
         get := :() -> int = (that)$.n + that&$*.n;
         n = get();
+    }
+}
+
+nut: type = {
+    public n: int = 0;
+    operator=: (out this) = { }
+    operator=: (out this, that) post(n == this$.n) = {
+        n = that.n;
+        get := :() -> int = (this)$.n + this.n$ + this&$*.n;
+        nested := :() -> int = { inner := :() -> int = this$.n; return inner(); };
+        n = get() + nested();
     }
 }
 

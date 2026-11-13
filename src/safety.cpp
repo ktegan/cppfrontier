@@ -1144,15 +1144,26 @@ auto names(const scope_model& scopes, const scope_entry* local, const local_stat
     return scopes.lookup(state.name, point) == local;
 }
 
-constexpr auto copy_captures_that_message = std::string_view{
-    "capturing 'that' copies it with this copy constructor, which recurses; capture its "
-    "members instead, as 'that.member$'"};
-
-// Whether a capture copies `that` whole, `that$` or `(that)$`.
-auto captures_that(const parsed_expression& capture) -> bool {
+// Whether a capture copies the object `name` names whole, `that$` or `(that)$`.
+auto captures_whole(const parsed_expression& capture, std::string_view name) -> bool {
     const auto& tree = capture.tree();
     const auto* whole = whole_expression(tree);
-    return whole != nullptr && is_single_name(*whole) && tree.tokens[whole->first].text == "that";
+    return whole != nullptr && is_single_name(*whole) && tree.tokens[whole->first].text == name;
+}
+
+// In a copy constructor, a capture of `that` or `this` whole copies it with
+// the constructor being defined.
+auto report_copy_capture(const parsed_expression& capture, source_span at,
+                         const analysis_context& context) -> void {
+    for (const auto name : {std::string_view{"that"}, std::string_view{"this"}}) {
+        if (context.copied_that == nullptr || !captures_whole(capture, name) ||
+            !context.first_report(*context.copied_that, "copy-captures-that", at)) {
+            continue;
+        }
+        context.diagnostics.push_back({"copy-captures-that", diagnostic_severity::error, at,
+            "capturing '" + std::string{name} + "' copies it with this copy constructor, which "
+            "recurses; capture its members instead, as '" + std::string{name} + ".member$'"});
+    }
 }
 
 // The uses in `text` of the locals of `state` its mentions name at `point`,
@@ -1165,6 +1176,15 @@ auto uses_of_locals(const parsed_expression& text, const analysis_state& state,
     for_each_mention(text.tree(), [&](const mention& value) {
         if (value.compile_time || value.function_name) return;
         const auto* entry = context.scopes.lookup(value.name(), point);
+        auto captured = std::optional<source_span>{};
+        if (value.capture != nullptr) {
+            if (const auto begin = value.capture->position_of(value.token)) {
+                auto end = *begin;
+                end.column += static_cast<std::uint32_t>(value.name().size());
+                captured = source_span{*begin, end};
+            }
+            report_copy_capture(*value.capture, captured.value_or(context.copy_span), context);
+        }
         if (entry == nullptr || !state.locals.contains(entry)) return;
         auto passes = false;
         if (state.locals.at(entry).linear_type != nullptr) {
@@ -1179,19 +1199,7 @@ auto uses_of_locals(const parsed_expression& text, const analysis_state& state,
             context.unmoved->contains(entry);
         locate_use(text.tree(), value.path.front(), use);
         if (value.capture == nullptr && value.path.size() >= 3) use.interpolated = &text;
-        if (value.capture != nullptr) {
-            if (const auto begin = value.capture->position_of(value.token)) {
-                auto end = *begin;
-                end.column += static_cast<std::uint32_t>(value.name().size());
-                use.span = source_span{*begin, end};
-            }
-            const auto at = use.span.value_or(context.copy_span);
-            if (entry == context.copied_that && captures_that(*value.capture) &&
-                context.first_report(*entry, "copy-captures-that", at)) {
-                context.diagnostics.push_back({"copy-captures-that", diagnostic_severity::error,
-                    at, std::string{copy_captures_that_message}});
-            }
-        }
+        use.span = captured;
     }, &context.expressions);
     return result;
 }
@@ -2165,12 +2173,8 @@ auto check_entry_contracts(const ir_declaration& declaration, analysis_state& st
         if (contract.is_post) {
             for (const auto& capture : contract.captures) {
                 texts.push_back(&capture.expression);
-                const auto at = token_span(capture.expression, 0, declaration.span);
-                if (context.copied_that != nullptr && captures_that(capture.expression) &&
-                    context.first_report(*context.copied_that, "copy-captures-that", at)) {
-                    context.diagnostics.push_back({"copy-captures-that",
-                        diagnostic_severity::error, at, std::string{copy_captures_that_message}});
-                }
+                report_copy_capture(capture.expression,
+                                    token_span(capture.expression, 0, declaration.span), context);
             }
         }
         else {
@@ -5155,11 +5159,18 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
     const auto use_after_move = experiments.enabled("use-after-move");
     // The `@linear` types, whose values the flow analysis follows (experiment `linear`).
     auto linear_types = std::set<symbol_id>{};
+    // The `that` of each copy constructor.
+    auto copied_thats = std::set<const scope_entry*>{};
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
         if (experiments.enabled("linear") && declaration.kind == declaration_kind::type &&
             std::find(declaration.metaclasses.begin(), declaration.metaclasses.end(),
                       "linear") != declaration.metaclasses.end()) {
             linear_types.insert(declaration.symbol);
+        }
+        const auto* that = that_parameter(declaration);
+        if (has_receiver(declaration, passing_style::out) && that != nullptr &&
+            that->passing == passing_style::in) {
+            if (const auto* entry = scopes.declared_as(*that)) copied_thats.insert(entry);
         }
     });
     // The definite last uses come first: the translator moves a linear value there.
@@ -5239,13 +5250,13 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
         auto defers = std::vector<std::pair<const statement*, int>>{};
         auto reported = std::set<flow_report>{};
         auto assignments = std::set<std::pair<statement_id, std::size_t>>{};
-        const auto* that = that_parameter(declaration);
-        const auto copies_that = has_receiver(declaration, passing_style::out) &&
-            that != nullptr && that->passing == passing_style::in;
+        // A copy constructor's `that`, also where a function expression in it is.
+        const auto* that = scopes.lookup("that", scopes.inside(declaration.symbol));
         auto context = analysis_context{diagnostics, output.plan, scopes,
             program.function_expressions, callees, use_after_move,
             experiments.enabled("try-operator"), &loops, &defers, &linear_types, &reported,
-            &assignments, nullptr, copies_that ? scopes.declared_as(*that) : nullptr, declaration.span};
+            &assignments, nullptr, copied_thats.contains(that) ? that : nullptr,
+            declaration.span};
         auto state = analysis_state{};
         for (const auto& parameter : declaration.parameters) {
             // The body initializes an `out` parameter, which `_` cannot name.
