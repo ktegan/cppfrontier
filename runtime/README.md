@@ -7,7 +7,7 @@ change the runtime too; the others are this project's own. `cpp2try.h` holds
 the `try-operator` experiment's `cpp2::try_hold` and `cpp2::try_failure`
 (docs/EXPERIMENTS.md), included when lowering hoists a `?` operand.
 
-Differences from upstream in `cpp2util.h`. The first seventeen are collected in
+Differences from upstream in `cpp2util.h`. The first eighteen are collected in
 `upstream.patch` for submission upstream, the rest in `experiments.patch`;
 `tools/runtime-patches.sh` checks that the patches reproduce the headers:
 
@@ -82,6 +82,13 @@ Differences from upstream in `cpp2util.h`. The first seventeen are collected in
   and a `*void` is a `*void` (or `*const void`) and no other pointer;
   upstream's `p is *const int` is false for a non-null `*int`, and its
   `pv is *int` dereferences the `void*`, which does not compile.
+- `out` has a move constructor that joins the chain of the `out` it is moved
+  from, so the `out` argument that a UFCS call such as `x.f(out b)`
+  forwards shares the construction state of the temporary the call
+  expression holds, and that temporary undoes the construction when its full
+  expression throws after the call returns, as for a direct call; upstream's
+  forwarded copy keeps the state, so `a = (x.f(out b));` with a throwing
+  conversion leaves `b` constructed.
 - `CPP2_SOURCE_LOCATION_NONE_AS` passes an empty location to `as_`, which
   lowering emits for an `as` in a `requires` clause or a type: Clang cannot
   mangle the default `std::source_location::current()` in a template's
