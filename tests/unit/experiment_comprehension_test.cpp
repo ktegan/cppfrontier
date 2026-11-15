@@ -234,6 +234,29 @@ TEST_CASE("a for-comprehension with a typed name asks for an untyped name",
           "untyped name");
 }
 
+TEST_CASE("a for-comprehension with an untyped name and no yield value names no type",
+          "[experiments][comprehension][hunt]") {
+    const auto result = translate(
+        "f: (xs: std::vector<int>) = {\n"
+        "    c := for xs do (x) yield;\n"
+        "}\n");
+    const auto found = std::find_if(result.diagnostics.begin(), result.diagnostics.end(),
+        [](const auto& issue) { return issue.code == "comprehension-yield"; });
+    REQUIRE(found != result.diagnostics.end());
+    CHECK(found->message == "a for-comprehension is 'for range do (name) [if guard] yield value'");
+}
+
+TEST_CASE("a statement parameter's initializer may be a for-comprehension",
+          "[experiments][comprehension][hunt]") {
+    const auto result = translate(
+        "f: (xs: std::vector<int>) = {\n"
+        "    (copy c := for xs do (x) yield x * 2) for c do (y) { std::cout << y; }\n"
+        "}\n");
+    CHECK_FALSE(result.has_errors());
+    CHECK(result.cpp1.find("auto c{cpp2::comprehend(xs, [&](auto const& x) { return x * 2; })};") !=
+          std::string::npos);
+}
+
 TEST_CASE("a for-comprehension is a syntax error unless the experiment is enabled",
           "[experiments][comprehension]") {
     const auto source = std::string{
