@@ -81,7 +81,7 @@ The translator accepts it:
 
 ```cpp
 [[nodiscard]] auto slot(std::map<std::string, int>& counts, cpp2::impl::in<std::string> word) -> int&  {
-    auto it {CPP2_UFCS(try_emplace)(counts, word, 0).first};
+    auto it = CPP2_UFCS(try_emplace)(counts, word, 0).first;
     static_assert(std::is_reference_v<decltype(((*cpp2::impl::assert_not_null(cpp2::move(it))).second))>, "a 'forward' return cannot return a temporary"); return (*cpp2::impl::assert_not_null(cpp2::move(it))).second;
 }
 ```

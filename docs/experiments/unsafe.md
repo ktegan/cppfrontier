@@ -80,9 +80,9 @@ Inside the block the subscripts and the comparison are plain Cpp1; the
 division after it is checked again:
 
 ```cpp
-    auto sum {0};
+    auto sum = 0;
     { // unsafe
-        auto i {0};
+        auto i = 0;
         for (; i < CPP2_UFCS(ssize)(a); ++i) {
             sum += a[i] * b[i];
         }

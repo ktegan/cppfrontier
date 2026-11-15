@@ -86,7 +86,7 @@ The inner lambda of a nested generator copies each outer bound name it uses (`[&
 ```cpp
 [[nodiscard]] auto add_digits(cpp2::impl::in<char> a, cpp2::impl::in<char> b) -> std::optional<int> { return cpp2::comprehend_bind(digit(a), [&](auto const& x) { return cpp2::comprehend(digit(b), [&, x](auto const& y) { return x + y; }); }); }
 // ...
-    auto even_squares {cpp2::comprehend(xs, [&](auto const& x) { return x % CPP2_ASSERT_NOT_ZERO_LITERAL(CPP2_TYPEOF(x),2) == 0; }, [&](auto const& x) { return x * x; })};
+    auto even_squares = cpp2::comprehend(xs, [&](auto const& x) { return x % CPP2_ASSERT_NOT_ZERO_LITERAL(CPP2_TYPEOF(x),2) == 0; }, [&](auto const& x) { return x * x; });
 // ...
     for (auto const& p : (cpp2::comprehend_bind(cpp2::range(1,3,true), [&](auto const& i) { return cpp2::comprehend(cpp2::range(i,3,true), [&, i](auto const& j) { return std::pair(i, j); }); }))) {
 ```

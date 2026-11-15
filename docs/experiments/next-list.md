@@ -104,8 +104,9 @@ A range `for` loop runs them as statements after the body, where a single
 `next` expression goes:
 
 ```cpp
-for (auto const& x : { 1, 2, 3 }) {
+for (auto&& __cpp2_element_6_5 : { 1, 2, 3 }) {
     do {
+        auto const& x = CPP2_FORWARD(__cpp2_element_6_5);
         ...
     } while (false);
     add(t, -1);
