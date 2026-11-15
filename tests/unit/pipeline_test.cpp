@@ -1578,6 +1578,10 @@ TEST_CASE("a named return value's name and passing style are checked",
         REQUIRE_FALSE(result.diagnostics.empty());
         return result.diagnostics.front();
     };
+    const auto deduced = first("f: () -> (a: _, b: int) = { a = 1; b = 2; }\n");
+    CHECK(deduced.code == "invalid-named-return");
+    CHECK(deduced.message ==
+          "named return value 'a' needs a type: a named return value's type is not deduced");
     const auto style = first("f: () -> (inout r: int) = { r = 1; }\n");
     CHECK(style.code == "invalid-named-return");
     CHECK(style.message == "a named return value cannot be 'inout' - it is 'out'");

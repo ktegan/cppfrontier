@@ -189,9 +189,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   constrained by `ok`, where `ok: <T> concept = fits<T>();`, follows the
   definition of a later `==` function `fits`, and so does a type holding a
   `box<int>` where `box: <T, N: int = fits<T>()> type`. A namespace function
-  whose return type is deduced and that a later Cpp1 line names is defined
-  where it appears, so that line can call it, unless it names what is
-  declared after it, as a constexpr function is.
+  whose return type is deduced and that a later Cpp1 line, object type, data
+  member or type alias names is defined where it appears, so that it can call
+  it (`size: int = default_size();` in a type after `default_size: () -> _ =
+  10;`), unless it names what is declared after it, as a constexpr function
+  is.
 - **Object aliases** are `constexpr` in a function, `inline constexpr` at
   namespace scope and `static constexpr` members at type scope. A typed one
   is list-initialized, `k: P == 4;` as `P k {4}`, as a typed object is.
@@ -650,7 +652,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   scope. The result type of `f`'s named return values is `f_ret`, and of
   each later overload of `f` with named return values in the same namespace
   or type, `f_ret_2`, `f_ret_3`, and so on, skipping a name that the
-  namespace or type declares (a function `f_ret` beside `f`). Of the operators, `operator()`,
+  namespace or type declares (a function `f_ret` beside `f`). A member
+  function's named return values may have its own type, an enclosing type or
+  a later nested type, as in `split: (this) -> (left: Range, right: Range)`. Of the operators, `operator()`,
   `operator[]` and `operator*` may have named return values, returning
   `operator_call_ret`, `operator_subscript_ret` and
   `operator_dereference_ret` as upstream names them; any other operator's are

@@ -36,6 +36,12 @@ struct line_anchor final {
     bool generated = false;
 };
 
+// A type whose members are being rendered, and the type enclosing it.
+struct enclosing_type final {
+    const ir_declaration* type = nullptr;
+    const enclosing_type* outer = nullptr;
+};
+
 // The options for the expressions at the current point, with the state of the
 // function being rendered.
 struct lowering_options final : cpp1_expression_options {
@@ -85,6 +91,8 @@ struct lowering_options final : cpp1_expression_options {
     // namespace-scope object are `inline`, to be defined in every translation
     // unit that includes it.
     bool inline_definitions = false;
+    // The types whose members are being rendered, innermost first.
+    const enclosing_type* enclosing_types = nullptr;
 };
 
 namespace {
@@ -485,6 +493,13 @@ auto complete_type_names(const ir_declaration& member) -> std::set<std::string> 
         return names;
     };
     auto names = written(written, member);
+    // A member function's result struct `f_ret`, declared with it, holds its
+    // named return values.
+    if (member.kind == declaration_kind::function && member.named_returns.size() > 1 &&
+        member.scope == declaration_scope::type_scope) {
+        for (const auto& named : member.named_returns) add_held_type_names(named.value.type, names);
+        for (const auto& parameter : member.template_parameters) names.erase(parameter.name);
+    }
     for (const auto& name : std::vector<std::string>(names.begin(), names.end())) {
         const auto& types = alias_types(name);
         names.insert(types.begin(), types.end());
@@ -2810,10 +2825,32 @@ auto postfix_operand(const ir_declaration& postfix) -> std::string {
         ? std::string{"*this"} : render_parameter_name(postfix.parameters.front(), 1);
 }
 
+// Whether the result struct of the member function `function` holds a type
+// that is incomplete where the function is declared: one of `types`, which
+// enclose it, or a nested type defined after one of them. The struct is then
+// declared in its type and defined after the outermost one.
+auto is_named_return_struct_defined_after(const ir_declaration& function,
+                                          const enclosing_type* types) -> bool {
+    if (function.kind != declaration_kind::function || function.named_returns.size() < 2) {
+        return false;
+    }
+    const auto held = complete_type_names(function);
+    for (; types != nullptr; types = types->outer) {
+        if (held.contains(types->type->name)) return true;
+        for (const auto* nested : nested_types_defined_after(*types->type)) {
+            if (held.contains(nested->name)) return true;
+        }
+    }
+    return false;
+}
+
 // `struct f_ret { int a; int b; }; ` for `f: () -> (a: int, b: int)`, and
 // `using f_ret = int; ` for `f: () -> (a: int)`, on the line of the
 // declaration it precedes, so that both map to the function's source line.
-auto render_named_return_struct(const ir_declaration& declaration) -> std::string {
+// With `declared_only`, `struct f_ret; `; with `qualifier`, `struct X::f_ret
+// {...}; ` defines the struct of a member of `X` after `X`.
+auto render_named_return_struct(const ir_declaration& declaration, bool declared_only = false,
+                                std::string_view qualifier = {}) -> std::string {
     if (declaration.named_returns.empty()) return {};
     // A function template's struct takes its template parameters.
     auto parameters = std::vector<cpp1_template_parameter>{};
@@ -2827,7 +2864,9 @@ auto render_named_return_struct(const ir_declaration& declaration) -> std::strin
         return head + "using " + declaration.type.text + " = " +
             render_cpp1_type(declaration.named_returns.front().value.type) + "; ";
     }
-    auto result = head + "struct " + declaration.type.text + " {";
+    auto result = head + "struct " + std::string{qualifier} + declaration.type.text;
+    if (declared_only) return result + "; ";
+    result += " {";
     for (const auto& named : declaration.named_returns) {
         result += " " + render_cpp1_type_declaration(named.value.type,
                                                      render_name(named.value.name)) + ";";
@@ -3433,6 +3472,8 @@ auto render_nested_types_defined_after(const ir_declaration& type, lowering_opti
     -> void {
     heads += render_template_prefix(type, options.scopes, false) + render_constraint(type, options.scopes);
     qualifier += render_name(type.name) + render_template_arguments(type) + "::";
+    const auto enclosing = enclosing_type{&type, options.enclosing_types};
+    options.enclosing_types = &enclosing;
     for (const auto* member : nested_types_defined_after(type)) {
         result += "\n";
         result.begin_line(member->span.begin.line);
@@ -3442,6 +3483,31 @@ auto render_nested_types_defined_after(const ir_declaration& type, lowering_opti
     for (const auto& member : type.members) {
         if (member.kind == declaration_kind::type && member.alias.empty()) {
             render_nested_types_defined_after(member, options, mode, result, heads, qualifier);
+        }
+    }
+}
+
+// Appends the result structs of the member functions of `type` and its nested
+// types that are defined after the outermost type, each qualified and after
+// the template heads of its enclosing types.
+auto render_named_return_structs_defined_after(const ir_declaration& type,
+                                               const lowering_options& options, line_text& result,
+                                               std::string heads = {}, std::string qualifier = {},
+                                               const enclosing_type* outer = nullptr) -> void {
+    heads += render_template_prefix(type, options.scopes, false) + render_constraint(type, options.scopes);
+    qualifier += render_name(type.name) + render_template_arguments(type) + "::";
+    const auto enclosing = enclosing_type{&type, outer};
+    for (const auto& member : type.members) {
+        if (is_named_return_struct_defined_after(member, &enclosing)) {
+            result += "\n";
+            result.begin_line(member.span.begin.line);
+            auto text = render_named_return_struct(member, false, qualifier);
+            text.pop_back();
+            result += heads + text;
+        }
+        else if (member.kind == declaration_kind::type && member.alias.empty()) {
+            render_named_return_structs_defined_after(member, options, result, heads, qualifier,
+                                                      &enclosing);
         }
     }
 }
@@ -3605,7 +3671,8 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         if (lambda_head.empty()) result += render_function_constraint(declaration, scopes);
         result += " ";
         if (declaration.scope == declaration_scope::type_scope && mode != member_mode::definition) {
-            result = render_named_return_struct(declaration) + result;
+            result = render_named_return_struct(declaration, is_named_return_struct_defined_after(
+                declaration, expression_options.enclosing_types)) + result;
         }
         if (mode == member_mode::declaration) {
             result.back() = ';';
@@ -3885,6 +3952,8 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             "concept " + render_name(declaration.name) + " = " +
             render_cpp1_expression(declaration.body, nonlocal_options(expression_options)) + ";";
     case declaration_kind::type: {
+        const auto enclosing_scope = enclosing_type{&declaration, expression_options.enclosing_types};
+        expression_options.enclosing_types = &enclosing_scope;
         const auto access_name = [](access_kind access, bool data_member) -> std::string_view {
             switch (access) {
             case access_kind::public_access: return "public";
@@ -5377,15 +5446,38 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 (part != declaration.name && deduced_runtime_names.contains(part));
         }) || names_later_cpp1(declaration);
     };
+    // The last line of a declaration that names each name where Cpp1 checks it
+    // as it is declared, among the types: in an object's type, a data member's
+    // initializer or a type alias.
+    auto declaration_name_lines = std::map<std::string, std::uint32_t, std::less<>>{};
+    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
+        auto names = std::set<std::string>{};
+        if (declaration.kind == declaration_kind::object && declaration.alias.empty()) {
+            add_type_names(declaration.type, names);
+            if (declaration.scope == declaration_scope::type_scope) {
+                add_identifiers(declaration.body.tree().tokens, names);
+            }
+        }
+        else if (declaration.kind == declaration_kind::type && !declaration.alias.empty()) {
+            add_type_names(parse_type(declaration.alias), names);
+        }
+        for (const auto& name : names) {
+            auto& line = declaration_name_lines[name];
+            line = std::max(line, declaration.span.begin.line);
+        }
+    });
     // A hoisted constexpr function that names nothing declared later, such as
     // a type declared after it, is defined where it appears, so Cpp1 code after
     // it, such as a `static_assert`, and constants can evaluate it, as is one
-    // whose result type is deduced and that a later Cpp1 line names, so that
-    // line can call it. The others are defined with the other functions.
+    // whose result type is deduced and that a later Cpp1 line, object type,
+    // data member or type alias names, so that it can call it. The others are
+    // defined with the other functions.
     auto is_defined_in_place = [&](const ir_declaration& declaration) {
         const auto named_after = [&] {
             const auto word = cpp1_words.find(declaration.name);
-            return word != cpp1_words.end() && word->second.back() > declaration.span.end.line;
+            const auto named = declaration_name_lines.find(declaration.name);
+            return (word != cpp1_words.end() && word->second.back() > declaration.span.end.line) ||
+                (named != declaration_name_lines.end() && named->second > declaration.span.end.line);
         };
         return (declaration.is_constexpr ||
                 (deduced_runtime_names.contains(declaration.name) && named_after())) &&
@@ -5403,7 +5495,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     // an alias of its outermost type defined after that type, which GCC does
     // not let it read in the class, is defined after the alias, unless it is
     // defined late. One whose result type is deduced, which a later member
-    // could not call, stays in the class.
+    // could not call, stays in the class. So is one whose result struct is
+    // defined after that type defined after it.
     auto members_after_type = std::set<const ir_declaration*>{};
     const auto in_type = [](const ir_declaration& member) {
         return member.kind == declaration_kind::function && member.is_constexpr &&
@@ -5413,22 +5506,27 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                                        const std::set<std::string>& complete,
                                        const std::set<std::string>& aliases_after,
                                        const ir_declaration& outermost, bool templated,
-                                       std::vector<const ir_declaration*>& functions) -> void {
+                                       std::vector<const ir_declaration*>& functions,
+                                       const enclosing_type* outer) -> void {
         templated = templated || !declaration.template_parameters.empty();
+        const auto enclosing = enclosing_type{&declaration, outer};
         for (const auto& member : declaration.members) {
             if (in_type(member)) {
-                const auto reads_alias = !templated && member.template_parameters.empty() &&
+                const auto in_template = templated || !member.template_parameters.empty();
+                const auto reads_alias = !in_template &&
                     names_any(member, [&](const std::string& part) {
                         return aliases_after.contains(part);
                     });
                 if (names_late(member, complete, &outermost)) members_defined_late.insert(&member);
-                else if (reads_alias && !deduces_result_type(member)) {
+                else if ((reads_alias && !deduces_result_type(member)) ||
+                         (!in_template && is_named_return_struct_defined_after(member, &enclosing))) {
                     members_after_type.insert(&member);
                 }
                 functions.push_back(&member);
             }
             if (is_type(member)) {
-                self(self, member, complete, aliases_after, outermost, templated, functions);
+                self(self, member, complete, aliases_after, outermost, templated, functions,
+                     &enclosing);
             }
         }
     };
@@ -5493,7 +5591,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             collect_aliases(collect_aliases, declaration);
             auto functions = std::vector<const ir_declaration*>{};
             find_late_members(find_late_members, declaration, complete, aliases_after, declaration,
-                              false, functions);
+                              false, functions, nullptr);
             find_late_calls(functions);
             return;
         }
@@ -6826,6 +6924,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         if (is_type(declaration)) {
             render_nested_types_defined_after(declaration, expression_options,
                                               member_mode::declaration, result);
+            render_named_return_structs_defined_after(declaration, expression_options, result);
             auto aliases = std::vector<line_chunk>{};
             render_out_of_line_members(declaration, expression_options, aliases, true);
             // The functions read the aliases.

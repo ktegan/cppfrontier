@@ -703,10 +703,15 @@ private:
                 parser_detail::angle_rule::type,
                 [&](std::size_t position) { return token_at(position).text == "="; });
             auto value = initialized_parameter{};
-            if (!consume_parameter_range(begin, equals, value.value, "out") ||
-                value.value.type.is_wildcard()) {
+            if (!consume_parameter_range(begin, equals, value.value, "out")) {
                 add_diagnostic("invalid-named-return", token_at(begin).span,
                                "a named return value needs a name and a type");
+                return false;
+            }
+            if (value.value.type.is_wildcard()) {
+                add_diagnostic("invalid-named-return", token_at(begin).span,
+                               "named return value '" + value.value.name +
+                                   "' needs a type: a named return value's type is not deduced");
                 return false;
             }
             // `out` (the default) and `forward` are the documented return passing styles.

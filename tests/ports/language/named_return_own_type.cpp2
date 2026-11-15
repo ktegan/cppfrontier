@@ -1,0 +1,92 @@
+// Source: functions.md "Return parameter lists" and types.md, a member function
+// whose named return values hold its own type, an enclosing type or a later
+// nested type. The result struct of one holding a type incomplete where the
+// function is declared is declared in the class and defined after the
+// outermost type: in a type, a type template, a member function template, a
+// nested type holding its enclosing type that holds the nested type, and a
+// `==` function. Upstream defines each in the class, which does not compile.
+#include <iostream>
+
+Range: @copyable type = {
+    public lo: int = 0;
+    public hi: int = 0;
+    operator=: (out this, l: int, h: int) = { lo = l; hi = h; }
+    split: (this, at: int) -> (left: Range, right: Range) = {
+        left = (lo, at);
+        right = (at, hi);
+    }
+    halves: (this) -> (first: Range, second: Range) == {
+        first = (lo, (lo + hi) / 2);
+        second = ((lo + hi) / 2, hi);
+    }
+    pieces: (this) -> (head: Piece, rest: Range) = {
+        head = ();
+        head.size = 1;
+        rest = (lo + 1, hi);
+    }
+    Piece: @struct type = { size: int = 0; }
+}
+
+Tree: <T> type = {
+    public value: T = ();
+    operator=: (out this) = { }
+    operator=: (out this, v: T) = { value = v; }
+    operator=: (out this, that) = { value = that.value; }
+    split: (this) -> (left: Tree, right: Tree<T>) = {
+        left = (value - 1);
+        right = (value + 1);
+    }
+    with: <U> (this, u: U) -> (tree: Tree, extra: U) = {
+        tree = this;
+        extra = u;
+    }
+    Node: type = {
+        public n: int = 0;
+        operator=: (out this) = { }
+        operator=: (out this, that) = { n = that.n; }
+        children: (this) -> (a: Node, b: Node, owner: Tree) = {
+            a = ();
+            b = ();
+            b.n = n + 1;
+            owner = (7);
+        }
+    }
+}
+
+Outer: @copyable type = {
+    public x: int = 6;
+    operator=: (out this) = { }
+    public inner: Inner = ();
+    Inner: @copyable type = {
+        public k: int = 1;
+        operator=: (out this) = { }
+        parent: (this) -> (outer: Outer, k2: int) = {
+            outer = ();
+            outer.x = 60;
+            k2 = k * 2;
+        }
+    }
+}
+
+main: () = {
+    r: Range = (0, 10);
+    s := r.split(4);
+    std::cout << s.left.lo << " " << s.left.hi << " " << s.right.lo << " " << s.right.hi << "\n";
+    h := r.halves();
+    std::cout << h.first.hi << " " << h.second.lo << "\n";
+    p := r.pieces();
+    std::cout << p.head.size << " " << p.rest.lo << "\n";
+
+    t: Tree<int> = 5;
+    ts := t.split();
+    std::cout << ts.left.value << " " << ts.right.value << "\n";
+    tw := t.with(2.5);
+    std::cout << tw.tree.value << " " << tw.extra << "\n";
+    node: Tree<int>::Node = ();
+    c := node.children();
+    std::cout << c.b.n << " " << c.owner.value << "\n";
+
+    o: Outer = ();
+    op := o.inner.parent();
+    std::cout << op.outer.x << " " << op.k2 << "\n";
+}
