@@ -103,8 +103,8 @@ The project, its namespace, include paths and targets are named
 - `src/try_operator.cpp`: `check_try_operator`, where the `try-operator`
   experiment's `?` may appear.
 - `src/known_types.*`: the types the declarations state for values and the
-  functions a call may name, for the flow analyses of `src/safety.cpp` and
-  for `check_exclusivity`.
+  functions a call may name, for the flow analyses of `src/safety.cpp`,
+  `unchanged_capture_lambdas` and `check_exclusivity`.
 - `src/pretty_print.cpp`: `pretty_print_declaration`, the `@print` output.
 - `src/ir_walk.hpp`: small declaration and statement traversal helpers shared by
   IR transforms. Traversal is post-order for declarations; it is not a general
