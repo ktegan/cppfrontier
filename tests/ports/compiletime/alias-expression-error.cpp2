@@ -1,7 +1,7 @@
 // Source: declarations.md "Aliases": an object alias's value is an
 // expression and a namespace alias's value a namespace name, checked in every
-// scope as an initializer is. Upstream emits `inline constexpr auto f = 3 +;`
-// and `namespace m = std x;`.
+// scope as an initializer is. Upstream rejects the first three as parse
+// errors and emits `namespace n = std::vector<int>;` for the last.
 // expect-error: '+' is not part of an expression - is an operand missing?
 // expect-error: unexpected text '3' after an expression
 // expect-error: a namespace alias's value is a namespace name

@@ -395,7 +395,7 @@ entry here is the reference for its exact rules and implementation.
   `lazy` takes the slot before the type, as `final` does before `type`, and
   only when a type follows it. The object lowers to a constant-initialized
   `cpp2::lazy<T>` holder from `runtime/cpp2lazy.h` whose initializer is a
-  captureless lambda returning `T{init}`; a namespace-scope object keeps the
+  captureless lambda returning `:T = init`; a namespace-scope object keeps the
   `extern` declaration and late definition, and a type-scope one is a
   `static` member defined `inline` after the types, which generated and
   memberwise functions leave out, and which is no enumerator or alternative.

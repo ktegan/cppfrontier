@@ -80,7 +80,7 @@ Each `defer` becomes a guard named after its source position:
     auto __cpp2_defer_7_5 = cpp2::finally([&]{
         std::cout << "close\n";
     });
-    auto total {0};
+    auto total = 0;
     for (auto const& item : items) {
         auto __cpp2_defer_10_9 = cpp2::finally([&]{
             std::cout << "  seen " << item << "\n";

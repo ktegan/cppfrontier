@@ -10,7 +10,8 @@ checks under [Verification Layers](#verification-layers).
 ```text
 source bytes
   -> source_text: immutable text plus mixed-mode line categories
-  -> validate_preprocessor, validate_cpp1_braces: unmatched `#else`/`#endif`, Cpp1 `}`
+  -> validate_preprocessor, validate_cpp1_braces, validate_cpp1_line_ends:
+     unmatched `#else`/`#endif`, Cpp1 `}`, a Cpp1 specifier before Cpp2
   -> tokenize: tokens for each bounded Cpp2 section
   -> validate_nesting_depth: a section nested too deep is reported and skipped
   -> extract_function_expressions: unnamed functions become generated declarations
@@ -21,7 +22,8 @@ source bytes
   -> name_named_return_types: distinct `f_ret` types for overloads in one scope
   -> resolve_symbols: token-to-symbol references by scope lookup
   -> check_constraints: `_ is C` constraints against concepts declared here
-  -> analyze_safety: initialization diagnostics and the deferred-construction plan
+  -> analyze_safety: flow diagnostics, and the plan of deferred constructions,
+     last uses and lambdas that need not be `mutable`
   -> check_pointer_safety: null, arithmetic and bitwise operations on pointers
   -> check_inspect_patterns, check_try_operator, check_exclusivity: experiments' checks
   -> emit_cpp1: Cpp1 text, safety rewrites, includes, and source map
@@ -31,7 +33,9 @@ source bytes
 `translation_result`; the command line, the parallel driver and the language
 server are adapters over it. After reflection it collects the words of the
 Cpp1 lines and directives in `ir_program::cpp1_words`, the names Cpp1 code
-may declare, which `known_types` and lowering's declaration order consult.
+may declare, which `known_types` and lowering's declaration order consult,
+and the functions Cpp1 lines declare `[[noreturn]]` in
+`ir_program::no_return_functions`.
 No stage after `apply_reflection` changes the program, so the later stages
 share one `scope_model` of it. If any diagnostic has error severity,
 emission is skipped and `cpp1` is empty. A statement keeps only its first
@@ -60,7 +64,8 @@ The project, its namespace, include paths and targets are named
   token-level validation: Cpp1-only spellings (types, declarations, `?:`,
   pointers to members, prefix address-of), declaration names, captures,
   template arguments, `throw`, `inspect` forms and nesting depth, and the
-  source-level checks of preprocessor conditionals and Cpp1 braces.
+  source-level checks of preprocessor conditionals, Cpp1 braces and Cpp1
+  lines that end in an attribute or specifier before a Cpp2 declaration.
 - `include/cppfrontier/pipeline.hpp`, `src/function_expressions.cpp`:
   `extract_function_expressions`, which replaces each unnamed function
   expression with a generated name and appends its declaration to the tokens.
@@ -98,8 +103,8 @@ The project, its namespace, include paths and targets are named
 - `src/try_operator.cpp`: `check_try_operator`, where the `try-operator`
   experiment's `?` may appear.
 - `src/known_types.*`: the types the declarations state for values and the
-  functions a call may name, for the flow analyses of `src/safety.cpp` and
-  for `check_exclusivity`.
+  functions a call may name, for the flow analyses of `src/safety.cpp`,
+  `unchanged_capture_lambdas` and `check_exclusivity`.
 - `src/pretty_print.cpp`: `pretty_print_declaration`, the `@print` output.
 - `src/ir_walk.hpp`: small declaration and statement traversal helpers shared by
   IR transforms. Traversal is post-order for declarations; it is not a general
@@ -143,13 +148,20 @@ The project, its namespace, include paths and targets are named
   and the name of a call `x.f()` on an object that visibly has no member `f`
   (a literal, or of a fundamental type or a type declared here without bases)
   refers to the `f` that UFCS calls.
-- `src/safety.cpp`: `analyze_safety` (initialization, definite last uses,
-  mixed-sign comparisons, and the `use-after-move` and `linear` flow
-  analyses) and `check_pointer_safety`. The flow analysis keeps each path's
+- `src/safety.cpp`: `analyze_safety` (initialization, every path returning a
+  value, definite last uses, mixed-sign comparisons, and the
+  `use-after-move` and `linear` flow analyses) and `check_pointer_safety`. The flow analysis keeps each path's
   states of the locals in a persistent trie (`local_map`) that paths share
   until they change it, so a join visits only the locals its paths change.
   Default-on integer division and modulo checks are emitted by the
   expression renderer, not by this analyzer.
+- `src/capture_changes.*`: `unchanged_capture_lambdas`, the function
+  expressions whose bodies change none of their captures, which
+  `analyze_safety` adds to its plan so lowering emits them without `mutable`.
+- `src/no_return.hpp`: the functions known not to return
+  (`no_return_functions`, `calls_no_return`) and the `[[noreturn]]`
+  declarations of Cpp1 text (`no_return_declarations`), where a path ends for
+  the flow analysis and a `let-else` block.
 - `src/include_policy.cpp`: standard-header inference and shared `#include`
   parsing.
 - `src/parser_context.*`: shared token cursors, balanced-delimiter scans, and
@@ -294,7 +306,9 @@ remove exception or RTTI syntax from user source.
   declaration is wrapped in copies of their directives
   (`find_directive_regions`); regions that enclose all code, such as a
   header guard, enclose the generated declarations and the definitions.
-  Output follows upstream's phases: type forward declarations (plus function
+  Output follows upstream's phases: namespace-scope using-directives, after
+  the namespaces they name (one that names a namespace alias or what a Cpp1
+  line may declare stays in place), type forward declarations (plus function
   declarations that name no Cpp2 type, concept or function declared later,
   and no constexpr function, nor a word of a Cpp1 line or directive before
   them, nor, after an `#include` or import, anything declared outside Cpp2,
@@ -462,13 +476,16 @@ translation test alone does not establish compatibility.
   the ordinary Cpp1 parameter form without an additional receiver
   ref-qualifier. Explicit `this.member` access lowers to `(*this).member`.
 - Local declarations using `:=`, explicit types, and common brace/parenthesis
-  initializers (compile/run tested for simple values and container CTAD). The
+  initializers (compile/run tested for simple values and container CTAD). One
+  initializer value is `auto w = v;` for a deduced declaration and `T x {v}`
+  for a typed one, or `T x = cpp2::impl::braced<T>(v);`, which copies a `v`
+  of type `T`, where `T` may have an initializer_list constructor. The
   canonical `name := value` spelling and the legacy split `name : = value`
   spelling are both accepted.
 - An uninitialized typed local lowers to `cpp2::impl::deferred_init<T>`. Its
   first direct assignment of a list constructs from the prvalue
   `std::type_identity_t<T>{elements}` with `.construct_from`, which needs no
-  copy or move; of an arithmetic literal, with
+  copy or move; of any value to a `T` spelled as an arithmetic type, with
   `.construct(std::type_identity_t<T>{value})`; and with `.construct(value)`
   otherwise; later reads use `.value()` and later assignments update `.value()`. Safety
   analysis tracks each declaration by symbol, requires initialization on every
@@ -613,10 +630,13 @@ absence of Cpp1 type information.
 - Parser and statement recovery are bounded and diagnostic-oriented; malformed
   input is not guaranteed to recover with a complete AST.
 - Name lookup follows Cpp2 scopes but is not a C++ lookup engine: a name finds
-  its first declaration in the innermost scope that has one, so overload sets,
-  argument-dependent lookup, base-class members and Cpp1 declarations are not
-  modeled. Member access `x.m` resolves only through `this` or an object whose
-  declared type names a Cpp2 type.
+  its first declaration in the innermost scope that has one, a type's scope
+  including its bases declared here, and a call's candidates are its overload
+  set there with a limited argument-dependent lookup; overload resolution,
+  Cpp1 declarations and other bases are not modeled
+  ([TYPE_INFORMATION.md](TYPE_INFORMATION.md) "Lookup"). Member access `x.m`
+  resolves only through `this` or an object whose declared type names a Cpp2
+  type.
 - There is no general type checker, overload resolution, constraint
   satisfaction checking, or complete scope/visibility analysis. Types are
   modeled structurally and dependence on enclosing template type parameters
@@ -626,7 +646,8 @@ absence of Cpp1 type information.
   left to the Cpp1 compiler.
 - Reflection is limited to `@value` and `@basic_value` (copy/move set, default
   constructor, and for `@value` a strong `operator<=>`), `@ordered`,
-  `@weakly_ordered`, `@partially_ordered` and their `_value` forms, `@hashable`,
+  `@weakly_ordered`, `@partially_ordered`, `@weakly_ordered_value`,
+  `@partially_ordered_value`, `@hashable`,
   `@print` (pretty-prints the declaration as upstream), the supported `@singleton`
   shape, `@copyable`, `@copy_constructible`, `@noncopyable` (deleted copy
   functions), `@encapsulated` (no public data), `@cpp1_rule_of_zero` (no
