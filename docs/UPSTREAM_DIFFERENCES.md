@@ -782,7 +782,12 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   upstream emits `using a = int = 3;`. An object alias's value is checked as
   an initializer is in every scope, and a namespace alias's value that is not
   a namespace name is `invalid-namespace-alias`; upstream emits
-  `inline constexpr auto f = 3 +;` and `namespace m = std x;`.
+  `inline constexpr auto f = 3 +;` and `namespace m = std x;`. A namespace
+  alias that names a type or object or names itself through other aliases,
+  a using-directive that names no namespace and a using-declaration of a
+  namespace are errors, in every scope; upstream emits them for the Cpp1
+  compiler to reject (`namespace_alias_cycle_error`,
+  `using_namespace_kind_error` ports).
 - An object or `==` constant whose initializer names itself, `g: int = g + 1;`,
   is `own-initializer` in every scope; upstream rejects it only for a local
   object.
@@ -1498,8 +1503,15 @@ these differences.
   does, so `5 as S` compiles as `x as S` does (`as_literal_class` port); and
   `pb as *D` for a pointer to a polymorphic base of `D` is
   `dynamic_cast<D*>(pb)`, which upstream's runtime rejects as an unsafe
-  pointer conversion (`as_pointer_downcast` port). See
-  [runtime/README.md](../runtime/README.md).
+  pointer conversion (`as_pointer_downcast` port); and `p is *const int`
+  is true for a non-null `*int`, where upstream's is false
+  (`is_pointer_pointee` port); and `start ..< 5` for an `i64 start`
+  compiles, where upstream's `range` constructor delegates to itself
+  (`range_bound_types` port); and `range`'s iterator gives
+  `end - begin` as the size, so a container constructed from two of them
+  works, and steps back on `it--`, where upstream's `end - begin` is the
+  negated size and its `it--` steps forward (`range_iterator_arithmetic`
+  port). See [runtime/README.md](../runtime/README.md).
 - The runtime also carries additions and headers used only by experiments,
   listed in [runtime/README.md](../runtime/README.md). They do not change
   programs that enable no experiment.
