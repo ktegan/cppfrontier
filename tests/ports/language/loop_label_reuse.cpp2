@@ -3,8 +3,8 @@
 // a name, in one block and in the branches of an `if`, each left from a
 // nested loop, and a nested loop whose name hides the enclosing loop's,
 // which `break` and `continue` in it name. A jump to the innermost loop is a
-// Cpp1 `break` or `continue`, and one from a nested loop a `goto` to labels
-// of its target, which each loop has its own of; upstream emits the same
+// Cpp1 `break` or `continue`, and one from a nested loop sets a flag of its
+// target, which each loop has its own of; upstream emits the same `goto`
 // labels for two loops, which does not compile.
 #include <iostream>
 #include <vector>
