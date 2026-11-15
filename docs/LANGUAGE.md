@@ -1453,8 +1453,11 @@ leaves open.
   object's definition) is emitted inside the regions that enclose the
   declaration in the source: the branches of `#if`, `#ifdef`, `#ifndef`,
   `#elif` and `#else`, and the `#pragma` push regions, such as `#pragma GCC
-  diagnostic push` ... `#pragma GCC diagnostic pop` or `#pragma pack(push, 1)`
-  ... `#pragma pack(pop)`. A piece emitted where the copied Cpp1 lines do not
+  diagnostic push` ... `#pragma GCC diagnostic pop`, `#pragma pack(push, 1)`
+  ... `#pragma pack(pop)`, `#pragma GCC visibility push(hidden)` ...
+  `#pragma GCC visibility pop` or `#pragma GCC push_options` ... `#pragma GCC
+  pop_options`, whose kind is `GCC`, so `#pragma GCC target("avx2")` in it is
+  copied with it. A piece emitted where the copied Cpp1 lines do not
   put it in those regions is emitted inside copies of their directives: the
   directives of an `#if` group through its branch's, and a push with the
   `#pragma` lines of its kind directly in it before the declaration, such as

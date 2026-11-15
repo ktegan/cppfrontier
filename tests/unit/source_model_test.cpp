@@ -554,6 +554,29 @@ TEST_CASE("a directive after a comment holding '#' is a directive",
     CHECK(cppfrontier::directive_name(source, 2).empty());
 }
 
+TEST_CASE("a push and pop pragma of visibility, options or attributes is a region",
+          "[source][model][preprocessor][hunt]") {
+    const auto source = cppfrontier::source_text::from_bytes(
+        "#pragma GCC visibility push(hidden)\n"                   // 1
+        "#pragma GCC push_options\n"                              // 2
+        "#pragma GCC target(\"avx2\")\n"                          // 3
+        "#pragma clang attribute push(__attribute__((cold)), apply_to = function)\n" // 4
+        "f: () = { }\n"                                           // 5
+        "#pragma clang attribute pop\n"                           // 6
+        "#pragma GCC pop_options\n"                               // 7
+        "#pragma GCC visibility pop\n"                            // 8
+        "g: () = { }\n");                                         // 9
+    const auto found = cppfrontier::find_directive_regions(source);
+    auto openings = std::vector<std::vector<std::uint32_t>>{};
+    for (const auto region : found.chains[found.line_chains[4]]) {
+        openings.push_back(found.regions[region].opening);
+    }
+    CHECK(openings == std::vector<std::vector<std::uint32_t>>{{1}, {2, 3}, {4}});
+    CHECK(found.regions[found.chains[found.line_chains[4]][0]].closing == 8);
+    CHECK(found.regions[found.chains[found.line_chains[4]][1]].closing == 7);
+    CHECK(found.chains[found.line_chains[8]].empty());
+}
+
 TEST_CASE("generated declarations precede a pragma push region open at the first code line "
           "unless no code follows it", "[source][model][preprocessor][hunt]") {
     const auto partial = cppfrontier::source_text::from_bytes(

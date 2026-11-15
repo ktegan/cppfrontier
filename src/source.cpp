@@ -569,8 +569,9 @@ auto directive_name(const source_text& source, std::size_t index) -> std::string
 namespace {
 
 // A `#pragma` line's leading words, `GCC diagnostic ignored` or `pack`, and
-// whether it pushes or pops: `GCC diagnostic push` or `pack(push, 1)` pushes
-// kind `GCC diagnostic` or `pack`.
+// whether it pushes or pops: `GCC diagnostic push`, `GCC visibility
+// push(hidden)`, `GCC push_options` or `pack(push, 1)` pushes kind `GCC
+// diagnostic`, `GCC visibility`, `GCC` or `pack`.
 struct pragma_form final {
     std::vector<std::string_view> words;
     int change = 0;
@@ -589,15 +590,16 @@ auto read_pragma(std::string_view text) -> pragma_form {
     };
     for (auto next = word(); !next.empty(); next = word()) result.words.push_back(next);
     const auto change = [](std::string_view name) {
-        return name == "push" ? 1 : name == "pop" ? -1 : 0;
+        return name == "push" || name == "push_options" ? 1
+            : name == "pop" || name == "pop_options" ? -1 : 0;
     };
-    if (text.starts_with('(')) {
-        text.remove_prefix(1);
-        result.change = change(word());
-    }
-    else if (!result.words.empty() && change(result.words.back()) != 0) {
+    if (!result.words.empty() && change(result.words.back()) != 0) {
         result.change = change(result.words.back());
         result.words.pop_back();
+    }
+    else if (text.starts_with('(')) {
+        text.remove_prefix(1);
+        result.change = change(word());
     }
     return result;
 }
