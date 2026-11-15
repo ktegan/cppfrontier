@@ -1754,6 +1754,8 @@ auto assignment_signature(const ir_declaration& function) -> std::string {
 // A generated assignment `function` of `type` that sets a `const` or
 // reference data member, which Cpp1 cannot assign, is reported at the member,
 // once for each member, with how to do without the assignment where Cpp2 has a way.
+// A written assignment is reported for a member it sets by default, from
+// `that` or the member's default initializer.
 auto check_generated_assignment(const ir_program& program, const alias_names& aliases,
                                 const ir_declaration& type, const ir_declaration& function,
                                 std::set<const ir_declaration*>& reported,
@@ -1769,7 +1771,7 @@ auto check_generated_assignment(const ir_program& program, const alias_names& al
                 (is_constructor(member) || is_assignment(member));
         });
     for (const auto& initializer : function.that_assignments) {
-        if (initializer.is_base) continue;
+        if (initializer.is_base || (!function.is_generated && initializer.source)) continue;
         const auto object = std::find_if(type.members.begin(), type.members.end(),
             [&](const ir_declaration& member) {
                 return is_data_member(member) && member.name == initializer.member;
@@ -1794,6 +1796,12 @@ auto check_generated_assignment(const ir_program& program, const alias_names& al
             origin = " that @" + metafunction + " generates";
             hint = " - @copy_constructible generates the copy and move constructors without "
                    "the assignments";
+        }
+        else if (!function.is_generated) {
+            origin = " at " + std::to_string(function.span.begin.line) + ":" +
+                std::to_string(function.span.begin.column) + ", which sets it from " +
+                (initializer.value.starts_with("that.") ? "'that'," : "its default initializer,");
+            hint = " - leave it as it is with '" + object->name + " = _;' in that operator=";
         }
         else if (from != type.members.end()) {
             const auto position = std::to_string(from->span.begin.line) + ":" +
@@ -2055,7 +2063,7 @@ auto apply_member_initialization(const ir_program& program, const alias_names& a
         }
         function.initializer_statements = initialized;
         target.insert(target.begin(), initializers.begin(), initializers.end());
-        if (is_assignment && function.is_generated) {
+        if (is_assignment) {
             check_generated_assignment(program, aliases, type, function, unassignable_reported,
                                        diagnostics);
         }

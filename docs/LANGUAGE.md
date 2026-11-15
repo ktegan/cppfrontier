@@ -485,11 +485,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   a `const` member or a member of type `cpp1_ref<T>` or `cpp1_rvalue_ref<T>`,
   or of an alias of this translation unit of one of these,
   is `generated-assignment-member` at the member, also in a type template,
-  naming the generated function. To do without it: beside
+  naming the generated function, as is a written assignment that sets one
+  by default, from `that` or its default initializer. To do without it: beside
   `(out this, that)` write `(out this, move that) = { }`, which keeps the
   type unassignable; instead of `@value` use `@copy_constructible`; in a
-  written assignment that a move assignment is generated from, leave the
-  member with `m = _;`; a converting constructor's assignment can only be
+  written assignment, or one that a move assignment is generated from,
+  leave the member with `m = _;`; a converting constructor's assignment can only be
   written explicitly.
 
 ## Functions and parameters

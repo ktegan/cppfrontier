@@ -610,7 +610,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   assign a `const` data member or one whose type is `cpp1_ref<T>` or
   `cpp1_rvalue_ref<T>`, or a Cpp2 alias of one, is `generated-assignment-member`, reported at the
   member, also in a type template whose assignment is never used
-  (`generated_assignment_member_error` port). The message says how to do
+  (`generated_assignment_member_error` port), as is a written assignment
+  that sets such a member by default, from `that` or its default initializer. The message says how to do
   without the assignment: write the move constructor beside
   `(out this, that)`, use `@copy_constructible`, leave the member with
   `m = _;` in the written assignment, or write a converting assignment
