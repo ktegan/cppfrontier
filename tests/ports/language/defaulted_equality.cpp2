@@ -1,0 +1,44 @@
+// Source: types.md "Comparisons": an operator<=> without a body also gives
+// operator==, also when the type writes an operator== from another type,
+// which keeps Cpp1 from declaring it; and @ordered gives a written <=> an
+// == unless one from `that` is written. Upstream lowers each as Cpp1 does,
+// so `a == b` finds no operator.
+#include <iostream>
+#include <string>
+money: type = {
+    public cents: int = 0;
+    operator=: (implicit out this, x: int) = { cents = x; }
+    operator<=>: (this, that) -> std::strong_ordering;
+    operator==: (this, x: int) -> bool = cents == x;
+}
+boxed: <T: type> type = {
+    public t: T = ();
+    operator=: (implicit out this, x: T) = { t = x; }
+    operator<=>: (this, that) -> std::strong_ordering;
+    operator==: (this, x: std::string) -> bool = x == "boxed";
+}
+reversed: @ordered type = {
+    public n: int = 0;
+    operator=: (implicit out this, x: int) = { n = x; }
+    operator<=>: (this, that) -> std::strong_ordering = that.n <=> n;
+    operator==: (this, x: int) -> bool = n == x;
+}
+plain: @struct type = {
+    n: int = 0;
+    operator<=>: (this, that) -> std::strong_ordering;
+    operator==: (this, x: int) -> bool = n == x;
+}
+main: () = {
+    a: money = 3;
+    b: money = 4;
+    std::cout << (a == b) << (a != b) << (a < b) << (a == 3) << (3 == a) << "\n";
+    x: boxed<int> = 1;
+    y: boxed<int> = 1;
+    std::cout << (x == y) << (x <= y) << (x == std::string("boxed")) << "\n";
+    r: reversed = 1;
+    s: reversed = 2;
+    std::cout << (r == s) << (r < s) << (r > s) << (r == 1) << "\n";
+    p: plain = (1);
+    q: plain = (1);
+    std::cout << (p == q) << (p < q) << (p == 1) << "\n";
+}

@@ -636,7 +636,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Comparison operators**, member or not, have their return type checked:
   `==` to `>=` declare `-> bool`, and `<=>` is deduced or a `std::` ordering
   category (`comparison-return-type`). An `==` or `<=>` without a body is
-  memberwise, so the Cpp1 body `= default;` is `comparison-default`.
+  memberwise, so the Cpp1 body `= default;` is `comparison-default`. A `<=>`
+  from `that` without a body also gives the memberwise `==` from `that`
+  unless one is written, also when an `==` from another type is.
 - **`==` functions** with side effects are left to the Cpp1 constexpr rules.
 - **`that$` in a copy constructor** (`operator=: (out this, that)`), also
   grouped, `(that)$`, in a function expression or a postcondition, is

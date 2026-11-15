@@ -1166,9 +1166,12 @@ these differences.
 - A written `operator<=>` with a body in an `@ordered` type, or one of its
   variants or `@value` forms, gets
   `operator==: (this, that) -> bool = (this <=> that) == 0;` unless an
-  `operator==` is written, so `==` and `!=` work, as metafunctions.md says
-  every comparison does. Upstream generates none, and Cpp1 derives no `==`
-  from a `<=>` that is not defaulted.
+  `operator==` from `that` is written, so `==` and `!=` work, as
+  metafunctions.md says every comparison does. Upstream generates none, and
+  Cpp1 derives no `==` from a `<=>` that is not defaulted.
+- An `operator<=>` from `that` without a body gives a defaulted `operator==`
+  also in a type that writes an `operator==` from another type, as types.md
+  says it does. Upstream leaves it to Cpp1, which declares none then.
 - The default constructor `@value` generates is not `explicit`, so an array of
   values can be list-initialized; upstream's is `explicit`.
 - An `@interface` may have a base, such as another `@interface`; upstream

@@ -2199,10 +2199,17 @@ auto ordering_of(std::string_view metaclass) -> std::string_view {
     return {};
 }
 
+// Whether the member function `member` of `type` takes `that`, or a parameter
+// of the type, after `this`.
+auto compares_with_that(const ir_declaration& type, const ir_declaration& member) -> bool {
+    return member.kind == declaration_kind::function && member.parameters.size() == 2 &&
+        (that_parameter(member) != nullptr || member.parameters[1].type.text == type.name);
+}
+
 // `@ordered` and its variants: a user-written `operator<=>` must return the
 // category; otherwise a defaulted memberwise one is generated. A written one
-// with a body, which Cpp1 gives no `==`, gets an `operator==` from it unless
-// one is written, so the type has every comparison.
+// from `that` with a body, which Cpp1 gives no `==`, gets an `operator==`
+// from it unless one from `that` is written, so the type has every comparison.
 auto apply_ordered(ir_program& program, ir_declaration& declaration, std::string_view name,
                    const experiment_set& experiments, std::vector<diagnostic>& diagnostics)
     -> void {
@@ -2212,10 +2219,12 @@ auto apply_ordered(ir_program& program, ir_declaration& declaration, std::string
     auto needs_equality = false;
     for (const auto& member : declaration.members) {
         if (member.kind != declaration_kind::function) continue;
-        has_equality = has_equality || member.name == "operator==";
+        has_equality = has_equality ||
+            (member.name == "operator==" && compares_with_that(declaration, member));
         if (member.name != "operator<=>") continue;
         has_spaceship = true;
-        needs_equality = needs_equality || !member.body.empty() || member.function_statements;
+        needs_equality = needs_equality || ((!member.body.empty() || member.function_statements) &&
+                                            compares_with_that(declaration, member));
         // As upstream, any return type spelled with the category is accepted.
         if (member.type.text.find(ordering) == std::string::npos) {
             member_error(diagnostics, declaration, name, member, "ordered-return-type",
@@ -2314,6 +2323,30 @@ enum class member_generation : std::uint8_t {
     bases,           // base initializers only, for `@struct`
     none,            // nothing: the concept a `@trait` becomes, `@impl`/`@given` markers, the alias a `@unit` becomes
 };
+
+// types.md: an `operator<=>` from `that` without a body also gives `==`. Cpp1
+// declares it only when the type declares no other `operator==`, so then the
+// defaulted one is written.
+auto add_defaulted_equality(ir_program& program, ir_declaration& declaration) -> void {
+    const ir_declaration* spaceship = nullptr;
+    auto has_equality = false;
+    for (const auto& member : declaration.members) {
+        if (member.name == "operator==") {
+            if (compares_with_that(declaration, member)) return;
+            has_equality = true;
+        }
+        if (member.name == "operator<=>" && member.body.empty() &&
+            !member.function_statements && compares_with_that(declaration, member)) {
+            spaceship = &member;
+        }
+    }
+    if (spaceship == nullptr || !has_equality) return;
+    auto equality = *spaceship;
+    equality.name = "operator==";
+    equality.type = parse_type("bool");
+    equality.is_generated = true;
+    add_member(program, declaration, std::move(equality));
+}
 
 // The members every type gets after its metafunctions, unless one of them
 // leaves the special member functions to Cpp1.
@@ -3744,6 +3777,7 @@ auto reflect_type(ir_program& program, ir_declaration& declaration, ir_declarati
         }
     }
     check_generated_names(declaration, generated_by, diagnostics);
+    add_defaulted_equality(program, declaration);
     switch (context.generation) {
     case member_generation::all:
         finish_type(program, declaration, diagnostics);
