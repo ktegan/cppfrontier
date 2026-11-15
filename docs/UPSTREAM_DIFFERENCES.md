@@ -857,8 +857,6 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - An `inspect` alternative after an unguarded `is _` can never be chosen and
   is `unreachable-alternative`; upstream emits Cpp1 that does not compile.
 - `__identifier__1` is a lexical error; upstream emits the Cpp1 name `1`.
-- A typed value with no initializer after `(` or `,`, as in
-  `alias2: == (:int);`, is diagnosed; upstream crashes (#355).
 - A conversion function `operator T: ...` is `conversion-function`, pointing to
   a named function or `operator=: (implicit out this, ...)`. Upstream passes a
   namespace-scope one through as Cpp1.
@@ -867,8 +865,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   in Cpp1 code. Upstream gives generic errors, or passes a namespace-scope
   literal operator through as Cpp1.
 - `throw()`, `throw(a, b)`, `throw((a, b))` and `throw(())` are
-  `invalid-throw`. Upstream emits `throw()`, the Cpp1 comma expression
-  `throw(a, b)`, `throw({a, b})` and `throw({})`.
+  `invalid-throw`. Upstream emits `throw()`, the Cpp1 comma expressions
+  `throw(a, b)` and `throw((a, b))`, and `throw({})`.
 - An operator after `throw(value)`, as in `throw(a) + b;` or
   `throw(e).what();`, is `throw-operand`; upstream emits the Cpp1
   `throw (a) + b`, which throws `a + b`, and applies a postfix operator to
@@ -898,12 +896,13 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - An empty list `()` is a value where a list is, and as an argument; as an
   operand, condition or index (`1 + ()`, `x is ()`, `if ()`) it is
   `empty-list`, and so are an empty `for` range, `for ()`, and an argument
-  of `x.f(...)`. Upstream emits `()`, or `CPP2_UFCS(f)(x, {})`, which do
-  not compile.
+  of `x.f(...)`. Upstream emits `()`, `{ }` for a `for` range, or
+  `CPP2_UFCS(f)(x, {})`, which do not compile.
 - A function that deduces its return type cannot return a list:
   `f: () -> _ = (1, 2);`, `f: () = ();` and `return (xs...);` there are
-  `deduced-return-list`. Upstream emits `return { 1, 2 };` or `return ();`,
-  which do not compile.
+  `deduced-return-list`. Upstream emits the comma operator `return 1, 2;`,
+  `return ;` for `f: () = ();`, and `return xs...;`, which does not
+  compile.
 - A loop's `next` clause is one expression, so `next (a += 1, b++)` is
   `next-clause-list`; upstream emits the Cpp1 comma operator. Experiment
   `next-list` runs each item in order.
@@ -1230,8 +1229,9 @@ these differences.
   reads `010` as 10 for the next value.
 - Each `@enum` value, written or implied, must fit the underlying type (or
   `i64` without one, `u64` for `@flag_enum`), so `@enum<u64>` holds the whole
-  `u64` range. Upstream truncates a value outside the underlying type and
-  leaves a negative value to the Cpp1 compiler.
+  `u64` range. Upstream truncates a value outside the underlying type, a
+  negative one included (`300` and `-1` in `@enum<u8>` are 44 and 255), and
+  rejects a negative value without one.
 - An `@enum` or `@flag_enum` type may have the name of a parameter or local
   of the functions it generates, such as `s`, `x` or `ret`; a generated
   parameter that would hide the type's name is renamed. Upstream rejects such
@@ -1318,7 +1318,7 @@ these differences.
   unmatched `)` is an error (upstream matches it as a character), a group
   name must be a word that does not start with a digit, and the character set
   modifiers `a`, `aa` and `d`, which match ASCII as the default rules do, and
-  `p` are accepted, as notes/regex_status.md lists them (upstream rejects
+  `p` are accepted, as upstream's docs/notes/regex_status.md lists them (upstream rejects
   them); `u` and `l`, Unicode and locale rules, are errors. Only a
   pattern's first parse error is reported.
 - In a `@regex` bracketed class, `\v` and `\V` match vertical whitespace,
@@ -1346,7 +1346,8 @@ these differences.
   matches `ab` and `a+?` matches `aaa`; upstream takes the first match and
   fails when it ends earlier. `find_all` continues after an empty match, as
   Perl's //g, where upstream stops at the first one, and a `start` may be a
-  signed integer, which upstream's `find_all(f, str, start)` rejects.
+  signed integer, which upstream's `search` and `match` reject, and its
+  `find_all(f, str, start)` compiles for no `start`.
   `start` and `start + length` are clamped to the string, and a negative
   `length` is an empty range; upstream reads before the string for a negative
   `start` and searches past the range for a negative `length`.
@@ -1552,9 +1553,10 @@ these differences.
 - The header guard of an output name that begins with a digit (`3d.h`)
   begins with `_` (`_3D_H_CPP2`); upstream's is not an identifier.
 - A deferred local that is never initialized reports
-  `local variable x is never initialized`, and one initialized on only some
-  paths reports `must be initialized on every path`; upstream reports a use
-  before initialization (#1288). Initialization messages name an `out`
+  `local variable x is never initialized`, where upstream reports a use
+  before initialization (#1288), and one initialized on only some paths
+  reports `must be initialized on every path`, where upstream's message
+  names both branches. Initialization messages name an `out`
   parameter `out parameter x` and a named return `named return value r`,
   where upstream says `local variable` for both.
 - The warning `member-copied-not-moved` names a read `p.m` of a `move`
@@ -1581,8 +1583,7 @@ these differences.
   already defined still defines its functions.
 - A line that declares a qualified name as Cpp2, `a::b: namespace = { }` or
   `a::f: () -> int = 6;`, is Cpp2 and diagnosed (`qualified-declaration-name`);
-  upstream copies the first as a Cpp1 line, which does not compile, and
-  drops the second.
+  upstream copies each as a Cpp1 line, which does not compile.
 - A line whose name is followed by a block comment and `:`, as
   `g /* c */ : () = ...`, begins a Cpp2 declaration; upstream reads it as
   Cpp1. So does a line that begins inside a block comment that a Cpp2 line
@@ -1596,7 +1597,8 @@ these differences.
   reported; upstream reads it as Cpp1, which does not compile.
 - A leading UTF-8 byte order mark is skipped; upstream reads the file as Cpp1.
 - A CR that no LF follows ends a line, as in Cpp1; upstream reads a file
-  with CR line breaks as a single line, and copies it as one Cpp1 line.
+  with CR line breaks as a single line, so one whose first line is Cpp1 is
+  copied as one Cpp1 line.
 - `#include "x.h2"` after a block comment, or followed by a comment, spaces
   or the carriage return of a CRLF line, includes `x.h`; upstream changes the
   line only when it ends with `.h2"`.
@@ -1606,8 +1608,9 @@ these differences.
   string becomes Cpp2.
 - A block comment that a directive or an import opens continues it to the
   line that closes the comment, which is copied with it, as in
-  `#include <x> /* a` and ` b */` on the next line. Upstream drops a leading
-  directive's comment lines, which leaves the comment open.
+  `#include <x> /* a` and ` b */` on the next line. Upstream emits the
+  comment's later lines after its generated `#include "cpp2util.h"`, which
+  the open comment then hides, so Cpp2 code does not compile.
 - A Cpp1 line ending in an attribute, a specifier or `extern "C"` before a
   Cpp2 declaration, `[[deprecated]]` or `static` on the line above
   `f: () -> int = 1;`, is `cpp1-specifier`; upstream emits it before the next
