@@ -1,0 +1,48 @@
+// Source: decision "mutable only when a capture may change". A function
+// expression's call operator is `mutable` only when its body may change a
+// capture, so one that only reads its captures can be called through an `in`
+// parameter; one that changes a capture keeps its state between calls.
+call_twice: (f) = {
+    f();
+    f();
+}
+
+call_inout: (inout f) = {
+    f();
+    f();
+}
+
+twice: (x: int) -> int = 2 * x;
+show: (x: int) = std::cout << "show (x)$\n";
+
+main: () = {
+    n := 3;
+    v: std::vector<int> = (1, 2, 3, 4);
+    name: std::string = "cpp2";
+
+    // Reads: operators, interpolation, `in` arguments of Cpp2 functions,
+    // copies and comparisons.
+    call_twice(:() = std::cout << "n + 1 = (n$ + 1)$\n";);
+    call_twice(:() = show(n$););
+    call_twice(:() = std::cout << twice(n$) << "\n";);
+    call_twice(:() = {
+        copy_of := n$;
+        copy_of++;
+        std::cout << copy_of << " " << (name$ == "cpp2") << "\n";
+    });
+    std::cout << std::count_if(v.begin(), v.end(), :(e) = e > n$;) << "\n";
+
+    // Changes: the call operator is `mutable`, and the capture keeps its value.
+    counter := :() -> int = {
+        n$++;
+        return n$;
+    };
+    std::cout << counter() << counter() << counter() << "\n";
+    append := :(x: int) = { v$.push_back(x); std::cout << v$.size() << "\n"; };
+    append(5);
+    append(6);
+    exclaim := :() = { name$ += "!"; std::cout << name$ << "\n"; };
+    call_inout(exclaim);
+    exclaim();
+    std::cout << n << " " << v.size() << " " << name << "\n";
+}

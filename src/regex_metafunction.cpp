@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <optional>
@@ -12,6 +13,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 
 // A port of upstream's `@regex` parser and generator (reflect.h2). The parser
@@ -1724,6 +1726,88 @@ auto is_regex_member_name(std::string_view name) -> bool {
     return name == "regex" || name.starts_with("regex_");
 }
 
+// The characters an ordinary string literal's body `text` holds, with its
+// escape sequences decoded (`\\d` is `\d`, `\x41` is `A`), and a `\u` or `\U`
+// name in UTF-8; or the message for an escape sequence it cannot hold.
+auto decoded_string(std::string_view text) -> std::pair<std::string, std::string> {
+    auto result = std::string{};
+    const auto digits = [&](std::size_t& at, int base, std::size_t most) {
+        auto value = std::uint32_t{0};
+        auto count = std::size_t{0};
+        for (; at < text.size() && count < most; ++at, ++count) {
+            const auto c = static_cast<unsigned char>(text[at]);
+            const auto digit = std::isdigit(c) ? c - '0'
+                : std::isxdigit(c) && base == 16 ? std::tolower(c) - 'a' + 10 : base;
+            if (digit >= base) break;
+            value = value * static_cast<std::uint32_t>(base) + static_cast<std::uint32_t>(digit);
+            if (value > 0x10FFFF) return std::pair{value, count + 1};
+        }
+        return std::pair{value, count};
+    };
+    for (auto at = std::size_t{0}; at < text.size(); ++at) {
+        if (text[at] != '\\' || at + 1 == text.size()) {
+            result += text[at];
+            continue;
+        }
+        const auto escape = text[++at];
+        const auto simple = std::string_view{"'\"?\\abfnrtv"}.find(escape);
+        if (simple != std::string_view::npos) {
+            result += "'\"?\\\a\b\f\n\r\t\v"[simple];
+            continue;
+        }
+        auto value = std::uint32_t{0};
+        auto count = std::size_t{0};
+        auto start = at;
+        if (escape >= '0' && escape <= '7') {
+            std::tie(value, count) = digits(start, 8, 3);
+            if (value > 0xFF) return {{}, "the octal escape sequence in this string is too large"};
+        }
+        else if (escape == 'x') {
+            ++start;
+            std::tie(value, count) = digits(start, 16, text.size());
+            if (count == 0 || value > 0xFF) {
+                return {{}, "the escape sequence '\\x' in this string needs hex digits for a "
+                        "value of at most 0xff"};
+            }
+        }
+        else if (escape == 'u' || escape == 'U') {
+            const auto length = std::size_t{escape == 'u' ? 4u : 8u};
+            ++start;
+            std::tie(value, count) = digits(start, 16, length);
+            if (count != length || value > 0x10FFFF || (value >= 0xD800 && value <= 0xDFFF)) {
+                return {{}, std::string{"the escape sequence '\\"} + escape + "' in this string "
+                        "needs " + std::to_string(length) + " hex digits naming a character"};
+            }
+            if (value < 0x80) result += static_cast<char>(value);
+            else if (value < 0x800) {
+                result += static_cast<char>(0xC0 | (value >> 6));
+                result += static_cast<char>(0x80 | (value & 0x3F));
+            }
+            else if (value < 0x10000) {
+                result += static_cast<char>(0xE0 | (value >> 12));
+                result += static_cast<char>(0x80 | ((value >> 6) & 0x3F));
+                result += static_cast<char>(0x80 | (value & 0x3F));
+            }
+            else {
+                result += static_cast<char>(0xF0 | (value >> 18));
+                result += static_cast<char>(0x80 | ((value >> 12) & 0x3F));
+                result += static_cast<char>(0x80 | ((value >> 6) & 0x3F));
+                result += static_cast<char>(0x80 | (value & 0x3F));
+            }
+            at = start - 1;
+            continue;
+        }
+        else {
+            return {{}, std::string{"'\\"} + escape + "' is not an escape sequence of a string "
+                    "literal; write '\\\\" + escape + "' for the pattern '\\" + escape +
+                    "', or use a raw string literal R\"(...)\""};
+        }
+        result += static_cast<char>(value);
+        at = start - 1;
+    }
+    return {result, {}};
+}
+
 auto apply_regex(ir_declaration& type, std::vector<diagnostic>& diagnostics) -> std::string {
     const auto error = [&](source_span span, std::string message) {
         diagnostics.push_back({"regex-metafunction", diagnostic_severity::error, span,
@@ -1755,7 +1839,9 @@ auto apply_regex(ir_declaration& type, std::vector<diagnostic>& diagnostics) -> 
                                         member.span};
         }
         else if (text.size() >= 2 && text.starts_with('"') && text.ends_with('"')) {
-            expressions[member.name] = {text.substr(1, text.size() - 2), member.span};
+            auto [pattern, message] = decoded_string(std::string_view{text}.substr(1, text.size() - 2));
+            if (message.empty()) expressions[member.name] = {std::move(pattern), member.span};
+            else error(member.span, std::move(message));
         }
         else {
             error(member.span, "Unknown string format '" + text + "'");

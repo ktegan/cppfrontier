@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <map>
 
 namespace cppfrontier {
 
@@ -121,7 +122,7 @@ auto begins_cpp2_declaration(std::string_view text, const experiment_set& experi
         skip_blanks();
         const auto symbol = position;
         while (position < text.size() &&
-               std::string_view{"=!<>+-*/%^&|~()[] \t"}.find(text[position]) != std::string_view::npos &&
+               std::string_view{"=!<>+-*/%^&|~()[], \t"}.find(text[position]) != std::string_view::npos &&
                text.substr(position, 2) != "/*") {
             ++position;
         }
@@ -252,9 +253,14 @@ auto scan_line(std::string_view line, detail::line_scanner& state,
     return result;
 }
 
-// `text` without a leading UTF-8 byte order mark.
-auto without_byte_order_mark(std::string text) -> std::string {
+// `text` without a leading UTF-8 byte order mark, and with each CR that no LF
+// follows, a line break, read as an LF, which keeps every offset.
+auto normalized(std::string text) -> std::string {
     if (text.starts_with("\xEF\xBB\xBF")) text.erase(0, 3);
+    for (auto offset = text.find('\r'); offset != std::string::npos;
+         offset = text.find('\r', offset + 1)) {
+        if (offset + 1 == text.size() || text[offset + 1] != '\n') text[offset] = '\n';
+    }
     return text;
 }
 
@@ -421,7 +427,7 @@ auto categorize_lines(std::string_view text, const experiment_set& experiments)
 }
 
 source_text::source_text(std::string text, const experiment_set& experiments)
-    : text_{without_byte_order_mark(std::move(text))}, lines_{categorize_lines(text_, experiments)}, line_starts_{0} {
+    : text_{normalized(std::move(text))}, lines_{categorize_lines(text_, experiments)}, line_starts_{0} {
     for (auto offset = text_.find('\n'); offset != std::string::npos;
          offset = text_.find('\n', offset + 1)) {
         line_starts_.push_back(offset + 1);
@@ -548,26 +554,188 @@ auto continues_line(const source_text& source, std::size_t index) -> bool {
     return index < source.lines().size() && source.lines()[index].spliced;
 }
 
-// The leading lines end at the first code line, or before an `#if` still
-// open there, so that what follows them is not conditional. An `#if` without
-// `#elif` or `#else` whose `#endif` no code follows, such as a header guard,
-// may stay open.
+namespace {
+
+// The name of the directive that begins at the first `#` of a directive line.
+auto directive_at_hash(std::string_view text) -> std::string_view {
+    const auto hash = text.find('#');
+    return hash == std::string_view::npos ? std::string_view{} : directive_name(text.substr(hash));
+}
+
+// A `#pragma` line's leading words, `GCC diagnostic ignored` or `pack`, and
+// whether it pushes or pops: `GCC diagnostic push` or `pack(push, 1)` pushes
+// kind `GCC diagnostic` or `pack`.
+struct pragma_form final {
+    std::vector<std::string_view> words;
+    int change = 0;
+};
+
+auto read_pragma(std::string_view text) -> pragma_form {
+    text.remove_prefix(std::min(text.size(), text.find('#') + 1));
+    text = trimmed(text).substr(6);
+    auto result = pragma_form{};
+    const auto word = [&] {
+        text = trimmed(text);
+        auto length = std::size_t{0};
+        while (length < text.size() && is_identifier_character(text[length])) ++length;
+        const auto value = text.substr(0, length);
+        text.remove_prefix(length);
+        return value;
+    };
+    for (auto next = word(); !next.empty(); next = word()) result.words.push_back(next);
+    const auto change = [](std::string_view name) {
+        return name == "push" ? 1 : name == "pop" ? -1 : 0;
+    };
+    if (text.starts_with('(')) {
+        text.remove_prefix(1);
+        result.change = change(word());
+    }
+    else if (!result.words.empty() && change(result.words.back()) != 0) {
+        result.change = change(result.words.back());
+        result.words.pop_back();
+    }
+    return result;
+}
+
+}
+
+auto find_directive_regions(const source_text& source) -> directive_regions {
+    const auto& lines = source.lines();
+    const auto directive = [&](std::size_t index) -> std::string_view {
+        if (lines[index].category != source_category::preprocessor ||
+            continues_line(source, index)) {
+            return {};
+        }
+        return directive_at_hash(lines[index].text);
+    };
+    const auto opens = [](std::string_view name) {
+        return name == "if" || name == "ifdef" || name == "ifndef";
+    };
+    const auto branches = [](std::string_view name) {
+        return name == "else" || name.starts_with("elif");
+    };
+    // The pops that close each push of the same kind, nested in the
+    // conditional branches and other pushes.
+    auto pops = std::map<std::size_t, std::size_t>{};
+    {
+        // Each open `#if` (an empty kind) and push, by line.
+        auto open = std::vector<std::pair<std::size_t, std::vector<std::string_view>>>{};
+        auto pushes = std::vector<pragma_form>(lines.size());
+        const auto drop_pushes = [&] {
+            while (!open.empty() && !open.back().second.empty()) open.pop_back();
+        };
+        for (std::size_t index = 0; index < lines.size(); ++index) {
+            const auto name = directive(index);
+            if (opens(name)) open.push_back({index, {}});
+            else if (branches(name)) drop_pushes();
+            else if (name == "endif") {
+                drop_pushes();
+                if (!open.empty()) open.pop_back();
+            }
+            else if (name == "pragma") {
+                auto form = read_pragma(lines[index].text);
+                if (form.change > 0 && !form.words.empty()) {
+                    open.push_back({index, form.words});
+                }
+                else if (form.change < 0) {
+                    auto match = open.rbegin();
+                    while (match != open.rend() && !match->second.empty() &&
+                           match->second != form.words) {
+                        ++match;
+                    }
+                    if (match != open.rend() && !match->second.empty()) {
+                        pops.emplace(match->first, index);
+                        open.erase(std::prev(match.base()), open.end());
+                    }
+                }
+            }
+        }
+    }
+    auto result = directive_regions{};
+    auto interned = std::map<std::vector<std::size_t>, std::size_t>{};
+    auto chain = std::vector<std::size_t>{};
+    const auto chain_id = [&] {
+        const auto [found, added] = interned.emplace(chain, result.chains.size());
+        if (added) result.chains.push_back(chain);
+        return found->second;
+    };
+    // Each open group's regions, and each open push's kind.
+    struct open_region final {
+        std::vector<std::size_t> group;
+        std::vector<std::string_view> kind;
+    };
+    auto open = std::vector<open_region>{};
+    auto current = chain_id();
+    const auto enter = [&](directive_region region) {
+        chain.push_back(result.regions.size());
+        result.regions.push_back(std::move(region));
+    };
+    for (std::size_t index = 0; index < lines.size(); ++index) {
+        result.line_chains.push_back(current);
+        const auto line = static_cast<std::uint32_t>(index + 1);
+        const auto name = directive(index);
+        if (opens(name)) {
+            enter({{line}});
+            open.push_back({{chain.back()}, {}});
+        }
+        else if (branches(name) && !open.empty() && open.back().kind.empty()) {
+            auto opening = result.regions[chain.back()].opening;
+            result.regions[chain.back()].end = line;
+            chain.pop_back();
+            opening.push_back(line);
+            enter({std::move(opening)});
+            open.back().group.push_back(chain.back());
+        }
+        else if (name == "endif" && !open.empty() && open.back().kind.empty()) {
+            for (const auto region : open.back().group) result.regions[region].closing = line;
+            result.regions[chain.back()].end = line;
+            chain.pop_back();
+            open.pop_back();
+        }
+        else if (name == "pragma") {
+            if (const auto pop = pops.find(index); pop != pops.end()) {
+                const auto closing = static_cast<std::uint32_t>(pop->second + 1);
+                enter({{line}, closing, closing});
+                open.push_back({{}, read_pragma(lines[index].text).words});
+            }
+            else if (!open.empty() && !open.back().kind.empty()) {
+                const auto form = read_pragma(lines[index].text);
+                if (form.change < 0) {
+                    if (result.regions[chain.back()].closing == line) {
+                        chain.pop_back();
+                        open.pop_back();
+                    }
+                }
+                else if (form.words.size() >= open.back().kind.size() &&
+                         std::equal(open.back().kind.begin(), open.back().kind.end(),
+                                    form.words.begin())) {
+                    auto region = result.regions[chain.back()];
+                    region.opening.push_back(line);
+                    chain.pop_back();
+                    enter(std::move(region));
+                }
+            }
+        }
+        if (!name.empty()) current = chain_id();
+    }
+    for (const auto region : chain) {
+        if (result.regions[region].end == 0) {
+            result.regions[region].end = static_cast<std::uint32_t>(lines.size() + 1);
+        }
+    }
+    return result;
+}
+
+// The leading lines end at the first code line, or before a conditional
+// branch or `#pragma` push region still open there, so that what follows
+// them is not conditional, unless no code follows its end, as for a header
+// guard.
 auto code_begin_index(const source_text& source) -> std::size_t {
     const auto& lines = source.lines();
     const auto is_code = [&](std::size_t index) {
         return lines[index].category == source_category::cpp1 ||
             lines[index].category == source_category::cpp2 ||
             lines[index].category == source_category::raw_string;
-    };
-    const auto directive = [&](std::size_t index) -> std::string_view {
-        if (lines[index].category != source_category::preprocessor ||
-            continues_line(source, index)) {
-            return {};
-        }
-        return directive_name(trimmed(lines[index].text));
-    };
-    const auto opens = [](std::string_view name) {
-        return name == "if" || name == "ifdef" || name == "ifndef";
     };
     auto first = std::size_t{0};
     while (first < lines.size() && !is_code(first)) ++first;
@@ -588,30 +756,14 @@ auto code_begin_index(const source_text& source) -> std::size_t {
     if (scanner.in_block_comment && lines[opened].category == source_category::comment) {
         first = opened;
     }
-    auto open = std::vector<std::size_t>{};
-    for (auto index = std::size_t{0}; index < first; ++index) {
-        const auto name = directive(index);
-        if (opens(name)) open.push_back(index);
-        else if (name == "endif" && !open.empty()) open.pop_back();
+    if (first >= lines.size()) return first;
+    auto last_code = lines.size();
+    while (!is_code(last_code - 1)) --last_code;
+    const auto regions = find_directive_regions(source);
+    for (const auto region : regions.chains[regions.line_chains[first]]) {
+        const auto& value = regions.regions[region];
+        if (value.end < last_code) return value.opening.front() - 1;
     }
-    // Whether each conditional open at `first` encloses the rest of the file.
-    auto encloses_rest = std::vector<bool>(open.size(), true);
-    auto level = open.size();
-    auto nested = 0;
-    for (auto index = first; index < lines.size() && level > 0; ++index) {
-        const auto name = directive(index);
-        if (opens(name)) ++nested;
-        else if (nested > 0) nested -= name == "endif" ? 1 : 0;
-        else if (name == "else" || name.starts_with("elif")) encloses_rest[level - 1] = false;
-        else if (name == "endif") {
-            --level;
-            for (auto after = index + 1; after < lines.size() && encloses_rest[level]; ++after) {
-                encloses_rest[level] = !is_code(after);
-            }
-        }
-    }
-    const auto partial = std::find(encloses_rest.begin(), encloses_rest.end(), false);
-    if (partial == encloses_rest.end()) return first;
-    return open[static_cast<std::size_t>(partial - encloses_rest.begin())];
+    return first;
 }
 }

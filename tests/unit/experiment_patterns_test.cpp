@@ -88,33 +88,41 @@ TEST_CASE("patterns lower bindings, guards and alternatives into the inspect cha
         return result.cpp1.find(fragment) != std::string::npos;
     };
     // A guard: bindings, then the guard, falling through to the next alternative.
-    // The bindings are made where the subject converts, which a template may not.
-    CHECK(has("if (cpp2::impl::is<Shape::Circle>(__cpp2_expr)) { if constexpr( requires{"
+    // The alternative is left out where its pattern cannot match, and the
+    // bindings are made where the subject converts, which a template may not.
+    CHECK(has("if constexpr( !std::is_same_v<decltype(cpp2::impl::is<Shape::Circle>(__cpp2_expr)), "
+              "std::false_type> ) { "
+              "if (cpp2::impl::is<Shape::Circle>(__cpp2_expr)) { if constexpr( requires{"
               "cpp2::impl::bound_value<Shape::Circle>(__cpp2_expr);} ) if constexpr( !std::is_same_v<"
               "CPP2_TYPEOF((cpp2::impl::bound_value<Shape::Circle>(__cpp2_expr))), cpp2::nonesuch_> ) { "
               "[[maybe_unused]] auto&& [r] = "
               "cpp2::impl::bound_value<Shape::Circle>(__cpp2_expr); if (cpp2::impl::cmp_greater(r,1.0)) { "
-              "if constexpr("));
-    CHECK(has("\n    if (cpp2::impl::is<Shape::Circle>(__cpp2_expr)) { if constexpr( requires{"
+              "static_assert(requires { std::string{\"big circle \" + std::to_string(r)}; }, "
+              "\"inspect alternative value does not initialize the result type\"); "
+              "return std::string{\"big circle \" + std::to_string(r)}; } } } }"));
+    CHECK(has("\n    if constexpr( !std::is_same_v<decltype(cpp2::impl::is<Shape::Circle>(__cpp2_expr)), "
+              "std::false_type> ) { "
+              "if (cpp2::impl::is<Shape::Circle>(__cpp2_expr)) { if constexpr( requires{"
               "cpp2::impl::bound_value<Shape::Circle>(__cpp2_expr);} ) if constexpr( !std::is_same_v<"
               "CPP2_TYPEOF((cpp2::impl::bound_value<Shape::Circle>(__cpp2_expr))), cpp2::nonesuch_> ) { "
               "[[maybe_unused]] auto&& [r] = "
-              "cpp2::impl::bound_value<Shape::Circle>(__cpp2_expr); if constexpr("));
+              "cpp2::impl::bound_value<Shape::Circle>(__cpp2_expr); static_assert("));
     // A wildcard field and a binding of the matched case.
     CHECK(has("[[maybe_unused]] auto&& [w, __cpp2_unused_0] = cpp2::impl::bound_value<Shape::Rect>"
               "(__cpp2_expr); [[maybe_unused]] auto&& rect = cpp2::impl::bound_value<Shape::Rect>"
               "(__cpp2_expr); "));
     // Exhaustive over the cases: no `is _`, so the chain ends in `std::terminate()`.
-    CHECK(has("return \"empty\"; } std::terminate();"));
+    CHECK(has("return std::string{\"empty\"}; } } std::terminate();"));
     // Alternatives bind the subject itself, where a test may succeed.
-    CHECK(has("if (cpp2::impl::is<Shape::Circle>(__cpp2_expr) || "
-              "cpp2::impl::is<Shape::Rect>(__cpp2_expr)) { if constexpr( !std::is_same_v<"
+    CHECK(has("if constexpr( !std::is_same_v<"
               "decltype(cpp2::impl::is<Shape::Circle>(__cpp2_expr)), std::false_type> || "
               "!std::is_same_v<decltype(cpp2::impl::is<Shape::Rect>(__cpp2_expr)), "
-              "std::false_type> ) { [[maybe_unused]] auto&& x = __cpp2_expr; "));
+              "std::false_type> ) { if (cpp2::impl::is<Shape::Circle>(__cpp2_expr) || "
+              "cpp2::impl::is<Shape::Rect>(__cpp2_expr)) { [[maybe_unused]] auto&& x = __cpp2_expr; "));
     // A tuple pattern destructures the subject and matches unconditionally.
     CHECK(has("{ [[maybe_unused]] auto&& [a, b] = __cpp2_expr; if (cpp2::impl::cmp_greater(a,b))"));
-    CHECK(has("{ [[maybe_unused]] auto&& [a, b] = __cpp2_expr; if constexpr( requires (void (&__cpp2_result)(int)) { __cpp2_result(a + b); } )"));
+    CHECK(has("{ [[maybe_unused]] auto&& [a, b] = __cpp2_expr; static_assert(requires { int{a + b}; }, "
+              "\"inspect alternative value does not initialize the result type\"); return int{a + b}; }"));
     CHECK_FALSE(has("else if (cpp2::impl::is"));
 }
 
@@ -222,7 +230,7 @@ TEST_CASE("patterns are rejected and inspect is unchanged without the experiment
     const auto on = cppfrontier::translator{}.translate_source(plain, patterns_options());
     REQUIRE_FALSE(off.has_errors());
     REQUIRE_FALSE(on.has_errors());
-    CHECK(off.cpp1.find("\n    return 0;") != std::string::npos);
+    CHECK(off.cpp1.find("\n    static_assert(requires { int{0}; }") != std::string::npos);
     CHECK(off.cpp1.find("std::terminate") == std::string::npos);
     CHECK(on.cpp1 == off.cpp1);
 

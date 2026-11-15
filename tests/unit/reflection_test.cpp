@@ -806,7 +806,7 @@ TEST_CASE("@flag_enum types have power-of-two flags and bitwise operations",
             [&](const auto& diagnostic) { return diagnostic.code == code; });
     };
     CHECK(has("E: @flag_enum type = { a; none; }\n", "metafunction-reserved-name"));
-    CHECK(has("E: @flag_enum type = { a; has: (this) = { } }\n", "metafunction-reserved-name"));
+    CHECK(has("E: @flag_enum type = { a; has; }\n", "metafunction-reserved-name"));
     CHECK(has("E: @enum type = { a; operator=: (out this) = { } }\n", "enum-reserved-name"));
     CHECK(has("E: @enum type = { a; operator=: (out this, i: int) = { } }\n",
               "enum-reserved-name"));
@@ -854,8 +854,7 @@ TEST_CASE("@union types hold one alternative at a time", "[reflection][union]") 
     };
     CHECK(has("U: @union type = { private a: int; }\n", "union-alternative-access"));
     CHECK(has("U: @union type = { is_a: int; }\n", "union-alternative-name"));
-    CHECK(has("U: @union type = { a: int; set_a: (inout this) = { } }\n",
-              "metafunction-reserved-name"));
+    CHECK(has("U: @union type = { a: int; set_a: type == int; }\n", "metafunction-reserved-name"));
     // A function is no alternative, so its name may start with 'is_' or 'set_'.
     CHECK_FALSE(cppfrontier::translator{}.translate_source(
         "U: @union type = { a: int; is_small: (this) -> bool = is_a() && a() < 10; "
@@ -1035,6 +1034,11 @@ TEST_CASE("virtual functions, interfaces, and polymorphic bases",
             [&](const auto& diagnostic) { return diagnostic.code == code; });
     };
     CHECK(has("I: @interface type = { x: int = 0; }\n", "interface-data-member"));
+    // A base is not a data object.
+    CHECK_FALSE(has("A: @interface type = { f: (this); }\nI: @interface type = { this: A; }\n",
+                    "interface-data-member"));
+    CHECK(has("A: @interface type = { f: (this); }\n"
+              "I: @interface type = { this: A; x: int = 0; }\n", "interface-data-member"));
     CHECK(has("I: @interface type = { f: (this) = { } }\n", "interface-function-body"));
     CHECK(has("B: @polymorphic_base type = { operator=: (move this) = { } }\n",
               "polymorphic-base-destructor"));
@@ -1219,12 +1223,12 @@ TEST_CASE("A metafunction reserves the names it generates",
         return messages;
     };
     for (const auto& [source, reserved] : std::to_array<std::pair<const char*, const char*>>({
-             {"E: @enum type = { a; to_string: (this) -> std::string = \"x\"; }\n",
-              "in a '@enum' type, the name 'to_string'"},
              {"E: @enum type = { a; to_string; }\n", "in a '@enum' type, the name 'to_string'"},
-             {"H: @hashable type = { x: int = 1; hash: (this, k: int) -> int = k; }\n",
+             {"H: @hashable type = { x: int = 1; hash: int = 2; }\n",
               "in a '@hashable' type, the name 'hash'"},
-             {"V: @adt type = { A: (x: int); is_A: (this) -> bool = true; }\n",
+             {"H: @hashable type = { x: int = 1; hash: type == int; }\n",
+              "in a '@hashable' type, the name 'hash'"},
+             {"V: @adt type = { A: (x: int); is_A: (y: int); }\n",
               "in a '@adt' type, the name 'is_A'"},
              {"V: @adt type = { A: (x: int); as_A: (y: int); }\n",
               "in a '@adt' type, the name 'as_A'"},
@@ -1248,6 +1252,30 @@ TEST_CASE("A metafunction reserves the names it generates",
               .empty());
 }
 
+TEST_CASE("A written function may overload a function a metafunction generates",
+          "[reflection]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "E: @enum type = {\n"
+        "    a; b;\n"
+        "    to_string: (this, prefix: std::string) -> std::string = prefix + to_string();\n"
+        "}\n"
+        "F: @flag_enum type = { x; y; has: (this) -> bool = true; }\n"
+        "H: @hashable type = { v: int = 1; hash: (this, k: int) -> int = k; }\n"
+        "S: @singleton type = { n: int = 0; instance: (x: int) -> int = x; }\n"
+        "U: @union type = { a: int; set_a: (inout this) = set_a(7); }\n"
+        "main: () = {\n"
+        "    e: E = E::b;\n"
+        "    u: U = ();\n"
+        "    u.set_a();\n"
+        "    std::cout << e.to_string(\"E: \") << \" \" << F().has() << \" \" << H().hash(3)\n"
+        "              << \" \" << S::instance(4) << \" \" << u.a() << \"\\n\";\n"
+        "}\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    INFO(result.cpp1);
+    REQUIRE_FALSE(result.has_errors());
+    CHECK(compile_and_run(result.cpp1, "overload-generated") == "E: b 1 3 4 7\n");
+}
+
 TEST_CASE("A generated name is reserved at the member that reuses it", "[reflection][hunt]") {
     const auto reserved_at = [](const std::string& source) {
         const auto result = cppfrontier::translator{}.translate_source(source);
@@ -1258,7 +1286,7 @@ TEST_CASE("A generated name is reserved at the member that reuses it", "[reflect
     };
     // @singleton always generates instance().
     CHECK(reserved_at("S: @singleton type = { instance: int = 0; }\n") == 24u);
-    CHECK(reserved_at("S: @singleton type = { instance: (x: int) -> int = x; }\n") == 24u);
+    CHECK(reserved_at("S: @singleton type = { instance: type == int; }\n") == 24u);
     // A union alternative's accessors would clash with the functions and data
     // the union generates beside them.
     for (const auto* name : {"_destroy", "_take", "_storage", "_discriminator"}) {

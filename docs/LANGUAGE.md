@@ -257,7 +257,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   template parameters on a data member (`data-member-template`), a `requires`
   clause on an object or type without template parameters
   (`requires-without-template`), and a template declared in a function body
-  (`local-template`), which Cpp1 does not allow. A `requires` clause follows
+  (`local-template`), which Cpp1 does not allow. Cpp2 has no template
+  template parameters: `C: <T> type` is `template-template-parameter`,
+  whose message suggests a Cpp1 template or a type parameter `C: type`
+  given an instantiated type. A `requires` clause follows
   a function's declarator and precedes a type, object or alias. It ends at
   the first top-level `=` or `==`, so a comparison in it is parenthesized:
   `requires T::value == 3 = 6` would leave the body `3 = 6`, and
@@ -568,6 +571,26 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   since it is not in scope where the capture is evaluated; the outer
   expression captures it first, `y := y$;`. A capture of `this`, `this$` or
   `this.m$`, is not, as the outer expression captures `this`.
+- **A function expression is `mutable` only when its body may change a
+  capture**, so one that only reads its captures can be called through an
+  `in` parameter (`capture_const_call` port). A capture, or a postfix
+  chain from it through members and dereferences such as `x$.m` or `x$*`,
+  may change when the body assigns or compound-assigns it, applies `++`,
+  `--` or `&` to it, calls it, subscripts it, calls a member function or
+  UFCS function on it, iterates it with a range `for` or a
+  for-comprehension, makes it an `inspect` or pattern-test subject, passes
+  it `move`, `forward`, `inout` or `out`, binds it to an `inout`, `move` or
+  `forward` statement parameter, destructures it, shifts it (`x$ << n`),
+  returns it from a `forward` or `forward_ref` return, returns a chain
+  longer than the capture's name from a `decltype(auto)` return, or passes
+  it as an argument of a call whose every candidate, Cpp2 functions of
+  this translation unit that no Cpp1 code may overload, does not take it
+  `in` or `copy`; a call of a Cpp1 function counts. A capture that a token
+  the expression parser does not place in an expression names counts too.
+  Any other use reads it: an operand of another operator, `is` or `as`, an
+  interpolation, an initializer, a typed value `:T = x$`, a condition, an
+  assignment's value, a returned value, or the capture of a nested function
+  expression. A `==` function expression is never `mutable`.
 - **Virtual functions** may have an expression body. One that deduces its
   return type is `virtual-deduced-return`, since Cpp1 forbids it, and one
   with named returns is `virtual-named-returns`: each class would declare
@@ -618,6 +641,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `template<typename CPP2_T> ... requires (std::same_as<CPP2_T, X> &&
   std::copy_constructible<CPP2_T>)`. One whose prefix form returns `void`
   returns `void` and applies it.
+- **`&&`, `||`, `,` and unary `&`** cannot be overloaded, member or not
+  (`operator-overload`, "overloading 'operator&&' is not allowed"): an
+  overload would lose the short-circuiting of `&&` and `||`, the sequencing
+  of `,` and the built-in address-of. Binary `&` may be overloaded.
 - **Comparison operators**, member or not, have their return type checked:
   `==` to `>=` declare `-> bool`, and `<=>` is deduced or a `std::` ordering
   category (`comparison-return-type`). An `==` or `<=>` without a body is
@@ -812,17 +839,26 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   is `type-subject-value`, and so is a binding or destructuring of the
   `patterns` experiment, `is int as v` or `is (a, b)`, since a type has no
   value. Any other subject is a value.
-- **`inspect` result type.** Each alternative's value converts to the
-  result type, as `:T = value` does (expressions.md), so `-> _`,
+- **`inspect` result type.** Each alternative's value initializes the
+  result type `T` as `:T = value` does (expressions.md), `T{value}`, so
+  explicit constructors are allowed and narrowing is rejected; `-> _`,
   `-> *const _` and `-> void` are `invalid-inspect`, and a list value
   initializes it: `is 1 = (a, b);` is `T{a, b}` and `is _ = ();` is `T{}`.
-  `(x)` is grouping, as everywhere. An alternative whose value does not
-  initialize the result type as a `return` would, which a generic `inspect`
-  may have, is skipped: the next alternative is tested, so the result type
-  needs no default constructor. An `inspect` is generic in a template, and
-  where its subject holds a function expression, an `inspect`, a
-  for-comprehension, `++` or `--`, whose type the Cpp1 code names only
-  through a generic lambda; elsewhere an invalid value is an error.
+  `(x)` is grouping, as everywhere. A value that does not initialize `T` is
+  a compile error: a `static_assert` that the "inspect alternative value
+  does not initialize the result type" where the value holds no function
+  expression that captures and no for-comprehension, which a
+  requires-expression cannot hold, and which outside a template GCC reports
+  as the error of the value itself. An alternative is left out only when its
+  pattern cannot match a subject of its type: an `is` test that is
+  statically `std::false_type`, or for a concept, a type subject or an
+  `inspect constexpr` one that is false; its guard (experiment `patterns`) and value are then not
+  checked. A value pattern holding a function expression that captures may
+  always match. Leaving out takes effect where the `inspect` is generic: in
+  a template, and where its subject holds a function expression, an
+  `inspect`, a for-comprehension, `++` or `--`, whose type the Cpp1 code
+  names only through a generic lambda; elsewhere every alternative's guard
+  and value must be valid for the subject.
 - **`inspect` subject.** The subject is evaluated once, before the
   alternatives, and the temporaries it creates live until the full-expression
   holding the `inspect` ends, so a subject that refers into one, as
@@ -985,8 +1021,11 @@ leaves open.
 
 - **Explicit moves are `move x`**, as an argument or parenthesized,
   `y = (move x);`. In Cpp2 code, as upstream, `std::move(x)` with one
-  argument is `cpp1-std-move` and any `std::forward` is `cpp1-std-forward`;
-  the algorithm `std::move(first, last, out)` is accepted.
+  argument is an error, `cpp1-std-move` ("std::move(one_argument) is not
+  needed in Cpp2 - use 'move' parameters/arguments instead"), so a move is
+  written `move x`, or left to a definite last use, which moves; any
+  `std::forward` is `cpp1-std-forward`. The algorithm
+  `std::move(first, last, out)` is accepted.
 - **Not a use:** a mention in a compile-time context (`sizeof`, `sizeof...`,
   `alignof`, `decltype`, `noexcept`, a requires-expression, a template
   argument) is never moved. `typeid` is a use: its operand is evaluated when
@@ -1240,12 +1279,21 @@ leaves open.
   metafunction that generates copy members, such as `@value`, can follow
   it. `@hashable` before `@enum` or `@regex` cannot hash the member they give
   a type (`hashable-untyped-member`).
+- **`@interface` bases.** An `@interface`, like a `@polymorphic_base`, may
+  have bases, such as another `@interface` (`this: a;`); a base is not a data
+  object, so `interface-data-member` does not apply to it. In an interface
+  without a base, `override this` and `final this` functions are virtual; with
+  one, they override, and a function without a specifier is virtual.
 - **Reserved members.** A metafunction reserves exactly the names it
   generates, such as `_value`, `_storage`, `_discriminator` and `@union`'s
-  `is_`/`set_` accessors; a member declared with one is
-  `metafunction-reserved-name`, naming the metafunction. Other names that
-  begin with `_` are free, and the type may have the name of a parameter or
-  local of a function it generates, as `s` for an `@enum`.
+  `is_`/`set_` accessors: a data member, type or enumerator declared with
+  one is `metafunction-reserved-name`, naming the metafunction, as is any
+  member named like a generated name that begins with `_`. A written
+  function may overload a generated function, as
+  `to_string: (this, prefix: std::string)` in an `@enum`; one with the same
+  parameters is a redeclaration, which the Cpp1 compiler reports. Other
+  names that begin with `_` are free, and the type may have the name of a
+  parameter or local of a function it generates, as `s` for an `@enum`.
 - **`@union`.** Two alternatives with the same name are
   `union-duplicate-alternative`, and an alternative named `_`, which its
   accessors cannot name, is `union-anonymous-alternative`. An alternative's
@@ -1286,7 +1334,11 @@ leaves open.
   previous match ended, as `//g`, where a match may not be empty at the
   position where the previous one was empty. `start` and `start + length`
   are clamped to the string, and a negative `length` is an empty range.
-  UPSTREAM_DIFFERENCES.md lists the cases.
+  A pattern written as an ordinary string literal has its escape sequences
+  decoded first, as for any string, so `"a\\d"` is the pattern `a\d`, and
+  `"a\d"`, whose `\d` is no escape sequence, is an error that suggests
+  `\\d` or a raw string literal; a raw string literal, `R"(a\d)"`, is the
+  pattern as written. UPSTREAM_DIFFERENCES.md lists the cases.
 
 ## Mixed files
 
@@ -1299,6 +1351,9 @@ leaves open.
   with a qualified name and `:`, other than one continuing a line that ends
   in an operator such as `?`, which is Cpp1.
 - **Byte order mark.** A leading UTF-8 byte order mark is skipped.
+- **Line breaks.** A line ends at an LF, a CRLF or a CR that no LF follows,
+  so a file with CR line breaks has one line per CR: a `//` comment ends at
+  the CR, and `#line` directives and diagnostics count those lines.
 - **Directive lines.** A directive or an import continues through a line
   splice, and through a block comment it opens to the line that closes the
   comment, which is copied with it and read as no directive of its own.
@@ -1315,8 +1370,27 @@ leaves open.
   the header may define it and the program has one of each.
 - **`#if` branches.** Each branch of an `#if` counts Cpp1 braces from the
   depth at the `#if`, and the first branch's set the depth after the
-  `#endif`, as if it were taken. Cpp2 declarations inside `#if` branches are
-  unconditional.
+  `#endif`, as if it were taken.
+- **Conditional regions.** Each piece of a Cpp2 declaration (a type's forward
+  declaration and definition, a function's declaration and definition, an
+  object's definition) is emitted inside the regions that enclose the
+  declaration in the source: the branches of `#if`, `#ifdef`, `#ifndef`,
+  `#elif` and `#else`, and the `#pragma` push regions, such as `#pragma GCC
+  diagnostic push` ... `#pragma GCC diagnostic pop` or `#pragma pack(push, 1)`
+  ... `#pragma pack(pop)`. A piece emitted where the copied Cpp1 lines do not
+  put it in those regions is emitted inside copies of their directives: the
+  directives of an `#if` group through its branch's, and a push with the
+  `#pragma` lines of its kind directly in it before the declaration, such as
+  `#pragma GCC diagnostic ignored "-Wx"`. So `#if 1 f #else f #endif` defines
+  one `f`, and `#ifdef UNDEFINED g #endif` declares no `g`. A copy's
+  condition is evaluated where the copy is, so a `#define` or `#undef`
+  between the two places can change its branch, as the `#define` of an
+  `#ifndef` guard does when the guard does not enclose all code. Cpp1 lines
+  stay in place. A region open at the first code line whose end no code follows,
+  such as a header guard, encloses every piece: the generated declarations
+  follow its opening lines, and the definitions precede the line that ends
+  it. A push and a pop of different kinds, or in different branches, are not
+  a region.
 - **Declaration starts.** A line outside Cpp1 braces begins a Cpp2
   declaration when it begins with a name, or `operator` and its symbol,
   followed by `:`, with spaces, tabs or block comments between them, as in

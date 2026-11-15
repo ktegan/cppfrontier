@@ -1,9 +1,8 @@
 // Source: expressions.md "inspect": nested inspect expressions, value, type,
 // predicate and wildcard alternatives, a generic subject, std::any and
 // std::optional subjects, and a deduced function return type. In a template,
-// an alternative whose value is an inspect is skipped where that inspect's
-// subject is invalid or its result type does not initialize the enclosing
-// one.
+// an alternative whose value is an inspect is checked once, by that inspect's
+// subject and result type.
 #include <variant>
 #include <optional>
 #include <any>
@@ -23,8 +22,8 @@ nested: (v: std::variant<int, std::string>, n: int) -> std::string = inspect v -
 pick: (x: int) -> _ = inspect x -> i64 { is 1 = 10; is _ = 20; };
 gen: <T> (x: T) -> int = inspect x -> int { is int = 1; is double = 2; is (:(y) -> bool = y > 5;) = 3; is _ = 4; };
 deep: <T> (x: T) -> std::string = inspect x -> std::string {
-    is (:(y) -> bool = y > 100;) = inspect x.size() -> std::string { is 0u = "empty"; is _ = "sized"; };
-    is (:(y) -> bool = y > 50;) = inspect x -> T { is _ = x; };
+    is (:(y) -> bool = y > 100;) = inspect x % 2 -> std::string { is 0 = "even"; is _ = "odd"; };
+    is (:(y) -> bool = y > 50;) = inspect x -> std::string { is _ = std::to_string(x); };
     is (:(y) -> bool = y > 10;) = inspect x -> std::string { is _ = inspect x -> std::string { is _ = "deep"; }; };
     is _ = "other";
 };

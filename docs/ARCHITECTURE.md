@@ -52,7 +52,8 @@ The project, its namespace, include paths and targets are named
 `cppfrontier` in lowercase; macros use the `CPPFRONTIER_` prefix.
 
 - `include/cppfrontier/source.hpp`, `src/source.cpp`: immutable source text,
-  Cpp1/Cpp2/comment/preprocessor/raw-string line categories, sections, spans.
+  Cpp1/Cpp2/comment/preprocessor/raw-string line categories, sections, spans,
+  and the regions of conditional branches and `#pragma` push/pop pairs.
 - `include/cppfrontier/token.hpp`, `src/lexy_lexer.cpp`: lexy scanner and the
   token post-pass for qualified names and multi-character operators.
 - `include/cppfrontier/pipeline.hpp`, `src/cpp2_validation.cpp`:
@@ -288,6 +289,11 @@ remove exception or RTTI syntax from user source.
   `#line` directives and may synthesize forward declarations and includes.
   A run of consecutive Cpp1 lines follows one `#line`, as upstream copies
   it, so none splits a macro invocation or a block comment.
+  A piece of a declaration emitted where the copied Cpp1 lines do not put
+  it in the conditional branches and `#pragma` push regions that enclose the
+  declaration is wrapped in copies of their directives
+  (`find_directive_regions`); regions that enclose all code, such as a
+  header guard, enclose the generated declarations and the definitions.
   Output follows upstream's phases: type forward declarations (plus function
   declarations that name no Cpp2 type, concept or function declared later,
   and no constexpr function, nor a word of a Cpp1 line or directive before

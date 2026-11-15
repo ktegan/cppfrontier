@@ -21,6 +21,10 @@
 namespace cppfrontier {
 namespace {
 
+// The `static_assert` message of an inspect alternative's value.
+constexpr auto inspect_value_message =
+    std::string_view{"inspect alternative value does not initialize the result type"};
+
 // The objects of the innermost `lazy_objects_scope` on this thread.
 thread_local const std::vector<lazy_object>* current_lazy_objects = nullptr;
 
@@ -505,8 +509,6 @@ private:
     std::vector<std::size_t> path_;
     // Positive while rendering an operand that must stay an lvalue.
     int lvalue_operands_ = 0;
-    // Positive while rendering an inspect alternative's value, where `as` is `cpp2::impl::as`.
-    int inspect_values_ = 0;
     // Positive while rendering a requires-expression, whose UFCS calls must
     // fail substitution rather than compilation.
     int requirements_ = 0;
@@ -1158,12 +1160,7 @@ private:
             // `:u8 = 3` is `cpp2::u8{3}`, as `u8{3}` is, and `:*const char = (p)` is
             // `std::type_identity_t<char const*>{p}`; a dependent name is
             // `typename C::value_type{}`.
-            const auto type = type_of(node.children[0]);
-            const auto spelling = render_cpp1_expression_type(type);
-            const auto simple =
-                type.kind == type_kind::name || is_simple_type_specifier(type, true);
-            return (simple ? spelling : "std::type_identity_t<" + spelling + ">") +
-                "{" + inner(node.children[1]) + "}";
+            return value_initialized(type_of(node.children[0]), inner(node.children[1]));
         }
         case expression_kind::call:
             return render_call(node);
@@ -1240,8 +1237,7 @@ private:
         case expression_kind::is_as:
             if (token(node.op) == "as") {
                 const auto type = render_cpp1_expression_type(type_of(node.children[1]));
-                const auto as = std::string{inspect_values_ > 0 ? "cpp2::impl::as<"
-                                                                : "cpp2::impl::as_<"};
+                const auto as = std::string{"cpp2::impl::as_<"};
                 // An integer or character literal is checked at compile time.
                 if (is_as_literal(node.children[0])) {
                     return as + type + ", " + raw(node.children[0]) + ">()";
@@ -1424,25 +1420,61 @@ private:
         return std::nullopt;
     }
 
-    // `T{items}`, or `std::type_identity_t<T>{items}` when `T` is not a simple
-    // type specifier, such as `char const*` or `unsigned int`.
+    // The typed value `:T = items`: `T{items}`, or `std::type_identity_t<T>{items}`
+    // when `T` is not a name or a simple type specifier, such as `char const*`.
     static auto value_initialized(const type_id& type, const std::string& items = {})
         -> std::string {
         const auto spelling = render_cpp1_expression_type(type);
-        return (is_simple_type_specifier(type, true) ? spelling
-                                                     : "std::type_identity_t<" + spelling + ">") +
+        return (type.kind == type_kind::name || is_simple_type_specifier(type, true)
+                    ? spelling : "std::type_identity_t<" + spelling + ">") +
             "{" + items + "}";
     }
 
-    // An inspect alternative's value initializes the result type, as `:T = value`
-    // does, so a list `(a, b)`, `()` or `((a, b))` is `T{a, b}`, `T{}` or
-    // `T{{a, b}}`, and `(xs...)` is `T{xs...}`.
+    // An inspect alternative's value initializes the result type as
+    // `:T = value` does, so `x` is `T{x}`, and a list `(a, b)`, `()` or
+    // `((a, b))` is `T{a, b}`, `T{}` or `T{{a, b}}`, and `(xs...)` is `T{xs...}`.
     auto alternative_value(const expression& value, const type_id& type) -> std::string {
         const auto is_list = [&](const auto& self, const expression& node) -> bool {
             return is_list_group(*tokens_, node) ||
                 (node.kind == expression_kind::group && self(self, node.children.front()));
         };
-        return is_list(is_list, value) ? value_initialized(type, inner(value)) : render(value);
+        return value_initialized(type, is_list(is_list, value) ? inner(value) : render(value));
+    }
+
+    // An alternative's value with the `static_assert` that it initializes the
+    // result type, from its unevaluated copy `checked`. A requires-expression
+    // cannot hold a lambda that captures, so a value holding one has no
+    // assertion, and only the Cpp1 initialization rejects it.
+    auto returned_alternative(const expression& value, const type_id& type) -> std::string {
+        auto result = std::string{};
+        if (!holds_capture(value)) {
+            // The checks of the value are unevaluated, where a UFCS call cannot capture.
+            ++requirements_;
+            ++one_line_;
+            const auto checked = alternative_value(value, type);
+            --one_line_;
+            --requirements_;
+            result = "static_assert(requires { " + checked + "; }, \"" +
+                std::string{inspect_value_message} + "\"); ";
+        }
+        return result + "return " + alternative_value(value, type) + ";";
+    }
+
+    // The compile-time condition that one of `patterns` may match a subject of
+    // its type, unless every one may: a test of a concept holds, and any other
+    // test is not `std::false_type`. A value holding a lambda that captures,
+    // which `decltype` cannot hold, may match.
+    auto applicable(const std::vector<const expression*>& patterns, const std::string& subject)
+        -> std::string {
+        auto result = std::string{};
+        for (const auto* pattern : patterns) {
+            if (pattern->kind != expression_kind::sequence && holds_capture(*pattern)) return {};
+            const auto test = render_is(subject, *pattern);
+            result += (result.empty() ? "" : " || ") +
+                (pattern->kind == expression_kind::sequence && names_concept(type_of(*pattern))
+                     ? test : "!std::is_same_v<decltype(" + test + "), std::false_type>");
+        }
+        return result;
     }
 
     [[nodiscard]] auto type_options() const -> type_parse_options {
@@ -1509,42 +1541,38 @@ private:
             const auto names = patterns ? bound_names(parts) : std::vector<std::string>{};
             bound_names_.insert(bound_names_.end(), names.begin(), names.end());
             result += leading(alternative.first);
-            // A wildcard's value is not checked, so its `as` reports why a cast fails.
             if (pattern.kind == expression_kind::sequence && raw(pattern) == "_" &&
                 (!patterns || (parts.matches_anything() && names.empty()))) {
-                result += "return " + alternative_value(*parts.value, result_type) + ";";
+                result += returned_alternative(*parts.value, result_type);
                 bound_names_.resize(bound_names_.size() - names.size());
                 wildcard = true;
                 break;
             }
-            ++inspect_values_;
-            const auto value = alternative_value(*parts.value, result_type);
-            // The checks of the value are unevaluated, where a UFCS call cannot capture.
-            ++requirements_;
-            ++one_line_;
-            const auto checked = alternative_value(*parts.value, result_type);
-            --one_line_;
-            --requirements_;
-            --inspect_values_;
+            const auto returns = returned_alternative(*parts.value, result_type);
             const auto guard = parts.guard != nullptr ? render(*parts.guard) : std::string{};
             bound_names_.resize(bound_names_.size() - names.size());
-            // The value is used when it initializes the result as `return` does,
-            // as a parameter of the result type. A requires-expression cannot
-            // hold a lambda that captures, so a value holding one is only
-            // checked for convertibility.
-            const auto returns = "if constexpr( " + (holds_capture(*parts.value)
-                ? "std::is_convertible_v<CPP2_TYPEOF((" + checked + "))," + type + ">"
-                : "requires (void (&__cpp2_result)(" + type + ")) { __cpp2_result(" + checked +
-                      "); }") + " ) return " + value + ";";
+            // An alternative whose patterns cannot match a subject of its type
+            // is left out, its guard and value included. The tests of a type
+            // subject, and of `inspect constexpr`, are constant, and leave it
+            // out themselves.
+            const auto test_qualifier = type_subject ? std::string{"constexpr "} : qualifier;
+            const auto applies = !test_qualifier.empty() ? std::string{}
+                : !patterns ? applicable({&pattern}, subject)
+                : parts.wildcard ? std::string{}
+                : applicable(parts.patterns, subject);
+            const auto open_applies = applies.empty()
+                ? std::string{} : "if constexpr( " + applies + " ) { ";
+            const auto close_applies = open_applies.empty() ? "" : " }";
             if (!patterns) {
-                result += "if " + qualifier + "(" +
+                result += open_applies + "if " + test_qualifier + "(" +
                     render_is(subject, pattern, type_subject.has_value()) + ") { " +
-                    returns + " }";
+                    returns + " }" + close_applies;
                 continue;
             }
             const auto [condition, bindings] =
                 pattern_branch(parts, subject, type_subject.has_value());
-            result += condition.empty() ? "{ " : "if " + qualifier + "(" + condition + ") { ";
+            result += open_applies;
+            result += condition.empty() ? "{ " : "if " + test_qualifier + "(" + condition + ") { ";
             // An alternative whose bindings are invalid for the subject's type,
             // and whose test then fails, is left out.
             const auto valid_bindings = binding_guards(parts, subject);
@@ -1557,6 +1585,7 @@ private:
             result += bindings;
             result += guard.empty() ? returns : "if (" + guard + ") { " + returns + " }";
             result += valid_bindings.empty() ? " }" : " } }";
+            result += close_applies;
             if (parts.matches_anything() && !takes_apart) {
                 wildcard = true;
                 break;
@@ -1681,19 +1710,6 @@ private:
                     "!std::is_same_v<CPP2_TYPEOF((" + matched + ")), cpp2::nonesuch_>"};
         }
         auto result = std::vector<std::string>{};
-        const auto& patterns = parts.patterns;
-        if (!patterns.empty() && !parts.wildcard &&
-            std::ranges::all_of(patterns, [](const expression* pattern) {
-                return pattern->kind == expression_kind::sequence;
-            })) {
-            auto possible = std::string{};
-            for (const auto* pattern : patterns) {
-                const auto test = render_is(subject, *pattern);
-                possible += (possible.empty() ? "" : " || ") + (names_concept(type_of(*pattern))
-                    ? test : "!std::is_same_v<decltype(" + test + "), std::false_type>");
-            }
-            result.push_back(possible);
-        }
         if (parts.destructuring != nullptr) {
             result.push_back("cpp2::impl::destructurable<CPP2_TYPEOF(" + matched + "), " +
                              std::to_string(parts.destructuring->children.size()) + ">");
@@ -2081,8 +2097,7 @@ private:
         // `xs...[0]` indexes a pack (C++26), which is not a subscript.
         if (token(node.op - 1) == "...") return unchecked_subscript(node);
         const auto& index = node.children[1];
-        const auto literal = index.kind == expression_kind::literal &&
-            index.last == index.first + 1 && is_integer_literal(token(index.first));
+        const auto literal = is_integer_literal_node(index);
         return std::string{literal ? "CPP2_ASSERT_IN_BOUNDS_LITERAL(" : "CPP2_ASSERT_IN_BOUNDS("} +
             macro_argument(receiver(node.children.front())) + ", " +
             macro_argument(render(index)) + ")";
@@ -2127,10 +2142,14 @@ private:
         return is_cpp2_support_name(name, options_.experiments);
     }
 
+    [[nodiscard]] auto is_integer_literal_node(const expression& node) const -> bool {
+        return node.kind == expression_kind::literal && node.last == node.first + 1 &&
+            is_integer_literal(token(node.first));
+    }
+
     auto checked_denominator(std::string_view numerator, const expression& denominator,
                              std::string_view text) -> std::string {
-        const auto literal = denominator.kind == expression_kind::literal &&
-            denominator.last == denominator.first + 1 && is_integer_literal(token(denominator.first));
+        const auto literal = is_integer_literal_node(denominator);
         return std::string{literal ? "CPP2_ASSERT_NOT_ZERO_LITERAL" : "CPP2_ASSERT_NOT_ZERO"} +
             "(CPP2_TYPEOF(" + macro_argument(std::string{numerator}) + ")," +
             macro_argument(std::string{text}) + ")";
@@ -2251,9 +2270,11 @@ private:
 
     // `a + b - c` on known integers is `cpp2::checked_sub(cpp2::checked_add(a, b), c)`,
     // folding from the left. An operand that is not a known integer, and the
-    // operators after it, keep the plain operator; `/` and `%` keep their
-    // division check and leave the result a known integer. A chain of
-    // literals alone is a constant and is left unchanged.
+    // operators after it, keep the plain operator. `/` and `%` are
+    // `cpp2::checked_div` and `cpp2::checked_mod`, which check `MIN / -1`, around
+    // the division check; with an integer literal divisor, which is not `-1`,
+    // they keep the plain operator and the result stays a known integer. A
+    // chain of literals alone is a constant and is left unchanged.
     auto render_checked_arithmetic(const expression& node, const std::vector<std::string>& texts)
         -> std::optional<std::string> {
         const auto level = binary_operator(*tokens_, node, 1);
@@ -2273,16 +2294,18 @@ private:
         for (auto index = std::size_t{1}; index < node.children.size(); ++index) {
             const auto op = binary_operator(*tokens_, node, index);
             const auto& operand = node.children[index];
-            if (result_known && known[index] && (op == "+" || op == "-" || op == "*")) {
-                result = std::string{op == "+" ? "cpp2::checked_add(" : op == "-"
-                    ? "cpp2::checked_sub(" : "cpp2::checked_mul("} + result + ", " +
-                    operator_line_breaks(node, index) + texts[index] + ")";
-                checked = true;
-                continue;
-            }
             auto text = texts[index];
             if ((op == "/" || op == "%") && options_.check_division_by_zero && !options_.constant) {
                 text = checked_denominator(result, operand, text);
+            }
+            const auto divides = (op == "/" || op == "%") && !is_integer_literal_node(operand);
+            if (result_known && known[index] && (op == "+" || op == "-" || op == "*" || divides)) {
+                result = std::string{op == "+" ? "cpp2::checked_add(" : op == "-"
+                    ? "cpp2::checked_sub(" : op == "*" ? "cpp2::checked_mul("
+                    : op == "/" ? "cpp2::checked_div(" : "cpp2::checked_mod("} + result + ", " +
+                    operator_line_breaks(node, index) + text + ")";
+                checked = true;
+                continue;
             }
             result += leading(node.children[index - 1].last) + op + leading(operand.first) + text;
             result_known = result_known && known[index];
@@ -2350,14 +2373,16 @@ private:
             }
         }
         auto texts = std::vector<std::string>{render_lvalue(target), render(value)};
-        if (options_.check_arithmetic && (op == "+=" || op == "-=" || op == "*=") &&
-            known_integer(target) && known_integer(value)) {
-            return std::string{op == "+=" ? "cpp2::checked_add_assign(" : op == "-="
-                ? "cpp2::checked_sub_assign(" : "cpp2::checked_mul_assign("} + texts[0] + ", " +
-                texts[1] + ")";
-        }
         if (options_.check_division_by_zero && (op == "/=" || op == "%=")) {
             texts[1] = checked_denominator(texts[0], value, texts[1]);
+        }
+        const auto divides = (op == "/=" || op == "%=") && !is_integer_literal_node(value);
+        if (options_.check_arithmetic && (op == "+=" || op == "-=" || op == "*=" || divides) &&
+            known_integer(target) && known_integer(value)) {
+            return std::string{op == "+=" ? "cpp2::checked_add_assign(" : op == "-="
+                ? "cpp2::checked_sub_assign(" : op == "*=" ? "cpp2::checked_mul_assign("
+                : op == "/=" ? "cpp2::checked_div_assign(" : "cpp2::checked_mod_assign("} +
+                texts[0] + ", " + texts[1] + ")";
         }
         // `v = (1, 2)` assigns a braced initializer list, or `T{1, 2}` to an
         // object declared `v: T` of a Cpp2 type assigned from itself, whose
