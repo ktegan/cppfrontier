@@ -604,16 +604,24 @@ public:
                 result.has_arguments = component.has_arguments;
                 break;
             }
-            // An alias template names its type with the arguments in place of its parameters;
-            // a qualified alias names it from its own scope.
+            // An alias template names its type with the arguments, or the defaults, in place
+            // of its parameters; a qualified alias names it from its own scope.
             const auto& parameters = declaration.template_parameters;
-            if (parameters.size() != arguments.size() ||
-                std::ranges::any_of(parameters, &template_parameter::is_variadic)) {
+            if (parameters.size() < arguments.size() ||
+                std::ranges::any_of(parameters, &template_parameter::is_variadic) ||
+                !std::all_of(parameters.begin() + static_cast<std::ptrdiff_t>(arguments.size()),
+                             parameters.end(), [](const template_parameter& parameter) {
+                                 return parameter.has_default();
+                             })) {
                 break;
             }
             auto words = std::unordered_map<std::string, std::string>{};
             for (std::size_t index = 0; index < parameters.size(); ++index) {
-                words.emplace(parameters[index].name, arguments[index]);
+                const auto& parameter = parameters[index];
+                words.emplace(parameter.name, index < arguments.size() ? arguments[index]
+                    : replace_words(parameter.default_type.empty()
+                          ? parameter.default_value.source() : parameter.default_type.text,
+                          words));
             }
             auto alias = declaration.alias;
             if (!qualifier.empty()) {
@@ -1810,10 +1818,31 @@ private:
         }
         auto access = form.primary.to_string();
         auto access_d = member_derivative(access, ctx.fwd_suffix);
+        // A member of a Cpp1 type, such as `std::pair`'s `first`, keeps its name in the
+        // derivative, whose type is a specialization of the same template; a member of a
+        // Cpp2 type, or of a value of unknown type, has the suffix.
+        auto type = std::string{};
+        if (const auto* variable = ctx.find_variable_declaration(access)) type = variable->decl;
         for (const auto& term : form.terms) {
             const auto name = term.value.to_string();
+            auto suffix = ctx.fwd_suffix;
+            auto member_type = std::string{};
+            if (!type.empty() && type != "_" && !ctx.is_dependent(type)) {
+                const auto* declaration = ctx.resolve(type).declaration;
+                if (declaration == nullptr) {
+                    suffix.clear();
+                }
+                else if (declaration->template_parameters.empty()) {
+                    for (const auto& member : declaration->members) {
+                        if (member.kind == declaration_kind::object && member.name == name) {
+                            member_type = type_or_wildcard(member.type);
+                        }
+                    }
+                }
+            }
+            type = std::move(member_type);
             access += term.op + name;
-            access_d += term.op + name + ctx.fwd_suffix;
+            access_d += term.op + name + suffix;
         }
         primal_expr = std::move(access);
         fwd_expr = std::move(access_d);

@@ -1400,7 +1400,9 @@ these differences.
   `real: type == double;` is active. A specialization of a Cpp1 template
   with an active Cpp2 type argument, such as `std::vector<point>`, is active,
   with the derivative type `std::vector<point_d>`, where upstream treats it
-  as passive.
+  as passive, and a member of a Cpp1 type, `p.first`, keeps its name in the
+  derivative. An alias template's default arguments are used, so a local of
+  `real<>` for `real: <T: type = double> type == T;` is active.
   A call by a qualified name, `n::f(x)` or `::f(x)`, calls the derivative of
   the function that scope declares, as an unqualified call does, where
   upstream cannot find the function. A `float` or `longdouble` is active, as a `double` is,
