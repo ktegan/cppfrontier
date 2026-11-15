@@ -1434,10 +1434,11 @@ these differences.
 
 - In declarations, the Cpp2 fixed-width types lower to Cpp1 types: the
   fundamental type for `i8` to `i32` and `u8` to `u32` (`signed char` for
-  `i8`), and `std::int64_t`/`std::uint64_t` for `i64`/`u64`. The same holds in
-  `as` targets, typed temporaries and `requires` clauses. Upstream writes
-  `cpp2::i32` and so on. In other expressions both write the runtime alias,
-  as in `cpp2::u8(123)`.
+  `i8`), and `std::int64_t`/`std::uint64_t` for `i64`/`u64`, also in a type
+  alias's value and a template argument of a declared type. Upstream writes
+  `cpp2::i32` and so on. In expressions, `as` targets, typed temporaries and
+  `requires` clauses included, both write the runtime alias, as in
+  `cpp2::u8(123)` and `cpp2::impl::as_<cpp2::i8>(x)`.
 - Statements that share a source line are emitted on separate lines, each
   with a `#line` directive to that line where the output would map elsewhere
   without it, so Cpp1 compiler errors and run-time check messages name the
