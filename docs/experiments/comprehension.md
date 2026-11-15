@@ -153,7 +153,12 @@ a variable.
   comprehension. It is not a mention of the outer name for the safety
   analyses, and it is rendered unchanged.
 - Nothing inside a comprehension is moved from at a last use, since the
-  view may run later.
+  view may run later. A local or statement parameter whose initializer
+  holds a comprehension, or names one that does, also through a capture,
+  refers to the names its initializer mentions, as a reference does
+  (LANGUAGE.md, Moves and last use), so in
+  `ys := for v do (x) yield x + s; take(s); for ys do (y) ...`, `take(s)`
+  is not a last use.
 - A range source is held as `std::views::all` holds it, or referred to when
   it is an lvalue that cannot be held that way, such as a comprehension
   over a temporary container passed as an `in` parameter. A list range
@@ -190,4 +195,5 @@ Tests: [`comprehension.cpp2`](../../tests/ports/experiments/comprehension.cpp2),
 [`comprehension_list_ranges.cpp2`](../../tests/ports/experiments/comprehension_list_ranges.cpp2),
 [`comprehension_list_range_error.cpp2`](../../tests/ports/experiments/comprehension_list_range_error.cpp2),
 [`comprehension_move_only.cpp2`](../../tests/ports/experiments/comprehension_move_only.cpp2),
+[`comprehension_held_names.cpp2`](../../tests/ports/experiments/comprehension_held_names.cpp2),
 [`experiment_comprehension_test.cpp`](../../tests/unit/experiment_comprehension_test.cpp).

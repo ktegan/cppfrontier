@@ -424,7 +424,9 @@ entry here is the reference for its exact rules and implementation.
   `()`, is `empty-list`. A view that outlives
   the locals its lambdas mention dangles, as any Cpp1 view would. The bound
   name hides outer names: it is not a mention for the safety analyses and is
-  rendered as is. Nothing inside a comprehension is moved from. A `for` in an
+  rendered as is. Nothing inside a comprehension is moved from, nor, while a
+  local or statement parameter that holds the view is used, a name it
+  mentions (`src/safety.cpp`, `holds_view`). A `for` in an
   expression that is not a comprehension is `comprehension-yield`;
   `x := for ...` is an initializer rather than a loop label, and a loop
   header skips brackets, so `for (for xs do (x) yield x) do (y)` works.

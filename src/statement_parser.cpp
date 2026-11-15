@@ -1957,9 +1957,9 @@ auto block_parser::parse_statement_parameters(const token& current) -> step {
         }
         context.check_anonymous_object(value.name, value.type, value.name_span);
         check_statement_parameter(context, value, context.token_at(head), "statement");
-        auto initializer = parsed_expression{context.source_at(
-            tokens[equals + 1].span.begin, tokens[end - 1].span.end), false, false, false,
-            tokens[equals + 1].span.begin};
+        auto initializer = context.expression(context.source_at(
+            tokens[equals + 1].span.begin, tokens[end - 1].span.end),
+            tokens[equals + 1].span.begin);
         if (!context.diagnose_block_initializer(equals + 1, value.name_span)) {
             context.diagnose_juxtaposition(initializer, equals + 1, end, false, true);
         }
