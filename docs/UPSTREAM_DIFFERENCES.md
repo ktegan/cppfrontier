@@ -1113,8 +1113,8 @@ these differences.
   `x`, else as `m = M{x}` (`cpp2::impl::assign_braced`), so a
   `std::chrono::seconds = (2)` member, whose constructor is explicit, is
   set, where upstream's `d = 2` does not compile. Elsewhere `v = (a, b)` and `v = ()`
-  for `v: T` of a Cpp2 type assigned from itself are `v = T{a, b}` and
-  `v = T{}`, where upstream writes
+  for `v: T` of a Cpp2 type assigned from itself, and to `this` in a member
+  of one, are `v = T{a, b}` and `v = T{}`, where upstream writes
   `v = { a, b }` and `v = {}`, which a converting assignment such as
   `operator=: (inout this, n: int)` takes as `0`.
 - A function expression with captures is `mutable` only when its body may

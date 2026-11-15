@@ -2408,8 +2408,8 @@ private:
         // does. `v: T = (1, 2)` is a declaration.
         if (op == "=" && value.kind == expression_kind::group &&
             (target.first == 0 || token(target.first - 1) != ":")) {
-            if (const auto* type = value.children.size() != 1 ? list_target_type(target)
-                                                                : nullptr) {
+            if (const auto type = value.children.size() != 1 ? list_target_type(target)
+                                                              : std::nullopt) {
                 texts[1] = value_initialized(*type, inner(value));
             }
             else if (!value.children.empty() && texts[1].size() >= 2 &&
@@ -2420,17 +2420,23 @@ private:
         return verbatim(node, texts);
     }
 
-    // The declared type of the object a list assigned to `target`, a name or
-    // `this.name`, initializes, when it names a Cpp2 type, directly or by an
-    // alias, that has an assignment from itself: an `operator=` with `that`,
-    // or none written, which leaves Cpp1's.
-    [[nodiscard]] auto list_target_type(const expression& target) const -> const type_id* {
-        if (options_.scopes == nullptr || !options_.point.valid()) return nullptr;
+    // The declared type of the object a list assigned to `target`, a name,
+    // `this.name` or `this` (its type), initializes, when it names a Cpp2
+    // type, directly or by an alias, that has an assignment from itself: an
+    // `operator=` with `that`, or none written, which leaves Cpp1's.
+    [[nodiscard]] auto list_target_type(const expression& target) const
+        -> std::optional<type_id> {
+        if (options_.scopes == nullptr || !options_.point.valid()) return std::nullopt;
         const auto& scopes = *options_.scopes;
         const auto single = [](const expression& node) {
             return node.kind == expression_kind::name && node.last == node.first + 1;
         };
         const auto* found = static_cast<const scope_model::entry*>(nullptr);
+        if (single(target) && token(target.first) == "this") {
+            const auto* type = scopes.enclosing_type(options_.point);
+            if (type == nullptr) return std::nullopt;
+            return assigned_from_itself(parse_type(type->name), {type->scope, type->ordinal});
+        }
         if (single(target)) {
             found = scopes.lookup(std::string{token(target.first)}, options_.point);
         }
@@ -2446,30 +2452,38 @@ private:
                                  found->kind != scope_model::entry_kind::parameter) ||
             (found->declared_parameter != nullptr &&
              found->declared_parameter->passing == passing_style::forward)) {
-            return nullptr;
+            return std::nullopt;
         }
-        auto type = found->type;
-        auto point = scope_point{found->scope, found->ordinal};
+        return assigned_from_itself(found->type, {found->scope, found->ordinal});
+    }
+
+    // `declared`, a type named at `at`, when it names a Cpp2 type, directly or
+    // by an alias, that has an assignment from itself.
+    [[nodiscard]] auto assigned_from_itself(const type_id& declared, scope_point at) const
+        -> std::optional<type_id> {
+        const auto& scopes = *options_.scopes;
+        auto type = declared;
+        auto point = at;
         for (auto depth = 0; depth < 8; ++depth) {
-            if (type.kind != type_kind::name || type.components.empty()) return nullptr;
+            if (type.kind != type_kind::name || type.components.empty()) return std::nullopt;
             auto name = std::string{type.is_global ? "::" : ""};
             for (auto index = std::size_t{0}; index < type.components.size(); ++index) {
                 if (index + 1 < type.components.size() && type.components[index].has_arguments) {
-                    return nullptr;
+                    return std::nullopt;
                 }
                 if (index != 0) name += "::";
                 name += type.components[index].identifier;
             }
             const auto* named = scopes.lookup(name, point);
             if (named != nullptr) named = scopes.resolve(*named);
-            if (named == nullptr || named->kind != scope_model::entry_kind::type) return nullptr;
+            if (named == nullptr || named->kind != scope_model::entry_kind::type) return std::nullopt;
             if (!named->alias.empty()) {
                 type = parse_type(named->alias);
                 point = {named->scope, named->ordinal};
                 continue;
             }
             const auto* assignment = scopes.member(*named, "operator=");
-            if (assignment == nullptr) return &found->type;
+            if (assignment == nullptr) return declared;
             const auto passing = [&](const auto* overload, std::string_view name) {
                 const auto* parameter = scopes.parameter_of(overload->symbol, name);
                 return parameter == nullptr || parameter->declared_parameter == nullptr
@@ -2481,12 +2495,12 @@ private:
                 const auto that = passing(overload, "that");
                 if (that && (that != passing_style::move ||
                              passing(overload, "this") != passing_style::out)) {
-                    return &found->type;
+                    return declared;
                 }
             }
-            return nullptr;
+            return std::nullopt;
         }
-        return nullptr;
+        return std::nullopt;
     }
 };
 
