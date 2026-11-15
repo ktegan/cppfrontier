@@ -1,6 +1,6 @@
 // Experiment sealed (docs/EXPERIMENTS.md): a @sealed hierarchy's derived types
 // are all in this translation unit, so an inspect covering each of them needs
-// no `is _`.
+// no `is _`. An alias of a derived type names that case.
 // flags: -experiment=sealed
 #include <iostream>
 #include <string>
@@ -28,8 +28,10 @@ name: (s: Shape) -> std::string = inspect s -> std::string {
     is Square = "square";
 };
 
+Sq: type == Square;
+
 name_ptr: (s: *Shape) -> std::string = inspect s* -> std::string {
-    is Square = "square";
+    is Sq = "square";
     is Circle = "circle";
 };
 
