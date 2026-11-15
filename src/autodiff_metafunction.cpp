@@ -61,6 +61,21 @@ auto join(const std::vector<std::string>& values) -> std::string {
     return result;
 }
 
+// Whether a literal is a floating-point one, such as `2.0`, `1e2` or `0x1p3`.
+auto is_floating_literal(std::string_view text) -> bool {
+    if (text.empty() || (std::isdigit(static_cast<unsigned char>(text[0])) == 0 && text[0] != '.')) {
+        return false;
+    }
+    const auto hex = text.starts_with("0x") || text.starts_with("0X");
+    const auto exponent = std::string_view{hex ? "pP" : "eE"};
+    for (const auto c : text.substr(hex ? 2 : 0)) {
+        if (c == '.' || exponent.find(c) != std::string_view::npos) return true;
+        // A suffix.
+        if (std::isxdigit(static_cast<unsigned char>(c)) == 0 && c != '\'') return false;
+    }
+    return false;
+}
+
 // The floating-point types, which have derivatives.
 auto floating_types() -> const std::unordered_map<std::string, std::string>& {
     static const auto types = std::unordered_map<std::string, std::string>{
@@ -647,6 +662,38 @@ public:
         return std::pair{std::move(type), "(" + join(arguments) + ")"};
     }
 
+    // The type of a value that names a variable or calls a declared function, or "" when
+    // it is unknown.
+    auto value_type_of(node value) -> std::string {
+        while (value.kind() == expression_kind::group && value.size() == 1) value = value.child(0);
+        if (value.is_identifier()) {
+            const auto* variable = find_variable_declaration(value.to_string());
+            return variable != nullptr && variable->decl != "_" ? variable->decl : std::string{};
+        }
+        if (!is_postfix(value)) return {};
+        const auto form = flatten(value);
+        if (form.terms.size() != 1 || form.terms.front().op != "(") return {};
+        const auto functions = lookup_function_declaration(form.primary.to_string());
+        if (functions.size() != 1) return {};
+        const auto& type = value_type(*functions.front());
+        return type.empty() || type.is_void() ? std::string{} : type_or_wildcard(type);
+    }
+
+    // Diagnoses an active value of a scalar or of another type that initializes or is
+    // assigned to a variable of Cpp2 type `type`, such as the `x` of `p: point = (x)`,
+    // since the derivative type has no constructor that takes its derivative.
+    auto check_value_type(const std::string& type, node value) -> void {
+        if (resolve(type).declaration == nullptr) return;
+        while (value.kind() == expression_kind::group && value.size() == 1) value = value.child(0);
+        const auto other = value_type_of(value);
+        if (value.kind() == expression_kind::literal || value.kind() == expression_kind::binary ||
+            value.kind() == expression_kind::prefix ||
+            (!other.empty() && resolve(other).declaration != resolve(type).declaration)) {
+            error("AD: Alpha limitation: a " + type + " constructed or assigned from an active "
+                  "value of another type: " + value.to_string());
+        }
+    }
+
     auto is_object_active(const std::string& type, const std::string& initializer) -> bool {
         if (type != "_") return is_type_active(type);
         if (initializer.empty()) return true;
@@ -658,7 +705,7 @@ public:
     auto is_active(node value) -> bool {
         switch (value.kind()) {
         case expression_kind::name: return is_variable_active(value.to_string());
-        case expression_kind::literal: return value.to_string().find('.') != std::string::npos;
+        case expression_kind::literal: return is_floating_literal(value.to_string());
         // The type is not a value.
         case expression_kind::is_as: return is_active(value.child(0));
         // A comparison or a logical operation gives a `bool`, which has no derivative.
@@ -683,6 +730,13 @@ public:
             const auto form = flatten(value);
             if (const auto call = free_call(value)) return is_active(*call);
             if (is_passive_call(form)) return false;
+            // A call of a declared function whose value has a derivative, such as `one()`.
+            if (form.terms.size() == 1 && form.terms.front().op == "(") {
+                const auto functions = lookup_function_declaration(form.primary.to_string());
+                if (functions.size() == 1 && is_object_active(value_type(*functions.front()).text, {})) {
+                    return true;
+                }
+            }
             auto is_func = false;
             for (std::size_t index = 0; index < form.terms.size(); ++index) {
                 if (form.terms[index].op == ".") continue;
@@ -716,6 +770,12 @@ public:
         return result;
     }
 
+    // The type of a function's value: its return type or its one named return's.
+    static auto value_type(const ir_declaration& function) -> const type_id& {
+        return function.named_returns.empty() ? function.type
+                                              : function.named_returns.front().value.type;
+    }
+
     // Whether a call of a declared function, or of a member function of a variable, gives a
     // value of a type without a derivative, such as `int`, and changes no argument.
     auto is_passive_call(const postfix_form& form) -> bool {
@@ -735,8 +795,7 @@ public:
         if (functions.size() != 1) return false;
         const auto& function = *functions.front();
         if (function.named_returns.size() > 1) return false;
-        const auto& type = function.named_returns.empty() ? function.type
-                                                          : function.named_returns.front().value.type;
+        const auto& type = value_type(function);
         return !type.empty() && !type.is_void() &&
             std::ranges::none_of(names, [&](const std::string& name) {
                 return mentions_name(type, name);
@@ -775,6 +834,13 @@ public:
             arguments.push_back(call.child(index).to_string());
         }
         return parse(name + "(" + join(arguments) + ")");
+    }
+
+    // The value that resets the adjoint of variable `name`: `()` for one of a type.
+    auto adjoint_zero(const std::string& name) -> std::string {
+        const auto* variable = find_variable_declaration(name);
+        return variable != nullptr && resolve(variable->decl).declaration != nullptr ? "()"
+                                                                                     : "0.0";
     }
 
     // The derivative of a passive scalar, where an expression needs one.
@@ -1060,7 +1126,7 @@ public:
         diff.add_reverse_primal(lhs + " = " + rhs + ";\n");
         // A discarded value has no adjoint.
         if (lhs == "_") return;
-        diff.add_reverse_backprop(lhs_b + " = 0.0;\n");
+        diff.add_reverse_backprop(lhs_b + " = " + ctx.adjoint_zero(lhs) + ";\n");
         diff.add_reverse_backprop(prepare_backprop(rhs_b, lhs, lhs_d, lhs_b));
     }
 
@@ -1997,10 +2063,17 @@ private:
             ctx.error("AD: A deduced declaration requires an initializer: " + lhs);
             return;
         }
-        // `p := point()` declares a local of the type it constructs.
+        // `p := point()` declares a local of the type it constructs, and `q := p` or
+        // `q := make()` one of the Cpp2 type of the value.
         if (type == "_") {
             if (auto value = ctx.constructed(initializer)) {
                 std::tie(type, initializer) = std::move(*value);
+            }
+            else if (const auto parsed = ctx.parse(initializer)) {
+                if (auto value = ctx.value_type_of(*parsed);
+                    value != "_" && !value.empty() && ctx.resolve(value).declaration != nullptr) {
+                    type = std::move(value);
+                }
             }
         }
         const auto active = ctx.is_object_active(type, initializer);
@@ -2015,6 +2088,7 @@ private:
                 if (const auto parsed = ctx.parse(initializer)) {
                     auto handler = expression_handler{ctx};
                     handler.traverse(*parsed);
+                    if (handler.fwd_expr != "()") ctx.check_value_type(type, *parsed);
                     diff.append(handler.diff);
                     prim_init = " = " + handler.primal_expr;
                     fwd_init = " = " + handler.fwd_expr;
@@ -2111,6 +2185,9 @@ private:
         auto h = expression_handler{ctx};
         h.traverse(rhs);
         const auto& name = h_lhs.primal_expr;
+        if (lhs.is_identifier() && h.fwd_expr != "()") {
+            ctx.check_value_type(ctx.lookup_variable_declaration(name).decl, rhs);
+        }
         const auto is_variable = lhs.is_identifier() && name != "_";
         const auto reads_self = is_variable ? rhs.mentions(name)
                                             : rhs.to_string().find(name) != std::string::npos;
@@ -2126,7 +2203,7 @@ private:
             const auto t_b = ctx.gen_temporary() + ctx.rws_suffix;
             h.gen_assignment(name, h_lhs.fwd_expr, t_b);
             diff.append(h.diff);
-            diff.add_reverse_backprop(h_lhs.rws_name + " = 0.0;\n");
+            diff.add_reverse_backprop(h_lhs.rws_name + " = " + ctx.adjoint_zero(name) + ";\n");
             diff.add_reverse_backprop(t_b + " := " + h_lhs.rws_name + ";\n");
         }
         else {
@@ -2574,9 +2651,21 @@ private:
             }
             parameters.push_back(std::move(text));
         }
+        auto functions = copy_functions(t);
+        // An adjoint type of a type that copies accumulates a copy's adjoint memberwise.
+        if (ctx.is_reverse() && !functions.empty()) {
+            functions += "operator+=: (inout this, that) = {\n";
+            for (const auto& member : t.members) {
+                if (is_data_member(member)) {
+                    const auto name = member.name + ctx.rws_suffix;
+                    functions += name + " += that." + name + ";\n";
+                }
+            }
+            functions += "}\n";
+        }
         ctx.add_member(*decl_, t.name + (ctx.is_forward() ? ctx.fwd_suffix : ctx.rws_suffix) +
                        " : " + (parameters.empty() ? "" : "<" + join(parameters) + "> ") +
-                       "type = {\n" + handler.diff_ad_type + copy_functions(t) + "}", &t);
+                       "type = {\n" + handler.diff_ad_type + functions + "}", &t);
         ctx.span = saved_span;
     }
 };

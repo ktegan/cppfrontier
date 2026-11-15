@@ -172,12 +172,17 @@ auto mark_statement_types(statement_list& statements, std::vector<std::string> n
         else if (auto* block = std::get_if<statement::block_form>(&value->form)) {
             for (auto& parameter : block->parameters) {
                 mark_dependent_names(parameter.value.type, names);
+                mark_dependent_function_parameters(parameter.value.type, function_names);
             }
-            for (auto& handler : block->handlers) mark_dependent_names(handler.caught.type, names);
+            for (auto& handler : block->handlers) {
+                mark_dependent_names(handler.caught.type, names);
+                mark_dependent_function_parameters(handler.caught.type, function_names);
+            }
         }
         else if (auto* loop = std::get_if<statement::loop_form>(&value->form);
                  loop != nullptr && loop->range_parameter) {
             mark_dependent_names(loop->range_parameter->type, names);
+            mark_dependent_function_parameters(loop->range_parameter->type, function_names);
         }
         for_each_nested_list(*value, [&](statement_list& nested) {
             mark_statement_types(nested, names, function_names);

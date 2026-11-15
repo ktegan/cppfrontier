@@ -7,7 +7,7 @@ change the runtime too; the others are this project's own. `cpp2try.h` holds
 the `try-operator` experiment's `cpp2::try_hold` and `cpp2::try_failure`
 (docs/EXPERIMENTS.md), included when lowering hoists a `?` operand.
 
-Differences from upstream in `cpp2util.h`. The first eighteen are collected in
+Differences from upstream in `cpp2util.h`. The first nineteen are collected in
 `upstream.patch` for submission upstream, the rest in `experiments.patch`;
 `tools/runtime-patches.sh` checks that the patches reproduce the headers:
 
@@ -82,6 +82,13 @@ Differences from upstream in `cpp2util.h`. The first eighteen are collected in
   and a `*void` is a `*void` (or `*const void`) and no other pointer;
   upstream's `p is *const int` is false for a non-null `*int`, and its
   `pv is *int` dereferences the `void*`, which does not compile.
+- `out` has a move constructor that joins the chain of the `out` it is moved
+  from, so the `out` argument that a UFCS call such as `x.f(out b)`
+  forwards shares the construction state of the temporary the call
+  expression holds, and that temporary undoes the construction when its full
+  expression throws after the call returns, as for a direct call; upstream's
+  forwarded copy keeps the state, so `a = (x.f(out b));` with a throwing
+  conversion leaves `b` constructed.
 - `assign_braced(m, x)` sets a member from its default initializer of one
   value, `m: M = (x)`: `m = x` when `M` is assignable from `x`, else
   `m = M{x}`, so a generated assignment sets a `std::atomic<int> = (4)` and a

@@ -954,7 +954,8 @@ these differences.
 - An `inout` statement parameter's initializer is never moved; upstream emits
   the ill-formed `auto& t{cpp2::move(x)}`.
 - A mention of an `in`, `inout` or `forward` statement parameter, or of a
-  local whose type is visibly a reference (`r: cpp1_ref<T> = s;`), is a use
+  local or statement parameter whose type is visibly a reference
+  (`r: cpp1_ref<T> = s;`, `(copy r: cpp1_ref<T> = s)`), is a use
   of the names its initializer mentions, so `(x := s) { sink(s); look(x); }`
   does not move `s`; upstream moves it, and `look(x)` reads a moved-from
   value.
@@ -1330,7 +1331,10 @@ these differences.
   also through a namespace alias, which is diagnosed when the type is outside the scopes that enclose the
   `@autodiff` type. A `float` or `longdouble` is active, as a `double` is,
   with a derivative of the active type, where upstream treats a `float` as
-  passive. A UFCS call `x.f(args)` of a function that `x`'s type does not
+  passive. A deduced local initialized with a floating-point value that
+  depends on no active variable, such as `1e2` or `one()` for a declared
+  `one: () -> double`, has a derivative, where upstream treats it as passive.
+  A UFCS call `x.f(args)` of a function that `x`'s type does not
   have is differentiated as `f(x, args)`. The derivative type of a type that
   copies or moves, such as a `@value` or `@struct` type, copies or moves
   memberwise, so a copy `q := p` is differentiated, where upstream's

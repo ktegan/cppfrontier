@@ -1547,6 +1547,12 @@ public:
         else       { dt = ot->dt; }
     }
 
+    //  A moved-to out, such as the argument a UFCS call forwards, joins the
+    //  chain of the temporary it is moved from, which outlives it, so the
+    //  temporary undoes a construction if its full expression throws later
+    constexpr out(out&& o) noexcept : out(&o) { }
+    constexpr out(out const&) noexcept = default;
+
     constexpr auto called_construct() -> bool& {
         if (ot) { return ot->called_construct(); }
         else    { return called_construct_; }
