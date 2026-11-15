@@ -654,7 +654,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   or type, `f_ret_2`, `f_ret_3`, and so on, skipping a name that the
   namespace or type declares (a function `f_ret` beside `f`). A member
   function's named return values may have its own type, an enclosing type or
-  a later nested type, as in `split: (this) -> (left: Range, right: Range)`. Of the operators, `operator()`,
+  a later nested type, also in a template argument, as in
+  `split: (this) -> (left: Range, right: std::optional<Range>)`. Of the operators, `operator()`,
   `operator[]` and `operator*` may have named return values, returning
   `operator_call_ret`, `operator_subscript_ret` and
   `operator_dereference_ret` as upstream names them; any other operator's are

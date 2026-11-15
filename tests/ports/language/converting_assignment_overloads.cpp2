@@ -5,7 +5,9 @@
 // `move x` and `x`, or only in their constraints each give an assignment, so
 // an lvalue takes the copy and an rvalue the move, and each constraint
 // selects its own; a written assignment from the type keeps every constructor
-// from it from generating one.
+// from it from generating one; a constructor whose parameter has a
+// constrained type parameter's type, `<T: std::floating_point>`, generates an
+// assignment that `w = 2.5` takes over a written one from `int`.
 #include <concepts>
 #include <iostream>
 #include <string>
@@ -35,6 +37,13 @@ written: type = {
     operator=: (inout this, x: std::string) = { how = "assigned " + x; }
 }
 
+real: type = {
+    public how: std::string = "";
+    operator=: (out this) = { }
+    operator=: <T: std::floating_point> (out this, x: T) = { how = "floating " + std::to_string(x); }
+    operator=: (inout this, x: int) = { how = "int " + std::to_string(x); }
+}
+
 main: () = {
     s: std::string = "s";
     t: text = s;
@@ -56,4 +65,9 @@ main: () = {
     std::cout << w.how << "\n";
     w = std::string("v");
     std::cout << w.how << " " << s << "\n";
+    r: real = ();
+    r = 2.5;
+    std::cout << r.how << "\n";
+    r = 2;
+    std::cout << r.how << "\n";
 }

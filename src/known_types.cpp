@@ -81,7 +81,9 @@ known_types::known_types(const ir_program& program, const scope_model& scopes)
         if (is_function_expression_name(value.name)) function_expressions_.emplace(value.name, &value);
         if (value.symbol == invalid_symbol) return;
         const auto scope = scopes.outside(value.symbol).scope;
-        if (scope != scope_point::none) functions_[{scope, value.name}].push_back(&value);
+        // A constructor is named `operator=`, as in the scope model.
+        const auto name = is_constructor(value) ? std::string{"operator="} : value.name;
+        if (scope != scope_point::none) functions_[{scope, name}].push_back(&value);
         if (value.scope == declaration_scope::file ||
             value.scope == declaration_scope::namespace_scope) {
             namespace_functions_[value.name].push_back(&value);
@@ -450,7 +452,7 @@ auto known_types::constructors(const known_type& type, std::size_t arguments,
     if (declared == nullptr) return {{}, false, true};
     auto result = call_candidates{overloads(scopes_.member(*declared, "operator="))};
     std::erase_if(result.functions, [&](const ir_declaration* function) {
-        return !is_value_set_constructor(*function) &&
+        return !is_constructor(*function) && !is_value_set_constructor(*function) &&
             !(assigns && is_value_set_assignment(*function));
     });
     result.constructs = true;
