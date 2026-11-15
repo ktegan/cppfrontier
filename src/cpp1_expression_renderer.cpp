@@ -1570,17 +1570,30 @@ private:
 
     // Whether the type of the subject `node` is named by a second copy of it:
     // it holds no function expression, inspect or for-comprehension, which
-    // render as lambdas that may name locals, and no `++` or `--`, which Clang
-    // reports as having no effect in `decltype`.
+    // render as lambdas that may name locals, no `++` or `--`, which Clang
+    // reports as having no effect in `decltype`, and no unqualified call of a
+    // member function, which GCC does not call on `this` in the parameter's
+    // type of a lambda in another lambda, as in a nested inspect or a contract.
     [[nodiscard]] auto subject_typed_by_copy(const expression& node) const -> bool {
-        return std::none_of(tokens_->begin() + static_cast<std::ptrdiff_t>(node.first),
-                            tokens_->begin() + static_cast<std::ptrdiff_t>(node.last),
-                            [](const auto& value) {
-                                return value.text.starts_with("__cpp2_function_expression_") ||
-                                    value.text == "++" || value.text == "--" ||
-                                    (value.kind == expression_token_kind::identifier &&
-                                     (value.text == "inspect" || value.text == "for"));
-                            });
+        for (auto index = node.first; index < node.last; ++index) {
+            const auto& value = (*tokens_)[index];
+            if (value.text.starts_with("__cpp2_function_expression_") ||
+                value.text == "++" || value.text == "--" ||
+                (value.kind == expression_token_kind::identifier &&
+                 (value.text == "inspect" || value.text == "for"))) {
+                return false;
+            }
+            if (value.kind == expression_token_kind::identifier && token(index + 1) == "(" &&
+                (index == 0 || (token(index - 1) != "." && token(index - 1) != "::")) &&
+                options_.scopes != nullptr && options_.point.valid()) {
+                const auto* found = options_.scopes->lookup(value.text, options_.point);
+                if (found != nullptr && found->kind == scope_model::entry_kind::function &&
+                    options_.scopes->overload_has_this(*found)) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     // Whether the unevaluated copy of `node` holds a comprehension or a

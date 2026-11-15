@@ -3,7 +3,9 @@
 // viable for the argument count takes it `inout`: `S(b)` may call the
 // constructor from `int`, a `@cpp1_rule_of_zero` type's `Z(z)` may call the
 // copy or move constructor Cpp1 declares, and an assignment may call an
-// assignment that takes the value. A pointer `p: *T = q` constructs no `T`.
+// assignment that takes the value. A last use of a `W` constructs a `W` by
+// the move constructor it writes, beside one taking an `int` `inout`, in
+// `:W = w`, `W(w)` and `(w)`. A pointer `p: *T = q` constructs no `T`.
 // `_ = a;` keeps a construction from being the last use.
 #include <iostream>
 #include <string>
@@ -21,6 +23,13 @@ S: type = {
 Z: @cpp1_rule_of_zero type = {
     public v: int = 0;
     operator=: (out this, inout x: int) = { v = x; }
+}
+W: type = {
+    public v: int = 0;
+    operator=: (out this) = { }
+    operator=: (out this, inout x: int) = { v = x; x = 0; }
+    operator=: (out this, that) = { v = that.v; }
+    operator=: (out this, move that) = { v = that.v + 10; }
 }
 TA: type == T;
 
@@ -40,4 +49,9 @@ main: () = {
     ta := TA(m);
     _ = m;
     std::cout << t.v << " " << s.v << " " << z2.v << " " << p*.v << " " << ta.v << "\n";
+    w0: W = ();
+    w1: W = w0;
+    w2 := W(w1);
+    w3: W = (w2);
+    std::cout << w3.v << "\n";
 }

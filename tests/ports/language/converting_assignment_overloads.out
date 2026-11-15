@@ -7,3 +7,5 @@ in
 move
 move w
 assigned v s
+floating 2.500000
+int 2

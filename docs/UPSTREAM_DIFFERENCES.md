@@ -57,6 +57,14 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   dependent and lowers to `T const&`, so it is deduced. Upstream emits
   `cpp2::impl::in<...>`, a non-deduced context, so the call does not compile
   (#595).
+- A parameter whose type is a constrained type parameter, `x: T` in
+  `<T: std::floating_point>`, lowers to `T const&` as for an unconstrained
+  one, so it is deduced. Upstream emits `cpp2::impl::in<T>`, a non-deduced
+  context, so `f(2.5)` does not compile, and the assignment generated from
+  `operator=: <T: std::floating_point> (out this, x: T)` is never taken:
+  beside a written `operator=: (inout this, x: int)`, `w = 2.5` assigns
+  through the generated one, where upstream converts `2.5` to `int` for the
+  written one (`converting_assignment_overloads` port).
 - Pack indexing `xs...[0]` and `Ts...[0]` passes through as C++26 pack
   indexing and is not bounds-checked. Upstream does not parse `Ts...[0]` as a
   return type and wraps `xs...[0]` in `CPP2_ASSERT_IN_BOUNDS_LITERAL`, which
@@ -620,9 +628,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   does not compile. A result type skips a name that its scope declares, so
   `f` beside a function `f_ret` returns `f_ret_2` (`named_return_name_taken`
   port); upstream declares `f_ret` beside it.
-- A member function's result struct that holds a type incomplete where the
-  function is declared, its own type or an enclosing one
-  (`split: (this) -> (left: Range, right: Range)`), is declared in the class
+- A member function's result struct that names a type incomplete where the
+  function is declared, its own type or an enclosing one, also in a template
+  argument (`split: (this) -> (left: Range, right: std::optional<Range>)`),
+  is declared in the class
   and defined after the outermost type, and one that holds a later nested
   type follows that type (`named_return_own_type` port). Upstream defines
   the struct in the class, which does not compile.
