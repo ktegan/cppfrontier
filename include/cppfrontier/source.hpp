@@ -28,6 +28,9 @@ struct source_line final {
     // The line continues the one before it across a line splice, or a block
     // comment that a directive or an import opens.
     bool spliced = false;
+    // The offset of the line's first code character, the `#` of a directive
+    // after the block comments that may precede it.
+    std::uint32_t code_offset = 0;
 };
 
 struct source_position final {
@@ -74,6 +77,12 @@ private:
 // Whether line `index` continues the line before it, as `source_line::spliced`.
 [[nodiscard]] auto continues_line(const source_text& source, std::size_t index) -> bool;
 [[nodiscard]] auto code_begin_index(const source_text& source) -> std::size_t;
+// The text of directive line `index` from its `#`, or empty when the line is
+// no directive or continues one.
+[[nodiscard]] auto directive_text(const source_text& source, std::size_t index) -> std::string_view;
+// The name of directive line `index`'s directive, `if` for `/* c */ #  if X`,
+// or empty as for `directive_text`.
+[[nodiscard]] auto directive_name(const source_text& source, std::size_t index) -> std::string_view;
 
 // A branch of an `#if` group, or a `#pragma ... push` region closed by its
 // `#pragma ... pop`, as far as one point in it.

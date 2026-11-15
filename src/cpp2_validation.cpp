@@ -1606,18 +1606,11 @@ auto validate_preprocessor(const source_text& source) -> std::vector<diagnostic>
     auto seen_else = std::vector<bool>{false};
     const auto& lines = source.lines();
     for (auto index = std::size_t{0}; index < lines.size(); ++index) {
-        if (lines[index].category != source_category::preprocessor ||
-            continues_line(source, index)) {
-            continue;
-        }
-        auto directive = std::string_view{lines[index].text};
-        const auto hash = directive.find('#');
-        directive.remove_prefix(hash + 1);
-        directive.remove_prefix(std::min(directive.find_first_not_of(" \t"), directive.size()));
-        directive = directive.substr(0, directive.find_first_of(" \t\r("));
+        const auto directive = directive_name(source, index);
+        if (directive.empty()) continue;
         const auto add = [&](std::string message) {
             const auto line = static_cast<std::uint32_t>(index + 1);
-            const auto column = static_cast<std::uint32_t>(hash + 1);
+            const auto column = lines[index].code_offset + 1;
             diagnostics.push_back({"unmatched-preprocessor", diagnostic_severity::error,
                                    {{line, column}, {line, column}}, std::move(message)});
         };

@@ -442,8 +442,8 @@ TEST_CASE("the first code line begins with the comment lines that open its comme
     CHECK(cppfrontier::code_begin_index(source) == 1);
 }
 
-TEST_CASE("a directive after a block comment is a directive, and begins with the comment "
-          "lines that open it", "[source][model][comments][hunt]") {
+TEST_CASE("a directive after a block comment is a directive, and a leading one is copied "
+          "from its '#'", "[source][model][comments][hunt]") {
     using cppfrontier::source_category;
     const auto source = cppfrontier::source_text::from_bytes(
         "/* a\n"
@@ -457,7 +457,8 @@ TEST_CASE("a directive after a block comment is a directive, and begins with the
     CHECK(lines[2].category == source_category::cpp2);
     CHECK(lines[3].category == source_category::preprocessor);
     CHECK(lines[4].category == source_category::cpp2);
-    CHECK(cppfrontier::code_begin_index(source) == 0);
+    CHECK(cppfrontier::code_begin_index(source) == 2);
+    CHECK(cppfrontier::directive_text(source, 1) == "#include <vector>");
 }
 
 TEST_CASE("a leading UTF-8 byte order mark is skipped", "[source][model][review]") {
@@ -531,6 +532,26 @@ TEST_CASE("conditional branches and pragma push regions enclose the lines betwee
     CHECK(region.end == 9);
     CHECK(found.regions[found.chains[found.line_chains[1]][0]].closing == 12);
     CHECK(found.regions[found.chains[found.line_chains[1]][0]].end == 3);
+}
+
+TEST_CASE("a directive after a comment holding '#' is a directive",
+          "[source][model][preprocessor][hunt]") {
+    const auto source = cppfrontier::source_text::from_bytes(
+        "/* see #1 */ #ifdef A\n"          // 1
+        "f: () = { }\n"                    // 2
+        "/* see #else\n"                   // 3
+        "   below */ #else\n"              // 4
+        "/* # */ #endif\n"                 // 5
+        "g: () = { }\n");                  // 6
+    const auto found = cppfrontier::find_directive_regions(source);
+    const auto& branch = found.regions[found.chains[found.line_chains[1]].at(0)];
+    CHECK(branch.opening == std::vector<std::uint32_t>{1});
+    CHECK(branch.end == 4);
+    CHECK(branch.closing == 5);
+    CHECK(found.chains[found.line_chains[5]].empty());
+    CHECK(cppfrontier::directive_name(source, 0) == "ifdef");
+    CHECK(cppfrontier::directive_text(source, 3) == "#else");
+    CHECK(cppfrontier::directive_name(source, 2).empty());
 }
 
 TEST_CASE("generated declarations precede a pragma push region open at the first code line "

@@ -5206,14 +5206,9 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     auto macro_words = std::map<std::string, std::vector<std::string>, std::less<>>{};
     auto pasting_macros = std::set<std::string, std::less<>>{};
     for (std::size_t index = 0; index < source.lines().size(); ++index) {
-        auto text = std::string_view{source.lines()[index].text};
-        if (source.lines()[index].category != source_category::preprocessor ||
-            continues_line(source, index)) {
-            continue;
-        }
-        text.remove_prefix(std::min(text.size(), text.find_first_not_of(" \t#")));
-        if (!text.starts_with("define")) continue;
-        text.remove_prefix(6);
+        if (directive_name(source, index) != "define") continue;
+        auto text = directive_text(source, index);
+        text.remove_prefix(text.find("define") + 6);
         text.remove_prefix(std::min(text.size(), text.find_first_not_of(" \t")));
         auto end = std::size_t{0};
         while (end < text.size() && detail::is_identifier_continue(text[end])) ++end;
@@ -5905,13 +5900,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     auto conditionals = std::map<std::uint32_t, int>{};
     auto pragmas = std::vector<std::uint32_t>{};
     for (std::size_t index = 0; index < source.lines().size(); ++index) {
-        const auto& line = source.lines()[index];
-        if (line.category != source_category::preprocessor || continues_line(source, index)) {
-            continue;
-        }
-        auto text = std::string_view{line.text};
-        text.remove_prefix(std::min(text.size(), text.find_first_not_of(" \t#")));
-        const auto name = text.substr(0, std::min(text.size(), text.find_first_of(" \t(\r")));
+        const auto name = directive_name(source, index);
         const auto number = static_cast<std::uint32_t>(index + 1);
         if (name == "if" || name == "ifdef" || name == "ifndef") conditionals.emplace(number, 1);
         else if (name == "else" || name.starts_with("elif")) conditionals.emplace(number, 0);
@@ -7293,9 +7282,10 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     // `entered` by copies of directives.
     const auto* base = &ambient;
     auto entered = std::vector<std::size_t>{};
+    // A copy of a directive begins at its `#`, without the comment before it.
     const auto copy_directive = [&](std::uint32_t line) {
         auto index = std::size_t{line} - 1;
-        emit_line(line, source.lines()[index].text);
+        emit_line(line, std::string{directive_text(source, index)});
         while (continues_line(source, ++index)) {
             output.add_verbatim_line(static_cast<std::uint32_t>(index + 1), source.lines()[index].text);
         }
@@ -7360,9 +7350,11 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 output.add_verbatim_line(line_number_at(index), line.text);
                 continue;
             }
-            const auto header = whole_include_header(line.text);
+            // From its `#`, as the comment lines before it are not copied.
+            const auto text = std::string_view{line.text}.substr(line.code_offset);
+            const auto header = whole_include_header(text);
             if (!header.empty() && output.has_include(header)) continue;
-            emit_line(line_number_at(index), lowering_detail::cpp1_include_line(line.text));
+            emit_line(line_number_at(index), lowering_detail::cpp1_include_line(text));
         }
     };
     emit_preamble();
