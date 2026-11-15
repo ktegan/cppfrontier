@@ -789,7 +789,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   an object alias's value is checked as an initializer is in every scope, and
   a namespace alias's value that is not a namespace name is
   `invalid-namespace-alias`; upstream rejects these with parse errors
-  ("';' expected at end of alias declaration"). A namespace
+  ("';' expected at end of alias declaration"), except a template-id such as
+  `std::vector<int>`, which it emits. A namespace
   alias that names a type or object or names itself through other aliases,
   a using-directive that names no namespace and a using-declaration of a
   namespace are errors, in every scope; upstream emits them for the Cpp1
