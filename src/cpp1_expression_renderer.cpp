@@ -2367,6 +2367,16 @@ private:
                 if (!reassigned && value.kind == expression_kind::group && value.children.empty()) {
                     return cpp1_identifier(name) + ".construct()";
                 }
+                // One value `x` or `(x)` that may be a `T` constructs as
+                // `x: T = x` does, `cpp2::impl::braced<T>(x)`.
+                if (!reassigned && !parameter->type.empty() && parameter->entry != nullptr &&
+                    initializes_through_braced(parameter->entry->type, *tokens_, value,
+                                               options_.scopes, options_.point)) {
+                    if (value.kind == expression_kind::group) text = text.substr(1, text.size() - 2);
+                    return cpp1_identifier(name) + ".construct_from([&]{ return " +
+                        operator_line_breaks(node, 1) + "cpp2::impl::braced<" + parameter->type +
+                        ">(" + text + "); })";
+                }
                 // A list, and a value of arithmetic type, is converted before it is
                 // forwarded, so a constant such as `42` or `sizeof(T)` does not narrow
                 // and a list initializes an aggregate; a list constructs the object

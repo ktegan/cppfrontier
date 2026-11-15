@@ -1176,8 +1176,10 @@ leaves open.
   `T{v}` otherwise, so it rejects narrowing and may call an explicit
   constructor, but never makes `v` the one element of an
   `std::initializer_list`, as `std::vector<std::any>{v}` would. This holds
-  for a local, a statement parameter, a namespace object, a member's default
-  initializer and a constructor's member initializer
+  for a local, a statement parameter, a namespace object, the assignment that
+  initializes a local declared without an initializer, an `out` parameter or
+  a named return value, a member's default initializer and a constructor's
+  member initializer
   (`m(cpp2::impl::braced<M>(v))`, a generated copy `m(that.m)`), a default
   argument, a returned `(v)` and `:T = v`, where `T`, possibly `const`, may
   have an initializer_list constructor: a class template's specialization
