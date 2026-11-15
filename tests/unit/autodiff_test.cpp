@@ -145,6 +145,34 @@ TEST_CASE("@autodiff diagnoses unsupported arguments and statements", "[autodiff
     CHECK(has_message(compound, "Compound assignments are not yet handled"));
 }
 
+TEST_CASE("@autodiff diagnoses a next expression with an active value", "[autodiff][hunt]") {
+    // `next y = y * x` would update `y` without its derivative; `next i++` is passive.
+    const auto result = cppfrontier::translator{}.translate_source(
+        "t: @autodiff type = {\n"
+        "    f: (x: double) -> (r: double) = {\n"
+        "        r = 0.0;\n"
+        "        (copy i := 0, copy y := x) while i < 3 next y = y * x { r = r + y; i = i + 1; }\n"
+        "        (copy j := 0) while j < 3 next j++ { r = r + x; }\n"
+        "    }\n"
+        "}\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    CHECK(has_message(result, "AD: Alpha limitation: a next expression with an active value: "
+                              "y = y * x"));
+    CHECK_FALSE(has_message(result, "j++"));
+}
+
+TEST_CASE("@autodiff reports an inspect expression as one", "[autodiff][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "t: @autodiff type = {\n"
+        "    f: (x: double) -> (r: double) = {\n"
+        "        r = inspect x -> double { is (0.0) = 1.0; is _ = x * x; };\n"
+        "    }\n"
+        "}\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    CHECK(has_message(result, "AD: Inspect expressions are not yet handled."));
+    CHECK_FALSE(has_message(result, "Unknown primary expression kind"));
+}
+
 TEST_CASE("@autodiff reports diagnostics in derivatives at their origin", "[autodiff][review]") {
     const auto result = cppfrontier::translator{}.translate_source(
         "ad: @autodiff type = {\n"
@@ -362,20 +390,22 @@ TEST_CASE("@autodiff reports an operator function as an alpha limitation", "[aut
     CHECK_FALSE(has_message(result, "Generated code"));
 }
 
-TEST_CASE("@autodiff advises an unqualified call of a function in an enclosing scope",
+TEST_CASE("@autodiff finds a function that follows, and one by its qualified name",
           "[autodiff][hunt]") {
-    // `later` is found though it follows; `n::g` is not, as it is qualified.
+    // `later` is found though it follows; `n::g` is found, but `n` does not enclose `fw`,
+    // and `n::h` is not declared.
     const auto result = cppfrontier::translator{}.translate_source(
         "fw: @autodiff type = {\n"
-        "    f: (x: double) -> (r: double) = { r = later(x) * n::g(x); }\n"
+        "    f: (x: double) -> (r: double) = { r = later(x) * n::g(x) * n::h(x); }\n"
         "}\n"
         "later: (x: double) -> (r: double) = { r = x * x; }\n"
         "n: namespace = { g: (x: double) -> (r: double) = { r = x; } }\n");
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
-    CHECK(has_message(result, "AD: Could not find function declaration for `n::g`.\n"
+    CHECK(has_message(result, "AD: Alpha limitation: `g` is declared outside the types and "
+                              "namespaces that enclose the @autodiff type"));
+    CHECK(has_message(result, "AD: Could not find function declaration for `n::h`.\n"
                               "    If cpp2 function: this is an alpha limitation, please declare "
-                              "it in this type or a namespace enclosing it, and call it by its "
-                              "unqualified name."));
+                              "it in this type or a namespace enclosing it.\n"));
     CHECK_FALSE(has_message(result, "`later`"));
 }
 
