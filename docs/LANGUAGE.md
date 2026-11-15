@@ -700,10 +700,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `catch` handler starts where its `try` block may throw. A path ends at
   `return`, at `throw`, at an expression statement that is one call of a
   function that does not return, and after a `while` or `do` loop whose
-  condition is the literal `true` and that no `break` leaves. The functions
-  that do not return are `std::terminate`, `std::abort`, `std::exit`,
-  `std::quick_exit`, `std::_Exit`, `std::unreachable`,
-  `cpp2::report_and_terminate`, as spelled, and, by unqualified name, a
+  condition is the literal `true`, possibly parenthesized, and that no
+  `break` leaves. The functions that do not return are `std::terminate`,
+  `std::abort`, `std::exit`, `std::quick_exit`, `std::_Exit`,
+  `std::unreachable` and `cpp2::report_and_terminate`, also with a leading
+  `::` or without the qualification (`abort()`, as `<cstdlib>` or a
+  using-declaration declares it), and, by unqualified name, a
   function that a Cpp1 line of the file declares `[[noreturn]]`. `main`
   returns 0, named return values are returned at the end, and an
   expression body always returns, so these are not checked

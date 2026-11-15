@@ -1790,11 +1790,15 @@ auto analyze_iteration(const statement& statement, const statement::loop_form& l
     close_scope(entry, body, context);
     // A while loop's condition may end it before its body, and a for loop
     // may have no iteration; a do loop runs its body at least once. A loop
-    // whose condition is `true` ends only by a `break`, so its condition's
-    // paths leave as the paths through a body that returns do.
+    // whose condition is `true` or `(true)` ends only by a `break`, so its
+    // condition's paths leave as the paths through a body that returns do.
     const auto& condition = loop.condition.tree().tokens;
-    const auto endless = statement.kind != statement_kind::for_statement &&
-        condition.size() == 1 && condition.front().text == "true";
+    const auto middle = condition.size() / 2;
+    auto endless = statement.kind != statement_kind::for_statement &&
+        condition.size() % 2 == 1 && condition[middle].text == "true";
+    for (auto at = std::size_t{0}; endless && at < middle; ++at) {
+        endless = condition[at].text == "(" && condition[condition.size() - 1 - at].text == ")";
+    }
     auto repeated = result.next;
     entry.leaves = entry.leaves || endless;
     repeated.leaves = repeated.leaves || endless;
