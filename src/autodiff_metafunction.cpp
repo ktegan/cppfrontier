@@ -469,7 +469,24 @@ public:
     }
 
     auto lookup_function_declaration(const std::string& name) -> std::vector<ir_declaration*> {
-        auto result = lookup_declaration(name);
+        auto result = std::vector<ir_declaration*>{};
+        if (const auto type = parse_type(name); type.is_global || type.components.size() > 1) {
+            // A qualified name, `n::f`, names a function of the scope it qualifies.
+            const auto count = type.components.size() - 1;
+            auto* scope = count == 0 ? stack.front().decl : qualified_scope(type, count);
+            if (scope != nullptr && !type.components.back().has_arguments) {
+                for (auto* block : blocks(*scope)) {
+                    for (auto& member : block->members) {
+                        if (member.name == type.components.back().identifier) {
+                            result.push_back(&member);
+                        }
+                    }
+                }
+            }
+        }
+        else {
+            result = lookup_declaration(name);
+        }
         std::erase_if(result, [](const ir_declaration* value) {
             return value->kind != declaration_kind::function;
         });
@@ -1458,8 +1475,7 @@ public:
             if (functions.empty()) {
                 ctx.error("AD: Could not find function declaration for `" + function_name + "`.\n"
                           "    If cpp2 function: this is an alpha limitation, please declare it "
-                          "in this type or a namespace enclosing it, and call it by its "
-                          "unqualified name.\n"
+                          "in this type or a namespace enclosing it.\n"
                           "    If cpp function: please add a special handling for this "
                           "function.");
                 return;

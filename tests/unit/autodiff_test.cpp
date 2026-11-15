@@ -362,20 +362,22 @@ TEST_CASE("@autodiff reports an operator function as an alpha limitation", "[aut
     CHECK_FALSE(has_message(result, "Generated code"));
 }
 
-TEST_CASE("@autodiff advises an unqualified call of a function in an enclosing scope",
+TEST_CASE("@autodiff finds a function that follows, and one by its qualified name",
           "[autodiff][hunt]") {
-    // `later` is found though it follows; `n::g` is not, as it is qualified.
+    // `later` is found though it follows; `n::g` is found, but `n` does not enclose `fw`,
+    // and `n::h` is not declared.
     const auto result = cppfrontier::translator{}.translate_source(
         "fw: @autodiff type = {\n"
-        "    f: (x: double) -> (r: double) = { r = later(x) * n::g(x); }\n"
+        "    f: (x: double) -> (r: double) = { r = later(x) * n::g(x) * n::h(x); }\n"
         "}\n"
         "later: (x: double) -> (r: double) = { r = x * x; }\n"
         "n: namespace = { g: (x: double) -> (r: double) = { r = x; } }\n");
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
-    CHECK(has_message(result, "AD: Could not find function declaration for `n::g`.\n"
+    CHECK(has_message(result, "AD: Alpha limitation: `g` is declared outside the types and "
+                              "namespaces that enclose the @autodiff type"));
+    CHECK(has_message(result, "AD: Could not find function declaration for `n::h`.\n"
                               "    If cpp2 function: this is an alpha limitation, please declare "
-                              "it in this type or a namespace enclosing it, and call it by its "
-                              "unqualified name."));
+                              "it in this type or a namespace enclosing it.\n"));
     CHECK_FALSE(has_message(result, "`later`"));
 }
 

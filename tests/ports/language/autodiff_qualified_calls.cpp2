@@ -1,0 +1,45 @@
+// Source: written for cppfrontier. @autodiff: a call of a function by a
+// qualified name, `a::sq(x)`, `::sq(x)`, `::a::b::cube(x)` or `fw::k(x)`,
+// calls the derivative of the function that the qualified scope declares,
+// as an unqualified call does, in forward and reverse mode; the derivative
+// is generated in that scope when it encloses the @autodiff type. The
+// derivatives are checked against central finite differences. Upstream
+// cppfront reports that it cannot find the function.
+#include <cmath>
+#include <iostream>
+
+sq: (x: double) -> double = x * x;
+a: namespace = {
+    sq: (x: double) -> double = x * x * x;
+    b: namespace = {
+        cube: (x: double) -> (r: double) = { r = x * a::sq(x); }
+        fw: @autodiff type = {
+            f: (x: double) -> (r: double) = { r = a::sq(x) + b::cube(x) + ::sq(x) + ::a::b::cube(x) + sq(x); }
+            g: (x: double) -> (r: double) = { r = fw::k(x) * a::b::cube(x); }
+            k: (x: double) -> (r: double) = { r = 2.0 * x * sin(x); }
+        }
+        rv: @autodiff<"reverse"> type = {
+            f: (x: double) -> (r: double) = { r = a::sq(x) + b::cube(x) + ::sq(x) + ::a::b::cube(x) + sq(x); }
+            g: (x: double) -> (r: double) = { r = rv::f(x) * a::b::cube(x); }
+        }
+    }
+}
+
+main: () = {
+    e := 1e-6;
+    for (0.5, 1.5) do (x) {
+        fd_f := (a::b::fw::f(x + e) - a::b::fw::f(x - e)) / (2.0 * e);
+        fd_g := (a::b::fw::g(x + e) - a::b::fw::g(x - e)) / (2.0 * e);
+        fd_rg := (a::b::rv::g(x + e) - a::b::rv::g(x - e)) / (2.0 * e);
+        f_b := 0.0;
+        g_b := 0.0;
+        r_b := 1.0;
+        _ = a::b::rv::f_b(x, f_b, r_b);
+        r_b = 1.0;
+        _ = a::b::rv::g_b(x, g_b, r_b);
+        _ = r_b;
+        std::cout << "x = " << x << ": " << (std::abs(a::b::fw::f_d(x, 1.0).r_d - fd_f) < 1e-5)
+                  << (std::abs(a::b::fw::g_d(x, 1.0).r_d - fd_g) < 1e-5)
+                  << (std::abs(f_b - fd_f) < 1e-5) << (std::abs(g_b - fd_rg) < 1e-5) << "\n";
+    }
+}
