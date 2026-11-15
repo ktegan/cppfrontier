@@ -252,9 +252,14 @@ auto scan_line(std::string_view line, detail::line_scanner& state,
     return result;
 }
 
-// `text` without a leading UTF-8 byte order mark.
-auto without_byte_order_mark(std::string text) -> std::string {
+// `text` without a leading UTF-8 byte order mark, and with each CR that no LF
+// follows, a line break, read as an LF, which keeps every offset.
+auto normalized(std::string text) -> std::string {
     if (text.starts_with("\xEF\xBB\xBF")) text.erase(0, 3);
+    for (auto offset = text.find('\r'); offset != std::string::npos;
+         offset = text.find('\r', offset + 1)) {
+        if (offset + 1 == text.size() || text[offset + 1] != '\n') text[offset] = '\n';
+    }
     return text;
 }
 
@@ -421,7 +426,7 @@ auto categorize_lines(std::string_view text, const experiment_set& experiments)
 }
 
 source_text::source_text(std::string text, const experiment_set& experiments)
-    : text_{without_byte_order_mark(std::move(text))}, lines_{categorize_lines(text_, experiments)}, line_starts_{0} {
+    : text_{normalized(std::move(text))}, lines_{categorize_lines(text_, experiments)}, line_starts_{0} {
     for (auto offset = text_.find('\n'); offset != std::string::npos;
          offset = text_.find('\n', offset + 1)) {
         line_starts_.push_back(offset + 1);

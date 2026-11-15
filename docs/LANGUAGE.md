@@ -1300,6 +1300,9 @@ leaves open.
   with a qualified name and `:`, other than one continuing a line that ends
   in an operator such as `?`, which is Cpp1.
 - **Byte order mark.** A leading UTF-8 byte order mark is skipped.
+- **Line breaks.** A line ends at an LF, a CRLF or a CR that no LF follows,
+  so a file with CR line breaks has one line per CR: a `//` comment ends at
+  the CR, and `#line` directives and diagnostics count those lines.
 - **Directive lines.** A directive or an import continues through a line
   splice, and through a block comment it opens to the line that closes the
   comment, which is copied with it and read as no directive of its own.

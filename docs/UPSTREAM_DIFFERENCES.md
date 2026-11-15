@@ -1516,6 +1516,8 @@ these differences.
   `@value S: type = { }`, is Cpp2, where the misplaced metafunction is
   reported; upstream reads it as Cpp1, which does not compile.
 - A leading UTF-8 byte order mark is skipped; upstream reads the file as Cpp1.
+- A CR that no LF follows ends a line, as in Cpp1; upstream reads a file
+  with CR line breaks as a single line, and copies it as one Cpp1 line.
 - `#include "x.h2"` after a block comment, or followed by a comment, spaces
   or the carriage return of a CRLF line, includes `x.h`; upstream changes the
   line only when it ends with `.h2"`.
