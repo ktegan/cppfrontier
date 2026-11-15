@@ -577,16 +577,16 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `in` parameter (`capture_const_call` port). A capture, or a postfix
   chain from it through members and dereferences such as `x$.m` or `x$*`,
   may change when the body assigns or compound-assigns it, applies `++`,
-  `--` or `&` to it, calls it, subscripts it, calls a member function or
-  UFCS function on it, iterates it with a range `for` or a
-  for-comprehension, makes it an `inspect` or pattern-test subject, passes
-  it `move`, `forward`, `inout` or `out`, binds it to an `inout`, `move` or
-  `forward` statement parameter, destructures it, shifts it (`x$ << n`),
-  returns it from a `forward` or `forward_ref` return, returns a chain
-  longer than the capture's name from a `decltype(auto)` return, or passes
-  it as an argument of a call whose every candidate, Cpp2 functions of
-  this translation unit that no Cpp1 code may overload, does not take it
-  `in` or `copy`; a call of a Cpp1 function counts. A capture that a token
+  `--`, `&` or postfix `~` to it, calls it, subscripts it, calls a member
+  function or UFCS function on it, iterates it with a range `for` or a
+  for-comprehension, makes it an `inspect` or pattern-test subject, folds
+  it, passes it `move`, `forward`, `inout` or `out`, binds it to an `inout`,
+  `move` or `forward` statement parameter, destructures it, shifts it
+  (`x$ << n`), returns it from a `forward` or `forward_ref` return, returns
+  a chain longer than the capture's name from a `decltype(auto)` return, or
+  passes it as an argument of a call, unless every candidate is a Cpp2
+  function of this translation unit that no Cpp1 code may overload and
+  takes it `in` or `copy`; a call of a Cpp1 function counts. A capture that a token
   the expression parser does not place in an expression names counts too.
   Any other use reads it: an operand of another operator, `is` or `as`, an
   interpolation, an initializer, a typed value `:T = x$`, a condition, an
@@ -862,8 +862,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `patterns` experiment, `is int as v` or `is (a, b)`, since a type has no
   value. Any other subject is a value.
 - **`inspect` result type.** Each alternative's value initializes the
-  result type `T` as `:T = value` does (expressions.md), `T{value}`, so
-  explicit constructors are allowed and narrowing is rejected; `-> _`,
+  result type `T` as `:T = value` does (expressions.md), `T{value}` or
+  `cpp2::impl::braced<T>(value)` (see "One initializer"), so explicit
+  constructors are allowed and narrowing is rejected; `-> _`,
   `-> *const _` and `-> void` are `invalid-inspect`, and a list value
   initializes it: `is 1 = (a, b);` is `T{a, b}` and `is _ = ();` is `T{}`.
   `(x)` is grouping, as everywhere. A value that does not initialize `T` is
@@ -878,8 +879,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   checked. A value pattern holding a function expression that captures may
   always match. Leaving out takes effect where the `inspect` is generic: in
   a template, and where its subject holds a function expression, an
-  `inspect`, a for-comprehension, `++` or `--`, whose type the Cpp1 code
-  names only through a generic lambda; elsewhere every alternative's guard
+  `inspect`, a for-comprehension, `++`, `--` or an unqualified call of a
+  member function, `g()`, whose type the Cpp1 code names only through a
+  generic lambda; elsewhere every alternative's guard
   and value must be valid for the subject.
 - **`inspect` subject.** The subject is evaluated once, before the
   alternatives, and the temporaries it creates live until the full-expression
@@ -905,7 +907,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   one UTF-8 code unit and a `u` literal one UTF-16 code unit, so `'é'`,
   `u8'é'` and `u'😀'` are errors too; `u'é'`, `U'😀'` and `L'é'` are not. Upstream rejects them, and also rejects octal escapes
   such as `'\101'`, which are accepted here. A universal character name counts as the code point it names, so
-  `'\u00e9'` is an error too, which upstream accepts.
+  `'\u00e9'` is an error too, which upstream accepts. A user-defined suffix
+  is part of the literal, so `'a'_c as long` converts `'a'_c`.
 - **`not`.** `not` followed by whitespace or a comment is the operator `!`,
   so `not b` and `not/**/b` are `!b`. Otherwise `not` is an ordinary name: `not(b)` calls a function `not`
   and `not: int = 1` declares one. Upstream lexes it this way; its
@@ -945,8 +948,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   interpolation, also in a string literal there as in `("[(x$)$]")$`, as
   outside one, belongs to a function expression or a
   postcondition (its condition or message), and elsewhere is
-  `unsupported-capture`. A `$` follows the expression it captures
-  (`invalid-capture`), which the type-id after `is` or `as` is not, so
+  `unsupported-capture`. A `$` follows the postfix expression it captures
+  (`invalid-capture`), so `x++$` is `(x++)$`, incremented where the function
+  expression is written; the type-id after `is` or `as` is no expression, so
   `x is k$` is an error and `x is (k$)` captures `k`, and appears at most once in a postfix expression, so
   `x$.show$()` and `v$[0]$` are `repeated-capture`, a capture's expression
   is one value, checked as any other, so `(x + )$`, `(a, b)$` and `(x = 2)$`
@@ -991,7 +995,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   throws needs no `out` parameter initialized. Nothing applies to
   `throw(value)`, which ends its statement, so `throw(a) + b;` and
   `throw(e).what();` are `throw-operand`: the thrown value goes in the
-  parentheses. A `throw` is a statement, so one where a value goes, as in
+  parentheses, which hold one value: `throw()`, `throw(a, b)` and a list,
+  `throw((a, b))` or `throw(())`, which has no type, are `invalid-throw`.
+  A `throw` is a statement, so one where a value goes, as in
   `return throw(1);`, `_ = throw(1);`, an initializer, a default argument or
   `"(throw(1))$"`, is `statement-as-initializer`.
 - **Statement, loop and catch parameters** are passed as function
@@ -1003,7 +1009,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   object, cannot be `move` or `forward` (`catch-parameter-passing`). A loop
   or catch parameter names one element or exception, so it cannot be a pack
   or have a default, nor can a block's statement parameter be a pack
-  (`statement-parameter-pack`). A
+  (`statement-parameter-pack`). A catch parameter may be unnamed, with a
+  type, `catch (_: E)`, or without, `catch (_)`. A
   statement parameter is an object, not an alias, so `(n :== 3)` is
   `statement-parameter-declaration`. A deduced `move` one takes only an rvalue, so
   `for v do (move x)` over an lvalue `v` does not compile
@@ -1035,6 +1042,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   loop with that name (`unknown-loop-label`), so a nested loop's name hides
   an enclosing loop's, and loops anywhere in a function may share a name. A
   bare `break` or `continue` outside every loop is left to the Cpp1 compiler.
+  Every jump, also one from a nested loop to an enclosing one, may be
+  evaluated in a `==` function at compile time (`constexpr_nested_jumps`
+  port).
 
 ## Moves and last use
 
@@ -1080,9 +1090,10 @@ leaves open.
   is a use of the names the initializer mentions that is never moved: in
   `(x := s) { sink(s); look(x); }`, `sink(s)` is not a last use. A `copy` or
   `move` parameter is an object of its own, and so is a `copy` catch
-  parameter, which is moved at its last use. A local whose type is visibly a
-  reference refers to its initializer's objects in the same way:
-  `r: cpp1_ref<std::string> = s;`.
+  parameter, which is moved at its last use. A local or statement parameter
+  whose type is visibly a reference refers to its initializer's objects in
+  the same way, whatever its passing style: `r: cpp1_ref<std::string> = s;`
+  and `(copy r: cpp1_ref<std::string> = s)`.
 - **Leaving the scope.** A `return`, `throw`, `break` or `continue` leaves the
   name's scope, so the last mention before it is a definite last use
   (`if b { g(x); return; }`), unless it is inside a loop the name outlives. A
@@ -1386,7 +1397,8 @@ leaves open.
   decoded first, as for any string, so `"a\\d"` is the pattern `a\d`, and
   `"a\d"`, whose `\d` is no escape sequence, is an error that suggests
   `\\d` or a raw string literal; a raw string literal, `R"(a\d)"`, is the
-  pattern as written. UPSTREAM_DIFFERENCES.md lists the cases.
+  pattern as written. A delimited escape, `"\u{41}"`, is an error in a
+  pattern, which decodes only the escapes of C++20. UPSTREAM_DIFFERENCES.md lists the cases.
 
 ## Mixed files
 
