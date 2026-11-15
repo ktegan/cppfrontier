@@ -1,6 +1,6 @@
 // Source: types.md "operator=": an assignment generated from a converting
 // constructor sets each member that the constructor leaves to its default
-// initializer. A default `m: M = (x)` sets it as `m = x` when `M` is
+// initializer. A default `m: M = (x)` or `m: M = x` sets it as `m = x` when `M` is
 // assignable from `x`, else as `m = M{x}`, and a list `(a, b)` as
 // `m = M{a, b}`: so a `std::atomic<int>`, which cannot be copy-assigned, a
 // type with only a converting assignment, and `std::chrono::seconds`, whose
@@ -30,6 +30,8 @@ holder: type = {
     public converted: only_converting = (7);
     public pair: std::pair<int, int> = (1, 2);
     public copied: std::vector<std::any> = (items);
+    public later: std::chrono::seconds = 6;
+    public kept: only_converting = 2;
     operator=: (out this, id: int) = { std::cout << "set " << id << "\n"; }
 }
 
@@ -40,9 +42,11 @@ main: () = {
     h.converted = 8;
     h.pair.first = 5;
     h.copied.clear();
+    h.later = std::chrono::seconds(0);
+    h.kept = 1;
     std::cout << h.count << " " << h.delay.count() << " " << h.converted.v << " "
-              << h.pair.first << " " << h.copied.ssize() << "\n";
+              << h.pair.first << " " << h.copied.ssize() << " " << h.later.count() << " " << h.kept.v << "\n";
     h = 3;
     std::cout << h.count << " " << h.delay.count() << " " << h.converted.v << " "
-              << h.pair.first << " " << h.copied.ssize() << "\n";
+              << h.pair.first << " " << h.copied.ssize() << " " << h.later.count() << " " << h.kept.v << "\n";
 }

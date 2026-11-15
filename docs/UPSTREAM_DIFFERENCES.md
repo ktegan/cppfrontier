@@ -1093,9 +1093,9 @@ these differences.
   assignment sets a member or base from a list as `m = M{a, b}` or
   `B::operator=(B{a, b})`, where upstream writes the comma operator
   `m = a, b` or `B::operator=(a, b)`. A member's declared initializer of
-  one value `m: M = (x)` is assigned as `m = x` when `M` is assignable from
-  `x`, else as `m = M{x}` (`cpp2::impl::assign_braced`), so a
-  `std::chrono::seconds = (2)` member, whose constructor is explicit, is
+  one value `m: M = (x)` or `m: M = x` is assigned as `m = x` when `M` is
+  assignable from `x`, else as `m = M{x}` (`cpp2::impl::assign_braced`), so a
+  `std::chrono::seconds = (2)` or `= 2` member, whose constructor is explicit, is
   set, where upstream's `d = 2` does not compile. Elsewhere `v = (a, b)` and `v = ()`
   for `v: T` of a Cpp2 type assigned from itself are `v = T{a, b}` and
   `v = T{}`, where upstream writes

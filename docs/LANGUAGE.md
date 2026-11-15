@@ -449,7 +449,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `= ()` is `T{a, b}` or `T{}`, in an `operator=` a member or base set from
   a list, by its declared initializer or a leading `m = (a, b);`, is assigned
   `M{a, b}`, and one set by a declared initializer of one value
-  `m: M = (x)` is assigned `x` when `M` is assignable from it (so a
+  `m: M = (x)` or `m: M = x` is assigned `x` when `M` is assignable from it (so a
   `std::atomic<int> = (4)` member is set), else `M{x}`
   (`cpp2::impl::assign_braced`). Elsewhere an assignment `v = (a, b)` or `v = ()` to a local,
   parameter or member `v: T`, also as `this.v`, where `T` is a Cpp2 type, or
