@@ -412,7 +412,8 @@ public:
     auto lookup_variable_declaration(const std::string& name) -> declared_variable {
         if (name == "_") return {name, "_", false, false};
         if (const auto* variable = find_variable_declaration(name)) return *variable;
-        // A `==` constant of this type or an enclosing namespace is passive.
+        // A `==` constant of this type or an enclosing namespace, or one a qualified name
+        // finds, is passive.
         for (const auto* declaration : lookup_declaration(name)) {
             if (declaration->kind == declaration_kind::object && !declaration->alias.empty()) {
                 return {name, type_or_wildcard(declaration->type), false, false};
@@ -439,8 +440,23 @@ public:
         return nullptr;
     }
 
+    // The declarations a name finds; a qualified name, `n::f`, finds those of the scope it
+    // qualifies.
     auto lookup_declaration(const std::string& name) -> std::vector<ir_declaration*> {
         auto result = std::vector<ir_declaration*>{};
+        if (name.find("::") != std::string::npos) {
+            const auto type = parse_type(name);
+            if (type.components.empty() || type.components.back().has_arguments) return result;
+            const auto count = type.components.size() - 1;
+            auto* scope = count == 0 ? stack.front().decl : qualified_scope(type, count);
+            if (scope == nullptr) return result;
+            for (auto* block : blocks(*scope)) {
+                for (auto& member : block->members) {
+                    if (member.name == type.components.back().identifier) result.push_back(&member);
+                }
+            }
+            return result;
+        }
         for (auto item = stack.rbegin(); item != stack.rend(); ++item) {
             for (auto* block : blocks(*item->decl)) {
                 for (auto& member : block->members) {
@@ -469,24 +485,7 @@ public:
     }
 
     auto lookup_function_declaration(const std::string& name) -> std::vector<ir_declaration*> {
-        auto result = std::vector<ir_declaration*>{};
-        if (const auto type = parse_type(name); type.is_global || type.components.size() > 1) {
-            // A qualified name, `n::f`, names a function of the scope it qualifies.
-            const auto count = type.components.size() - 1;
-            auto* scope = count == 0 ? stack.front().decl : qualified_scope(type, count);
-            if (scope != nullptr && !type.components.back().has_arguments) {
-                for (auto* block : blocks(*scope)) {
-                    for (auto& member : block->members) {
-                        if (member.name == type.components.back().identifier) {
-                            result.push_back(&member);
-                        }
-                    }
-                }
-            }
-        }
-        else {
-            result = lookup_declaration(name);
-        }
+        auto result = lookup_declaration(name);
         std::erase_if(result, [](const ir_declaration* value) {
             return value->kind != declaration_kind::function;
         });

@@ -1404,8 +1404,9 @@ these differences.
   derivative. An alias template's default arguments are used, so a local of
   `real<>` for `real: <T: type = double> type == T;` is active.
   A call by a qualified name, `n::f(x)` or `::f(x)`, calls the derivative of
-  the function that scope declares, as an unqualified call does, where
-  upstream cannot find the function. A `float` or `longdouble` is active, as a `double` is,
+  the function that scope declares, as an unqualified call does, and a
+  qualified `==` constant, `n::k`, is passive, where upstream cannot find
+  either. A `float` or `longdouble` is active, as a `double` is,
   with a derivative of the active type, where upstream treats a `float` as
   passive. A deduced local initialized with a floating-point value that
   depends on no active variable, such as `1e2` or `one()` for a declared
