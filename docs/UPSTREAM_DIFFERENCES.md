@@ -1306,7 +1306,10 @@ these differences.
   also through a namespace alias, which is diagnosed when the type is outside the scopes that enclose the
   `@autodiff` type. A `float` or `longdouble` is active, as a `double` is,
   with a derivative of the active type, where upstream treats a `float` as
-  passive. A UFCS call `x.f(args)` of a function that `x`'s type does not
+  passive. A deduced local initialized with a floating-point value that
+  depends on no active variable, such as `1e2` or `one()` for a declared
+  `one: () -> double`, has a derivative, where upstream treats it as passive.
+  A UFCS call `x.f(args)` of a function that `x`'s type does not
   have is differentiated as `f(x, args)`. The derivative type of a type that
   copies or moves, such as a `@value` or `@struct` type, copies or moves
   memberwise, so a copy `q := p` is differentiated, where upstream's

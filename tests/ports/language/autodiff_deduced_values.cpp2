@@ -1,0 +1,77 @@
+// Source: written for cppfrontier. @autodiff: a deduced local initialized
+// with a floating-point value has a derivative, though the value depends on
+// no active variable: a literal with an exponent (`1e2`, `0x1p3`) or a call of
+// a declared function that returns a `double`, such as `one()` or
+// `helper(1, 2)`. A string literal that contains a `.` is passive. The
+// derivatives, forward, Taylor and reverse, are checked against central
+// finite differences. Upstream cppfront treats these locals as passive and
+// names their missing derivatives.
+#include <cmath>
+#include <iostream>
+
+fw: @autodiff type = {
+    expo: (x: double) -> (r: double) = {
+        y := 1e2;
+        y = y * x;
+        r = y * x;
+    }
+    hexf: (x: double) -> (r: double) = {
+        y := 0x1p3;
+        y = y * x;
+        r = y;
+    }
+    calls: (x: double) -> (r: double) = {
+        y := one();
+        z := helper(1, 2);
+        y = y * x;
+        z = z * y;
+        r = z + y;
+    }
+    text: (x: double) -> (r: double) = {
+        s := std::string("a.b");
+        r = x * s.ssize();
+    }
+    one: () -> (r: double) = { r = 1.5; }
+    helper: (a: double, b: double) -> (r: double) = { r = a * b; }
+}
+taylor: @autodiff<"order=2"> type = {
+    calls: (x: double) -> (r: double) = {
+        y := one();
+        y = y * x * x;
+        r = y + 1e1 * x;
+    }
+    one: () -> (r: double) = { r = 1.5; }
+}
+rv: @autodiff<"reverse"> type = {
+    calls: (x: double) -> (r: double) = {
+        y := one();
+        z := 2e0;
+        y = y * x;
+        z = z * y;
+        r = z * helper(1, 2) + x * one();
+    }
+    one: () -> (r: double) = { r = 1.5; }
+    helper: (a: double, b: double) -> (r: double) = { r = a * b; }
+}
+
+check: (name: std::string, fd: double, ad: double) = {
+    std::cout << name << " " << (std::abs(fd - ad) < 1e-4) << "\n";
+}
+
+main: () = {
+    h := 1e-6;
+    x := 0.7;
+    check("expo", (fw::expo(x + h) - fw::expo(x - h)) / (2.0 * h), fw::expo_d(x, 1.0).r_d);
+    check("hexf", (fw::hexf(x + h) - fw::hexf(x - h)) / (2.0 * h), fw::hexf_d(x, 1.0).r_d);
+    check("calls", (fw::calls(x + h) - fw::calls(x - h)) / (2.0 * h), fw::calls_d(x, 1.0).r_d);
+    check("text", (fw::text(x + h) - fw::text(x - h)) / (2.0 * h), fw::text_d(x, 1.0).r_d);
+    t: cpp2::taylor<double, 2> = 1.0;
+    d := taylor::calls_d(x, t).r_d;
+    check("taylor 1", (taylor::calls(x + h) - taylor::calls(x - h)) / (2.0 * h), d[1]);
+    check("taylor 2", 3.0, d[2]);
+    x_b := 0.0;
+    r_b := 1.0;
+    _ = rv::calls_b(x, x_b, r_b);
+    _ = r_b;
+    check("reverse", (rv::calls(x + h) - rv::calls(x - h)) / (2.0 * h), x_b);
+}

@@ -61,6 +61,21 @@ auto join(const std::vector<std::string>& values) -> std::string {
     return result;
 }
 
+// Whether a literal is a floating-point one, such as `2.0`, `1e2` or `0x1p3`.
+auto is_floating_literal(std::string_view text) -> bool {
+    if (text.empty() || (std::isdigit(static_cast<unsigned char>(text[0])) == 0 && text[0] != '.')) {
+        return false;
+    }
+    const auto hex = text.starts_with("0x") || text.starts_with("0X");
+    const auto exponent = std::string_view{hex ? "pP" : "eE"};
+    for (const auto c : text.substr(hex ? 2 : 0)) {
+        if (c == '.' || exponent.find(c) != std::string_view::npos) return true;
+        // A suffix.
+        if (std::isxdigit(static_cast<unsigned char>(c)) == 0 && c != '\'') return false;
+    }
+    return false;
+}
+
 // The floating-point types, which have derivatives.
 auto floating_types() -> const std::unordered_map<std::string, std::string>& {
     static const auto types = std::unordered_map<std::string, std::string>{
@@ -658,7 +673,7 @@ public:
     auto is_active(node value) -> bool {
         switch (value.kind()) {
         case expression_kind::name: return is_variable_active(value.to_string());
-        case expression_kind::literal: return value.to_string().find('.') != std::string::npos;
+        case expression_kind::literal: return is_floating_literal(value.to_string());
         // The type is not a value.
         case expression_kind::is_as: return is_active(value.child(0));
         // A comparison or a logical operation gives a `bool`, which has no derivative.
@@ -683,6 +698,13 @@ public:
             const auto form = flatten(value);
             if (const auto call = free_call(value)) return is_active(*call);
             if (is_passive_call(form)) return false;
+            // A call of a declared function whose value has a derivative, such as `one()`.
+            if (form.terms.size() == 1 && form.terms.front().op == "(") {
+                const auto functions = lookup_function_declaration(form.primary.to_string());
+                if (functions.size() == 1 && is_object_active(value_type(*functions.front()).text, {})) {
+                    return true;
+                }
+            }
             auto is_func = false;
             for (std::size_t index = 0; index < form.terms.size(); ++index) {
                 if (form.terms[index].op == ".") continue;
@@ -716,6 +738,12 @@ public:
         return result;
     }
 
+    // The type of a function's value: its return type or its one named return's.
+    static auto value_type(const ir_declaration& function) -> const type_id& {
+        return function.named_returns.empty() ? function.type
+                                              : function.named_returns.front().value.type;
+    }
+
     // Whether a call of a declared function, or of a member function of a variable, gives a
     // value of a type without a derivative, such as `int`, and changes no argument.
     auto is_passive_call(const postfix_form& form) -> bool {
@@ -735,8 +763,7 @@ public:
         if (functions.size() != 1) return false;
         const auto& function = *functions.front();
         if (function.named_returns.size() > 1) return false;
-        const auto& type = function.named_returns.empty() ? function.type
-                                                          : function.named_returns.front().value.type;
+        const auto& type = value_type(function);
         return !type.empty() && !type.is_void() &&
             std::ranges::none_of(names, [&](const std::string& name) {
                 return mentions_name(type, name);
