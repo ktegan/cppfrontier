@@ -28,12 +28,42 @@ auto keeps_value(passing_style passing) -> bool {
         passing == passing_style::copy;
 }
 
+// Whether an object of `type` initialized from a capture holds a copy of it:
+// a deduced, fundamental or pointer type, or a type parameter of `templates`,
+// which the capture's type deduces. Any other type, such as
+// `std::span<int>`, may refer to the capture and need it not to be `const`.
+auto copies_value(const type_id& type, const std::vector<template_parameter>& templates = {})
+    -> bool {
+    const auto* core = &type;
+    while (core->kind == type_kind::constant && !core->children.empty()) {
+        core = &core->children.front();
+    }
+    switch (core->kind) {
+    case type_kind::none:
+    case type_kind::deduced:
+    case type_kind::fundamental:
+    case type_kind::pointer:
+        return true;
+    case type_kind::name:
+        return !core->is_global && core->components.size() == 1 &&
+            !core->components.front().has_arguments &&
+            std::ranges::any_of(templates, [&](const template_parameter& parameter) {
+                return parameter.type.kind == type_kind::none && !parameter.is_variadic &&
+                    parameter.name == core->components.front().identifier;
+            });
+    default:
+        return false;
+    }
+}
+
 // Finds whether a function expression's body may change one of its captures,
 // `_0` for `x$`: a capture, or a postfix chain from it through members and
 // dereferences such as `x$.m` or `x$*`, may change when it is assigned,
 // incremented, has its address taken, is called, subscripted or iterated, has
 // a member function called on it, is passed to a parameter not known to be
-// `in` or `copy`, or is used where the rule does not know it is only read.
+// `in` or `copy` of a type that copies it, initializes an object of a type
+// that may refer to it, or is used where the rule does not know it is only
+// read.
 class capture_change_finder final {
 public:
     capture_change_finder(const function_expression& expression, const known_types& types,
@@ -45,11 +75,14 @@ public:
     [[nodiscard]] auto changes(const ir_declaration& declaration) -> bool {
         const auto& scopes = types_.scopes();
         point_ = scopes.inside(declaration.symbol);
+        declaration_type_ = declaration.type;
         for (const auto& contract : declaration.contracts) {
             check_contract(contract);
             for (const auto& capture : contract.captures) text(capture.expression, read);
         }
-        for (const auto& value : declaration.named_returns) text(value.initializer, read);
+        for (const auto& value : declaration.named_returns) {
+            text(value.initializer, copies_value(value.value.type) ? read : changed);
+        }
         const auto form = return_form_of(declaration);
         if (!declaration.function_statements) {
             returned(declaration.body, form);
@@ -67,6 +100,7 @@ private:
     const std::vector<function_expression>& expressions_;
     std::vector<std::string> captures_;
     scope_point point_;
+    type_id declaration_type_;
     bool changed_ = false;
 
     auto is_capture(const std::string& name) const -> bool {
@@ -89,6 +123,10 @@ private:
             text(value, changed);
             return;
         }
+        if (form == return_form::declared) {
+            text(value, copies_value(declaration_type_) ? read : changed);
+            return;
+        }
         if (form != return_form::implicit_deduced && form != return_form::deduced_forwarding) {
             text(value, read);
             return;
@@ -109,9 +147,10 @@ private:
                 else text(part.text, read);
             }
             else if constexpr (std::is_same_v<part_type, statement::declaration_form>) {
-                // An initializer copies its value.
+                // An initializer copies its value into an object of a type that copies it.
                 const auto initialized = part.declaration && !part.declaration->initializer.empty();
-                text(initialized ? part.declaration->initializer : part.text, read);
+                text(initialized ? part.declaration->initializer : part.text,
+                     !initialized || copies_value(part.declaration->type) ? read : changed);
             }
             else if constexpr (std::is_same_v<part_type, statement::destructuring_form>) {
                 text(part.initializer, changed);
@@ -120,7 +159,9 @@ private:
                 for (const auto& parameter : part.parameters) {
                     point_ = scopes.at(parameter);
                     text(parameter.initializer,
-                         keeps_value(parameter.value.passing) ? read : changed);
+                         keeps_value(parameter.value.passing) &&
+                                 copies_value(parameter.value.type)
+                             ? read : changed);
                 }
             }
             else if constexpr (std::is_same_v<part_type, statement::if_form>) {
@@ -162,9 +203,12 @@ private:
         if (!is_capture(value.text)) return;
         if (how.call != nullptr) {
             const auto candidates = types_.callees(text, *how.call, point_);
-            how.changed = candidates.unseen_function ||
-                !candidates.all_bind(how.argument, [&](const parameter& found) {
-                    return keeps_value(found.passing) && (found.is_variadic || !how.spread);
+            how.changed = candidates.unseen_function || candidates.functions.empty() ||
+                !std::ranges::all_of(candidates.functions, [&](const ir_declaration* function) {
+                    const auto* found = candidates.parameter_for(*function, how.argument);
+                    return found != nullptr && keeps_value(found->passing) &&
+                        (found->is_variadic || !how.spread) &&
+                        copies_value(found->type, function->template_parameters);
                 });
         }
         changed_ = changed_ || how.changed;
@@ -232,7 +276,8 @@ private:
             return;
         case expression_kind::postfix: {
             const auto& op = tokens[node.op].text;
-            walk(text, node.children.front(), op == "*" || op == "..." ? how : changed);
+            walk(text, node.children.front(),
+                 op == "*" || op == "..." ? how : op == "~" ? read : changed);
             return;
         }
         case expression_kind::prefix: {
@@ -263,11 +308,16 @@ private:
             walk(text, node.children[1], read);
             return;
         case expression_kind::typed_value:
-            // `:T = x` initializes a `T` from a copy of `x`.
-            walk(text, node.children[1], read);
+            // `:T = x` initializes a `T`, which may refer to `x`.
+            walk(text, node.children[1],
+                 copies_value(parse_type(tokens, node.children[0].first, node.children[0].last))
+                     ? read : changed);
             return;
         case expression_kind::is_as:
-            walk(text, node.children[0], tokens[node.op].text == "as" ? how : read);
+            // `x as T` is `x` or a `T` made from it, which may refer to it.
+            walk(text, node.children[0], tokens[node.op].text != "as" ? read
+                 : copies_value(parse_type(tokens, node.children[1].first, node.children[1].last))
+                     ? how : changed);
             return;
         case expression_kind::conditional:
         case expression_kind::range:

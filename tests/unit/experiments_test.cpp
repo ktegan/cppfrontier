@@ -112,9 +112,17 @@ TEST_CASE("move-only-to-known-callees moves call arguments only into known param
         "j: (copy x: std::string) = x.consume();\n"
         "consume_h: (move h: H) = { }\n"
         "k: (copy x: H) = x.consume_h();\n"};
-    const auto standard = translate(source);
+    // Without the experiment, the last use `by_ref(x)` would move `x` into an
+    // `inout` parameter.
+    const auto by_ref = translate(source);
+    REQUIRE(by_ref.diagnostics.size() == 1);
+    CHECK(by_ref.diagnostics.front().code == "inout-last-use");
+    auto without_by_ref = source;
+    without_by_ref.erase(without_by_ref.find("b: (copy x"),
+                         std::string_view{"b: (copy x: std::string) = by_ref(x);\n"}.size());
+    const auto standard = translate(without_by_ref);
     REQUIRE_FALSE(standard.has_errors());
-    for (const auto* text : {"by_copy(CPP2_FORWARD(x))", "by_ref(CPP2_FORWARD(x))",
+    for (const auto* text : {"by_copy(CPP2_FORWARD(x))",
                              "overloaded(CPP2_FORWARD(x))", "std::exchange(CPP2_FORWARD(x), \"\")",
                              "CPP2_UFCS(size)(CPP2_FORWARD(x))", "CPP2_FORWARD(x) + \"\""}) {
         CAPTURE(text);

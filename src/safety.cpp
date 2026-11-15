@@ -1790,11 +1790,15 @@ auto analyze_iteration(const statement& statement, const statement::loop_form& l
     close_scope(entry, body, context);
     // A while loop's condition may end it before its body, and a for loop
     // may have no iteration; a do loop runs its body at least once. A loop
-    // whose condition is `true` ends only by a `break`, so its condition's
-    // paths leave as the paths through a body that returns do.
+    // whose condition is `true` or `(true)` ends only by a `break`, so its
+    // condition's paths leave as the paths through a body that returns do.
     const auto& condition = loop.condition.tree().tokens;
-    const auto endless = statement.kind != statement_kind::for_statement &&
-        condition.size() == 1 && condition.front().text == "true";
+    const auto middle = condition.size() / 2;
+    auto endless = statement.kind != statement_kind::for_statement &&
+        condition.size() % 2 == 1 && condition[middle].text == "true";
+    for (auto at = std::size_t{0}; endless && at < middle; ++at) {
+        endless = condition[at].text == "(" && condition[condition.size() - 1 - at].text == ")";
+    }
     auto repeated = result.next;
     entry.leaves = entry.leaves || endless;
     repeated.leaves = repeated.leaves || endless;
@@ -3541,12 +3545,42 @@ private:
     // an lvalue.
     [[nodiscard]] auto moves_object(const use_site& use) const -> bool {
         if (candidate_->kind == last_use_kind::move) return true;
+        if (candidate_->kind == last_use_kind::forward) {
+            return use.target == candidate_->target &&
+                forwards_object(use.target->type, {use.target->scope, use.target->ordinal});
+        }
         if (candidate_->kind != last_use_kind::this_member) return false;
         const auto& target = *use.target;
         using enum scope_model::entry_kind;
         return &target == candidate_->target || target.kind == function ||
             (target.kind == object &&
              !may_be_reference(target.type, scopes_, {target.scope, target.ordinal}));
+    }
+
+    // Whether forwarding a name of `type` moves an object: its type is not
+    // visibly a reference, nor one that a template argument, `decltype` or a
+    // template specialization decides, as `std::vector<T>::reference`; a
+    // Cpp1 name such as `std::string` is taken for an object type.
+    [[nodiscard]] auto forwards_object(const type_id& type, scope_point point) const -> bool {
+        const auto* core = &type;
+        while (core->kind == type_kind::constant && !core->children.empty()) {
+            core = &core->children.front();
+        }
+        if (core->kind != type_kind::name || core->components.empty() || core->is_dependent ||
+            is_reference_type(*core, scopes_, point)) {
+            return false;
+        }
+        for (auto index = std::size_t{0}; index + 1 < core->components.size(); ++index) {
+            if (core->components[index].has_arguments) return false;
+        }
+        auto name = std::string{core->is_global ? "::" : ""};
+        for (auto index = std::size_t{0}; index < core->components.size(); ++index) {
+            if (index != 0) name += "::";
+            name += core->components[index].identifier;
+        }
+        const auto* entry = scopes_.lookup(name, point);
+        if (entry != nullptr) entry = scopes_.resolve(*entry);
+        return entry == nullptr || entry->kind != scope_model::entry_kind::template_parameter;
     }
 
     auto scan_text(const text_key& key, const parsed_expression& text, scope_point point,

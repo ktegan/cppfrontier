@@ -1,0 +1,22 @@
+// Source: upstream cpp2util.h "implicit discard of an object's modified value
+// is not allowed": a last use that forwards a name refers to an object
+// elsewhere when its type is a reference, `cpp1_ref<T>` or a member type of
+// a specialization such as `std::vector<int>::reference`, and in a template
+// its type parameter may be one, so passing it `inout` there is not
+// diagnosed and changes the object it refers to.
+#include <iostream>
+#include <string>
+#include <vector>
+grow: (inout s: std::string) = { s += "!"; }
+inc: (inout i: int) = { i++; }
+referred: (inout y: std::string) = { r: cpp1_ref<std::string> = y; grow(r); }
+element: (inout v: std::vector<int>) = { e: std::vector<int>::reference = v[0]; inc(e); }
+generic: <T> (copy t: T) = { grow(t); }
+main: () = {
+    s: std::string = "a";
+    referred(s);
+    v: std::vector<int> = (1, 2);
+    element(v);
+    generic<cpp1_ref<std::string>>(s);
+    std::cout << s << " " << v[0] << "\n";
+}

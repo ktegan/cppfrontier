@@ -284,7 +284,8 @@ entry here is the reference for its exact rules and implementation.
   report an `arithmetic_safety` violation when the result does not fit the
   type of the plain operator (or, for the compound forms, the stored-to type).
   `/`, `%`, `/=` and `%=` likewise report `MIN / -1` and `MIN % -1`, next to
-  the division-by-zero check, unless the divisor is an integer literal.
+  the division-by-zero check, unless the divisor is an integer literal
+  such as `2` (`a / -1` negates a literal, so it is checked).
   Calls, members of other objects, range-`for` variables and deduced
   parameters keep the plain operators,
   as does an `unsafe` block. Unsigned arithmetic is checked too, so `i - 1`

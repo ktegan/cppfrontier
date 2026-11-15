@@ -132,8 +132,9 @@ p2.cpp2(8) unsigned int fnv1a(cpp2::impl::in<std::basic_string_view<char> >): Ar
   quotient does not fit it. The division-by-zero check is kept around the
   divisor, so `a / b` is `cpp2::checked_div(a, CPP2_ASSERT_NOT_ZERO(
   CPP2_TYPEOF(a),b))`; `-no-div-zero-checks` removes only that check. A
-  divisor that is an integer literal is not `-1`, so `a / 2` keeps the plain
-  operator, and its result is still a known integer.
+  divisor that is an integer literal, which has no sign and so is not `-1`,
+  keeps the plain operator, so `a / 2` is plain and its result is still a
+  known integer; `a / -1` negates a literal and is checked.
 - The result type is the plain operator's type after the usual arithmetic
   conversions. A compound assignment, `++` or `--` checks against the type
   of the object it stores to, so `c: i8 = 127; c++;` and

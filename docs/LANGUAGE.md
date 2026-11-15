@@ -455,7 +455,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `= ()` is `T{a, b}` or `T{}`, in an `operator=` a member or base set from
   a list, by its declared initializer or a leading `m = (a, b);`, is assigned
   `M{a, b}`, and one set by a declared initializer of one value
-  `m: M = (x)` is assigned `x` when `M` is assignable from it (so a
+  `m: M = (x)` or `m: M = x` is assigned `x` when `M` is assignable from it (so a
   `std::atomic<int> = (4)` member is set), else `M{x}`
   (`cpp2::impl::assign_braced`). Elsewhere an assignment `v = (a, b)` or `v = ()` to a local,
   parameter or member `v: T`, also as `this.v`, or to `this` in a member of
@@ -482,7 +482,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `(out this, that)` and a move function also declares `(inout this, that)`
   (`value-partially-copyable`).
   A generated assignment sets every data member, so one that would assign
-  a `const` member or a member of type `cpp1_ref<T>` or `cpp1_rvalue_ref<T>`
+  a `const` member or a member of type `cpp1_ref<T>` or `cpp1_rvalue_ref<T>`,
+  or of an alias of this translation unit of one of these,
   is `generated-assignment-member` at the member, also in a type template,
   naming the generated function. To do without it: beside
   `(out this, that)` write `(out this, move that) = { }`, which keeps the
@@ -584,7 +585,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `in` parameter (`capture_const_call` port). A capture, or a postfix
   chain from it through members and dereferences such as `x$.m` or `x$*`,
   may change when the body assigns or compound-assigns it, applies `++`,
-  `--`, `&` or postfix `~` to it, calls it, subscripts it, calls a member
+  `--` or `&` to it, calls it, subscripts it, calls a member
   function or UFCS function on it, iterates it with a range `for` or a
   for-comprehension, makes it an `inspect` or pattern-test subject, folds
   it, passes it `move`, `forward`, `inout` or `out`, binds it to an `inout`,
@@ -593,12 +594,15 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   a chain longer than the capture's name from a `decltype(auto)` return, or
   passes it as an argument of a call, unless every candidate is a Cpp2
   function of this translation unit that no Cpp1 code may overload and
-  takes it `in` or `copy`; a call of a Cpp1 function counts. A capture that a token
-  the expression parser does not place in an expression names counts too.
-  Any other use reads it: an operand of another operator, `is` or `as`, an
-  interpolation, an initializer, a typed value `:T = x$`, a condition, an
-  assignment's value, a returned value, or the capture of a nested function
-  expression. A `==` function expression is never `mutable`.
+  takes it `in` or `copy`; a call of a Cpp1 function counts. So does
+  initializing from it a parameter, local, statement parameter, named or
+  declared return value, typed value `:T = x$` or `x$ as T` of a type that
+  may refer to it, such as `std::span<int>`: any type but a deduced,
+  fundamental or pointer type, or a type parameter of the callee. A capture
+  that a token the expression parser does not place in an expression names
+  counts too. Any other use reads it: an operand of another operator
+  (postfix `~` included), `is`, an interpolation, a condition, an
+  assignment's value, or the capture of a nested function expression. A `==` function expression is never `mutable`.
 - **Virtual functions** may have an expression body. One that deduces its
   return type is `virtual-deduced-return`, since Cpp1 forbids it, and one
   with named returns is `virtual-named-returns`: each class would declare
@@ -708,10 +712,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `catch` handler starts where its `try` block may throw. A path ends at
   `return`, at `throw`, at an expression statement that is one call of a
   function that does not return, and after a `while` or `do` loop whose
-  condition is the literal `true` and that no `break` leaves. The functions
-  that do not return are `std::terminate`, `std::abort`, `std::exit`,
-  `std::quick_exit`, `std::_Exit`, `std::unreachable`,
-  `cpp2::report_and_terminate`, as spelled, and, by unqualified name, a
+  condition is the literal `true`, possibly parenthesized, and that no
+  `break` leaves. The functions that do not return are `std::terminate`,
+  `std::abort`, `std::exit`, `std::quick_exit`, `std::_Exit`,
+  `std::unreachable` and `cpp2::report_and_terminate`, also with a leading
+  `::` or without the qualification (`abort()`, as `<cstdlib>` or a
+  using-declaration declares it), and, by unqualified name, a
   function that a Cpp1 line of the file declares `[[noreturn]]`. `main`
   returns 0, named return values are returned at the end, and an
   expression body always returns, so these are not checked
@@ -1128,7 +1134,9 @@ leaves open.
   takes the argument in an `inout` parameter, other than the `this` of a
   virtual function, which has no ref-qualifier, as `grow(x)` for
   `grow: (inout s: std::string)`, the call is `inout-last-use`, which
-  names the fix, unless a Cpp1 line or directive holds the function's name,
+  names the fix (also for a name whose last use forwards it, such as a
+  `std::string` local, unless its type is visibly a reference, a type
+  parameter or a member type of a specialization, which may be one), unless a Cpp1 line or directive holds the function's name,
   which may declare an overload that takes the moved argument. When ordinary
   lookup finds only namespace functions, or none, argument-dependent lookup
   adds the functions of that name of the namespace of each argument's type,
@@ -1200,8 +1208,10 @@ leaves open.
   `T{v}` otherwise, so it rejects narrowing and may call an explicit
   constructor, but never makes `v` the one element of an
   `std::initializer_list`, as `std::vector<std::any>{v}` would. This holds
-  for a local, a statement parameter, a namespace object, a member's default
-  initializer and a constructor's member initializer
+  for a local, a statement parameter, a namespace object, the assignment that
+  initializes a local declared without an initializer, an `out` parameter or
+  a named return value, a member's default initializer and a constructor's
+  member initializer
   (`m(cpp2::impl::braced<M>(v))`, a generated copy `m(that.m)`), a default
   argument, a returned `(v)` and `:T = v`, where `T`, possibly `const`, may
   have an initializer_list constructor: a class template's specialization
@@ -1359,7 +1369,11 @@ leaves open.
   have bases, such as another `@interface` (`this: a;`); a base is not a data
   object, so `interface-data-member` does not apply to it. In an interface
   without a base, `override this` and `final this` functions are virtual; with
-  one, they override, and a function without a specifier is virtual.
+  one, they override, and a function without a specifier is virtual. The
+  protected copy and move constructors and assignments of an interface with a
+  base are defaulted (`= default`), so they copy and move its bases, and a
+  base that cannot be copied or moved, such as a type that holds a
+  `std::mutex`, makes them deleted rather than an error.
 - **Reserved members.** A metafunction reserves exactly the names it
   generates, such as `_value`, `_storage`, `_discriminator` and `@union`'s
   `is_`/`set_` accessors: a data member, type or enumerator declared with

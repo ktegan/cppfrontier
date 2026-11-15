@@ -30,6 +30,9 @@ namespace cppfrontier {
 
 namespace {
 
+// The names of the type aliases a program declares, `R: type == cpp1_ref<int>;`.
+using alias_names = std::set<std::string, std::less<>>;
+
 // The `:T` that begins a typed value; a space keeps the `:` of `::T` apart.
 auto typed_value_type(const std::string& type) -> std::string {
     return (type.starts_with(':') ? ": " : ":") + type;
@@ -1564,8 +1567,8 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
 auto reflect_type(ir_program& program, ir_declaration& declaration, ir_declaration* parent,
                   std::vector<std::pair<ir_declaration*, ir_declaration>>& namespace_members,
                   std::vector<std::pair<symbol_id, surrounding_declarations>>& surrounding,
-                  const trait_table& traits, const experiment_set& experiments,
-                  std::vector<diagnostic>& diagnostics) -> void;
+                  const trait_table& traits, const alias_names& aliases,
+                  const experiment_set& experiments, std::vector<diagnostic>& diagnostics) -> void;
 
 // A constructor that initializes the bases and data members.
 auto initializes_members(const ir_declaration& function) -> bool {
@@ -1684,15 +1687,48 @@ auto is_empty_list(const parsed_expression& value) -> bool {
                                   (tokens[0].text == "{" && tokens[1].text == "}"));
 }
 
-// What keeps a data member from being assigned: `const`, or a type that is
-// visibly a reference; empty when it can be.
-auto unassignable_kind(const ir_declaration& member) -> std::string_view {
-    const auto& type = member.type;
+auto find_type_declaration(const ir_program& program, const ir_declaration& type_scope,
+                           const ir_declaration* parent, const type_id& type, int depth = 0,
+                           bool keep_alias = false) -> const ir_declaration*;
+auto declaration_path(const std::vector<ir_declaration>& declarations,
+                      const ir_declaration& target) -> std::vector<const ir_declaration*>;
+
+// What keeps a data member of type `type` from being assigned: `const`, or a
+// type that is visibly a reference; empty when it can be.
+auto unassignable_kind(const type_id& type) -> std::string_view {
     if (type.kind == type_kind::constant) return "const";
     const auto names_reference = type.kind == type_kind::name && !type.components.empty() &&
         (type.components.back().identifier == "cpp1_ref" ||
          type.components.back().identifier == "cpp1_rvalue_ref");
     return type.kind == type_kind::reference || names_reference ? "a reference" : "";
+}
+
+// The same for a data member of `type`, also through the aliases of this
+// translation unit that its type names, `R: type == cpp1_ref<int>;`, which are
+// among `aliases`.
+auto unassignable_kind(const ir_program& program, const alias_names& aliases,
+                       const ir_declaration& type, const ir_declaration& member)
+    -> std::string_view {
+    auto current = member.type;
+    const auto* scope = &type;
+    auto path = std::vector<const ir_declaration*>{};
+    for (auto depth = 0; depth < 8; ++depth) {
+        const auto kind = unassignable_kind(current);
+        if (!kind.empty() || current.kind != type_kind::name || current.components.empty() ||
+            !aliases.contains(current.components.back().identifier)) {
+            return kind;
+        }
+        if (path.empty()) path = declaration_path(program.declarations, *scope);
+        const auto* parent = path.size() < 2 ? nullptr : path[path.size() - 2];
+        const auto* alias = find_type_declaration(program, *scope, parent, current, 0, true);
+        if (alias == nullptr || alias->alias.empty()) return "";
+        current = parse_type(alias->alias);
+        path = declaration_path(program.declarations, *alias);
+        scope = path.size() >= 2 && path[path.size() - 2]->kind == declaration_kind::type
+            ? path[path.size() - 2] : alias;
+        if (scope != alias) path.pop_back();
+    }
+    return "";
 }
 
 // The Cpp2 signature of an `operator=`, as `operator=: (inout this, x: int)`.
@@ -1718,7 +1754,8 @@ auto assignment_signature(const ir_declaration& function) -> std::string {
 // A generated assignment `function` of `type` that sets a `const` or
 // reference data member, which Cpp1 cannot assign, is reported at the member,
 // once for each member, with how to do without the assignment where Cpp2 has a way.
-auto check_generated_assignment(const ir_declaration& type, const ir_declaration& function,
+auto check_generated_assignment(const ir_program& program, const alias_names& aliases,
+                                const ir_declaration& type, const ir_declaration& function,
                                 std::set<const ir_declaration*>& reported,
                                 std::vector<diagnostic>& diagnostics) -> void {
     // The function it is generated from: a metafunction, or the constructor
@@ -1738,7 +1775,7 @@ auto check_generated_assignment(const ir_declaration& type, const ir_declaration
                 return is_data_member(member) && member.name == initializer.member;
             });
         if (object == type.members.end()) continue;
-        const auto kind = unassignable_kind(*object);
+        const auto kind = unassignable_kind(program, aliases, type, *object);
         // A member a metafunction already reported, as a `const` union
         // alternative, is reported once.
         const auto reported_at_member = std::ranges::any_of(diagnostics,
@@ -1787,7 +1824,8 @@ auto check_generated_assignment(const ir_declaration& type, const ir_declaration
 // `Base = value;`) statement, else from `that` in a copy or move, else from the
 // declared initializer, which an assignment sets explicitly and a constructor
 // leaves to Cpp1. A member set by none of these is diagnosed.
-auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& diagnostics)
+auto apply_member_initialization(const ir_program& program, const alias_names& aliases,
+                                 ir_declaration& type, std::vector<diagnostic>& diagnostics)
     -> void {
     // The default initializers diagnosed for each function position, which a
     // constructor and the assignment generated from it share.
@@ -2018,7 +2056,8 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
         function.initializer_statements = initialized;
         target.insert(target.begin(), initializers.begin(), initializers.end());
         if (is_assignment && function.is_generated) {
-            check_generated_assignment(type, function, unassignable_reported, diagnostics);
+            check_generated_assignment(program, aliases, type, function, unassignable_reported,
+                                       diagnostics);
         }
     }
 }
@@ -2232,6 +2271,20 @@ auto apply_interface(ir_program& program, ir_declaration& declaration,
     auto copy_assignment = make_copy_assignment(declaration);
     for (auto* member : {&copy, &move, &copy_assignment}) {
         member->access = access_kind::protected_access;
+    }
+    // With a base, they and the move assignment are defaulted, so they copy and
+    // move the bases, and are deleted where a base cannot be copied or moved.
+    if (has_base) {
+        const auto name = cpp1_identifier(declaration.name);
+        copy.cpp1_text = name + "(" + name + " const&) = default;";
+        move.cpp1_text = name + "(" + name + "&&) noexcept = default;";
+        copy_assignment.cpp1_text = "auto operator=(" + name + " const&) -> " + name +
+            "& = default;";
+        auto move_assignment = make_value_set_member(
+            copy_assignment, declaration, ir_declaration::special_member_kind::move_assignment);
+        move_assignment.cpp1_text = "auto operator=(" + name + "&&) noexcept -> " + name +
+            "& = default;";
+        add_member(program, declaration, std::move(move_assignment));
     }
     add_member(program, declaration, std::move(copy));
     add_member(program, declaration, std::move(move));
@@ -2457,7 +2510,7 @@ auto add_defaulted_equality(ir_program& program, ir_declaration& declaration) ->
 
 // The members every type gets after its metafunctions, unless one of them
 // leaves the special member functions to Cpp1.
-auto finish_type(ir_program& program, ir_declaration& declaration,
+auto finish_type(ir_program& program, const alias_names& aliases, ir_declaration& declaration,
                  std::vector<diagnostic>& diagnostics) -> void {
     if (!has_metaclass(declaration, "singleton")) generate_value_set(program, declaration);
     if (has_metaclass(declaration, "interface")) {
@@ -2469,7 +2522,7 @@ auto finish_type(ir_program& program, ir_declaration& declaration,
         add_member(program, declaration, make_copy_assignment(declaration));
     }
     apply_implicit_special_members(program, declaration);
-    apply_member_initialization(declaration, diagnostics);
+    apply_member_initialization(program, aliases, declaration, diagnostics);
     apply_moves_from_that(program, declaration);
     mark_postfix_counterparts(declaration);
 }
@@ -2585,6 +2638,8 @@ struct metafunction_context final {
     std::vector<std::pair<symbol_id, surrounding_declarations>>& surrounding;
     // The `@trait` types of the program, for `@given`.
     const trait_table& traits;
+    // The names of the program's type aliases.
+    const alias_names& aliases;
     const experiment_set& experiments;
     // The position of the metafunction being applied in `type.metaclasses`.
     std::size_t index = 0;
@@ -2895,7 +2950,8 @@ auto reflect_nested(metafunction_context& context, ir_declaration& type, ir_decl
         if (member.kind == declaration_kind::type) reflect_nested(context, member, &type);
     }
     reflect_type(context.program, type, parent, context.namespace_members,
-                 context.surrounding, context.traits, context.experiments, context.diagnostics);
+                 context.surrounding, context.traits, context.aliases, context.experiments,
+                 context.diagnostics);
 }
 
 // Reflects the types a metafunction generated in `context.type`, which were
@@ -3054,8 +3110,8 @@ auto declaration_path(const std::vector<ir_declaration>& declarations,
 // namespace it names into the scope it is in.
 // Null when no such type is declared in this translation unit.
 auto find_type_declaration(const ir_program& program, const ir_declaration& type_scope,
-                           const ir_declaration* parent, const type_id& type, int depth = 0)
-    -> const ir_declaration* {
+                           const ir_declaration* parent, const type_id& type, int depth,
+                           bool keep_alias) -> const ir_declaration* {
     if (type.kind != type_kind::name || type.components.empty()) return nullptr;
     // A type, or every declaration of a namespace, since a namespace may be reopened.
     using scope = std::vector<const ir_declaration*>;
@@ -3237,7 +3293,7 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
     }
     if (found.size() != 1 || found.front()->kind != declaration_kind::type) return nullptr;
     const auto& alias = *found.front();
-    return alias.alias.empty() ? &alias : named(alias);
+    return alias.alias.empty() || keep_alias ? &alias : named(alias);
 }
 
 // Likewise a non-member `++` or `--` whose operand is a type declared here
@@ -3827,12 +3883,12 @@ auto check_generated_names(const ir_declaration& type,
 auto reflect_type(ir_program& program, ir_declaration& declaration, ir_declaration* parent,
                   std::vector<std::pair<ir_declaration*, ir_declaration>>& namespace_members,
                   std::vector<std::pair<symbol_id, surrounding_declarations>>& surrounding,
-                  const trait_table& traits, const experiment_set& experiments,
-                  std::vector<diagnostic>& diagnostics) -> void {
+                  const trait_table& traits, const alias_names& aliases,
+                  const experiment_set& experiments, std::vector<diagnostic>& diagnostics) -> void {
     classify_special_members(declaration, diagnostics);
     auto context = metafunction_context{program, declaration, parent, {}, diagnostics,
                                         member_generation::all, {}, namespace_members,
-                                        surrounding, traits, experiments};
+                                        surrounding, traits, aliases, experiments};
     // Each name a metafunction generated, with the first metafunction that did.
     auto generated_by = std::map<std::string, std::string, std::less<>>{};
     auto earlier = std::set<std::string, std::less<>>{};
@@ -3893,10 +3949,10 @@ auto reflect_type(ir_program& program, ir_declaration& declaration, ir_declarati
     add_defaulted_equality(program, declaration);
     switch (context.generation) {
     case member_generation::all:
-        finish_type(program, declaration, diagnostics);
+        finish_type(program, context.aliases, declaration, diagnostics);
         break;
     case member_generation::initialization:
-        apply_member_initialization(declaration, diagnostics);
+        apply_member_initialization(program, context.aliases, declaration, diagnostics);
         apply_moves_from_that(program, declaration);
         mark_postfix_counterparts(declaration);
         break;
@@ -3909,7 +3965,7 @@ auto reflect_type(ir_program& program, ir_declaration& declaration, ir_declarati
                              is_base_member)) {
                 add_memberwise_constructor(program, declaration);
             }
-            finish_type(program, declaration, diagnostics);
+            finish_type(program, context.aliases, declaration, diagnostics);
         }
         else apply_base_initializers(declaration);
         break;
@@ -3992,6 +4048,10 @@ auto apply_reflection(ir_program input, const experiment_set& experiments) -> re
     std::sort(declared_functions.begin(), declared_functions.end());
     apply_autodiff(program, experiments, result.diagnostics);
     const auto traits = experiments.enabled("trait") ? collect_traits(program) : trait_table{};
+    auto aliases = alias_names{};
+    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
+        if (value.kind == declaration_kind::type && !value.alias.empty()) aliases.insert(value.name);
+    });
     auto namespace_members = std::vector<std::pair<ir_declaration*, ir_declaration>>{};
     auto surrounding = std::vector<std::pair<symbol_id, surrounding_declarations>>{};
     // Each declaration after its members, so a type's nested types are complete.
@@ -4001,7 +4061,7 @@ auto apply_reflection(ir_program input, const experiment_set& experiments) -> re
             self(self, declaration.members, &declaration);
             if (declaration.kind == declaration_kind::type) {
                 reflect_type(program, declaration, parent, namespace_members,
-                             surrounding, traits, experiments, result.diagnostics);
+                             surrounding, traits, aliases, experiments, result.diagnostics);
                 continue;
             }
             for (const auto& metaclass : declaration.metaclasses) {

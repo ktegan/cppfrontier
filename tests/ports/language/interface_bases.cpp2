@@ -1,7 +1,10 @@
 // An `@interface` or `@polymorphic_base` type may have bases, such as another
 // `@interface`: a base is not a data object. In an interface with a base, an
 // `override this` function overrides, and one without a specifier is a new
-// pure virtual function.
+// pure virtual function. The protected copy and move members of an
+// interface with a base are defaulted: `tagged` copies and moves its base
+// `tag`, and `locked`, whose base `lock` cannot be copied, still compiles.
+#include <mutex>
 shape: @interface type = {
     area: (this) -> int;
 }
@@ -24,7 +27,39 @@ box: type = {
     this: counted;
     area: (override this) -> int = 6;
 }
+tag: @copyable type = {
+    public id: int = 1;
+    operator=: (out this) = { }
+}
+lock: type = { public m: std::mutex = (); }
+tagged: @interface type = {
+    this: tag;
+    kind: (this) -> int;
+}
+locked: @interface type = {
+    this: lock;
+    kind: (this) -> int;
+}
+item: type = {
+    this: tagged = ();
+    operator=: (out this) = { }
+    operator=: (out this, that) = { }
+    kind: (override this) -> int = id;
+}
+guard: type = {
+    this: locked = ();
+    kind: (override this) -> int = 5;
+}
 main: () = {
+    i: item = ();
+    i.id = 9;
+    j := i;
+    k: item = ();
+    k = j;
+    m: item = ();
+    m = (move j);
+    g: guard = ();
+    std::cout << k.kind() << " " << m.id << " " << g.kind() << "\n";
     s: square = ();
     b: box = ();
     n: * const named_shape = s&;
