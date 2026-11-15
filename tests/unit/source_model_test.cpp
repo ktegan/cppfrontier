@@ -1,5 +1,6 @@
 #include <catch2/catch_all.hpp>
 #include <cppfrontier/source.hpp>
+#include <cppfrontier/translator.hpp>
 
 TEST_CASE("mixed source preserves side-by-side boundaries", "[source][model]") {
     const auto source = cppfrontier::source_text::from_bytes("#include <iostream>\nmain: () = { }\nint cpp1();\n");
@@ -465,6 +466,23 @@ TEST_CASE("a leading UTF-8 byte order mark is skipped", "[source][model][review]
     CHECK(source.lines()[0].category == cppfrontier::source_category::cpp2);
     CHECK(source.lines()[0].text == "main: () = { }");
     CHECK(source.text_between({1, 1}, {1, 5}) == "main");
+}
+
+TEST_CASE("a CR that no LF follows ends a line", "[source][model]") {
+    const auto text = std::string{"// comment\rmain: () = {\r\n    x := 1; // x\r    _ = x;\r}\r"};
+    const auto source = cppfrontier::source_text::from_bytes(text);
+    REQUIRE(source.lines().size() == 5);
+    CHECK(source.lines()[0].category == cppfrontier::source_category::comment);
+    CHECK(source.lines()[1].category == cppfrontier::source_category::cpp2);
+    CHECK(source.lines()[3].text == "    _ = x;");
+    CHECK(source.data().size() == text.size());
+    const auto result = cppfrontier::translator{}.translate_source(text);
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    CHECK(result.cpp1.find("#line 2 ") != std::string::npos);
+    CHECK(result.cpp1.find("    auto x {1};\n    static_cast<void>(cpp2::move(x));\n}") !=
+          std::string::npos);
 }
 
 TEST_CASE("a Cpp1 closer that matches no opener does not cancel a later opener on its line",

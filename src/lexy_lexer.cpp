@@ -143,10 +143,10 @@ auto is_adjacent(const token& left, const token& right) noexcept -> bool {
 // `()`, `[]`, or a literal suffix (`operator""sv`). Returns the tokens consumed.
 auto merge_operator_name(const token_list& tokens, std::size_t index, token& name)
     -> std::size_t {
-    static constexpr auto symbols = std::array<std::string_view, 36>{
+    static constexpr auto symbols = std::array<std::string_view, 37>{
         "=", "==", "!=", "<", ">", "<=", ">=", "<=>", "+", "-", "*", "/", "%", "^", "&",
         "|", "~", "!", "<<", ">>", "&&", "||", "++", "--", "+=", "-=", "*=", "/=", "%=",
-        "^=", "&=", "|=", "<<=", ">>=", "->", "->*"};
+        "^=", "&=", "|=", "<<=", ">>=", "->", "->*", ","};
     const auto at = [&](std::size_t offset) -> const token* {
         return index + offset < tokens.size() ? &tokens[index + offset] : nullptr;
     };

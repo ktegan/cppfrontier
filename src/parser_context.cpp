@@ -2246,6 +2246,16 @@ auto token_cursor::template_parameters(std::size_t& index,
         if (current.text == ":" && !default_begin) {
             kind_begin = position + 1;
             ++position;
+            // `C: <T> type` would declare a template template parameter.
+            if (position < *close && token_at(position).text == "<") {
+                add_diagnostic("template-template-parameter", diagnostic_severity::error,
+                               token_at(position).span,
+                               "template template parameters are not supported - write this "
+                               "template in Cpp1, or take a type, '" + parsed.name +
+                                   ": type', and pass an instantiated one such as "
+                                   "'std::vector<int>'");
+                return false;
+            }
             continue;
         }
         // Before its `:` or `=`, a parameter is a name and an optional `...`.

@@ -1,0 +1,16 @@
+-1073741824 0 -1073741824
+violation: integer division overflow
+-2147483648
+violation: integer remainder overflow
+0
+violation: integer division overflow
+-2147483648
+violation: integer remainder overflow
+0
+128
+violation: integer division overflow
+-128
+4294967295 0
+violation: integer division overflow
+-9223372036854775808
+done
