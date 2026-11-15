@@ -313,19 +313,24 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - An `inspect` alternative whose value is a list, `is 1 = (a, b);` or
   `is _ = ();`, initializes the result type, `T{a, b}` or `T{}`; upstream emits
   the comma operator.
-- An `inspect` alternative whose value is invalid or does not initialize the
-  result type as a `return` would is skipped, and the next alternative is
-  tested; upstream returns `T{}`, which needs a default constructor, and tests
-  `std::is_convertible_v`, which rejects a prvalue of a type that cannot be
-  moved.
+- An `inspect` alternative's value initializes the result type as
+  `:T = value` does, `T{value}`, so an explicit constructor is called and
+  narrowing is rejected, and a value that does not initialize it is a
+  compile error (a `static_assert`). Only an alternative whose pattern
+  cannot match the subject's type is left out in generic code, with its
+  guard. Upstream tests `std::is_convertible_v`, which rejects an explicit
+  constructor and a prvalue of a type that cannot be moved, and returns
+  `T{}`, which needs a default constructor, for an alternative whose value
+  fails it.
 - In an `inspect` alternative whose value is a function expression with an
   expression body, `is 1 = :(a) = a;`, the `;` ends the alternative too;
   upstream reads the next alternative as part of the function expression.
 - An `inspect` alternative whose value holds a function expression that may
-  capture, or another `inspect`, also in a string interpolation, keeps only
-  its convertibility check, since a requires-expression cannot hold a lambda
-  that captures. Upstream puts the value in `requires{...}`, which GCC
-  rejects outside a template and Clang rejects everywhere.
+  capture or a for-comprehension, also in a string interpolation, has no
+  `static_assert`, since a requires-expression cannot hold a lambda that
+  captures; its initialization of the result type still rejects an invalid
+  value. Upstream puts the value in `requires{...}`, which GCC rejects
+  outside a template and Clang rejects everywhere.
 - When an `inspect` result type is not a simple name (a pointer, reference,
   array, function or multi-word type), its fallback value is
   `std::type_identity_t<T>{}`; upstream emits `return char const*{};` for
@@ -1064,6 +1069,11 @@ these differences.
   `v = T{}`, where upstream writes
   `v = { a, b }` and `v = {}`, which a converting assignment such as
   `operator=: (inout this, n: int)` takes as `0`.
+- A function expression with captures is `mutable` only when its body may
+  change a capture (LANGUAGE.md, "Functions and parameters"), so one that
+  only reads them can be called through an `in` parameter; upstream makes
+  every capturing function expression `mutable`, which a call through a
+  `const` reference rejects.
 - A function expression in a member function with `this`, directly or
   nested in others, captures `[this]` when its text names `this`, a
   non-static data member or a member function with `this` (in an

@@ -87,7 +87,12 @@ main: () = {
 ```
 
 Each alternative becomes its own `if` inside the inspect's lambda, so a
-failed guard falls through. Bindings are references to `__cpp2_expr as T`
+failed guard falls through. An alternative whose patterns cannot match a
+subject of its type (each `is` test is statically `std::false_type`) is left
+out, with its bindings, guard and value, inside an `if constexpr`; an
+alternative whose patterns can match has its guard and value checked, and a
+value that does not initialize the result type is an error (LANGUAGE.md,
+"`inspect` result type"). Bindings are references to `__cpp2_expr as T`
 (`cpp2::impl::bound_value<T>`, which is the subject itself for a template
 `T` and `nonesuch` for a subject that is not a specialization of it), or to
 the subject itself for a concept or a list `A | B`, or to the elements of a
@@ -102,8 +107,8 @@ elements as the pattern has names (`cpp2::impl::destructurable`, in
 subject:
 
 ```cpp
-    if (cpp2::impl::is<int>(__cpp2_expr)) { if constexpr( requires{cpp2::impl::bound_value<int>(__cpp2_expr);} ) if constexpr( !std::is_same_v<CPP2_TYPEOF((cpp2::impl::bound_value<int>(__cpp2_expr))), cpp2::nonesuch_> ) { [[maybe_unused]] auto&& n = cpp2::impl::bound_value<int>(__cpp2_expr); if (cpp2::impl::cmp_less(n,cpp2::impl::zero)) { // ...
-    if (cpp2::impl::is<int>(__cpp2_expr) || cpp2::impl::is<double>(__cpp2_expr)) { // ...
+    if constexpr( !std::is_same_v<decltype(cpp2::impl::is<int>(__cpp2_expr)), std::false_type> ) { if (cpp2::impl::is<int>(__cpp2_expr)) { if constexpr( requires{cpp2::impl::bound_value<int>(__cpp2_expr);} ) if constexpr( !std::is_same_v<CPP2_TYPEOF((cpp2::impl::bound_value<int>(__cpp2_expr))), cpp2::nonesuch_> ) { [[maybe_unused]] auto&& n = cpp2::impl::bound_value<int>(__cpp2_expr); if (cpp2::impl::cmp_less(n,cpp2::impl::zero)) { // ...
+    if constexpr( !std::is_same_v<decltype(cpp2::impl::is<int>(__cpp2_expr)), std::false_type> || !std::is_same_v<decltype(cpp2::impl::is<double>(__cpp2_expr)), std::false_type> ) { if (cpp2::impl::is<int>(__cpp2_expr) || cpp2::impl::is<double>(__cpp2_expr)) { // ...
     // ...
     { if constexpr( cpp2::impl::destructurable<CPP2_TYPEOF(__cpp2_expr), 2> ) { [[maybe_unused]] auto&& [x, y] = __cpp2_expr; if (x == y) { // ...
 ```
@@ -113,7 +118,7 @@ coverage check makes unreachable. So does `where`'s, since its last tuple
 pattern is left out for a subject it cannot take apart:
 
 ```cpp
-    if (cpp2::impl::is(__cpp2_expr, (Light::amber))) { if constexpr( requires (void (&__cpp2_result)(Light)) { __cpp2_result(Light::red); } ) return Light::red; } std::terminate();
+    if constexpr( !std::is_same_v<decltype(cpp2::impl::is(__cpp2_expr, (Light::amber))), std::false_type> ) { if (cpp2::impl::is(__cpp2_expr, (Light::amber))) { static_assert(requires { Light{Light::red}; }, "inspect alternative value does not initialize the result type"); return Light{Light::red}; } } std::terminate();
 ```
 
 Output:

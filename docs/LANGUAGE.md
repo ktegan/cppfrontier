@@ -559,6 +559,26 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   since it is not in scope where the capture is evaluated; the outer
   expression captures it first, `y := y$;`. A capture of `this`, `this$` or
   `this.m$`, is not, as the outer expression captures `this`.
+- **A function expression is `mutable` only when its body may change a
+  capture**, so one that only reads its captures can be called through an
+  `in` parameter (`capture_const_call` port). A capture, or a postfix
+  chain from it through members and dereferences such as `x$.m` or `x$*`,
+  may change when the body assigns or compound-assigns it, applies `++`,
+  `--` or `&` to it, calls it, subscripts it, calls a member function or
+  UFCS function on it, iterates it with a range `for` or a
+  for-comprehension, makes it an `inspect` or pattern-test subject, passes
+  it `move`, `forward`, `inout` or `out`, binds it to an `inout`, `move` or
+  `forward` statement parameter, destructures it, shifts it (`x$ << n`),
+  returns it from a `forward` or `forward_ref` return, returns a chain
+  longer than the capture's name from a `decltype(auto)` return, or passes
+  it as an argument of a call whose every candidate, Cpp2 functions of
+  this translation unit that no Cpp1 code may overload, does not take it
+  `in` or `copy`; a call of a Cpp1 function counts. A capture that a token
+  the expression parser does not place in an expression names counts too.
+  Any other use reads it: an operand of another operator, `is` or `as`, an
+  interpolation, an initializer, a typed value `:T = x$`, a condition, an
+  assignment's value, a returned value, or the capture of a nested function
+  expression. A `==` function expression is never `mutable`.
 - **Virtual functions** may have an expression body. One that deduces its
   return type is `virtual-deduced-return`, since Cpp1 forbids it, and one
   with named returns is `virtual-named-returns`: each class would declare
@@ -807,17 +827,26 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   is `type-subject-value`, and so is a binding or destructuring of the
   `patterns` experiment, `is int as v` or `is (a, b)`, since a type has no
   value. Any other subject is a value.
-- **`inspect` result type.** Each alternative's value converts to the
-  result type, as `:T = value` does (expressions.md), so `-> _`,
+- **`inspect` result type.** Each alternative's value initializes the
+  result type `T` as `:T = value` does (expressions.md), `T{value}`, so
+  explicit constructors are allowed and narrowing is rejected; `-> _`,
   `-> *const _` and `-> void` are `invalid-inspect`, and a list value
   initializes it: `is 1 = (a, b);` is `T{a, b}` and `is _ = ();` is `T{}`.
-  `(x)` is grouping, as everywhere. An alternative whose value does not
-  initialize the result type as a `return` would, which a generic `inspect`
-  may have, is skipped: the next alternative is tested, so the result type
-  needs no default constructor. An `inspect` is generic in a template, and
-  where its subject holds a function expression, an `inspect`, a
-  for-comprehension, `++` or `--`, whose type the Cpp1 code names only
-  through a generic lambda; elsewhere an invalid value is an error.
+  `(x)` is grouping, as everywhere. A value that does not initialize `T` is
+  a compile error: a `static_assert` that the "inspect alternative value
+  does not initialize the result type" where the value holds no function
+  expression that captures and no for-comprehension, which a
+  requires-expression cannot hold, and which outside a template GCC reports
+  as the error of the value itself. An alternative is left out only when its
+  pattern cannot match a subject of its type: an `is` test that is
+  statically `std::false_type`, or for a concept, a type subject or an
+  `inspect constexpr` one that is false; its guard (experiment `patterns`) and value are then not
+  checked. A value pattern holding a function expression that captures may
+  always match. Leaving out takes effect where the `inspect` is generic: in
+  a template, and where its subject holds a function expression, an
+  `inspect`, a for-comprehension, `++` or `--`, whose type the Cpp1 code
+  names only through a generic lambda; elsewhere every alternative's guard
+  and value must be valid for the subject.
 - **`inspect` subject.** The subject is evaluated once, before the
   alternatives, and the temporaries it creates live until the full-expression
   holding the `inspect` ends, so a subject that refers into one, as

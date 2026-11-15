@@ -234,9 +234,11 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
 
 ## Function expressions
 
-- **Captures are always `mutable`.** A capture may be changed by a non-const
-  member call (`rng$()`) that cannot be told apart from a const one, so a
-  capturing function expression is `mutable` whether or not it writes one.
+- **`mutable` when a capture may change.** A member call (`rng$()`,
+  `v$.size()`) cannot be told const from non-const without the capture's
+  type, so it counts as a change, and so does every use the rule in
+  LANGUAGE.md ("Functions and parameters") does not know to be a read; the
+  function expression is then `mutable`.
 - **Calls through a function expression** see its parameters when it is
   called where it appears or through an object of a deduced type that it
   initializes, `f := :(inout t: T) = ...`. Through any other object, as
@@ -256,10 +258,13 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   literal, a function expression, or one starting with `-`, `+` or `!` is a
   value, and anything else is a type-id, so a variable is written `x is (y)`.
 - **Alternatives.** Each `inspect` alternative is guarded by
-  `if constexpr (requires ...)`, which tests that its value initializes the
-  result type as a `return` does, so a generic `inspect` skips alternatives
-  that are invalid for the subject's type, and an ill-formed alternative
-  takes the same path (#433): the next alternative is tested.
+  `if constexpr`, which tests that its pattern can match a subject of the
+  subject's type (its `is` test is not statically `std::false_type`), so a
+  generic `inspect` leaves out the alternatives whose patterns cannot
+  apply, with their guards and values. An alternative whose pattern can
+  apply and whose value does not initialize the result type, `T{value}`,
+  is a compile error, a `static_assert` where the value holds no capturing
+  lambda (LANGUAGE.md, "`inspect` result type").
 
 ## Metafunctions
 

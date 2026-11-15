@@ -67,6 +67,7 @@ add_library(cppfrontier
   src/generated_members.cpp
   src/known_types.cpp
   src/safety.cpp
+  src/capture_changes.cpp
   src/lowering.cpp
   src/lowering_detail.cpp
   src/cpp1_expression_renderer.cpp
