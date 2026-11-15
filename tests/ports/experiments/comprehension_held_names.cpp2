@@ -1,0 +1,37 @@
+// Experiment comprehension: a local or statement parameter initialized by a
+// comprehension is a view that refers to the names the comprehension
+// mentions, as does a copy of one, also captured, so a later mention of one of
+// them is not its last use while the view is still used.
+// flags: -experiment=comprehension
+#include <iostream>
+#include <string>
+#include <vector>
+
+size_of: (copy s: std::string) -> std::size_t = s.size();
+count_of: (copy v: std::vector<int>) -> std::size_t = v.size();
+
+main: () = {
+    v: std::vector<int> = (1, 2);
+    s: std::string = "abc";
+    ys := for v do (x) yield s + std::to_string(x);
+    copied := ys;
+    std::cout << size_of(s) << count_of(v) << "\n";
+    for ys do (y) std::cout << y << " ";
+    for copied do (y) std::cout << y << " ";
+    std::cout << "\n";
+
+    w: std::vector<int> = (3, 4);
+    (copy zs := for w do (x) yield x * 2) {
+        std::cout << count_of(w) << "\n";
+        for zs do (z) std::cout << z << " ";
+        std::cout << "\n";
+    }
+
+    t: std::string = "t";
+    u: std::vector<int> = (5, 6);
+    pairs := for u do (a) for (7, 8) do (b) yield t + std::to_string(a + b);
+    show := :() = { for pairs$ do (p) std::cout << p << " "; };
+    std::cout << size_of(t) << count_of(u) << "\n";
+    show();
+    std::cout << "\n";
+}
