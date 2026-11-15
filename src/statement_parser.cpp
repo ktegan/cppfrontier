@@ -1922,19 +1922,11 @@ auto block_parser::parse_statement_parameters(const token& current) -> step {
         // The type, for `name: type =`, ends at the top-level `=`.
         auto equals = name_end;
         if (separator == ":") {
-            auto angles = 0;
-            auto groups = 0;
-            for (++equals; equals < close; ++equals) {
-                const auto& value = tokens[equals].text;
-                if (value == "(" || value == "[") ++groups;
-                else if (value == ")" || value == "]") --groups;
-                else if (value == "<") ++angles;
-                else if (value == ">") --angles;
-                else if (groups == 0 && angles == 0 &&
-                         (value == "=" || value == "==" || value == ",")) {
-                    break;
-                }
-            }
+            equals = find_top_level(tokens, name_end + 1, close, angle_rule::type,
+                [&](std::size_t at) {
+                    const auto& value = tokens[at].text;
+                    return value == "=" || value == "==" || value == ",";
+                });
             // `name: type` cannot begin an expression, so this is a statement
             // parameter missing its initializer.
             if (equals >= close || (tokens[equals].text != "=" && tokens[equals].text != "==")) {
@@ -1956,13 +1948,8 @@ auto block_parser::parse_statement_parameters(const token& current) -> step {
                                    "a statement parameter is an object, declared 'name := value' "
                                    "or 'name: type = value', not an alias with '=='");
         }
-        auto end = equals + 1;
-        for (auto groups = 0; end < close; ++end) {
-            const auto& value = tokens[end].text;
-            if (value == "(" || value == "[" || value == "{") ++groups;
-            else if (value == ")" || value == "]" || value == "}") --groups;
-            else if (groups == 0 && value == ",") break;
-        }
+        const auto end = find_top_level(tokens, equals + 1, close, angle_rule::expression,
+            [&](std::size_t at) { return tokens[at].text == ","; });
         if (end == equals + 1) return step::unhandled;
         auto value = parameter{};
         if (!context.parse_parameter_range(head, separator == ":" ? equals : name_end, value)) {

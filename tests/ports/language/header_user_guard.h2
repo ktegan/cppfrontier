@@ -1,0 +1,11 @@
+// The header that header_user_guard.cpp2 includes after defining its guard
+// macro, so that none of it is compiled there: its own `#ifndef` guard
+// encloses every piece of its Cpp2 declarations, the definitions included.
+#ifndef HEADER_USER_GUARD
+#define HEADER_USER_GUARD
+counter: type = {
+    public n: int = 0;
+    bump: (inout this) -> int = { n++; return n; }
+}
+shared: () -> int = 4;
+#endif

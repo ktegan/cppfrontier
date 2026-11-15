@@ -1,0 +1,35 @@
+// An `@interface` or `@polymorphic_base` type may have bases, such as another
+// `@interface`: a base is not a data object. In an interface with a base, an
+// `override this` function overrides, and one without a specifier is a new
+// pure virtual function.
+shape: @interface type = {
+    area: (this) -> int;
+}
+named_shape: @interface type = {
+    this: shape;
+    name: (this) -> std::string;
+    area: (override this) -> int;
+}
+counted: @polymorphic_base type = {
+    this: shape;
+    count: (virtual this) -> int = 4;
+}
+square: type = {
+    this: named_shape;
+    side: int = 3;
+    area: (override this) -> int = side * side;
+    name: (override this) -> std::string = "square";
+}
+box: type = {
+    this: counted;
+    area: (override this) -> int = 6;
+}
+main: () = {
+    s: square = ();
+    b: box = ();
+    n: * const named_shape = s&;
+    p: * const shape = s&;
+    c: * const counted = b&;
+    q: * const shape = b&;
+    std::cout << n*.name() << " " << p*.area() << " " << c*.count() << " " << q*.area() << "\n";
+}

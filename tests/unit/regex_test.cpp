@@ -94,9 +94,46 @@ TEST_CASE("@regex reports invalid patterns and initializers", "[regex]") {
           "Regular expression must have an initializer.");
     CHECK(message("t: @regex type = { regex: std::string = std::string(); }\n") ==
           "Unknown string format 'std::string()'");
+    CHECK(message("t: @regex type = { regex := \"a\\d\"; }\n") ==
+          "'\\d' is not an escape sequence of a string literal; write '\\\\d' for the pattern "
+          "'\\d', or use a raw string literal R\"(...)\"");
+    CHECK(message("t: @regex type = { regex := \"\\x\"; }\n") ==
+          "the escape sequence '\\x' in this string needs hex digits for a value of at most 0xff");
+    CHECK(message("t: @regex type = { regex := \"\\u12\"; }\n") ==
+          "the escape sequence '\\u' in this string needs 4 hex digits naming a character");
     // Only `regex` and `regex_*` members are replaced.
     CHECK(message("t: @regex type = { pattern := R\"(a)\"; }\n") ==
           "a type-scope object must have a declared type");
+}
+
+TEST_CASE("@regex decodes the escapes of an ordinary string literal pattern", "[regex][runtime]") {
+    const auto result = cppfrontier::translator{}.translate_source(R"cpp2(m: @regex type = {
+    regex_digit := "a\\d";
+    regex_raw := R"(a\d)";
+    regex_tab := "x\ty";
+    regex_hex := "\x41+";
+    regex_quote := "\"q\"";
+    regex_slash := "a\\\\b";
+    regex_octal := "\101\060";
+    regex_euro := "\u20AC";
+}
+main: () = {
+    r: m = ();
+    std::cout << r.regex_digit.match("a7").matched << r.regex_digit.match("ad").matched
+              << r.regex_raw.match("a7").matched << r.regex_tab.match("x\ty").matched
+              << r.regex_hex.match("AAA").matched << r.regex_quote.match("\"q\"").matched
+              << r.regex_slash.match("a\\b").matched << r.regex_octal.match("A0").matched
+              << r.regex_euro.match("\u20AC").matched << "\n";
+    std::cout << r.regex_digit.to_string() << " " << r.regex_slash.to_string() << "\n";
+}
+)cpp2");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    INFO(result.cpp1);
+    REQUIRE_FALSE(result.has_errors());
+    const auto ran = run_program(result.cpp1, "regex-escapes");
+    INFO(ran.output);
+    REQUIRE(ran.exit_status == 0);
+    CHECK(ran.output == "101111111\na\\d a\\\\b\n");
 }
 
 TEST_CASE("next is an ordinary name outside a loop's next clause", "[regex][statements]") {

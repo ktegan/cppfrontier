@@ -2064,8 +2064,8 @@ auto make_virtual_destructor(const ir_declaration& type) -> ir_declaration {
     return destructor;
 }
 
-// `@interface`: public pure virtual functions only, a default constructor,
-// protected copy and move, and a virtual destructor. With `default_bodies`
+// `@interface`: bases, public pure virtual functions only, a default
+// constructor, protected copy and move, and a virtual destructor. With `default_bodies`
 // (experiment `interface-defaults`), a function with a body is virtual with
 // that body as its default, and the default constructor is protected when no
 // function is pure, so the type is still not instantiable.
@@ -2077,7 +2077,10 @@ auto apply_interface(ir_program& program, ir_declaration& declaration,
     };
     auto has_destructor = false;
     auto has_pure_function = false;
+    const auto has_base = std::any_of(declaration.members.begin(), declaration.members.end(),
+                                      is_base_member);
     for (auto& member : declaration.members) {
+        if (is_base_member(member)) continue;
         if (is_instance_object(member)) {
             error(member, "interface-data-member", "interfaces may not contain data objects");
             continue;
@@ -2098,9 +2101,12 @@ auto apply_interface(ir_program& program, ir_declaration& declaration,
             error(member, "interface-function-access", "interface functions must be public");
         }
         member.access = access_kind::public_access;
-        // An interface has no base, so `override` and `final` also mean virtual.
+        // Without a base, `override` and `final` also mean virtual.
         if (!member.parameters.empty() && member.parameters.front().name == "this") {
-            member.parameters.front().this_specifier = virtual_specifier::virtual_function;
+            auto& specifier = member.parameters.front().this_specifier;
+            if (!has_base || specifier == virtual_specifier::none) {
+                specifier = virtual_specifier::virtual_function;
+            }
         }
         else if (receiver(member) == nullptr && (default_bodies || !has_body)) {
             error(member, "interface-function-this",
@@ -3626,21 +3632,15 @@ auto find_metafunction(std::string_view name, const experiment_set& experiments)
 
 // A name a metafunction generated (in `generated_by`, with that metafunction)
 // is reserved for it: another member may have the name only when both are
-// functions that overload, as two generated functions, operators and
-// constructors do.
+// functions, which overload, and the name does not begin with `_`, as the
+// implementation's own names do.
 auto check_generated_names(const ir_declaration& type,
                            const std::map<std::string, std::string, std::less<>>& generated_by,
                            std::vector<diagnostic>& diagnostics) -> void {
-    const auto overloads = [](const ir_declaration& member) {
-        return member.name.starts_with("operator") ||
-            member.special_member != ir_declaration::special_member_kind::none;
-    };
     const auto clash = [&](const ir_declaration& a, const ir_declaration& b) {
         if (!a.is_generated && !b.is_generated) return false;
-        if (a.kind != declaration_kind::function || b.kind != declaration_kind::function) {
-            return true;
-        }
-        return a.is_generated != b.is_generated && !overloads(a) && !overloads(b);
+        return a.kind != declaration_kind::function || b.kind != declaration_kind::function ||
+            a.name.starts_with('_');
     };
     for (const auto& [name, metafunction] : generated_by) {
         auto named = std::vector<const ir_declaration*>{};
@@ -3924,6 +3924,16 @@ auto apply_reflection(ir_program input, const experiment_set& experiments) -> re
                 "increment-parameters", diagnostic_severity::error, value.span,
                 "an " + value.name + " must have a single 'inout' parameter; its postfix form "
                 "is generated"});
+        }
+        // `&&`, `||` and `,` would lose their sequencing and short-circuiting,
+        // and unary `&` its built-in meaning.
+        if (value.kind == declaration_kind::function &&
+            (value.name == "operator&&" || value.name == "operator||" ||
+             value.name == "operator," ||
+             (value.name == "operator&" && value.parameters.size() < 2))) {
+            result.diagnostics.push_back({
+                "operator-overload", diagnostic_severity::error, value.span,
+                "overloading '" + value.name + "' is not allowed"});
         }
         if (auto message = comparison_return_error(value); !message.empty()) {
             result.diagnostics.push_back({

@@ -1,5 +1,6 @@
 #include <catch2/catch_all.hpp>
 #include <cppfrontier/source.hpp>
+#include <cppfrontier/translator.hpp>
 
 TEST_CASE("mixed source preserves side-by-side boundaries", "[source][model]") {
     const auto source = cppfrontier::source_text::from_bytes("#include <iostream>\nmain: () = { }\nint cpp1();\n");
@@ -467,6 +468,23 @@ TEST_CASE("a leading UTF-8 byte order mark is skipped", "[source][model][review]
     CHECK(source.text_between({1, 1}, {1, 5}) == "main");
 }
 
+TEST_CASE("a CR that no LF follows ends a line", "[source][model]") {
+    const auto text = std::string{"// comment\rmain: () = {\r\n    x := 1; // x\r    _ = x;\r}\r"};
+    const auto source = cppfrontier::source_text::from_bytes(text);
+    REQUIRE(source.lines().size() == 5);
+    CHECK(source.lines()[0].category == cppfrontier::source_category::comment);
+    CHECK(source.lines()[1].category == cppfrontier::source_category::cpp2);
+    CHECK(source.lines()[3].text == "    _ = x;");
+    CHECK(source.data().size() == text.size());
+    const auto result = cppfrontier::translator{}.translate_source(text);
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    CHECK(result.cpp1.find("#line 2 ") != std::string::npos);
+    CHECK(result.cpp1.find("    auto x {1};\n    static_cast<void>(cpp2::move(x));\n}") !=
+          std::string::npos);
+}
+
 TEST_CASE("a Cpp1 closer that matches no opener does not cancel a later opener on its line",
           "[source][model][cpp1][hunt]") {
     const auto source = cppfrontier::source_text::from_bytes(
@@ -476,4 +494,57 @@ TEST_CASE("a Cpp1 closer that matches no opener does not cancel a later opener o
     for (const auto& line : source.lines()) {
         CHECK(line.category == cppfrontier::source_category::cpp1);
     }
+}
+
+TEST_CASE("conditional branches and pragma push regions enclose the lines between their "
+          "directives", "[source][model][preprocessor][hunt]") {
+    const auto source = cppfrontier::source_text::from_bytes(
+        "#if A\n"                                       // 1
+        "f: () = { }\n"                                 // 2
+        "#elif B\n"                                     // 3
+        "#pragma GCC diagnostic push\n"                 // 4
+        "#pragma GCC diagnostic ignored \"-Wx\"\n"      // 5
+        "#pragma pack(push, 1)\n"                       // 6
+        "g: () = { }\n"                                 // 7
+        "#pragma pack(pop)\n"                           // 8
+        "#pragma GCC diagnostic pop\n"                  // 9
+        "#else\n"                                       // 10
+        "#pragma clang diagnostic push\n"               // 11
+        "#endif\n"                                      // 12
+        "h: () = { }\n");                               // 13
+    const auto found = cppfrontier::find_directive_regions(source);
+    const auto chain = [&](std::size_t line) {
+        auto openings = std::vector<std::vector<std::uint32_t>>{};
+        for (const auto region : found.chains[found.line_chains[line - 1]]) {
+            openings.push_back(found.regions[region].opening);
+        }
+        return openings;
+    };
+    using lines = std::vector<std::vector<std::uint32_t>>;
+    CHECK(chain(2) == lines{{1}});
+    CHECK(chain(7) == lines{{1, 3}, {4, 5}, {6}});
+    // A push whose pop is in another branch is not a region.
+    CHECK(chain(11) == lines{{1, 3, 10}});
+    CHECK(chain(13).empty());
+    const auto& region = found.regions[found.chains[found.line_chains[6]][1]];
+    CHECK(region.closing == 9);
+    CHECK(region.end == 9);
+    CHECK(found.regions[found.chains[found.line_chains[1]][0]].closing == 12);
+    CHECK(found.regions[found.chains[found.line_chains[1]][0]].end == 3);
+}
+
+TEST_CASE("generated declarations precede a pragma push region open at the first code line "
+          "unless no code follows it", "[source][model][preprocessor][hunt]") {
+    const auto partial = cppfrontier::source_text::from_bytes(
+        "#include <vector>\n"
+        "#pragma GCC diagnostic push\n"
+        "f: () = { }\n"
+        "#pragma GCC diagnostic pop\n"
+        "g: () = { }\n");
+    CHECK(cppfrontier::code_begin_index(partial) == 1);
+    const auto whole = cppfrontier::source_text::from_bytes(
+        "#pragma GCC diagnostic push\n"
+        "f: () = { }\n"
+        "#pragma GCC diagnostic pop\n");
+    CHECK(cppfrontier::code_begin_index(whole) == 1);
 }

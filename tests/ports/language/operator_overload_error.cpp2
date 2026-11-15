@@ -1,0 +1,26 @@
+// Overloading `&&`, `||` or `,` would lose their short-circuiting and
+// sequencing, and overloading unary `&` the built-in address-of, so each is
+// an error, member or not. Binary `&` may be overloaded. Upstream bans the
+// same set; it rejects a member `operator,` as an invalid statement and reads
+// a non-member one as Cpp1.
+// expect-error: (15,5): error: overloading 'operator&&' is not allowed
+// expect-error: (16,5): error: overloading 'operator||' is not allowed
+// expect-error: (17,5): error: overloading 'operator&' is not allowed
+// expect-error: (19,5): error: overloading 'operator,' is not allowed
+// expect-error: (21,1): error: overloading 'operator&&' is not allowed
+// expect-error: (22,1): error: overloading 'operator||' is not allowed
+// expect-error: (23,1): error: overloading 'operator&' is not allowed
+// expect-error: (25,1): error: overloading 'operator,' is not allowed
+flag: type = {
+    operator&&: (this, that) -> bool = true;
+    operator||: (this, that) -> bool = true;
+    operator&: (this) -> int = 0;
+    operator&: (this, that) -> int = 1;
+    operator,: (this, that) -> bool = true;
+}
+operator&&: (a: flag, b: int) -> bool = true;
+operator||: (a: flag, b: int) -> bool = true;
+operator&: (a: flag) -> int = 0;
+operator&: (a: flag, b: int) -> int = 1;
+operator,: (a: flag, b: int) -> bool = true;
+main: () = { }

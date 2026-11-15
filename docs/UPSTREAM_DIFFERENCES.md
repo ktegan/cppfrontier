@@ -487,6 +487,15 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   overflows its stack on brackets nested a few thousand levels deep. Declarations defined ahead of those that name them also nest
   at most 256 levels deep; upstream emits them in source order, where the
   Cpp1 compiler rejects the uses before them.
+- A non-member `operator,: (a: X, b: X) -> bool = true;` is a Cpp2
+  declaration, and overloading `,` is `operator-overload`, as overloading
+  `&&`, `||` or unary `&` is for both translators. Upstream reads the line
+  as Cpp1 and passes it through, and rejects a member `operator,` as an
+  invalid statement.
+- A template template parameter, `C: <T> type`, is
+  `template-template-parameter` ("template template parameters are not
+  supported"). Upstream drops the `<T>` and declares `typename C`, so a use
+  such as `C<int>` does not compile.
 - A namespace, type or type template parameter named `cpp2` or `std`, other
   than a namespace with a body at file scope, is `reserved-namespace-name`; upstream
   emits it, and the `cpp2::` and `std::` names of the code it hides do not
@@ -948,7 +957,8 @@ these differences.
 - An `inout` statement parameter's initializer is never moved; upstream emits
   the ill-formed `auto& t{cpp2::move(x)}`.
 - A mention of an `in`, `inout` or `forward` statement parameter, or of a
-  local whose type is visibly a reference (`r: cpp1_ref<T> = s;`), is a use
+  local or statement parameter whose type is visibly a reference
+  (`r: cpp1_ref<T> = s;`, `(copy r: cpp1_ref<T> = s)`), is a use
   of the names its initializer mentions, so `(x := s) { sink(s); look(x); }`
   does not move `s`; upstream moves it, and `look(x)` reads a moved-from
   value.
@@ -1155,11 +1165,16 @@ these differences.
   from a `<=>` that is not defaulted.
 - The default constructor `@value` generates is not `explicit`, so an array of
   values can be list-initialized; upstream's is `explicit`.
-- In a type that applies a metafunction, a member that shares a name a
-  metafunction generates (`to_string`, `hash`, `is_A`, `as_A`, the type's own
-  name, ...) is `metafunction-reserved-name`; only overloads of generated
-  functions, operators and constructors may share one. Upstream reserves only
-  `@flag_enum`'s names and lets the others reach Cpp1.
+- An `@interface` may have a base, such as another `@interface`; upstream
+  counts a base as a data object and rejects it ("interfaces may not contain
+  data objects").
+- In a type that applies a metafunction, a data member, type or enumerator
+  that shares a name a metafunction generates (`to_string`, `hash`, `is_A`,
+  `as_A`, the type's own name, ...), or any member named like a generated
+  `_` name, is `metafunction-reserved-name`; a written function may
+  overload a generated function. Upstream reserves only `@enum`'s
+  `operator=` and `operator<=>` and `@flag_enum`'s names, a function too,
+  and lets the others reach Cpp1.
 - `@struct`, `@basic_value` and the `@value` family reject an `override this`
   or `final this` function, which is virtual (metafunctions.md: "not
   polymorphic"); upstream rejects only `virtual this`.
@@ -1215,6 +1230,11 @@ these differences.
   with a flag rather than upstream's `cpp2::regex::make_on_return` guard.
 - A `@regex` member's raw string may have a delimiter, `R"d(...)d"`, so a
   pattern can hold `)"`; upstream reports an unknown string format.
+- A `@regex` pattern written as an ordinary string literal has its escape
+  sequences decoded before it is parsed, so `"a\\d"` is the pattern `a\d`
+  (a digit) and `"x\ty"` holds a tab, and an escape that a string literal
+  cannot hold, such as `"a\d"`, is an error. Upstream parses the literal's
+  text as written, so `"a\\d"` matches a backslash and a `d`.
 - `@regex` diagnoses groups nested more than 256 levels deep, the limit on
   brackets in source; upstream overflows its stack.
 - `@regex` diagnoses two members with one name; upstream diagnoses only two
@@ -1325,7 +1345,10 @@ these differences.
   also through a namespace alias, which is diagnosed when the type is outside the scopes that enclose the
   `@autodiff` type. A `float` or `longdouble` is active, as a `double` is,
   with a derivative of the active type, where upstream treats a `float` as
-  passive. A UFCS call `x.f(args)` of a function that `x`'s type does not
+  passive. A deduced local initialized with a floating-point value that
+  depends on no active variable, such as `1e2` or `one()` for a declared
+  `one: () -> double`, has a derivative, where upstream treats it as passive.
+  A UFCS call `x.f(args)` of a function that `x`'s type does not
   have is differentiated as `f(x, args)`. The derivative type of a type that
   copies or moves, such as a `@value` or `@struct` type, copies or moves
   memberwise, so a copy `q := p` is differentiated, where upstream's
@@ -1496,6 +1519,14 @@ these differences.
   at the `#if`, and only the first branch's set the depth after the
   `#endif`, as if it were taken. Upstream counts every branch, and counts once when every
   branch, `#else` included, opens the same number.
+- Each piece of a Cpp2 declaration in an `#if`/`#ifdef`/`#ifndef`/`#elif`/`#else`
+  branch or a `#pragma` push region, such as `#pragma GCC diagnostic push`, is
+  emitted inside copies of the directives that enclose it, and a region that
+  encloses all code, such as a `.h2` header's own guard, encloses the
+  definitions too. Upstream emits the forward declarations and definitions
+  outside them, so `#if 1 f #else f #endif` defines `f` twice, a function in
+  `#ifdef UNDEFINED` is still defined, and a `.h2` whose guard macro is
+  already defined still defines its functions.
 - A line that declares a qualified name as Cpp2, `a::b: namespace = { }` or
   `a::f: () -> int = 6;`, is Cpp2 and diagnosed (`qualified-declaration-name`);
   upstream copies the first as a Cpp1 line, which does not compile, and
@@ -1512,6 +1543,8 @@ these differences.
   `@value S: type = { }`, is Cpp2, where the misplaced metafunction is
   reported; upstream reads it as Cpp1, which does not compile.
 - A leading UTF-8 byte order mark is skipped; upstream reads the file as Cpp1.
+- A CR that no LF follows ends a line, as in Cpp1; upstream reads a file
+  with CR line breaks as a single line, and copies it as one Cpp1 line.
 - `#include "x.h2"` after a block comment, or followed by a comment, spaces
   or the carriage return of a CRLF line, includes `x.h`; upstream changes the
   line only when it ends with `.h2"`.

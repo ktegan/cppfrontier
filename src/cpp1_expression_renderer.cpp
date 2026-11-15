@@ -2097,8 +2097,7 @@ private:
         // `xs...[0]` indexes a pack (C++26), which is not a subscript.
         if (token(node.op - 1) == "...") return unchecked_subscript(node);
         const auto& index = node.children[1];
-        const auto literal = index.kind == expression_kind::literal &&
-            index.last == index.first + 1 && is_integer_literal(token(index.first));
+        const auto literal = is_integer_literal_node(index);
         return std::string{literal ? "CPP2_ASSERT_IN_BOUNDS_LITERAL(" : "CPP2_ASSERT_IN_BOUNDS("} +
             macro_argument(receiver(node.children.front())) + ", " +
             macro_argument(render(index)) + ")";
@@ -2143,10 +2142,14 @@ private:
         return is_cpp2_support_name(name, options_.experiments);
     }
 
+    [[nodiscard]] auto is_integer_literal_node(const expression& node) const -> bool {
+        return node.kind == expression_kind::literal && node.last == node.first + 1 &&
+            is_integer_literal(token(node.first));
+    }
+
     auto checked_denominator(std::string_view numerator, const expression& denominator,
                              std::string_view text) -> std::string {
-        const auto literal = denominator.kind == expression_kind::literal &&
-            denominator.last == denominator.first + 1 && is_integer_literal(token(denominator.first));
+        const auto literal = is_integer_literal_node(denominator);
         return std::string{literal ? "CPP2_ASSERT_NOT_ZERO_LITERAL" : "CPP2_ASSERT_NOT_ZERO"} +
             "(CPP2_TYPEOF(" + macro_argument(std::string{numerator}) + ")," +
             macro_argument(std::string{text}) + ")";
@@ -2267,9 +2270,11 @@ private:
 
     // `a + b - c` on known integers is `cpp2::checked_sub(cpp2::checked_add(a, b), c)`,
     // folding from the left. An operand that is not a known integer, and the
-    // operators after it, keep the plain operator; `/` and `%` keep their
-    // division check and leave the result a known integer. A chain of
-    // literals alone is a constant and is left unchanged.
+    // operators after it, keep the plain operator. `/` and `%` are
+    // `cpp2::checked_div` and `cpp2::checked_mod`, which check `MIN / -1`, around
+    // the division check; with an integer literal divisor, which is not `-1`,
+    // they keep the plain operator and the result stays a known integer. A
+    // chain of literals alone is a constant and is left unchanged.
     auto render_checked_arithmetic(const expression& node, const std::vector<std::string>& texts)
         -> std::optional<std::string> {
         const auto level = binary_operator(*tokens_, node, 1);
@@ -2289,16 +2294,18 @@ private:
         for (auto index = std::size_t{1}; index < node.children.size(); ++index) {
             const auto op = binary_operator(*tokens_, node, index);
             const auto& operand = node.children[index];
-            if (result_known && known[index] && (op == "+" || op == "-" || op == "*")) {
-                result = std::string{op == "+" ? "cpp2::checked_add(" : op == "-"
-                    ? "cpp2::checked_sub(" : "cpp2::checked_mul("} + result + ", " +
-                    operator_line_breaks(node, index) + texts[index] + ")";
-                checked = true;
-                continue;
-            }
             auto text = texts[index];
             if ((op == "/" || op == "%") && options_.check_division_by_zero && !options_.constant) {
                 text = checked_denominator(result, operand, text);
+            }
+            const auto divides = (op == "/" || op == "%") && !is_integer_literal_node(operand);
+            if (result_known && known[index] && (op == "+" || op == "-" || op == "*" || divides)) {
+                result = std::string{op == "+" ? "cpp2::checked_add(" : op == "-"
+                    ? "cpp2::checked_sub(" : op == "*" ? "cpp2::checked_mul("
+                    : op == "/" ? "cpp2::checked_div(" : "cpp2::checked_mod("} + result + ", " +
+                    operator_line_breaks(node, index) + text + ")";
+                checked = true;
+                continue;
             }
             result += leading(node.children[index - 1].last) + op + leading(operand.first) + text;
             result_known = result_known && known[index];
@@ -2366,14 +2373,16 @@ private:
             }
         }
         auto texts = std::vector<std::string>{render_lvalue(target), render(value)};
-        if (options_.check_arithmetic && (op == "+=" || op == "-=" || op == "*=") &&
-            known_integer(target) && known_integer(value)) {
-            return std::string{op == "+=" ? "cpp2::checked_add_assign(" : op == "-="
-                ? "cpp2::checked_sub_assign(" : "cpp2::checked_mul_assign("} + texts[0] + ", " +
-                texts[1] + ")";
-        }
         if (options_.check_division_by_zero && (op == "/=" || op == "%=")) {
             texts[1] = checked_denominator(texts[0], value, texts[1]);
+        }
+        const auto divides = (op == "/=" || op == "%=") && !is_integer_literal_node(value);
+        if (options_.check_arithmetic && (op == "+=" || op == "-=" || op == "*=" || divides) &&
+            known_integer(target) && known_integer(value)) {
+            return std::string{op == "+=" ? "cpp2::checked_add_assign(" : op == "-="
+                ? "cpp2::checked_sub_assign(" : op == "*=" ? "cpp2::checked_mul_assign("
+                : op == "/=" ? "cpp2::checked_div_assign(" : "cpp2::checked_mod_assign("} +
+                texts[0] + ", " + texts[1] + ")";
         }
         // `v = (1, 2)` assigns a braced initializer list, or `T{1, 2}` to an
         // object declared `v: T` of a Cpp2 type assigned from itself, whose
