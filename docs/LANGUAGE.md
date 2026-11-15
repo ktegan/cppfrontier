@@ -655,8 +655,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   of `,` and the built-in address-of. Binary `&` may be overloaded.
 - **Comparison operators**, member or not, have their return type checked:
   `==` to `>=` declare `-> bool`, and `<=>` is deduced or a `std::` ordering
-  category (`comparison-return-type`). An `==` or `<=>` without a body is
-  memberwise, so the Cpp1 body `= default;` is `comparison-default`. A `<=>`
+  category (`comparison-return-type`). A member `==` or `<=>` without a body is
+  memberwise, so the Cpp1 body `= default;` is `comparison-default`; a
+  non-member one needs a body (`missing-function-body`). A `<=>`
   from `that` without a body also gives the memberwise `==` from `that`
   unless one is written, also when an `==` from another type is.
 - **`==` functions** with side effects are left to the Cpp1 constexpr rules.

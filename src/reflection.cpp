@@ -4036,20 +4036,21 @@ auto apply_reflection(ir_program input, const experiment_set& experiments) -> re
                          std::make_move_iterator(declarations.before.end()));
     }
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
-        // A function the source declares without a body is virtual, or
-        // defaultable as Cpp1's `= default`.
+        // A function the source declares without a body is virtual, or a
+        // member defaultable as Cpp1's `= default`.
         if (value.kind == declaration_kind::function && value.body.empty() &&
             std::binary_search(declared_functions.begin(), declared_functions.end(),
                                value.symbol) &&
-            !value.function_statements && value.name != "operator==" &&
-            value.name != "operator<=>" &&
+            !value.function_statements &&
+            ((value.name != "operator==" && value.name != "operator<=>") ||
+             value.scope != declaration_scope::type_scope) &&
             (value.parameters.empty() ||
              (value.parameters.front().this_specifier != virtual_specifier::virtual_function &&
               value.parameters.front().this_specifier != virtual_specifier::override_function))) {
             result.diagnostics.push_back({
                 "missing-function-body", diagnostic_severity::error, value.span,
                 "a function must have a body ('=' initializer), unless it is virtual (has a "
-                "'virtual this' parameter) or is defaultable (operator== or operator<=>)"});
+                "'virtual this' parameter) or is a defaultable member (operator== or operator<=>)"});
         }
         // Contracts are checked in a body, so a pure virtual or defaulted
         // function would drop them.
