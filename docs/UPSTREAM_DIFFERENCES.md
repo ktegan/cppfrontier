@@ -20,8 +20,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 
 ### Templates and dependent names
 
-- The `type` marker works wherever a type-id may appear, not only in a template
-  argument: `sizeof(type T::x)`, `x as type T::x`, `:type T::x = v`,
+- The `type` marker, which upstream does not accept, works wherever a type-id
+  may appear: a template argument, `sizeof(type T::x)`, `x as type T::x`, `:type T::x = v`,
   `(type T::x)()` and declared or parameter types all lower to
   `typename T::x`. It also works before a `decltype` scope,
   `std::tuple<type decltype(Ts())::value_type...>`, which upstream does not
