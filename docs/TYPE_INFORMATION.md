@@ -55,8 +55,9 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   the parameter is. A last use passed to a non-const lvalue reference
   parameter (`std::exchange(x, 0)`, an `inout` parameter of a function
   expression called through a `std::function`) does not compile; one moved
-  (not forwarded) into an `inout` parameter of a function or constructor
-  declared here is `inout-last-use`; the
+  into an `inout` parameter of a function or constructor declared here is
+  `inout-last-use`, as is one forwarded there whose type is not visibly a
+  reference, a type parameter or a member type of a specialization; the
   candidates are those viable for the argument count, so a type with a copy
   constructor hides an `inout` converting constructor's last use. A later mention (`_ = x;`) is
   the workaround. The `move-only-to-known-callees`
@@ -256,7 +257,10 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   non-const without the capture's type, so it counts as a change. So does
   passing it to a call unless every candidate is a Cpp2 function of this
   translation unit, which no Cpp1 code may overload, taking it `in` or
-  `copy` (`std::size(v$)` counts), and every other use the rule in
+  `copy` (`std::size(v$)` counts), initializing from it an object of a
+  type that may refer to it (any but a deduced, fundamental or pointer type
+  or a callee's type parameter: `std::string` counts, as `std::span<int>`
+  must), and every other use the rule in
   LANGUAGE.md ("A function expression is `mutable` only when ...") does not
   know to be a read; the function expression is then `mutable`.
 - **Calls through a function expression** see its parameters when it is
@@ -302,8 +306,9 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   error.
 - **Members a generated assignment sets.** `generated-assignment-member`
   reports a member whose type is spelled `const T`, `cpp1_ref<T>` or
-  `cpp1_rvalue_ref<T>`; through an alias, even one declared here, the
-  member gets the Cpp1 error. A member set from a one-value default
+  `cpp1_rvalue_ref<T>`, or names an alias declared here of one; through a
+  Cpp1 alias or a type template parameter the member gets the Cpp1 error,
+  or for a reference is assigned through. A member set from a one-value default
   `m: M = (x)` is assigned `x` or `M{x}` as `std::is_assignable_v` decides
   in the Cpp1 compile (`cpp2::impl::assign_braced`).
 

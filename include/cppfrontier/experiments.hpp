@@ -67,8 +67,8 @@ inline constexpr auto all_experiments = std::array{
                "an underlying type that do not convert implicitly",
                "none"},
     experiment{"checked-arithmetic",
-               "lowers +, -, *, unary -, +=, -=, *=, ++ and -- on known integers to "
-               "cpp2::checked_* helpers that terminate on overflow",
+               "lowers +, -, *, /, %, unary -, +=, -=, *=, /=, %=, ++ and -- on known integers "
+               "to cpp2::checked_* helpers that terminate on overflow, MIN / -1 included",
                "none"},
     experiment{"delegate",
                "adds the @delegate<member> metafunction, which forwards the public functions of "

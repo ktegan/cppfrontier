@@ -3936,9 +3936,14 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                     render_statement_text(*source, expression_options_with_out) + "; ";
                 continue;
             }
-            // A member's default initializer `(x)` sets it as `m = x` when it is
-            // assignable from `x`, else as `m = M{x}`.
-            if (!assignment.is_base && !assignment.type.empty() && is_expression_list(text)) {
+            // A member's default initializer `x` or `(x)` sets it as `m = x` when
+            // it is assignable from `x`, else as `m = M{x}`; a fundamental `m`
+            // is assignable.
+            const auto copies_that =
+                assignment.value == "that." + render_name(assignment.member) ||
+                assignment.value == "cpp2::move(that)." + render_name(assignment.member);
+            if (!assignment.is_base && !assignment.type.empty() && !copies_that &&
+                assignment.type.kind != type_kind::fundamental) {
                 const auto braced = render_object_initializer(text, options);
                 that_assignments += "cpp2::impl::assign_braced(" + render_name(assignment.member) +
                     ", " + braced.substr(1, braced.size() - 2) + "); ";

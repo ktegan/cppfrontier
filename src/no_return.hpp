@@ -20,8 +20,9 @@ inline constexpr auto no_return_functions = std::array<std::string_view, 7>{
     "std::unreachable", "cpp2::report_and_terminate"};
 
 // Whether `text`, a statement's expression, is one call of a function that
-// does not return: one of `no_return_functions` as spelled, or a function of
-// `declared` by its unqualified name.
+// does not return: one of `no_return_functions`, also as `::std::abort` or,
+// as a using-declaration or <cstdlib> declares it, `abort` or `::abort`, or
+// a function of `declared` by its unqualified name.
 inline auto calls_no_return(const expression_text& text,
                             const std::set<std::string, std::less<>>& declared = {}) -> bool {
     if (text.root.children.empty()) return false;
@@ -34,10 +35,13 @@ inline auto calls_no_return(const expression_text& text,
     if (callee.kind != expression_kind::name) return false;
     auto name = std::string{};
     for (auto at = callee.first; at < callee.last; ++at) name += text.tokens[at].text;
+    if (name.starts_with("::")) name.erase(0, 2);
     const auto unqualified = name.substr(name.rfind(':') == std::string::npos
                                              ? 0 : name.rfind(':') + 1);
-    return std::find(no_return_functions.begin(), no_return_functions.end(), name) !=
-            no_return_functions.end() ||
+    return std::ranges::any_of(no_return_functions, [&](std::string_view known) {
+               return name == known ||
+                   (name == unqualified && known.substr(known.rfind(':') + 1) == name);
+           }) ||
         declared.contains(unqualified);
 }
 
