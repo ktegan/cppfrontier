@@ -54,8 +54,9 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
 - **Callee parameters are not known.** A last-use argument is moved whatever
   the parameter is. A last use passed to a non-const lvalue reference
   parameter (`std::exchange(x, 0)`, an `inout` parameter of a function
-  expression called through a `std::function`) does not compile; one passed to an `inout` parameter of a
-  function or constructor declared here is `inout-last-use`; the
+  expression called through a `std::function`) does not compile; one moved
+  (not forwarded) into an `inout` parameter of a function or constructor
+  declared here is `inout-last-use`; the
   candidates are those viable for the argument count, so a type with a copy
   constructor hides an `inout` converting constructor's last use. A later mention (`_ = x;`) is
   the workaround. The `move-only-to-known-callees`
@@ -85,8 +86,17 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
 - **Deferred references.** `uninitialized-reference` applies only to a type
   that is visibly a reference (`cpp1_ref<T>`, `cpp1_rvalue_ref<T>` or an
   alias declared here). A Cpp1 alias of a reference gets the Cpp1 error.
+- **One initializer.** A typed `x: T = v` is `T x = cpp2::impl::braced<T>(v);`,
+  which copies a `v` of type `T` instead of making it the one element of an
+  `std::initializer_list`, only where `T` may visibly have an
+  initializer_list constructor: a specialization such as `std::vector<U>`,
+  a type declared here that declares one, a type template parameter, or an
+  alias of one. Elsewhere it is `T x {v};`, so a Cpp1 class not spelled with
+  template arguments, such as a `J` with `J(std::initializer_list<J>)`,
+  makes `v` its one element; `x := v` copies it.
 - **First assignment of a deferred local.** The construction form is chosen
-  by syntax: a braced list is `construct_from(std::type_identity_t<T>{...})`,
+  by syntax: a braced list is `construct_from` a lambda that returns
+  `std::type_identity_t<T>{...}`,
   a value of a `T` spelled as an arithmetic type (a fundamental type, or a
   Cpp2, `<cstdint>` or `<cstddef>` alias) is
   `construct(std::type_identity_t<T>{value})`, and anything else is
@@ -118,7 +128,8 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   literal. `v.size() >= 3` fails only in the Cpp1 compile. `char` has no
   known signedness, and hex, octal and binary literals may be unsigned.
 - **Division by zero.** Every `/` and `%` denominator is
-  `CPP2_ASSERT_NOT_ZERO(CPP2_TYPEOF(numerator), denominator)`, which checks
+  `CPP2_ASSERT_NOT_ZERO(CPP2_TYPEOF(numerator), denominator)` (`_LITERAL`
+  for a decimal literal), which checks
   only integral operands when the Cpp1 is compiled. The numerator is
   everything before the operator, so `x / i / 0` with a `double x` is not
   checked.
@@ -240,11 +251,14 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
 
 ## Function expressions
 
-- **`mutable` when a capture may change.** A member call (`rng$()`,
-  `v$.size()`) cannot be told const from non-const without the capture's
-  type, so it counts as a change, and so does every use the rule in
-  LANGUAGE.md ("Functions and parameters") does not know to be a read; the
-  function expression is then `mutable`.
+- **`mutable` when a capture may change.** A call of a capture or of a
+  member function on it (`rng$()`, `v$.size()`) cannot be told const from
+  non-const without the capture's type, so it counts as a change. So does
+  passing it to a call unless every candidate is a Cpp2 function of this
+  translation unit, which no Cpp1 code may overload, taking it `in` or
+  `copy` (`std::size(v$)` counts), and every other use the rule in
+  LANGUAGE.md ("A function expression is `mutable` only when ...") does not
+  know to be a read; the function expression is then `mutable`.
 - **Calls through a function expression** see its parameters when it is
   called where it appears or through an object of a deduced type that it
   initializes, `f := :(inout t: T) = ...`. Through any other object, as
@@ -268,9 +282,10 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   subject's type (its `is` test is not statically `std::false_type`), so a
   generic `inspect` leaves out the alternatives whose patterns cannot
   apply, with their guards and values. An alternative whose pattern can
-  apply and whose value does not initialize the result type, `T{value}`,
-  is a compile error, a `static_assert` where the value holds no capturing
-  lambda (LANGUAGE.md, "`inspect` result type").
+  apply and whose value does not initialize the result type as `:T = value`
+  does is a compile error, a `static_assert` where the value holds no
+  capturing function expression or for-comprehension (LANGUAGE.md,
+  "`inspect` result type").
 
 ## Metafunctions
 
@@ -285,6 +300,12 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   a parameter spelled with the type's own name, not for `Outer::X` or an
   alias of it; each such pair is left to the Cpp1 compiler's redeclaration
   error.
+- **Members a generated assignment sets.** `generated-assignment-member`
+  reports a member whose type is spelled `const T`, `cpp1_ref<T>` or
+  `cpp1_rvalue_ref<T>`; through an alias, even one declared here, the
+  member gets the Cpp1 error. A member set from a one-value default
+  `m: M = (x)` is assigned `x` or `M{x}` as `std::is_assignable_v` decides
+  in the Cpp1 compile (`cpp2::impl::assign_braced`).
 
 ## Declaration order
 
