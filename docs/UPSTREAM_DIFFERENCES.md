@@ -349,8 +349,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   backslash, so `(\n)$` reads the name `n`.
 - In a string interpolation, a character literal is spelled as in Cpp1,
   without the string's escapes, so `('\\')$` works, and a string literal in
-  it may hold an escaped quote, so `(std::string(\"say \\\"hi\\\"\"))$` is
-  `std::string("say \"hi\"")`, and interpolations and function expressions of
+  it may hold an escaped quote before a `)`, so `(std::string(\"x\\\")\"))$` is
+  `std::string("x\")")`, and interpolations and function expressions of
   its own, so `(\"(:(y) = y * 3;(2))$\")$` is `6`; upstream rejects these. The format specification follows the
   first top-level single `:` that does not begin an operand, as the `:` of a
   typed value or function expression after an operator does, where upstream
@@ -371,10 +371,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - An interpolation ends at the `)` that matches its `(`, so `(f()$)$`
   captures `f()`; upstream ends one at the first `)$` and rejects it. A
   format specification ends at the first `)`, and its quotes begin no
-  literal, so `(x:'^9)$` and `(x:\"^9)$` work, where upstream rejects them;
+  literal, so `(x:\"^9)$` works, where upstream rejects it, and `(x:'^9)$`, as upstream;
   upstream reads `(x:)^9)$` with the fill `)`, which is an error here.
 - In a raw interpolated string `$R"(...)"`, `(expr:spec)$` adds `"{:spec}"`
-  as in ordinary strings; upstream emits Cpp1 that does not parse.
+  as in ordinary strings; upstream rejects it as an ill-formed initializer.
 - A function expression's capture is named `_N` with a number that gives a
   name the function expression does not mention, nested function expressions
   and interpolations included, as a postcondition's is. Upstream names the
@@ -712,7 +712,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   type whose spelling contains `strong_ordering`.
 - The runtime support names (`unchecked_*`, `finally`, `cpp1_ref`,
   `cpp1_rvalue_ref`) are reserved: declaring one is `reserved-support-name`.
-  Upstream lets a user declaration be replaced by the runtime's.
+  Upstream qualifies the declaration, `auto cpp2::unchecked_div(...)`, which
+  does not compile.
 - A `<`, `<=`, `>` or `>=` whose operands are both unqualified names declared
   with a fundamental integer type, or `u`-suffixed literals, of different
   signedness is reported as `mixed-sign-comparison` during translation.
@@ -1215,8 +1216,7 @@ these differences.
   `_` name, is `metafunction-reserved-name`; a written function may
   overload a generated function. Upstream reserves only `@enum`'s
   `operator=` and `operator<=>` and `@flag_enum`'s names, a function too,
-  and lets the others reach Cpp1, but rejects every member whose name
-  begins with `_`, such as `_x: int`.
+  and lets the others reach Cpp1.
 - `@struct`, `@basic_value` and the `@value` family reject an `override this`
   or `final this` function, which is virtual (metafunctions.md: "not
   polymorphic"); upstream rejects only `virtual this`.
@@ -1225,7 +1225,9 @@ these differences.
   such member name in a type that applies a metafunction.
 - An `@enum` value may be written in decimal, hexadecimal, binary or octal,
   with digit separators and an integer suffix such as `u` or `ull`; upstream
-  accepts only plain decimal.
+  computes values only from plain decimal literals, takes any other as a
+  non-numeric value, which must follow every default and decimal one, and
+  reads `010` as 10 for the next value.
 - Each `@enum` value, written or implied, must fit the underlying type (or
   `i64` without one, `u64` for `@flag_enum`), so `@enum<u64>` holds the whole
   `u64` range. Upstream truncates a value outside the underlying type and
@@ -1245,8 +1247,8 @@ these differences.
 - `@union` move construction and assignment move the active alternative;
   upstream copies it.
 - Two `@union` alternatives with the same name are
-  `union-duplicate-alternative`, at the second. Upstream generates both, and
-  the Cpp1 compiler reports the overloads of their accessors.
+  `union-duplicate-alternative`, at the second. Upstream reports a move
+  twice from `that` in its generated move constructor, with no position.
 - A `@union` declaring a default, copy or move constructor or assignment, or a
   destructor, which it generates, is `union-special-member`. Upstream
   generates its own as well, and the Cpp1 compiler reports the redefinition
