@@ -1150,11 +1150,13 @@ these differences.
   from a `<=>` that is not defaulted.
 - The default constructor `@value` generates is not `explicit`, so an array of
   values can be list-initialized; upstream's is `explicit`.
-- In a type that applies a metafunction, a member that shares a name a
-  metafunction generates (`to_string`, `hash`, `is_A`, `as_A`, the type's own
-  name, ...) is `metafunction-reserved-name`; only overloads of generated
-  functions, operators and constructors may share one. Upstream reserves only
-  `@flag_enum`'s names and lets the others reach Cpp1.
+- In a type that applies a metafunction, a data member, type or enumerator
+  that shares a name a metafunction generates (`to_string`, `hash`, `is_A`,
+  `as_A`, the type's own name, ...), or any member named like a generated
+  `_` name, is `metafunction-reserved-name`; a written function may
+  overload a generated function. Upstream reserves only `@enum`'s
+  `operator=` and `operator<=>` and `@flag_enum`'s names, a function too,
+  and lets the others reach Cpp1.
 - `@struct`, `@basic_value` and the `@value` family reject an `override this`
   or `final this` function, which is virtual (metafunctions.md: "not
   polymorphic"); upstream rejects only `virtual this`.

@@ -1234,10 +1234,14 @@ leaves open.
   a type (`hashable-untyped-member`).
 - **Reserved members.** A metafunction reserves exactly the names it
   generates, such as `_value`, `_storage`, `_discriminator` and `@union`'s
-  `is_`/`set_` accessors; a member declared with one is
-  `metafunction-reserved-name`, naming the metafunction. Other names that
-  begin with `_` are free, and the type may have the name of a parameter or
-  local of a function it generates, as `s` for an `@enum`.
+  `is_`/`set_` accessors: a data member, type or enumerator declared with
+  one is `metafunction-reserved-name`, naming the metafunction, as is any
+  member named like a generated name that begins with `_`. A written
+  function may overload a generated function, as
+  `to_string: (this, prefix: std::string)` in an `@enum`; one with the same
+  parameters is a redeclaration, which the Cpp1 compiler reports. Other
+  names that begin with `_` are free, and the type may have the name of a
+  parameter or local of a function it generates, as `s` for an `@enum`.
 - **`@union`.** Two alternatives with the same name are
   `union-duplicate-alternative`, and an alternative named `_`, which its
   accessors cannot name, is `union-anonymous-alternative`. An alternative's
