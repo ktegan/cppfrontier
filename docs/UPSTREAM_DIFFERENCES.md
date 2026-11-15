@@ -69,8 +69,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   indexing and is not bounds-checked. Upstream does not parse `Ts...[0]` as a
   return type and wraps `xs...[0]` in `CPP2_ASSERT_IN_BOUNDS_LITERAL`, which
   does not compile.
-- A constrained parameter `x: _ is C<>` requires `C<CPP2_TYPEOF(x)>`, and a
-  pack `xs...: _ is C` requires `(C<CPP2_TYPEOF(xs)> && ...)`. Upstream emits
+- A constrained parameter `x: _ is C<>` is `C<> auto const& x`, and a pack
+  `xs...: _ is C` is `C auto const& ...xs`. Upstream emits
   `C<CPP2_TYPEOF(x), >` and an unexpanded pack.
 - A pointer to a deduced type keeps its pointer: `p: *_ is C` is
   `C auto* const& p`, where upstream emits `auto const& p`.
@@ -113,7 +113,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   where upstream asserts, and so does a single named return's alias
   (`template<typename T> using f_ret = T;`), which upstream declares outside
   it, so a type naming `T` does not compile. Operators get valid names such as
-  `operator_subscript_ret` where upstream would emit `operator[]_ret`.
+  `operator_subscript_ret`, where upstream declares a single named return's
+  alias as `operator[]_ret`.
 - `<T = int>` means `<T: type = int>`; upstream accepts only the latter. A
   trailing comma in template arguments, `std::vector<int,>`, is dropped as in
   other lists; upstream rejects it.
@@ -189,7 +190,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   applies from where it appears; upstream emits it at the top of its
   namespace, before the alias or the Cpp1 line.
 - A using-declaration of a type, alias or constant moves ahead of an earlier
-  member of its namespace that names it; upstream emits it in source order.
+  member of its namespace that names it, after what it names; upstream emits
+  it at the top of each block of its namespace, before a later Cpp2
+  namespace that it names is declared (`using_declaration_earlier_use` port).
 - A `==` (constexpr) function that names no Cpp2 type declared after it and no
   later function is defined at its source position, so a file-scope Cpp1 `static_assert` after
   it can call it (#1074).
@@ -224,9 +227,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   local `N` does not hide the namespace in `N::f()` or `x is N::C`. Upstream
   rejects `N::` when `N` names an object ("use 'N.' to refer to an object
   member").
-- A comparison, compound assignment or `operator~` may be a non-member
-  function, as any other operator may. Upstream requires `this` as their
-  first parameter.
+- A comparison or `operator~` may be a non-member function, as any other
+  operator may. Upstream requires `this` as their first parameter.
 - An unbraced range `for` body, `for r do (e) statement`, is exactly one
   complete statement, including nested `if` and loop statements; upstream
   parses it as a flat expression (#1426).
@@ -363,8 +365,7 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   work; upstream emits the `+` concatenation bare. Adjacent string literals
   are one operand, also when a raw one interpolates, so
   `"m" $R"((x)$)" "n"` works; upstream rejects it. A comment in an
-  interpolation is not emitted, so `(x // note)$` works; upstream emits it,
-  and the rest of the Cpp1 line is commented out.
+  interpolation is not emitted, so `(x // note)$` works; upstream rejects it.
 - A line comment ending with a backslash that is kept in the Cpp1 code, as in
   an expression split over lines, drops the backslash; upstream emits it, and
   the Cpp1 compiler splices the next line into the comment.
@@ -407,8 +408,6 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   by count, so that the fallback `f(x, args)` could not call them. Upstream
   emits `CPP2_UFCS(f)(x, args)`, which Clang rejects when that `f` has a
   deduced return type not yet deduced, as in `size: (this) -> _ = items.size();`.
-- A constructor or destructor with an expression body emits the expression as
-  a statement, not a `return` (#822).
 - A body-less virtual destructor, `operator=: (virtual move this);`, is pure
   and is defined, empty, after the type (`pure_virtual_destructor` port);
   upstream declares it pure without a definition, so a derived type does not
@@ -472,7 +471,7 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `not` followed by any other whitespace is. Upstream lexes it as a name
   there.
 - `inspect: ...` at the start of a declaration declares `inspect`; upstream
-  reports an `inspect` statement.
+  reports an `inspect` statement there in a function or type body.
 - An escaped passing style is a name, as `(__identifier__in: int)`, a
   statement parameter `(__identifier__in := 1)`, a parameter type
   `(x: __identifier__in)` or a return type `-> __identifier__forward`;
@@ -616,7 +615,7 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   postcondition, is `copy-captures-that`: copying `that`
   calls the constructor again. Upstream crashes while translating either
   form. Its members can be captured, `that.n$`. A capture of the object
-  whole there, `this$`, is the same error; upstream emits `_0 = (*this)`,
+  whole there, `this$`, is the same error; upstream emits `_1 = (*this)`,
   which recurses until the stack overflows.
 - In an expression, a joined `>=` or `>>=` is an operator and never closes a
   template argument list, so `std::is_same_v<int, int>>=0` is rejected; write
@@ -643,7 +642,7 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A virtual function with template parameters, a `forward` parameter or a
   deduced parameter type is `virtual-template`; upstream emits a virtual
   template, which Cpp1 rejects, or for an `@interface` function a pure
-  specifier after the `requires` clause, which does not parse.
+  specifier before the `requires` clause, which does not parse.
 - A `forward` named return value, `-> (forward r: int)`, is
   `forward-named-return`, though functions.md lists `forward` as a return
   kind: the named value is a local the body initializes, so it cannot be a
@@ -656,7 +655,7 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - Overloads with named return values in one namespace or type have distinct
   result types, `f_ret` and then `f_ret_2`, `f_ret_3`, ...
   (`named_return_overloads` port). Upstream declares `f_ret` for each, which
-  does not compile. A result type skips a name that its scope declares, so
+  does not compile unless their result types are the same. A result type skips a name that its scope declares, so
   `f` beside a function `f_ret` returns `f_ret_2` (`named_return_name_taken`
   port); upstream declares `f_ret` beside it.
 - A member function's result struct that names a type incomplete where the
@@ -707,7 +706,7 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - An assignment is never a value: `x: int = a = 3`, `g(a = 3)`, `return a = 3`,
   `(c += b) += b` and a fold operand `(x = f(), ...)` are `chained-assignment`,
   and `if a = 3` is `assignment-condition`. Upstream rejects only a chain
-  `c = b = a`.
+  `c = b = a` and, as a parse error, `if a = 3`.
 - A comparison operator must return `bool`, and `operator<=>` one of the three
   `std::` ordering categories spelled exactly or a deduced type
   (`comparison-return-type`). Upstream checks by substring, so it accepts any
@@ -746,11 +745,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   moved there (Cpp1 moves it), while `(move s: std::string) = s`, a `std::string&&`, is
   rejected when the Cpp1 is compiled. An `in` parameter is the caller's
   object, or a copy whose `decltype` returns a value, so `(x) = x` and
-  `(s: std::string) = s` are accepted. Upstream rejects every such return of
-  a named function during translation, `in` parameters and the by-value
-  `return i;` of `pure2-forward-return-diagnostics-error.cpp2` included, but
-  not of a function expression, so it accepts `:(x) = x` and rejects
-  `f: (x) = x`. It checks the leading name of any postfix chain, so it
+  `(s: std::string) = s` are accepted. Upstream rejects every such return
+  during translation, of a named function or a function expression, `in`
+  parameters and the by-value `return i;` of
+  `pure2-forward-return-diagnostics-error.cpp2` included. It checks the leading name of any postfix chain, so it
   accepts `return (s).x;` and rejects `return it*.second;`. A statement or
   range parameter other than `copy` refers into what its initializer or
   range does, and a `copy` one or a catch parameter is a local, so
@@ -781,11 +779,11 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A type alias's value takes the checks of a declared type: `A: type ==
   int&;` and `y: decltype(x)& = x;` are `cpp1-reference-type`. Upstream
   rejects both as parse errors. A value that is not one type-id,
-  `a: type == int = 3;` or `c: <T> type == 5;`, is `unexpected-type-token`;
-  upstream emits `using a = int = 3;`. An object alias's value is checked as
-  an initializer is in every scope, and a namespace alias's value that is not
-  a namespace name is `invalid-namespace-alias`; upstream emits
-  `inline constexpr auto f = 3 +;` and `namespace m = std x;`. A namespace
+  `a: type == int = 3;` or `c: <T> type == 5;`, is `unexpected-type-token`,
+  an object alias's value is checked as an initializer is in every scope, and
+  a namespace alias's value that is not a namespace name is
+  `invalid-namespace-alias`; upstream rejects these with parse errors
+  ("';' expected at end of alias declaration"). A namespace
   alias that names a type or object or names itself through other aliases,
   a using-directive that names no namespace and a using-declaration of a
   namespace are errors, in every scope; upstream emits them for the Cpp1
