@@ -1,0 +1,17 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2, and LANGUAGE.md "Conditional
+// regions": a `#pragma GCC diagnostic push` region that encloses all code
+// is at a later point after its `#pragma GCC diagnostic error` line, so the
+// definition of `quiet`, from before that line, is emitted inside a copy of
+// the region as far as `quiet`, where its unused variable is ignored.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-variable"
+#include <iostream>
+quiet: () -> int = {
+    unused := 1;
+    return 7;
+}
+#pragma GCC diagnostic error "-Wunused-variable"
+main: () = {
+    std::cout << quiet() << "\n";
+}
+#pragma GCC diagnostic pop

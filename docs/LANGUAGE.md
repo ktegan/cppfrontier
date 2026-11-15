@@ -1483,7 +1483,9 @@ leaves open.
   stay in place. A region open at the first code line whose end no code follows,
   such as a header guard, encloses every piece: the generated declarations
   follow its opening lines, and the definitions precede the line that ends
-  it. A push and a pop of different kinds, or in different branches, are not
+  it, where a definition from an earlier point of a push region, before a
+  later `#pragma` of its kind, is emitted in a copy of the region as far as
+  that point. A push and a pop of different kinds, or in different branches, are not
   a region.
 - **Declaration starts.** A line outside Cpp1 braces begins a Cpp2
   declaration when it begins with a name, or `operator` and its symbol,

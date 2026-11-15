@@ -8029,7 +8029,9 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         copy_source_line(index);
     }
     leave_regions();
-    base = &ambient;
+    // The regions at the end of the copied lines, where a push region that
+    // encloses all code may be at a later point than at its first code line.
+    base = &chain_at(static_cast<std::uint32_t>(tail_index + 1));
 
     const auto emit_chunks = [&](std::vector<line_chunk> chunks) {
         for (auto& chunk : chunks) {
