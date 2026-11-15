@@ -770,9 +770,10 @@ auto grouped_value_type(const type_id& type, const scope_model* scopes, scope_po
 
 // `= 5` stays an expression; `= (1, 2)`, `= (x)` and `= ()` initialize a
 // declared type, as `T{1, 2}`, so that they may call an explicit constructor.
-// An expression holding a UFCS call or a function expression is parenthesized:
-// GCC ends a member's default argument in a type body at the first `, name =`
-// in a lambda's template head, such as the UFCS lambda's `, bool IsNothrow =`.
+// One holding a UFCS call or a function expression, also in the type of `T{}`,
+// is parenthesized: GCC ends a member's default argument in a type body at the
+// first `, name =` in a lambda's template head, such as the UFCS lambda's
+// `, bool IsNothrow =`.
 auto render_default_argument(const parsed_expression& text, const type_id& type,
                              const scope_model* scopes, scope_point point) -> std::string {
     auto options = cpp1_expression_options{};
@@ -781,13 +782,11 @@ auto render_default_argument(const parsed_expression& text, const type_id& type,
         options.scopes = scopes;
         options.point = point;
     }
-    if (is_braced_initializer(text)) {
-        return (is_list_initializer(text)
-                    ? braced_value_type(type, options.scopes, options.point)
-                    : grouped_value_type(type, options.scopes, options.point)) +
-            render_object_initializer(text, options);
-    }
-    auto result = render_cpp1_expression(text, options);
+    auto result = is_braced_initializer(text)
+        ? (is_list_initializer(text) ? braced_value_type(type, options.scopes, options.point)
+                                     : grouped_value_type(type, options.scopes, options.point)) +
+            render_object_initializer(text, options)
+        : render_cpp1_expression(text, options);
     const auto holds = [&](std::string_view text) {
         return result.find(text) != std::string::npos;
     };
