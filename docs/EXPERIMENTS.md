@@ -499,7 +499,8 @@ entry here is the reference for its exact rules and implementation.
   `try-operator` rules apply in it. The initializer must be one `value as
   T` (`let-else-initializer`), and the block's last statement `return`,
   `throw`, `break`, `continue`, a call to `std::terminate`, `std::abort`,
-  `std::exit`, `std::quick_exit` or `std::unreachable`, an `if` with an
+  `std::exit`, `std::quick_exit`, `std::_Exit`, `std::unreachable` or
+  `cpp2::report_and_terminate`, an `if` with an
   `else` whose branches each end so, a block that ends so, or a `try`
   whose body and handlers each end so (`let-else-falls-through`). The names
   are declared at a scope item after the statement, so they are not in

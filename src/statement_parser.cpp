@@ -1,5 +1,6 @@
 #include "parser_context.hpp"
 #include "cpp1_text.hpp"
+#include "no_return.hpp"
 
 #include <algorithm>
 #include <array>
@@ -2068,8 +2069,6 @@ auto block_parser::parse_destructuring(const token& current) -> step {
 // `break`, `continue`, `throw`, a call to a function that does not return,
 // or an `if` with an `else` whose branches each diverge.
 auto diverges(const statement_list& body) -> bool {
-    static constexpr auto no_return = std::array<std::string_view, 5>{
-        "std::terminate", "std::abort", "std::exit", "std::quick_exit", "std::unreachable"};
     if (body.empty()) return false;
     const auto& last = *body.back();
     switch (last.kind) {
@@ -2091,14 +2090,8 @@ auto diverges(const statement_list& body) -> bool {
     }
     case statement_kind::expression: {
         const auto& tree = last.as<statement::expression_form>().text.tree();
-        if (!tree.tokens.empty() && tree.tokens.front().text == "throw") return true;
-        if (tree.root.children.empty()) return false;
-        const auto& node = tree.root.children.front();
-        if (node.kind != expression_kind::call || node.children.empty()) return false;
-        const auto& callee = node.children.front();
-        auto name = std::string{};
-        for (auto at = callee.first; at < callee.last; ++at) name += tree.tokens[at].text;
-        return std::find(no_return.begin(), no_return.end(), name) != no_return.end();
+        return (!tree.tokens.empty() && tree.tokens.front().text == "throw") ||
+            calls_no_return(tree);
     }
     default:
         return false;
@@ -2166,11 +2159,15 @@ auto block_parser::parse_let_else(const token& current) -> step {
         return step::next;
     }
     if (!diverges(else_body)) {
+        auto message = std::string{"the 'else' block of a let-else declaration must end in "
+                                   "'return', 'throw', 'break', 'continue' or a call to "};
+        for (const auto& name : no_return_functions) {
+            message += (name == no_return_functions.front() ? "'"
+                        : name == no_return_functions.back() ? " or '" : ", '") +
+                std::string{name} + "'";
+        }
         context.add_diagnostic("let-else-falls-through", diagnostic_severity::error,
-            else_body.empty() ? tokens[keyword].span : else_body.back()->span,
-            "the 'else' block of a let-else declaration must end in 'return', 'throw', "
-            "'break', 'continue' or a call to 'std::terminate', 'std::abort', 'std::exit', "
-            "'std::quick_exit' or 'std::unreachable'");
+            else_body.empty() ? tokens[keyword].span : else_body.back()->span, message);
     }
     declared.span.end = tokens[*close].span.end;
     std::visit([&](auto& form) {

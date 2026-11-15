@@ -25,6 +25,7 @@
 #include "cpp1_text.hpp"
 #include "ir_walk.hpp"
 #include "capture_changes.hpp"
+#include "no_return.hpp"
 #include "known_types.hpp"
 #include "mentions.hpp"
 #include "parser_context.hpp"
@@ -1040,6 +1041,8 @@ struct analysis_context final {
     // The locals the postconditions read where they are checked, after every
     // return, each with its first mention there.
     const std::vector<std::pair<const scope_entry*, source_span>>* postcondition_reads = nullptr;
+    // The function returns a value, so no path may fall off the end of its body.
+    bool returns_value = false;
 
     // Whether moves are followed: for every tracked name under experiment
     // `use-after-move`, and for values of `@linear` types under `linear`.
@@ -1786,9 +1789,17 @@ auto analyze_iteration(const statement& statement, const statement::loop_form& l
     }
     close_scope(entry, body, context);
     // A while loop's condition may end it before its body, and a for loop
-    // may have no iteration; a do loop runs its body at least once.
+    // may have no iteration; a do loop runs its body at least once. A loop
+    // whose condition is `true` ends only by a `break`, so its condition's
+    // paths leave as the paths through a body that returns do.
+    const auto& condition = loop.condition.tree().tokens;
+    const auto endless = statement.kind != statement_kind::for_statement &&
+        condition.size() == 1 && condition.front().text == "true";
+    auto repeated = result.next;
+    entry.leaves = entry.leaves || endless;
+    repeated.leaves = repeated.leaves || endless;
     if (statement.kind != statement_kind::do_statement) result.exits.push_back(std::move(entry));
-    result.exits.push_back(result.next);
+    result.exits.push_back(std::move(repeated));
     return result;
 }
 
@@ -2009,8 +2020,10 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
                                point);
             record_throw();
             const auto& tokens = text.tree().tokens;
-            // A path that throws needs no local initialized.
-            if (!tokens.empty() && tokens.front().text == "throw") {
+            // A path that throws, or calls a function that does not return,
+            // needs no local initialized.
+            if ((!tokens.empty() && tokens.front().text == "throw") ||
+                calls_no_return(text.tree(), context.callees.types().no_return_functions())) {
                 state.leaves = true;
                 for (const auto* entry : state.locals.marked(local_map::not_initialized)) {
                     state.locals.edit(entry).initialization = initialization_state::initialized;
@@ -2056,6 +2069,10 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
                                ? context.scopes.lookup(text.tree().tokens[value->first].text, point)
                                : nullptr);
         }
+    }
+    if (!state.leaves && body_end != nullptr && context.returns_value) {
+        context.diagnostics.push_back({"missing-return", diagnostic_severity::error, *body_end,
+                                       "not every path returns a value"});
     }
     if (!state.leaves) {
         if (body_end != nullptr) leave_function(state, *body_end, context, true);
@@ -2124,6 +2141,25 @@ auto analyze_expression_body(const ir_declaration& declaration, analysis_state& 
                        value != nullptr && is_single_name(*value)
                            ? context.scopes.lookup(tokens[value->first].text, point) : nullptr);
     }
+}
+
+// Whether every path through a function's block body must return a value:
+// its result type is written, not deduced, and the body returns a value
+// somewhere. `main` returns 0, and named return values are returned at the end.
+auto returns_value(const ir_declaration& declaration) -> bool {
+    const auto form = return_form_of(declaration);
+    if (declaration.is_entry_point || declaration.is_generated ||
+        !declaration.named_returns.empty() || !declaration.function_statements ||
+        (form != return_form::declared && form != return_form::declared_forwarding)) {
+        return false;
+    }
+    auto found = false;
+    ir_detail::visit_statements(declaration.function_statements->statements,
+        [&](const statement& value) {
+            found = found || (value.kind == statement_kind::return_statement &&
+                              !value.as<statement::expression_form>().text.empty());
+        });
+    return found;
 }
 
 // The locals of `state` that the checked postconditions of `declaration`
@@ -5374,6 +5410,7 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
         check_entry_contracts(declaration, state, context);
         const auto reads = postcondition_reads(declaration, state, context);
         context.postcondition_reads = &reads;
+        context.returns_value = returns_value(declaration);
         if (expression_body) {
             analyze_expression_body(declaration, state, context);
             report_uninitialized(state, diagnostics);

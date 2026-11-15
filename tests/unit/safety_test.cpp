@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -197,6 +198,74 @@ TEST_CASE("a path that throws needs no local initialized",
     // A path that returns still needs it.
     CHECK(cppfrontier::translator{}.translate_source(
               "f: (c: bool, out x: int) = { if c { return; } throw(1); }\n").has_errors());
+}
+
+TEST_CASE("a function that returns a value returns on every path", "[safety][returns]") {
+    const auto errors = [](const std::string& source) {
+        auto result = std::vector<std::string>{};
+        for (const auto& diagnostic : cppfrontier::translator{}.translate_source(source).diagnostics) {
+            if (diagnostic.severity != cppfrontier::diagnostic_severity::error) continue;
+            result.push_back(std::to_string(diagnostic.span.begin.line) + ":" +
+                             std::to_string(diagnostic.span.begin.column) + " " + diagnostic.code +
+                             " " + diagnostic.message);
+        }
+        return result;
+    };
+    const auto prelude = std::string{"g: () -> bool = true;\n"};
+    for (const auto* source : {
+             "f: (b: bool) -> int = { if b { return 1; } return 0; }\n",
+             "f: (b: bool) -> int = { if b { return 1; } else { return 2; } }\n",
+             "f: () -> int = { throw(1); }\n",
+             "f: () -> int = { while true { if g() { return 1; } } }\n",
+             "f: () -> int = { do { if g() { return 1; } } while true; }\n",
+             "f: () -> int = { while true { while true { break; } if g() { return 1; } } }\n",
+             "f: () -> int = { try { return 1; } catch (_) { return 2; } }\n",
+             "f: () -> int = { { return 1; } }\n",
+             "f: () -> forward_ref _ = { if g() { throw(1); } return std::cout; }\n",
+             "f: () -> void = { }\n",
+             "f: () = { }\n",
+             "f: () -> _ = { }\n",
+             "f: () -> _ = { if g() { return 1; } }\n",
+             "f: <T> () -> _ = { if constexpr std::is_integral_v<T> { return 1; } }\n",
+             "f: () -> int = { }\n",
+             "f: <T> () -> std::void_t<decltype(T().f())> = { }\n",
+             "main: () -> int = { }\n",
+             "f: () -> (r: int) = { r = 1; }\n",
+             "f: () -> int = 1;\n",
+             "f: (out x: int) = { std::exit(1); }\n",
+             "[[noreturn]] void die(const char* message);\n"
+             "f: () -> int = { if g() { return 1; } die(\"no\"); }\n",
+             "namespace n { [[noreturn]]\nvoid fail(); }\n"
+             "f: () -> int = { n::fail(); }\n"}) {
+        CAPTURE(source);
+        CHECK(errors(prelude + source).empty());
+    }
+    for (const auto* name : {"std::terminate", "std::abort", "std::exit", "std::quick_exit",
+                             "std::_Exit", "std::unreachable", "cpp2::report_and_terminate"}) {
+        CAPTURE(name);
+        const auto arguments = std::string_view{name}.ends_with("xit") ||
+                std::string_view{name}.ends_with("_Exit") ? "1"
+            : std::string_view{name}.starts_with("cpp2") ? "\"group\"" : "";
+        CHECK(errors(prelude + "f: () -> int = { if g() { return 1; } " + name + "(" + arguments +
+                     "); }\n").empty());
+    }
+    const auto message = std::string{" missing-return not every path returns a value"};
+    for (const auto* source : {
+             "f: (b: bool) -> int = {\n    if b { return 1; }\n}\n",
+             "f: () -> int = {\n    while true { if g() { break; } if g() { return 1; } }\n}\n",
+             "f: () -> int = {\n    outer: while true { while true { break outer; } return 1; }\n}\n",
+             "f: () -> int = {\n    while g() { return 1; }\n}\n",
+             "f: () -> int = {\n    v: std::vector<int> = (); for v do (x) { return x; }\n}\n",
+             "f: () -> int = {\n    try { return 1; } catch (_) { }\n}\n",
+             "n: int = 0;\nf: () -> forward int = {\n    if g() { return n; }\n    std::abs(1);\n}\n",
+             "[[noreturn]] void die();\nf: () -> int = {\n    if g() { return 1; }\n    other();\n}\n"}) {
+        CAPTURE(source);
+        const auto line = std::to_string(std::count(source, source + std::strlen(source), '\n') + 1);
+        CHECK(errors(prelude + source) == std::vector<std::string>{line + ":1" + message});
+    }
+    // A function expression is checked as a function is.
+    CHECK(errors(prelude + "f: () = {\n    h := :() -> int = {\n        if g() { return 1; }\n"
+                           "    };\n    _ = h;\n}\n") == std::vector<std::string>{"5:5" + message});
 }
 
 TEST_CASE("initialization diagnostics point at the use", "[safety][initializers][review]") {

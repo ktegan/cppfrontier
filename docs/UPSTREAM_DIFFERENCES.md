@@ -1019,9 +1019,15 @@ these differences.
   join the merge after its `if`: `if c { x = 1; return; } x = 2;` is
   accepted, and `if c { return; } x = 2;` is rejected for an `out` parameter
   or named return value. Upstream ignores `return` here, so it accepts the
-  latter with the value uninitialized. A `[[noreturn]]` call still joins.
+  latter with the value uninitialized. A call of a function known not to
+  return ends a path as `throw` does (LANGUAGE.md, "Every path returns a
+  value"); any other call joins.
 - A path that ends in `throw` needs nothing initialized, so
   `f: (out x: int) = { throw(1); }` is accepted; upstream rejects it.
+- A function whose result type is written and whose body returns a value
+  must return on every path (`missing-return`, "not every path returns a
+  value"); upstream emits a function that falls off its end. A body with no
+  `return` of a value and a deduced function are not checked.
 - An `out` argument initializes only where it is evaluated on every path. One
   after `&&` or `||` or in one inspect alternative does not, and a later use
   is reported as a use before initialization with a note, except in the
