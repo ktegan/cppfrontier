@@ -1287,7 +1287,11 @@ leaves open.
   previous match ended, as `//g`, where a match may not be empty at the
   position where the previous one was empty. `start` and `start + length`
   are clamped to the string, and a negative `length` is an empty range.
-  UPSTREAM_DIFFERENCES.md lists the cases.
+  A pattern written as an ordinary string literal has its escape sequences
+  decoded first, as for any string, so `"a\\d"` is the pattern `a\d`, and
+  `"a\d"`, whose `\d` is no escape sequence, is an error that suggests
+  `\\d` or a raw string literal; a raw string literal, `R"(a\d)"`, is the
+  pattern as written. UPSTREAM_DIFFERENCES.md lists the cases.
 
 ## Mixed files
 

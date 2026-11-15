@@ -1216,6 +1216,11 @@ these differences.
   with a flag rather than upstream's `cpp2::regex::make_on_return` guard.
 - A `@regex` member's raw string may have a delimiter, `R"d(...)d"`, so a
   pattern can hold `)"`; upstream reports an unknown string format.
+- A `@regex` pattern written as an ordinary string literal has its escape
+  sequences decoded before it is parsed, so `"a\\d"` is the pattern `a\d`
+  (a digit) and `"x\ty"` holds a tab, and an escape that a string literal
+  cannot hold, such as `"a\d"`, is an error. Upstream parses the literal's
+  text as written, so `"a\\d"` matches a backslash and a `d`.
 - `@regex` diagnoses groups nested more than 256 levels deep, the limit on
   brackets in source; upstream overflows its stack.
 - `@regex` diagnoses two members with one name; upstream diagnoses only two
