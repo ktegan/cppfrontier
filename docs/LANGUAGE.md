@@ -77,7 +77,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   rejected. Declaration order does not matter: a `==` constant or object
   named by a signature or member initializer earlier in its namespace, also
   in a string interpolation, is declared before that use, with the later constants and constexpr functions
-  it names. A constexpr function named there, or an operator function whose
+  it names. A constexpr function named there, also an operator function
+  named as `a.operator+(b)`, or an operator function whose
   operator token is used there (`*` for `operator*`, also `!=` for
   `operator==` and each relation for `operator<=>`, and a range `for` for
   `begin`, `end` and the iterator's `*`, `++` and `!=`), is defined before that
@@ -106,7 +107,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   defined with the function definitions, after what it names, and a
   constexpr member function that names one is defined after the types; a
   namespace function whose signature, or object whose type, names such a
-  constant or member is first declared at its definition, after it. A concept,
+  constant or member is first declared at its definition, after it. A
+  type-scope constant that may call an operator function, by its token or
+  its name, follows that function's definition, as one that calls a named
+  function does. A concept,
   or a type's template head or `requires` clause, may name a type alias or
   `==` constant, which is then defined before every type, with the aliases
   and constants it names, unless it names another object, a function, a
@@ -454,7 +458,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `m: M = (x)` is assigned `x` when `M` is assignable from it (so a
   `std::atomic<int> = (4)` member is set), else `M{x}`
   (`cpp2::impl::assign_braced`). Elsewhere an assignment `v = (a, b)` or `v = ()` to a local,
-  parameter or member `v: T`, also as `this.v`, where `T` is a Cpp2 type, or
+  parameter or member `v: T`, also as `this.v`, or to `this` in a member of
+  `T`, where `T` is a Cpp2 type, or
   an alias of one, with an `operator=` that takes `that` other than a move
   constructor `(out this, move that)`, or with no `operator=`, is
   `v = T{a, b}` or `v = T{}`, so `()` assigns the default value rather than
@@ -651,8 +656,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   of `,` and the built-in address-of. Binary `&` may be overloaded.
 - **Comparison operators**, member or not, have their return type checked:
   `==` to `>=` declare `-> bool`, and `<=>` is deduced or a `std::` ordering
-  category (`comparison-return-type`). An `==` or `<=>` without a body is
-  memberwise, so the Cpp1 body `= default;` is `comparison-default`.
+  category (`comparison-return-type`). A member `==` or `<=>` without a body is
+  memberwise, so the Cpp1 body `= default;` is `comparison-default`; a
+  non-member one needs a body (`missing-function-body`). A `<=>`
+  from `that` without a body also gives the memberwise `==` from `that`
+  unless one is written, also when an `==` from another type is.
 - **`==` functions** with side effects are left to the Cpp1 constexpr rules.
 - **`that$` in a copy constructor** (`operator=: (out this, that)`), also
   grouped, `(that)$`, in a function expression or a postcondition, is

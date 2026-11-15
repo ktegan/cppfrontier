@@ -140,6 +140,27 @@ auto comparison_return_error(const ir_declaration& function) -> std::string {
            "std::partial_ordering";
 }
 
+// Whether `value` names `type` itself: `C` or, in a template, `C` with its own
+// parameters.
+auto names_own_type(const ir_declaration& type, const type_id& value) -> bool {
+    const auto& components = value.components;
+    if (value.kind != type_kind::name || value.is_global || components.size() != 1 ||
+        components[0].identifier != type.name) {
+        return false;
+    }
+    const auto& arguments = components[0].arguments;
+    const auto& parameters = type.template_parameters;
+    if (!components[0].has_arguments) return true;
+    if (arguments.size() != parameters.size()) return false;
+    for (std::size_t index = 0; index < arguments.size(); ++index) {
+        if (arguments[index].text !=
+            parameters[index].name + (parameters[index].is_variadic ? "..." : "")) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // Marks an `operator=` member of `type` as a constructor, an assignment, or a
 // destructor, and rejects malformed receivers. A member already marked, such
 // as a generated one, is kept.
@@ -161,29 +182,10 @@ auto classify_special_member(const ir_declaration& type, ir_declaration& member,
                 "operator-assignment-this", diagnostic_severity::error, self->name_span,
                 "an 'operator=' function's 'this' parameter must be inout, out, or move"});
         }
-        // types.md: the parameter after `this` of the type's own type, `C` or,
-        // in a template, `C` with its own parameters, is `that`.
-        const auto names_type = [&](const type_id& value) {
-            const auto& components = value.components;
-            if (value.kind != type_kind::name || value.is_global || components.size() != 1 ||
-                components[0].identifier != type.name) {
-                return false;
-            }
-            const auto& arguments = components[0].arguments;
-            const auto& parameters = type.template_parameters;
-            if (!components[0].has_arguments) return true;
-            if (arguments.size() != parameters.size()) return false;
-            for (std::size_t index = 0; index < arguments.size(); ++index) {
-                if (arguments[index].text !=
-                    parameters[index].name + (parameters[index].is_variadic ? "..." : "")) {
-                    return false;
-                }
-            }
-            return true;
-        };
+        // types.md: the parameter after `this` of the type's own type is `that`.
         if (const auto* self = receiver(member); self != nullptr && member.parameters.size() >= 2) {
             const auto& second = member.parameters[1];
-            if (second.name != "that" && names_type(second.type)) {
+            if (second.name != "that" && names_own_type(type, second.type)) {
                 diagnostics.push_back({
                     "operator-assignment-that", diagnostic_severity::error, second.name_span,
                     "an 'operator=' parameter of its own type '" + type.name +
@@ -2302,10 +2304,17 @@ auto ordering_of(std::string_view metaclass) -> std::string_view {
     return {};
 }
 
+// Whether the member function `member` of `type` takes `that`, or a parameter
+// of the type, after `this`.
+auto compares_with_that(const ir_declaration& type, const ir_declaration& member) -> bool {
+    return member.kind == declaration_kind::function && member.parameters.size() == 2 &&
+        (that_parameter(member) != nullptr || names_own_type(type, member.parameters[1].type));
+}
+
 // `@ordered` and its variants: a user-written `operator<=>` must return the
 // category; otherwise a defaulted memberwise one is generated. A written one
-// with a body, which Cpp1 gives no `==`, gets an `operator==` from it unless
-// one is written, so the type has every comparison.
+// from `that` with a body, which Cpp1 gives no `==`, gets an `operator==`
+// from it unless one from `that` is written, so the type has every comparison.
 auto apply_ordered(ir_program& program, ir_declaration& declaration, std::string_view name,
                    const experiment_set& experiments, std::vector<diagnostic>& diagnostics)
     -> void {
@@ -2315,10 +2324,12 @@ auto apply_ordered(ir_program& program, ir_declaration& declaration, std::string
     auto needs_equality = false;
     for (const auto& member : declaration.members) {
         if (member.kind != declaration_kind::function) continue;
-        has_equality = has_equality || member.name == "operator==";
+        has_equality = has_equality ||
+            (member.name == "operator==" && compares_with_that(declaration, member));
         if (member.name != "operator<=>") continue;
         has_spaceship = true;
-        needs_equality = needs_equality || !member.body.empty() || member.function_statements;
+        needs_equality = needs_equality || ((!member.body.empty() || member.function_statements) &&
+                                            compares_with_that(declaration, member));
         // As upstream, any return type spelled with the category is accepted.
         if (member.type.text.find(ordering) == std::string::npos) {
             member_error(diagnostics, declaration, name, member, "ordered-return-type",
@@ -2417,6 +2428,32 @@ enum class member_generation : std::uint8_t {
     bases,           // base initializers only, for `@struct`
     none,            // nothing: the concept a `@trait` becomes, `@impl`/`@given` markers, the alias a `@unit` becomes
 };
+
+// types.md: a memberwise `operator<=>` from `that`, without a body and not
+// virtual, also gives `==`. Cpp1 declares it only when the type declares no
+// other `operator==`, so then the defaulted one is written.
+auto add_defaulted_equality(ir_program& program, ir_declaration& declaration) -> void {
+    const ir_declaration* spaceship = nullptr;
+    auto has_equality = false;
+    for (const auto& member : declaration.members) {
+        if (member.name == "operator==") {
+            if (compares_with_that(declaration, member)) return;
+            has_equality = true;
+        }
+        if (member.name == "operator<=>" && member.body.empty() &&
+            !member.function_statements && compares_with_that(declaration, member) &&
+            member.parameters.front().this_specifier == virtual_specifier::none) {
+            spaceship = &member;
+        }
+    }
+    if (spaceship == nullptr || !has_equality) return;
+    auto equality = *spaceship;
+    equality.name = "operator==";
+    equality.type = parse_type("bool");
+    equality.deduction = return_deduction::none;
+    equality.is_generated = true;
+    add_member(program, declaration, std::move(equality));
+}
 
 // The members every type gets after its metafunctions, unless one of them
 // leaves the special member functions to Cpp1.
@@ -3853,6 +3890,7 @@ auto reflect_type(ir_program& program, ir_declaration& declaration, ir_declarati
         }
     }
     check_generated_names(declaration, generated_by, diagnostics);
+    add_defaulted_equality(program, declaration);
     switch (context.generation) {
     case member_generation::all:
         finish_type(program, declaration, diagnostics);
@@ -3999,20 +4037,21 @@ auto apply_reflection(ir_program input, const experiment_set& experiments) -> re
                          std::make_move_iterator(declarations.before.end()));
     }
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
-        // A function the source declares without a body is virtual, or
-        // defaultable as Cpp1's `= default`.
+        // A function the source declares without a body is virtual, or a
+        // member defaultable as Cpp1's `= default`.
         if (value.kind == declaration_kind::function && value.body.empty() &&
             std::binary_search(declared_functions.begin(), declared_functions.end(),
                                value.symbol) &&
-            !value.function_statements && value.name != "operator==" &&
-            value.name != "operator<=>" &&
+            !value.function_statements &&
+            ((value.name != "operator==" && value.name != "operator<=>") ||
+             value.scope != declaration_scope::type_scope) &&
             (value.parameters.empty() ||
              (value.parameters.front().this_specifier != virtual_specifier::virtual_function &&
               value.parameters.front().this_specifier != virtual_specifier::override_function))) {
             result.diagnostics.push_back({
                 "missing-function-body", diagnostic_severity::error, value.span,
                 "a function must have a body ('=' initializer), unless it is virtual (has a "
-                "'virtual this' parameter) or is defaultable (operator== or operator<=>)"});
+                "'virtual this' parameter) or is a defaultable member (operator== or operator<=>)"});
         }
         // Contracts are checked in a body, so a pure virtual or defaulted
         // function would drop them.
