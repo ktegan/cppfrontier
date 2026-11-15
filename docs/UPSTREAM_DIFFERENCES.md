@@ -1113,8 +1113,8 @@ these differences.
   assignable from `x`, else as `m = M{x}` (`cpp2::impl::assign_braced`), so a
   `std::chrono::seconds = (2)` or `= 2` member, whose constructor is explicit, is
   set, where upstream's `d = 2` does not compile. Elsewhere `v = (a, b)` and `v = ()`
-  for `v: T` of a Cpp2 type assigned from itself are `v = T{a, b}` and
-  `v = T{}`, where upstream writes
+  for `v: T` of a Cpp2 type assigned from itself, and to `this` in a member
+  of one, are `v = T{a, b}` and `v = T{}`, where upstream writes
   `v = { a, b }` and `v = {}`, which a converting assignment such as
   `operator=: (inout this, n: int)` takes as `0`.
 - A function expression with captures is `mutable` only when its body may
@@ -1208,9 +1208,12 @@ these differences.
 - A written `operator<=>` with a body in an `@ordered` type, or one of its
   variants or `@value` forms, gets
   `operator==: (this, that) -> bool = (this <=> that) == 0;` unless an
-  `operator==` is written, so `==` and `!=` work, as metafunctions.md says
-  every comparison does. Upstream generates none, and Cpp1 derives no `==`
-  from a `<=>` that is not defaulted.
+  `operator==` from `that` is written, so `==` and `!=` work, as
+  metafunctions.md says every comparison does. Upstream generates none, and
+  Cpp1 derives no `==` from a `<=>` that is not defaulted.
+- An `operator<=>` from `that` without a body gives a defaulted `operator==`
+  also in a type that writes an `operator==` from another type, as types.md
+  says it does. Upstream leaves it to Cpp1, which declares none then.
 - The default constructor `@value` generates is not `explicit`, so an array of
   values can be list-initialized; upstream's is `explicit`.
 - An `@interface` may have a base, such as another `@interface`; upstream
