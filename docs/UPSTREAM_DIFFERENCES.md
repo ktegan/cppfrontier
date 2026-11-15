@@ -317,7 +317,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `is _ = ();`, initializes the result type, `T{a, b}` or `T{}`; upstream emits
   the comma operator.
 - An `inspect` alternative's value initializes the result type as
-  `:T = value` does, `T{value}`, so an explicit constructor is called and
+  `:T = value` does, `T{value}` or `cpp2::impl::braced<T>(value)` (see
+  "Initialization"), so an explicit constructor is called and
   narrowing is rejected, and a value that does not initialize it is a
   compile error (a `static_assert`). Only an alternative whose pattern
   cannot match the subject's type is left out in generic code, with its
@@ -1209,7 +1210,8 @@ these differences.
   `_` name, is `metafunction-reserved-name`; a written function may
   overload a generated function. Upstream reserves only `@enum`'s
   `operator=` and `operator<=>` and `@flag_enum`'s names, a function too,
-  and lets the others reach Cpp1.
+  and lets the others reach Cpp1, but rejects every member whose name
+  begins with `_`, such as `_x: int`.
 - `@struct`, `@basic_value` and the `@value` family reject an `override this`
   or `final this` function, which is virtual (metafunctions.md: "not
   polymorphic"); upstream rejects only `virtual this`.
@@ -1558,8 +1560,8 @@ these differences.
   branch or a `#pragma` push region, such as `#pragma GCC diagnostic push`, is
   emitted inside copies of the directives that enclose it, and a region that
   encloses all code, such as a `.h2` header's own guard, encloses the
-  definitions too. Upstream emits the forward declarations and definitions
-  outside them, so `#if 1 f #else f #endif` defines `f` twice, a function in
+  definitions too. Upstream keeps the directives only around the forward
+  declarations, so `#if 1 f #else f #endif` defines `f` twice, a function in
   `#ifdef UNDEFINED` is still defined, and a `.h2` whose guard macro is
   already defined still defines its functions.
 - A line that declares a qualified name as Cpp2, `a::b: namespace = { }` or
