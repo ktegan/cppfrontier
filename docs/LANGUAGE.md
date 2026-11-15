@@ -1361,7 +1361,11 @@ leaves open.
   have bases, such as another `@interface` (`this: a;`); a base is not a data
   object, so `interface-data-member` does not apply to it. In an interface
   without a base, `override this` and `final this` functions are virtual; with
-  one, they override, and a function without a specifier is virtual.
+  one, they override, and a function without a specifier is virtual. The
+  protected copy and move constructors and assignments of an interface with a
+  base are defaulted (`= default`), so they copy and move its bases, and a
+  base that cannot be copied or moved, such as a type that holds a
+  `std::mutex`, makes them deleted rather than an error.
 - **Reserved members.** A metafunction reserves exactly the names it
   generates, such as `_value`, `_storage`, `_discriminator` and `@union`'s
   `is_`/`set_` accessors: a data member, type or enumerator declared with

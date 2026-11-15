@@ -2270,6 +2270,20 @@ auto apply_interface(ir_program& program, ir_declaration& declaration,
     for (auto* member : {&copy, &move, &copy_assignment}) {
         member->access = access_kind::protected_access;
     }
+    // With a base, they and the move assignment are defaulted, so they copy and
+    // move the bases, and are deleted where a base cannot be copied or moved.
+    if (has_base) {
+        const auto name = cpp1_identifier(declaration.name);
+        copy.cpp1_text = name + "(" + name + " const&) = default;";
+        move.cpp1_text = name + "(" + name + "&&) noexcept = default;";
+        copy_assignment.cpp1_text = "auto operator=(" + name + " const&) -> " + name +
+            "& = default;";
+        auto move_assignment = make_value_set_member(
+            copy_assignment, declaration, ir_declaration::special_member_kind::move_assignment);
+        move_assignment.cpp1_text = "auto operator=(" + name + "&&) noexcept -> " + name +
+            "& = default;";
+        add_member(program, declaration, std::move(move_assignment));
+    }
     add_member(program, declaration, std::move(copy));
     add_member(program, declaration, std::move(move));
     add_member(program, declaration, std::move(copy_assignment));
