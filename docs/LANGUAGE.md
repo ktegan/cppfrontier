@@ -1187,7 +1187,8 @@ leaves open.
 ## Initialization
 
 - **One initializer.** An object initialized by one value `v` or `(v)` that
-  already has its type is a copy or move of it. A deduced `w := v`,
+  already has its type is a copy or move of it, except for the Cpp1 types
+  listed at the end of this rule. A deduced `w := v`,
   `w := (v)` or `(copy i := v)` is `auto w = v;`. A typed `x: T = v` is
   `T x = cpp2::impl::braced<T>(v);`, which is `T(v)` when `v` is a `T` and
   `T{v}` otherwise, so it rejects narrowing and may call an explicit

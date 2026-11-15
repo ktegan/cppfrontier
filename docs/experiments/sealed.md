@@ -99,8 +99,8 @@ public: auto operator=(Payment const&) -> void = delete;
 };
 // ...
 [[nodiscard]] auto fee_percent(cpp2::impl::in<Payment> p) -> int { return [&] ([[maybe_unused]] decltype((p))&& __cpp2_expr) -> int {
-    if (cpp2::impl::is<Card>(__cpp2_expr)) { /* ... */ return 2; /* ... */ }
-    if (cpp2::impl::is<Cash>(__cpp2_expr)) { /* ... */ return 0; /* ... */ } std::terminate();
+    if constexpr( /* ... */ ) { if (cpp2::impl::is<Card>(__cpp2_expr)) { /* ... */ return int{2}; } }
+    if constexpr( /* ... */ ) { if (cpp2::impl::is<Cash>(__cpp2_expr)) { /* ... */ return int{0}; } } std::terminate();
 }(p); }
 ```
 

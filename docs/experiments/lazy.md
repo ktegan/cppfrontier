@@ -12,8 +12,10 @@ first one, from whichever thread gets there first, runs `init`.
 
 The object lowers to a `cpp2::lazy<T>` holder from `runtime/cpp2lazy.h`.
 The holder is constant-initialized with a captureless lambda that returns
-`T{init}` (`std::type_identity_t<T>{init}` for a type such as `int const*`
-that is not a simple type specifier), and each mention of the name is
+`:T = init`, which is `T{init}` (`std::type_identity_t<T>{init}`
+for a type such as `int const*` that is not a simple type specifier), or
+`cpp2::impl::braced<T>(init)` for a `T` that may have an initializer_list
+constructor, which copies an `init` of type `T`. Each mention of the name is
 rendered as `name.value()`, which
 runs the lambda under `std::call_once` the first time. A lazy member of a
 type is a `static` member, one per program, not one per object.
@@ -97,7 +99,7 @@ cpp2::lazy<double> marathon_km{[]{ return double{42195.0 / CPP2_ASSERT_NOT_ZERO(
 
 [[nodiscard]] auto meters_per(cpp2::impl::in<std::string> unit) -> double { return CPP2_UFCS(at)(units.value(), unit); }
 
-cpp2::lazy<std::map<std::string, double>> units{[]{ return std::map<std::string, double>{make_units()}; }};
+cpp2::lazy<std::map<std::string, double>> units{[]{ return cpp2::impl::braced<std::map<std::string, double>>(make_units()); }};
 // ...
 inline cpp2::lazy<double> Race::marathon_miles{[]{ return double{marathon_km.value() * 1000.0 / CPP2_ASSERT_NOT_ZERO(CPP2_TYPEOF(marathon_km.value() * 1000.0),meters_per("mile"))}; }};
 
@@ -150,7 +152,7 @@ the experiment, `lazy` is always an ordinary name.
 ## Rules and diagnostics
 
 - The initializer runs once, on the first use from any thread; other
-  threads block until it finishes. It is `T{init}`, so a narrowing
+  threads block until it finishes. It initializes `T` as `:T = init` does, so a narrowing
   initializer such as `n: lazy int = 2.5;` is a Cpp1 error.
 - Every mention of the name, including a qualified one such as
   `Race::marathon_miles`, renders as `name.value()` when lookup finds the
