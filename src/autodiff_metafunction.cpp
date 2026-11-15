@@ -792,6 +792,13 @@ public:
         case expression_kind::sequence:
             error("AD: Unknown primary expression kind: " + value.to_string());
             return false;
+        // Their alternatives and names are not expressions of the function.
+        case expression_kind::inspect:
+            error("AD: Inspect expressions are not yet handled.");
+            return false;
+        case expression_kind::comprehension:
+            error("AD: Comprehensions are not yet handled.");
+            return false;
         default: break;
         }
         if (is_postfix(value)) {

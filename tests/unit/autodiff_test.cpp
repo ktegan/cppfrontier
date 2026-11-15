@@ -145,6 +145,18 @@ TEST_CASE("@autodiff diagnoses unsupported arguments and statements", "[autodiff
     CHECK(has_message(compound, "Compound assignments are not yet handled"));
 }
 
+TEST_CASE("@autodiff reports an inspect expression as one", "[autodiff][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "t: @autodiff type = {\n"
+        "    f: (x: double) -> (r: double) = {\n"
+        "        r = inspect x -> double { is (0.0) = 1.0; is _ = x * x; };\n"
+        "    }\n"
+        "}\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    CHECK(has_message(result, "AD: Inspect expressions are not yet handled."));
+    CHECK_FALSE(has_message(result, "Unknown primary expression kind"));
+}
+
 TEST_CASE("@autodiff reports diagnostics in derivatives at their origin", "[autodiff][review]") {
     const auto result = cppfrontier::translator{}.translate_source(
         "ad: @autodiff type = {\n"
