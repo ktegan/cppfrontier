@@ -4,7 +4,8 @@
 // function is declared is declared in the class and defined after the
 // outermost type: in a type, a type template, a member function template, a
 // nested type holding its enclosing type that holds the nested type, and a
-// `==` function. Upstream defines each in the class, which does not compile.
+// `==` function, also where a template argument names the type, as
+// `std::optional<Range>`, which needs it complete. Upstream defines each in the class, which does not compile.
 #include <iostream>
 
 Range: @copyable type = {
@@ -24,6 +25,10 @@ Range: @copyable type = {
         head.size = 1;
         rest = (lo + 1, hi);
     }
+    maybe: (this) -> (whole: std::optional<Range>, piece: std::optional<Piece>) = {
+        whole = this;
+        piece = Piece(hi);
+    }
     Piece: @struct type = { size: int = 0; }
 }
 
@@ -35,6 +40,10 @@ Tree: <T> type = {
     split: (this) -> (left: Tree, right: Tree<T>) = {
         left = (value - 1);
         right = (value + 1);
+    }
+    pair: (this) -> (both: std::pair<Tree, int>, n: int) = {
+        both = (this, 2);
+        n = 3;
     }
     with: <U> (this, u: U) -> (tree: Tree, extra: U) = {
         tree = this;
@@ -76,10 +85,14 @@ main: () = {
     std::cout << h.first.hi << " " << h.second.lo << "\n";
     p := r.pieces();
     std::cout << p.head.size << " " << p.rest.lo << "\n";
+    m := r.maybe();
+    std::cout << m.whole*.hi << " " << m.piece*.size << "\n";
 
     t: Tree<int> = 5;
     ts := t.split();
     std::cout << ts.left.value << " " << ts.right.value << "\n";
+    tp := t.pair();
+    std::cout << tp.both.first.value << " " << tp.both.second << " " << tp.n << "\n";
     tw := t.with(2.5);
     std::cout << tw.tree.value << " " << tw.extra << "\n";
     node: Tree<int>::Node = ();

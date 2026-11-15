@@ -620,9 +620,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   does not compile. A result type skips a name that its scope declares, so
   `f` beside a function `f_ret` returns `f_ret_2` (`named_return_name_taken`
   port); upstream declares `f_ret` beside it.
-- A member function's result struct that holds a type incomplete where the
-  function is declared, its own type or an enclosing one
-  (`split: (this) -> (left: Range, right: Range)`), is declared in the class
+- A member function's result struct that names a type incomplete where the
+  function is declared, its own type or an enclosing one, also in a template
+  argument (`split: (this) -> (left: Range, right: std::optional<Range>)`),
+  is declared in the class
   and defined after the outermost type, and one that holds a later nested
   type follows that type (`named_return_own_type` port). Upstream defines
   the struct in the class, which does not compile.
