@@ -117,11 +117,15 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   everything before the operator, so `x / i / 0` with a `double x` is not
   checked.
 - **Pointers.** Null initialization and assignment, and pointer arithmetic,
-  are checked for names declared `*T` (or deduced from an initializer that is
-  only `x&`, `x*` or a pointer-valued name or call, or a typed value
+  are checked for names declared `*T` (or deduced, `q := v` or `q: _ = v`,
+  from a `v` that is a pointer-valued name, qualified or not, call or member `s.p` or
+  `this.p`, possibly dereferenced, or any postfix expression ending in `&`,
+  as `this&` or `v[0]&`, also in grouping parentheses, or a typed value
   `:*T = x&`) found by scope lookup,
   and for `*T` data members reached through `this` or an object of a type
-  declared here, each also in grouping parentheses or dereferenced to a
+  declared here, which is found by its last name (`A::S`, `const S` and
+  `T<int>` name `S` and `T`; a type of `std` is not one declared here),
+  each also in grouping parentheses or dereferenced to a
   pointer (`pp*` for `pp: **int`), and for calls that return a pointer. A call through a function pointer gives the function's
   result type. A `+` or `-` whose other operand is a name declared with a
   named type, or initialized with a typed value of one (`u := :std::string = "x"`), that is not a `<cstdint>` integer, such as `std::string`, is an

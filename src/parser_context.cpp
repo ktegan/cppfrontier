@@ -1512,9 +1512,20 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
                                        [&](const expression& child) { return self(self, child); });
         };
         constexpr auto postfixes = std::array<std::string_view, 5>{".", "..", "[", "++", "--"};
-        if (std::ranges::find(postfixes, tree.tokens[unparsed.front()].text) != postfixes.end() &&
+        // `x as int*`: a Cpp1 declarator, where no operand follows the `*`s.
+        auto after_stars = unparsed.front();
+        while (after_stars < tree.tokens.size() && tree.tokens[after_stars].text == "*") {
+            ++after_stars;
+        }
+        const auto& next = after_stars < tree.tokens.size() ? tree.tokens[after_stars].text
+                                                            : std::string{};
+        const auto declarator = after_stars > unparsed.front() &&
+            (next.empty() || next == ")" || next == "," || next == ";" || next == "]");
+        if ((declarator ||
+             std::ranges::find(postfixes, tree.tokens[unparsed.front()].text) != postfixes.end()) &&
             after_is_as(after_is_as, tree.root)) {
-            auto found = problem("postfix-after-is-as", unparsed.front());
+            auto found = problem(declarator ? "cpp1-declarator-after-is-as" : "postfix-after-is-as",
+                                 unparsed.front());
             for (auto at = unparsed.front(); at-- > 0;) {
                 const auto word = keyword_text(tree.tokens[at]);
                 if (word == "is" || word == "as") {
@@ -1983,6 +1994,9 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                    : code == "unmatched-open-parenthesis" ? std::string{"expected ')'"}
                    : code == "unmatched-open-bracket" ? std::string{"expected ']'"}
                    : code == "unmatched-open-brace" ? std::string{"expected '}'"}
+                   : code == "cpp1-declarator-after-is-as"
+                       ? "'*' cannot follow the type after '" + problem->after + "' - a "
+                           "pointer type is written '*T', as in 'x " + problem->after + " *T'"
                    : code == "postfix-after-is-as"
                        ? "'" + word + "' cannot follow the type after '" + problem->after +
                            "' - to apply it to the result, parenthesize the '" + problem->after +

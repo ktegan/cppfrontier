@@ -1388,3 +1388,102 @@ TEST_CASE("an out argument in a condition initializes in the branch where it is 
     CHECK(messages("for (1, 2) do (e) { if s.empty() || !parse(s, out y) { continue; } } "
                    "return 0;") == "local variable y cannot be initialized inside a loop; ");
 }
+
+TEST_CASE("a local of deduced type spelled with a type takes its initializer's pointer",
+          "[safety][pointers][hunt]") {
+    const auto lines = [](const std::string& source) {
+        auto result = std::string{};
+        for (const auto& issue : cppfrontier::translator{}.translate_source(source).diagnostics) {
+            if (issue.code == "pointer-arithmetic") {
+                result += std::to_string(issue.span.begin.line) + " ";
+            }
+        }
+        return result;
+    };
+    CHECK(lines("main: () = {\n"
+                "    x := 1;\n    p := x&;\n"
+                "    a: _ = p;\n    a++;\n"
+                "    b: const _ = x&;\n    _ = b + 1;\n"
+                "    c: _ is std::copyable = p;\n    _ = c[0];\n"
+                "    d := (p);\n    d--;\n"
+                "    e: _ = (p*);\n    e++;\n"
+                "}\n") == "5 7 9 11 ");
+    // A parameter of deduced type has no initializer to follow.
+    CHECK(lines("f: (q: _, r: _) -> _ = q + r;\ng: (q: _) = q++;\n").empty());
+}
+
+TEST_CASE("a pointer member is found through an object of a const, qualified or specialized type",
+          "[safety][pointers][hunt]") {
+    const auto lines = [](const std::string& source) {
+        auto result = std::string{};
+        for (const auto& issue : cppfrontier::translator{}.translate_source(source).diagnostics) {
+            if (issue.code == "pointer-arithmetic") {
+                result += std::to_string(issue.span.begin.line) + " ";
+            }
+        }
+        return result;
+    };
+    CHECK(lines("A: namespace = {\n"
+                "    S: type = { public p: *int; operator=: (out this, q: *int) = { p = q; } }\n"
+                "}\n"
+                "T: <U> type = { public p: *U; operator=: (out this, q: *U) = { p = q; } }\n"
+                "main: () = {\n"
+                "    x := 1;\n"
+                "    a: A::S = (x&);\n    _ = a.p + 1;\n"
+                "    b: const A::S = (x&);\n    _ = b.p[1];\n"
+                "    c := :T<int> = (x&);\n    _ = c.p - 1;\n"
+                "}\n") == "8 10 12 ");
+    // A type of `std` is not the type of that name declared here.
+    CHECK(lines("pair: <A, B> type = {\n"
+                "    public first: *int;\n"
+                "    operator=: (out this, q: *int) = { first = q; }\n"
+                "}\n"
+                "main: () = { s: std::pair<int, int> = (1, 2); _ = s.first + 1; }\n").empty());
+}
+
+TEST_CASE("a local initialized with a member or an address of any operand takes its pointer",
+          "[safety][pointers][hunt]") {
+    const auto lines = [](const std::string& source) {
+        auto result = std::string{};
+        for (const auto& issue : cppfrontier::translator{}.translate_source(source).diagnostics) {
+            if (issue.code == "pointer-arithmetic") {
+                result += std::to_string(issue.span.begin.line) + " ";
+            }
+        }
+        return result;
+    };
+    CHECK(lines("S: type = {\n"
+                "    public p: *int;\n"
+                "    public a: std::array<int, 2> = ();\n"
+                "    operator=: (out this, q: *int) = { p = q; }\n"
+                "    f: (this) = {\n"
+                "        b := this&;\n        b++;\n"
+                "        c := this.p;\n        c++;\n"
+                "        d := a[0]&;\n        d++;\n"
+                "        e := this.a&;\n        e++;\n"
+                "    }\n"
+                "}\n"
+                "g: (s: S) = {\n"
+                "    h := s.p;\n    h++;\n"
+                "    i := s.p*;\n    i++;\n"
+                "    j := s.a.size();\n    j++;\n"
+                "    k := s.a[1];\n    k++;\n"
+                "}\n") == "7 9 11 13 18 ");
+    CHECK(lines("N: namespace = { x: int = 0; g: *int = x&; f: () -> *int = g; }\n"
+                "h: *int = N::x&;\n"
+                "main: () = {\n"
+                "    a := N::g;\n    a++;\n"
+                "    b := ::h;\n    b++;\n"
+                "    c := N::f();\n    c++;\n"
+                "    d := N::x;\n    d++;\n"
+                "}\n") == "5 7 9 ");
+    // The address of a pointer, and a dereferenced call through a function pointer.
+    CHECK(lines("f: (x: int) -> *int = x&;\n"
+                "main: () = {\n"
+                "    x := 1;\n    p := x&;\n    pp := p&;\n"
+                "    a := pp*;\n    a++;\n"
+                "    fp: *(x: int) -> *int = f&;\n"
+                "    b := fp(1)*;\n    b++;\n"
+                "    c := fp(1);\n    c++;\n"
+                "}\n") == "7 12 ");
+}
