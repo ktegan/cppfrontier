@@ -590,7 +590,7 @@ public:
             // An alias template names its type with the arguments in place of its parameters;
             // a qualified alias names it from its own scope.
             const auto& parameters = declaration.template_parameters;
-            if (!qualifier.empty() || parameters.size() != arguments.size() ||
+            if (parameters.size() != arguments.size() ||
                 std::ranges::any_of(parameters, &template_parameter::is_variadic)) {
                 break;
             }
@@ -598,9 +598,42 @@ public:
             for (std::size_t index = 0; index < parameters.size(); ++index) {
                 words.emplace(parameters[index].name, arguments[index]);
             }
-            result.text = replace_words(declaration.alias, words);
+            auto alias = declaration.alias;
+            if (!qualifier.empty()) {
+                const auto qualified = qualified_from(*parent_of(declaration), alias, words);
+                if (!qualified) break;
+                alias = *qualified;
+            }
+            result.text = replace_words(alias, words);
         }
         return result;
+    }
+
+    // Type-id `text` written in `scope`, as it names the same type from any scope: a
+    // leading name other than a template parameter that `scope` or an enclosing scope
+    // declares is fully qualified. Empty when that scope is in a template.
+    auto qualified_from(ir_declaration& scope, const std::string& text,
+                        const std::unordered_map<std::string, std::string>& parameters)
+        -> std::optional<std::string> {
+        const auto type = parse_type(text);
+        if (type.components.empty() || type.is_global) return text;
+        const auto& name = type.components.front().identifier;
+        if (parameters.contains(name)) return text;
+        for (auto* found = &scope; found != nullptr; found = parent_of(*found)) {
+            const auto declares = std::ranges::any_of(blocks(*found), [&](ir_declaration* block) {
+                return std::ranges::any_of(block->members, [&](const ir_declaration& member) {
+                    return member.name == name;
+                });
+            });
+            if (!declares) continue;
+            auto path = std::string{"::"};
+            for (auto* item = found; parent_of(*item) != nullptr; item = parent_of(*item)) {
+                if (!item->template_parameters.empty()) return std::nullopt;
+                path.insert(2, item->name + "::");
+            }
+            return path + text;
+        }
+        return text;
     }
 
     // The template parameters of the class templates being differentiated.

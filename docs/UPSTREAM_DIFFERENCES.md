@@ -1374,8 +1374,10 @@ these differences.
   of one, with a derivative template specialized with the same arguments,
   where upstream treats it as passive. So is a deduced local that constructs
   one, `p := point()`, and a local of a qualified name such as `n::point`,
-  also through a namespace alias, which is diagnosed when the type is outside the scopes that enclose the
-  `@autodiff` type. A `float` or `longdouble` is active, as a `double` is,
+  also through a namespace alias, which is diagnosed when the type is
+  outside the scopes that enclose the `@autodiff` type. A qualified alias
+  names its type from its own scope, so a local of `n::real` for
+  `real: type == double;` is active. A `float` or `longdouble` is active, as a `double` is,
   with a derivative of the active type, where upstream treats a `float` as
   passive. A deduced local initialized with a floating-point value that
   depends on no active variable, such as `1e2` or `one()` for a declared
