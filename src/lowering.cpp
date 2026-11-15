@@ -1064,6 +1064,7 @@ auto cpp1_label(const statement::loop_form& form) -> std::string {
 // Cpp1 label `label`: 1 to break that loop, 2 to continue it. Each loop between
 // is left with a Cpp1 `break`, so the jump is also a constant expression.
 auto jump_flag(std::string_view label) -> std::string {
+    if (label.starts_with(generated_name_prefix)) label.remove_prefix(generated_name_prefix.size());
     return std::string{generated_name_prefix} + "jump_" + std::string{label};
 }
 
@@ -1089,10 +1090,17 @@ auto collect_jumps(const statement_list& body, nested_jumps& found) -> void {
     }
 }
 
-// The Cpp1 labels of the loops outside `loop` that a jump in its body leaves it
-// for, and whether a jump from a nested loop breaks `loop` itself.
+// The loops outside `loop` that a jump in its body leaves it for, by Cpp1
+// label, with whether a jump breaks and whether one continues each, and
+// whether a jump from a nested loop breaks `loop` itself.
+struct jump_target final {
+    std::string label;
+    bool breaks = false;
+    bool continues = false;
+};
+
 struct leaving_jumps final {
-    std::vector<std::string> targets;
+    std::vector<jump_target> targets;
     bool breaks_loop = false;
 };
 
@@ -1105,9 +1113,13 @@ auto jumps_leaving(const statement::loop_form& loop) -> leaving_jumps {
         if (label == own) {
             result.breaks_loop = result.breaks_loop || breaks;
         }
-        else if (std::ranges::find(found.loops, label) == found.loops.end() &&
-                 std::ranges::find(result.targets, label) == result.targets.end()) {
-            result.targets.push_back(label);
+        else if (std::ranges::find(found.loops, label) == found.loops.end()) {
+            auto target = std::ranges::find(result.targets, label, &jump_target::label);
+            if (target == result.targets.end()) {
+                result.targets.push_back({label});
+                target = std::prev(result.targets.end());
+            }
+            (breaks ? target->breaks : target->continues) = true;
         }
     }
     return result;
@@ -1468,11 +1480,16 @@ auto render_statement(const statement& statement, line_text& output, int depth,
     if (form == nullptr || !in_jump_target) return;
     const auto indent = std::string(depth * 4, ' ');
     for (const auto& target : jumps_leaving(*form).targets) {
-        const auto flag = jump_flag(target);
-        output += indent + (target == loop_label
-            ? "if (" + flag + " == 1) { " + leave_loop(loop) + " } if (" + flag +
-                " == 2) continue;\n"
-            : "if (" + flag + " != 0) { " + leave_loop(loop) + " }\n");
+        const auto flag = jump_flag(target.label);
+        if (target.label != loop_label) {
+            output += indent + "if (" + flag + " != 0) { " + leave_loop(loop) + " }\n";
+            continue;
+        }
+        output += indent;
+        if (target.breaks) output += "if (" + flag + " == 1) { " + leave_loop(loop) + " }";
+        if (target.breaks && target.continues) output += " ";
+        if (target.continues) output += "if (" + flag + " == 2) continue;";
+        output += "\n";
     }
 }
 

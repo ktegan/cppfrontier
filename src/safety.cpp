@@ -3106,7 +3106,8 @@ public:
                     const experiment_set& experiments, std::vector<diagnostic>& diagnostics)
         : program_{program}, scopes_{scopes}, callees_{callees}, plan_{plan},
           diagnostics_{diagnostics},
-          move_only_to_known_callees_{experiments.enabled("move-only-to-known-callees")} {
+          move_only_to_known_callees_{experiments.enabled("move-only-to-known-callees")},
+          comprehension_{experiments.enabled("comprehension")} {
         for (const auto& declaration : program.declarations) {
             function_expressions_.emplace(declaration.name, declaration.symbol);
         }
@@ -3151,6 +3152,7 @@ private:
     std::set<std::pair<std::uint32_t, std::uint32_t>> reported_;
     last_use_map* output_ = &plan_.last_uses;
     bool move_only_to_known_callees_;
+    bool comprehension_;
     std::unordered_map<std::string, symbol_id> function_expressions_;
     const last_use_candidate* candidate_ = nullptr;
     // Whether the name is live after a `return`, `throw`, `break` or
@@ -3366,6 +3368,7 @@ private:
     }
 
     [[nodiscard]] auto holds_view(const scope_entry& entry) const -> bool {
+        if (!comprehension_) return false;
         if (const auto known = views_.find(&entry); known != views_.end()) return known->second;
         views_[&entry] = false;
         const auto* declaring = entry.declaring_statement;
