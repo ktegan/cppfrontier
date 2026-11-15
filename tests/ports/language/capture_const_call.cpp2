@@ -1,7 +1,9 @@
 // Source: decision "mutable only when a capture may change". A function
 // expression's call operator is `mutable` only when its body may change a
 // capture, so one that only reads its captures can be called through an `in`
-// parameter; one that changes a capture keeps its state between calls.
+// parameter; one that changes a capture keeps its state between calls. A
+// capture that initializes an object or `in` parameter of a type that may
+// refer to it, such as `std::span<int>`, may change, and postfix `~` reads.
 call_twice: (f) = {
     f();
     f();
@@ -14,6 +16,7 @@ call_inout: (inout f) = {
 
 twice: (x: int) -> int = 2 * x;
 show: (x: int) = std::cout << "show (x)$\n";
+first: (s: std::span<int>) -> int = { s[0] += 10; return s[0]; }
 
 main: () = {
     n := 3;
@@ -31,6 +34,7 @@ main: () = {
         std::cout << copy_of << " " << (name$ == "cpp2") << "\n";
     });
     std::cout << std::count_if(v.begin(), v.end(), :(e) = e > n$;) << "\n";
+    call_twice(:() = std::cout << (n$~ + n$) << "\n";);
 
     // Changes: the call operator is `mutable`, and the capture keeps its value.
     counter := :() -> int = {
@@ -41,6 +45,9 @@ main: () = {
     append := :(x: int) = { v$.push_back(x); std::cout << v$.size() << "\n"; };
     append(5);
     append(6);
+    viewed := :() -> int = first(v$);
+    spanned := :() -> int = { s: std::span<int> = v$; s[1] += 20; return s[1]; };
+    std::cout << viewed() << viewed() << " " << spanned() << "\n";
     exclaim := :() = { name$ += "!"; std::cout << name$ << "\n"; };
     call_inout(exclaim);
     exclaim();

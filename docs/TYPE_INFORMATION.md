@@ -256,7 +256,10 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   non-const without the capture's type, so it counts as a change. So does
   passing it to a call unless every candidate is a Cpp2 function of this
   translation unit, which no Cpp1 code may overload, taking it `in` or
-  `copy` (`std::size(v$)` counts), and every other use the rule in
+  `copy` (`std::size(v$)` counts), initializing from it an object of a
+  type that may refer to it (any but a deduced, fundamental or pointer type
+  or a callee's type parameter: `std::string` counts, as `std::span<int>`
+  must), and every other use the rule in
   LANGUAGE.md ("A function expression is `mutable` only when ...") does not
   know to be a read; the function expression is then `mutable`.
 - **Calls through a function expression** see its parameters when it is

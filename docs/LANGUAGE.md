@@ -579,7 +579,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `in` parameter (`capture_const_call` port). A capture, or a postfix
   chain from it through members and dereferences such as `x$.m` or `x$*`,
   may change when the body assigns or compound-assigns it, applies `++`,
-  `--`, `&` or postfix `~` to it, calls it, subscripts it, calls a member
+  `--` or `&` to it, calls it, subscripts it, calls a member
   function or UFCS function on it, iterates it with a range `for` or a
   for-comprehension, makes it an `inspect` or pattern-test subject, folds
   it, passes it `move`, `forward`, `inout` or `out`, binds it to an `inout`,
@@ -588,12 +588,15 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   a chain longer than the capture's name from a `decltype(auto)` return, or
   passes it as an argument of a call, unless every candidate is a Cpp2
   function of this translation unit that no Cpp1 code may overload and
-  takes it `in` or `copy`; a call of a Cpp1 function counts. A capture that a token
-  the expression parser does not place in an expression names counts too.
-  Any other use reads it: an operand of another operator, `is` or `as`, an
-  interpolation, an initializer, a typed value `:T = x$`, a condition, an
-  assignment's value, a returned value, or the capture of a nested function
-  expression. A `==` function expression is never `mutable`.
+  takes it `in` or `copy`; a call of a Cpp1 function counts. So does
+  initializing from it a parameter, local, statement parameter, named or
+  declared return value, typed value `:T = x$` or `x$ as T` of a type that
+  may refer to it, such as `std::span<int>`: any type but a deduced,
+  fundamental or pointer type, or a type parameter of the callee. A capture
+  that a token the expression parser does not place in an expression names
+  counts too. Any other use reads it: an operand of another operator
+  (postfix `~` included), `is`, an interpolation, a condition, an
+  assignment's value, or the capture of a nested function expression. A `==` function expression is never `mutable`.
 - **Virtual functions** may have an expression body. One that deduces its
   return type is `virtual-deduced-return`, since Cpp1 forbids it, and one
   with named returns is `virtual-named-returns`: each class would declare
