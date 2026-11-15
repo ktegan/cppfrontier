@@ -257,7 +257,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   template parameters on a data member (`data-member-template`), a `requires`
   clause on an object or type without template parameters
   (`requires-without-template`), and a template declared in a function body
-  (`local-template`), which Cpp1 does not allow. A `requires` clause follows
+  (`local-template`), which Cpp1 does not allow. Cpp2 has no template
+  template parameters: `C: <T> type` is `template-template-parameter`,
+  whose message suggests a Cpp1 template or a type parameter `C: type`
+  given an instantiated type. A `requires` clause follows
   a function's declarator and precedes a type, object or alias. It ends at
   the first top-level `=` or `==`, so a comparison in it is parenthesized:
   `requires T::value == 3 = 6` would leave the body `3 = 6`, and

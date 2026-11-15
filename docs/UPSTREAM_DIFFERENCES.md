@@ -487,6 +487,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `&&`, `||` or unary `&` is for both translators. Upstream reads the line
   as Cpp1 and passes it through, and rejects a member `operator,` as an
   invalid statement.
+- A template template parameter, `C: <T> type`, is
+  `template-template-parameter` ("template template parameters are not
+  supported"). Upstream drops the `<T>` and declares `typename C`, so a use
+  such as `C<int>` does not compile.
 - A namespace, type or type template parameter named `cpp2` or `std`, other
   than a namespace with a body at file scope, is `reserved-namespace-name`; upstream
   emits it, and the `cpp2::` and `std::` names of the code it hides do not
