@@ -820,17 +820,26 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   is `type-subject-value`, and so is a binding or destructuring of the
   `patterns` experiment, `is int as v` or `is (a, b)`, since a type has no
   value. Any other subject is a value.
-- **`inspect` result type.** Each alternative's value converts to the
-  result type, as `:T = value` does (expressions.md), so `-> _`,
+- **`inspect` result type.** Each alternative's value initializes the
+  result type `T` as `:T = value` does (expressions.md), `T{value}`, so
+  explicit constructors are allowed and narrowing is rejected; `-> _`,
   `-> *const _` and `-> void` are `invalid-inspect`, and a list value
   initializes it: `is 1 = (a, b);` is `T{a, b}` and `is _ = ();` is `T{}`.
-  `(x)` is grouping, as everywhere. An alternative whose value does not
-  initialize the result type as a `return` would, which a generic `inspect`
-  may have, is skipped: the next alternative is tested, so the result type
-  needs no default constructor. An `inspect` is generic in a template, and
-  where its subject holds a function expression, an `inspect`, a
-  for-comprehension, `++` or `--`, whose type the Cpp1 code names only
-  through a generic lambda; elsewhere an invalid value is an error.
+  `(x)` is grouping, as everywhere. A value that does not initialize `T` is
+  a compile error: a `static_assert` that the "inspect alternative value
+  does not initialize the result type" where the value holds no function
+  expression that captures and no for-comprehension, which a
+  requires-expression cannot hold, and which outside a template GCC reports
+  as the error of the value itself. An alternative is left out only when its
+  pattern cannot match a subject of its type: an `is` test that is
+  statically `std::false_type`, or for a concept, a type subject or an
+  `inspect constexpr` one that is false; its guard (experiment `patterns`) and value are then not
+  checked. A value pattern holding a function expression that captures may
+  always match. Leaving out takes effect where the `inspect` is generic: in
+  a template, and where its subject holds a function expression, an
+  `inspect`, a for-comprehension, `++` or `--`, whose type the Cpp1 code
+  names only through a generic lambda; elsewhere every alternative's guard
+  and value must be valid for the subject.
 - **`inspect` subject.** The subject is evaluated once, before the
   alternatives, and the temporaries it creates live until the full-expression
   holding the `inspect` ends, so a subject that refers into one, as

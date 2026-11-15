@@ -1923,16 +1923,65 @@ TEST_CASE("string interpolations capture and expand raw strings", "[pipeline][in
     CHECK(result.cpp1.find("{ return cpp2::to_string(_0) + R\"(!)\"; }") != std::string::npos);
 }
 
-TEST_CASE("an inspect's wildcard value casts with the checking as", "[pipeline][inspect][hunt]") {
+TEST_CASE("an inspect's values cast with the checking as", "[pipeline][inspect][hunt]") {
     const auto result = cppfrontier::translator{}.translate_source(
         "f: (x) -> i32 = inspect x -> i32 { is int = x as i32; is _ = x as i32; };\n");
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
-    // An alternative that is tested is skipped when its value does not convert;
-    // the wildcard's is not, so its `as` says why a cast fails.
-    CHECK(result.cpp1.find("__cpp2_result(cpp2::impl::as<cpp2::i32>(x)); } ) return "
-                           "cpp2::impl::as<cpp2::i32>(x); } return cpp2::impl::as_<cpp2::i32>(x); }") !=
+    // A value is checked where its pattern can match, so its `as` says why a cast fails.
+    CHECK(result.cpp1.find("if constexpr( !std::is_same_v<decltype(cpp2::impl::is<int>(__cpp2_expr)), "
+                           "std::false_type> ) { if (cpp2::impl::is<int>(__cpp2_expr)) { "
+                           "static_assert(requires { cpp2::i32{cpp2::impl::as_<cpp2::i32>(x)}; }, "
+                           "\"inspect alternative value does not initialize the result type\"); "
+                           "return cpp2::i32{cpp2::impl::as_<cpp2::i32>(x)}; } } static_assert(") !=
           std::string::npos);
+    CHECK(result.cpp1.find("cpp2::impl::as<") == std::string::npos);
+}
+
+TEST_CASE("an inspect value that does not initialize the result type is an error",
+          "[pipeline][inspect][hunt]") {
+    const auto message = std::string{"inspect alternative value does not initialize the result type"};
+    const auto result = cppfrontier::translator{}.translate_source(
+        "S: type = { public v: int = 0; operator=: (out this, x: int) = { v = x; } }\n"
+        "narrow: (x: int) -> long = inspect x -> long { is int = 3.5; is _ = 0; };\n"
+        "wrong: (x: int) -> S = inspect x -> S { is int = \"s\"; is _ = S(1); };\n"
+        "lossy: <T> (x: T) -> int = inspect x -> int { is i64 = (x as int) + 5; is _ = 0; };\n"
+        "left_out: <T> (x: T) -> int = inspect x -> int { is int = x + 1; is _ = 0; };\n"
+        "main: () = { _ = lossy(i64(1)); _ = left_out(std::string(\"a\")); }\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+
+    const auto compiler = std::string{CPPFRONTIER_GXX};
+    if (compiler.empty()) SKIP("g++ is unavailable");
+    const auto scratch = test_support::scratch_directory("cppfrontier-inspect-value");
+    std::filesystem::create_directories(scratch);
+    const auto cpp1_path = scratch / "inspect-value.cpp";
+    test_support::write_file(cpp1_path,
+        "#define CPP2_INCLUDE_STD Yes\n#include \"cpp2util.h\"\n" + result.cpp1);
+    const auto compiler_result = test_support::run_process(
+        {compiler, "-std=c++23", "-I", CPPFRONTIER_RUNTIME_INCLUDE, "-fsyntax-only",
+         cpp1_path.string()}, scratch, std::chrono::seconds{60});
+    INFO(compiler_result.output);
+    CHECK(compiler_result.exit_status != 0);
+    // A narrowing value and one that no constructor takes, which outside a
+    // template the requires-expression itself rejects.
+    for (const auto* line : {"input.cpp2:2:", "input.cpp2:3:"}) {
+        CAPTURE(line);
+        const auto at = compiler_result.output.find(line);
+        REQUIRE(at != std::string::npos);
+        CHECK(compiler_result.output.find(": error: ", at) <
+              compiler_result.output.find('\n', at));
+    }
+    // A lossy `as` in a value whose pattern can match is checked.
+    CHECK(compiler_result.output.find("input.cpp2:4:") != std::string::npos);
+    CHECK(compiler_result.output.find("error: static assertion failed: " + message,
+                                      compiler_result.output.find("input.cpp2:4:")) !=
+          std::string::npos);
+    CHECK(compiler_result.output.find("'as' does not allow unsafe possibly-lossy narrowing") !=
+          std::string::npos);
+    // An alternative whose pattern cannot match is left out, with its value.
+    CHECK(compiler_result.output.find("input.cpp2:5:") == std::string::npos);
 }
 
 TEST_CASE("inspect expressions lower to immediately invoked lambdas", "[pipeline][inspect]") {
@@ -1951,14 +2000,19 @@ TEST_CASE("inspect expressions lower to immediately invoked lambdas", "[pipeline
     CHECK(result.cpp1.find("return [&] ([[maybe_unused]] decltype((x))&& __cpp2_expr) -> std::string {") != std::string::npos);
     CHECK(result.cpp1.find("\n    }(x);") != std::string::npos);
     CHECK(result.cpp1.find(
-              "if (cpp2::impl::is<int>(__cpp2_expr)) { if constexpr( requires (void (&__cpp2_result)"
-              "(std::string)) { __cpp2_result(std::to_string(cpp2::impl::as<int>(x))); } ) return "
-              "std::to_string(cpp2::impl::as<int>(x)); }") != std::string::npos);
-    CHECK(result.cpp1.find("\n        if (cpp2::impl::is(__cpp2_expr, (in(1, 2))))") != std::string::npos);
-    CHECK(result.cpp1.find("\n        return [&] () -> std::string { [[maybe_unused]] constexpr auto __cpp2_expr = 1; "
-                           "if constexpr (cpp2::impl::is(__cpp2_expr, (1)))") != std::string::npos);
+              "if (cpp2::impl::is<int>(__cpp2_expr)) { static_assert(requires { std::string{"
+              "std::to_string(cpp2::impl::as_<int>(x))}; }, \"inspect alternative value does not "
+              "initialize the result type\"); return std::string{std::to_string("
+              "cpp2::impl::as_<int>(x))}; } }") != std::string::npos);
+    CHECK(result.cpp1.find("{ if (cpp2::impl::is(__cpp2_expr, (in(1, 2)))) {") != std::string::npos);
+    // A nested inspect is checked once, as its subject and a prvalue of its result type.
+    CHECK(result.cpp1.find("static_assert(requires { std::string{(void(1), "
+                           "std::declval<std::string(&)()>()())}; }") != std::string::npos);
+    CHECK(result.cpp1.find("return std::string{[&] () -> std::string { [[maybe_unused]] constexpr "
+                           "auto __cpp2_expr = 1; if constexpr (cpp2::impl::is(__cpp2_expr, (1)))") !=
+          std::string::npos);
     CHECK(result.cpp1.find("else") == std::string::npos);
-    CHECK(result.cpp1.find("}();") != std::string::npos);
+    CHECK(result.cpp1.find("}()};") != std::string::npos);
     CHECK(result.cpp1.find("if constexpr (std::is_integral_v<T>)") != std::string::npos);
 }
 
@@ -3385,7 +3439,9 @@ TEST_CASE("the subject of a wildcard-only inspect may be unused", "[hunt][loweri
         "}\n"
         "main: () -> int = f(1);\n");
     INFO(cpp1);
-    CHECK(cpp1.find("[[maybe_unused]] decltype((x))&& __cpp2_expr) -> int { return 0; }(x)") != std::string::npos);
+    CHECK(cpp1.find("[[maybe_unused]] decltype((x))&& __cpp2_expr) -> int { static_assert(requires "
+                    "{ int{0}; }, \"inspect alternative value does not initialize the result type\"); "
+                    "return int{0}; }(x)") != std::string::npos);
     check_compiles_without_warnings(cpp1, "inspect-wildcard");
 }
 
@@ -3729,7 +3785,7 @@ TEST_CASE("a type-scope constant defined after its type finds names in the type"
     CHECK(result.cpp1.find("inline constexpr int P::k {P(3).twice()};") != std::string::npos);
 }
 
-TEST_CASE("an inspect value that holds a capture in a template is checked for convertibility",
+TEST_CASE("an inspect value that holds a capture in a template has no static assertion",
           "[pipeline][inspect][hunt]") {
     // Clang rejects a lambda that captures in a requires-expression, in a template too.
     const auto result = cppfrontier::translator{}.translate_source(
@@ -3739,8 +3795,9 @@ TEST_CASE("an inspect value that holds a capture in a template is checked for co
         "};\n");
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
-    CHECK(result.cpp1.find("if constexpr( std::is_convertible_v<CPP2_TYPEOF((") != std::string::npos);
-    CHECK(result.cpp1.find("requires (void (&__cpp2_result)") == std::string::npos);
+    CHECK(result.cpp1.find("{ if (cpp2::impl::is<int>(__cpp2_expr)) { return std::string{") !=
+          std::string::npos);
+    CHECK(result.cpp1.find("static_assert(requires { std::string{\"other\"}; }") != std::string::npos);
 }
 
 TEST_CASE("a UFCS call of a name that finds only member functions with this is a member call",
@@ -4020,7 +4077,7 @@ TEST_CASE("last uses in contracts, inspect and statement parameters", "[last-use
         "assert1: (copy x: int) = { g(x); assert(x > 0); }\n"
         "assert2: (copy x: int) = { assert(x > 0); g(x); }\n"
         "insp: (copy x: std::string) -> int = { return inspect x -> int { is \"a\" = 1; is _ = 0; }; }\n"
-        "insp2: (copy x: std::string) -> int = inspect x -> int { is _ = x.ssize(); };\n"
+        "insp2: (copy x: std::string) -> i64 = inspect x -> i64 { is _ = x.ssize(); };\n"
         "stmt: (copy x: std::string) = {\n"
         "    (copy y: std::string = \"y\") { g(y); }\n"
         "    (move z: std::string = \"z\") g(z);\n"
@@ -4043,9 +4100,9 @@ TEST_CASE("last uses in contracts, inspect and statement parameters", "[last-use
     CHECK(cpp1.find("g(x);\n#line 6\n"
                     "    if (cpp2::cpp2_default.is_active() && !(cpp2::impl::cmp_greater(x,cpp2::impl::zero)) )") !=
           std::string::npos);
-    CHECK(cpp1.find("return 0; }(CPP2_FORWARD(x));") != std::string::npos);
+    CHECK(cpp1.find("return int{0}; }(CPP2_FORWARD(x));") != std::string::npos);
     // The subject and an alternative's value are in one statement.
-    CHECK(cpp1.find("__cpp2_expr) -> int { return CPP2_UFCS(ssize)(x); }(x);") != std::string::npos);
+    CHECK(cpp1.find("return cpp2::i64{CPP2_UFCS(ssize)(x)}; }(x);") != std::string::npos);
     CHECK(cpp1.find("g(CPP2_FORWARD(y));\n        }") != std::string::npos);
     CHECK(cpp1.find("g(CPP2_FORWARD(z));") != std::string::npos);
     CHECK(cpp1.find("g(s);") != std::string::npos);

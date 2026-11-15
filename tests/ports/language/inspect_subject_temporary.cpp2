@@ -28,6 +28,6 @@ main: () = {
     };
     std::cout << r << "\n";
     std::cout << describe(Tracked()) << "\n";
-    std::cout << inspect Tracked().get() -> std::size_t { is std::string = live; is _ = 0u; } << "\n";
+    std::cout << inspect Tracked().get() -> int { is std::string = live; is _ = 0; } << "\n";
     std::cout << live << "\n";
 }
