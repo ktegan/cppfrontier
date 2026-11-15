@@ -1,0 +1,19 @@
+// Source: written for cppfrontier (metamorphic: named locals turned into
+// statement parameters). A statement parameter's type and initializer end at
+// a top-level `,` or `=` outside template argument lists, so a comma between
+// template arguments and a `>>` that closes two lists stay in the parameter.
+board: <W: int, H: int> type = { cells: () -> int = W * H; }
+box: <T> type = { public v: T = 1; }
+main: () = {
+    (copy m := std::make_shared<std::map<int, int>>()) {
+        m*[1] = 2;
+        std::cout << m*.size() << "\n";
+    }
+    (copy b: std::unique_ptr<box<int>> = std::make_unique<box<int>>(), n := board<5, 5>::cells()) {
+        std::cout << b*.v << " " << n << "\n";
+    }
+    (p: std::pair<int, std::vector<std::vector<int>>> = (3, ()), copy q: std::map<int, std::string> = ()) {
+        q[p.first] = "three";
+        std::cout << p.second.ssize() << " " << q[3] << "\n";
+    }
+}
