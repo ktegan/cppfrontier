@@ -920,8 +920,17 @@ auto statement_parameter_assertions(const parameter& value) -> std::string {
 }
 
 auto render_range_parameter(const parameter& value) -> std::string {
-    auto type = value.type.is_wildcard() || is_typed_forward(value)
-        ? render_deduced_type(value.type) : render_cpp1_type(value.type);
+    const auto deduced = value.type.is_wildcard() || is_typed_forward(value);
+    auto type = deduced ? render_deduced_type(value.type) : render_cpp1_type(value.type);
+    // A function type, as for a function's parameter: a `copy` one is declared
+    // by value, and a qualified one names it as one type name.
+    if (!deduced && value.type.core().is_function()) {
+        if (value.passing == passing_style::copy) {
+            return std::string{parameter_unused_prefix(value)} +
+                render_cpp1_type_declaration(value.type, render_parameter_name(value, 1));
+        }
+        type = "std::type_identity_t<" + type + ">";
+    }
     if (value.passing == passing_style::in && !has_deduced_type(value.type)) {
         return std::string{parameter_unused_prefix(value)} + "cpp2::impl::in<" + type + "> " +
             render_parameter_name(value, 1);

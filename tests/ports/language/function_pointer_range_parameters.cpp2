@@ -1,0 +1,17 @@
+// Source: written for cppfrontier (metamorphic: named locals turned into
+// statement parameters). A loop or statement parameter whose type is a
+// function pointer is declared as a function's parameter is: `copy` by value
+// with the name inside the declarator, `in` through `cpp2::impl::in`, and the
+// other passing styles as one type name, `std::type_identity_t<T>&`.
+inc: (x: int) -> int = x + 1;
+twice: (x: int) -> int = x * 2;
+main: () = {
+    q: *(x: int) -> int = inc&;
+    v: std::vector<*(x: int) -> int> = (inc&, twice&);
+    for v do (copy g: *(x: int) -> int) { std::cout << g(2) << " "; }
+    for v do (inout g: *(x: int) -> int) { g = twice&; }
+    for v do (g: *(x: int) -> int) { std::cout << g(3) << " "; }
+    (copy p: *(x: int) -> int = inc&) { std::cout << p(10) << " "; }
+    (inout r: *(x: int) -> int = q) { r = twice&; }
+    std::cout << q(4) << "\n";
+}
