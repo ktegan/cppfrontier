@@ -12,20 +12,24 @@
 // passed to an `inout` pack in `grow_all(xs...)` and in a fold, and is
 // discarded with `_ = (xs, ...);`. A qualified call passes its receiver as
 // the function it names takes it: `f.N::grow()` as `N::grow(f)`, and
-// `g.holder2::fill()` as `this`.
+// `g.holder2::fill()` as `this`. A local or `copy` parameter of a Cpp1
+// type, such as `h: std::string` and `copied`'s `s`, which its last use
+// forwards, is moved there too.
 // Upstream reports a Cpp1 binding error, or the static assertion for a UFCS call.
 // expect-error: 'a' is passed 'inout' at its last use, so the value the call leaves in it is never used - to discard it, add '_ = a;' after the call
 // expect-error: 'b' is passed 'inout' at its last use, so the value the call leaves in it is never used - to discard it, add '_ = b;' after the call
 // expect-error: 'c' is passed 'inout' at its last use, so the value the call leaves in it is never used - to discard it, add '_ = c;' after the call
-// expect-error: inout_last_use_error.cpp2(68,5): error: 't' is passed 'inout' at its last use
-// expect-error: inout_last_use_error.cpp2(38,31): error: 'this' is passed 'inout' at its last use, so the value the call leaves in it is never used - to discard it, add '_ = this;' after the call
-// expect-error: inout_last_use_error.cpp2(39,32): error: 'this' is passed 'inout'
-// expect-error: inout_last_use_error.cpp2(40,35): error: 'm' is passed 'inout'
-// expect-error: inout_last_use_error.cpp2(41,27): error: 'm' is passed 'inout'
-// expect-error: inout_last_use_error.cpp2(53,44): error: 'xs' is passed 'inout' at its last use, so the value the call leaves in it is never used - to discard it, add '_ = (xs, ...);' after the call
-// expect-error: inout_last_use_error.cpp2(54,40): error: 'xs' is passed 'inout'
-// expect-error: inout_last_use_error.cpp2(72,5): error: 'f' is passed 'inout'
-// expect-error: inout_last_use_error.cpp2(74,5): error: 'g' is passed 'inout'
+// expect-error: inout_last_use_error.cpp2(72,5): error: 't' is passed 'inout' at its last use
+// expect-error: inout_last_use_error.cpp2(42,31): error: 'this' is passed 'inout' at its last use, so the value the call leaves in it is never used - to discard it, add '_ = this;' after the call
+// expect-error: inout_last_use_error.cpp2(43,32): error: 'this' is passed 'inout'
+// expect-error: inout_last_use_error.cpp2(44,35): error: 'm' is passed 'inout'
+// expect-error: inout_last_use_error.cpp2(45,27): error: 'm' is passed 'inout'
+// expect-error: inout_last_use_error.cpp2(57,44): error: 'xs' is passed 'inout' at its last use, so the value the call leaves in it is never used - to discard it, add '_ = (xs, ...);' after the call
+// expect-error: inout_last_use_error.cpp2(58,40): error: 'xs' is passed 'inout'
+// expect-error: inout_last_use_error.cpp2(76,5): error: 'f' is passed 'inout'
+// expect-error: 'h' is passed 'inout' at its last use, so the value the call leaves in it is never used - to discard it, add '_ = h;' after the call
+// expect-error: 's' is passed 'inout' at its last use, so the value the call leaves in it is never used - to discard it, add '_ = s;' after the call
+// expect-error: inout_last_use_error.cpp2(78,5): error: 'g' is passed 'inout'
 grow: (inout s: std::string) = { s += "!"; }
 pad: (inout s: std::string, n: int) = { s += std::string(n, ' '); }
 show: (s: std::string) = { std::cout << s; }
@@ -72,7 +76,10 @@ main: () = {
     f.N::grow();
     g := holder2();
     g.holder2::fill();
+    h: std::string = "h";
+    grow(h);
 }
+copied: (copy s: std::string) = { grow(s); }
 N: namespace = {
     grow: (inout s: std::string) = { s += "?"; }
 }

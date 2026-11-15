@@ -3545,12 +3545,42 @@ private:
     // an lvalue.
     [[nodiscard]] auto moves_object(const use_site& use) const -> bool {
         if (candidate_->kind == last_use_kind::move) return true;
+        if (candidate_->kind == last_use_kind::forward) {
+            return use.target == candidate_->target &&
+                forwards_object(use.target->type, {use.target->scope, use.target->ordinal});
+        }
         if (candidate_->kind != last_use_kind::this_member) return false;
         const auto& target = *use.target;
         using enum scope_model::entry_kind;
         return &target == candidate_->target || target.kind == function ||
             (target.kind == object &&
              !may_be_reference(target.type, scopes_, {target.scope, target.ordinal}));
+    }
+
+    // Whether forwarding a name of `type` moves an object: its type is not
+    // visibly a reference, nor one that a template argument, `decltype` or a
+    // template specialization decides, as `std::vector<T>::reference`; a
+    // Cpp1 name such as `std::string` is taken for an object type.
+    [[nodiscard]] auto forwards_object(const type_id& type, scope_point point) const -> bool {
+        const auto* core = &type;
+        while (core->kind == type_kind::constant && !core->children.empty()) {
+            core = &core->children.front();
+        }
+        if (core->kind != type_kind::name || core->components.empty() || core->is_dependent ||
+            is_reference_type(*core, scopes_, point)) {
+            return false;
+        }
+        for (auto index = std::size_t{0}; index + 1 < core->components.size(); ++index) {
+            if (core->components[index].has_arguments) return false;
+        }
+        auto name = std::string{core->is_global ? "::" : ""};
+        for (auto index = std::size_t{0}; index < core->components.size(); ++index) {
+            if (index != 0) name += "::";
+            name += core->components[index].identifier;
+        }
+        const auto* entry = scopes_.lookup(name, point);
+        if (entry != nullptr) entry = scopes_.resolve(*entry);
+        return entry == nullptr || entry->kind != scope_model::entry_kind::template_parameter;
     }
 
     auto scan_text(const text_key& key, const parsed_expression& text, scope_point point,
