@@ -234,9 +234,11 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
 
 ## Function expressions
 
-- **Captures are always `mutable`.** A capture may be changed by a non-const
-  member call (`rng$()`) that cannot be told apart from a const one, so a
-  capturing function expression is `mutable` whether or not it writes one.
+- **`mutable` when a capture may change.** A member call (`rng$()`,
+  `v$.size()`) cannot be told const from non-const without the capture's
+  type, so it counts as a change, and so does every use the rule in
+  LANGUAGE.md ("Functions and parameters") does not know to be a read; the
+  function expression is then `mutable`.
 - **Calls through a function expression** see its parameters when it is
   called where it appears or through an object of a deduced type that it
   initializes, `f := :(inout t: T) = ...`. Through any other object, as

@@ -24,6 +24,7 @@
 #include "cpp1_expression_renderer.hpp"
 #include "cpp1_text.hpp"
 #include "ir_walk.hpp"
+#include "capture_changes.hpp"
 #include "known_types.hpp"
 #include "mentions.hpp"
 #include "parser_context.hpp"
@@ -5274,6 +5275,7 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
     const auto types = known_types{program, scopes};
     const auto callees = known_callees{types};
     find_last_uses(program, scopes, callees, output.plan, experiments, diagnostics);
+    output.plan.unchanged_captures = unchanged_capture_lambdas(program, types);
     // A generated member may share its source member's body, which is analyzed once.
     auto analyzed = std::set<const function_body*>{};
     check_own_initializers(program, scopes, diagnostics);

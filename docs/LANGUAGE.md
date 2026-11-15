@@ -556,6 +556,26 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   since it is not in scope where the capture is evaluated; the outer
   expression captures it first, `y := y$;`. A capture of `this`, `this$` or
   `this.m$`, is not, as the outer expression captures `this`.
+- **A function expression is `mutable` only when its body may change a
+  capture**, so one that only reads its captures can be called through an
+  `in` parameter (`capture_const_call` port). A capture, or a postfix
+  chain from it through members and dereferences such as `x$.m` or `x$*`,
+  may change when the body assigns or compound-assigns it, applies `++`,
+  `--` or `&` to it, calls it, subscripts it, calls a member function or
+  UFCS function on it, iterates it with a range `for` or a
+  for-comprehension, makes it an `inspect` or pattern-test subject, passes
+  it `move`, `forward`, `inout` or `out`, binds it to an `inout`, `move` or
+  `forward` statement parameter, destructures it, shifts it (`x$ << n`),
+  returns it from a `forward` or `forward_ref` return, returns a chain
+  longer than the capture's name from a `decltype(auto)` return, or passes
+  it as an argument of a call whose every candidate, Cpp2 functions of
+  this translation unit that no Cpp1 code may overload, does not take it
+  `in` or `copy`; a call of a Cpp1 function counts. A capture that a token
+  the expression parser does not place in an expression names counts too.
+  Any other use reads it: an operand of another operator, `is` or `as`, an
+  interpolation, an initializer, a typed value `:T = x$`, a condition, an
+  assignment's value, a returned value, or the capture of a nested function
+  expression. A `==` function expression is never `mutable`.
 - **Virtual functions** may have an expression body. One that deduces its
   return type is `virtual-deduced-return`, since Cpp1 forbids it, and one
   with named returns is `virtual-named-returns`: each class would declare

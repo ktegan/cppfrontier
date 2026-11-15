@@ -1774,13 +1774,53 @@ TEST_CASE("unnamed function expressions are lambdas", "[pipeline][function-expre
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
-    CHECK(result.cpp1.find("std::count_if(CPP2_UFCS(begin)(v), CPP2_UFCS(end)(v), [_0 = cpp2::move(n)](auto const& e) mutable "
+    CHECK(result.cpp1.find("std::count_if(CPP2_UFCS(begin)(v), CPP2_UFCS(end)(v), [_0 = cpp2::move(n)](auto const& e) "
                            "-> decltype(auto) { return cpp2::impl::cmp_greater(e,_0); })") != std::string::npos);
     CHECK(result.cpp1.find("auto g {[]() -> void") != std::string::npos);
     CHECK(result.cpp1.find("[]<typename T>(T const& t) -> T") != std::string::npos);
     CHECK(result.cpp1.find("[](auto const& a) -> decltype(auto) { return [_0 = a](auto const& b) "
-                           "mutable -> decltype(auto) { return _0 + b; }; }") != std::string::npos);
+                           "-> decltype(auto) { return _0 + b; }; }") != std::string::npos);
     CHECK(result.cpp1.find("__cpp2_function_expression") == std::string::npos);
+}
+
+TEST_CASE("a function expression is mutable only when its body may change a capture",
+          "[pipeline][function-expressions]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "g: (x: int) -> int = x;\n"
+        "h: (inout x: int) = { x++; }\n"
+        "main: () = {\n"
+        "    n := 1;\n"
+        "    v: std::vector<int> = ();\n"
+        "    r_operator := :() = n$ + 1;\n"
+        "    r_in := :() = g(n$);\n"
+        "    r_copy := :() = { m := n$; m = 2; };\n"
+        "    r_text := :() = \"(n$)$\";\n"
+        "    r_name := :() = n$;\n"
+        "    c_member := :() = v$.ssize() + n$;\n"
+        "    c_increment := :() = { n$++; };\n"
+        "    c_assign := :() = { n$ += 2; };\n"
+        "    c_inout := :() = h(n$);\n"
+        "    c_cpp1 := :() = std::abs(n$);\n"
+        "    c_address := :() = n$&;\n"
+        "    c_subscript := :() = v$[0];\n"
+        "    c_range := :() = { for v$ do (e) { _ = e; } };\n"
+        "    c_forward := :() -> forward_ref _ = v$;\n"
+        "    c_move := :() = g(move n$);\n"
+        "    _ = n + v.ssize();\n"
+        "}\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    for (const auto* name : {"r_operator", "r_in", "r_copy", "r_text", "r_name", "c_member",
+                             "c_increment", "c_assign", "c_inout", "c_cpp1", "c_address",
+                             "c_subscript", "c_range", "c_forward", "c_move"}) {
+        CAPTURE(name);
+        const auto at = result.cpp1.find("auto " + std::string{name} + " {[");
+        REQUIRE(at != std::string::npos);
+        const auto head = result.cpp1.substr(at, result.cpp1.find(" -> ", at) - at);
+        CHECK((head.find(" mutable") != std::string::npos) ==
+              std::string_view{name}.starts_with("c_"));
+    }
 }
 
 TEST_CASE("a function expression body may end in a less-than comparison",
@@ -1877,7 +1917,7 @@ TEST_CASE("string interpolations capture and expand raw strings", "[pipeline][in
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
     CHECK(result.cpp1.find("R\"d(a )d\" + cpp2::to_string(x) + R\"d( b)d\"") != std::string::npos);
-    CHECK(result.cpp1.find("[_0 = x]() mutable -> std::string { return \"x=\" + "
+    CHECK(result.cpp1.find("[_0 = x]() -> std::string { return \"x=\" + "
                            "cpp2::to_string(_0 + 1) + \" \" + cpp2::to_string(_0,\"{:>3}\") + \"\"; }") !=
           std::string::npos);
     CHECK(result.cpp1.find("{ return cpp2::to_string(_0) + R\"(!)\"; }") != std::string::npos);
@@ -2647,7 +2687,7 @@ TEST_CASE("a capture of sizeof... takes the whole pack size", "[pipeline][hunt]"
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
-    CHECK(result.cpp1.find("[_0 = sizeof...(args)]() mutable -> int { return _0 + 1; }()") !=
+    CHECK(result.cpp1.find("[_0 = sizeof...(args)]() -> int { return _0 + 1; }()") !=
           std::string::npos);
 }
 
@@ -2714,7 +2754,7 @@ TEST_CASE("function expressions inside string interpolations become lambdas",
     INFO(result.cpp1);
     CHECK(result.cpp1.find("\"\" + cpp2::to_string([](auto const& x) -> decltype(auto) "
                            "{ return x + 1; }(2)) + \" \" + cpp2::to_string([_0 = y](auto const& x) "
-                           "mutable -> decltype(auto) { return x + _0; }(2))") != std::string::npos);
+                           "-> decltype(auto) { return x + _0; }(2))") != std::string::npos);
     CHECK(result.cpp1.find("cpp2::to_string([]() -> decltype(auto) { return 42; }(),\"{:>4}\")") !=
           std::string::npos);
     // A `y$` outside the inner lambda is a capture of `f`.
@@ -3089,7 +3129,7 @@ TEST_CASE("for ranges may be function expressions and next clauses may discard",
         "    for v next _ = 0 do (j) std::cout << j;\n"
         "}\n");
     INFO(cpp1);
-    CHECK(cpp1.find("for (auto&& __cpp2_element_5_5 : [_0 = v]() mutable -> decltype(auto) { return _0; }())") !=
+    CHECK(cpp1.find("for (auto&& __cpp2_element_5_5 : [_0 = v]() -> decltype(auto) { return _0; }())") !=
           std::string::npos);
     CHECK(cpp1.find("auto const& i = CPP2_FORWARD(__cpp2_element_5_5);") != std::string::npos);
     CHECK(cpp1.find("static_cast<void>([](auto&& x) -> decltype(auto) { return CPP2_FORWARD(x); }(v));") !=
@@ -4863,7 +4903,7 @@ TEST_CASE("a function expression in a member function captures only this by refe
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
     // An uncaptured local `x` is rejected by the Cpp1 compiler, not captured by reference.
-    CHECK(result.cpp1.find("[this, _0 = cpp2::move(x)]() mutable -> int {") != std::string::npos);
+    CHECK(result.cpp1.find("[this, _0 = cpp2::move(x)]() -> int {") != std::string::npos);
     CHECK(result.cpp1.find("[]() -> int { return x; }") != std::string::npos);
 }
 

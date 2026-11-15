@@ -1054,6 +1054,11 @@ these differences.
   `v = T{}`, where upstream writes
   `v = { a, b }` and `v = {}`, which a converting assignment such as
   `operator=: (inout this, n: int)` takes as `0`.
+- A function expression with captures is `mutable` only when its body may
+  change a capture (LANGUAGE.md, "Functions and parameters"), so one that
+  only reads them can be called through an `in` parameter; upstream makes
+  every capturing function expression `mutable`, which a call through a
+  `const` reference rejects.
 - A function expression in a member function with `this`, directly or
   nested in others, captures `[this]` when its text names `this`, a
   non-static data member or a member function with `this` (in an

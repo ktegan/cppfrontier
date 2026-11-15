@@ -4473,8 +4473,13 @@ auto render_function_expression(const ir_declaration& declaration,
     }
     signature.type = with_declared_types(std::move(signature.type), captures_options);
     head += "(" + render_function_parameters(signature, true, expression_options.scopes) + ")";
-    // A `==` function expression's call operator stays const.
-    if (!expression.captures.empty() && !declaration.is_constexpr) head += " mutable";
+    // A call operator that may change a capture is `mutable`; a `==` function
+    // expression's stays const.
+    if (!expression.captures.empty() && !declaration.is_constexpr &&
+        (expression_options.plan == nullptr ||
+         !expression_options.plan->unchanged_captures.contains(declaration.symbol))) {
+        head += " mutable";
+    }
     expression_options.nonlocal = false;
     expression_options.lambda_head = head + " -> " + function_return_type(signature) +
         render_function_constraint(signature, expression_options.scopes,

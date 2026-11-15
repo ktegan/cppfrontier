@@ -180,6 +180,9 @@ struct initialization_plan final {
     // that refer into a local or a `copy` or `move` parameter: their type,
     // which the return type deduces, must not be a reference.
     std::set<text_key> value_returns;
+    // The function expressions with captures whose bodies change none of
+    // them, whose lambdas are not `mutable`.
+    std::set<symbol_id> unchanged_captures;
 
     [[nodiscard]] auto constructions_in(statement_id value) const
         -> const std::vector<construction>*;
