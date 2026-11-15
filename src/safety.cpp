@@ -3248,8 +3248,8 @@ private:
     }
 
     // A binding refers to its pattern test's subject, and an `in`, `inout` or
-    // `forward` statement parameter and a local whose type is visibly a
-    // reference to its initializer, so a mention of it is also an unmoved use
+    // `forward` statement parameter and a local or statement parameter whose
+    // type is visibly a reference to its initializer, so a mention of it is also an unmoved use
     // of the names the subject mentions. `seen` holds the bindings whose
     // subjects were added.
     auto add_referents(const scope_entry& binding, const text_key& key,
@@ -3302,9 +3302,10 @@ private:
     }
 
     // The `in`, `inout` or `forward` statement parameter of `block` that
-    // `entry` declares, which refers to the object its initializer names.
-    [[nodiscard]] static auto referring_parameter(const statement& block,
-                                                  const scope_entry& entry)
+    // `entry` declares, or one whose type is visibly a reference, which refers
+    // to the object its initializer names.
+    [[nodiscard]] auto referring_parameter(const statement& block,
+                                           const scope_entry& entry) const
         -> const initialized_parameter* {
         const auto* form = std::get_if<statement::block_form>(&block.form);
         if (form == nullptr || entry.kind != scope_model::entry_kind::statement_parameter) {
@@ -3313,8 +3314,9 @@ private:
         for (const auto& parameter : form->parameters) {
             if (&parameter.value != entry.declared_parameter) continue;
             const auto passing = parameter.value.passing;
-            return passing == passing_style::copy || passing == passing_style::move ||
-                    passing == passing_style::out
+            const auto owns = passing == passing_style::copy || passing == passing_style::move ||
+                passing == passing_style::out;
+            return owns && !is_reference_type(parameter.value.type, scopes_, scopes_.at(parameter))
                 ? nullptr : &parameter;
         }
         return nullptr;

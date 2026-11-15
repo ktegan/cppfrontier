@@ -948,7 +948,8 @@ these differences.
 - An `inout` statement parameter's initializer is never moved; upstream emits
   the ill-formed `auto& t{cpp2::move(x)}`.
 - A mention of an `in`, `inout` or `forward` statement parameter, or of a
-  local whose type is visibly a reference (`r: cpp1_ref<T> = s;`), is a use
+  local or statement parameter whose type is visibly a reference
+  (`r: cpp1_ref<T> = s;`, `(copy r: cpp1_ref<T> = s)`), is a use
   of the names its initializer mentions, so `(x := s) { sink(s); look(x); }`
   does not move `s`; upstream moves it, and `look(x)` reads a moved-from
   value.

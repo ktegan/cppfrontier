@@ -770,9 +770,10 @@ auto grouped_value_type(const type_id& type, const scope_model* scopes, scope_po
 
 // `= 5` stays an expression; `= (1, 2)`, `= (x)` and `= ()` initialize a
 // declared type, as `T{1, 2}`, so that they may call an explicit constructor.
-// An expression holding a UFCS call or a function expression is parenthesized:
-// GCC ends a member's default argument in a type body at the first `, name =`
-// in a lambda's template head, such as the UFCS lambda's `, bool IsNothrow =`.
+// One holding a UFCS call or a function expression, also in the type of `T{}`,
+// is parenthesized: GCC ends a member's default argument in a type body at the
+// first `, name =` in a lambda's template head, such as the UFCS lambda's
+// `, bool IsNothrow =`.
 auto render_default_argument(const parsed_expression& text, const type_id& type,
                              const scope_model* scopes, scope_point point) -> std::string {
     auto options = cpp1_expression_options{};
@@ -781,13 +782,11 @@ auto render_default_argument(const parsed_expression& text, const type_id& type,
         options.scopes = scopes;
         options.point = point;
     }
-    if (is_braced_initializer(text)) {
-        return (is_list_initializer(text)
-                    ? braced_value_type(type, options.scopes, options.point)
-                    : grouped_value_type(type, options.scopes, options.point)) +
-            render_object_initializer(text, options);
-    }
-    auto result = render_cpp1_expression(text, options);
+    auto result = is_braced_initializer(text)
+        ? (is_list_initializer(text) ? braced_value_type(type, options.scopes, options.point)
+                                     : grouped_value_type(type, options.scopes, options.point)) +
+            render_object_initializer(text, options)
+        : render_cpp1_expression(text, options);
     const auto holds = [&](std::string_view text) {
         return result.find(text) != std::string::npos;
     };
@@ -921,8 +920,17 @@ auto statement_parameter_assertions(const parameter& value) -> std::string {
 }
 
 auto render_range_parameter(const parameter& value) -> std::string {
-    auto type = value.type.is_wildcard() || is_typed_forward(value)
-        ? render_deduced_type(value.type) : render_cpp1_type(value.type);
+    const auto deduced = value.type.is_wildcard() || is_typed_forward(value);
+    auto type = deduced ? render_deduced_type(value.type) : render_cpp1_type(value.type);
+    // A function type, as for a function's parameter: a `copy` one is declared
+    // by value, and a qualified one names it as one type name.
+    if (!deduced && value.type.core().is_function()) {
+        if (value.passing == passing_style::copy) {
+            return std::string{parameter_unused_prefix(value)} +
+                render_cpp1_type_declaration(value.type, render_parameter_name(value, 1));
+        }
+        type = "std::type_identity_t<" + type + ">";
+    }
     if (value.passing == passing_style::in && !has_deduced_type(value.type)) {
         return std::string{parameter_unused_prefix(value)} + "cpp2::impl::in<" + type + "> " +
             render_parameter_name(value, 1);
