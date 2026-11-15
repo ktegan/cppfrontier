@@ -57,6 +57,14 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   dependent and lowers to `T const&`, so it is deduced. Upstream emits
   `cpp2::impl::in<...>`, a non-deduced context, so the call does not compile
   (#595).
+- A parameter whose type is a constrained type parameter, `x: T` in
+  `<T: std::floating_point>`, lowers to `T const&` as for an unconstrained
+  one, so it is deduced. Upstream emits `cpp2::impl::in<T>`, a non-deduced
+  context, so `f(2.5)` does not compile, and the assignment generated from
+  `operator=: <T: std::floating_point> (out this, x: T)` is never taken:
+  beside a written `operator=: (inout this, x: int)`, `w = 2.5` assigns
+  through the generated one, where upstream converts `2.5` to `int` for the
+  written one (`converting_assignment_overloads` port).
 - Pack indexing `xs...[0]` and `Ts...[0]` passes through as C++26 pack
   indexing and is not bounds-checked. Upstream does not parse `Ts...[0]` as a
   return type and wraps `xs...[0]` in `CPP2_ASSERT_IN_BOUNDS_LITERAL`, which
