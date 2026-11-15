@@ -1,8 +1,8 @@
 // Source: types.md "Comparisons": an operator<=> without a body also gives
 // operator==, also when the type writes an operator== from another type,
-// which keeps Cpp1 from declaring it; and @ordered gives a written <=> an
-// == unless one from `that` is written. Upstream lowers each as Cpp1 does,
-// so `a == b` finds no operator.
+// which keeps Cpp1 from declaring it, in metafunction types too; and
+// @ordered gives a written <=> an == unless one from `that` is written.
+// Upstream lowers each as Cpp1 does, so `a == b` finds no operator.
 #include <iostream>
 #include <string>
 money: type = {
@@ -36,6 +36,14 @@ plain: @struct type = {
     operator<=>: (this, that) -> std::strong_ordering;
     operator==: (this, x: int) -> bool = n == x;
 }
+color: @enum type = {
+    red; green;
+    operator==: (this, s: std::string_view) -> bool = to_string() == s;
+}
+point: @value type = {
+    public x: int = 0;
+    operator==: (this, n: int) -> bool = x == n;
+}
 main: () = {
     a: money = 3;
     b: money = 4;
@@ -52,4 +60,9 @@ main: () = {
     p: plain = (1);
     q: plain = (1);
     std::cout << (p == q) << (p < q) << (p == 1) << "\n";
+    c := color::green;
+    std::cout << (c == color::green) << (c == "green") << (c != color::red) << "\n";
+    e: point = ();
+    f: point = ();
+    std::cout << (e == f) << (e == 0) << (e < f) << "\n";
 }
