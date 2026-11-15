@@ -300,6 +300,12 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   a parameter spelled with the type's own name, not for `Outer::X` or an
   alias of it; each such pair is left to the Cpp1 compiler's redeclaration
   error.
+- **Members a generated assignment sets.** `generated-assignment-member`
+  reports a member whose type is spelled `const T`, `cpp1_ref<T>` or
+  `cpp1_rvalue_ref<T>`; through an alias, even one declared here, the
+  member gets the Cpp1 error. A member set from a one-value default
+  `m: M = (x)` is assigned `x` or `M{x}` as `std::is_assignable_v` decides
+  in the Cpp1 compile (`cpp2::impl::assign_braced`).
 
 ## Declaration order
 
