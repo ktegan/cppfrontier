@@ -75,4 +75,31 @@ private:
 [[nodiscard]] auto continues_line(const source_text& source, std::size_t index) -> bool;
 [[nodiscard]] auto code_begin_index(const source_text& source) -> std::size_t;
 
+// A branch of an `#if` group, or a `#pragma ... push` region closed by its
+// `#pragma ... pop`, as far as one point in it.
+struct directive_region final {
+    // The directive lines that enter it: the group's directives through the
+    // branch's, or the push and the `#pragma` lines of its kind directly in it
+    // so far, such as `#pragma GCC diagnostic ignored "-Wx"`.
+    std::vector<std::uint32_t> opening;
+    // The line of the `#endif` or `#pragma ... pop` that leaves it, 0 if none.
+    std::uint32_t closing = 0;
+    // The line that ends it in the source: the next branch's directive, or
+    // `closing`.
+    std::uint32_t end = 0;
+};
+
+struct directive_regions final {
+    std::vector<directive_region> regions;
+    // Distinct chains of regions, outermost first.
+    std::vector<std::vector<std::size_t>> chains;
+    // The chain that each line begins in.
+    std::vector<std::size_t> line_chains;
+};
+
+// The regions of conditional directives and of `#pragma` push/pop pairs that
+// nest within them. A push and pop of different kinds, or across a branch's
+// directives, are not regions.
+[[nodiscard]] auto find_directive_regions(const source_text& source) -> directive_regions;
+
 }

@@ -1303,8 +1303,27 @@ leaves open.
   the header may define it and the program has one of each.
 - **`#if` branches.** Each branch of an `#if` counts Cpp1 braces from the
   depth at the `#if`, and the first branch's set the depth after the
-  `#endif`, as if it were taken. Cpp2 declarations inside `#if` branches are
-  unconditional.
+  `#endif`, as if it were taken.
+- **Conditional regions.** Each piece of a Cpp2 declaration (a type's forward
+  declaration and definition, a function's declaration and definition, an
+  object's definition) is emitted inside the regions that enclose the
+  declaration in the source: the branches of `#if`, `#ifdef`, `#ifndef`,
+  `#elif` and `#else`, and the `#pragma` push regions, such as `#pragma GCC
+  diagnostic push` ... `#pragma GCC diagnostic pop` or `#pragma pack(push, 1)`
+  ... `#pragma pack(pop)`. A piece emitted where the copied Cpp1 lines do not
+  put it in those regions is emitted inside copies of their directives: the
+  directives of an `#if` group through its branch's, and a push with the
+  `#pragma` lines of its kind directly in it before the declaration, such as
+  `#pragma GCC diagnostic ignored "-Wx"`. So `#if 1 f #else f #endif` defines
+  one `f`, and `#ifdef UNDEFINED g #endif` declares no `g`. A copy's
+  condition is evaluated where the copy is, so a `#define` or `#undef`
+  between the two places can change its branch, as the `#define` of an
+  `#ifndef` guard does when the guard does not enclose all code. Cpp1 lines
+  stay in place. A region open at the first code line whose end no code follows,
+  such as a header guard, encloses every piece: the generated declarations
+  follow its opening lines, and the definitions precede the line that ends
+  it. A push and a pop of different kinds, or in different branches, are not
+  a region.
 - **Declaration starts.** A line outside Cpp1 braces begins a Cpp2
   declaration when it begins with a name, or `operator` and its symbol,
   followed by `:`, with spaces, tabs or block comments between them, as in

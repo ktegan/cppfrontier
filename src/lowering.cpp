@@ -7021,12 +7021,87 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     auto emit_line = [&](std::uint32_t line_number, line_text text, std::uint32_t end_line = 0) {
         output.add_line(line_number, std::move(text), end_line);
     };
+    // The conditional branches and `#pragma` push regions of the source. Each
+    // piece of a declaration emitted where the copied source lines do not put
+    // it in the regions that enclose the declaration is emitted in them,
+    // entered and left by copies of their directives.
+    const auto regions = find_directive_regions(source);
+    const auto code_begin = code_begin_index(source);
+    const auto top_index = prologue ? prologue->end : code_begin;
+    // The regions that enclose every declaration, as a header guard does.
+    const auto& ambient = top_index < regions.line_chains.size()
+        ? regions.chains[regions.line_chains[top_index]] : regions.chains.front();
+    const auto chain_at = [&](std::uint32_t line) -> const std::vector<std::size_t>& {
+        if (line == 0 || line > regions.line_chains.size()) return ambient;
+        return regions.chains[regions.line_chains[line - 1]];
+    };
+    // The lines from the first that ends one of those, such as a header
+    // guard's `#endif`, are copied after the definitions.
+    auto tail_index = source.lines().size();
+    for (const auto region : ambient) {
+        tail_index = std::min<std::size_t>(tail_index, regions.regions[region].end - 1);
+    }
+    // The regions the output is in: `base` by the source lines copied, and
+    // `entered` by copies of directives.
+    const auto* base = &ambient;
+    auto entered = std::vector<std::size_t>{};
+    const auto copy_directive = [&](std::uint32_t line) {
+        auto index = std::size_t{line} - 1;
+        emit_line(line, source.lines()[index].text);
+        while (continues_line(source, ++index)) {
+            output.add_verbatim_line(static_cast<std::uint32_t>(index + 1), source.lines()[index].text);
+        }
+    };
+    const auto leave_regions = [&](std::size_t keep = 0) {
+        for (; entered.size() > keep; entered.pop_back()) {
+            const auto closing = regions.regions[entered.back()].closing;
+            if (closing != 0) copy_directive(closing);
+            else output.add_raw("#endif\n");
+        }
+    };
+    // Enters the regions that enclose source line `line` beyond `base`, after
+    // leaving the others entered. A later branch of an entered group, or a
+    // later point in an entered push region, is entered by the directives
+    // between.
+    const auto enter_regions = [&](std::uint32_t line) {
+        const auto& chain = chain_at(line);
+        auto depth = std::size_t{0};
+        while (depth < base->size() && depth < chain.size() && chain[depth] == (*base)[depth]) {
+            ++depth;
+        }
+        auto keep = std::size_t{0};
+        while (keep < entered.size() && depth + keep < chain.size() &&
+               chain[depth + keep] == entered[keep]) {
+            ++keep;
+        }
+        if (keep < entered.size() && depth + keep < chain.size()) {
+            leave_regions(keep + 1);
+            const auto& from = regions.regions[entered[keep]].opening;
+            const auto& to = regions.regions[chain[depth + keep]];
+            if (regions.regions[entered[keep]].closing == to.closing &&
+                to.opening.size() > from.size() &&
+                std::equal(from.begin(), from.end(), to.opening.begin())) {
+                for (auto index = from.size(); index < to.opening.size(); ++index) {
+                    copy_directive(to.opening[index]);
+                }
+                entered[keep] = chain[depth + keep];
+                ++keep;
+            }
+        }
+        leave_regions(keep);
+        for (auto index = depth + keep; index < chain.size(); ++index) {
+            for (const auto opening : regions.regions[chain[index]].opening) {
+                copy_directive(opening);
+            }
+            entered.push_back(chain[index]);
+        }
+    };
 
     auto line_number_at = [](std::size_t index) -> std::uint32_t {
         return static_cast<std::uint32_t>(index + 1);
     };
     auto emit_preamble = [&]() {
-        const auto begin = code_begin_index(source);
+        const auto begin = code_begin;
         for (auto index = leading_end; index < begin; ++index) {
             const auto& line = source.lines()[index];
             if (line.category != source_category::preprocessor &&
@@ -7365,6 +7440,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         result.append(std::move(text));
         for (std::size_t level = 0; level < path.size(); ++level) result += " }";
         result += "\n";
+        enter_regions(line);
         output.add_raw(std::move(result));
     };
     // A namespace-scope type alias or `==` constant that a concept or the
@@ -7422,7 +7498,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         }
         early[&declaration] = false;
         const auto level = ordering_level{declaration};
-        if (cpp1_between(static_cast<std::uint32_t>(code_begin_index(source) + 1),
+        if (cpp1_between(static_cast<std::uint32_t>(code_begin + 1),
                          declaration.span.begin.line, declaration)) {
             return false;
         }
@@ -7479,6 +7555,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         result.append(std::move(text));
         for (std::size_t level = 0; level < entry.path.size(); ++level) result += " }";
         result += "\n";
+        enter_regions(declaration.span.begin.line);
         output.add_raw(std::move(result));
     };
     const auto emit_early_named = [&](const std::set<std::string>& names) {
@@ -7513,6 +7590,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 result += render_using(declaration.using_name);
                 for (std::size_t level = 0; level < path.size(); ++level) result += " }";
                 result += "\n";
+                enter_regions(declaration.span.begin.line);
                 output.add_raw(std::move(result));
             }
             if (!is_namespace(declaration)) return;
@@ -7525,9 +7603,15 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             emit_directives(emit_directives, declaration, path);
         }
     }
+    // Emits a top-level declaration's piece in its regions.
+    const auto emit_in_regions = [&](const ir_declaration& declaration, line_text text) {
+        if (text.empty()) return;
+        enter_regions(declaration.span.begin.line);
+        output.add_raw(std::move(text));
+    };
     for (const auto& declaration : program.declarations) {
-        output.add_raw(render_type_declarations(render_type_declarations, declaration,
-                                                type_stage::early));
+        emit_in_regions(declaration, render_type_declarations(render_type_declarations, declaration,
+                                                              type_stage::early));
     }
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
         if (!is_type(declaration) && !is_concept(declaration)) return;
@@ -7589,17 +7673,18 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         }
     });
     for (const auto& declaration : program.declarations) {
-        output.add_raw(render_type_declarations(render_type_declarations, declaration,
-                                                type_stage::defaults));
+        emit_in_regions(declaration, render_type_declarations(render_type_declarations, declaration,
+                                                              type_stage::defaults));
     }
     for (const auto& [concept_declaration, path] : concepts) {
         if (late_concepts.contains(concept_declaration->name)) continue;
         emit_concept(emit_concept, *concept_declaration, path);
     }
     for (const auto& declaration : program.declarations) {
-        output.add_raw(
-            render_type_declarations(render_type_declarations, declaration, type_stage::late));
+        emit_in_regions(declaration, render_type_declarations(render_type_declarations, declaration,
+                                                              type_stage::late));
     }
+    leave_regions();
 
     // Interleave declarations with the Cpp1 lines around them: each declaration is
     // emitted where it begins, and the lines it spans are not copied.
@@ -7609,10 +7694,47 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     // line that follows it is copied without a `#line`, which could split a
     // macro invocation or a block comment.
     auto copied_through = std::uint32_t{0};
-    for (auto index = prologue ? prologue->end : code_begin_index(source);
-         index < source.lines().size(); ++index) {
+    const auto copy_source_line = [&](std::size_t index) {
         const auto& line = source.lines()[index];
         const auto line_number = line_number_at(index);
+        if (line_number <= covered_through || line.category == source_category::cpp2) return;
+        leave_regions();
+        if (line.category == source_category::raw_string || continues_line(source, index)) {
+            output.add_verbatim_line(line_number, line.text);
+            copied_through = line_number;
+            return;
+        }
+        if (line.category == source_category::preprocessor ||
+            line.category == source_category::import) {
+            const auto header = whole_include_header(line.text);
+            if (!header.empty() && output.has_include(header)) {
+                copied_through = 0;
+                return;
+            }
+        }
+        const auto text = line.category == source_category::preprocessor
+            ? lowering_detail::cpp1_include_line(line.text) : line.text;
+        if (copied_through != 0 && copied_through + 1 == line_number) {
+            output.add_verbatim_line(line_number, text);
+        }
+        else {
+            output.add_raw("\n");
+            emit_line(line_number, text);
+        }
+        copied_through = line_number;
+    };
+    // Whether the regions enclosing source line `line` include those of `base`.
+    const auto in_base = [&](std::uint32_t line) {
+        const auto& chain = chain_at(line);
+        return chain.size() >= base->size() && std::equal(base->begin(), base->end(), chain.begin());
+    };
+    for (auto index = top_index; index < tail_index; ++index) {
+        const auto line_number = line_number_at(index);
+        if (next_declaration != program.declarations.end() &&
+            next_declaration->span.begin.line <= line_number) {
+            leave_regions();
+            base = &chain_at(line_number);
+        }
         for (; next_declaration != program.declarations.end() &&
                next_declaration->span.begin.line <= line_number;
              ++next_declaration) {
@@ -7627,12 +7749,14 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                         return render_type_definitions(render_type_definitions, object);
                     },
                     [&](const ir_declaration& object, line_text text) {
+                        enter_regions(object.span.begin.line);
                         emit_line(object.span.begin.line, std::move(text), object.span.end.line);
                     }));
                 // A using-declaration waits for the functions it names, here
                 // in its namespaces.
                 for (auto pending = waiting_usings.begin(); pending != waiting_usings.end();) {
-                    if (is_late_using(*pending->declaration, next_declaration->span.begin)) {
+                    if (is_late_using(*pending->declaration, next_declaration->span.begin) ||
+                        !in_base(pending->declaration->span.begin.line)) {
                         ++pending;
                         continue;
                     }
@@ -7640,6 +7764,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                     for (const auto* space : pending->path) text += namespace_head(space->name) + " { ";
                     text.append(std::move(pending->text));
                     for (std::size_t level = 0; level < pending->path.size(); ++level) text += " }";
+                    enter_regions(pending->declaration->span.begin.line);
                     emit_line(pending->declaration->span.begin.line, std::move(text));
                     late_usings.erase(pending->declaration);
                     pending = waiting_usings.erase(pending);
@@ -7649,42 +7774,23 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                     waiting_usings.push_back({&*next_declaration, {}, std::move(rendered)});
                 }
                 else if (!moved_objects.contains(&*next_declaration)) {
+                    enter_regions(next_declaration->span.begin.line);
                     emit_line(next_declaration->span.begin.line, std::move(rendered),
                               next_declaration->span.end.line);
                 }
             }
             covered_through = std::max(covered_through, next_declaration->span.end.line);
         }
-        if (line_number <= covered_through || line.category == source_category::cpp2) continue;
-        if (line.category == source_category::raw_string || continues_line(source, index)) {
-            output.add_verbatim_line(line_number, line.text);
-            copied_through = line_number;
-            continue;
-        }
-        if (line.category == source_category::preprocessor ||
-            line.category == source_category::import) {
-            const auto header = whole_include_header(line.text);
-            if (!header.empty() && output.has_include(header)) {
-                copied_through = 0;
-                continue;
-            }
-        }
-        const auto text = line.category == source_category::preprocessor
-            ? lowering_detail::cpp1_include_line(line.text) : line.text;
-        if (copied_through != 0 && copied_through + 1 == line_number) {
-            output.add_verbatim_line(line_number, text);
-        }
-        else {
-            output.add_raw("\n");
-            emit_line(line_number, text);
-        }
-        copied_through = line_number;
+        copy_source_line(index);
     }
+    leave_regions();
+    base = &ambient;
 
     const auto emit_chunks = [&](std::vector<line_chunk> chunks) {
         for (auto& chunk : chunks) {
             if (chunk.text.empty()) continue;
             output.add_raw("\n");
+            enter_regions(chunk.line);
             emit_line(chunk.line, std::move(chunk.text), chunk.end_line);
         }
     };
@@ -7942,6 +8048,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             wrapped.append(std::move(chunk.text));
             for (std::size_t level = 0; level < paths[index].size(); ++level) wrapped += " }";
             output.add_raw("\n");
+            enter_regions(chunk.line);
             emit_line(chunk.line, std::move(wrapped), chunk.end_line);
             mark_emitted(index);
         };
@@ -7977,6 +8084,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             }
             if (!chunk.text.empty()) {
                 output.add_raw("\n");
+                enter_regions(chunk.line);
                 emit_line(chunk.line, std::move(chunk.text), chunk.end_line);
             }
             if (depth == 0) emit_waiting(std::nullopt);
@@ -8071,6 +8179,9 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     emit_selected([](const ir_declaration& declaration) {
         return line_text{declaration.trailing_cpp1};
     });
+    leave_regions();
+    copied_through = 0;
+    for (auto index = tail_index; index < source.lines().size(); ++index) copy_source_line(index);
 
     if (!options.header_guard.empty() && (source.has_cpp2() || all_std)) {
         output.add_raw("\n#endif\n");

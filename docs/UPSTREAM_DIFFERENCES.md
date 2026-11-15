@@ -1490,6 +1490,14 @@ these differences.
   at the `#if`, and only the first branch's set the depth after the
   `#endif`, as if it were taken. Upstream counts every branch, and counts once when every
   branch, `#else` included, opens the same number.
+- Each piece of a Cpp2 declaration in an `#if`/`#ifdef`/`#ifndef`/`#elif`/`#else`
+  branch or a `#pragma` push region, such as `#pragma GCC diagnostic push`, is
+  emitted inside copies of the directives that enclose it, and a region that
+  encloses all code, such as a `.h2` header's own guard, encloses the
+  definitions too. Upstream emits the forward declarations and definitions
+  outside them, so `#if 1 f #else f #endif` defines `f` twice, a function in
+  `#ifdef UNDEFINED` is still defined, and a `.h2` whose guard macro is
+  already defined still defines its functions.
 - A line that declares a qualified name as Cpp2, `a::b: namespace = { }` or
   `a::f: () -> int = 6;`, is Cpp2 and diagnosed (`qualified-declaration-name`);
   upstream copies the first as a Cpp1 line, which does not compile, and

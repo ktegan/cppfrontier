@@ -1,0 +1,17 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2: the definition of a Cpp2
+// function inside a `#pragma GCC diagnostic push` ... `pop` region is emitted
+// inside a copy of the region, with the region's `#pragma GCC diagnostic`
+// lines before it, so the unused variable in `quiet` is not the error that
+// the `#pragma` before the region makes it everywhere else.
+#include <iostream>
+#pragma GCC diagnostic error "-Wunused-variable"
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-variable"
+quiet: () -> int = {
+    unused := 1;
+    return 7;
+}
+#pragma GCC diagnostic pop
+main: () = {
+    std::cout << quiet() << "\n";
+}
