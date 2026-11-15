@@ -355,7 +355,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `*const char`, `const *const int`); one that also has a `&` or `&&`
   (`std::string const&`) is `cpp1-reference-type`. After `is` or `as`, a
   `*` with no operand after it, `p as int*`, is
-  `cpp1-declarator-after-is-as`.
+  `cpp1-declarator-after-is-as`, and another postfix operator, as in
+  `x as T.f()` or `x as T[0]`, is `postfix-after-is-as`, which suggests
+  `(x as T).f()`.
 - **Template arguments** use Cpp2 type syntax: a Cpp1 declarator such as
   `T const` or `int*` is `cpp1-declarator-in-template-argument`. Since `Foo*`
   is a dereference in Cpp2 and `*Foo` the pointer type, a trailing `*` is
@@ -607,7 +609,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **`operator=` and `that`.** `that` is the second and last parameter
   (`that-parameter-position`), and a second parameter of the type's own
   name, `x: X` in `X` or `x: X<T, Ts...>` in the template `X<T, Ts...>`, is
-  `that` (`operator-assignment-that`), as upstream checks for `x: X`. An `operator=` sets `this`, so an `in this`
+  `that` (`operator-assignment-that`), as upstream's check for `x: X` says,
+  though upstream accepts both. An `operator=` sets `this`, so an `in this`
   one is `operator-assignment-this`; a destructor has no template parameters
   (`destructor-template`); and the Cpp1 body `= default;` is
   `operator-assignment-default`, since the body `= { }` is memberwise.
@@ -911,7 +914,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   is part of the literal, so `'a'_c as long` converts `'a'_c`.
 - **`not`.** `not` followed by whitespace or a comment is the operator `!`,
   so `not b` and `not/**/b` are `!b`. Otherwise `not` is an ordinary name: `not(b)` calls a function `not`
-  and `not: int = 1` declares one. Upstream lexes it this way; its
+  and `not: int = 1` declares one. Upstream lexes it this way before a
+  space or tab, and as a name before a comment or the end of a line; its
   documentation does not mention it.
 - **UFCS member-only calls.** `x.f(args)` is the member call `x.f(args)`
   when `f` finds an object it cannot call: the object `x.f()` initializes,
@@ -1201,8 +1205,12 @@ leaves open.
   `((a, b))` and a pack expansion `(xs...)`: an arithmetic type, a pointer,
   a reference, another type of this translation unit (whose private
   constructor `T{v}` may call), a member type such as
-  `std::vector<T>::size_type`, and a name the translator cannot tell is not a
-  class template whose arguments `v` deduces, such as a Cpp1 `std::optional`.
+  `std::vector<T>::size_type`, and a name without template arguments that
+  this translation unit does not declare, which may be a class template whose
+  arguments `v` deduces, such as `std::optional`, or an arithmetic alias. So
+  a Cpp1 class with a constructor from `std::initializer_list` of itself, or
+  a Cpp1 alias such as `using anyvec = std::vector<std::any>;`, still takes
+  a `v` of its own type as the list's element.
   A same-type `v` that is a temporary of a type that cannot be moved, such as
   `std::atomic<int>`, does not compile through `braced`. A
   list `(a, b)` is `T{a, b}`.
