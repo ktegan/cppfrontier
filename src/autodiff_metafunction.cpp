@@ -798,6 +798,8 @@ public:
         case expression_kind::comprehension:
             error("AD: Comprehensions are not yet handled.");
             return false;
+        // `i++` has the value of its operand.
+        case expression_kind::postfix: return is_active(value.child(0));
         default: break;
         }
         if (is_postfix(value)) {
@@ -2356,6 +2358,11 @@ private:
             ctx.error("AD: Alpha limitiation now reverse mode for while, do while or for.");
         }
         const auto& next = form.next.source();
+        // `next` takes one expression, which has no room for a derivative's update.
+        if (const auto parsed = next.empty() || ctx.is_reverse() ? std::nullopt : ctx.parse(next);
+            parsed && ctx.is_active(*parsed)) {
+            ctx.error("AD: Alpha limitation: a next expression with an active value: " + next);
+        }
         if (is_while) {
             if (!parameters.empty()) diff.add_forward("(" + diff_params.fwd + ")");
             diff += "while " + form.condition.source() + " ";

@@ -1387,6 +1387,8 @@ these differences.
   returned values, `inout` and `out` parameters and members with the values
   the function gives them, a forward derivative initializes an `out`
   parameter before its derivative, and in forward mode a `return` before the end of the function returns.
+  A loop's `next` expression with an active value, `next y = y * x`, is an
+  alpha limitation, where upstream drops its derivative.
   An `@autodiff` type at file scope is differentiated as one in a namespace,
   with its data members and the file-scope functions it calls. A member
   function may read a data member declared after it, and a type in a

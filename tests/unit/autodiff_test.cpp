@@ -145,6 +145,22 @@ TEST_CASE("@autodiff diagnoses unsupported arguments and statements", "[autodiff
     CHECK(has_message(compound, "Compound assignments are not yet handled"));
 }
 
+TEST_CASE("@autodiff diagnoses a next expression with an active value", "[autodiff][hunt]") {
+    // `next y = y * x` would update `y` without its derivative; `next i++` is passive.
+    const auto result = cppfrontier::translator{}.translate_source(
+        "t: @autodiff type = {\n"
+        "    f: (x: double) -> (r: double) = {\n"
+        "        r = 0.0;\n"
+        "        (copy i := 0, copy y := x) while i < 3 next y = y * x { r = r + y; i = i + 1; }\n"
+        "        (copy j := 0) while j < 3 next j++ { r = r + x; }\n"
+        "    }\n"
+        "}\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    CHECK(has_message(result, "AD: Alpha limitation: a next expression with an active value: "
+                              "y = y * x"));
+    CHECK_FALSE(has_message(result, "j++"));
+}
+
 TEST_CASE("@autodiff reports an inspect expression as one", "[autodiff][hunt]") {
     const auto result = cppfrontier::translator{}.translate_source(
         "t: @autodiff type = {\n"
