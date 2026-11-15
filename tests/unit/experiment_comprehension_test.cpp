@@ -253,7 +253,7 @@ TEST_CASE("a statement parameter's initializer may be a for-comprehension",
         "    (copy c := for xs do (x) yield x * 2) for c do (y) { std::cout << y; }\n"
         "}\n");
     CHECK_FALSE(result.has_errors());
-    CHECK(result.cpp1.find("auto c{cpp2::comprehend(xs, [&](auto const& x) { return x * 2; })};") !=
+    CHECK(result.cpp1.find("auto c = cpp2::comprehend(xs, [&](auto const& x) { return x * 2; });") !=
           std::string::npos);
 }
 
