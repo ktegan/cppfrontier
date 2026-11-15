@@ -305,8 +305,9 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   error.
 - **Members a generated assignment sets.** `generated-assignment-member`
   reports a member whose type is spelled `const T`, `cpp1_ref<T>` or
-  `cpp1_rvalue_ref<T>`; through an alias, even one declared here, the
-  member gets the Cpp1 error. A member set from a one-value default
+  `cpp1_rvalue_ref<T>`, or names an alias declared here of one; through a
+  Cpp1 alias or a type template parameter the member gets the Cpp1 error,
+  or for a reference is assigned through. A member set from a one-value default
   `m: M = (x)` is assigned `x` or `M{x}` as `std::is_assignable_v` decides
   in the Cpp1 compile (`cpp2::impl::assign_braced`).
 

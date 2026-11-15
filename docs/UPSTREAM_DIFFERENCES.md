@@ -600,7 +600,7 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A generated assignment, from a copy or converting constructor, from a
   written assignment or by a metafunction such as `@value`, that would
   assign a `const` data member or one whose type is `cpp1_ref<T>` or
-  `cpp1_rvalue_ref<T>` is `generated-assignment-member`, reported at the
+  `cpp1_rvalue_ref<T>`, or a Cpp2 alias of one, is `generated-assignment-member`, reported at the
   member, also in a type template whose assignment is never used
   (`generated_assignment_member_error` port). The message says how to do
   without the assignment: write the move constructor beside

@@ -477,7 +477,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `(out this, that)` and a move function also declares `(inout this, that)`
   (`value-partially-copyable`).
   A generated assignment sets every data member, so one that would assign
-  a `const` member or a member of type `cpp1_ref<T>` or `cpp1_rvalue_ref<T>`
+  a `const` member or a member of type `cpp1_ref<T>` or `cpp1_rvalue_ref<T>`,
+  or of an alias of this translation unit of one of these,
   is `generated-assignment-member` at the member, also in a type template,
   naming the generated function. To do without it: beside
   `(out this, that)` write `(out this, move that) = { }`, which keeps the
