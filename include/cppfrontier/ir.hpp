@@ -276,6 +276,8 @@ struct ir_program final {
     // The words of the Cpp1 lines and directives, which may declare
     // overloads of a Cpp2 function.
     std::set<std::string, std::less<>> cpp1_words;
+    // The unqualified names of the functions the Cpp1 lines declare `[[noreturn]]`.
+    std::set<std::string, std::less<>> no_return_functions;
 };
 
 // Appends a symbol; ids are dense, so symbol `n` is `program.symbols[n - 1]`.

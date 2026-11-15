@@ -107,6 +107,10 @@ public:
     // declarations of its name in its scope, using-declarations included.
     [[nodiscard]] auto overloads(const scope_model::entry* found) const
         -> std::vector<const ir_declaration*>;
+    // The functions the Cpp1 lines declare `[[noreturn]]`, by unqualified name.
+    [[nodiscard]] auto no_return_functions() const -> const std::set<std::string, std::less<>>& {
+        return no_return_functions_;
+    }
 
 private:
     struct initializer final {
@@ -116,6 +120,7 @@ private:
 
     const scope_model& scopes_;
     const std::set<std::string, std::less<>>& cpp1_words_;
+    const std::set<std::string, std::less<>>& no_return_functions_;
     // The functions by the scope they are declared in and their name.
     std::map<std::pair<std::size_t, std::string>, std::vector<const ir_declaration*>> functions_;
     // The functions of namespaces, by name, which argument-dependent lookup may find.
