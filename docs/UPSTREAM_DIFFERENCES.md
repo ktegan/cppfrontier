@@ -1021,9 +1021,12 @@ these differences.
   `T x = cpp2::impl::braced<T>(v);`, which is `T(v)` for a `v` of type `T`
   and `T{v}` otherwise, for locals, statement parameters, namespace objects,
   members' default initializers, constructors' member initializers, default
-  arguments, returned `(v)` and `:T = v` (LANGUAGE.md "One initializer").
-  Upstream emits `auto w {v};` and `T x {v};`, which for
-  `v: std::vector<std::any>` make a one-element vector holding `v`, a bug.
+  arguments, returned `(v)` and `:T = v`, where `T` may have an
+  initializer_list constructor, such as `std::vector<std::any>`; a type the
+  translator cannot tell has one, such as a Cpp1 alias or class, keeps
+  `T{v}` (LANGUAGE.md "One initializer"). Upstream emits `auto w {v};` and
+  `T x {v};`, which for `v: std::vector<std::any>` make a one-element vector
+  holding `v`, a bug.
 - A constructor checks its preconditions before its member initializers
   evaluate any value, a member's declared initializer included, and an
   assignment before it assigns the members, so
