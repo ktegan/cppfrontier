@@ -17,6 +17,14 @@ boxed: <T: type> type = {
     operator<=>: (this, that) -> std::strong_ordering;
     operator==: (this, x: std::string) -> bool = x == "boxed";
 }
+// An == from the type itself, also spelled with its template parameters,
+// keeps the one the <=> gives.
+written: <T: type> type = {
+    public t: T = ();
+    operator<=>: (this, that) -> std::strong_ordering;
+    operator==: (this, o: written<T>) -> bool = t + 1 == o.t;
+    operator==: (this, x: T) -> bool = t == x;
+}
 reversed: @ordered type = {
     public n: int = 0;
     operator=: (implicit out this, x: int) = { n = x; }
@@ -35,6 +43,9 @@ main: () = {
     x: boxed<int> = 1;
     y: boxed<int> = 1;
     std::cout << (x == y) << (x <= y) << (x == std::string("boxed")) << "\n";
+    w: written<int> = ();
+    v: written<int> = ();
+    std::cout << (w == v) << (w <= v) << (w == 0) << "\n";
     r: reversed = 1;
     s: reversed = 2;
     std::cout << (r == s) << (r < s) << (r > s) << (r == 1) << "\n";

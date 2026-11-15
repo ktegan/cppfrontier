@@ -140,6 +140,27 @@ auto comparison_return_error(const ir_declaration& function) -> std::string {
            "std::partial_ordering";
 }
 
+// Whether `value` names `type` itself: `C` or, in a template, `C` with its own
+// parameters.
+auto names_own_type(const ir_declaration& type, const type_id& value) -> bool {
+    const auto& components = value.components;
+    if (value.kind != type_kind::name || value.is_global || components.size() != 1 ||
+        components[0].identifier != type.name) {
+        return false;
+    }
+    const auto& arguments = components[0].arguments;
+    const auto& parameters = type.template_parameters;
+    if (!components[0].has_arguments) return true;
+    if (arguments.size() != parameters.size()) return false;
+    for (std::size_t index = 0; index < arguments.size(); ++index) {
+        if (arguments[index].text !=
+            parameters[index].name + (parameters[index].is_variadic ? "..." : "")) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // Marks an `operator=` member of `type` as a constructor, an assignment, or a
 // destructor, and rejects malformed receivers. A member already marked, such
 // as a generated one, is kept.
@@ -161,29 +182,10 @@ auto classify_special_member(const ir_declaration& type, ir_declaration& member,
                 "operator-assignment-this", diagnostic_severity::error, self->name_span,
                 "an 'operator=' function's 'this' parameter must be inout, out, or move"});
         }
-        // types.md: the parameter after `this` of the type's own type, `C` or,
-        // in a template, `C` with its own parameters, is `that`.
-        const auto names_type = [&](const type_id& value) {
-            const auto& components = value.components;
-            if (value.kind != type_kind::name || value.is_global || components.size() != 1 ||
-                components[0].identifier != type.name) {
-                return false;
-            }
-            const auto& arguments = components[0].arguments;
-            const auto& parameters = type.template_parameters;
-            if (!components[0].has_arguments) return true;
-            if (arguments.size() != parameters.size()) return false;
-            for (std::size_t index = 0; index < arguments.size(); ++index) {
-                if (arguments[index].text !=
-                    parameters[index].name + (parameters[index].is_variadic ? "..." : "")) {
-                    return false;
-                }
-            }
-            return true;
-        };
+        // types.md: the parameter after `this` of the type's own type is `that`.
         if (const auto* self = receiver(member); self != nullptr && member.parameters.size() >= 2) {
             const auto& second = member.parameters[1];
-            if (second.name != "that" && names_type(second.type)) {
+            if (second.name != "that" && names_own_type(type, second.type)) {
                 diagnostics.push_back({
                     "operator-assignment-that", diagnostic_severity::error, second.name_span,
                     "an 'operator=' parameter of its own type '" + type.name +
@@ -2306,7 +2308,7 @@ auto ordering_of(std::string_view metaclass) -> std::string_view {
 // of the type, after `this`.
 auto compares_with_that(const ir_declaration& type, const ir_declaration& member) -> bool {
     return member.kind == declaration_kind::function && member.parameters.size() == 2 &&
-        (that_parameter(member) != nullptr || member.parameters[1].type.text == type.name);
+        (that_parameter(member) != nullptr || names_own_type(type, member.parameters[1].type));
 }
 
 // `@ordered` and its variants: a user-written `operator<=>` must return the
