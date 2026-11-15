@@ -2429,9 +2429,9 @@ enum class member_generation : std::uint8_t {
     none,            // nothing: the concept a `@trait` becomes, `@impl`/`@given` markers, the alias a `@unit` becomes
 };
 
-// types.md: an `operator<=>` from `that` without a body also gives `==`. Cpp1
-// declares it only when the type declares no other `operator==`, so then the
-// defaulted one is written.
+// types.md: a memberwise `operator<=>` from `that`, without a body and not
+// virtual, also gives `==`. Cpp1 declares it only when the type declares no
+// other `operator==`, so then the defaulted one is written.
 auto add_defaulted_equality(ir_program& program, ir_declaration& declaration) -> void {
     const ir_declaration* spaceship = nullptr;
     auto has_equality = false;
@@ -2441,7 +2441,8 @@ auto add_defaulted_equality(ir_program& program, ir_declaration& declaration) ->
             has_equality = true;
         }
         if (member.name == "operator<=>" && member.body.empty() &&
-            !member.function_statements && compares_with_that(declaration, member)) {
+            !member.function_statements && compares_with_that(declaration, member) &&
+            member.parameters.front().this_specifier == virtual_specifier::none) {
             spaceship = &member;
         }
     }

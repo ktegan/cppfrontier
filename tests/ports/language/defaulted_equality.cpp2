@@ -50,6 +50,16 @@ point: @value type = {
     public x: int = 0;
     operator==: (this, n: int) -> bool = x == n;
 }
+// A virtual <=> without a body is pure, so it gives no ==.
+shape: @polymorphic_base type = {
+    public n: int = 0;
+    operator<=>: (virtual this, that) -> std::strong_ordering;
+    operator==: (this, x: int) -> bool = n == x;
+}
+square: type = {
+    this: shape = ();
+    operator<=>: (override this, o: shape) -> std::strong_ordering = n <=> o.n;
+}
 main: () = {
     a: money = 3;
     b: money = 4;
@@ -70,6 +80,9 @@ main: () = {
     std::cout << (p == q) << (p < q) << (p == 1) << "\n";
     c := color::green;
     std::cout << (c == color::green) << (c == "green") << (c != color::red) << "\n";
+    sq: square = ();
+    ps: *shape = sq&;
+    std::cout << (ps* <= ps*) << (ps* == 0) << "\n";
     e: point = ();
     f: point = ();
     std::cout << (e == f) << (e == 0) << (e < f) << "\n";
