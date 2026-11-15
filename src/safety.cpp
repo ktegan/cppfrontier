@@ -2490,14 +2490,23 @@ private:
     }
 
     // The data member `index` names in `object.member`, when `object` is
-    // declared with a type that is one type with that member.
+    // declared with a type, possibly const, qualified or a template's
+    // specialization, whose name is that of one type with that member; no
+    // type of `std` is declared here.
     auto member_referenced(std::size_t index) const -> const symbol* {
         const auto* object = referenced(index - 2);
-        if (object == nullptr || object->kind != declaration_kind::object ||
-            object->type.kind != type_kind::name) {
+        if (object == nullptr || object->kind != declaration_kind::object) return nullptr;
+        const auto type = value_type(*object);
+        const auto* core = &type;
+        while (core->kind == type_kind::constant && !core->children.empty()) {
+            core = &core->children.front();
+        }
+        if (core->kind != type_kind::name || core->components.empty() ||
+            core->components.front().identifier == "std") {
             return nullptr;
         }
-        const auto found = members_.find({object->type.text, std::string{name_text(index)}});
+        const auto found = members_.find({core->components.back().identifier,
+                                          std::string{name_text(index)}});
         return found == members_.end() ? nullptr : found->second;
     }
 
@@ -2525,49 +2534,120 @@ private:
         return value.type;
     }
 
+    // Whether `type` is deduced, possibly const: `_`, `const _` or `_ is C`.
+    static auto is_deduced(const type_id& type) -> bool {
+        const auto* core = &type;
+        while (core->kind == type_kind::constant && !core->children.empty()) {
+            core = &core->children.front();
+        }
+        return core->is_wildcard();
+    }
+
     auto shape_of(const symbol& value) const -> shape {
         auto result = shape{};
         if (const auto type = value_type(value);
-            value.kind == declaration_kind::function || (!type.empty() && !type.is_cpp1_auto())) {
+            value.kind == declaration_kind::function || !is_deduced(type)) {
             result.stars = pointer_depth(type);
             return result;
         }
         const auto name = name_token(value);
         if (!name) return result;
+        // The initializer follows `:=`, or the `=` after a deduced type.
         auto index = *name + 1;
-        if (text(index) == ":=") {
-            ++index;
+        if (text(index) == ":") {
+            for (auto depth = 0; text(index) != "=" || depth != 0; ++index) {
+                const auto token = text(index);
+                if (token == "(" || token == "[" || token == "<") ++depth;
+                else if (token == ")" || token == "]" || token == ">") --depth;
+                else if (token == ">>") depth -= 2;
+                if (depth < 0 || token.empty() ||
+                    (depth == 0 && (token == "," || token == ";" || token == "{"))) {
+                    return result;
+                }
+            }
         }
-        else {
-            if (text(index) != ":" || text(index + 1) != "=") return result;
+        else if (text(index) != ":=") {
+            return result;
+        }
+        ++index;
+        // Grouping parentheses around the whole initializer, `(p)`.
+        auto groups = std::size_t{0};
+        for (; text(index) == "("; ++index) ++groups;
+        // A qualified name is its last name, `N::p`.
+        if (text(index) == "::") ++index;
+        while (index + 2 < (*tokens_).size() && text(index + 1) == "::" &&
+               (*tokens_)[index].kind == token_kind::identifier) {
             index += 2;
         }
         if (index >= (*tokens_).size()) return result;
-        // The initializer is a name, a call, or either dereferenced or with its address taken.
+        // The initializer is a postfix expression on a name or `this`. Its
+        // pointer depth follows the last name in it, `p`, `s.p` or `this.p`,
+        // and the calls of a first name, dereferences and addresses after it;
+        // one that ends in `&`, as `v[0]&`, is a pointer.
         const auto& first = (*tokens_)[index];
+        const auto is_this = first.kind == token_kind::keyword && first.text == "this";
         if (first.kind != token_kind::pointer_dereference &&
-            first.kind != token_kind::identifier) {
+            first.kind != token_kind::identifier && !is_this) {
             return result;
         }
-        const auto* source = referenced(index);
+        auto base = index;
         auto next = index + 1;
         if (text(next) == "$") ++next;
         if (first.kind == token_kind::pointer_dereference) result.dereferences = 1;
-        const auto called = first.kind == token_kind::identifier && text(next) == "(";
-        if (called) next = detail::bracket_end(*tokens_, next, (*tokens_).size()) + 1;
-        for (; is_star_run(text(next)); ++next) {
-            result.dereferences += static_cast<int>(text(next).size());
+        auto called = false;
+        auto unknown = false;
+        auto address_last = false;
+        for (;;) {
+            const auto token = text(next);
+            if (token != "." && token != "(" && token != "[" && token != "&" &&
+                !is_star_run(token)) {
+                break;
+            }
+            address_last = token == "&";
+            if (token == "." && next + 1 < (*tokens_).size() &&
+                ((*tokens_)[next + 1].kind == token_kind::identifier ||
+                 (*tokens_)[next + 1].kind == token_kind::pointer_dereference)) {
+                base = next + 1;
+                next += 2;
+                result.dereferences =
+                    (*tokens_)[base].kind == token_kind::pointer_dereference ? 1 : 0;
+                result.addresses = 0;
+                called = unknown = false;
+            }
+            else if (token == "(" || token == "[") {
+                const auto call_of_name = token == "(" && base == index && !is_this && !called &&
+                    !unknown && result.dereferences == 0 && result.addresses == 0 &&
+                    first.kind == token_kind::identifier;
+                called = called || call_of_name;
+                unknown = unknown || !call_of_name;
+                next = detail::bracket_end(*tokens_, next, (*tokens_).size()) + 1;
+            }
+            else if (is_star_run(token)) {
+                result.dereferences += static_cast<int>(token.size());
+                ++next;
+            }
+            else if (token == "&") {
+                ++result.addresses;
+                ++next;
+            }
+            else {
+                break;
+            }
         }
-        if (text(next) == "&") {
-            result.addresses = 1;
-            ++next;
+        for (; groups > 0; --groups, ++next) {
+            if (text(next) != ")") return shape{};
         }
         if (next < (*tokens_).size() && text(next) != ";" && text(next) != ")" &&
             text(next) != ",") {
             return shape{};
         }
-        if (called && source != nullptr && source->kind != declaration_kind::function) {
-            result.stars = call_pointer_depth(*source);
+        const auto* source = unknown ? nullptr
+            : base == index ? referenced(index)
+            : text(base - 2) == "this" ? referenced(base) : member_referenced(base);
+        if (source == nullptr) return address_last ? shape{.stars = 1} : shape{};
+        if (called && source->kind != declaration_kind::function) {
+            result.stars = std::max(
+                0, call_pointer_depth(*source) + result.addresses - result.dereferences);
             return result;
         }
         result.source = source;

@@ -2405,6 +2405,23 @@ TEST_CASE("a postfix operator after the type of 'is' or 'as' asks for parenthese
           "the 'as' expression, as in '(x as T).'");
 }
 
+TEST_CASE("a Cpp1 pointer declarator after the type of 'is' or 'as' names the Cpp2 spelling",
+          "[validation][expressions][pointers][hunt]") {
+    CHECK(rejects_once("f: (p: *int) = { _ = p as int*; }\n", "cpp1-declarator-after-is-as", 1,
+                       30));
+    CHECK(rejects_once("f: (p: *int) = { if p is int* { } }\n", "cpp1-declarator-after-is-as", 1,
+                       29));
+    CHECK(rejects_once("f: (p: **int) -> int = { q := p as int**; return 0; }\n",
+                       "cpp1-declarator-after-is-as", 1, 39));
+    const auto result = translates("S: type = { }\nf: (p: *S) = { _ = p as S*; }\n");
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics[0].message ==
+          "'*' cannot follow the type after 'as' - a pointer type is written '*T', as in "
+          "'x as *T'");
+    // A `*` with an operand is a multiplication.
+    CHECK_FALSE(translates("f: (x: long) -> int = x as int * 2;\n").has_errors());
+}
+
 TEST_CASE("an operand missing in a typed value's value is reported there", "[validation][recovery][hunt]") {
     CHECK(rejects_once("main: () = {\n    x := :std::vector<int> = (1, 2 +);\n}\n",
                        "incomplete-expression", 2, 36));
