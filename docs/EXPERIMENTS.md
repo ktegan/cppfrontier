@@ -462,7 +462,8 @@ entry here is the reference for its exact rules and implementation.
   the experiment the operators stay Cpp1 text. Not covered: operators in
   expressions (`x is (A | B)`, `as` targets), where `|` and `&` keep their
   meaning. Code a metafunction generates is parsed with the same
-  experiments, so its members may have union types. Touches
+  experiments, so its members may have union types, as may the type of a
+  `@given` or an `@impl` marker. Touches
   `src/type_model.cpp` (`union_type`, `intersection_type`,
   `type_parse_options`), the parser (`type_end`, `syntax_type`,
   `template_parameters`, type aliases), `ast.hpp`

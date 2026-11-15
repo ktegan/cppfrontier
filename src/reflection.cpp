@@ -3808,14 +3808,15 @@ constexpr auto metafunctions = std::to_array<metafunction>({
         context.lower(member_generation::none);
     }, experiment_id{"trait"}},
     {"impl", [](metafunction_context& context) {
-        if (apply_impl(context.program, context.type, context.traits, context.diagnostics)) {
+        if (apply_impl(context.program, context.type, context.traits, context.experiments,
+                       context.diagnostics)) {
             context.lower(member_generation::none);
         }
     }, experiment_id{"trait"}},
     {"given", [](metafunction_context& context) {
         context.surrounding.emplace_back(context.type.symbol,
             apply_given(context.program, context.type, context.parent, context.traits,
-                        context.diagnostics));
+                        context.experiments, context.diagnostics));
         context.lower(member_generation::none);
     }, experiment_id{"given"}},
     {"delegate", apply_delegate, experiment_id{"delegate"}},
