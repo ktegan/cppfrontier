@@ -54,8 +54,9 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
 - **Callee parameters are not known.** A last-use argument is moved whatever
   the parameter is. A last use passed to a non-const lvalue reference
   parameter (`std::exchange(x, 0)`, an `inout` parameter of a function
-  expression called through a `std::function`) does not compile; one passed to an `inout` parameter of a
-  function or constructor declared here is `inout-last-use`; the
+  expression called through a `std::function`) does not compile; one moved
+  (not forwarded) into an `inout` parameter of a function or constructor
+  declared here is `inout-last-use`; the
   candidates are those viable for the argument count, so a type with a copy
   constructor hides an `inout` converting constructor's last use. A later mention (`_ = x;`) is
   the workaround. The `move-only-to-known-callees`
