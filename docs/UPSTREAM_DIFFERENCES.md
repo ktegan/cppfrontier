@@ -220,6 +220,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - A file that begins with `module;` or a module declaration produces output
   that begins with `module;`, then the generated includes, the global module
   fragment, the module declaration and its imports (#1190, #1358).
+- An object alias of a pointer type, `p: *const int == k&;`, puts
+  `inline constexpr`, `constexpr` or `static constexpr` before the type.
+  Upstream writes them after it, `int const* inline constexpr p`, which does
+  not compile, and in a type declares `static const int const* p;`.
 
 ### Statements and expressions
 
