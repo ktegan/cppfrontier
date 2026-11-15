@@ -396,7 +396,7 @@ TEST_CASE("contextual keyword names survive independent position mutations", "[m
             "cpp2::impl::in<int> cpp2_class"},
         {"f: <T> () = { }\n", "f: <class> () = { }\n", "typename cpp2_class"},
         {"T: type = { value: int = 0; }\n", "T: type = { class: int = 0; }\n", "int cpp2_class"},
-        {"f: () = { value := 0; _ = value; }\n", "f: () = { class := 0; _ = class; }\n", "auto cpp2_class {0};"},
+        {"f: () = { value := 0; _ = value; }\n", "f: () = { class := 0; _ = class; }\n", "auto cpp2_class = 0;"},
         {"f: () = { value(); }\n", "f: () = { class(); }\n", "cpp2_class()"},
         {"f: () -> _ = { return value; }\n", "f: () -> _ = { return class; }\n", "return cpp2_class;"},
     };

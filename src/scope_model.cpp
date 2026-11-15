@@ -846,6 +846,43 @@ auto scope_model::is_function_template_parameter(const entry& value) const -> bo
          scopes_[value.scope].kind == scope_kind::function_expression);
 }
 
+auto scope_model::forward_deduces(const entry& value) const -> bool {
+    if (!is_function_template_parameter(value)) return false;
+    for (const auto& [name, found] : scopes_[value.scope].names) {
+        for (const auto index : found) {
+            const auto& parameter = entries_[index];
+            if (parameter.kind == entry_kind::parameter &&
+                parameter.declared_parameter != nullptr &&
+                parameter.declared_parameter->passing == passing_style::forward &&
+                parameter.type.kind == type_kind::name &&
+                parameter.type.components.size() == 1 && !parameter.type.is_global &&
+                !parameter.type.components.front().has_arguments &&
+                parameter.type.components.front().identifier == value.name) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+auto scope_model::declares_list_constructor(const entry& value) const -> bool {
+    return std::ranges::any_of(declared(value.inner, "operator="), [&](const entry* function) {
+        if (function->inner >= scopes_.size()) return false;
+        for (const auto& [name, found] : scopes_[function->inner].names) {
+            for (const auto index : found) {
+                const auto& parameter = entries_[index];
+                if (parameter.kind == entry_kind::parameter &&
+                    parameter.type.kind == type_kind::name &&
+                    !parameter.type.components.empty() &&
+                    parameter.type.components.back().identifier == "initializer_list") {
+                    return true;
+                }
+            }
+        }
+        return false;
+    });
+}
+
 auto scope_model::under_initialization(const entry& value, scope_point point) const -> bool {
     if (value.kind != entry_kind::object && value.kind != entry_kind::statement_parameter) {
         return false;

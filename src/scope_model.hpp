@@ -130,6 +130,12 @@ public:
     [[nodiscard]] auto in_template(scope_point point) const -> bool;
     // Whether `value` is a template parameter of a function or function expression.
     [[nodiscard]] auto is_function_template_parameter(const entry& value) const -> bool;
+    // Whether `value` is a template parameter of a function that a `forward`
+    // parameter of type `value` may deduce as a reference.
+    [[nodiscard]] auto forward_deduces(const entry& value) const -> bool;
+    // Whether the type `value` declares an `operator=` with a
+    // `std::initializer_list<T>` parameter, as an initializer_list constructor.
+    [[nodiscard]] auto declares_list_constructor(const entry& value) const -> bool;
     // The position of an entry among all, which orders entries as pointers do.
     [[nodiscard]] auto index_of(const entry& value) const -> std::size_t {
         return static_cast<std::size_t>(&value - entries_.data());

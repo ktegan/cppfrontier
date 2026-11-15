@@ -157,7 +157,7 @@ TEST_CASE("an unsafe block needs an enclosing function body", "[experiments][uns
 TEST_CASE("unsafe is an ordinary name unless the experiment is enabled", "[experiments][unsafe]") {
     const auto named = std::string{"main: () = {\n    unsafe := 1;\n    unsafe++;\n}\n"};
     CHECK(translate(named, false).cpp1 == translate(named).cpp1);
-    CHECK(translate(named).cpp1.find("auto unsafe {1};") != std::string::npos);
+    CHECK(translate(named).cpp1.find("auto unsafe = 1;") != std::string::npos);
 
     const auto block = std::string{"main: () = {\n    unsafe { f(); }\n}\n"};
     CHECK(translate(block, false).has_errors());

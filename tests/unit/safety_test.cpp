@@ -1190,7 +1190,7 @@ TEST_CASE("a contract group is a use of the names it mentions", "[safety][contra
         "}\n");
     INFO(result.cpp1);
     CHECK(result.diagnostics.empty());
-    CHECK(result.cpp1.find("auto h {g};") != std::string::npos);
+    CHECK(result.cpp1.find("auto h = g;") != std::string::npos);
     CHECK(result.cpp1.find("auto&& cpp2_group = (*cpp2::impl::assert_not_null(g));") !=
           std::string::npos);
     result = cppfrontier::translator{}.translate_source(

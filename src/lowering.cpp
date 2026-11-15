@@ -73,6 +73,10 @@ struct lowering_options final : cpp1_expression_options {
     // for a grouped `(x)`.
     std::string braced_return_type;
     std::string grouped_return_type;
+    // The declared `-> T` return type, whose `(x)` is returned as
+    // `cpp2::impl::braced<T>(x)` where `T{x}` may take an `x` of type `T`
+    // as an initializer_list's element.
+    const type_id* declared_return_type = nullptr;
     // `[captures]<T>(params) mutable -> R`, which replaces the signature of the
     // function declaration standing in for a function expression.
     std::string lambda_head;
@@ -734,6 +738,88 @@ auto is_list_initializer(const parsed_expression& text) -> bool {
     return is_empty_initializer(text.source()) || is_list_expression(text);
 }
 
+// An initializer rendered once: a list `()`, `(a, b)` or `((a, b))` braced,
+// `{a, b}`, or `single`, the one value of `x` or `(x)`, without the
+// parentheses.
+struct rendered_initializer final {
+    std::string text;
+    bool single = false;
+};
+
+auto render_initializer(const parsed_expression& text, cpp1_expression_options options)
+    -> rendered_initializer {
+    if (text.empty() || is_list_initializer(text)) {
+        return {render_object_initializer(text, options)};
+    }
+    auto rendered = render_cpp1_expression(text, options);
+    if (is_expression_list(text)) {
+        if (rendered.size() >= 2 && rendered.front() == '(' && rendered.back() == ')') {
+            rendered = rendered.substr(1, rendered.size() - 2);
+        }
+        // A grouped list `((a, b))` is the one element `{{a, b}}`.
+        const auto nested = rendered.size() >= 2 && rendered.front() == '{' &&
+            rendered.back() == '}';
+        return nested ? rendered_initializer{"{" + rendered + "}"}
+                      : rendered_initializer{std::move(rendered), true};
+    }
+    if (rendered.size() >= 2 && rendered.front() == '{' && rendered.back() == '}') {
+        return {std::move(rendered)};
+    }
+    return {std::move(rendered), true};
+}
+
+// Whether `T{x}` initializing `type` from the one value `text` may take an
+// `x` that is already a `T` as the one element of an initializer_list.
+auto initializes_through_braced(const type_id& type, const parsed_expression& text,
+                                const cpp1_expression_options& options) -> bool {
+    return !text.empty() && initializes_through_braced(type, text.tree().tokens,
+        single_expression(text.tree()), options.scopes, options.point);
+}
+
+// `cpp2::impl::braced<T>(x)`, which is `T{x}` unless `x` is already a `T`.
+auto braced_call(const type_id& type, std::string_view value) -> std::string {
+    return "cpp2::impl::braced<" + render_cpp1_type(type) + ">(" + std::string{value} + ")";
+}
+
+// The initializer after the declarator of an object of `type`: a list is
+// braced, `{a, b}`; one value `x` or `(x)` is `= x` for a deduced type, so
+// `auto w = v;` copies `v`, `= cpp2::impl::braced<T>(x)` where `T{x}` may take
+// an `x` of type `T` as an initializer_list's element, and otherwise `{x}`,
+// which rejects narrowing and may call an explicit constructor.
+auto render_declared_initializer(const parsed_expression& text, const type_id& type,
+                                 cpp1_expression_options options) -> std::string {
+    auto value = render_initializer(text, options);
+    if (!value.single) return std::move(value.text);
+    if (type.is_wildcard()) return "= " + value.text;
+    if (initializes_through_braced(type, text, options)) return "= " + braced_call(type, value.text);
+    return "{" + value.text + "}";
+}
+
+// The value `T{x}` of `type`, spelled `spelling{x}`, from `text`: as
+// `cpp2::impl::braced<T>(x)` for one value where `T{x}` may take an `x` of
+// type `T` as an initializer_list's element.
+auto render_typed_initializer(const parsed_expression& text, const type_id& type,
+                              std::string_view spelling, cpp1_expression_options options)
+    -> std::string {
+    auto value = render_initializer(text, options);
+    if (!value.single) return std::string{spelling} + value.text;
+    if (initializes_through_braced(type, text, options)) return braced_call(type, value.text);
+    return std::string{spelling} + "{" + value.text + "}";
+}
+
+// A returned list `(a, b)` or `(x)` of a function with one typed return,
+// whose return type `function` holds.
+auto render_returned_initializer(const parsed_expression& text, const lowering_options& function,
+                                 const cpp1_expression_options& options) -> std::string {
+    if (is_list_initializer(text) || function.declared_return_type == nullptr) {
+        return (is_list_initializer(text) ? function.braced_return_type
+                                          : function.grouped_return_type) +
+            render_object_initializer(text, options);
+    }
+    return render_typed_initializer(text, *function.declared_return_type,
+                                    function.grouped_return_type, options);
+}
+
 // `T` as it begins `T{items}`, or `std::type_identity_t<T>` when `T` is not a
 // simple type specifier, such as `int const*`.
 auto value_initialized_type(const type_id& type) -> std::string {
@@ -782,10 +868,12 @@ auto render_default_argument(const parsed_expression& text, const type_id& type,
         options.scopes = scopes;
         options.point = point;
     }
-    auto result = is_braced_initializer(text)
-        ? (is_list_initializer(text) ? braced_value_type(type, options.scopes, options.point)
-                                     : grouped_value_type(type, options.scopes, options.point)) +
+    auto result = is_list_initializer(text)
+        ? braced_value_type(type, options.scopes, options.point) +
             render_object_initializer(text, options)
+        : is_braced_initializer(text)
+        ? render_typed_initializer(text, type,
+                                   grouped_value_type(type, options.scopes, options.point), options)
         : render_cpp1_expression(text, options);
     const auto holds = [&](std::string_view text) {
         return result.find(text) != std::string::npos;
@@ -1671,8 +1759,9 @@ auto render_statement_text(const statement& statement, line_text& output, int de
             }
             if (!data.initializer.empty()) {
                 output += " " + breaks_before(statement, data.initializer) +
-                    render_object_initializer(data.initializer,
-                                              text_options_for(text_key::part::initializer));
+                    render_declared_initializer(data.initializer,
+                                                data.type.is_wildcard() ? data.type : declared,
+                                                text_options_for(text_key::part::initializer));
             }
             output += ";\n";
             if (const auto assertion = deduced_constraint_assertion(data.type, name);
@@ -1749,11 +1838,17 @@ auto render_statement_text(const statement& statement, line_text& output, int de
                     " const " + render_parameter_name(value, 1)
                 : render_range_parameter(value);
             place_on_line(expression_options, output, statement, value.name_span.begin.line);
-            output += indent + "    " + declarator + render_object_initializer(
-                parameter.initializer,
-                text_options(options_at(block_options, point),
-                             statement_key(statement, text_key::part::parameter, index))) +
-                ";";
+            // A deduced, constructed or `copy` parameter is an object declared
+            // from its initializer; any other binds a reference or `in<T>`.
+            const auto initializer_options = text_options(options_at(block_options, point),
+                statement_key(statement, text_key::part::parameter, index));
+            const auto deduced = value.type.is_wildcard() || is_typed_forward(value);
+            auto initializer = deduced || constructs || value.passing == passing_style::copy
+                ? render_declared_initializer(parameter.initializer,
+                                              deduced ? type_id{} : value.type, initializer_options)
+                : render_object_initializer(parameter.initializer, initializer_options);
+            if (initializer.starts_with('=')) initializer.insert(0, " ");
+            output += indent + "    " + declarator + initializer + ";";
             if (const auto assertion = statement_parameter_assertions(value);
                 !assertion.empty()) {
                 output += " " + assertion;
@@ -2070,10 +2165,8 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         }
         else if (is_list_expression(text) ||
                  (expression_options.braced_return_list && is_braced_initializer(text))) {
-            output += "return " +
-                (is_list_initializer(text) ? expression_options.braced_return_type
-                                           : expression_options.grouped_return_type) +
-                render_object_initializer(text, options) + ";\n";
+            output += "return " + render_returned_initializer(text, expression_options, options) +
+                ";\n";
         }
         else if (!text.empty()) {
             output += returned(render_cpp1_expression(text, options));
@@ -3103,12 +3196,29 @@ auto render_member_initializers(const ir_declaration& declaration,
         const auto held = from_that || !initializer.is_base || initializer.type.empty()
             ? std::string{}
             : braced_value_type(initializer.type, options.scopes, options.point);
-        const auto close = std::string{held.empty() ? "}" : "}}"};
+        // A data member or a helper base's member initialized from one value
+        // that may already have its type, which `M{x}` could take as an
+        // initializer_list's element, is direct-initialized: a copy or move
+        // from `that` as `m(that.m)`, any other value as
+        // `m(cpp2::impl::braced<M>(x))`.
+        const auto& held_type = initializer.type;
+        const auto copies_that = !initializer.is_base && !initializer.source &&
+            (initializer.value == "that." + render_name(initializer.member) ||
+             initializer.value == "cpp2::move(that)." + render_name(initializer.member));
+        const auto direct = !from_that && (!initializer.is_base || !held.empty()) &&
+            !held_type.empty() && !is_list_initializer(value) &&
+            initializes_through_braced(held_type, value, options);
+        const auto open = !direct ? "{" + (held.empty() ? "" : held + "{")
+            : !held.empty() ? "{cpp2::impl::braced<" + render_cpp1_type(held_type) + ">("
+            : copies_that ? std::string{"("}
+            : "(cpp2::impl::braced<" + render_cpp1_type(held_type) + ">(";
+        const auto close = std::string{!direct ? (held.empty() ? "}" : "}}")
+                                       : !held.empty() ? ")}" : copies_that ? ")" : "))"};
         if (!prefix.empty() && (from_that || !is_empty_initializer(value.source()))) {
             auto items = from_that ? std::vector{render_base_from_that(initializer)}
                 : is_expression_list(value) ? render_cpp1_expression_items(value, options)
                 : std::vector{render_cpp1_expression(value, options)};
-            result += name + "{" + (held.empty() ? "" : held + "{") + "(";
+            result += name + open + "(";
             pieces.insert(pieces.end(), prefix.begin(), prefix.end());
             auto rest = std::string{};
             for (auto index = std::size_t{0}; index < items.size(); ++index) {
@@ -3117,6 +3227,11 @@ auto render_member_initializers(const ir_declaration& declaration,
             pieces.emplace_back(line, rest + close + expansion);
             output.checked = !checks.empty();
             out_initializations.clear();
+            continue;
+        }
+        if (direct) {
+            const auto one = render_initializer(value, options);
+            result += name + open + one.text + close + expansion;
             continue;
         }
         result += from_that
@@ -3157,8 +3272,8 @@ auto render_lazy_declarator(const type_id& type, std::string_view name) -> std::
 
 auto render_lazy_initializer(const type_id& type, const parsed_expression& initializer,
                              const cpp1_expression_options& expression_options) -> std::string {
-    return "{[]{ return " + value_initialized_type(type) +
-        render_object_initializer(initializer, expression_options) + "; }}";
+    return "{[]{ return " + render_typed_initializer(initializer, type,
+        value_initialized_type(type), expression_options) + "; }}";
 }
 
 // A namespace-scope object is declared `extern` in source order and defined
@@ -3779,6 +3894,9 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 grouped_value_type(declaration.type, expression_options_with_out.scopes,
                                    expression_options_with_out.point,
                                    declaration.template_parameters);
+            if (!expression_options_with_out.grouped_return_type.empty()) {
+                expression_options_with_out.declared_return_type = &declaration.type;
+            }
         }
         if (declaration.function_statements) {
             auto body = line_text{result};
@@ -3929,9 +4047,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 ? render_cpp1_expression(declaration.body, body_options)
                 : is_list_expression(declaration.body) ||
                     (body_options.braced_return_list && is_braced_initializer(declaration.body))
-                ? (is_list_initializer(declaration.body) ? body_options.braced_return_type
-                                                         : body_options.grouped_return_type) +
-                    render_object_initializer(declaration.body, body_options)
+                ? render_returned_initializer(declaration.body, body_options, body_options)
                 : render_cpp1_expression(declaration.body, body_options);
             auto output = line_text{result + member_initializers + "{ "};
             output.append(std::move(prefix));
@@ -4150,7 +4266,8 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 helpers += "struct " + member.base_helper + " { " +
                     render_cpp1_type_declaration(member.type, render_name(member.name)) +
                     (member.body.empty() || has_constructor ? "" : " " +
-                        render_object_initializer(member.body, expression_options)) +
+                        render_declared_initializer(member.body, member.type,
+                                                    expression_options)) +
                     (compared ? "; auto operator<=>(" + member.base_helper +
                                     " const&) const = default; };\n"
                               : "; };\n");
@@ -4216,16 +4333,18 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                         ? std::string{"auto "} + render_name(member.name)
                         : render_cpp1_type_declaration(member.type, render_name(member.name))) +
                     " " +
-                    render_object_initializer(member.alias, nonlocal_options(scopes == nullptr
-                        ? expression_options
-                        : options_at(expression_options, scopes->inside(member.symbol)))) + ";";
+                    render_declared_initializer(parsed_expression{member.alias}, member.type,
+                        nonlocal_options(scopes == nullptr ? expression_options
+                            : options_at(expression_options, scopes->inside(member.symbol)))) +
+                    ";";
             }
             else {
                 fields += separator() + (member.type.is_wildcard()
                     ? std::string{"auto "} + render_name(member.name)
                     : render_cpp1_type_declaration(member.type, render_name(member.name)));
                 if (!member.body.empty()) {
-                    fields += " " + render_object_initializer(member.body, expression_options);
+                    fields += " " + render_declared_initializer(member.body, member.type,
+                                                                expression_options);
                 }
                 fields += ";";
             }
@@ -4257,7 +4376,8 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 render_constraint(declaration, scopes) + storage + (declaration.type.is_wildcard()
                     ? render_deduced_type(declaration.type) + " " + name
                     : render_cpp1_type_declaration(declaration.type, name)) +
-                " " + render_object_initializer(declaration.alias, expression_options) + ";";
+                " " + render_declared_initializer(parsed_expression{declaration.alias}, declaration.type,
+                                                  expression_options) + ";";
             if (const auto assertion = deduced_constraint_assertion(declaration.type, name);
                 !assertion.empty()) {
                 result += "\n" + assertion;
@@ -4277,7 +4397,8 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 ? render_deduced_type(declaration.type) + " " + name
                 : render_cpp1_type_declaration(declaration.type, name)) +
             (declaration.body.empty() ? ";" : " " +
-             render_object_initializer(declaration.body, expression_options) + ";");
+             render_declared_initializer(declaration.body, declaration.type, expression_options) +
+             ";");
         if (const auto assertion = deduced_constraint_assertion(declaration.type, name);
             !assertion.empty()) {
             result += "\n" + assertion;
@@ -4371,7 +4492,8 @@ auto render_out_of_line_members(
             result.push_back({member.span.begin.line,
                 heads + render_template_prefix(member, scopes) + render_constraint(member, scopes) +
                 "inline constexpr " + declarator + " " +
-                render_object_initializer(member.alias, nonlocal_options(member_options)) +
+                render_declared_initializer(parsed_expression{member.alias}, alias_type,
+                                            nonlocal_options(member_options)) +
                 ";", member.span.end.line, &member});
         }
     }

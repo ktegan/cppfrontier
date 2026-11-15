@@ -62,20 +62,20 @@ TEST_CASE("a for-comprehension lowers to cpp2::comprehend over lambdas",
     REQUIRE_FALSE(result.has_errors());
     CHECK(result.cpp1.find("#include \"cpp2comprehension.h\"") != std::string::npos);
     CHECK(result.cpp1.find(
-        "auto evens {cpp2::comprehend(xs, [&](auto const& x) { return x % "
+        "auto evens = cpp2::comprehend(xs, [&](auto const& x) { return x % "
         "CPP2_ASSERT_NOT_ZERO_LITERAL(CPP2_TYPEOF(x),2) == 0; }, "
-        "[&](auto const& x) { return x * 2; })};") != std::string::npos);
-    CHECK(result.cpp1.find("auto all {cpp2::comprehend(xs, [&](auto const& x) { return x; })};")
+        "[&](auto const& x) { return x * 2; });") != std::string::npos);
+    CHECK(result.cpp1.find("auto all = cpp2::comprehend(xs, [&](auto const& x) { return x; });")
           != std::string::npos);
     CHECK(result.cpp1.find(
-        "auto pairs {cpp2::comprehend_bind(xs, [&](auto const& x) { return cpp2::comprehend(a, "
-        "[&, x](auto const& y) { return x + y; }); })};") != std::string::npos);
+        "auto pairs = cpp2::comprehend_bind(xs, [&](auto const& x) { return cpp2::comprehend(a, "
+        "[&, x](auto const& y) { return x + y; }); });") != std::string::npos);
     // A lambda copies only the enclosing bound names its body uses.
     CHECK(result.cpp1.find(
-        "auto guarded {cpp2::comprehend_bind(xs, [&](auto const& x) { return "
+        "auto guarded = cpp2::comprehend_bind(xs, [&](auto const& x) { return "
         "cpp2::impl::cmp_greater(x,cpp2::impl::zero); }, [&](auto const& x) { return cpp2::comprehend(a, "
         "[&](auto const& y) { return cpp2::impl::cmp_greater(y,cpp2::impl::zero); }, "
-        "[&, x](auto const& y) { return x * y; }); })};") != std::string::npos);
+        "[&, x](auto const& y) { return x * y; }); });") != std::string::npos);
 }
 
 TEST_CASE("a for-comprehension is an expression in any expression position",
@@ -254,7 +254,7 @@ TEST_CASE("a for-comprehension is a syntax error unless the experiment is enable
         "main: () = {\n    xs: std::vector<int> = (1, 2);\n    v := for xs do (x) yield x;\n}\n"};
     const auto initialized = translate(inferred);
     CHECK_FALSE(initialized.has_errors());
-    CHECK(initialized.cpp1.find("auto v {cpp2::comprehend(xs") != std::string::npos);
+    CHECK(initialized.cpp1.find("auto v = cpp2::comprehend(xs") != std::string::npos);
 
     const auto plain = std::string{
         "main: () = {\n"

@@ -1917,7 +1917,8 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
                 initializers.push_back(as_base
                     ? ir_declaration::member_initializer{base_type(*object), "that", true}
                     : ir_declaration::member_initializer{
-                          object->name, "that." + cpp1_identifier(object->name)});
+                          object->name, "that." + cpp1_identifier(object->name), false, {},
+                          false, object->type});
             }
             else if (!object->body.empty()) {
                 if (is_assignment) {

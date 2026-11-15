@@ -59,7 +59,7 @@ TEST_CASE("try operator hoists each operand before its statement", "[experiments
     CHECK(result.cpp1.find(
         "    auto&& __cpp2_try_0 = cpp2::try_hold(parse(a)); if (!__cpp2_try_0) "
         "return cpp2::try_failure(CPP2_FORWARD(__cpp2_try_0)); "
-        "auto x {(*CPP2_FORWARD(__cpp2_try_0))};\n") != std::string::npos);
+        "auto x = (*CPP2_FORWARD(__cpp2_try_0));\n") != std::string::npos);
     CHECK(result.cpp1.find(
         "    auto&& __cpp2_try_1 = cpp2::try_hold(parse(b)); if (!__cpp2_try_1) "
         "return cpp2::try_failure(CPP2_FORWARD(__cpp2_try_1)); "
@@ -104,7 +104,7 @@ TEST_CASE("try operator keeps statements on their source lines", "[experiments][
                                from_directive.begin() + static_cast<std::ptrdiff_t>(at), '\n');
     };
     CHECK(line_of("auto&& __cpp2_try_0") == 13);
-    CHECK(line_of("auto x {") == 13);
+    CHECK(line_of("auto x = ") == 13);
     CHECK(line_of("auto&& __cpp2_try_1") == 14);
     CHECK(line_of("return cpp2::move(x) + cpp2::move(y);") == 15);
 }
@@ -125,7 +125,7 @@ TEST_CASE("try operator hoists in evaluation order, inner first, and once per op
         "auto&& __cpp2_try_1 = cpp2::try_hold(half((*CPP2_FORWARD(__cpp2_try_0)))); "
         "if (!__cpp2_try_1) "
         "return cpp2::try_failure(CPP2_FORWARD(__cpp2_try_1)); "
-        "auto x {(*CPP2_FORWARD(__cpp2_try_1)) * 2};") != std::string::npos);
+        "auto x = (*CPP2_FORWARD(__cpp2_try_1)) * 2;") != std::string::npos);
     // A UFCS receiver is rendered more than once but hoisted once.
     CHECK(result.cpp1.find("__cpp2_try_3") == std::string::npos);
     CHECK(result.cpp1.find(
