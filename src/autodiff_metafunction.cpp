@@ -662,9 +662,19 @@ public:
         const auto type = resolve(written);
         if (type.declaration == nullptr) {
             // Without a declaration that decides, a type that names a floating-point type
-            // is active.
-            return is_dependent(type.text) ||
-                replace_words(type.text, floating_types(), "") != type.text;
+            // or has an active template argument, such as `std::vector<point>`, is active.
+            if (is_dependent(type.text) ||
+                replace_words(type.text, floating_types(), "") != type.text) {
+                return true;
+            }
+            const auto parsed = parse_type(type.text);
+            return parsed.kind == type_kind::name &&
+                std::ranges::any_of(parsed.components, [&](const type_name_component& component) {
+                    return std::ranges::any_of(component.arguments, [&](const type_id& argument) {
+                        return argument.kind != type_kind::expression &&
+                            is_type_active(argument.text);
+                    });
+                });
         }
         auto result = false;
         for (const auto& member : type.declaration->members) {
@@ -1066,6 +1076,25 @@ private:
             if (is_taylor() && !is_argument && is_dependent(resolved.text)) {
                 error("AD: Alpha limitation: a type that names a template parameter, with "
                       "order=: " + type);
+            }
+            // The derivative of a specialization of a Cpp1 template, such as
+            // `std::vector<point>`, has its arguments' derivative types.
+            const auto parsed = parse_type(resolved.text);
+            if (parsed.kind == type_kind::name &&
+                std::ranges::any_of(parsed.components, &type_name_component::has_arguments)) {
+                auto result = std::string{parsed.is_global ? "::" : ""};
+                for (const auto& component : parsed.components) {
+                    if (&component != &parsed.components.front()) result += "::";
+                    result += component.identifier;
+                    if (!component.has_arguments) continue;
+                    auto arguments = std::vector<std::string>{};
+                    for (const auto& argument : component.arguments) {
+                        arguments.push_back(argument.kind == type_kind::expression
+                            ? argument.text : ad_type(argument.text, suffix, ad, true));
+                    }
+                    result += "<" + join(arguments) + ">";
+                }
+                return result;
             }
             // The derivative of each floating-point type is the active type.
             return replace_words(resolved.text, floating_types(), ad);
@@ -2644,7 +2673,7 @@ private:
             })) {
             result = "operator=: (out this, that) = {}\n";
         }
-        return result.empty() ? result : "operator=: (out this) = {}\n" + result;
+        return result.empty() ? result : "operator=: (implicit out this) = {}\n" + result;
     }
 
     auto type(ir_declaration& t) -> void {
