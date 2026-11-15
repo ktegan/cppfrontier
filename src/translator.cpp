@@ -17,6 +17,7 @@
 #include "cpp1_text.hpp"
 #include "cpp1_expression_renderer.hpp"
 #include "generated_members.hpp"
+#include "no_return.hpp"
 #include "ir_walk.hpp"
 #include "scope_model.hpp"
 
@@ -538,6 +539,7 @@ translation_result translator::translate_source(const std::string& source_data,
     result.diagnostics.insert(result.diagnostics.end(), reflected.diagnostics.begin(),
                               reflected.diagnostics.end());
     result.program = std::move(reflected.program);
+    auto cpp1_text = std::string{};
     for (const auto& line : source.lines()) {
         if (line.category != source_category::cpp1 &&
             line.category != source_category::preprocessor &&
@@ -547,7 +549,9 @@ translation_result translator::translate_source(const std::string& source_data,
         detail::for_each_word(line.text, [&](std::string_view word) {
             result.program.cpp1_words.emplace(word);
         });
+        if (line.category == source_category::cpp1) cpp1_text += std::string{line.text} + "\n";
     }
+    result.program.no_return_functions = no_return_declarations(cpp1_text);
     name_named_return_types(result.program);
     const auto scopes = scope_model{result.program};
     result.program.references = resolve_symbols(result.program, scopes, result.tokens);

@@ -684,6 +684,27 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `-> forward const T` is `T const&` for every receiver.
 - **`return;`** is allowed in a function declared `-> void`, and
   `return expr;` is an error there, even when `expr` is a `void` call.
+- **Every path returns a value.** A function with a block body whose result
+  type is written, `-> T` or `-> forward T` and not `_`, and whose body
+  holds at least one `return` of a value, must not reach the end of its
+  body: a path that does is `missing-return` ("not every path returns a
+  value") at the closing brace. A body with no `return` of a value is not
+  checked, as `-> std::void_t<T> = { }` may be valid (the Cpp1 compiler's
+  `-Wreturn-type` warns of the others), and neither is a deduced function,
+  `-> _`, `-> forward _` or `-> forward_ref _`, whose `if constexpr`
+  branches may each return. The paths are those the initialization
+  check follows: an `if` without `else` and a loop may fall through, and a
+  `catch` handler starts where its `try` block may throw. A path ends at
+  `return`, at `throw`, at an expression statement that is one call of a
+  function that does not return, and after a `while` or `do` loop whose
+  condition is the literal `true` and that no `break` leaves. The functions
+  that do not return are `std::terminate`, `std::abort`, `std::exit`,
+  `std::quick_exit`, `std::_Exit`, `std::unreachable`,
+  `cpp2::report_and_terminate`, as spelled, and, by unqualified name, a
+  function that a Cpp1 line of the file declares `[[noreturn]]`. `main`
+  returns 0, named return values are returned at the end, and an
+  expression body always returns, so these are not checked
+  (`missing_return`, `missing_return_error` ports).
 - **Named return values** are `out` (the default). A `forward` named return
   is `forward-named-return`: it would be a reference the body binds, and one
   value is forwarded with `-> forward T`. Any other passing style is

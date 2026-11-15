@@ -92,10 +92,16 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   `construct(std::type_identity_t<T>{value})`, and anything else is
   `.construct(value)`. Narrowing and aggregate checks come
   from the Cpp1 compiler.
-- **`[[noreturn]]` calls** join the following path, since the attribute is
-  not visible. A `throw` ends a path. `let-else` likewise counts only
-  `return`, `throw`, `break`, `continue` and a fixed list of `std` functions
-  as leaving the block.
+- **Calls that do not return.** A call ends a path only for a fixed list of
+  functions and a function a Cpp1 line of the file declares `[[noreturn]]`
+  (LANGUAGE.md, "Every path returns a value"); the attribute of a function
+  declared in a header is not visible, so a call of one joins the
+  following path. `let-else` counts only `return`, `throw`, `break`,
+  `continue` and the fixed list as leaving the block.
+- **Returning on every path** is checked without the result type: only a
+  function whose result type is written and whose body returns a value
+  somewhere, so an alias of `void` or `std::void_t<T>` with an empty body is
+  not checked.
 - **Default constructibility** of a type (#1071) is not diagnosed.
 - **List assignments.** `v = ()` and `v = (a, b)` are `v = T{}` and
   `v = T{a, b}` only for a `v` declared with its type `T`; to a deduced

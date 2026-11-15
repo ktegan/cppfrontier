@@ -62,7 +62,8 @@ auto call_candidates::parameter_for(const ir_declaration& function, std::size_t 
 }
 
 known_types::known_types(const ir_program& program, const scope_model& scopes)
-    : scopes_{scopes}, cpp1_words_{program.cpp1_words} {
+    : scopes_{scopes}, cpp1_words_{program.cpp1_words},
+      no_return_functions_{program.no_return_functions} {
     auto objects = std::vector<const ir_declaration*>{};
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
         if (value.kind == declaration_kind::object && value.symbol != invalid_symbol &&
