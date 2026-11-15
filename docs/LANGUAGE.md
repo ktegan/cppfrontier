@@ -606,6 +606,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `template<typename CPP2_T> ... requires (std::same_as<CPP2_T, X> &&
   std::copy_constructible<CPP2_T>)`. One whose prefix form returns `void`
   returns `void` and applies it.
+- **`&&`, `||`, `,` and unary `&`** cannot be overloaded, member or not
+  (`operator-overload`, "overloading 'operator&&' is not allowed"): an
+  overload would lose the short-circuiting of `&&` and `||`, the sequencing
+  of `,` and the built-in address-of. Binary `&` may be overloaded.
 - **Comparison operators**, member or not, have their return type checked:
   `==` to `>=` declare `-> bool`, and `<=>` is deduced or a `std::` ordering
   category (`comparison-return-type`). An `==` or `<=>` without a body is

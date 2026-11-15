@@ -121,7 +121,7 @@ auto begins_cpp2_declaration(std::string_view text, const experiment_set& experi
         skip_blanks();
         const auto symbol = position;
         while (position < text.size() &&
-               std::string_view{"=!<>+-*/%^&|~()[] \t"}.find(text[position]) != std::string_view::npos &&
+               std::string_view{"=!<>+-*/%^&|~()[], \t"}.find(text[position]) != std::string_view::npos &&
                text.substr(position, 2) != "/*") {
             ++position;
         }

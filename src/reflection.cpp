@@ -3925,6 +3925,16 @@ auto apply_reflection(ir_program input, const experiment_set& experiments) -> re
                 "an " + value.name + " must have a single 'inout' parameter; its postfix form "
                 "is generated"});
         }
+        // `&&`, `||` and `,` would lose their sequencing and short-circuiting,
+        // and unary `&` its built-in meaning.
+        if (value.kind == declaration_kind::function &&
+            (value.name == "operator&&" || value.name == "operator||" ||
+             value.name == "operator," ||
+             (value.name == "operator&" && value.parameters.size() < 2))) {
+            result.diagnostics.push_back({
+                "operator-overload", diagnostic_severity::error, value.span,
+                "overloading '" + value.name + "' is not allowed"});
+        }
         if (auto message = comparison_return_error(value); !message.empty()) {
             result.diagnostics.push_back({
                 "comparison-return-type", diagnostic_severity::error, value.span,
