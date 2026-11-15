@@ -591,10 +591,12 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   alternative leaves the target empty, destroying the alternative it held
   (`union_empty_assignment` port). Upstream's sets only an alternative the
   source holds, so the target keeps its own.
-- In a type template `X<T>`, an `operator=` parameter after `this` of type
-  `X<T>`, the type's own type, is `operator-assignment-that`, as `x: X` is.
-  Upstream accepts it and emits it beside the deleted copy constructor it
-  generates.
+- An `operator=` parameter after `this` of the type's own type, `x: X` in
+  `X` or `x: X<T>` in the template `X<T>`, is `operator-assignment-that`
+  (it must be `that`). Upstream has a check for `x: X` that never fires: it
+  accepts the parameter in every passing style and emits it beside the
+  deleted copy constructor and copy assignment it declares, which an `in`
+  parameter conflicts with.
 - In a constructor, `member = _;` or `Base = _;` for a member or base
   without a default initializer is `member-not-initialized`: only an
   assignment may skip setting one. Upstream leaves it uninitialized.
