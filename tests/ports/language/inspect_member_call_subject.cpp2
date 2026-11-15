@@ -1,0 +1,36 @@
+// Source: expressions.md "inspect": a subject that calls a member function
+// by its unqualified name, in an inspect nested in an alternative's value, in
+// a postcondition, in a base's member and in a type template, beside a
+// subject that names a data member.
+B: type = {
+    g: (virtual this) -> int = 6;
+    operator=: (out this) = { }
+}
+C: type = {
+    public k: int = 2;
+    g: (this) -> int = k * 3;
+    f: (this, x: int) -> std::string = inspect x -> std::string {
+        is 1 = inspect g() -> std::string { is 6 = "six"; is _ = "other"; };
+        is 2 = inspect k -> std::string { is 2 = "two"; is _ = "other"; };
+        is _ = "x";
+    };
+    p: (this) -> int post(inspect g() -> bool { is 6 = true; is _ = false; }) = k;
+}
+D: type = {
+    this: B = ();
+    f: (this) -> int post(inspect g() -> bool { is 6 = true; is _ = false; }) = 1;
+}
+T: <U> type = {
+    u: U = ();
+    g: (this) -> U = 6;
+    f: (this, x: int) -> int = inspect x -> int {
+        is 1 = inspect g() -> int { is 6 = 60; is _ = 0; };
+        is _ = 0;
+    };
+}
+main: () = {
+    c: C = ();
+    d: D = ();
+    t: T<int> = ();
+    std::cout << c.f(1) << " " << c.f(2) << " " << c.p() << " " << d.f() << " " << t.f(1) << "\n";
+}

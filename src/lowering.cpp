@@ -2833,8 +2833,9 @@ auto postfix_operand(const ir_declaration& postfix) -> std::string {
         ? std::string{"*this"} : render_parameter_name(postfix.parameters.front(), 1);
 }
 
-// Whether the result struct of the member function `function` holds a type
-// that is incomplete where the function is declared: one of `types`, which
+// Whether the result struct of the member function `function` names a type
+// that is incomplete where the function is declared, also in a template
+// argument, as `std::optional<T>` may need it complete: one of `types`, which
 // enclose it, or a nested type defined after one of them. The struct is then
 // declared in its type and defined after the outermost one.
 auto is_named_return_struct_defined_after(const ir_declaration& function,
@@ -2842,7 +2843,16 @@ auto is_named_return_struct_defined_after(const ir_declaration& function,
     if (function.kind != declaration_kind::function || function.named_returns.size() < 2) {
         return false;
     }
-    const auto held = complete_type_names(function);
+    auto held = complete_type_names(function);
+    for (const auto& named : function.named_returns) {
+        auto names = std::set<std::string>{};
+        add_type_names(named.value.type, names, true);
+        for (const auto& name : names) {
+            const auto& types = alias_types(name);
+            held.insert(types.begin(), types.end());
+        }
+        held.merge(names);
+    }
     for (; types != nullptr; types = types->outer) {
         if (held.contains(types->type->name)) return true;
         for (const auto* nested : nested_types_defined_after(*types->type)) {
