@@ -5458,7 +5458,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             return at(left->span.begin) < at(right->span.begin);
         });
     // The operator functions that the source of `declaration` may call: one
-    // for each operator token, `operator[]` for a `[`, `operator()` for a `(`
+    // for each operator token and written operator name, `operator[]` for a `[`, `operator()` for a `(`
     // after an operand, `operator==` also for `!=`, `operator<=>` also for
     // each relation, and for a range `for` the `begin`, `end` and iterator
     // operators it calls. With `declared`, the `==` or `:=` that declares a
@@ -5491,6 +5491,19 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             if (value.kind == token_kind::keyword && value.text == "for") {
                 result.insert({"begin", "end", "operator*", "operator++", "operator!=",
                                "operator=="});
+            }
+            // A written name, as in `a.operator+(b)` or `N::operator+(a, b)`,
+            // that does not declare a function.
+            else if (value.kind == token_kind::identifier &&
+                     (current + 1 == source_tokens.end() || (*(current + 1))->text != ":")) {
+                auto name = std::string_view{value.text};
+                if (const auto last = name.rfind("::"); last != std::string_view::npos) {
+                    name.remove_prefix(last + 2);
+                }
+                if (name.starts_with("operator") && name.size() > 8 && name[8] != '_' &&
+                    std::isalnum(static_cast<unsigned char>(name[8])) == 0) {
+                    result.emplace(name);
+                }
             }
             else if (value.text == "(") {
                 if (current != first && ends_operand(**(current - 1))) result.insert("operator()");

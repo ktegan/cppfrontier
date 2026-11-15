@@ -77,7 +77,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   rejected. Declaration order does not matter: a `==` constant or object
   named by a signature or member initializer earlier in its namespace, also
   in a string interpolation, is declared before that use, with the later constants and constexpr functions
-  it names. A constexpr function named there, or an operator function whose
+  it names. A constexpr function named there, also an operator function
+  named as `a.operator+(b)`, or an operator function whose
   operator token is used there (`*` for `operator*`, also `!=` for
   `operator==` and each relation for `operator<=>`, and a range `for` for
   `begin`, `end` and the iterator's `*`, `++` and `!=`), is defined before that

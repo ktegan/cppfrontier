@@ -1,0 +1,25 @@
+// Source: hello-world.md "Order-independent by default": a constant may call a later
+// operator function by its name, as `a.operator+(b)` or
+// `N::operator-(a)` does, so the function is defined before the constant, as
+// it is for an operator token. Upstream defines the constant first, which
+// does not compile.
+#include <iostream>
+sum: int == N::V(2).operator+(N::V(3)).n;
+negated: int == N::operator-(N::V(4)).n;
+rem: int == N::V(9).operator%(4);
+N: namespace = {
+    V: type = {
+        public n: int = 0;
+        operator=: (implicit out this, x: int) == { n = x; }
+        operator=: (out this, that) == { n = that.n; }
+        mix: (this) -> int == this.operator%(4) + operator-(this).n;
+    }
+    operator+: (a: V, b: V) -> V == V(a.n + b.n);
+    operator-: (a: V) -> V == V(-a.n);
+    operator%: (a: V, b: int) -> int == a.n % b;
+}
+main: () = {
+    static_assert(sum == 5 && negated == -4 && rem == 1);
+    static_assert(N::V(7).mix() == -4);
+    std::cout << sum << " " << negated << " " << rem << " " << N::V(7).mix() << "\n";
+}
