@@ -11,6 +11,12 @@ money: type = {
     operator<=>: (this, that) -> std::strong_ordering;
     operator==: (this, x: int) -> bool = cents == x;
 }
+deduced: type = {
+    public n: int = 0;
+    operator=: (implicit out this, x: int) = { n = x; }
+    operator<=>: (this, that) -> _;
+    operator==: (this, x: int) -> bool = n == x;
+}
 boxed: <T: type> type = {
     public t: T = ();
     operator=: (implicit out this, x: T) = { t = x; }
@@ -48,6 +54,8 @@ main: () = {
     a: money = 3;
     b: money = 4;
     std::cout << (a == b) << (a != b) << (a < b) << (a == 3) << (3 == a) << "\n";
+    d: deduced = 1;
+    std::cout << (d == deduced(1)) << (d < deduced(2)) << (d == 1) << "\n";
     x: boxed<int> = 1;
     y: boxed<int> = 1;
     std::cout << (x == y) << (x <= y) << (x == std::string("boxed")) << "\n";

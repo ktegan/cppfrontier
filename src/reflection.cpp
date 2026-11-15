@@ -2449,6 +2449,7 @@ auto add_defaulted_equality(ir_program& program, ir_declaration& declaration) ->
     auto equality = *spaceship;
     equality.name = "operator==";
     equality.type = parse_type("bool");
+    equality.deduction = return_deduction::none;
     equality.is_generated = true;
     add_member(program, declaration, std::move(equality));
 }
