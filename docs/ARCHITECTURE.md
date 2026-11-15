@@ -646,7 +646,8 @@ absence of Cpp1 type information.
   left to the Cpp1 compiler.
 - Reflection is limited to `@value` and `@basic_value` (copy/move set, default
   constructor, and for `@value` a strong `operator<=>`), `@ordered`,
-  `@weakly_ordered`, `@partially_ordered` and their `_value` forms, `@hashable`,
+  `@weakly_ordered`, `@partially_ordered`, `@weakly_ordered_value`,
+  `@partially_ordered_value`, `@hashable`,
   `@print` (pretty-prints the declaration as upstream), the supported `@singleton`
   shape, `@copyable`, `@copy_constructible`, `@noncopyable` (deleted copy
   functions), `@encapsulated` (no public data), `@cpp1_rule_of_zero` (no
