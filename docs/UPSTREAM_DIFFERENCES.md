@@ -1151,6 +1151,9 @@ these differences.
   from a `<=>` that is not defaulted.
 - The default constructor `@value` generates is not `explicit`, so an array of
   values can be list-initialized; upstream's is `explicit`.
+- An `@interface` may have a base, such as another `@interface`; upstream
+  counts a base as a data object and rejects it ("interfaces may not contain
+  data objects").
 - In a type that applies a metafunction, a data member, type or enumerator
   that shares a name a metafunction generates (`to_string`, `hash`, `is_A`,
   `as_A`, the type's own name, ...), or any member named like a generated

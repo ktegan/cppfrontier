@@ -1033,6 +1033,11 @@ TEST_CASE("virtual functions, interfaces, and polymorphic bases",
             [&](const auto& diagnostic) { return diagnostic.code == code; });
     };
     CHECK(has("I: @interface type = { x: int = 0; }\n", "interface-data-member"));
+    // A base is not a data object.
+    CHECK_FALSE(has("A: @interface type = { f: (this); }\nI: @interface type = { this: A; }\n",
+                    "interface-data-member"));
+    CHECK(has("A: @interface type = { f: (this); }\n"
+              "I: @interface type = { this: A; x: int = 0; }\n", "interface-data-member"));
     CHECK(has("I: @interface type = { f: (this) = { } }\n", "interface-function-body"));
     CHECK(has("B: @polymorphic_base type = { operator=: (move this) = { } }\n",
               "polymorphic-base-destructor"));

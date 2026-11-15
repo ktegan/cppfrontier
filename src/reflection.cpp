@@ -2064,8 +2064,8 @@ auto make_virtual_destructor(const ir_declaration& type) -> ir_declaration {
     return destructor;
 }
 
-// `@interface`: public pure virtual functions only, a default constructor,
-// protected copy and move, and a virtual destructor. With `default_bodies`
+// `@interface`: bases, public pure virtual functions only, a default
+// constructor, protected copy and move, and a virtual destructor. With `default_bodies`
 // (experiment `interface-defaults`), a function with a body is virtual with
 // that body as its default, and the default constructor is protected when no
 // function is pure, so the type is still not instantiable.
@@ -2077,7 +2077,10 @@ auto apply_interface(ir_program& program, ir_declaration& declaration,
     };
     auto has_destructor = false;
     auto has_pure_function = false;
+    const auto has_base = std::any_of(declaration.members.begin(), declaration.members.end(),
+                                      is_base_member);
     for (auto& member : declaration.members) {
+        if (is_base_member(member)) continue;
         if (is_instance_object(member)) {
             error(member, "interface-data-member", "interfaces may not contain data objects");
             continue;
@@ -2098,9 +2101,12 @@ auto apply_interface(ir_program& program, ir_declaration& declaration,
             error(member, "interface-function-access", "interface functions must be public");
         }
         member.access = access_kind::public_access;
-        // An interface has no base, so `override` and `final` also mean virtual.
+        // Without a base, `override` and `final` also mean virtual.
         if (!member.parameters.empty() && member.parameters.front().name == "this") {
-            member.parameters.front().this_specifier = virtual_specifier::virtual_function;
+            auto& specifier = member.parameters.front().this_specifier;
+            if (!has_base || specifier == virtual_specifier::none) {
+                specifier = virtual_specifier::virtual_function;
+            }
         }
         else if (receiver(member) == nullptr && (default_bodies || !has_body)) {
             error(member, "interface-function-this",

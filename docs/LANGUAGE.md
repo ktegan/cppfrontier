@@ -1232,6 +1232,11 @@ leaves open.
   metafunction that generates copy members, such as `@value`, can follow
   it. `@hashable` before `@enum` or `@regex` cannot hash the member they give
   a type (`hashable-untyped-member`).
+- **`@interface` bases.** An `@interface`, like a `@polymorphic_base`, may
+  have bases, such as another `@interface` (`this: a;`); a base is not a data
+  object, so `interface-data-member` does not apply to it. In an interface
+  without a base, `override this` and `final this` functions are virtual; with
+  one, they override, and a function without a specifier is virtual.
 - **Reserved members.** A metafunction reserves exactly the names it
   generates, such as `_value`, `_storage`, `_discriminator` and `@union`'s
   `is_`/`set_` accessors: a data member, type or enumerator declared with
