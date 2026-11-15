@@ -5849,8 +5849,9 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     expression_options.members_defined_late = &members_defined_late;
     // An object alias of its own type is defined right after its outermost
     // type, so that a constant after that type can evaluate it, when the
-    // type's constexpr functions are defined in it and the alias names no
-    // function and nothing declared later but the types in that outermost type.
+    // type's constexpr functions are defined in it and the alias names, or
+    // uses the operator token of, no function and nothing declared later but
+    // the types in that outermost type.
     auto aliases_defined_early = std::set<const ir_declaration*>{};
     const auto find_early_aliases = [&](const auto& self, const ir_declaration& declaration)
         -> void {
@@ -5881,6 +5882,9 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             if (!names_late(*alias, complete) &&
                 !names_any(*alias, [&](const std::string& part) {
                     return function_names.contains(part) || after_aliases.contains(part);
+                }) &&
+                std::ranges::none_of(called_operators(*alias, true), [&](const std::string& name) {
+                    return function_names.contains(name);
                 })) {
                 aliases_defined_early.insert(alias);
             }
@@ -6653,6 +6657,22 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     };
     // Calls `emit` with each object that `rendered`, the text of `members[index]`,
     // names and that moves before it, and returns whether any did.
+    // The operator functions that `declaration` may call where it is defined:
+    // for a type, those its constants may call, at any depth, which Cpp1 may
+    // evaluate in the type.
+    const auto defined_operators = [&](const auto& self, const ir_declaration& declaration)
+        -> std::set<std::string> {
+        if (is_namespace(declaration)) return {};
+        if (!is_type(declaration)) return called_operators(declaration);
+        auto result = std::set<std::string>{};
+        for (const auto& member : declaration.members) {
+            if (is_type(member)) result.merge(self(self, member));
+            else if (member.kind == declaration_kind::object && !member.alias.empty()) {
+                result.merge(called_operators(member, true));
+            }
+        }
+        return result;
+    };
     const auto move_named_objects = [&](const std::vector<ir_declaration>& members,
                                         std::size_t index, const line_text& rendered,
                                         bool file_scope, const auto& render,
@@ -6706,9 +6726,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                     ? render_declaration(*object, first) : render(*object), {}, {}};
                 // Its own name does not name its overloads.
                 auto names = names_in(value.text);
-                if (!is_type(*object) && !is_namespace(*object)) {
-                    names.merge(called_operators(*object));
-                }
+                names.merge(defined_operators(defined_operators, *object));
                 const auto checks_own = object->kind == declaration_kind::object || is_type(*object);
                 const auto own = checks_own ? own_names(*object, value.text) : std::set<std::string>{};
                 for (const auto& name : names) {
@@ -7022,7 +7040,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             const auto own = own_names(user, rendered);
             std::erase_if(names, [&](const auto& name) { return own.contains(name); });
         }
-        if (!is_type(user) && !is_namespace(user)) names.merge(called_operators(user));
+        names.merge(defined_operators(defined_operators, user));
         // Checking a constraint evaluates what the concepts it names use, and
         // naming a type template may evaluate its template parameter defaults,
         // so what they name moves before `user` too.

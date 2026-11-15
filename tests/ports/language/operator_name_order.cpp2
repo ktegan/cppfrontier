@@ -1,8 +1,10 @@
-// Source: hello-world.md "Order-independent by default": a constant may call a later
-// operator function by its name, as `a.operator+(b)` or
+// Source: hello-world.md "Order-independent by default": a constant may call
+// a later operator function by its name, as `a.operator+(b)` or
 // `N::operator-(a)` does, so the function is defined before the constant, as
-// it is for an operator token. Upstream defines the constant first, which
-// does not compile.
+// it is for an operator token; and a type-scope constant may use a later
+// operator, by its token or name, also one on its own type, so the type or
+// the constant follows the operator. Upstream defines the constant first,
+// which does not compile.
 #include <iostream>
 sum: int == N::V(2).operator+(N::V(3)).n;
 negated: int == N::operator-(N::V(4)).n;
@@ -17,9 +19,25 @@ N: namespace = {
     operator+: (a: V, b: V) -> V == V(a.n + b.n);
     operator-: (a: V) -> V == V(-a.n);
     operator%: (a: V, b: int) -> int == a.n % b;
+    operator*: (a: V, b: V) -> int == a.n * b.n;
 }
+early: type = {
+    product: int == N::V(2) * N::V(4);
+    diff: int == N::V(5).operator%(3);
+}
+own: type = {
+    public n: int = 0;
+    operator=: (implicit out this, x: int) == { n = x; }
+    operator=: (out this, that) == { n = that.n; }
+    three: int == (own(1) + own(2)).n;
+    four: int == own(2).operator-(own(-2));
+}
+operator+: (a: own, b: own) -> own == own(a.n + b.n);
+operator-: (a: own, b: own) -> int == a.n - b.n;
 main: () = {
     static_assert(sum == 5 && negated == -4 && rem == 1);
     static_assert(N::V(7).mix() == -4);
+    static_assert(early::product == 8 && early::diff == 2 && own::three == 3 && own::four == 4);
     std::cout << sum << " " << negated << " " << rem << " " << N::V(7).mix() << "\n";
+    std::cout << early::product << " " << early::diff << " " << own::three << " " << own::four << "\n";
 }
