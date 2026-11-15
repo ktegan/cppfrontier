@@ -267,7 +267,7 @@ TEST_CASE("an operator constraint on a local or a pack is checked",
         "    std::cout << l;\n"
         "}\n");
     CHECK(contains(result.cpp1, "requires (((std::integral<Ts> || std::floating_point<Ts>) && ...))"));
-    CHECK(contains(result.cpp1, "auto l {3};\n"
+    CHECK(contains(result.cpp1, "auto l = 3;\n"
                                 "    static_assert(std::integral<CPP2_TYPEOF(l)> || "
                                 "std::floating_point<CPP2_TYPEOF(l)>);"));
     const auto not_concept = translate(

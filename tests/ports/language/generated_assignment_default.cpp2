@@ -1,0 +1,48 @@
+// Source: types.md "operator=": an assignment generated from a converting
+// constructor sets each member that the constructor leaves to its default
+// initializer. A default `m: M = (x)` sets it as `m = x` when `M` is
+// assignable from `x`, else as `m = M{x}`, and a list `(a, b)` as
+// `m = M{a, b}`: so a `std::atomic<int>`, which cannot be copy-assigned, a
+// type with only a converting assignment, and `std::chrono::seconds`, whose
+// constructor from an integer is explicit, are all set. A
+// `std::vector<std::any>` default `(v)` copies `v` rather than making a
+// one-element vector.
+#include <any>
+#include <atomic>
+#include <chrono>
+#include <iostream>
+#include <utility>
+#include <vector>
+
+struct only_converting {
+    int v;
+    explicit only_converting(int i) : v{i} { }
+    only_converting(only_converting const&) = delete;
+    auto operator=(only_converting const&) -> only_converting& = delete;
+    auto operator=(int i) -> only_converting& { v = i * 10; return *this; }
+};
+
+items: std::vector<std::any> = (1, 2, 3);
+
+holder: type = {
+    public count: std::atomic<int> = (4);
+    public delay: std::chrono::seconds = (2);
+    public converted: only_converting = (7);
+    public pair: std::pair<int, int> = (1, 2);
+    public copied: std::vector<std::any> = (items);
+    operator=: (out this, id: int) = { std::cout << "set " << id << "\n"; }
+}
+
+main: () = {
+    h: holder = 1;
+    h.count = 9;
+    h.delay = std::chrono::seconds(5);
+    h.converted = 8;
+    h.pair.first = 5;
+    h.copied.clear();
+    std::cout << h.count << " " << h.delay.count() << " " << h.converted.v << " "
+              << h.pair.first << " " << h.copied.ssize() << "\n";
+    h = 3;
+    std::cout << h.count << " " << h.delay.count() << " " << h.converted.v << " "
+              << h.pair.first << " " << h.copied.ssize() << "\n";
+}

@@ -8,7 +8,9 @@ Explores: a new feature.
 The metafunction `@linear` makes a type whose values must be consumed
 exactly once on every path. The type is move-only: its copy constructor and
 copy assignment are deleted, and a memberwise move constructor and move
-assignment are generated when missing.
+assignment are generated when missing. A type that writes no constructor
+gets a defaulted default constructor, as a `@noncopyable` one does, so
+`t: Token = ();` works.
 
 The translator then follows each local and each parameter of a `@linear`
 type declared in this translation unit. A value is consumed only by:
@@ -181,7 +183,10 @@ lcopy.cpp2:4:5: error: a @linear type cannot be copied: operator= must take 'mov
 ## Rules and diagnostics
 
 - `@linear` deletes the copy constructor and copy assignment and generates
-  a missing memberwise move constructor and move assignment. It cannot
+  a missing memberwise move constructor and move assignment. A type that
+  writes no constructor, a `@linear <T>` template included, gets a
+  defaulted default constructor, `T() = default;`, as with `@noncopyable`.
+  It cannot
   follow a metafunction that generates copy functions, such as `@value` or
   `@union`, or that leaves the copy to Cpp1, such as `@struct`, `@enum` or
   `@adt`, and one that generates them cannot follow it
@@ -239,4 +244,5 @@ Tests: [`linear.cpp2`](../../tests/ports/experiments/linear.cpp2),
 [`linear_combination_error.cpp2`](../../tests/ports/experiments/linear_combination_error.cpp2),
 [`linear_defer.cpp2`](../../tests/ports/experiments/linear_defer.cpp2),
 [`linear_defer_error.cpp2`](../../tests/ports/experiments/linear_defer_error.cpp2),
+[`linear_default_constructor.cpp2`](../../tests/ports/experiments/linear_default_constructor.cpp2),
 [`experiment_linear_test.cpp`](../../tests/unit/experiment_linear_test.cpp).

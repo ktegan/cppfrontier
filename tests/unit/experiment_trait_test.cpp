@@ -108,7 +108,7 @@ TEST_CASE("@trait generates a concept, an archetype and a dyn type", "[experimen
     CHECK(cpp1.find("auto dyn_Shape::__cpp2_model<T>::area() const -> double "
                     "{ return Shape_calls<T>::__cpp2_area(__cpp2_value); }") != std::string::npos);
     CHECK(cpp1.find("dyn_Shape::dyn_Shape([[maybe_unused]] dyn_Shape const& that) : "
-                    "__cpp2_self{CPP2_UFCS(__cpp2_clone)(") != std::string::npos);
+                    "__cpp2_self(cpp2::impl::braced<std::unique_ptr<__cpp2_interface>>(CPP2_UFCS(__cpp2_clone)(") != std::string::npos);
     CHECK(cpp1.find("auto dyn_Shape::area() const& -> double "
                     "{ return (*cpp2::impl::assert_not_null(__cpp2_self)).area(); }")
           != std::string::npos);

@@ -7,7 +7,7 @@ change the runtime too; the others are this project's own. `cpp2try.h` holds
 the `try-operator` experiment's `cpp2::try_hold` and `cpp2::try_failure`
 (docs/EXPERIMENTS.md), included when lowering hoists a `?` operand.
 
-Differences from upstream in `cpp2util.h`. The first eighteen are collected in
+Differences from upstream in `cpp2util.h`. The first twenty are collected in
 `upstream.patch` for submission upstream, the rest in `experiments.patch`;
 `tools/runtime-patches.sh` checks that the patches reproduce the headers:
 
@@ -89,6 +89,14 @@ Differences from upstream in `cpp2util.h`. The first eighteen are collected in
   expression throws after the call returns, as for a direct call; upstream's
   forwarded copy keeps the state, so `a = (x.f(out b));` with a throwing
   conversion leaves `b` constructed.
+- `assign_braced(m, x)` sets a member from its default initializer of one
+  value, `m: M = (x)`: `m = x` when `M` is assignable from `x`, else
+  `m = M{x}`, so a generated assignment sets a `std::atomic<int> = (4)` and a
+  `std::chrono::seconds = (2)` member alike.
+- `braced<T>(x)` initializes a `T` from one value: `T(x)` when `x` is a `T`,
+  else `T{x}`, so `x: std::vector<std::any> = v` copies `v` rather than
+  making a one-element vector, while narrowing stays rejected and an explicit
+  constructor may be called.
 - `CPP2_SOURCE_LOCATION_NONE_AS` passes an empty location to `as_`, which
   lowering emits for an `as` in a `requires` clause or a type: Clang cannot
   mangle the default `std::source_location::current()` in a template's

@@ -195,7 +195,7 @@ TEST_CASE("defer is an ordinary name unless the experiment is enabled", "[experi
         "}\n"};
     const auto off = translate(source, false);
     REQUIRE_FALSE(off.has_errors());
-    CHECK(off.cpp1.find("auto defer {1};") != std::string::npos);
+    CHECK(off.cpp1.find("auto defer = 1;") != std::string::npos);
     const auto on = translate(source);
     CHECK(has_diagnostic(on, "defer-name", 2));
 

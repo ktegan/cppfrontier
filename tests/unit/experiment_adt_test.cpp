@@ -75,7 +75,7 @@ TEST_CASE("@adt lowers cases to nested structs held in a variant", "[experiments
     CHECK(has("[[nodiscard]] auto operator==([[maybe_unused]] Shape const& that) const& -> bool = default;"));
     CHECK(has("[[nodiscard]] auto operator==([[maybe_unused]] Circle const& that) const& -> bool = default;"));
     CHECK(has("auto cpp2_adt_value() const& -> std::variant<Circle, Rect, Empty> const&;"));
-    CHECK(has("Shape::Shape(Rect _case) : _value{cpp2::move(_case)} {"));
+    CHECK(has("Shape::Shape(Rect _case) : _value(cpp2::impl::braced<std::variant<Circle, Rect, Empty>>(cpp2::move(_case))) {"));
 }
 
 TEST_CASE("@adt values are built, copied, compared and inspected", "[experiments][adt]") {

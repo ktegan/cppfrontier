@@ -448,14 +448,18 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   from `-> T` is `return T{a, b};`, a default argument `x: T = (a, b)` or
   `= ()` is `T{a, b}` or `T{}`, in an `operator=` a member or base set from
   a list, by its declared initializer or a leading `m = (a, b);`, is assigned
-  `M{a, b}`. Elsewhere an assignment `v = (a, b)` or `v = ()` to a local,
+  `M{a, b}`, and one set by a declared initializer of one value
+  `m: M = (x)` is assigned `x` when `M` is assignable from it (so a
+  `std::atomic<int> = (4)` member is set), else `M{x}`
+  (`cpp2::impl::assign_braced`). Elsewhere an assignment `v = (a, b)` or `v = ()` to a local,
   parameter or member `v: T`, also as `this.v`, where `T` is a Cpp2 type, or
   an alias of one, with an `operator=` that takes `that` other than a move
   constructor `(out this, move that)`, or with no `operator=`, is
   `v = T{a, b}` or `v = T{}`, so `()` assigns the default value rather than
   what `{}` converts to; otherwise, and for `v = (x)`, the list is braced,
   `v = {x}`, which a converting assignment takes.
-  A returned or default `(x)` is `T{x}` too, but `{x}` for
+  A returned or default `(x)` is `T{x}` too, or `cpp2::impl::braced<T>(x)`
+  (see "One initializer"), but `{x}` for
   `cpp1_ref<T>`, `cpp1_rvalue_ref<T>` or an alias of one, a `decltype` type or
   a returned type parameter (which `forward x: T` deduces as a reference),
   which may be a reference that it binds.
@@ -470,6 +474,15 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   A `@copyable` type has a copy assignment, so one that declares
   `(out this, that)` and a move function also declares `(inout this, that)`
   (`value-partially-copyable`).
+  A generated assignment sets every data member, so one that would assign
+  a `const` member or a member of type `cpp1_ref<T>` or `cpp1_rvalue_ref<T>`
+  is `generated-assignment-member` at the member, also in a type template,
+  naming the generated function. To do without it: beside
+  `(out this, that)` write `(out this, move that) = { }`, which keeps the
+  type unassignable; instead of `@value` use `@copy_constructible`; in a
+  written assignment that a move assignment is generated from, leave the
+  member with `m = _;`; a converting constructor's assignment can only be
+  written explicitly.
 
 ## Functions and parameters
 
@@ -746,8 +759,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   elements, or is a pack expansion `(xs...)`. So in a function that
   deduces its return type, `return (x);` and `= (x);` return what `return x;`
   does: the parentheses never make a `-> forward _` return a reference. (A
-  declared return type is initialized from `(x)` as `T{x}`; see "Constructors
-  are `explicit`".)
+  declared return type is initialized from `(x)` as `T{x}`, or as
+  `cpp2::impl::braced<T>(x)`; see "Constructors are `explicit`".)
 - **No comma operator.** A list `(a, b)` is never the Cpp1 comma operator
   (common.md "Lists and commas"): as an operand, argument, condition or index
   it is `comma-operator`, and inside a list it is a nested initializer. A
@@ -1130,8 +1143,8 @@ leaves open.
 - **Returned names.** Where the return type is deduced by `decltype`, a
   returned name is not moved, since `cpp2::move(x)` would return a reference;
   elsewhere `return x;` is left to Cpp1's implicit move. A grouped `(x)`
-  returned from a declared type is `T{x}`, which Cpp1 does not move, so `x`
-  is moved there at its last use.
+  returned from a declared type is `T{x}` or `cpp2::impl::braced<T>(x)`,
+  which Cpp1 does not move, so `x` is moved there at its last use.
 - **`move this`.** In a `move this` member function, a mention of a member,
   an inherited one included, a template base's too, is a use of `this`, and the last one moves the
   object, `cpp2::move(*this).m`, as does the last one in each alternative of
@@ -1158,6 +1171,32 @@ leaves open.
 
 ## Initialization
 
+- **One initializer.** An object initialized by one value `v` or `(v)` that
+  already has its type is a copy or move of it. A deduced `w := v`,
+  `w := (v)` or `(copy i := v)` is `auto w = v;`. A typed `x: T = v` is
+  `T x = cpp2::impl::braced<T>(v);`, which is `T(v)` when `v` is a `T` and
+  `T{v}` otherwise, so it rejects narrowing and may call an explicit
+  constructor, but never makes `v` the one element of an
+  `std::initializer_list`, as `std::vector<std::any>{v}` would. This holds
+  for a local, a statement parameter, a namespace object, a member's default
+  initializer and a constructor's member initializer
+  (`m(cpp2::impl::braced<M>(v))`, a generated copy `m(that.m)`), a default
+  argument, a returned `(v)` and `:T = v`, where `T`, possibly `const`, may
+  have an initializer_list constructor: a class template's specialization
+  such as `std::vector<T>`, a type of this translation unit that declares
+  one (`operator=: (out this, l: std::initializer_list<T>)`), a type
+  template parameter other than one that a `forward` parameter deduces (as a
+  reference), or an alias of one of these. A reference `T` (a Cpp1 alias
+  template) binds only an lvalue there, as a temporary would not outlive the
+  call. Any other type keeps `T{v}`, as does a literal value, a grouped list
+  `((a, b))` and a pack expansion `(xs...)`: an arithmetic type, a pointer,
+  a reference, another type of this translation unit (whose private
+  constructor `T{v}` may call), a member type such as
+  `std::vector<T>::size_type`, and a name the translator cannot tell is not a
+  class template whose arguments `v` deduces, such as a Cpp1 `std::optional`.
+  A same-type `v` that is a temporary of a type that cannot be moved, such as
+  `std::atomic<int>`, does not compile through `braced`. A
+  list `(a, b)` is `T{a, b}`.
 - **Deferred locals.** An uninitialized typed local lowers to
   `cpp2::impl::deferred_init<T>`, which constructs once. Its first direct
   assignment of a list constructs from the prvalue

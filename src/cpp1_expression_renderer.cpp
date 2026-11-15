@@ -1160,7 +1160,10 @@ private:
             // `:u8 = 3` is `cpp2::u8{3}`, as `u8{3}` is, and `:*const char = (p)` is
             // `std::type_identity_t<char const*>{p}`; a dependent name is
             // `typename C::value_type{}`.
-            return value_initialized(type_of(node.children[0]), inner(node.children[1]));
+            const auto& value = node.children[1];
+            const auto list = value.kind == expression_kind::group && value.children.size() != 1;
+            return list ? value_initialized(type_of(node.children[0]), inner(value))
+                        : one_value_initialized(type_of(node.children[0]), value, inner(value));
         }
         case expression_kind::call:
             return render_call(node);
@@ -1430,15 +1433,29 @@ private:
             "{" + items + "}";
     }
 
+    // The typed value `:T = x` of one value `x`, rendered as `rendered`:
+    // `cpp2::impl::braced<T>(x)` when `T{x}` could take an `x` that is
+    // already a `T` as an initializer_list's element, else `T{x}`.
+    auto one_value_initialized(const type_id& type, const expression& value,
+                               const std::string& rendered) -> std::string {
+        if (initializes_through_braced(type, *tokens_, value, options_.scopes, options_.point)) {
+            return "cpp2::impl::braced<" + render_cpp1_expression_type(type) + ">(" + rendered +
+                ")";
+        }
+        return value_initialized(type, rendered);
+    }
+
     // An inspect alternative's value initializes the result type as
-    // `:T = value` does, so `x` is `T{x}`, and a list `(a, b)`, `()` or
-    // `((a, b))` is `T{a, b}`, `T{}` or `T{{a, b}}`, and `(xs...)` is `T{xs...}`.
+    // `:T = value` does, so `x` is `T{x}` or `cpp2::impl::braced<T>(x)`, and a
+    // list `(a, b)`, `()` or `((a, b))` is `T{a, b}`, `T{}` or `T{{a, b}}`, and
+    // `(xs...)` is `T{xs...}`.
     auto alternative_value(const expression& value, const type_id& type) -> std::string {
         const auto is_list = [&](const auto& self, const expression& node) -> bool {
             return is_list_group(*tokens_, node) ||
                 (node.kind == expression_kind::group && self(self, node.children.front()));
         };
-        return value_initialized(type, is_list(is_list, value) ? inner(value) : render(value));
+        return is_list(is_list, value) ? value_initialized(type, inner(value))
+                                       : one_value_initialized(type, value, render(value));
     }
 
     // An alternative's value with the `static_assert` that it initializes the
@@ -2714,6 +2731,87 @@ auto interpolated_path_offset(std::string_view literal, std::span<const std::siz
     }
     return std::pair{interpolated_token_offset(literal, path[0], parsed, path[1], inner.first),
                      inner.second};
+}
+
+namespace {
+
+// Whether `value` is a literal, possibly grouped or signed, or `true`,
+// `false` or `nullptr`.
+auto is_literal_value(const std::vector<expression_token>& tokens, const expression& value)
+    -> bool {
+    const auto* node = &value;
+    while ((node->kind == expression_kind::group || node->kind == expression_kind::sequence) &&
+           node->children.size() == 1) {
+        node = &node->children.front();
+    }
+    if (node->kind == expression_kind::prefix && node->children.size() == 1 &&
+        node->children.front().first == node->first + 1 &&
+        (tokens[node->first].text == "-" || tokens[node->first].text == "+")) {
+        node = &node->children.front();
+    }
+    if (node->kind == expression_kind::literal) return true;
+    if (node->kind != expression_kind::name || node->last != node->first + 1) return false;
+    const auto& text = tokens[node->first].text;
+    return text == "true" || text == "false" || text == "nullptr";
+}
+
+// The type part of `initializes_through_braced`: a class type that may have
+// an initializer_list constructor, which is a specialization such as
+// `std::vector<T>`, a type declared in the translation unit that declares one
+// (`operator=: (out this, l: std::initializer_list<T>)`), an alias of one, or
+// a type template parameter other than one that a function's `forward`
+// parameter may deduce as a reference, which `braced` would not extend the
+// lifetime of a temporary through. Any other name, such as a Cpp1 one or a
+// member type `std::vector<T>::size_type`, may be a class template whose
+// arguments the initializer deduces, or an arithmetic type that a constant
+// initializer narrows to. Another type of this translation unit keeps `T{x}`,
+// which may call its private constructor where `braced` could not.
+auto names_braced_type(const type_id& type, const scope_model* scopes, scope_point point,
+                       int depth) -> bool {
+    const auto* core = &type;
+    while (core->kind == type_kind::constant && !core->children.empty()) {
+        core = &core->children.front();
+    }
+    if (core->kind != type_kind::name || core->components.empty() || depth > 8 ||
+        is_arithmetic_type(render_cpp1_type(*core))) {
+        return false;
+    }
+    const auto& last = core->components.back();
+    if (last.identifier == "cpp1_ref" || last.identifier == "cpp1_rvalue_ref") return false;
+    if (scopes == nullptr || !point.valid()) return last.has_arguments;
+    if (is_reference_type(*core, *scopes, point)) return false;
+    auto name = std::string{core->is_global ? "::" : ""};
+    for (auto index = std::size_t{0}; index < core->components.size(); ++index) {
+        if (index != 0) name += "::";
+        name += core->components[index].identifier;
+    }
+    const auto* entry = scopes->lookup(name, point);
+    if (entry != nullptr) entry = scopes->resolve(*entry);
+    if (entry == nullptr) return last.has_arguments;
+    if (entry->kind == scope_model::entry_kind::template_parameter) {
+        return !last.has_arguments && !scopes->forward_deduces(*entry);
+    }
+    if (entry->kind != scope_model::entry_kind::type) return last.has_arguments;
+    return entry->alias.empty() ? scopes->declares_list_constructor(*entry)
+        : names_braced_type(parse_type(entry->alias), scopes, {entry->scope, entry->ordinal},
+                            depth + 1);
+}
+
+}
+
+auto initializes_through_braced(const type_id& type, const std::vector<expression_token>& tokens,
+                                const expression& value, const scope_model* scopes,
+                                scope_point point) -> bool {
+    // A grouped list `((1, 2))` is one braced value, `T{{1, 2}}`.
+    const auto* node = &value;
+    while ((node->kind == expression_kind::group || node->kind == expression_kind::sequence) &&
+           node->children.size() == 1) {
+        node = &node->children.front();
+    }
+    if (node->kind == expression_kind::group) return false;
+    // So is a pack expansion `(xs...)`.
+    if (node->last > node->first && tokens[node->last - 1].text == "...") return false;
+    return !is_literal_value(tokens, value) && names_braced_type(type, scopes, point, 0);
 }
 
 auto is_type_subject(const std::vector<expression_token>& tokens, const expression& node,

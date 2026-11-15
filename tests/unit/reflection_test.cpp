@@ -528,7 +528,7 @@ TEST_CASE("a move function moves only at the definite last use of that",
         REQUIRE_FALSE(result.has_errors());
         // A use of `that` as a whole keeps the generated defaults copies.
         CHECK(result.cpp1.find(": a{that.a}, b{that.b}, id{that.id}") != std::string::npos);
-        CHECK(result.cpp1.find("auto x {cpp2::move(that).get()};") !=
+        CHECK(result.cpp1.find("auto x = cpp2::move(that).get();") !=
               std::string::npos);
         CHECK(compile_check(result.cpp1));
     }
@@ -538,7 +538,7 @@ TEST_CASE("a move function moves only at the definite last use of that",
         REQUIRE_FALSE(result.has_errors());
         CHECK(result.cpp1.find(": a{cpp2::move(that).a}, b{that.b}, id{cpp2::move(that).id}") !=
               std::string::npos);
-        CHECK(result.cpp1.find("auto x {f(cpp2::move(that).b)};") != std::string::npos);
+        CHECK(result.cpp1.find("auto x = f(cpp2::move(that).b);") != std::string::npos);
     }
     SECTION("a last use followed by a generated copy of the same member") {
         const auto result = translate("{ a = f(that.b); }");
@@ -610,6 +610,7 @@ TEST_CASE("a last use of that moves a reference member through that",
         "    k: std::string;\n"
         "    r: cpp1_ref<std::string>;\n"
         "    operator=: (out this, inout s: std::string) = { k = s; r = s; }\n"
+        "    operator=: (inout this, inout s: std::string) = { k = s; r = _; }\n"
         "    operator=: (out this, move that) = { k = that.k; r = that.r; }\n"
         "}\n");
     INFO(result.cpp1);

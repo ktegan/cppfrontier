@@ -73,7 +73,7 @@ TEST_CASE("a lazy namespace-scope object lowers to a cpp2::lazy holder", "[exper
     CHECK(result.cpp1.find("extern cpp2::lazy<std::map<std::string, int>> config;") !=
           std::string::npos);
     CHECK(result.cpp1.find("cpp2::lazy<std::map<std::string, int>> config{[]{ return "
-                           "std::map<std::string, int>{load()}; }};") != std::string::npos);
+                           "cpp2::impl::braced<std::map<std::string, int>>(load()); }};") != std::string::npos);
     CHECK(result.cpp1.find("extern cpp2::lazy<int> count;") != std::string::npos);
     CHECK(result.cpp1.find("cpp2::lazy<int> count{[]{ return int{42}; }};") != std::string::npos);
     // Uses read the object through `.value()`.
@@ -107,7 +107,7 @@ TEST_CASE("a local that hides a lazy object is not rewritten", "[experiments][la
         "f: () -> int = { n := 2; return n; }\n"
         "g: () -> int = n;\n");
     REQUIRE_FALSE(result.has_errors());
-    CHECK(result.cpp1.find("auto n {2};") != std::string::npos);
+    CHECK(result.cpp1.find("auto n = 2;") != std::string::npos);
     CHECK(result.cpp1.find("return n;\n") != std::string::npos);
     CHECK(result.cpp1.find("return n.value(); }") != std::string::npos);
 }
