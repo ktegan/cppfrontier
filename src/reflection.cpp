@@ -2364,8 +2364,9 @@ auto apply_cpp1_rule_of_zero(const ir_declaration& declaration,
 
 // `@linear`: a move-only type whose values a function must consume exactly
 // once, which `analyze_safety` checks. A copy `operator=` is rejected; a
-// missing move constructor or move assignment is generated memberwise, and
-// the copy functions are deleted.
+// missing move constructor or move assignment is generated memberwise, the
+// copy functions are deleted, and a type that writes no constructor gets a
+// defaulted default constructor, as a `@noncopyable` one does.
 auto apply_linear(ir_program& program, ir_declaration& declaration,
                   const experiment_set& experiments, std::vector<diagnostic>& diagnostics) -> void {
     const auto declared = declared_value_set_of(declaration);
@@ -2375,6 +2376,8 @@ auto apply_linear(ir_program& program, ir_declaration& declaration,
                      "a @linear type cannot be copied: operator= must take 'move that', not "
                      "'that'");
     }
+    const auto writes_constructor = std::ranges::any_of(declaration.members,
+        [](const ir_declaration& member) { return is_constructor(member); });
     if (declared.move_constructor == nullptr) {
         add_generated_members(program, declaration, "operator=: (out this, move that) = { }",
                               experiments, diagnostics);
@@ -2382,6 +2385,9 @@ auto apply_linear(ir_program& program, ir_declaration& declaration,
     if (declared.move_assignment == nullptr) {
         add_generated_members(program, declaration, "operator=: (inout this, move that) = { }",
                               experiments, diagnostics);
+    }
+    if (!writes_constructor) {
+        add_member(program, declaration, make_defaulted_default_constructor(declaration));
     }
     add_deleted_copy_members(program, declaration);
 }
