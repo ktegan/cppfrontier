@@ -481,7 +481,7 @@ TEST_CASE("a CR that no LF follows ends a line", "[source][model]") {
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
     CHECK(result.cpp1.find("#line 2 ") != std::string::npos);
-    CHECK(result.cpp1.find("    auto x {1};\n    static_cast<void>(cpp2::move(x));\n}") !=
+    CHECK(result.cpp1.find("    auto x = 1;\n    static_cast<void>(cpp2::move(x));\n}") !=
           std::string::npos);
 }
 

@@ -73,15 +73,15 @@ TEST_CASE("arithmetic on known integers goes through the checked helpers",
     const auto& cpp1 = result.cpp1;
     INFO(cpp1);
     CHECK(cpp1.find("#include \"cpp2util.h\"\n#include \"cpp2checked.h\"\n") != std::string::npos);
-    CHECK(cpp1.find("auto s {cpp2::checked_sub(cpp2::checked_add(a, b), c)};") != std::string::npos);
-    CHECK(cpp1.find("auto p {cpp2::checked_mul(a, x) / CPP2_ASSERT_NOT_ZERO_LITERAL("
+    CHECK(cpp1.find("auto s = cpp2::checked_sub(cpp2::checked_add(a, b), c);") != std::string::npos);
+    CHECK(cpp1.find("auto p = cpp2::checked_mul(a, x) / CPP2_ASSERT_NOT_ZERO_LITERAL("
                     "CPP2_TYPEOF(cpp2::checked_mul(a, x)),2) % CPP2_ASSERT_NOT_ZERO_LITERAL(") !=
           std::string::npos);
-    CHECK(cpp1.find("auto q {cpp2::checked_mod(cpp2::checked_div(a, CPP2_ASSERT_NOT_ZERO("
+    CHECK(cpp1.find("auto q = cpp2::checked_mod(cpp2::checked_div(a, CPP2_ASSERT_NOT_ZERO("
                     "CPP2_TYPEOF(a),x)), CPP2_ASSERT_NOT_ZERO(CPP2_TYPEOF(cpp2::checked_div(a, "
-                    "CPP2_ASSERT_NOT_ZERO(CPP2_TYPEOF(a),x))),b))};") != std::string::npos);
-    CHECK(cpp1.find("auto n {cpp2::checked_neg(a)};") != std::string::npos);
-    CHECK(cpp1.find("auto g {cpp2::checked_neg(cpp2::checked_add(a, b))};") != std::string::npos);
+                    "CPP2_ASSERT_NOT_ZERO(CPP2_TYPEOF(a),x))),b));") != std::string::npos);
+    CHECK(cpp1.find("auto n = cpp2::checked_neg(a);") != std::string::npos);
+    CHECK(cpp1.find("auto g = cpp2::checked_neg(cpp2::checked_add(a, b));") != std::string::npos);
     CHECK(cpp1.find("cpp2::impl::as_<cpp2::i64>((cpp2::checked_add(a, 1)))") != std::string::npos);
     CHECK(cpp1.find("    cpp2::checked_add_assign(x, 1);\n") != std::string::npos);
     CHECK(cpp1.find("    cpp2::checked_sub_assign(y, 1);\n") != std::string::npos);
@@ -125,21 +125,21 @@ TEST_CASE("operands that are not known integers keep the plain operators",
     REQUIRE_FALSE(result.has_errors());
     const auto& cpp1 = result.cpp1;
     INFO(cpp1);
-    CHECK(cpp1.find("auto e {d + 1};") != std::string::npos);
+    CHECK(cpp1.find("auto e = d + 1;") != std::string::npos);
     CHECK(cpp1.find("    dd += a;\n") != std::string::npos);
     CHECK(cpp1.find("    ++dd;\n") != std::string::npos);
-    CHECK(cpp1.find("auto m {-d};") != std::string::npos);
-    CHECK(cpp1.find("auto str {s + \"x\"};") != std::string::npos);
-    CHECK(cpp1.find("auto mixed {a + d};") != std::string::npos);
-    CHECK(cpp1.find("auto called {g(a) + a};") != std::string::npos);
-    CHECK(cpp1.find("auto member {t.v + 1};") != std::string::npos);
-    CHECK(cpp1.find("auto pointed {*cpp2::impl::assert_not_null(p) + 1};") != std::string::npos);
-    CHECK(cpp1.find("auto deduced {w + a};") != std::string::npos);
+    CHECK(cpp1.find("auto m = -d;") != std::string::npos);
+    CHECK(cpp1.find("auto str = s + \"x\";") != std::string::npos);
+    CHECK(cpp1.find("auto mixed = a + d;") != std::string::npos);
+    CHECK(cpp1.find("auto called = g(a) + a;") != std::string::npos);
+    CHECK(cpp1.find("auto member = t.v + 1;") != std::string::npos);
+    CHECK(cpp1.find("auto pointed = *cpp2::impl::assert_not_null(p) + 1;") != std::string::npos);
+    CHECK(cpp1.find("auto deduced = w + a;") != std::string::npos);
     // The left fold checks `a + g(a)` only up to the unknown operand.
-    CHECK(cpp1.find("auto trailing {a + g(a) + a};") != std::string::npos);
-    CHECK(cpp1.find("auto constant {2 + 3};") != std::string::npos);
-    CHECK(cpp1.find("auto negative {-5};") != std::string::npos);
-    CHECK(cpp1.find("auto b {cpp2::move(flag) + 1};") != std::string::npos);
+    CHECK(cpp1.find("auto trailing = a + g(a) + a;") != std::string::npos);
+    CHECK(cpp1.find("auto constant = 2 + 3;") != std::string::npos);
+    CHECK(cpp1.find("auto negative = -5;") != std::string::npos);
+    CHECK(cpp1.find("auto b = cpp2::move(flag) + 1;") != std::string::npos);
     CHECK(cpp1.find("cpp2checked.h") == std::string::npos);
 }
 
@@ -368,7 +368,7 @@ TEST_CASE("checked arithmetic changes nothing unless enabled",
     REQUIRE_FALSE(off.has_errors());
     CHECK(off.cpp1 == translate(source, {"defer", "unsafe"}).cpp1);
     CHECK(off.cpp1.find("checked") == std::string::npos);
-    CHECK(off.cpp1.find("auto x {a + b * 2};") != std::string::npos);
+    CHECK(off.cpp1.find("auto x = a + b * 2;") != std::string::npos);
     CHECK(off.cpp1.find("    ++x;\n") != std::string::npos);
     CHECK(off.cpp1.find("    x -= -a;\n") != std::string::npos);
     CHECK(off.cpp1 != translate(source).cpp1);
@@ -390,7 +390,7 @@ TEST_CASE("an unsafe block uses the plain operators", "[experiments][checked-ari
     REQUIRE_FALSE(result.has_errors());
     const auto& cpp1 = result.cpp1;
     INFO(cpp1);
-    CHECK(cpp1.find("auto x {cpp2::checked_add(a, 1)};") != std::string::npos);
+    CHECK(cpp1.find("auto x = cpp2::checked_add(a, 1);") != std::string::npos);
     CHECK(cpp1.find("{ // unsafe\n        x = x * a;\n        ++x;\n        x -= -a;\n    }\n") !=
           std::string::npos);
     CHECK(cpp1.find("    cpp2::checked_add_assign(x, a);\n") != std::string::npos);

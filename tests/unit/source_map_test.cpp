@@ -161,8 +161,8 @@ TEST_CASE("source maps place statements and members on their lines", "[source-ma
     CHECK(line_of("auto g() const& -> int;") == 8);
     CHECK(line_of("auto derived::g() const& -> int") == 8);
     // Statements that share a line keep it.
-    CHECK(line_of("auto x {1};") == 9);
-    CHECK(line_of("auto y {2};") == 9);
+    CHECK(line_of("auto x = 1;") == 9);
+    CHECK(line_of("auto y = 2;") == 9);
     CHECK(line_of("return cpp2::move(x) + cpp2::move(y);") == 10);
 
     check_source_map("example", 12, result, translate(source, false));
@@ -191,7 +191,7 @@ TEST_CASE("source maps follow #line directives that go back", "[source-map]") {
         }
         return 0;
     };
-    CHECK(line_of("auto n {CPP2_UFCS(ssize)(v)};") == 1);
+    CHECK(line_of("auto n = CPP2_UFCS(ssize)(v);") == 1);
     CHECK(line_of("return CPP2_ASSERT_IN_BOUNDS_LITERAL(v, 0) + cpp2::move(n);") == 1);
     CHECK(line_of("i += e;") == 5);
     CHECK(line_of("++i;") == 4);
@@ -234,8 +234,8 @@ TEST_CASE("source maps place data members and code after function expressions",
     CHECK(line_of("int a {1};") == 2);
     CHECK(line_of("int b {2};") == 4);
     CHECK(line_of("int c {3};") == 6);
-    CHECK(line_of("auto y {x + 1};") == 10);
-    CHECK(line_of("auto a {cpp2::move(f)(1)};") == 13);
+    CHECK(line_of("auto y = x + 1;") == 10);
+    CHECK(line_of("auto a = cpp2::move(f)(1);") == 13);
     CHECK(line_of("std::cout << cpp2::move(a);") == 14);
 
     check_source_map("function expression", 15, result, translate(source, false));

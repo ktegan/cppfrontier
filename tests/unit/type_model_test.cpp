@@ -355,7 +355,7 @@ TEST_CASE("a member template of a type-marked scope takes template", "[type-mode
         "    e := std::is_same_v<type T::y, int>;\n"
         "}\n");
     CHECK(cpp1.find("sizeof(typename T::template y<int>)") != std::string::npos);
-    CHECK(cpp1.find("auto b {typename T::template y<int>()};") != std::string::npos);
+    CHECK(cpp1.find("auto b = typename T::template y<int>();") != std::string::npos);
     CHECK(cpp1.find("std::vector<typename T::template y<int>> c {};") != std::string::npos);
     CHECK(cpp1.find("std::is_same_v<typename T::template y<int>, int>") != std::string::npos);
     CHECK(cpp1.find("std::is_same_v<typename T::y, int>") != std::string::npos);

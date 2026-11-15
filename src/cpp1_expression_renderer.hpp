@@ -297,6 +297,19 @@ struct interpolation final {
 [[nodiscard]] auto is_type_subject(const std::vector<expression_token>& tokens,
                                    const expression& node, const scope_model& scopes,
                                    scope_point point) -> bool;
+// Whether `T{x}`, initializing `type` from the one value `value` over
+// `tokens`, may take an `x` that is already a `T` as the one element of an
+// initializer_list constructor, so that `cpp2::impl::braced<T>(x)` initializes
+// it instead: `value` is not a literal, a grouped list `((a, b))` or a pack
+// expansion `(xs...)`, and `type`, possibly `const`, names a class template's
+// specialization, a type of this translation unit that declares an
+// initializer_list constructor, a type template parameter that no `forward`
+// parameter deduces (as a reference), or an alias of one of these.
+[[nodiscard]] auto initializes_through_braced(const type_id& type,
+                                              const std::vector<expression_token>& tokens,
+                                              const expression& value,
+                                              const scope_model* scopes, scope_point point)
+    -> bool;
 // Whether `name` is a Cpp2 support name such as `finally`, which Cpp1 spells `cpp2::finally`.
 [[nodiscard]] auto is_cpp2_support_name(std::string_view name) -> bool;
 // Whether `name` renders as `cpp2::name` in an expression: a support name, and

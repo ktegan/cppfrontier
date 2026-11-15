@@ -262,8 +262,8 @@ TEST_CASE("guard-prefixed locals remain ordinary objects without last-use moves"
         "}\n"};
     const auto result = cppfrontier::translator{}.translate_source(source);
     INFO(result.cpp1);
-    CHECK(result.cpp1.find("auto guard_lock {1};") != std::string::npos);
-    CHECK(result.cpp1.find("auto guard_scope {2};") != std::string::npos);
+    CHECK(result.cpp1.find("auto guard_lock = 1;") != std::string::npos);
+    CHECK(result.cpp1.find("auto guard_scope = 2;") != std::string::npos);
     CHECK(result.cpp1.find("cpp2::move") == std::string::npos);
 }
 
@@ -326,7 +326,7 @@ TEST_CASE("contextual keyword names emit valid Cpp1 spelling", "[corpus][upstrea
     CHECK(result.cpp1.find("cpp2::impl::in<int> cpp2_class") != std::string::npos);
     CHECK(result.cpp1.find("private: int cpp2_class {1};") != std::string::npos);
     CHECK(result.cpp1.find("return cpp2_class;") != std::string::npos);
-    CHECK(result.cpp1.find("auto cpp2_class {2};") != std::string::npos);
+    CHECK(result.cpp1.find("auto cpp2_class = 2;") != std::string::npos);
     CHECK(result.cpp1.find("cpp2_class") != std::string::npos);
 }
 
@@ -379,7 +379,7 @@ TEST_CASE("escaped identifiers render in declarations and uses", "[corpus][upstr
     REQUIRE_FALSE(result.has_errors());
     CHECK(result.cpp1.find("auto cpp2_class(cpp2::impl::in<int> cpp2_class) -> int") !=
           std::string::npos);
-    CHECK(result.cpp1.find("auto cpp2_class {4};") != std::string::npos);
+    CHECK(result.cpp1.find("auto cpp2_class = 4;") != std::string::npos);
     // An escaped local is moved at its last use as any other.
     CHECK(result.cpp1.find("return cpp2::move(cpp2_class) - 4;") != std::string::npos);
     CHECK(result.cpp1.find("{ return cpp2_class; }") != std::string::npos);

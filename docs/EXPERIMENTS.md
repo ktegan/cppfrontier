@@ -330,8 +330,9 @@ entry here is the reference for its exact rules and implementation.
   and a `try` handler starts from the join of the states the try block may
   throw from. Touches `src/safety.cpp` and `src/known_types.cpp`.
 - [`linear`](experiments/linear.md) (none): `@linear` rejects a copy `operator=` (`linear-copy`),
-  generates a missing memberwise move constructor and move assignment and
-  deletes the copy functions; it cannot follow a metafunction that
+  generates a missing memberwise move constructor and move assignment,
+  deletes the copy functions, and gives a type that writes no constructor a
+  defaulted default constructor; it cannot follow a metafunction that
   generates the copy functions or leaves them to Cpp1, such as `@value` or
   `@struct`, nor such a one follow it (`metafunction-combination`). The flow analysis of `use-after-move` then
   follows each value of a `@linear` type of this translation unit (without

@@ -597,6 +597,17 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - In a constructor, `member = _;` or `Base = _;` for a member or base
   without a default initializer is `member-not-initialized`: only an
   assignment may skip setting one. Upstream leaves it uninitialized.
+- A generated assignment, from a copy or converting constructor, from a
+  written assignment or by a metafunction such as `@value`, that would
+  assign a `const` data member or one whose type is `cpp1_ref<T>` or
+  `cpp1_rvalue_ref<T>` is `generated-assignment-member`, reported at the
+  member, also in a type template whose assignment is never used
+  (`generated_assignment_member_error` port). The message says how to do
+  without the assignment: write the move constructor beside
+  `(out this, that)`, use `@copy_constructible`, leave the member with
+  `m = _;` in the written assignment, or write a converting assignment
+  explicitly. Upstream emits the assignment, which the Cpp1 compiler
+  rejects inside the generated function.
 - A capture of `that` whole, `that$`, in a copy constructor
   (`operator=: (out this, that)`), in a function expression or a
   postcondition, is `copy-captures-that`: copying `that`
@@ -1008,6 +1019,14 @@ these differences.
 
 ### Initialization
 
+- An object initialized by one value of its own type is a copy of it:
+  `w := v` is `auto w = v;` and `x: T = v` is
+  `T x = cpp2::impl::braced<T>(v);`, which is `T(v)` for a `v` of type `T`
+  and `T{v}` otherwise, for locals, statement parameters, namespace objects,
+  members' default initializers, constructors' member initializers, default
+  arguments, returned `(v)` and `:T = v` (LANGUAGE.md "One initializer").
+  Upstream emits `auto w {v};` and `T x {v};`, which for
+  `v: std::vector<std::any>` make a one-element vector holding `v`, a bug.
 - A constructor checks its preconditions before its member initializers
   evaluate any value, a member's declared initializer included, and an
   assignment before it assigns the members, so
@@ -1073,7 +1092,11 @@ these differences.
   `return T{a, b};`, where upstream writes `return { a, b };`, and an
   assignment sets a member or base from a list as `m = M{a, b}` or
   `B::operator=(B{a, b})`, where upstream writes the comma operator
-  `m = a, b` or `B::operator=(a, b)`. Elsewhere `v = (a, b)` and `v = ()`
+  `m = a, b` or `B::operator=(a, b)`. A member's declared initializer of
+  one value `m: M = (x)` is assigned as `m = x` when `M` is assignable from
+  `x`, else as `m = M{x}` (`cpp2::impl::assign_braced`), so a
+  `std::chrono::seconds = (2)` member, whose constructor is explicit, is
+  set, where upstream's `d = 2` does not compile. Elsewhere `v = (a, b)` and `v = ()`
   for `v: T` of a Cpp2 type assigned from itself are `v = T{a, b}` and
   `v = T{}`, where upstream writes
   `v = { a, b }` and `v = {}`, which a converting assignment such as

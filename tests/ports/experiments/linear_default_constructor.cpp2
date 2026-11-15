@@ -1,0 +1,25 @@
+// flags: -experiment=linear
+// Source: docs/experiments/linear.md. A @linear type that writes no
+// constructor gets a defaulted default constructor, as a @noncopyable one
+// does, so `t: Token = ();` default-constructs it; so does a @linear type
+// template.
+#include <iostream>
+
+Token: @linear type = {
+    public id: int = 1;
+    spend: (move this) = { std::cout << "spent " << id << "\n"; }
+}
+
+Box: @linear <T> type = {
+    public value: T = 2;
+    open: (move this) = { std::cout << "opened " << value << "\n"; }
+}
+
+main: () = {
+    t: Token = ();
+    t.spend();
+    b: Box<int> = ();
+    b.open();
+    m := (move Box<long>());
+    m.open();
+}

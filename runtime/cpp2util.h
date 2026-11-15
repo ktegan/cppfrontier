@@ -1621,6 +1621,42 @@ public:
 };
 
 
+//  `T{x}` for one value `x`, except that an `x` that is already a `T` is
+//  copied or moved: `T{x}` would take it as the one element of an
+//  initializer_list constructor, as `std::vector<std::any>{v}` does. A
+//  reference `T` binds an lvalue; a temporary would not outlive the call
+//
+template<typename T, typename X>
+constexpr auto braced(X&& x) -> T
+{
+    if constexpr (std::is_reference_v<T>) {
+        static_assert(std::is_lvalue_reference_v<X>,
+            "a reference initialized from a temporary would dangle");
+        return CPP2_FORWARD(x);
+    }
+    else if constexpr (std::is_same_v<std::remove_cvref_t<X>, std::remove_cv_t<T>>) {
+        return T(CPP2_FORWARD(x));
+    }
+    else {
+        return T{CPP2_FORWARD(x)};
+    }
+}
+
+//  Sets a member from the one value `x` of its default initializer `m: M = (x)`:
+//  `m = x` when `M` is assignable from `x`, else `m = M{x}`
+//
+template<typename M, typename X>
+constexpr auto assign_braced(M& m, X&& x) -> void
+{
+    if constexpr (std::is_assignable_v<M&, X&&>) {
+        m = CPP2_FORWARD(x);
+    }
+    else {
+        m = M{CPP2_FORWARD(x)};
+    }
+}
+
+
 } // impl
 
 

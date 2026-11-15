@@ -339,7 +339,7 @@ TEST_CASE("a parenthesized for range is grouping unless it lists two or more ele
     CHECK(result.cpp1.find(": { 3, 4 }) {") != std::string::npos);
     CHECK(result.cpp1.find(": { 0, 1, 2 }) {") != std::string::npos);
     CHECK(result.cpp1.find(": { 0, 1, 2, }) {") != std::string::npos);
-    CHECK(result.cpp1.find("auto x {(1 + 2) * 3};") != std::string::npos);
+    CHECK(result.cpp1.find("auto x = (1 + 2) * 3;") != std::string::npos);
 }
 
 TEST_CASE("throw takes one parenthesized value, or none to rethrow", "[validation][exceptions]") {

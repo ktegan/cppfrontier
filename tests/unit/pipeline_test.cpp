@@ -252,7 +252,7 @@ TEST_CASE("function expressions lower in statements and expression bodies", "[pi
         "main: () -> int = { f := :(x) = x + 1; return f(1); }\n");
     INFO(statement.cpp1);
     REQUIRE_FALSE(statement.has_errors());
-    CHECK(statement.cpp1.find("auto f {[](auto const& x) -> decltype(auto) { return x + 1; }};") !=
+    CHECK(statement.cpp1.find("auto f = [](auto const& x) -> decltype(auto) { return x + 1; };") !=
           std::string::npos);
 
     const auto expression_body = cppfrontier::translator{}.translate_source(
@@ -658,7 +658,7 @@ main: () -> int = {
 )cpp2";
     const auto result = cppfrontier::translator{}.translate_source(std::string(source));
     CHECK(result.diagnostics.empty());
-    CHECK(result.cpp1.find("auto i {0};") != std::string::npos);
+    CHECK(result.cpp1.find("auto i = 0;") != std::string::npos);
     CHECK(result.cpp1.find("std::string s {\"x\"};") != std::string::npos);
 }
 
@@ -678,8 +678,8 @@ next_value: () -> int = {
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
     CHECK(result.cpp1.find("static int typed {0};") != std::string::npos);
-    CHECK(result.cpp1.find("static auto deduced {0};") != std::string::npos);
-    CHECK(result.cpp1.find("auto ordinary {0};") != std::string::npos);
+    CHECK(result.cpp1.find("static auto deduced = 0;") != std::string::npos);
+    CHECK(result.cpp1.find("auto ordinary = 0;") != std::string::npos);
     CHECK(result.cpp1.find("auto auto") == std::string::npos);
 }
 
@@ -733,7 +733,7 @@ TEST_CASE("multi-character Cpp1 operators remain joined", "[pipeline][tokens]") 
     const auto source = "f: (a: int, b: int) -> int = { x := a; x >>= b * 2; return x >> 1; }\n";
     const auto result = cppfrontier::translator{}.translate_source(source);
     CHECK(result.diagnostics.empty());
-    CHECK(result.cpp1.find("auto x {a};") != std::string::npos);
+    CHECK(result.cpp1.find("auto x = a;") != std::string::npos);
     CHECK(result.cpp1.find("x >>=") != std::string::npos);
     CHECK(result.cpp1.find("return cpp2::move(x) >> 1;") != std::string::npos);
 }
@@ -902,7 +902,7 @@ TEST_CASE("typed and deduced Point construction keep their distinct forms",
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
     CHECK(result.cpp1.find("Point var1 {1, 2};") != std::string::npos);
-    CHECK(result.cpp1.find("auto var2 {Point(1, 2)};") != std::string::npos);
+    CHECK(result.cpp1.find("auto var2 = Point(1, 2);") != std::string::npos);
 }
 
 TEST_CASE("explicit source includes are emitted once", "[pipeline][source][includes]") {
@@ -1302,7 +1302,7 @@ TEST_CASE("the type marker and dependent aliases lower with typename",
     REQUIRE_FALSE(result.has_errors());
     CHECK(result.cpp1.find("sizeof(typename T::x)") != std::string::npos);
     CHECK(result.cpp1.find("typename T::x d {4}") != std::string::npos);
-    CHECK(result.cpp1.find("auto e {typename T::x()}") != std::string::npos);
+    CHECK(result.cpp1.find("auto e = typename T::x()") != std::string::npos);
     CHECK(result.cpp1.find("typename A::x g {5}") != std::string::npos);
     CHECK(result.cpp1.find("typename A::x z {1}") != std::string::npos);
 }
@@ -1390,8 +1390,8 @@ TEST_CASE("statement parameters scope a statement",
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
-    CHECK(result.cpp1.find("auto& i{local};") != std::string::npos);
-    CHECK(result.cpp1.find("auto const& y{2};") != std::string::npos);
+    CHECK(result.cpp1.find("auto& i = local;") != std::string::npos);
+    CHECK(result.cpp1.find("auto const& y = 2;") != std::string::npos);
     CHECK(result.cpp1.find("std::unique_lock const unnamed_param_1{m};") != std::string::npos);
     CHECK(result.cpp1.find("std::vector<int> v{1, 2, 3};") != std::string::npos);
 
@@ -1638,7 +1638,7 @@ TEST_CASE("nested expression lists are nested initializers",
     INFO(result.cpp1);
     CHECK(result.cpp1.find("m {{\"CPU\", 10}, {\"GPU\", 15}};") != std::string::npos);
     CHECK(result.cpp1.find("v {{1, 2}};") != std::string::npos);
-    CHECK(result.cpp1.find("auto x {(1 + 2) * (3)};") != std::string::npos);
+    CHECK(result.cpp1.find("auto x = (1 + 2) * (3);") != std::string::npos);
 }
 
 TEST_CASE("default arguments appear only where a function is first declared",
@@ -1738,7 +1738,7 @@ TEST_CASE("deduced declarations use :== outside functions", "[pipeline][declarat
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
     CHECK(result.cpp1.find("int x {5};") != std::string::npos);
-    CHECK(result.cpp1.find("inline constexpr auto y {7};") != std::string::npos);
+    CHECK(result.cpp1.find("inline constexpr auto y = 7;") != std::string::npos);
     // A list is never the comma operator.
     CHECK(result.cpp1.find("inline constexpr auto z {1, 2};") != std::string::npos);
     CHECK(result.cpp1.find("cpp2::impl::as_<cpp2::i32, 12>()") != std::string::npos);
@@ -1776,7 +1776,7 @@ TEST_CASE("unnamed function expressions are lambdas", "[pipeline][function-expre
     INFO(result.cpp1);
     CHECK(result.cpp1.find("std::count_if(CPP2_UFCS(begin)(v), CPP2_UFCS(end)(v), [_0 = cpp2::move(n)](auto const& e) "
                            "-> decltype(auto) { return cpp2::impl::cmp_greater(e,_0); })") != std::string::npos);
-    CHECK(result.cpp1.find("auto g {[]() -> void") != std::string::npos);
+    CHECK(result.cpp1.find("auto g = []() -> void") != std::string::npos);
     CHECK(result.cpp1.find("[]<typename T>(T const& t) -> T") != std::string::npos);
     CHECK(result.cpp1.find("[](auto const& a) -> decltype(auto) { return [_0 = a](auto const& b) "
                            "-> decltype(auto) { return _0 + b; }; }") != std::string::npos);
@@ -1815,7 +1815,7 @@ TEST_CASE("a function expression is mutable only when its body may change a capt
                              "c_increment", "c_assign", "c_inout", "c_cpp1", "c_address",
                              "c_subscript", "c_range", "c_forward", "c_move"}) {
         CAPTURE(name);
-        const auto at = result.cpp1.find("auto " + std::string{name} + " {[");
+        const auto at = result.cpp1.find("auto " + std::string{name} + " = [");
         REQUIRE(at != std::string::npos);
         const auto head = result.cpp1.substr(at, result.cpp1.find(" -> ", at) - at);
         CHECK((head.find(" mutable") != std::string::npos) ==
@@ -1835,7 +1835,7 @@ TEST_CASE("a function expression body may end in a less-than comparison",
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
     CHECK(result.cpp1.find("{ return cpp2::impl::cmp_less(y,x); })") != std::string::npos);
-    CHECK(result.cpp1.find("-> bool { return cpp2::impl::cmp_less(i,7); })};") != std::string::npos);
+    CHECK(result.cpp1.find("-> bool { return cpp2::impl::cmp_less(i,7); });") != std::string::npos);
 }
 
 TEST_CASE("the address of a qualified member name is a pointer to member",
@@ -1846,8 +1846,8 @@ TEST_CASE("the address of a qualified member name is a pointer to member",
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
-    CHECK(result.cpp1.find("auto p {&person::age};") != std::string::npos);
-    CHECK(result.cpp1.find("auto q {&(x)};") != std::string::npos);
+    CHECK(result.cpp1.find("auto p = &person::age;") != std::string::npos);
+    CHECK(result.cpp1.find("auto q = &(x);") != std::string::npos);
 }
 
 TEST_CASE("function expressions need = before the body", "[pipeline][function-expressions][upstream-1096]") {
@@ -2069,7 +2069,7 @@ TEST_CASE("Cpp2 type names lower in expression and declaration positions", "[pip
     CHECK(result.cpp1.find("auto const x {2};") != std::string::npos);
     CHECK(result.cpp1.find("auto const* p {&(x)};") != std::string::npos);
     CHECK(result.cpp1.find("int* const q {&(n)};") != std::string::npos);
-    CHECK(result.cpp1.find("std::regular auto ok {42};") != std::string::npos);
+    CHECK(result.cpp1.find("std::regular auto ok = 42;") != std::string::npos);
     CHECK(result.cpp1.find("auto f(std::regular auto const& r, "
                            "std::convertible_to<int> auto const& s) -> void") != std::string::npos);
 }
@@ -2255,7 +2255,7 @@ TEST_CASE("final types, defaulted comparisons, and local aliases", "[pipeline][m
           std::string::npos);
     CHECK(result.cpp1.find("-> std::strong_ordering = default;") != std::string::npos);
     CHECK(result.cpp1.find("namespace N4 = std::literals;") != std::string::npos);
-    CHECK(result.cpp1.find("constexpr auto f2 {f};") != std::string::npos);
+    CHECK(result.cpp1.find("constexpr auto f2 = f;") != std::string::npos);
 }
 
 namespace {
@@ -2564,7 +2564,7 @@ TEST_CASE("local namespace and deduced object aliases lower", "[diagnostics-pari
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE_FALSE(result.has_errors());
     CHECK(result.cpp1.find("namespace N = std::literals;") != std::string::npos);
-    CHECK(result.cpp1.find("constexpr auto g {f};") != std::string::npos);
+    CHECK(result.cpp1.find("constexpr auto g = f;") != std::string::npos);
 }
 
 namespace {
@@ -2883,9 +2883,9 @@ TEST_CASE("a member call on a number parenthesizes the number", "[hunt][ufcs]") 
         "    g := 2.5.g<int>();\n"
         "}\n");
     INFO(cpp1);
-    CHECK(cpp1.find("auto twice {(5).twice()};") != std::string::npos);
-    CHECK(cpp1.find("auto f {(1).f()};") != std::string::npos);
-    CHECK(cpp1.find("auto g {(2.5).template g<int>()};") != std::string::npos);
+    CHECK(cpp1.find("auto twice = (5).twice();") != std::string::npos);
+    CHECK(cpp1.find("auto f = (1).f();") != std::string::npos);
+    CHECK(cpp1.find("auto g = (2.5).template g<int>();") != std::string::npos);
 }
 
 TEST_CASE("definite last uses of locals and parameters move or forward", "[last-use]") {
@@ -2909,7 +2909,7 @@ TEST_CASE("definite last uses of locals and parameters move or forward", "[last-
     CHECK(cpp1.find("g(guard_y);") != std::string::npos);
     CHECK(cpp1.find("cpp2::to_string(CPP2_FORWARD(s))") != std::string::npos);
     // A returned local or parameter is left to Cpp1's implicit move.
-    CHECK(cpp1.find("auto y {cpp2::move(p)};\n#line 8\n    return y;") != std::string::npos);
+    CHECK(cpp1.find("auto y = cpp2::move(p);\n#line 8\n    return y;") != std::string::npos);
     CHECK(cpp1.find("{ return p; }") != std::string::npos);
 }
 
@@ -3085,7 +3085,7 @@ TEST_CASE("member calls lower to UFCS macros", "[ufcs]") {
     CHECK(cpp1.find("ns::h<int>(x)") != std::string::npos);
     CHECK(cpp1.find("CPP2_UFCS(foo)((*cpp2::impl::assert_not_null(CPP2_UFCS(begin)(x))), 1, 2)") !=
           std::string::npos);
-    CHECK(cpp1.find("auto e {x.data};") != std::string::npos);
+    CHECK(cpp1.find("auto e = x.data;") != std::string::npos);
     CHECK(cpp1.find("CPP2_UFCS_TEMPLATE(cpp2_new<int>)(cpp2::unique, 1)") != std::string::npos);
     CHECK(cpp1.find("CPP2_UFCS(size)(CPP2_FORWARD(x))") != std::string::npos);
 }
@@ -3122,8 +3122,8 @@ TEST_CASE("a local's initializer calls its member", "[ufcs]") {
         "    std::cout << f << h << k << m << n;\n"
         "}\n");
     INFO(cpp1);
-    CHECK(cpp1.find("auto f {t().f()};") != std::string::npos);
-    CHECK(cpp1.find("g{t().g()}") != std::string::npos);
+    CHECK(cpp1.find("auto f = t().f();") != std::string::npos);
+    CHECK(cpp1.find("g = t().g()") != std::string::npos);
     CHECK(cpp1.find("static_cast<void>(t().h());") != std::string::npos);
     CHECK(cpp1.find("static_cast<void>(CPP2_UFCS(k)(t()));") != std::string::npos);
     CHECK(cpp1.find("static_cast<void>(CPP2_UFCS(m)(t()));") != std::string::npos);
@@ -3166,10 +3166,10 @@ TEST_CASE("prefixed and raw string literals keep their encoding prefixes", "[mis
         "    f(a, b, c, d);\n"
         "}\n");
     INFO(cpp1);
-    CHECK(cpp1.find("auto a {u8\"u8\\\"\"};") != std::string::npos);
-    CHECK(cpp1.find("auto b {uR\"(uR\")\"};") != std::string::npos);
-    CHECK(cpp1.find("auto c {u8R\"x(u8R\")x\"};") != std::string::npos);
-    CHECK(cpp1.find("auto d {L\"L\"};") != std::string::npos);
+    CHECK(cpp1.find("auto a = u8\"u8\\\"\";") != std::string::npos);
+    CHECK(cpp1.find("auto b = uR\"(uR\")\";") != std::string::npos);
+    CHECK(cpp1.find("auto c = u8R\"x(u8R\")x\";") != std::string::npos);
+    CHECK(cpp1.find("auto d = L\"L\";") != std::string::npos);
 }
 
 TEST_CASE("for ranges may be function expressions and next clauses may discard",
@@ -3425,10 +3425,10 @@ TEST_CASE("an inspect's subject that renders as a lambda or has ++ is a generic 
         "}\n"
         "main: () -> int = f(1) - 62;\n");
     INFO(cpp1);
-    CHECK(cpp1.find("auto a {[&] ([[maybe_unused]] auto&& __cpp2_expr) -> decltype(auto) { return [&] () -> int {") !=
+    CHECK(cpp1.find("auto a = [&] ([[maybe_unused]] auto&& __cpp2_expr) -> decltype(auto) { return [&] () -> int {") !=
           std::string::npos);
-    CHECK(cpp1.find("auto b {[&] ([[maybe_unused]] auto&& __cpp2_expr) -> decltype(auto)") != std::string::npos);
-    CHECK(cpp1.find("auto c {[&] ([[maybe_unused]] auto&& __cpp2_expr) -> decltype(auto)") != std::string::npos);
+    CHECK(cpp1.find("auto b = [&] ([[maybe_unused]] auto&& __cpp2_expr) -> decltype(auto)") != std::string::npos);
+    CHECK(cpp1.find("auto c = [&] ([[maybe_unused]] auto&& __cpp2_expr) -> decltype(auto)") != std::string::npos);
     check_compiles_without_warnings(cpp1, "inspect-generic-subjects");
 }
 
@@ -3520,8 +3520,8 @@ TEST_CASE("type-scope object aliases of the enclosing type are defined after it"
         "              << Y<int>::Z::z.k;\n"
         "}\n");
     INFO(cpp1);
-    CHECK(cpp1.find("static const X zero;\nstatic constexpr auto w {7};\n"
-                    "static constexpr auto w2 {8};") != std::string::npos);
+    CHECK(cpp1.find("static const X zero;\nstatic constexpr auto w = 7;\n"
+                    "static constexpr auto w2 = 8;") != std::string::npos);
     CHECK(cpp1.find("inline constexpr X X::zero {};") != std::string::npos);
     CHECK(cpp1.find("inline constexpr X::N X::N::one {};") != std::string::npos);
     CHECK(cpp1.find("template<typename T> inline constexpr Y<T> Y<T>::y0 {};") !=
@@ -3890,7 +3890,7 @@ TEST_CASE("an unevaluated operand is not a last use", "[review][last-use]") {
         "g: (copy x: std::string) -> int = { n := take(x); return n + sizeof(x); }\n");
     INFO(cpp1);
     CHECK(cpp1.find("std::is_same_v<decltype(x), std::string>") != std::string::npos);
-    CHECK(cpp1.find("auto n {take(CPP2_FORWARD(x))};") != std::string::npos);
+    CHECK(cpp1.find("auto n = take(CPP2_FORWARD(x));") != std::string::npos);
     CHECK(cpp1.find("return cpp2::move(n) + sizeof(x);") != std::string::npos);
 }
 
@@ -3915,11 +3915,11 @@ TEST_CASE("a mention in a compile-time context is not a use and is never moved",
         "e: (copy x: int) = { g(x); k<x>(); }\n"
         "f: (copy x: std::string) = { g(x, sizeof(x)); }\n");
     INFO(cpp1);
-    CHECK(cpp1.find("g(CPP2_FORWARD(x));\n    auto n {sizeof(x)};\n    auto m {alignof(decltype(x))};\n"
-                    "    auto e {noexcept(g(x))};\n    auto r {requires { CPP2_UFCS_NONLOCAL(size)(x); }};\n"
-                    "    auto s {requires (int const& i) { x + i; }};\n    h<decltype(x)>();") !=
+    CHECK(cpp1.find("g(CPP2_FORWARD(x));\n    auto n = sizeof(x);\n    auto m = alignof(decltype(x));\n"
+                    "    auto e = noexcept(g(x));\n    auto r = requires { CPP2_UFCS_NONLOCAL(size)(x); };\n"
+                    "    auto s = requires (int const& i) { x + i; };\n    h<decltype(x)>();") !=
           std::string::npos);
-    CHECK(cpp1.find("auto n {sizeof...(x)};") != std::string::npos);
+    CHECK(cpp1.find("auto n = sizeof...(x);") != std::string::npos);
     CHECK(cpp1.find("decltype(x)(\"a\")") != std::string::npos);
     CHECK(cpp1.find("k<x>();") != std::string::npos);
     CHECK(cpp1.find("g(cpp2::move(x));\n#line 16\n    k<x>();") != std::string::npos);
@@ -3937,8 +3937,8 @@ TEST_CASE("the operand of typeid is a use", "[last-use]") {
         "a: (copy x: std::string) = { g(x); n := typeid(x).name(); }\n"
         "b: (copy x: std::string) = { n := typeid(x).name(); g(x); }\n");
     INFO(cpp1);
-    CHECK(cpp1.find("g(x);\n#line 2\n    auto n {CPP2_UFCS(name)(typeid(CPP2_FORWARD(x)))};") != std::string::npos);
-    CHECK(cpp1.find("auto n {CPP2_UFCS(name)(typeid(x))};\n#line 3\n    g(CPP2_FORWARD(x));") != std::string::npos);
+    CHECK(cpp1.find("g(x);\n#line 2\n    auto n = CPP2_UFCS(name)(typeid(CPP2_FORWARD(x)));") != std::string::npos);
+    CHECK(cpp1.find("auto n = CPP2_UFCS(name)(typeid(x));\n#line 3\n    g(CPP2_FORWARD(x));") != std::string::npos);
 }
 
 TEST_CASE("an assignment target is never moved", "[last-use]") {
@@ -4036,11 +4036,11 @@ TEST_CASE("last uses through pointers, lambdas and the guard prefix", "[last-use
         "gf: (forward guard_x: std::string) = { g(guard_x); }\n"
         "u: () = { unguarded := 4; g(unguarded); }\n");
     INFO(cpp1);
-    CHECK(cpp1.find("auto p {&(x)};\n#line 2\n"
+    CHECK(cpp1.find("auto p = &(x);\n#line 2\n"
                     "    g(*cpp2::impl::assert_not_null(cpp2::move(p)));") !=
           std::string::npos);
     CHECK(cpp1.find("g(*cpp2::impl::assert_not_null(CPP2_FORWARD(x)));") != std::string::npos);
-    CHECK(cpp1.find("return g(y); }};\n#line 4\n    cpp2::move(l)(CPP2_FORWARD(x));") != std::string::npos);
+    CHECK(cpp1.find("return g(y); };\n#line 4\n    cpp2::move(l)(CPP2_FORWARD(x));") != std::string::npos);
     CHECK(cpp1.find("g(y);\n#line 5\n    g(CPP2_FORWARD(y));") != std::string::npos);
     CHECK(cpp1.find("return g(CPP2_FORWARD(y)); }") != std::string::npos);
     CHECK(cpp1.find("g(guard);") != std::string::npos);
@@ -4063,8 +4063,8 @@ TEST_CASE("a guard-prefixed local is not moved into a parameter or another objec
     INFO(cpp1);
     CHECK(cpp1.find("use(CPP2_FORWARD(l));") != std::string::npos);
     CHECK(cpp1.find("use(guard_l);") != std::string::npos);
-    CHECK(cpp1.find("auto other {CPP2_FORWARD(l)};") != std::string::npos);
-    CHECK(cpp1.find("auto other {guard_l};") != std::string::npos);
+    CHECK(cpp1.find("auto other = CPP2_FORWARD(l);") != std::string::npos);
+    CHECK(cpp1.find("auto other = guard_l;") != std::string::npos);
 }
 
 TEST_CASE("last uses in contracts, inspect and statement parameters", "[last-use]") {
@@ -4107,7 +4107,7 @@ TEST_CASE("last uses in contracts, inspect and statement parameters", "[last-use
     CHECK(cpp1.find("g(CPP2_FORWARD(z));") != std::string::npos);
     CHECK(cpp1.find("g(s);") != std::string::npos);
     // An `inout` statement parameter binds its initializer as an lvalue.
-    CHECK(cpp1.find("auto& t{x};\n#line 14\n        g(t);") != std::string::npos);
+    CHECK(cpp1.find("auto& t = x;\n#line 14\n        g(t);") != std::string::npos);
 }
 
 TEST_CASE("a capture beside another mention of its name is not moved", "[review][last-use]") {
@@ -4348,12 +4348,12 @@ TEST_CASE("statements that share a source line keep its line number", "[review]"
         "}\n");
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
-    CHECK(result.cpp1.find("    auto a {0};\n#line 2\n    auto b {0};\n    auto c {") !=
+    CHECK(result.cpp1.find("    auto a = 0;\n#line 2\n    auto b = 0;\n    auto c = ") !=
           std::string::npos);
     const auto one_line = cppfrontier::translator{}.translate_source(
         "main: () = { a := 0; b := a; }\n");
     INFO(one_line.cpp1);
-    CHECK(one_line.cpp1.find(" {\n#line 1\n    auto a {0};\n#line 1\n    auto b {cpp2::move(a)};\n}") !=
+    CHECK(one_line.cpp1.find(" {\n#line 1\n    auto a = 0;\n#line 1\n    auto b = cpp2::move(a);\n}") !=
           std::string::npos);
     // A `next` clause follows the body, so its `#line` goes back.
     const auto loop = cppfrontier::translator{}.translate_source(
@@ -4992,11 +4992,11 @@ TEST_CASE("a function expression in a member function captures this only to name
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
-    CHECK(result.cpp1.find("auto a {[](cpp2::impl::in<int> x)") != std::string::npos);
-    CHECK(result.cpp1.find("auto c {[](cpp2::impl::in<int> x)") != std::string::npos);
-    CHECK(result.cpp1.find("auto d {[this](cpp2::impl::in<int> x)") != std::string::npos);
-    CHECK(result.cpp1.find("auto e {[this](cpp2::impl::in<int> x)") != std::string::npos);
-    CHECK(result.cpp1.find("auto g {[this](cpp2::impl::in<int> x)") != std::string::npos);
+    CHECK(result.cpp1.find("auto a = [](cpp2::impl::in<int> x)") != std::string::npos);
+    CHECK(result.cpp1.find("auto c = [](cpp2::impl::in<int> x)") != std::string::npos);
+    CHECK(result.cpp1.find("auto d = [this](cpp2::impl::in<int> x)") != std::string::npos);
+    CHECK(result.cpp1.find("auto e = [this](cpp2::impl::in<int> x)") != std::string::npos);
+    CHECK(result.cpp1.find("auto g = [this](cpp2::impl::in<int> x)") != std::string::npos);
     CHECK(result.cpp1.find("[this](cpp2::impl::in<int> y)") != std::string::npos);
     // A base that is a template parameter may declare any name.
     CHECK(result.cpp1.find("[this](cpp2::impl::in<int> x) -> int { return x; }") !=
@@ -5018,9 +5018,9 @@ TEST_CASE("an interpolation in a function expression names a member as its text 
         "}\n");
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
-    CHECK(result.cpp1.find("auto a {[](cpp2::impl::in<m> x)") != std::string::npos);
-    CHECK(result.cpp1.find("auto b {[this]()") != std::string::npos);
-    CHECK(result.cpp1.find("auto c {[this]()") != std::string::npos);
+    CHECK(result.cpp1.find("auto a = [](cpp2::impl::in<m> x)") != std::string::npos);
+    CHECK(result.cpp1.find("auto b = [this]()") != std::string::npos);
+    CHECK(result.cpp1.find("auto c = [this]()") != std::string::npos);
 }
 
 TEST_CASE("a function expression that names a member only in an unevaluated operand "
@@ -5036,8 +5036,8 @@ TEST_CASE("a function expression that names a member only in an unevaluated oper
         "}\n");
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
-    CHECK(result.cpp1.find("auto a {[](cpp2::impl::in<int> x)") != std::string::npos);
-    CHECK(result.cpp1.find("auto b {[this](cpp2::impl::in<int> x)") != std::string::npos);
+    CHECK(result.cpp1.find("auto a = [](cpp2::impl::in<int> x)") != std::string::npos);
+    CHECK(result.cpp1.find("auto b = [this](cpp2::impl::in<int> x)") != std::string::npos);
 }
 
 TEST_CASE("a deduced move statement or loop parameter takes only an rvalue, and a typed "
@@ -5056,7 +5056,7 @@ TEST_CASE("a deduced move statement or loop parameter takes only an rvalue, and 
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
-    CHECK(result.cpp1.find("auto&& u{s}; static_assert(!std::is_lvalue_reference_v<decltype(u)>, "
+    CHECK(result.cpp1.find("auto&& u = s; static_assert(!std::is_lvalue_reference_v<decltype(u)>, "
                            "\"a 'move' parameter takes an rvalue\");") != std::string::npos);
 
     const auto compiler = std::string{CPPFRONTIER_GXX};

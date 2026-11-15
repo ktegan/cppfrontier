@@ -33,7 +33,7 @@ TEST_CASE("else and else-if bodies are emitted", "[golden][statements]") {
         "        c = 4;\n    } else {\n        c = 5;\n    }\n}\n") ==
         "auto main() -> int;\n"
         "auto main() -> int  {\n"
-        "    auto c {1};\n"
+        "    auto c = 1;\n"
         "    if (c == 1) {\n"
         "        c = 2;\n"
         "    } else if (c == 3) {\n"
@@ -52,7 +52,7 @@ TEST_CASE("an else-if on another line than its '}' begins an output line on its 
         "main: () = { c := 1; if c == 1 { c = 2; } else if c == 3 { c = 4; } else { c = 5; } }\n") ==
         "auto main() -> int;\n"
         "auto main() -> int  {\n"
-        "    auto c {1};\n"
+        "    auto c = 1;\n"
         "    if (c == 1) {\n"
         "        c = 2;\n"
         "    }\n"
@@ -76,13 +76,13 @@ TEST_CASE("argument rewrites accept an expression's first token", "[golden][expr
     CHECK(emitted_body("main: () = { out := 1; z := out + g(1, 2); }\n") ==
         "auto main() -> int;\n"
         "auto main() -> int  {\n"
-        "    auto out {1};\n"
-        "    auto z {cpp2::move(out) + g(1, 2)};\n"
+        "    auto out = 1;\n"
+        "    auto z = cpp2::move(out) + g(1, 2);\n"
         "}\n");
     CHECK(emitted_body("main: () = { z := : int = 3; }\n") ==
         "auto main() -> int;\n"
         "auto main() -> int  {\n"
-        "    auto z {int{3}};\n"
+        "    auto z = int{3};\n"
         "}\n");
 }
 
@@ -91,8 +91,8 @@ TEST_CASE("ssize keeps its signed result", "[golden][expressions]") {
         "auto main() -> int;\n"
         "auto main() -> int  {\n"
         "    std::vector<int> v {1};\n"
-        "    auto p {&(v)};\n"
-        "    auto n {CPP2_UFCS(ssize)(CPP2_FORWARD(v)) + CPP2_UFCS(ssize)((*cpp2::impl::assert_not_null(cpp2::move(p))))};\n"
+        "    auto p = &(v);\n"
+        "    auto n = CPP2_UFCS(ssize)(CPP2_FORWARD(v)) + CPP2_UFCS(ssize)((*cpp2::impl::assert_not_null(cpp2::move(p))));\n"
         "}\n");
 }
 
@@ -100,11 +100,11 @@ TEST_CASE("as applies to the whole prefix operand", "[golden][expressions]") {
     CHECK(emitted_body("main: () = { x := 1; r := (x + 1) as long; s := (x)as long; t := -x as long; u := x + x as long; }\n") ==
         "auto main() -> int;\n"
         "auto main() -> int  {\n"
-        "    auto x {1};\n"
-        "    auto r {cpp2::impl::as_<long>((x + 1))};\n"
-        "    auto s {cpp2::impl::as_<long>((x))};\n"
-        "    auto t {cpp2::impl::as_<long>(-x)};\n"
-        "    auto u {x + cpp2::impl::as_<long>(x)};\n"
+        "    auto x = 1;\n"
+        "    auto r = cpp2::impl::as_<long>((x + 1));\n"
+        "    auto s = cpp2::impl::as_<long>((x));\n"
+        "    auto t = cpp2::impl::as_<long>(-x);\n"
+        "    auto u = x + cpp2::impl::as_<long>(x);\n"
         "}\n");
 }
 
@@ -113,8 +113,8 @@ TEST_CASE("nested indexed calls keep matching brackets", "[golden][expressions]"
         "auto main() -> int;\n"
         "auto main() -> int  {\n"
         "    std::vector<int> a {1};\n"
-        "    auto b {CPP2_ASSERT_IN_BOUNDS(a, CPP2_ASSERT_IN_BOUNDS_LITERAL(a, 0))()};\n"
-        "    auto c {CPP2_ASSERT_IN_BOUNDS_LITERAL(CPP2_ASSERT_IN_BOUNDS_LITERAL(g(), 1)(), 2)()};\n"
+        "    auto b = CPP2_ASSERT_IN_BOUNDS(a, CPP2_ASSERT_IN_BOUNDS_LITERAL(a, 0))();\n"
+        "    auto c = CPP2_ASSERT_IN_BOUNDS_LITERAL(CPP2_ASSERT_IN_BOUNDS_LITERAL(g(), 1)(), 2)();\n"
         "}\n");
 }
 
@@ -124,7 +124,7 @@ TEST_CASE("deferred initializers are rendered once with the active options", "[g
     CHECK(emitted_body("main: () = { a := 4; x: int; x = a / 2; }\n", options) ==
         "auto main() -> int;\n"
         "auto main() -> int  {\n"
-        "    auto a {4};\n"
+        "    auto a = 4;\n"
         "    cpp2::impl::deferred_init<int> x;\n"
         "    x.construct(std::type_identity_t<int>{cpp2::move(a) / 2});\n"
         "}\n");
@@ -145,10 +145,10 @@ TEST_CASE("inner declarations shadow deferred locals", "[golden][initialization]
         "    cpp2::impl::deferred_init<int> x;\n"
         "    x.construct(std::type_identity_t<int>{1});\n"
         "    {\n"
-        "        auto x {5};\n"
-        "        auto y {cpp2::move(x)};\n"
+        "        auto x = 5;\n"
+        "        auto y = cpp2::move(x);\n"
         "    }\n"
-        "    auto z {cpp2::move(x.value())};\n"
+        "    auto z = cpp2::move(x.value());\n"
         "}\n");
     CHECK(emitted_body("main: () = { x: int; { x: int; x = 1; } x = 2; }\n") ==
         "auto main() -> int;\n"
@@ -199,11 +199,11 @@ TEST_CASE("digit separators stay inside numeric literals", "[golden][lexer]") {
     CHECK(emitted_body("main: () = { x := 10; y := 1'000 / x; e := 1.5e+3 / x; c := 'a'; d := 0x1'F; }\n") ==
         "auto main() -> int;\n"
         "auto main() -> int  {\n"
-        "    auto x {10};\n"
-        "    auto y {1'000 / CPP2_ASSERT_NOT_ZERO(CPP2_TYPEOF(1'000),x)};\n"
-        "    auto e {1.5e+3 / CPP2_ASSERT_NOT_ZERO(CPP2_TYPEOF(1.5e+3),cpp2::move(x))};\n"
-        "    auto c {'a'};\n"
-        "    auto d {0x1'F};\n"
+        "    auto x = 10;\n"
+        "    auto y = 1'000 / CPP2_ASSERT_NOT_ZERO(CPP2_TYPEOF(1'000),x);\n"
+        "    auto e = 1.5e+3 / CPP2_ASSERT_NOT_ZERO(CPP2_TYPEOF(1.5e+3),cpp2::move(x));\n"
+        "    auto c = 'a';\n"
+        "    auto d = 0x1'F;\n"
         "}\n");
 }
 
