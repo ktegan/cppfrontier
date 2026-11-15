@@ -97,6 +97,10 @@ struct lowering_options final : cpp1_expression_options {
     bool inline_definitions = false;
     // The types whose members are being rendered, innermost first.
     const enclosing_type* enclosing_types = nullptr;
+    // The Cpp1 label of the innermost enclosing loop when a jump from a nested
+    // loop names it, and whether an enclosing loop is named so.
+    std::string loop_label;
+    bool in_jump_target = false;
 };
 
 namespace {
@@ -1144,22 +1148,95 @@ auto cpp1_label(const statement::loop_form& form) -> std::string {
     return form.needs_labels ? cpp1_label(form.label, form.label_instance) : std::string{};
 }
 
+// The flag that a jump from a nested loop sets in the body of the loop with
+// Cpp1 label `label`: 1 to break that loop, 2 to continue it. Each loop between
+// is left with a Cpp1 `break`, so the jump is also a constant expression.
+auto jump_flag(std::string_view label) -> std::string {
+    if (label.starts_with(generated_name_prefix)) label.remove_prefix(generated_name_prefix.size());
+    return std::string{generated_name_prefix} + "jump_" + std::string{label};
+}
+
+// The jumps from nested loops in `body`, by their target's Cpp1 label and
+// whether they break, and the labels of the loops in `body` they may target.
+struct nested_jumps final {
+    std::vector<std::pair<std::string, bool>> jumps;
+    std::vector<std::string> loops;
+};
+
+auto collect_jumps(const statement_list& body, nested_jumps& found) -> void {
+    for (const auto& value : body) {
+        if (!value) continue;
+        if (const auto* jump = std::get_if<statement::jump_form>(&value->form);
+            jump != nullptr && jump->crosses_loops) {
+            found.jumps.emplace_back(cpp1_label(jump->label, jump->label_instance),
+                                     value->kind == statement_kind::break_statement);
+        }
+        if (const auto* form = std::get_if<statement::loop_form>(&value->form)) {
+            if (const auto label = cpp1_label(*form); !label.empty()) found.loops.push_back(label);
+        }
+        for_each_nested_list(*value, [&](const auto& nested) { collect_jumps(nested, found); });
+    }
+}
+
+// The loops outside `loop` that a jump in its body leaves it for, by Cpp1
+// label, with whether a jump breaks and whether one continues each, and
+// whether a jump from a nested loop breaks `loop` itself.
+struct jump_target final {
+    std::string label;
+    bool breaks = false;
+    bool continues = false;
+};
+
+struct leaving_jumps final {
+    std::vector<jump_target> targets;
+    bool breaks_loop = false;
+};
+
+auto jumps_leaving(const statement::loop_form& loop) -> leaving_jumps {
+    auto found = nested_jumps{};
+    collect_jumps(loop.body, found);
+    const auto own = cpp1_label(loop);
+    auto result = leaving_jumps{};
+    for (const auto& [label, breaks] : found.jumps) {
+        if (label == own) {
+            result.breaks_loop = result.breaks_loop || breaks;
+        }
+        else if (std::ranges::find(found.loops, label) == found.loops.end()) {
+            auto target = std::ranges::find(result.targets, label, &jump_target::label);
+            if (target == result.targets.end()) {
+                result.targets.push_back({label});
+                target = std::prev(result.targets.end());
+            }
+            (breaks ? target->breaks : target->continues) = true;
+        }
+    }
+    return result;
+}
+
+// Leaves the innermost enclosing loop, whose context is `loop`.
+auto leave_loop(const loop_context* loop) -> std::string {
+    return loop != nullptr && loop->wraps_next ? loop->break_flag + " = true; continue;"
+                                               : std::string{"break;"};
+}
+
+// Options for the body of the loop with Cpp1 label `label`, "" when no jump from
+// a nested loop names it.
+auto loop_body_options(lowering_options options, std::string_view label) -> lowering_options {
+    options.loop_label = label;
+    options.in_jump_target = options.in_jump_target || !label.empty();
+    return options;
+}
+
 auto render_labeled_iteration(std::string_view label,
                               const std::vector<std::unique_ptr<statement>>& body,
                               line_text& output, int depth,
                               lowering_options& expression_options,
                               const loop_context* loop = nullptr) -> void {
-    if (label.empty()) {
-        render_statements(body, output, depth, expression_options, loop);
-        return;
+    auto body_options = loop_body_options(expression_options, label);
+    if (!label.empty()) {
+        output += std::string(depth * 4, ' ') + "int " + jump_flag(label) + " = 0;\n";
     }
-    // The body is a block of its own, so a `goto` to the labels after it does not
-    // cross the initialization of a local.
-    const auto indent = std::string(depth * 4, ' ');
-    output += indent + "{\n";
-    render_statements(body, output, depth + 1, expression_options, loop);
-    output += indent + "}\n";
-    output += indent + "CPP2_CONTINUE_BREAK(" + std::string{label} + ")\n";
+    render_statements(body, output, depth, body_options, loop);
 }
 
 // Places the next line of `output`, which `anchor` describes, on source line
@@ -1482,7 +1559,26 @@ auto render_statement(const statement& statement, line_text& output, int depth,
                       lowering_options& expression_options,
                       const loop_context* loop = nullptr) -> void {
     place_on_line(expression_options, output, statement);
+    const auto loop_label = expression_options.loop_label;
+    const auto in_jump_target = expression_options.in_jump_target;
     render_statement_text(statement, output, depth, expression_options, loop);
+    // After a loop that a jump from it leaves, the enclosing loop is left or
+    // continued as the jump's flag says.
+    const auto* form = std::get_if<statement::loop_form>(&statement.form);
+    if (form == nullptr || !in_jump_target) return;
+    const auto indent = std::string(depth * 4, ' ');
+    for (const auto& target : jumps_leaving(*form).targets) {
+        const auto flag = jump_flag(target.label);
+        if (target.label != loop_label) {
+            output += indent + "if (" + flag + " != 0) { " + leave_loop(loop) + " }\n";
+            continue;
+        }
+        output += indent;
+        if (target.breaks) output += "if (" + flag + " == 1) { " + leave_loop(loop) + " }";
+        if (target.breaks && target.continues) output += " ";
+        if (target.continues) output += "if (" + flag + " == 2) continue;";
+        output += "\n";
+    }
 }
 
 // The hoisted statements of the `?` operators rendered so far, taken, as one
@@ -2046,7 +2142,9 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         auto loop_options = expression_options;
         if (!form.next.empty()) {
             auto loop = loop_context{};
-            if (body_breaks_loop(form.body, form.label)) {
+            const auto leaving = jumps_leaving(form);
+            if (body_breaks_loop(form.body, form.label) || leaving.breaks_loop ||
+                !leaving.targets.empty()) {
                 loop = loop_context{true,
                     "__cpp2_for_break_" + std::to_string(statement.span.begin.line)};
             }
@@ -2063,27 +2161,19 @@ auto render_statement_text(const statement& statement, line_text& output, int de
             place_on_line(expression_options, output, statement, parameter_line);
             output += body_indent + parameter + " = CPP2_FORWARD(" + element + ");" +
                 (assertion.empty() ? "" : " " + assertion) + "\n";
-            render_statements(form.body, output, depth + 2, loop_options,
-                              loop.wraps_next ? &loop : nullptr);
+            // A `continue`, also from a nested loop, leaves the `do` and runs
+            // the next clause.
+            render_labeled_iteration(cpp1_label(form), form.body, output, depth + 2,
+                                     loop_options, loop.wraps_next ? &loop : nullptr);
             output += nested_indent + "} while (false);\n";
             if (loop.wraps_next) {
                 output += nested_indent + "if (" + loop.break_flag + ") break;\n";
-            }
-            // A labeled `continue` from a nested loop also runs the next clause.
-            const auto label = cpp1_label(form);
-            if (!label.empty()) {
-                output += nested_indent + "goto CONTINUE_" + label + "; CONTINUE_" + label +
-                    ": ;\n";
             }
             // The next clause follows the body, so its line goes back.
             if (const auto begin = form.next.position_of(0)) {
                 place_on_line(expression_options, output, statement, begin->line);
             }
             for (const auto& item : next_items) output += nested_indent + item + ";\n";
-            if (!label.empty()) {
-                output += nested_indent + "continue; goto BREAK_" + label + "; BREAK_" + label +
-                    ": break;\n";
-            }
             output += indent + "}\n";
             break;
         }
@@ -2096,23 +2186,15 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         output += indent + "}\n";
         break;
     }
-    case statement_kind::break_statement: {
-        const auto& jump = statement.as<statement::jump_form>();
-        if (!jump.crosses_loops && loop != nullptr && loop->wraps_next) {
-            output += indent + loop->break_flag + " = true; continue;\n";
-        }
-        else {
-            output += indent + (jump.crosses_loops
-                ? "goto BREAK_" + cpp1_label(jump.label, jump.label_instance)
-                : std::string{"break"}) + ";\n";
-        }
-        break;
-    }
+    case statement_kind::break_statement:
     case statement_kind::continue_statement: {
+        // A jump from a nested loop sets its target's flag and leaves this loop.
         const auto& jump = statement.as<statement::jump_form>();
+        const auto breaks = statement.kind == statement_kind::break_statement;
         output += indent + (jump.crosses_loops
-            ? "goto CONTINUE_" + cpp1_label(jump.label, jump.label_instance)
-            : std::string{"continue"}) + ";\n";
+            ? jump_flag(cpp1_label(jump.label, jump.label_instance)) +
+                (breaks ? " = 1; " : " = 2; ") + leave_loop(loop)
+            : breaks ? leave_loop(loop) : std::string{"continue;"}) + "\n";
         break;
     }
     case statement_kind::contract_statement: {

@@ -507,8 +507,9 @@ translation test alone does not establish compatibility.
   `break`. When a `break` can target the range loop, lowering adds a
   loop-local break flag so the `next` clause is not incorrectly executed.
   A `break` or `continue` naming the innermost loop lowers to the Cpp1 jump;
-  one from a nested loop is a `goto` to labels of its target, numbered when
-  an earlier loop of the function has its name.
+  one from a nested loop sets its target's `__cpp2_jump_` flag, numbered when
+  an earlier loop of the function has its name, and breaks each loop between,
+  after which the flag is tested.
   Loop conditions and `next` clauses use the same full expression renderer as
   other expressions, so lowering and safety rewrites stay consistent.
   A range `for ... do (e)` body may be one unbraced statement; nested branches,
