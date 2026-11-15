@@ -1353,7 +1353,14 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
             auto found = problem("comprehension-yield", *stray);
             const auto yield = std::find_if(tree.tokens.begin() + *stray, tree.tokens.end(),
                                             [](const auto& value) { return value.text == "yield"; });
-            if (yield != tree.tokens.end()) found.after = "yield";
+            // `do (x: T)` names a typed parameter.
+            const auto typed = std::ranges::any_of(
+                std::ranges::subrange(tree.tokens.begin() + *stray, yield), [&](const auto& value) {
+                    const auto at = static_cast<std::size_t>(&value - tree.tokens.data());
+                    return value.text == "do" && at + 3 < tree.tokens.size() &&
+                        tree.tokens[at + 1].text == "(" && tree.tokens[at + 3].text == ":";
+                });
+            if (yield != tree.tokens.end()) found.after = typed ? "typed" : "yield";
             return found;
         }
     }
@@ -1970,7 +1977,8 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                        ? std::string{"a for-comprehension is 'for range do (name) [if guard] "
                                      "yield value'"} +
                            (problem->after.empty() ? " - 'yield' is missing"
-                                                   : ", with an untyped name")
+                            : problem->after == "typed" ? ", with an untyped name"
+                                                        : "")
                    : code == "argument-passing"
                        ? problem->after.empty()
                            ? "'" + word + "' cannot mark an argument - an argument is marked only "

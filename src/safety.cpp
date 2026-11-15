@@ -2999,6 +2999,14 @@ auto condition_of(const statement& value) -> const parsed_expression* {
     return nullptr;
 }
 
+// Whether `node` holds a for-comprehension (experiment `comprehension`).
+auto holds_comprehension(const expression& node) -> bool {
+    return node.kind == expression_kind::comprehension ||
+        std::ranges::any_of(node.children, [](const expression& child) {
+            return holds_comprehension(child);
+        });
+}
+
 // The initializer `value as T` of the let-else declaration `value`
 // (experiment `let-else`), or null.
 auto let_else_initializer(const statement& value) -> const parsed_expression* {
@@ -3098,7 +3106,8 @@ public:
                     const experiment_set& experiments, std::vector<diagnostic>& diagnostics)
         : program_{program}, scopes_{scopes}, callees_{callees}, plan_{plan},
           diagnostics_{diagnostics},
-          move_only_to_known_callees_{experiments.enabled("move-only-to-known-callees")} {
+          move_only_to_known_callees_{experiments.enabled("move-only-to-known-callees")},
+          comprehension_{experiments.enabled("comprehension")} {
         for (const auto& declaration : program.declarations) {
             function_expressions_.emplace(declaration.name, declaration.symbol);
         }
@@ -3143,6 +3152,7 @@ private:
     std::set<std::pair<std::uint32_t, std::uint32_t>> reported_;
     last_use_map* output_ = &plan_.last_uses;
     bool move_only_to_known_callees_;
+    bool comprehension_;
     std::unordered_map<std::string, symbol_id> function_expressions_;
     const last_use_candidate* candidate_ = nullptr;
     // Whether the name is live after a `return`, `throw`, `break` or
@@ -3165,6 +3175,8 @@ private:
     std::unordered_map<const statement_list*, std::size_t> exits_;
     // Set while collecting the declarations a statement mentions.
     std::vector<const scope_entry*>* collecting_ = nullptr;
+    // Whether each local or statement parameter holds a view; see `holds_view`.
+    mutable std::unordered_map<const scope_entry*, bool> views_;
 
     // The mentions in a text at `point`, each with the declaration it names.
     // The initializer of a declaration of type `constructed`, `v: T = x` or
@@ -3301,7 +3313,7 @@ private:
         const auto* parameter = declaring != nullptr
             ? referring_parameter(*declaring, binding) : nullptr;
         const auto* reference = declaring != nullptr && initializer == nullptr
-            ? reference_initializer(*declaring) : nullptr;
+            ? reference_initializer(*declaring, binding) : nullptr;
         if (condition == nullptr && initializer == nullptr && parameter == nullptr &&
             reference == nullptr) {
             return;
@@ -3318,29 +3330,71 @@ private:
         if (subject == nullptr) return;
         const auto point = parameter != nullptr ? scopes_.at(*parameter) : scopes_.at(*declaring);
         for_each_mention(tree, [&](const mention& value) {
-            if (value.token < subject->first || value.token >= subject->last) return;
+            const auto at = value.path.front();
+            if (at < subject->first || at >= subject->last) return;
             const auto* target = scopes_.lookup(value.name(), point);
             output.push_back({key, value.path, value.name(), target, false, false, false, true});
             if (target != nullptr) add_referents(*target, key, output, seen);
-        });
+        }, &program_.function_expressions);
     }
 
     // The initializer of the local that `value` declares when its type is
-    // visibly a reference, which refers to the object the initializer names.
-    [[nodiscard]] auto reference_initializer(const statement& value) const
+    // visibly a reference or the initializer holds a comprehension, which
+    // refers to the objects the initializer names.
+    [[nodiscard]] auto reference_initializer(const statement& value,
+                                             const scope_entry& entry) const
         -> const parsed_expression* {
         const auto* form = std::get_if<statement::declaration_form>(&value.form);
         if (form == nullptr || !form->declaration) return nullptr;
         const auto& data = *form->declaration;
         return data.kind == declaration_kind::object && !data.is_alias &&
                 !data.initializer.empty() &&
-                is_reference_type(data.type, scopes_, scopes_.at(value))
+                (is_reference_type(data.type, scopes_, scopes_.at(value)) || holds_view(entry))
             ? &data.initializer : nullptr;
     }
 
+    // Whether `text`, at `point`, holds a for-comprehension or names a local
+    // or statement parameter whose initializer does, also through a capture:
+    // a view whose lambdas refer to the names the comprehension mentions.
+    [[nodiscard]] auto holds_view(const parsed_expression& text, scope_point point) const
+        -> bool {
+        if (holds_comprehension(text.tree().root)) return true;
+        auto found = false;
+        for_each_mention(text.tree(), [&](const mention& value) {
+            const auto* target = found ? nullptr : scopes_.lookup(value.name(), point);
+            if (target != nullptr) found = holds_view(*target);
+        }, &program_.function_expressions);
+        return found;
+    }
+
+    [[nodiscard]] auto holds_view(const scope_entry& entry) const -> bool {
+        if (!comprehension_) return false;
+        if (const auto known = views_.find(&entry); known != views_.end()) return known->second;
+        views_[&entry] = false;
+        const auto* declaring = entry.declaring_statement;
+        if (declaring == nullptr) return false;
+        auto result = false;
+        if (const auto* form = std::get_if<statement::declaration_form>(&declaring->form)) {
+            if (form->declaration && form->declaration->kind == declaration_kind::object &&
+                !form->declaration->initializer.empty()) {
+                result = holds_view(form->declaration->initializer, scopes_.at(*declaring));
+            }
+        }
+        else if (const auto* block = std::get_if<statement::block_form>(&declaring->form)) {
+            for (const auto& parameter : block->parameters) {
+                if (&parameter.value == entry.declared_parameter) {
+                    result = holds_view(parameter.initializer, scopes_.at(parameter));
+                }
+            }
+        }
+        views_[&entry] = result;
+        return result;
+    }
+
     // The `in`, `inout` or `forward` statement parameter of `block` that
-    // `entry` declares, or one whose type is visibly a reference, which refers
-    // to the object its initializer names.
+    // `entry` declares, or one whose type is visibly a reference or whose
+    // initializer holds a comprehension, which refers to the objects its
+    // initializer names.
     [[nodiscard]] auto referring_parameter(const statement& block,
                                            const scope_entry& entry) const
         -> const initialized_parameter* {
@@ -3353,7 +3407,8 @@ private:
             const auto passing = parameter.value.passing;
             const auto owns = passing == passing_style::copy || passing == passing_style::move ||
                 passing == passing_style::out;
-            return owns && !is_reference_type(parameter.value.type, scopes_, scopes_.at(parameter))
+            return owns && !is_reference_type(parameter.value.type, scopes_, scopes_.at(parameter)) &&
+                    !holds_view(entry)
                 ? nullptr : &parameter;
         }
         return nullptr;

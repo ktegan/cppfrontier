@@ -1,0 +1,55 @@
+// Source: functions.md "Loop names, break, and continue", in `==` functions
+// evaluated at compile time. A `break` or `continue` from a nested loop sets
+// a flag of its target and leaves each loop between with a Cpp1 `break`, so
+// it is a constant expression, where upstream emits a `goto`, which is not.
+// Exercises jumps across two and three loops, through range `for` loops
+// with `next` clauses, whose break flags they also set, out of a `while
+// ... next` and a `do ... next ... while`, and a labeled `continue` that runs
+// its target's `next` clause.
+#include <iostream>
+
+pair_with_product: (n: int, p: int) -> int == {
+    r := 0;
+    outer: for 1 ..= n do (i) {
+        for 1 ..= n do (j) {
+            if i * j == p { r = i * 10 + j; break outer; }
+            if j > i { continue outer; }
+        }
+    }
+    return r;
+}
+
+three_deep: (limit: int) -> int == {
+    steps := 0;
+    found := 0;
+    a: for 1 ..= 9 next steps++ do (i) {
+        (copy j := 0) while j < 9 next j++ {
+            (copy k := 0) do {
+                if i + j + k == limit { found = i * 100 + j * 10 + k; break a; }
+                if k > j { continue a; }
+            } next k++ while k < 9;
+        }
+    }
+    return found * 1000 + steps;
+}
+
+skip_rows: (n: int) -> int == {
+    total := 0;
+    rows := 0;
+    row: for 0 ..< n next rows++ do (i) {
+        col := 0;
+        for 0 ..< n next col++ do (j) {
+            if j == i { continue row; }
+            if i == n - 1 { break row; }
+            total += j;
+        }
+    }
+    return total * 100 + rows;
+}
+
+main: () = {
+    static_assert(pair_with_product(5, 6) == 23);
+    static_assert(three_deep(4) == 301002);
+    static_assert(skip_rows(4) == 103);
+    std::cout << pair_with_product(5, 12) << " " << three_deep(7) << " " << skip_rows(5) << "\n";
+}

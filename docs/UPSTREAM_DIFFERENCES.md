@@ -272,9 +272,12 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   enclosing loop's (`loop_label_reuse` port); upstream emits the same Cpp1
   labels twice, which does not compile.
 - A `break` or `continue` naming the innermost loop is a Cpp1 `break` or
-  `continue`, and only a jump from a nested loop is a `goto`, so a `==`
-  function with one is a constant expression (`constexpr_loops` port);
-  upstream emits a `goto` for every named jump.
+  `continue`. One from a nested loop sets a flag of its target loop, 1 to
+  break it and 2 to continue it, and leaves each loop between with a Cpp1
+  `break`, after which the flag is tested. No jump is a `goto`, so a `==`
+  function with any of them is a constant expression (`constexpr_loops` and
+  `constexpr_nested_jumps` ports); upstream emits a `goto` for every named
+  jump.
 - A function expression may have contracts, `:(x: int) pre(x > 0) = x;`, with
   or without a return type. A `$` in a postcondition that names a parameter
   is taken on entry to each call, in the message's interpolations and the
