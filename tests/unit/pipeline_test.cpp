@@ -4175,8 +4175,10 @@ TEST_CASE("a type does not move ahead past a #pragma", "[mixed][hunt]") {
         "#pragma pack(pop)\n");
     INFO(cpp1);
     const auto inner = cpp1.find("struct Inner {");
-    CHECK(cpp1.find("#pragma pack(push, 1)") < inner);
-    CHECK(inner < cpp1.find("#pragma pack(pop)"));
+    REQUIRE(inner != std::string::npos);
+    const auto push = cpp1.rfind("#pragma pack(push, 1)", inner);
+    REQUIRE(push != std::string::npos);
+    CHECK(cpp1.find("#pragma pack(pop)", push) > inner);
 }
 
 TEST_CASE("a private module fragment is Cpp1", "[mixed][hunt]") {
