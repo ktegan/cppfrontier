@@ -5,8 +5,8 @@ Explores: a new feature.
 
 ## What it enables
 
-Integer `+`, `-`, `*`, unary `-`, `+=`, `-=`, `*=`, `++` and `--` are checked
-for overflow at run time, when the translator knows that every operand is an
+Integer `+`, `-`, `*`, `/`, `%`, unary `-`, `+=`, `-=`, `*=`, `/=`, `%=`, `++`
+and `--` are checked for overflow at run time, when the translator knows that every operand is an
 integer: declared with an integer type or an alias of one declared here
 (`I: type == i32`), deduced from a known integer (`x := n`, a statement
 parameter `(copy i := n)`, `c := n$`), or a `$` capture of a known integer.
@@ -26,7 +26,8 @@ Signed overflow is undefined behavior in C++, and unsigned wraparound is
 defined but is almost always a bug where it happens by accident: an elapsed
 time or a size difference that should have been small becomes about four
 billion. Cpp2 already checks subscripts, null dereferences and division by
-zero by default. This experiment adds the remaining common arithmetic error.
+zero by default. This experiment adds the remaining common arithmetic error,
+including `MIN / -1`, which is undefined behavior in C++ and traps on x86.
 
 Checking unsigned arithmetic is deliberate, as in Rust's debug builds. Code
 that relies on wraparound says so with a `wrapping_*` call, which also
@@ -125,10 +126,18 @@ p2.cpp2(8) unsigned int fnv1a(cpp2::impl::in<std::basic_string_view<char> >): Ar
   - integer operators applied to known operands.
 - `a + b - c` folds from the left: `cpp2::checked_sub(cpp2::checked_add(a, b),
   c)`. After the first unknown operand, the rest of the chain is plain.
-  `/` and `%` keep their division-by-zero check.
+- `/` and `%` lower to `cpp2::checked_div` and `cpp2::checked_mod`, and `/=`
+  and `%=` to `cpp2::checked_div_assign` and `cpp2::checked_mod_assign`,
+  which report `MIN / -1` and `MIN % -1` of a signed result type, whose
+  quotient does not fit it. The division-by-zero check is kept around the
+  divisor, so `a / b` is `cpp2::checked_div(a, CPP2_ASSERT_NOT_ZERO(
+  CPP2_TYPEOF(a),b))`; `-no-div-zero-checks` removes only that check. A
+  divisor that is an integer literal is not `-1`, so `a / 2` keeps the plain
+  operator, and its result is still a known integer.
 - The result type is the plain operator's type after the usual arithmetic
   conversions. A compound assignment, `++` or `--` checks against the type
-  of the object it stores to, so `c: i8 = 127; c++;` is a violation.
+  of the object it stores to, so `c: i8 = 127; c++;` and
+  `c: i8 = -128; c /= m;` with `m: i32 = -1` are violations.
 - `wrapping_add`, `wrapping_sub` and `wrapping_mul` return the plain
   operator's result modulo 2^N in that same type, so for `n: u8 = 200`,
   `wrapping_mul(n, n)` is `40000` (an `int`). They are support names, like
@@ -139,8 +148,11 @@ p2.cpp2(8) unsigned int fnv1a(cpp2::impl::in<std::basic_string_view<char> >): Ar
   flags turn off, and checked arithmetic as well. No command-line flag
   turns off checked arithmetic alone.
 - A run-time violation reports `integer addition overflow`,
-  `integer subtraction overflow`, `integer multiplication overflow` or
-  `integer negation overflow` through `cpp2::arithmetic_safety`. The
+  `integer subtraction overflow`, `integer multiplication overflow`,
+  `integer division overflow`, `integer remainder overflow` or
+  `integer negation overflow` through `cpp2::arithmetic_safety`. After a
+  handler that returns, the result is the wrapped value: `MIN` for
+  `MIN / -1`, `0` for `MIN % -1`. The
   translator adds no diagnostics.
 
 Full entry: [`EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
@@ -148,4 +160,5 @@ Full entry: [`EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
 Tests:
 [`checked_arithmetic.cpp2`](../../tests/ports/experiments/checked_arithmetic.cpp2),
 [`checked_arithmetic_wrapping.cpp2`](../../tests/ports/experiments/checked_arithmetic_wrapping.cpp2),
+[`checked_arithmetic_division.cpp2`](../../tests/ports/experiments/checked_arithmetic_division.cpp2),
 [`experiment_checked_arithmetic_test.cpp`](../../tests/unit/experiment_checked_arithmetic_test.cpp).

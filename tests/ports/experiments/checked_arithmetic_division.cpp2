@@ -1,0 +1,36 @@
+// Experiment checked-arithmetic (docs/EXPERIMENTS.md): `/`, `%`, `/=` and
+// `%=` on known integers report `MIN / -1` and `MIN % -1`, whose quotient
+// does not fit the type, through cpp2::checked_div and its siblings, next to
+// the division-by-zero check. A compound assignment checks against the type
+// it stores to, so `c: i8 = -128; c /= -1` is a violation although the
+// quotient fits `int`. A literal divisor, which is not `-1`, keeps the plain
+// operator, and unsigned operands never overflow.
+// flags: -experiment=checked-arithmetic
+#include <limits>
+main: () = {
+    cpp2::arithmetic_safety.set_handler(:(msg: * const char, copy _: std::source_location) = {
+        std::cout << "violation: " << msg << "\n";
+    });
+    low: i32 = std::numeric_limits<i32>::min();
+    minus: i32 = -1;
+    two: i32 = 2;
+    std::cout << low / two << " " << low % two << " " << low / 2 << "\n";
+    std::cout << low / minus << "\n";
+    std::cout << low % minus << "\n";
+    q := low;
+    q /= minus;
+    std::cout << q << "\n";
+    r := low;
+    r %= minus;
+    std::cout << r << "\n";
+    c: i8 = -128;
+    std::cout << c / minus << "\n";
+    c /= minus;
+    std::cout << (c as int) << "\n";
+    big: u32 = 4294967295u;
+    one: u32 = 1;
+    std::cout << big / one << " " << big % one << "\n";
+    long_low: i64 = std::numeric_limits<i64>::min();
+    std::cout << long_low / -1 << "\n";
+    std::cout << "done\n";
+}

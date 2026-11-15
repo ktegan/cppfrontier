@@ -53,6 +53,7 @@ TEST_CASE("arithmetic on known integers goes through the checked helpers",
         "    y: u8 = 3;\n"
         "    s := a + b - c;\n"
         "    p := a * x / 2 % 3;\n"
+        "    q := a / x % b;\n"
         "    n := -a;\n"
         "    g := -(a + b);\n"
         "    v := (a + 1) as i64;\n"
@@ -61,6 +62,9 @@ TEST_CASE("arithmetic on known integers goes through the checked helpers",
         "    x += a;\n"
         "    x -= 2;\n"
         "    x *= y;\n"
+        "    x /= a;\n"
+        "    x %= a;\n"
+        "    x /= 2;\n"
         "    x = x + u;\n"
         "    return x;\n"
         "}\n");
@@ -73,6 +77,9 @@ TEST_CASE("arithmetic on known integers goes through the checked helpers",
     CHECK(cpp1.find("auto p {cpp2::checked_mul(a, x) / CPP2_ASSERT_NOT_ZERO_LITERAL("
                     "CPP2_TYPEOF(cpp2::checked_mul(a, x)),2) % CPP2_ASSERT_NOT_ZERO_LITERAL(") !=
           std::string::npos);
+    CHECK(cpp1.find("auto q {cpp2::checked_mod(cpp2::checked_div(a, CPP2_ASSERT_NOT_ZERO("
+                    "CPP2_TYPEOF(a),x)), CPP2_ASSERT_NOT_ZERO(CPP2_TYPEOF(cpp2::checked_div(a, "
+                    "CPP2_ASSERT_NOT_ZERO(CPP2_TYPEOF(a),x))),b))};") != std::string::npos);
     CHECK(cpp1.find("auto n {cpp2::checked_neg(a)};") != std::string::npos);
     CHECK(cpp1.find("auto g {cpp2::checked_neg(cpp2::checked_add(a, b))};") != std::string::npos);
     CHECK(cpp1.find("cpp2::impl::as_<cpp2::i64>((cpp2::checked_add(a, 1)))") != std::string::npos);
@@ -81,6 +88,11 @@ TEST_CASE("arithmetic on known integers goes through the checked helpers",
     CHECK(cpp1.find("    cpp2::checked_add_assign(x, a);\n") != std::string::npos);
     CHECK(cpp1.find("    cpp2::checked_sub_assign(x, 2);\n") != std::string::npos);
     CHECK(cpp1.find("    cpp2::checked_mul_assign(x, cpp2::move(y));\n") != std::string::npos);
+    CHECK(cpp1.find("    cpp2::checked_div_assign(x, CPP2_ASSERT_NOT_ZERO(CPP2_TYPEOF(x),a));\n") !=
+          std::string::npos);
+    CHECK(cpp1.find("    cpp2::checked_mod_assign(x, CPP2_ASSERT_NOT_ZERO(CPP2_TYPEOF(x),a));\n") !=
+          std::string::npos);
+    CHECK(cpp1.find("    x /= CPP2_ASSERT_NOT_ZERO_LITERAL(CPP2_TYPEOF(x),2);\n") != std::string::npos);
     CHECK(cpp1.find("    x = cpp2::checked_add(x, u);\n") != std::string::npos);
 }
 

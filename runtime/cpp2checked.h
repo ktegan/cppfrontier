@@ -3,8 +3,10 @@
 //  `cpp2::checked_add(a, b)` and the other helpers below compute an integer
 //  result in the type C++ gives `a + b` (the usual arithmetic conversions)
 //  and report an `arithmetic_safety` contract violation when the mathematical
-//  result does not fit that type. The compound forms store into their first
-//  operand and check against its type. `cpp2::wrapping_add(a, b)` and the
+//  result does not fit that type: for `/` and `%`, when the operands are
+//  `MIN` and `-1` of a signed type (division by zero is checked separately).
+//  The compound forms store into their first operand and check against its
+//  type. `cpp2::wrapping_add(a, b)` and the
 //  other `wrapping_*` helpers compute the same type's result modulo 2^N, for
 //  arithmetic that is meant to wrap.
 
@@ -128,6 +130,38 @@ constexpr auto mul_overflows(A a, B b, R& result) noexcept -> bool {
     return store_overflows(exact_mul(exact_of(a), exact_of(b)), result);
 }
 
+//  Whether `a` and `b` are `MIN` and `-1` of a signed `R`, whose quotient
+//  does not fit `R`.
+template<std::integral R, std::integral A, std::integral B>
+constexpr auto is_min_by_minus_one(A a, B b) noexcept -> bool {
+    if constexpr (std::is_signed_v<R>) {
+        return static_cast<R>(a) == std::numeric_limits<R>::min() && static_cast<R>(b) == R{-1};
+    }
+    return false;
+}
+
+//  `a / b` and `a % b` into `result`, returning whether the operands are `MIN`
+//  and `-1`; the result is then the wrapped quotient `MIN`, or the remainder `0`.
+template<std::integral R, std::integral A, std::integral B>
+constexpr auto div_overflows(A a, B b, R& result) noexcept -> bool {
+    if (is_min_by_minus_one<R>(a, b)) {
+        result = std::numeric_limits<R>::min();
+        return true;
+    }
+    result = a / b;
+    return false;
+}
+
+template<std::integral R, std::integral A, std::integral B>
+constexpr auto mod_overflows(A a, B b, R& result) noexcept -> bool {
+    if (is_min_by_minus_one<R>(a, b)) {
+        result = 0;
+        return true;
+    }
+    result = a % b;
+    return false;
+}
+
 } // namespace impl
 
 template<std::integral A, std::integral B>
@@ -175,6 +209,28 @@ constexpr auto checked_neg(A a CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> declt
 }
 
 template<std::integral A, std::integral B>
+constexpr auto checked_div(A a, B b CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT)
+    -> decltype(a / b)
+{
+    auto result = decltype(a / b){};
+    if (impl::div_overflows(a, b, result)) {
+        arithmetic_safety.report_violation("integer division overflow" CPP2_SOURCE_LOCATION_ARG);
+    }
+    return result;
+}
+
+template<std::integral A, std::integral B>
+constexpr auto checked_mod(A a, B b CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT)
+    -> decltype(a % b)
+{
+    auto result = decltype(a % b){};
+    if (impl::mod_overflows(a, b, result)) {
+        arithmetic_safety.report_violation("integer remainder overflow" CPP2_SOURCE_LOCATION_ARG);
+    }
+    return result;
+}
+
+template<std::integral A, std::integral B>
 constexpr auto checked_add_assign(A& a, B b CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> A&
 {
     if (impl::add_overflows(a, b, a)) {
@@ -197,6 +253,30 @@ constexpr auto checked_mul_assign(A& a, B b CPP2_SOURCE_LOCATION_PARAM_WITH_DEFA
 {
     if (impl::mul_overflows(a, b, a)) {
         arithmetic_safety.report_violation("integer multiplication overflow" CPP2_SOURCE_LOCATION_ARG);
+    }
+    return a;
+}
+
+//  The quotient or remainder is computed in the type of `a / b` and checked
+//  against `A` as it is stored.
+template<std::integral A, std::integral B>
+constexpr auto checked_div_assign(A& a, B b CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> A&
+{
+    auto result = decltype(a / b){};
+    if (impl::div_overflows(a, b, result) || impl::store_overflows(impl::exact_of(result), a)) {
+        arithmetic_safety.report_violation("integer division overflow" CPP2_SOURCE_LOCATION_ARG);
+        a = static_cast<A>(result);
+    }
+    return a;
+}
+
+template<std::integral A, std::integral B>
+constexpr auto checked_mod_assign(A& a, B b CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT) -> A&
+{
+    auto result = decltype(a % b){};
+    if (impl::mod_overflows(a, b, result) || impl::store_overflows(impl::exact_of(result), a)) {
+        arithmetic_safety.report_violation("integer remainder overflow" CPP2_SOURCE_LOCATION_ARG);
+        a = static_cast<A>(result);
     }
     return a;
 }
