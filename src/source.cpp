@@ -606,6 +606,15 @@ auto read_pragma(std::string_view text) -> pragma_form {
 
 }
 
+auto directive_regions::opening(std::size_t region) const -> std::vector<std::uint32_t> {
+    auto result = std::vector<std::uint32_t>{};
+    for (; region != directive_region::none; region = regions[region].previous) {
+        result.push_back(regions[region].line);
+    }
+    std::ranges::reverse(result);
+    return result;
+}
+
 auto find_directive_regions(const source_text& source) -> directive_regions {
     const auto& lines = source.lines();
     const auto directive = [&](std::size_t index) { return directive_name(source, index); };
@@ -675,15 +684,14 @@ auto find_directive_regions(const source_text& source) -> directive_regions {
         const auto line = static_cast<std::uint32_t>(index + 1);
         const auto name = directive(index);
         if (opens(name)) {
-            enter({{line}});
+            enter({line});
             open.push_back({{chain.back()}, {}});
         }
         else if (branches(name) && !open.empty() && open.back().kind.empty()) {
-            auto opening = result.regions[chain.back()].opening;
-            result.regions[chain.back()].end = line;
+            const auto before = chain.back();
+            result.regions[before].end = line;
             chain.pop_back();
-            opening.push_back(line);
-            enter({std::move(opening)});
+            enter({line, before});
             open.back().group.push_back(chain.back());
         }
         else if (name == "endif" && !open.empty() && open.back().kind.empty()) {
@@ -695,7 +703,7 @@ auto find_directive_regions(const source_text& source) -> directive_regions {
         else if (name == "pragma") {
             if (const auto pop = pops.find(index); pop != pops.end()) {
                 const auto closing = static_cast<std::uint32_t>(pop->second + 1);
-                enter({{line}, closing, closing});
+                enter({line, directive_region::none, closing, closing});
                 open.push_back({{}, read_pragma(directive_text(source, index)).words});
             }
             else if (!open.empty() && !open.back().kind.empty()) {
@@ -710,7 +718,8 @@ auto find_directive_regions(const source_text& source) -> directive_regions {
                          std::equal(open.back().kind.begin(), open.back().kind.end(),
                                     form.words.begin())) {
                     auto region = result.regions[chain.back()];
-                    region.opening.push_back(line);
+                    region.line = line;
+                    region.previous = chain.back();
                     chain.pop_back();
                     enter(std::move(region));
                 }
@@ -758,7 +767,7 @@ auto code_begin_index(const source_text& source) -> std::size_t {
     const auto regions = find_directive_regions(source);
     for (const auto region : regions.chains[regions.line_chains[first]]) {
         const auto& value = regions.regions[region];
-        if (value.end < last_code) return value.opening.front() - 1;
+        if (value.end < last_code) return regions.opening(region).front() - 1;
     }
     return first;
 }

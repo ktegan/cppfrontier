@@ -87,10 +87,14 @@ private:
 // A branch of an `#if` group, or a `#pragma ... push` region closed by its
 // `#pragma ... pop`, as far as one point in it.
 struct directive_region final {
-    // The directive lines that enter it: the group's directives through the
-    // branch's, or the push and the `#pragma` lines of its kind directly in it
-    // so far, such as `#pragma GCC diagnostic ignored "-Wx"`.
-    std::vector<std::uint32_t> opening;
+    static constexpr auto none = static_cast<std::size_t>(-1);
+    // The last directive line that enters it: the `#if`, `#ifdef` or `#ifndef`,
+    // the branch's `#elif` or `#else`, the push, or a `#pragma` line of the
+    // push's kind directly in it, such as `#pragma GCC diagnostic ignored "-Wx"`.
+    std::uint32_t line = 0;
+    // The region whose directive lines enter it before `line`: the group's
+    // branch before it, or the push region before that `#pragma` line.
+    std::size_t previous = none;
     // The line of the `#endif` or `#pragma ... pop` that leaves it, 0 if none.
     std::uint32_t closing = 0;
     // The line that ends it in the source: the next branch's directive, or
@@ -104,6 +108,9 @@ struct directive_regions final {
     std::vector<std::vector<std::size_t>> chains;
     // The chain that each line begins in.
     std::vector<std::size_t> line_chains;
+
+    // The directive lines that enter `region`, in order.
+    [[nodiscard]] auto opening(std::size_t region) const -> std::vector<std::uint32_t>;
 };
 
 // The regions of conditional directives and of `#pragma` push/pop pairs that

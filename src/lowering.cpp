@@ -7319,23 +7319,23 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         }
         if (keep < entered.size() && depth + keep < chain.size()) {
             leave_regions(keep + 1);
-            const auto& from = regions.regions[entered[keep]].opening;
-            const auto& to = regions.regions[chain[depth + keep]];
-            if (regions.regions[entered[keep]].closing == to.closing &&
-                to.opening.size() > from.size() &&
-                std::equal(from.begin(), from.end(), to.opening.begin())) {
-                for (auto index = from.size(); index < to.opening.size(); ++index) {
-                    copy_directive(to.opening[index]);
-                }
+            // The directive lines that enter the region needed after those
+            // that enter the one entered, when it continues that one.
+            auto lines = std::vector<std::uint32_t>{};
+            auto at = chain[depth + keep];
+            for (; at != directive_region::none && at != entered[keep];
+                 at = regions.regions[at].previous) {
+                lines.push_back(regions.regions[at].line);
+            }
+            if (at != directive_region::none && !lines.empty()) {
+                for (auto line = lines.rbegin(); line != lines.rend(); ++line) copy_directive(*line);
                 entered[keep] = chain[depth + keep];
                 ++keep;
             }
         }
         leave_regions(keep);
         for (auto index = depth + keep; index < chain.size(); ++index) {
-            for (const auto opening : regions.regions[chain[index]].opening) {
-                copy_directive(opening);
-            }
+            for (const auto opening : regions.opening(chain[index])) copy_directive(opening);
             entered.push_back(chain[index]);
         }
     };

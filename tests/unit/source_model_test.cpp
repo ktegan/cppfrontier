@@ -517,7 +517,7 @@ TEST_CASE("conditional branches and pragma push regions enclose the lines betwee
     const auto chain = [&](std::size_t line) {
         auto openings = std::vector<std::vector<std::uint32_t>>{};
         for (const auto region : found.chains[found.line_chains[line - 1]]) {
-            openings.push_back(found.regions[region].opening);
+            openings.push_back(found.opening(region));
         }
         return openings;
     };
@@ -545,7 +545,8 @@ TEST_CASE("a directive after a comment holding '#' is a directive",
         "g: () = { }\n");                  // 6
     const auto found = cppfrontier::find_directive_regions(source);
     const auto& branch = found.regions[found.chains[found.line_chains[1]].at(0)];
-    CHECK(branch.opening == std::vector<std::uint32_t>{1});
+    CHECK(branch.line == 1);
+    CHECK(branch.previous == cppfrontier::directive_region::none);
     CHECK(branch.end == 4);
     CHECK(branch.closing == 5);
     CHECK(found.chains[found.line_chains[5]].empty());
@@ -569,7 +570,7 @@ TEST_CASE("a push and pop pragma of visibility, options or attributes is a regio
     const auto found = cppfrontier::find_directive_regions(source);
     auto openings = std::vector<std::vector<std::uint32_t>>{};
     for (const auto region : found.chains[found.line_chains[4]]) {
-        openings.push_back(found.regions[region].opening);
+        openings.push_back(found.opening(region));
     }
     CHECK(openings == std::vector<std::vector<std::uint32_t>>{{1}, {2, 3}, {4}});
     CHECK(found.regions[found.chains[found.line_chains[4]][0]].closing == 8);
