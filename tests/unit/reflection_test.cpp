@@ -610,6 +610,7 @@ TEST_CASE("a last use of that moves a reference member through that",
         "    k: std::string;\n"
         "    r: cpp1_ref<std::string>;\n"
         "    operator=: (out this, inout s: std::string) = { k = s; r = s; }\n"
+        "    operator=: (inout this, inout s: std::string) = { k = s; r = _; }\n"
         "    operator=: (out this, move that) = { k = that.k; r = that.r; }\n"
         "}\n");
     INFO(result.cpp1);

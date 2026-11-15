@@ -1682,6 +1682,104 @@ auto is_empty_list(const parsed_expression& value) -> bool {
                                   (tokens[0].text == "{" && tokens[1].text == "}"));
 }
 
+// What keeps a data member from being assigned: `const`, or a type that is
+// visibly a reference; empty when it can be.
+auto unassignable_kind(const ir_declaration& member) -> std::string_view {
+    const auto& type = member.type;
+    if (type.kind == type_kind::constant) return "const";
+    const auto names_reference = type.kind == type_kind::name && !type.components.empty() &&
+        (type.components.back().identifier == "cpp1_ref" ||
+         type.components.back().identifier == "cpp1_rvalue_ref");
+    return type.kind == type_kind::reference || names_reference ? "a reference" : "";
+}
+
+// The Cpp2 signature of an `operator=`, as `operator=: (inout this, x: int)`.
+auto assignment_signature(const ir_declaration& function) -> std::string {
+    auto result = std::string{"operator=: ("};
+    for (const auto& parameter : function.parameters) {
+        if (result.back() != '(') result += ", ";
+        switch (parameter.passing) {
+        case passing_style::in: break;
+        case passing_style::in_ref: result += "in_ref "; break;
+        case passing_style::copy: result += "copy "; break;
+        case passing_style::inout: result += "inout "; break;
+        case passing_style::out: result += "out "; break;
+        case passing_style::move: result += "move "; break;
+        case passing_style::forward: result += "forward "; break;
+        }
+        result += parameter.name;
+        if (parameter.name != "this" && parameter.name != "that") result += ": " + parameter.type.text;
+    }
+    return result + ")";
+}
+
+// A generated assignment `function` of `type` that sets a `const` or
+// reference data member, which Cpp1 cannot assign, is reported at the member,
+// once for each member, with how to do without the assignment where Cpp2 has a way.
+auto check_generated_assignment(const ir_declaration& type, const ir_declaration& function,
+                                std::set<const ir_declaration*>& reported,
+                                std::vector<diagnostic>& diagnostics) -> void {
+    // The function it is generated from: a metafunction, or the constructor
+    // or assignment with its span.
+    const auto from = std::find_if(type.members.begin(), type.members.end(),
+        [&](const ir_declaration& member) {
+            return &member != &function && member.kind == declaration_kind::function &&
+                (!member.is_generated || !member.generated_by.empty()) &&
+                member.span.begin.line == function.span.begin.line &&
+                member.span.begin.column == function.span.begin.column &&
+                (is_constructor(member) || is_assignment(member));
+        });
+    for (const auto& initializer : function.that_assignments) {
+        if (initializer.is_base) continue;
+        const auto object = std::find_if(type.members.begin(), type.members.end(),
+            [&](const ir_declaration& member) {
+                return is_data_member(member) && member.name == initializer.member;
+            });
+        if (object == type.members.end()) continue;
+        const auto kind = unassignable_kind(*object);
+        // A member a metafunction already reported, as a `const` union
+        // alternative, is reported once.
+        const auto reported_at_member = std::ranges::any_of(diagnostics,
+            [&](const diagnostic& earlier) {
+                return earlier.span.begin.line == object->span.begin.line &&
+                    earlier.span.begin.column == object->span.begin.column;
+            });
+        if (kind.empty() || reported_at_member || !reported.insert(&*object).second) continue;
+        const auto name = "'" + object->name + "'";
+        auto origin = std::string{};
+        auto hint = std::string{" - write the functions explicitly"};
+        if (!function.generated_by.empty() ||
+            (from != type.members.end() && !from->generated_by.empty())) {
+            const auto& metafunction = !function.generated_by.empty() ? function.generated_by
+                                                                      : from->generated_by;
+            origin = " that @" + metafunction + " generates";
+            hint = " - @copy_constructible generates the copy and move constructors without "
+                   "the assignments";
+        }
+        else if (from != type.members.end()) {
+            const auto position = std::to_string(from->span.begin.line) + ":" +
+                std::to_string(from->span.begin.column);
+            origin = " generated from the operator= at " + position;
+            if (is_assignment(*from)) {
+                hint = " - leave it as it is with '" + object->name + " = _;' in that operator=";
+            }
+            else if (that_parameter(*from) != nullptr) {
+                hint = " - write 'operator=: (out this, move that) = { }' too, so that no "
+                       "assignment is generated";
+            }
+            else {
+                hint = " - write that assignment explicitly; it may leave " + name +
+                    " as it is with '" + object->name + " = _;'";
+            }
+        }
+        diagnostics.push_back({"generated-assignment-member", diagnostic_severity::error,
+            object->span,
+            name + " is " + std::string{kind} + ", so the '" + assignment_signature(function) +
+                "'" + origin + (kind == "const" ? " cannot assign it" : " cannot rebind it") +
+                hint});
+    }
+}
+
 // As upstream, each constructor and `operator=` assignment sets the bases and
 // data members in declaration order: from a leading `name = value;` (or
 // `Base = value;`) statement, else from `that` in a copy or move, else from the
@@ -1697,6 +1795,7 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
     for (const auto& member : type.members) {
         if (is_instance_object(member)) objects.push_back(&member);
     }
+    auto unassignable_reported = std::set<const ir_declaration*>{};
     for (auto& function : type.members) {
         if (function.kind != declaration_kind::function || !function.cpp1_body.empty()) {
             continue;
@@ -1824,15 +1923,15 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
                 if (is_assignment) {
                     // A data member a metafunction generated, such as a
                     // union's storage, is left to the functions it generated.
-                    // A parenthesized initializer becomes a typed temporary.
+                    // A member keeps its type, which a list or a grouped value
+                    // initializes.
                     const auto& value = object->body.source();
                     if (object->generated_by.empty()) {
                         check_hidden(*object);
                         initializers.push_back(is_base_member(*object)
                             ? ir_declaration::member_initializer{object->type.text, value, true}
-                            : ir_declaration::member_initializer{object->name,
-                                  value.starts_with('(')
-                                      ? typed_value_type(object->type.text) + " = " + value : value});
+                            : ir_declaration::member_initializer{object->name, value, false, {},
+                                                                 false, object->type});
                     }
                 }
                 else if (is_base_member(*object)) {
@@ -1915,6 +2014,9 @@ auto apply_member_initialization(ir_declaration& type, std::vector<diagnostic>& 
         }
         function.initializer_statements = initialized;
         target.insert(target.begin(), initializers.begin(), initializers.end());
+        if (is_assignment && function.is_generated) {
+            check_generated_assignment(type, function, unassignable_reported, diagnostics);
+        }
     }
 }
 

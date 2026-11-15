@@ -445,7 +445,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   from `-> T` is `return T{a, b};`, a default argument `x: T = (a, b)` or
   `= ()` is `T{a, b}` or `T{}`, in an `operator=` a member or base set from
   a list, by its declared initializer or a leading `m = (a, b);`, is assigned
-  `M{a, b}`. Elsewhere an assignment `v = (a, b)` or `v = ()` to a local,
+  `M{a, b}`, and one set by a declared initializer of one value
+  `m: M = (x)` is assigned `x` when `M` is assignable from it (so a
+  `std::atomic<int> = (4)` member is set), else `M{x}`
+  (`cpp2::impl::assign_braced`). Elsewhere an assignment `v = (a, b)` or `v = ()` to a local,
   parameter or member `v: T`, also as `this.v`, where `T` is a Cpp2 type, or
   an alias of one, with an `operator=` that takes `that` other than a move
   constructor `(out this, move that)`, or with no `operator=`, is
@@ -467,6 +470,15 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   A `@copyable` type has a copy assignment, so one that declares
   `(out this, that)` and a move function also declares `(inout this, that)`
   (`value-partially-copyable`).
+  A generated assignment sets every data member, so one that would assign
+  a `const` member or a member of type `cpp1_ref<T>` or `cpp1_rvalue_ref<T>`
+  is `generated-assignment-member` at the member, also in a type template,
+  naming the generated function. To do without it: beside
+  `(out this, that)` write `(out this, move that) = { }`, which keeps the
+  type unassignable; instead of `@value` use `@copy_constructible`; in a
+  written assignment that a move assignment is generated from, leave the
+  member with `m = _;`; a converting constructor's assignment can only be
+  written explicitly.
 
 ## Functions and parameters
 

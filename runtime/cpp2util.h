@@ -1615,6 +1615,21 @@ public:
 };
 
 
+//  Sets a member from the one value `x` of its default initializer `m: M = (x)`:
+//  `m = x` when `M` is assignable from `x`, else `m = M{x}`
+//
+template<typename M, typename X>
+constexpr auto assign_braced(M& m, X&& x) -> void
+{
+    if constexpr (std::is_assignable_v<M&, X&&>) {
+        m = CPP2_FORWARD(x);
+    }
+    else {
+        m = M{CPP2_FORWARD(x)};
+    }
+}
+
+
 } // impl
 
 

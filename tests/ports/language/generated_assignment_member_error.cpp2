@@ -1,0 +1,34 @@
+// Source: types.md "operator=": a generated assignment sets every data
+// member, so one that would assign a `const` member, or a reference member,
+// which Cpp1 would assign through rather than rebind, is reported at the
+// member, naming the generated function, with how to do without it: a copy
+// constructor `(out this, that)` generates no assignment when the move
+// constructor is written too, `@copy_constructible` generates the
+// constructors without the assignments, a written assignment may leave the
+// member, and a converting assignment can only be written explicitly.
+// expect-error: (15,5): error: 'k' is const, so the 'operator=: (inout this, that)' generated from the operator= at 16:5 cannot assign it - write 'operator=: (out this, move that) = { }' too, so that no assignment is generated
+// expect-error: (19,5): error: 'r' is a reference, so the 'operator=: (inout this, i: cpp1_ref<int>)' generated from the operator= at 20:5 cannot rebind it - write that assignment explicitly; it may leave 'r' as it is with 'r = _;'
+// expect-error: (23,5): error: 'k' is const, so the 'operator=: (inout this, that)' that @value generates cannot assign it - @copy_constructible generates the copy and move constructors without the assignments
+// expect-error: (26,5): error: 'k' is const, so the 'operator=: (inout this, x: T)' generated from the operator= at 27:5 cannot assign it - write that assignment explicitly; it may leave 'k' as it is with 'k = _;'
+// expect-error: (31,5): error: 'k' is const, so the 'operator=: (inout this, move that)' generated from the operator= at 32:5 cannot assign it - leave it as it is with 'k = _;' in that operator=
+copied: type = {
+    k: const int = 1;
+    operator=: (out this, that) = { }
+}
+referring: type = {
+    r: cpp1_ref<int>;
+    operator=: (out this, i: cpp1_ref<int>) = { r = i; }
+}
+valued: @value type = {
+    k: const int = 1;
+}
+converted: <T> type = {
+    k: const T = 1;
+    operator=: (out this, x: T) = { }
+}
+assigned: type = {
+    operator=: (out this, that) = { }
+    k: const int = 1;
+    operator=: (inout this, that) = { }
+}
+main: () = { }

@@ -3731,6 +3731,14 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                     render_statement_text(*source, expression_options_with_out) + "; ";
                 continue;
             }
+            // A member's default initializer `(x)` sets it as `m = x` when it is
+            // assignable from `x`, else as `m = M{x}`.
+            if (!assignment.is_base && !assignment.type.empty() && is_expression_list(text)) {
+                const auto braced = render_object_initializer(text, options);
+                that_assignments += "cpp2::impl::assign_braced(" + render_name(assignment.member) +
+                    ", " + braced.substr(1, braced.size() - 2) + "); ";
+                continue;
+            }
             const auto value = assignment.is_base && assignment.value == "that"
                 ? render_base_from_that(assignment)
                 : assignment.is_base && is_list
