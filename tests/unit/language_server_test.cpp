@@ -388,3 +388,23 @@ TEST_CASE("language server places a static local at its name", "[language-server
     REQUIRE(definition.found);
     CHECK(definition.span.begin.column == 51);
 }
+
+TEST_CASE("language server resolves each qualifier after a template argument list",
+          "[language-server][qualified][hunt]") {
+    const auto source = std::string{
+        "t: <T> type = { mode: @enum type = { a; b; } inner: type = { deeper: type = { k: int == 1; } } }\n"
+        "main: () = { _ = t<int>::mode::b; _ = t<int>::inner::deeper::k; }\n"};
+    cppfrontier::language_server server;
+    server.open_document({"file:///specialized.cpp2", 1, source});
+
+    const auto at = [&](std::uint32_t column) {
+        const auto definition = server.goto_definition("file:///specialized.cpp2", 1, {2, column});
+        return definition.found ? std::pair{definition.span.begin.line, definition.span.begin.column}
+                                : std::pair{0u, 0u};
+    };
+    CHECK(at(26) == std::pair{1u, 17u});  // mode
+    CHECK(at(32) == std::pair{1u, 41u});  // b
+    CHECK(at(47) == std::pair{1u, 46u});  // inner
+    CHECK(at(54) == std::pair{1u, 62u});  // deeper
+    CHECK(at(62) == std::pair{1u, 79u});  // k
+}

@@ -248,8 +248,9 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
                 references.push_back({found->symbol, value.span});
             }
             // Each qualifier of a name written without spaces, `a` and `a::b` in
-            // `a::b::c`, names what it names alone; its reference follows the name's.
-            if (!specialized && value.span.begin.line == value.span.end.line &&
+            // `a::b::c`, names what it names alone, or after a template argument
+            // list what it names there; its reference follows the name's.
+            if (value.span.begin.line == value.span.end.line &&
                 value.span.end.column - value.span.begin.column == value.text.size()) {
                 const auto at = [&](std::size_t offset) {
                     return source_position{value.span.begin.line,
@@ -258,7 +259,10 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
                 for (auto component = std::size_t{0}, separator = name.find("::");
                      separator != std::string_view::npos;
                      component = separator + 2, separator = name.find("::", component)) {
-                    const auto* qualifier = scopes.lookup(name.substr(0, separator), point);
+                    const auto qualified = name.substr(0, separator);
+                    const auto* qualifier = specialized
+                        ? *specialization_member(position, qualified, point)
+                        : scopes.lookup(qualified, point);
                     if (qualifier != nullptr) qualifier = scopes.resolve(*qualifier);
                     if (qualifier != nullptr && qualifier->symbol != invalid_symbol) {
                         references.push_back({qualifier->symbol, {at(component), at(separator)}});
