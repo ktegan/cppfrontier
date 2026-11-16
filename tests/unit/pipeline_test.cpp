@@ -4278,6 +4278,33 @@ TEST_CASE("a type does not move ahead past a #pragma", "[mixed][hunt]") {
     CHECK(cpp1.find("#pragma pack(pop)", push) > inner);
 }
 
+TEST_CASE("only the declarations in a GCC push_options or visibility push region are in it",
+          "[mixed][hunt]") {
+    const auto cpp1 = last_use_output(
+        "#pragma GCC push_options\n"
+        "#pragma GCC target(\"avx2\")\n"
+        "wide: () -> int = 1;\n"
+        "#pragma GCC pop_options\n"
+        "#pragma GCC visibility push(hidden)\n"
+        "hidden: () -> int = 2;\n"
+        "#pragma GCC visibility pop\n"
+        "plain: () -> int = 3;\n");
+    INFO(cpp1);
+    // Each piece is in the regions that enclose its declaration, and no other.
+    const auto in_region = [&](std::size_t at, std::string_view push, std::string_view pop) {
+        const auto open = cpp1.rfind(push, at);
+        return open != std::string::npos && cpp1.find(pop, open) > at;
+    };
+    for (const auto* name : {"auto wide()", "auto hidden()", "auto plain()"}) {
+        for (auto at = cpp1.find(name); at != std::string::npos; at = cpp1.find(name, at + 1)) {
+            CHECK(in_region(at, "#pragma GCC push_options", "#pragma GCC pop_options") ==
+                  (std::string_view{name} == "auto wide()"));
+            CHECK(in_region(at, "#pragma GCC visibility push(hidden)", "#pragma GCC visibility pop") ==
+                  (std::string_view{name} == "auto hidden()"));
+        }
+    }
+}
+
 TEST_CASE("a private module fragment is Cpp1", "[mixed][hunt]") {
     const auto fragment = last_use_output(
         "module;\n"
