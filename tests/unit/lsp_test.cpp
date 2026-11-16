@@ -451,3 +451,11 @@ TEST_CASE("LSP symbols of one long line that is not ASCII take linear time", "[l
     CHECK(range_of(*result.back().find("location")->find("range")) ==
           std::vector<double>{0, 94882, 0, 94898});
 }
+
+TEST_CASE("LSP reads a Content-Length with spaces and tabs around its value", "[lsp][hunt]") {
+    auto input = std::istringstream{"Content-Length:\t2 \t\r\n\r\n{}Content-Length:  2\r\n\r\n[]"};
+    CHECK(lsp::read_message(input) == "{}");
+    CHECK(lsp::read_message(input) == "[]");
+    auto blank = std::istringstream{"Content-Length: \t\r\n\r\n{}"};
+    CHECK_FALSE(lsp::read_message(blank).has_value());
+}

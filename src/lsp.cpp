@@ -122,8 +122,10 @@ auto read_message(std::istream& input) -> std::optional<std::string> {
         const auto colon = header.find(':');
         if (colon == std::string::npos) return std::nullopt;
         if (lower(std::string_view{header}.substr(0, colon)) != "content-length") continue;
+        // As in HTTP, spaces and tabs around the value are not part of it.
         auto value = std::string_view{header}.substr(colon + 1);
-        while (!value.empty() && value.front() == ' ') value.remove_prefix(1);
+        value.remove_prefix(std::min(value.find_first_not_of(" \t"), value.size()));
+        value.remove_suffix(value.size() - (value.find_last_not_of(" \t") + 1));
         auto parsed = std::size_t{0};
         const auto result = std::from_chars(value.data(), value.data() + value.size(), parsed);
         if (result.ec != std::errc{} || result.ptr != value.data() + value.size() ||
