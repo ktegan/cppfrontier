@@ -317,8 +317,10 @@ remove exception or RTTI syntax from user source.
   (`find_directive_regions`); regions that enclose all code, such as a
   header guard, enclose the generated declarations and the definitions.
   So a declaration may move ahead of an earlier one that needs it out of
-  its regions, when the regions at that point are a prefix of its own
-  (`crosses_directive` in `emit_program`), but not into a region, nor past
+  its regions (`crosses_directive` in `emit_program`); a region that holds the point
+  and not the declaration is left before it and entered again after it
+  (`suspend_regions`), unless a `#define`, `#undef` or `#include` in it
+  before the point may change its condition. None moves past
   a `#pragma` line that is no region's.
   Output follows upstream's phases: namespace-scope using-directives, after
   the namespaces they name (one that names a namespace alias or what a Cpp1

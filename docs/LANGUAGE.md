@@ -95,11 +95,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `std` and Cpp1 keywords, or an `#include` or import when it names anything
   not declared in Cpp2, as for a function declaration (see "Mixed Cpp1/Cpp2
   files" in UPSTREAM_AUDIT.md), a `#pragma` other than the directives of a
-  push region, which may change how what follows it is compiled, or a
+  push region, which may change how what follows it is compiled, or, when a
   branch of an `#if` or a `#pragma` push region (see "Conditional regions")
-  that holds the use and not the declaration. A declaration that moves out
-  of the branches and regions that hold it and not the use is emitted
-  inside copies of their directives, so it stays conditional. A namespace function
+  holds the use and not the declaration, a `#define`, `#undef` or
+  `#include` from its opening to the use, which may change its condition. A declaration that moves out of the branches and regions
+  that hold it and not the use is emitted inside copies of their directives,
+  so it stays conditional, and before those that hold the use and not it. A namespace function
   or object whose declaration names a later constant that stays after such a
   line is first declared at its definition, after it. A constant
   that evaluates what is defined after the types (a constexpr member function
@@ -125,7 +126,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   type or of a specialization, `J: type == J_t<int>;`, is declared ahead of
   the type definitions, as the type it names is, unless its value is an
   expression, `decltype(W())`, which needs that type complete, or names a
-  name that a using-declaration declares, which is emitted in place. Everywhere
+  name that a using-declaration declares, which is emitted in place. A
+  declaration holds whole the types it holds directly or as an argument of
+  `std::optional`, `std::variant`, `std::pair`, `std::tuple` or
+  `std::array`, not through a pointer or another template, so a type holding
+  `std::variant<a, b>` follows `a` and `b` when they name it only through
+  `std::shared_ptr`. Everywhere
   the order asks which types a declaration holds whole, an alias stands for
   the types it holds whole, through other aliases too: a type that holds
   `node: type == node_t<int>;` in a `std::variant` follows `node_t`, and a
@@ -240,7 +246,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   directly or through another type), a nested type that derives from or
   holds its enclosing type (which is defined after it), something declared
   later (also a word that first appears in a later Cpp1 line or directive,
-  other than its parameters, its locals and members after `.`), a function whose return type is deduced and that is not constexpr,
+  other than its parameters, its locals and members after `.`; an earlier
+  constant it names may name later constants and constexpr functions, which
+  are defined before that constant), a function whose return type is deduced and that is not constexpr,
   or a later constexpr member function in its outermost type whose return
   type is deduced or one that is defined after the types. One that names an
   alias of its outermost type defined after that type, outside a template, is
@@ -1533,8 +1541,12 @@ leaves open.
   moved ahead of an earlier one that needs it, out of the regions that do
   not hold that one, is emitted the same way, so `Outer: type = { public i:
   Inner = (); }` before `#if A` `Inner: type = { ... }` `#endif` compiles
-  when `A` is true, as without the `#if`; none moves into a region that does
-  not hold it, nor past a `#pragma` that is no region's. A copy's
+  when `A` is true, as without the `#if`. A region that holds the earlier
+  one and not the moved one is left before the moved one and entered again
+  after it by copies of its directives, so `Outer` in `#if 1` ... `#endif`
+  compiles too, unless a `#define`, `#undef` or `#include` from that region's
+  opening to the earlier one may change its condition.
+  None moves past a `#pragma` that is no region's. A copy's
   condition is evaluated where the copy is, so a `#define` or `#undef`
   between the two places can change its branch, as the `#define` of an
   `#ifndef` guard does when the guard does not enclose all code. Cpp1 lines

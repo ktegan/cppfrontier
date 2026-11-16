@@ -219,6 +219,12 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   before `inner: type`), and a nested type may derive from or hold its
   enclosing type, being defined after it (`struct expr::lit : public expr`);
   upstream emits nested types in source order and in place.
+- A type that holds a later type whole, directly or as an argument of
+  `std::optional`, `std::variant`, `std::pair`, `std::tuple` or
+  `std::array`, is defined after it, so `node` holding
+  `std::variant<alt, rep>` works before `alt` and `rep`, which hold it
+  through `std::shared_ptr` (`standard_holder_order` port); upstream
+  defines types in source order.
 - A file that begins with `module;` or a module declaration produces output
   that begins with `module;`, then the generated includes, the global module
   fragment, the module declaration and its imports (#1190, #1358).
@@ -826,7 +832,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A `+` or `-` of a pointer and a name declared with a class type, such as
   `p + s` for a `std::string s` or `s := :std::string = "x"`, is an
   operator call, not pointer arithmetic; upstream rejects `p + s`. A local
-  initialized with a typed value has its type, so `p := :*int = x&;` is a
+  declared `x := v` or `x: _ = v` and initialized with a typed value has its
+  type, so `p := :*int = x&;` is a
   pointer and `p++` is rejected; upstream accepts it. A pointer after `+`, `1 + p`, is
   pointer arithmetic after an integer literal or a name that is neither a
   pointer, of class type nor of a deduced type other than an integer
@@ -1432,7 +1439,8 @@ these differences.
   of a class template's specialization, such as `point_t<int>` or an alias
   of one, with a derivative template specialized with the same arguments,
   where upstream treats it as passive. So is a deduced local that constructs
-  one, `p := point()`, and a local of a qualified name such as `n::point`,
+  one, `p := point()`, a typed one that constructs its own type,
+  `p: point = point()`, which upstream rejects, and a local of a qualified name such as `n::point`,
   also through a namespace alias, which is diagnosed when the type is
   outside the scopes that enclose the `@autodiff` type. A qualified alias
   names its type from its own scope, so a local of `n::real` for

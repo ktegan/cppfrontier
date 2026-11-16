@@ -715,7 +715,10 @@ public:
     // `(arguments)` of a local of that type.
     auto constructed(const std::string& initializer)
         -> std::optional<std::pair<std::string, std::string>> {
-        const auto value = parse(initializer);
+        auto value = parse(initializer);
+        while (value && value->kind() == expression_kind::group && value->size() == 1) {
+            value = value->child(0);
+        }
         if (!value || !is_postfix(*value)) return std::nullopt;
         const auto form = flatten(*value);
         if (form.terms.size() != 1 || form.terms.front().op != "(") return std::nullopt;
@@ -2268,8 +2271,17 @@ private:
             ctx.error("AD: A deduced declaration requires an initializer: " + lhs);
             return;
         }
-        // `p := point()` declares a local of the type it constructs, and `q := p` or
-        // `q := make()` one of the Cpp2 type of the value.
+        // `p := point()` declares a local of the type it constructs, as `p: point =
+        // point()` does, and `q := p` or `q := make()` one of the Cpp2 type of the value.
+        const auto may_construct = type != "_" && has_initializer &&
+            (std::isalpha(static_cast<unsigned char>(initializer.front())) != 0 ||
+             initializer.front() == '_' || initializer.front() == '(') &&
+            initializer.back() == ')';
+        if (auto value = may_construct ? ctx.constructed(initializer) : std::nullopt;
+            value && ctx.resolve(type).declaration != nullptr &&
+            ctx.resolve(value->first).declaration == ctx.resolve(type).declaration) {
+            initializer = std::move(value->second);
+        }
         if (type == "_") {
             if (auto value = ctx.constructed(initializer)) {
                 std::tie(type, initializer) = std::move(*value);
