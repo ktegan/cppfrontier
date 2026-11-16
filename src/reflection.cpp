@@ -3500,11 +3500,14 @@ auto path_blocks(const std::vector<ir_declaration>& declarations,
 }
 
 // `text` with each unqualified name declared in a declaration of `path`, in
-// any of its `blocks`, qualified from the global namespace, as `::lib::Point`,
-// so it means the same outside `path`. The names `hidden` are not qualified.
+// any of its `blocks`, or at file scope, in `file_scope`, qualified from the
+// global namespace, as `::lib::Point` or `::Point`, so it means the same
+// outside `path`. The names `hidden` are not qualified.
 auto qualify_names(const std::string& text, const std::vector<const ir_declaration*>& path,
                    const std::vector<std::vector<const ir_declaration*>>& blocks,
+                   const std::vector<ir_declaration>& file_scope,
                    const std::vector<std::string>& hidden) -> std::string {
+    using members = std::vector<ir_declaration>;
     const auto parsed = parse_expression_text(text);
     auto result = std::string{};
     auto previous = std::string_view{};
@@ -3512,16 +3515,16 @@ auto qualify_names(const std::string& text, const std::vector<const ir_declarati
         result += token.leading;
         const auto qualifies = token.kind == expression_token_kind::identifier &&
             previous != "::" && previous != "." && std::ranges::find(hidden, token.text) == hidden.end();
-        // Whether `block` declares the name, or a using-declaration in it
-        // names it, or a using-directive in it names a namespace declared
-        // beside it that does, as qualified lookup in the block's namespace
-        // finds each of these. A constructor, named like its type, does not
-        // declare the type's name, which the enclosing scope declares.
-        const auto declares = [&](const auto& self, const ir_declaration* block,
-                                  const std::vector<const ir_declaration*>& siblings,
+        // Whether `block`, the members of a scope, declares the name, or a
+        // using-declaration in it names it, or a using-directive in it names
+        // a namespace declared in one of `siblings`, the blocks of that scope,
+        // that does, as qualified lookup in the scope finds each of these. A
+        // constructor, named like its type, does not declare the type's name,
+        // which the enclosing scope declares.
+        const auto declares = [&](const auto& self, const members& block,
+                                  const std::vector<const members*>& siblings,
                                   int depth) -> bool {
-            return std::any_of(block->members.begin(), block->members.end(),
-                               [&](const ir_declaration& member) {
+            return std::any_of(block.begin(), block.end(), [&](const ir_declaration& member) {
                 if (member.kind != declaration_kind::using_declaration) {
                     return member.name == token.text && !is_constructor(member);
                 }
@@ -3529,24 +3532,28 @@ auto qualify_names(const std::string& text, const std::vector<const ir_declarati
                 const auto nominated = member.using_name.substr(
                     0, member.using_name.size() - std::min<std::size_t>(3, member.using_name.size()));
                 if (!member.using_name.ends_with("::_") || depth > 8) return false;
-                return std::any_of(siblings.begin(), siblings.end(), [&](const auto* sibling) {
-                    return std::any_of(sibling->members.begin(), sibling->members.end(),
+                return std::any_of(siblings.begin(), siblings.end(), [&](const members* sibling) {
+                    return std::any_of(sibling->begin(), sibling->end(),
                                        [&](const ir_declaration& value) {
                         return value.kind == declaration_kind::namespace_node &&
                             value.alias.empty() && value.name == nominated &&
-                            self(self, &value, {&value}, depth + 1);
+                            self(self, value.members, {&value.members}, depth + 1);
                     });
                 });
             });
         };
-        for (auto scope = path.size(); qualifies && scope-- > 0;) {
-            if (std::any_of(blocks[scope].begin(), blocks[scope].end(), [&](const auto* block) {
-                    return declares(declares, block, blocks[scope], 0);
+        auto found = !qualifies;
+        for (auto scope = path.size(); !found && scope-- > 0;) {
+            auto siblings = std::vector<const members*>{};
+            for (const auto* block : blocks[scope]) siblings.push_back(&block->members);
+            if (std::any_of(siblings.begin(), siblings.end(), [&](const members* block) {
+                    return declares(declares, *block, siblings, 0);
                 })) {
                 result += qualified_name(std::span{path}.first(scope + 1)) + "::";
-                break;
+                found = true;
             }
         }
+        if (!found && declares(declares, file_scope, {&file_scope}, 0)) result += "::";
         result += token.text;
         previous = token.text;
     }
@@ -3555,13 +3562,14 @@ auto qualify_names(const std::string& text, const std::vector<const ir_declarati
 
 // The forwarding function `name: (this, params...) -> R = { return this.member.name(args...); }`
 // of `type` for `function` of `source`, the type of `member`, at `path`, whose
-// declarations' blocks are `blocks`. Its parameter and return types are
-// qualified to mean what they mean in `source`.
+// declarations' blocks are `blocks`, in a program whose file scope is
+// `file_scope`. Its parameter and return types are qualified to mean what
+// they mean in `source`.
 auto make_forwarding_function(const ir_declaration& type, std::string_view member,
                               const ir_declaration& function,
                               const std::vector<const ir_declaration*>& path,
-                              const std::vector<std::vector<const ir_declaration*>>& blocks)
-    -> ir_declaration {
+                              const std::vector<std::vector<const ir_declaration*>>& blocks,
+                              const std::vector<ir_declaration>& file_scope) -> ir_declaration {
     // `<T, Ts...>`, an unnamed template parameter by the name Cpp1 gives it.
     auto arguments = std::string{};
     for (std::size_t index = 0; index < function.template_parameters.size(); ++index) {
@@ -3589,7 +3597,7 @@ auto make_forwarding_function(const ir_declaration& type, std::string_view membe
     for (const auto& value : function.template_parameters) hidden.push_back(value.name);
     for (const auto& value : function.parameters) hidden.push_back(value.name);
     const auto qualify = [&](const std::string& text) {
-        return qualify_names(text, path, blocks, hidden);
+        return qualify_names(text, path, blocks, file_scope, hidden);
     };
     // A reparsed type takes `typename` where it names a member of a template
     // parameter in scope, of `type` or the function.
@@ -3756,7 +3764,8 @@ auto apply_delegate(metafunction_context& context) -> void {
             continue;
         }
         if (!named(forwarded, function.name)) forwarded.push_back(function.name);
-        pending.push_back(make_forwarding_function(type, member_name, function, path, blocks));
+        pending.push_back(make_forwarding_function(type, member_name, function, path, blocks,
+                                                   context.program.declarations));
     }
     for (auto& function : pending) add_member(context.program, type, std::move(function));
     context.delegated.insert(context.delegated.end(), forwarded.begin(), forwarded.end());

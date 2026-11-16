@@ -151,9 +151,10 @@ Any others name functions of the member's type.
   same way.
 - A name in a parameter type, the return type, a default value, a template
   parameter or the `requires` clause that names a declaration of the member
-  type's scopes, a type, namespace, alias, object, function or concept, is
-  qualified from the global namespace, as in `::lib::Counter::Kind` or
-  `::lib::Counter::start`, a template by its template parameters, as in
+  type's scopes, file scope included, a type, namespace, alias, object,
+  function or concept, is qualified from the global namespace, as in
+  `::lib::Counter::Kind`, `::lib::Counter::start` or `::Kind`, so that a
+  member of the delegating type does not hide it, a template by its template parameters, as in
   `::Stack<T>::Store::Size`, and so is one that a using-declaration in such a
   scope declares, or that a
   using-directive there brings from a namespace declared beside it,
@@ -193,6 +194,7 @@ Tests:
 [`delegate_generated_functions.cpp2`](../../tests/ports/experiments/delegate_generated_functions.cpp2),
 [`delegate_enclosing_namespaces.cpp2`](../../tests/ports/experiments/delegate_enclosing_namespaces.cpp2),
 [`delegate_template_scope.cpp2`](../../tests/ports/experiments/delegate_template_scope.cpp2),
+[`delegate_file_scope_names.cpp2`](../../tests/ports/experiments/delegate_file_scope_names.cpp2),
 [`delegate_error.cpp2`](../../tests/ports/experiments/delegate_error.cpp2),
 [`delegate_nested_in_template_error.cpp2`](../../tests/ports/experiments/delegate_nested_in_template_error.cpp2),
 [`experiment_delegate_test.cpp`](../../tests/unit/experiment_delegate_test.cpp).
