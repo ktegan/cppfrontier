@@ -1,9 +1,9 @@
 // Source: the #line mapping of a value on a later line than its statement
 // begins: a local's initializer, a deferred local's, `out` parameter's or
 // named return value's first assignment, a returned or discarded value, an
-// `if` or `while` condition and a call's first argument keep the line breaks
-// before them, so a failing check in the value reports the value's line.
-// Each `z(__LINE__, n)` is on line n.
+// `if` or `while` condition, a call's first argument and the arguments of a
+// UFCS chain's calls keep the line breaks before them, so a failing check in
+// the value reports the value's line. Each `z(__LINE__, n)` is on line n.
 failures: int = 0;
 z: (got: int, want: int) -> int = {
     if got != want { std::cout << "line " << want << " reported as " << got << "\n"; failures++; }
@@ -64,5 +64,10 @@ main: () = {
     x: int =
         z(__LINE__, 65);
     _ = x;
+    s: std::string = ();
+    _ = s.append("a")
+         .append(std::to_string(z(__LINE__, 69)))
+         .append(std::to_string(z(__LINE__, 70)))
+         .size();
     std::cout << "failures: " << failures << "\n";
 }

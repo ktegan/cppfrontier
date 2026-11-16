@@ -273,7 +273,8 @@ block, and an operator constraint's `static_assert` on a deduced object is on
 the object's line. A value on a later line than its statement
 begins, such as an initializer after `x :=`, a returned value after
 `return` or a UFCS call's first argument, keeps the line breaks before
-it.
+it; in UFCS, those after the object count, so each call of a chain that
+spans lines keeps its arguments on their line.
 A function expression's name in a text is followed by the line breaks the
 expression spans, which its lambda's lines replace, and text after a lambda
 whose line differs from the text's gets a `#line`; an unevaluated copy of an

@@ -2042,16 +2042,25 @@ private:
         return macro + "(" + name + ")(" + object + call_arguments(node, true) + ")";
     }
 
-    // The rendered arguments of call `node`, each after a comma if `leading`.
+    // The rendered arguments of call `node`, each after a comma if `leading`,
+    // as in UFCS, where they follow the object.
     auto call_arguments(const expression& node, bool leading) -> std::string {
         auto texts = render_children(node, {});
         const auto end = has_trailing_comma(node) ? node.last - 2 : node.last - 1;
-        if (node.children.size() <= 1) return {};
-        // A first argument on a later line than the call keeps the line breaks before it.
-        const auto before = this->leading(node.op + 1);
-        const auto breaks = before.find('\n') == std::string::npos
-            ? std::string{leading ? " " : ""} : before;
-        return (leading ? "," : "") + breaks + splice(node.op + 1, end, node.children, texts);
+        // A first argument on a later line than the call, or in UFCS than the
+        // object, keeps the line breaks before it.
+        auto before = std::string{};
+        for (auto index = leading ? node.children.front().children[0].last : node.op + 1;
+             index <= node.op + 1 && index < node.last; ++index) {
+            before += this->leading(index);
+        }
+        const auto last = before.rfind('\n');
+        const auto breaks = last == std::string::npos ? std::string{}
+            : std::string(static_cast<std::size_t>(std::ranges::count(before, '\n')), '\n') +
+                before.substr(last + 1);
+        if (node.children.size() <= 1) return breaks;
+        return (leading ? "," : "") + (breaks.empty() && leading ? " " : breaks) +
+            splice(node.op + 1, end, node.children, texts);
     }
 
     auto render_call(const expression& node) -> std::string {
