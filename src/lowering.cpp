@@ -5900,39 +5900,41 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     for (const auto& reference : input.references) {
         referenced.emplace(at(reference.span.begin), reference.symbol);
     }
-    // Each conditional directive by line: 1 for `#if`, `#ifdef` and `#ifndef`,
-    // 0 for `#elif` and `#else`, and -1 for `#endif`; and the `#pragma` lines.
-    auto conditionals = std::map<std::uint32_t, int>{};
+    // The conditional branches and `#pragma` push regions of the source, and
+    // the `#pragma` lines that enter or leave none of them.
+    const auto regions = find_directive_regions(source);
     auto pragmas = std::vector<std::uint32_t>{};
-    for (std::size_t index = 0; index < source.lines().size(); ++index) {
-        const auto name = directive_name(source, index);
-        const auto number = static_cast<std::uint32_t>(index + 1);
-        if (name == "if" || name == "ifdef" || name == "ifndef") conditionals.emplace(number, 1);
-        else if (name == "else" || name.starts_with("elif")) conditionals.emplace(number, 0);
-        else if (name == "endif") conditionals.emplace(number, -1);
-        else if (name == "pragma") pragmas.push_back(number);
+    {
+        auto region_lines = std::set<std::uint32_t>{};
+        for (const auto& region : regions.regions) {
+            region_lines.insert(region.line);
+            region_lines.insert(region.closing);
+        }
+        for (std::size_t index = 0; index < source.lines().size(); ++index) {
+            const auto number = static_cast<std::uint32_t>(index + 1);
+            if (directive_name(source, index) == "pragma" && !region_lines.contains(number)) {
+                pragmas.push_back(number);
+            }
+        }
     }
-    // Whether the lines from `from` to before `to` leave or enter a branch of
-    // a conditional directive, or hold a `#pragma`, such as `pack`, so that a
-    // declaration moved across them could change whether or how it is
-    // compiled.
+    // Whether a declaration at line `to` may not move to line `from`, before
+    // it: when `from` is not in the regions that enclose `to` or in fewer of
+    // them, or a `#pragma` between them, such as `pack`, could change how it
+    // is compiled. A declaration moved out of regions is emitted in copies of
+    // their directives.
     const auto crosses_directive = [&](std::uint32_t from, std::uint32_t to) {
         if (std::ranges::any_of(pragmas, [&](auto line) { return line >= from && line < to; })) {
             return true;
         }
-        auto depth = 0;
-        for (auto entry = conditionals.lower_bound(from);
-             entry != conditionals.end() && entry->first < to; ++entry) {
-            if (depth == 0 && entry->second <= 0) return true;
-            depth += entry->second;
-        }
-        return depth != 0;
+        const auto& outer = regions.chains[regions.line_chains[from - 1]];
+        const auto& inner = regions.chains[regions.line_chains[to - 1]];
+        return inner.size() < outer.size() || !std::equal(outer.begin(), outer.end(), inner.begin());
     };
     // Whether a Cpp1 line or directive from line `from` to before `to` may
     // declare or include what `declaration` names: a word of such a line other
     // than `std` and Cpp1 keywords, or, after an `#include` or import there,
-    // any name not declared in Cpp2. A `#pragma`, or a conditional directive
-    // that the two lines are not both inside or outside of, counts too.
+    // any name not declared in Cpp2. A move `crosses_directive` blocks counts
+    // too.
     const auto cpp1_between = [&](std::uint32_t from, std::uint32_t to,
                                   const ir_declaration& declaration) {
         if (crosses_directive(from, to)) return true;
@@ -7263,11 +7265,9 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     auto emit_line = [&](std::uint32_t line_number, line_text text, std::uint32_t end_line = 0) {
         output.add_line(line_number, std::move(text), end_line);
     };
-    // The conditional branches and `#pragma` push regions of the source. Each
-    // piece of a declaration emitted where the copied source lines do not put
-    // it in the regions that enclose the declaration is emitted in them,
+    // Each piece of a declaration emitted where the copied source lines do not
+    // put it in the regions that enclose the declaration is emitted in them,
     // entered and left by copies of their directives.
-    const auto regions = find_directive_regions(source);
     const auto code_begin = code_begin_index(source);
     const auto top_index = prologue ? prologue->end : code_begin;
     // The regions that enclose every declaration, as a header guard does.

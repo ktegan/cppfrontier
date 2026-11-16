@@ -1,0 +1,14 @@
+// Source: LANGUAGE.md "`#if` branches": a declaration does not move into a
+// conditional branch it is not in: `depth`, in the `#else` branch, stays
+// after `Probe`, which names it in the sibling `#if` branch that is not
+// taken, where it would not be compiled.
+#include <iostream>
+#define WITH_PROBE 0
+#if WITH_PROBE
+Probe: type = { public d: int = depth; }
+#else
+depth: int == 4;
+#endif
+main: () = {
+    std::cout << depth << "\n";
+}
