@@ -4263,8 +4263,9 @@ TEST_CASE("a module unit keeps its module declaration ahead of generated code",
     CHECK(plain.find("module foo;") < plain.find("auto f() -> int;"));
 }
 
-TEST_CASE("a type does not move ahead past a #pragma", "[mixed][hunt]") {
-    // Moved before `Outer`, `Inner` would leave the `pack` region.
+TEST_CASE("a type moves ahead out of a #pragma push region but not past another #pragma",
+          "[mixed][hunt]") {
+    // `Inner` moves before `Outer` in a copy of the `pack` region.
     const auto cpp1 = last_use_output(
         "Outer: type = { public i: Inner = (); }\n"
         "#pragma pack(push, 1)\n"
@@ -4273,9 +4274,17 @@ TEST_CASE("a type does not move ahead past a #pragma", "[mixed][hunt]") {
     INFO(cpp1);
     const auto inner = cpp1.find("struct Inner {");
     REQUIRE(inner != std::string::npos);
+    CHECK(inner < cpp1.find("struct Outer {"));
     const auto push = cpp1.rfind("#pragma pack(push, 1)", inner);
     REQUIRE(push != std::string::npos);
     CHECK(cpp1.find("#pragma pack(pop)", push) > inner);
+    // A `#pragma` that is no region's, between them, keeps `Inner` after it.
+    const auto pragma = last_use_output(
+        "Outer: type = { public i: Inner = (); }\n"
+        "#pragma pack(1)\n"
+        "Inner: type = { public c: char = 'a'; public x: int = 1; }\n");
+    INFO(pragma);
+    CHECK(pragma.find("#pragma pack(1)") < pragma.find("struct Inner {"));
 }
 
 TEST_CASE("only the declarations in a GCC push_options or visibility push region are in it",

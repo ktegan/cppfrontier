@@ -94,9 +94,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   directive that may declare it: one holding a word it names other than
   `std` and Cpp1 keywords, or an `#include` or import when it names anything
   not declared in Cpp2, as for a function declaration (see "Mixed Cpp1/Cpp2
-  files" in UPSTREAM_AUDIT.md), a `#pragma`, which may change how what follows
-  it is compiled, or a conditional directive (`#if`, `#elif`, `#else`,
-  `#endif`) whose branch holds only one of the two. A namespace function
+  files" in UPSTREAM_AUDIT.md), a `#pragma` other than the directives of a
+  push region, which may change how what follows it is compiled, or a
+  branch of an `#if` or a `#pragma` push region (see "Conditional regions")
+  that holds the use and not the declaration. A declaration that moves out
+  of the branches and regions that hold it and not the use is emitted
+  inside copies of their directives, so it stays conditional. A namespace function
   or object whose declaration names a later constant that stays after such a
   line is first declared at its definition, after it. A constant
   that evaluates what is defined after the types (a constexpr member function
@@ -1484,7 +1487,12 @@ leaves open.
   directives of an `#if` group through its branch's, and a push with the
   `#pragma` lines of its kind directly in it before the declaration, such as
   `#pragma GCC diagnostic ignored "-Wx"`. So `#if 1 f #else f #endif` defines
-  one `f`, and `#ifdef UNDEFINED g #endif` declares no `g`. A copy's
+  one `f`, and `#ifdef UNDEFINED g #endif` declares no `g`. A declaration
+  moved ahead of an earlier one that needs it, out of the regions that do
+  not hold that one, is emitted the same way, so `Outer: type = { public i:
+  Inner = (); }` before `#if A` `Inner: type = { ... }` `#endif` compiles
+  when `A` is true, as without the `#if`; none moves into a region that does
+  not hold it, nor past a `#pragma` that is no region's. A copy's
   condition is evaluated where the copy is, so a `#define` or `#undef`
   between the two places can change its branch, as the `#define` of an
   `#ifndef` guard does when the guard does not enclose all code. Cpp1 lines
