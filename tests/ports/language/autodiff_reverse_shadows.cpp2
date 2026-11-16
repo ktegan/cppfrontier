@@ -1,0 +1,66 @@
+// Source: written for cppfrontier. Reverse-mode @autodiff of locals that a
+// nested block declares with the name of an outer variable, which the
+// enclosing block or branch assigns: the primal pass saves the outer
+// variable, which the shadowing local does not hide outside its own block.
+// The adjoints are checked against central finite differences.
+#include <cmath>
+#include <iostream>
+
+rv: @autodiff<"reverse"> type = {
+    branch: (x: double, y: double) -> (r: double) = {
+        a := x * y;
+        b: double = 0.0;
+        if a > 0.3 {
+            if y > 0.5 { b = a * y; } else { b = a; { a := b * x; b = a * a; } }
+            a = a * b;
+        } else {
+            b = a;
+        }
+        r = a + b;
+    }
+    nested: (x: double, y: double) -> (r: double) = {
+        a := x;
+        {
+            { a := y; a = a * x; r = a; }
+            a = a * y;
+            { { a := y * x; a = a * a; r = r + a; } }
+        }
+        r = r * a;
+    }
+    param: (copy x: double, y: double) -> (r: double) = {
+        if y > 0.5 { { x := y * y; r = x; } x = x * y; } else { r = 0.0; }
+        r = r + x * x;
+    }
+    later: (x: double, y: double) -> (r: double) = {
+        t: double;
+        { t := x * y; r = t; }
+        { t = y * y; t = t * x; }
+        r = r + t;
+    }
+}
+
+check: (name: std::string, f: *(a: double, b: double) -> double,
+        f_b: *(a: double, inout a_b: double, b: double, inout b_b: double, inout r_b: double)
+            -> double) = {
+    h := 1e-6;
+    for (0.7, 1.9, -0.4) do (x) {
+        for (0.2, 0.8) do (y) {
+            fd_x := (f(x + h, y) - f(x - h, y)) / (2.0 * h);
+            fd_y := (f(x, y + h) - f(x, y - h)) / (2.0 * h);
+            x_b := 0.0;
+            y_b := 0.0;
+            r_b := 1.0;
+            _ = f_b(x, x_b, y, y_b, r_b);
+            _ = r_b;
+            std::cout << (std::abs(x_b - fd_x) < 1e-5) << (std::abs(y_b - fd_y) < 1e-5) << " ";
+        }
+    }
+    std::cout << name << "\n";
+}
+
+main: () = {
+    check("branch", rv::branch, rv::branch_b);
+    check("nested", rv::nested, rv::nested_b);
+    check("param", rv::param, rv::param_b);
+    check("later", rv::later, rv::later_b);
+}

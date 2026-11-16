@@ -1416,7 +1416,9 @@ these differences.
   pass (a block saves only the variables declared before it that hold a value) and leaves the
   returned values, `inout` and `out` parameters and members with the values
   the function gives them, a forward derivative initializes an `out`
-  parameter before its derivative, in forward mode a `return` before the end of the function returns,
+  parameter, and a local declared without a value, before its derivative, a
+  call's `out` or `move` argument passes its derivative the same way, in forward mode a `return` before the end of the function returns
+  and a `break` or `continue`, also one naming an outer loop, jumps (upstream drops both),
   and a generated temporary and its derivative have the types of their values, so an `int`
   subexpression is not narrowed to `double`.
   A loop's `next` expression with an active value, `next y = y * x`, is an
@@ -1462,10 +1464,15 @@ these differences.
   `b := x > y`, is passive, where upstream generates `r_d = ;`, reports that
   relational expressions are not handled, or
   computes `x * (n + 1)` as `x * n + 1`.
+  A local `==` constant is passive, where upstream cannot find it.
   A function whose body is an expression, `= x * x;`, is differentiated as
   `{ return x * x; }`.
+  A named return's initializer, `-> (r: double = x * x)`, is differentiated
+  as an assignment where the body begins, where upstream drops it.
   A passive argument of a called function's active parameter, such as `2`
-  for a `double`, passes a copy with a zero derivative.
+  for a `double`, passes a copy with a zero derivative. A call that omits an
+  argument with a default passes the default, as the derivative's parameters
+  have none, where upstream's call omits it and does not compile.
   A call of a function the program declares with the name of a special
   function, such as `sin`, is differentiated as that function.
   A function with an unnamed return cannot declare `r`, the name of its
