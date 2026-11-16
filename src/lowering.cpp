@@ -1763,7 +1763,7 @@ auto render_bound_while(const statement& statement,
 
 // A let-else declaration (experiment `let-else`): the value held in a
 // reference, the `else` block run unless it is a `T`, then `declared`, the
-// names, as references to `value as T`.
+// names, as references to `value as T`, on the statement's line.
 auto render_let_else(const statement& statement, const parsed_expression& initializer,
                      const statement_list& else_body, const std::string& declared,
                      const cpp1_expression_options& initializer_options, line_text& output,
@@ -1773,13 +1773,14 @@ auto render_let_else(const statement& statement, const parsed_expression& initia
     const auto name = std::string{generated_name_prefix} + "let_" + generated_suffix(statement);
     const auto parts = render_cpp1_let_else(initializer, initializer_options, name);
     output += indent + take_try_hoists(initializer_options) + "auto&& " + name + " = " +
-        parts.subject + ";\n";
+        breaks_before(statement, initializer) + parts.subject + ";\n";
     output += indent + "if (!" + parts.test + ") {\n";
     auto else_options = expression_options;
     for (const auto& nested : else_body) {
         render_statement(*nested, output, depth + 1, else_options, loop);
     }
     output += indent + "}\n";
+    place_on_line(expression_options, output, statement);
     output += indent + declared + " = " + parts.bindings + ";\n";
 }
 

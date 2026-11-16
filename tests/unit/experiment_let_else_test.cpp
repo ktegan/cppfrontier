@@ -53,6 +53,7 @@ TEST_CASE("let-else lowers to a test of a held value", "[experiments][let-else]"
         "#line 2\n"
         "        return 0;\n"
         "    }\n"
+        "#line 2\n"
         "    auto&& n = cpp2::impl::as<int>(__cpp2_let_2_5);\n"));
     CHECK(contains(result, "    return CPP2_FORWARD(n);\n"));
 }
