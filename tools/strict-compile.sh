@@ -99,6 +99,7 @@ ports/language/autodiff_reopened_namespace -Wunused-but-set-variable clang++: @a
 ports/language/autodiff_file_scope -Wunused-variable: @autodiff's reverse mode declares an adjoint for each temporary, as upstream's does
 ports/language/autodiff_reverse_branches -Wunused-variable: @autodiff's reverse mode declares an adjoint for each temporary, as upstream's does
 ports/language/autodiff_reverse_blocks -Wunused-variable: @autodiff's reverse mode declares an adjoint for each local of a block in its primal pass
+ports/language/autodiff_passive_returns -Wunused-parameter: a passive return value's derivative reads no derivative of a parameter
 ports/language/autodiff_file_scope -Wunused-parameter: @autodiff gives a member's derivative a `this_d` parameter, as upstream's does
 EOF
 )

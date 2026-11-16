@@ -1255,6 +1255,15 @@ public:
                         rws_expr, type, ctx.get_fwd_ad_type(type), ctx.get_rws_ad_type(type));
     }
 
+    // A temporary of the type of its value and of its derivative's, which `int` operands
+    // keep, where a `double` would not take them without narrowing. A zero derivative
+    // `()` has the active type.
+    auto gen_declaration(const std::string& lhs) -> void {
+        const auto zero = fwd_expr.empty() || fwd_expr == "()";
+        gen_declaration(lhs, lhs + ctx.fwd_suffix, lhs + ctx.rws_suffix, primal_expr, fwd_expr,
+                        rws_expr, "", zero ? ctx.get_fwd_ad_type("double") : "", "");
+    }
+
     auto append(const expression_handler& other) -> void { diff.append(other.diff); }
 
     auto handle_expression_list(node call) -> std::vector<names> {
@@ -1297,7 +1306,7 @@ public:
             auto handler = expression_handler{ctx};
             handler.traverse(term);
             const auto temporary = ctx.gen_temporary();
-            handler.gen_declaration(temporary, "double");
+            handler.gen_declaration(temporary);
             append(handler);
             return {temporary, temporary + ctx.fwd_suffix, temporary + ctx.rws_suffix, true};
         }
@@ -1401,7 +1410,7 @@ public:
             handler.primal_expr = arg.primal;
             handler.rws_expr = arg.rws + " += _rb_;\n";
             const auto temporary = ctx.gen_temporary();
-            handler.gen_declaration(temporary, "double");
+            handler.gen_declaration(temporary);
             append(handler);
             arg = {temporary, temporary + ctx.fwd_suffix, temporary + ctx.rws_suffix, true};
         }
