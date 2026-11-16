@@ -175,7 +175,8 @@ EOF
   export UBSAN_OPTIONS=log_path=$OUT/log/ubsan:print_stacktrace=1
   (cd "$BUILD" && timeout 2400 ctest -LE 'corpus|ports|scaling' -j "${JOBS:-4}" --timeout 1200) \
     > ctest.txt 2>&1
-  sed -n 's/^ *[0-9]* - \(.*\) (.*)$/\1/p' ctest.txt > failed.txt
+  # ctest indents each failing test with a tab.
+  sed -n 's/^[[:space:]]*[0-9]* - \(.*\) (.*)$/\1/p' ctest.txt > failed.txt
   grep -h ': warning:' log/cc-?????? 2> /dev/null | sed -E 's/^[^:]*\/([^/:]+):[0-9:]+: /\1: /' |
     sort | uniq -c | sort -rn > warnings.txt
   grep -lE "$SANITIZER_REPORT" log/asan* log/ubsan* 2> /dev/null > sanitizer.txt
