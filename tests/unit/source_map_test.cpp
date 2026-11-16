@@ -346,3 +346,37 @@ TEST_CASE("a function with named returns is declared on its source line", "[sour
     CHECK(lines_of("auto A::g(") == std::vector<std::uint32_t>{6});
     check_source_map("named returns", 8, result, translate(source, false));
 }
+
+TEST_CASE("the members generated in a type body are on the type's line", "[source-map][hunt]") {
+    const auto source = std::string{
+        "thing: type = {\n"            // 1
+        "    public v: int = 0;\n"     // 2
+        "}\n"                          // 3
+        "point: @value type = {\n"     // 4
+        "    public t: int = 0;\n"     // 5
+        "}\n"                          // 6
+        "main: () = {\n"               // 7
+        "    p: point = ();\n"         // 8
+        "}\n"};                        // 9
+    const auto result = translate(source, true);
+    REQUIRE_FALSE(result.has_errors());
+    const auto lines = split_lines(result.cpp1);
+    const auto lines_of = [&](std::string_view text) {
+        auto found = std::vector<std::uint32_t>{};
+        for (const auto& [generated, original] : result.source_map) {
+            if (lines[generated.line - 1].find(text) != std::string_view::npos) {
+                found.push_back(original.line);
+            }
+        }
+        return found;
+    };
+    CHECK(lines_of("thing() = default;") == std::vector<std::uint32_t>{1});
+    CHECK(lines_of("thing(thing const&) = delete;") == std::vector<std::uint32_t>{1});
+    CHECK(lines_of("auto operator=(thing const&)") == std::vector<std::uint32_t>{1});
+    CHECK(lines_of("int t {0};") == std::vector<std::uint32_t>{5});
+    CHECK(lines_of("operator<=>") == std::vector<std::uint32_t>{4});
+    CHECK(lines_of("point() = default;") == std::vector<std::uint32_t>{4});
+    CHECK(lines_of("point::point([[maybe_unused]] point&& that)") == std::vector<std::uint32_t>{4});
+    CHECK(lines_of("point p {};") == std::vector<std::uint32_t>{8});
+    check_source_map("generated members", 9, result, translate(source, false));
+}

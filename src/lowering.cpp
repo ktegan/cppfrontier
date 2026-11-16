@@ -4231,7 +4231,9 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         // that is still ahead, else with a `#line` if it is after the previous
         // member's line. A written member shares the line the output is on; a
         // generated one, made by a metafunction or with the type's span, begins
-        // a new line. The type begins after its base helpers, one per line.
+        // a new line on its source line, with a `#line` back to it, except that a
+        // generated data member on that line shares it. The type begins after
+        // its base helpers, one per line.
         auto lines = lowering_detail::line_counter{declaration.span.begin.line +
             static_cast<std::uint32_t>(std::count_if(
                 declaration.members.begin(), declaration.members.end(),
@@ -4247,7 +4249,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             if (target > line) {
                 fields += std::string(target - line, '\n');
             }
-            else if (target > previous) {
+            else if (target > previous || (generated && (target < line || same_line != " "))) {
                 fields += "\n";
                 fields.begin_line(target);
             }
