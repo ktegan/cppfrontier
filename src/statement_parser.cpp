@@ -995,7 +995,9 @@ auto block_parser::flush() -> void {
     }
     if (has_source && context.diagnostic_count() == reported) {
         auto current = std::make_unique<statement>(kind);
-        current->span = span;
+        // A declaration is at its name, after any `static`.
+        current->span = kind == statement_kind::declaration_statement
+            ? tokens[prefix.name].span : span;
         if (kind == statement_kind::declaration_statement) {
             current->as<statement::declaration_form>() = {std::move(text), std::move(declaration)};
         }

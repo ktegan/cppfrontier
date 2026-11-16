@@ -373,3 +373,18 @@ TEST_CASE("language server resolves a member of that", "[language-server][types]
     CHECK(definition.span.begin.line == 2);
     CHECK(definition.span.begin.column == 5);
 }
+
+TEST_CASE("language server places a static local at its name", "[language-server][hunt]") {
+    const auto source = std::string{
+        "next: () -> int = { static count: int = 0; static step := 2; count += step; return count; }\n"};
+    cppfrontier::language_server server;
+    const auto symbols = server.open_document({"file:///static.cpp2", 1, source});
+    REQUIRE(symbols.symbols.size() == 3);
+    CHECK(symbols.symbols[1].name == "count");
+    CHECK(symbols.symbols[1].span.begin.column == 28);
+    CHECK(symbols.symbols[2].name == "step");
+    CHECK(symbols.symbols[2].span.begin.column == 51);
+    const auto definition = server.goto_definition("file:///static.cpp2", 1, {1, 72});
+    REQUIRE(definition.found);
+    CHECK(definition.span.begin.column == 51);
+}
