@@ -41,8 +41,8 @@ TEST_CASE("@regex replaces regex members with generated matchers", "[regex]") {
     CHECK(result.cpp1.find("cpp2::regex::regular_expression<char, regex_no_case_matcher<char>> "
                            "regex_no_case {};") != std::string::npos);
     CHECK(result.cpp1.find("match_context<CharT, Iter, 3>") != std::string::npos);
-    CHECK(result.cpp1.find("return R\"((\\w+) (\\w+))\";") != std::string::npos);
-    CHECK(result.cpp1.find("return R\"(/(ab)+/i)\";") != std::string::npos);
+    CHECK(result.cpp1.find("return std::string(\"(\\\\w+) (\\\\w+)\", 11u);") != std::string::npos);
+    CHECK(result.cpp1.find("return std::string(\"/(ab)+/i\", 8u);") != std::string::npos);
     CHECK(result.cpp1.find("int other {1};") != std::string::npos);
 }
 
@@ -534,4 +534,85 @@ TEST_CASE("@regex reads an escape's argument without skipping x-mode whitespace"
     CHECK(message("/(?<n>a)\\k <n>/x").ends_with("Group escape has wrong operator."));
     CHECK_FALSE(message("/(a)\\g {1}/x").empty());
     CHECK(message("/\\x41 \\x{ 41 } \\o{ 101 } (?<n>a) \\k<n> \\g{ 1 } \\g1/x").empty());
+}
+
+TEST_CASE("@regex rejects a pattern that holds a string interpolation",
+          "[regex][diagnostics][hunt]") {
+    const auto expected = std::string{"a regular expression cannot hold a string interpolation "
+        "'(...)$' - write a pattern that holds ')$' as a raw string literal R\"(...)\""};
+    for (const auto* initializer : {"\"^(ab)$\"", "\"a(b)$c\"", "$R\"(^(ab)$)\""}) {
+        INFO(initializer);
+        const auto result = cppfrontier::translator{}.translate_source(
+            std::string{"t: @regex type = {\n    regex := "} + initializer + ";\n}\n");
+        REQUIRE(result.diagnostics.size() == 1);
+        CHECK(result.diagnostics.front().message == expected);
+        CHECK(result.diagnostics.front().span.begin.line == 2);
+    }
+    CHECK(cppfrontier::translator{}.translate_source(
+        "t: @regex type = { regex := R\"(^(ab)$)\"; regex_2 := \"^a(b)c$\"; }\n")
+              .diagnostics.empty());
+}
+
+TEST_CASE("@regex matches and prints a NUL or CR that a decoded pattern holds",
+          "[regex][runtime][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "m: @regex type = {\n"
+        "    regex_nul := \"a\\0b\";\n"
+        "    regex_class := \"[\\0]+\";\n"
+        "    regex_cr := \"a\\rb\";\n"
+        "    regex_quote := \"\\\\)cpp2\\\"\";\n"
+        "}\n"
+        "main: () -> int = {\n"
+        "    v: m = ();\n"
+        "    nul: std::string = (\"a_b\");\n"
+        "    nul[1] = '\\0';\n"
+        "    if !v.regex_nul.match(nul).matched { return 1; }\n"
+        "    if v.regex_nul.match(\"a\").matched { return 2; }\n"
+        "    if v.regex_class.search(nul).group_start(0) != 1 { return 3; }\n"
+        "    if v.regex_nul.to_string() != nul { return 4; }\n"
+        "    if v.regex_cr.to_string() != \"a\\rb\" || !v.regex_cr.match(\"a\\rb\").matched { return 5; }\n"
+        "    if v.regex_quote.to_string() != \"\\\\)cpp2\\\"\" { return 6; }\n"
+        "    return 0;\n"
+        "}\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    REQUIRE_FALSE(result.has_errors());
+    const auto run = run_program(result.cpp1, "regex-nul-cr");
+    INFO(run.output);
+    REQUIRE_FALSE(run.timed_out);
+    CHECK(run.exit_status == 0);
+}
+
+TEST_CASE("a CRLF is an LF, also in a raw string literal and a @regex pattern",
+          "[source][model][hunt]") {
+    const auto text = std::string{
+        "R: @regex type = {\r\n    regex := R\"(a\r\nb)\";\r\n}\r\n"
+        "f: () -> int = (\r\n    :() -> int = { return 1; }\r\n)();\r\n"
+        "main: () -> int = {\r\n    r: R = ();\r\n    s: std::string = R\"(a\r\nb)\";\r\n"
+        "    if s.size() != 3 || !r.regex.match(s).matched { return 1; }\r\n"
+        "    if r.regex.to_string() != s { return 2; }\r\n    return f() - 1;\r\n}\r\n"};
+    auto lf = text;
+    std::erase(lf, '\r');
+    const auto result = cppfrontier::translator{}.translate_source(text);
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    REQUIRE_FALSE(result.has_errors());
+    CHECK(result.cpp1 == cppfrontier::translator{}.translate_source(lf).cpp1);
+    CHECK(result.cpp1.find('\r') == std::string::npos);
+    const auto run = run_program(result.cpp1, "crlf-raw-string");
+    INFO(run.output);
+    REQUIRE_FALSE(run.timed_out);
+    CHECK(run.exit_status == 0);
+}
+
+TEST_CASE("@regex writes a pattern's control characters as escapes in a message",
+          "[regex][diagnostics][hunt]") {
+    const auto message = [](const std::string& initializer) {
+        const auto result = cppfrontier::translator{}.translate_source(
+            "t: @regex type = {\n    regex := " + initializer + ";\n}\n");
+        return result.diagnostics.empty() ? std::string{} : result.diagnostics.front().message;
+    };
+    CHECK(message("\"/a # c\\n\\t(\\x01/x\"") ==
+          "Error during parsing of regex 'a # c\\n\\t(\\x01' at position '9': Group without "
+          "closing bracket.");
+    CHECK(message("R\"(a\n(b)\"") ==
+          "Error during parsing of regex 'a\\n(b' at position '4': Group without closing bracket.");
 }

@@ -68,13 +68,14 @@ auto symbol_kind(declaration_kind kind) -> int {
     return 13;
 }
 
+// The lines of `text`, each ended by an LF, a CRLF or a CR, as the translator reads them.
 auto split_lines(std::string_view text) -> std::vector<std::string> {
     auto lines = std::vector<std::string>{};
     for (;;) {
-        const auto newline = text.find('\n');
+        const auto newline = text.find_first_of("\r\n");
         lines.emplace_back(text.substr(0, newline));
         if (newline == std::string_view::npos) break;
-        text.remove_prefix(newline + 1);
+        text.remove_prefix(newline + (text.substr(newline).starts_with("\r\n") ? 2 : 1));
     }
     return lines;
 }

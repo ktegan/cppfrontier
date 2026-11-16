@@ -476,7 +476,7 @@ TEST_CASE("a CR that no LF follows ends a line", "[source][model]") {
     CHECK(source.lines()[0].category == cppfrontier::source_category::comment);
     CHECK(source.lines()[1].category == cppfrontier::source_category::cpp2);
     CHECK(source.lines()[3].text == "    _ = x;");
-    CHECK(source.data().size() == text.size());
+    CHECK(source.data() == "// comment\nmain: () = {\n    x := 1; // x\n    _ = x;\n}\n");
     const auto result = cppfrontier::translator{}.translate_source(text);
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE_FALSE(result.has_errors());
