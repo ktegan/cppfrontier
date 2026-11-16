@@ -732,6 +732,8 @@ struct initialization_access final {
     bool out_argument = false;
     // An `out` argument that is evaluated on some paths only, and so does not initialize.
     bool conditional_out = false;
+    // An assignment or `out` argument is in a for-comprehension's guard or value.
+    bool repeated = false;
     bool read = false;
     // The token of the first assignment or `out` argument.
     std::size_t position = std::numeric_limits<std::size_t>::max();
@@ -761,6 +763,10 @@ auto initialization_access_of(const std::vector<local_use>& uses, const expressi
         if (use.role == mention_role::out) outs.push_back(&use);
     }
     for (const auto& use : uses) {
+        if (use.repeated &&
+            (use.role == mention_role::assigned || use.role == mention_role::out)) {
+            result.repeated = true;
+        }
         if (use.role == mention_role::assigned && !result.assignment && !result.read) {
             result.assignment = true;
             result.assigned = use.token;
@@ -1527,7 +1533,13 @@ auto analyze_initialization(const statement& statement, const parsed_expression&
             access.read_at(access.position);
         }
         const auto read_at = access.read_span().value_or(at(access.read_position));
-        if (access.assignment || access.out_argument) {
+        if (access.repeated && local.initialization != initialization_state::initialized &&
+            (access.assignment || access.out_argument || access.conditional_out)) {
+            report_once(local, context.diagnostics, "initialization-in-loop", at(access.position),
+                described(local) + " cannot be initialized inside a comprehension, whose guard "
+                "and value are evaluated once per element");
+        }
+        else if (access.assignment || access.out_argument) {
             if (loop_depth > local.loop_depth) {
                 report_once(local, context.diagnostics, "initialization-in-loop", at(access.position),
                     described(local) + " cannot be initialized inside a loop");

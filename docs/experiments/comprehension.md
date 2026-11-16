@@ -155,8 +155,9 @@ a variable.
 - The guard and value are evaluated once per element, so a `move` there of
   a name declared outside the comprehension is `move-in-loop` (experiment
   [`use-after-move`](use-after-move.md)), and passing on a `@linear` value
-  declared outside it is `linear-consumed-twice`. The range is evaluated
-  once and may be moved.
+  declared outside it is `linear-consumed-twice`. Initializing a local
+  declared outside it there, by assignment or as an `out` argument, is
+  `initialization-in-loop`. The range is evaluated once and may be moved.
 - Nothing inside a comprehension is moved from at a last use, since the
   view may run later. A local or statement parameter whose initializer
   holds a comprehension, or names one that does, also through a capture,
