@@ -1402,9 +1402,16 @@ constexpr auto Typeid( [[maybe_unused]] auto&& x ) -> decltype(auto) {
 struct {
     template<typename T>
     [[nodiscard]] auto cpp2_new(auto&& ...args) const -> std::unique_ptr<T> {
+        //  One value that is already a `T`, or of a class derived from `T`,
+        //  is copied or moved, as `braced` does: `T{x}` would take it as the
+        //  one element of an initializer_list constructor
+        if constexpr (sizeof...(args) == 1 &&
+                      (std::is_base_of_v<std::remove_cv_t<T>, CPP2_TYPEOF(args)> && ...)) {
+            return std::unique_ptr<T>( new T(CPP2_FORWARD(args)...) );
+        }
         //  Prefer { } to ( ) so that initializing a vector<int> with
         //  (10), (10, 20), and (10, 20, 30) is consistent
-        if constexpr (requires { T{CPP2_FORWARD(args)...}; }) {
+        else if constexpr (requires { T{CPP2_FORWARD(args)...}; }) {
             //  This is because apparently make_unique can't deal with list
             //  initialization of aggregates, even after P0960
             return std::unique_ptr<T>( new T{CPP2_FORWARD(args)...} );
@@ -1641,6 +1648,22 @@ constexpr auto braced(X&& x) -> T
     }
     else {
         return T{CPP2_FORWARD(x)};
+    }
+}
+
+//  Assigns one value `m = (x)`: `m = x` when `x` is an `M` or of a class
+//  derived from `M`, as `braced<M>(x)` copies it, else `m = {x}`, which
+//  would take such an `x` as an initializer_list's one element
+//
+template<typename M, typename X>
+constexpr auto assign_one(M& m, X&& x) -> void
+{
+    if constexpr (std::is_same_v<std::remove_cvref_t<X>, M> ||
+                  std::is_base_of_v<M, std::remove_cvref_t<X>>) {
+        m = CPP2_FORWARD(x);
+    }
+    else {
+        m = {CPP2_FORWARD(x)};
     }
 }
 
@@ -2034,7 +2057,12 @@ constexpr auto as(auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS) -> declty
             ||  std::is_floating_point_v<CPP2_TYPEOF(x)>
             ||  std::is_base_of_v<C, CPP2_TYPEOF(x)>
             ||  std::is_base_of_v<CPP2_TYPEOF(x), C>
-            ||  requires { C{CPP2_FORWARD(x)}; }
+            //  A std::any, std::optional or std::variant converts by its own `as`
+            ||  (   requires { C{CPP2_FORWARD(x)}; }
+                &&  !std::is_same_v<CPP2_TYPEOF(x), std::any>
+                &&  !specialization_of_template<CPP2_TYPEOF(x), std::optional>
+                &&  !specialization_of_template<CPP2_TYPEOF(x), std::variant>
+                )
             )
 {
     if constexpr (
@@ -3245,6 +3273,12 @@ constexpr auto as_( auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS ) -> dec
             program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
             "'as' does not allow unsafe pointer conversions - if you're sure you want this, use `unchecked_cast<T>()` to explicitly force the cast"
             );
+    }
+    //  A `@newtype`, `@quantity` or `@unit` value (cppfrontier experiment
+    //  `newtype`) converts to its underlying type by its explicit conversion
+    //  function, which `C{x}` would take as an initializer_list's element
+    else if constexpr( requires { requires std::is_same_v<C, typename CPP2_TYPEOF(x)::cpp2_newtype_rep>; } ) {
+        return static_cast<C>(CPP2_FORWARD(x));
     }
     else if constexpr( !requires { as<C>(CPP2_FORWARD(x)); } ) {
         static_assert(

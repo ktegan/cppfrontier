@@ -7,7 +7,7 @@ change the runtime too; the others are this project's own. `cpp2try.h` holds
 the `try-operator` experiment's `cpp2::try_hold` and `cpp2::try_failure`
 (docs/EXPERIMENTS.md), included when lowering hoists a `?` operand.
 
-Differences from upstream in `cpp2util.h`. The first twenty are collected in
+Differences from upstream in `cpp2util.h`. The first twenty-two are collected in
 `upstream.patch` for submission upstream, the rest in `experiments.patch`;
 `tools/runtime-patches.sh` checks that the patches reproduce the headers:
 
@@ -37,7 +37,9 @@ Differences from upstream in `cpp2util.h`. The first twenty are collected in
 - `as` for `std::variant`, `std::any` and `std::optional` does not apply when
   the target is the operand's own type, so `v as V` is the general `as`,
   which returns `v`; upstream finds both overloads and the call is ambiguous.
-  Nor does `is` for `std::any` and `std::optional` (nor, for
+  Nor does the general `as` construct `C{x}` from such an `x`, so
+  `a as std::vector<std::any>` is the vector `a` holds; upstream's call is
+  ambiguous there too. Nor does `is` for `std::any` and `std::optional` (nor, for
   `std::optional`, `is` a base of it), so `o is O` is the general `is`, statically true as for `std::variant` and every other type,
   also for an empty optional; upstream's is false.
 - `cmp_less` and its siblings take `zero`, which lowering emits for a literal
@@ -93,10 +95,18 @@ Differences from upstream in `cpp2util.h`. The first twenty are collected in
   value, `m: M = (x)`: `m = x` when `M` is assignable from `x`, else
   `m = M{x}`, so a generated assignment sets a `std::atomic<int> = (4)` and a
   `std::chrono::seconds = (2)` member alike.
+- `assign_one(m, x)` assigns one value `m = (x)`: `m = x` when `x` is an
+  `M` or of a class derived from `M`, as `braced<M>(x)` copies it, else
+  `m = {x}`, so `v = (w)` for a `std::vector<std::any>` `w` copies it rather
+  than assigning a one-element list.
 - `braced<T>(x)` initializes a `T` from one value: `T(x)` when `x` is a `T`
   or of a class derived from `T`, else `T{x}`, so `x: std::vector<std::any> = v` copies `v` rather than
   making a one-element vector, while narrowing stays rejected and an explicit
   constructor may be called.
+- `unique.new<T>(x)` and `shared.new<T>(x)` construct `T(x)` from one value
+  that is a `T` or of a class derived from `T`, as `braced` does, so
+  `unique.new<std::vector<std::any>>(v)` copies `v`; upstream's `T{x}` makes
+  a one-element vector.
 - `CPP2_SOURCE_LOCATION_NONE_AS` passes an empty location to `as_`, which
   lowering emits for an `as` in a `requires` clause or a type: Clang cannot
   mangle the default `std::source_location::current()` in a template's
@@ -105,6 +115,10 @@ Differences from upstream in `cpp2util.h`. The first twenty are collected in
   (a `@newtype`, `@quantity` or `@unit` type of experiment `newtype`) from a
   literal when `C{literal}` is valid, so `7 as Count` works. No other type
   declares the name, so the overload does not change existing programs.
+- `as_<C>(x)` for an `x` of a type that declares `cpp2_newtype_rep` as `C`
+  is `static_cast<C>(x)`, its explicit conversion function, so `n as U` of a
+  `@newtype<U>` is not `U{n}`, which for a `U` such as
+  `std::vector<std::any>` makes `n` its one element.
 - `cmp_less_literal` and its siblings, which experiment
   `nonnegative-literal-comparisons` emits for a comparison with a
   non-negative decimal literal (`s > 0`): they reject `bool` operands as

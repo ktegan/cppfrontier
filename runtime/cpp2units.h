@@ -48,11 +48,6 @@ public:
     constexpr explicit operator T() const requires (!dimensionless) { return value_; }
     constexpr operator T() const requires dimensionless { return value_; }
 
-    //  `q as T`, found by argument-dependent lookup from `cpp2::impl::as_`.
-    template<typename C>
-        requires std::same_as<C, T>
-    friend constexpr auto as(quantity const& q) -> T { return q.value_; }
-
     friend constexpr auto operator<=>(quantity const&, quantity const&) = default;
 
     friend constexpr auto operator+(quantity const& a, quantity const& b) -> quantity {

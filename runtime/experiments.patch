@@ -1,6 +1,6 @@
 --- a/include/cpp2util.h
 +++ b/include/cpp2util.h
-@@ -1998,6 +1998,15 @@
+@@ -2021,6 +2021,15 @@
      return cpp2::to_string(CPP2_FORWARD(x));
  }
  
@@ -16,7 +16,7 @@
  //  Work around MSVC modules bugs: source_location doesn't work correctly if imported via a module
  #if defined(_MSC_VER) && defined(CPP2_IMPORT_STD)
      #define CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS
-@@ -2006,6 +2015,14 @@
+@@ -2029,6 +2038,14 @@
      #define CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS    CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT
      #define CPP2_SOURCE_LOCATION_ARG_AS                   CPP2_SOURCE_LOCATION_ARG
  #endif
@@ -31,7 +31,7 @@
  template< typename C >
  constexpr auto as(auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS) -> decltype(auto)
      //  This "requires" list may need to be tweaked further. The idea is to have
-@@ -2160,6 +2177,73 @@
+@@ -2188,6 +2205,73 @@
      return cpp2::forward_like<decltype(x)>(*ptr);
  }
  
@@ -105,7 +105,7 @@
  //-------------------------------------------------------------------------------------------------------------
  //  std::any is and as
  //
-@@ -2440,19 +2524,38 @@
+@@ -2468,19 +2552,38 @@
      }
  
      //  In compiled Cpp2 code, this function will be called
@@ -153,7 +153,7 @@
      }
  
      finally_presuccess(finally_presuccess const&) = delete;
-@@ -2460,7 +2563,19 @@
+@@ -2488,7 +2591,19 @@
      void operator=    (finally_presuccess &&)     = delete;
  
  private:
@@ -173,7 +173,7 @@
      int  ecount = 0;
      bool invoke = true;
  };
-@@ -3023,6 +3138,28 @@
+@@ -3051,6 +3166,28 @@
  }
  
  
@@ -202,7 +202,7 @@
  
  //  The literal 0 as an operand of a checked comparison, which a comparison
  //  category, such as the result of <=>, compares with only as a literal; any
-@@ -3053,6 +3190,10 @@
+@@ -3081,6 +3218,10 @@
  CPP2_CMP_ZERO(cmp_less_eq, <=)
  CPP2_CMP_ZERO(cmp_greater, >)
  CPP2_CMP_ZERO(cmp_greater_eq, >=)
@@ -213,7 +213,7 @@
  #undef CPP2_CMP_ZERO
  
  
-@@ -3062,6 +3203,7 @@
+@@ -3090,6 +3231,7 @@
          !std::is_arithmetic_v<C> && !std::is_same_v<C, std::string>
          && requires { as<C>(x); }
          && !std::is_same_v<CPP2_TYPEOF(as<C>(x)), nonesuch_>
@@ -221,7 +221,20 @@
      )
  constexpr auto as() -> auto
  {
-@@ -3142,6 +3284,36 @@
+@@ -3132,6 +3274,12 @@
+             "'as' does not allow unsafe pointer conversions - if you're sure you want this, use `unchecked_cast<T>()` to explicitly force the cast"
+             );
+     }
++    //  A `@newtype`, `@quantity` or `@unit` value (cppfrontier experiment
++    //  `newtype`) converts to its underlying type by its explicit conversion
++    //  function, which `C{x}` would take as an initializer_list's element
++    else if constexpr( requires { requires std::is_same_v<C, typename CPP2_TYPEOF(x)::cpp2_newtype_rep>; } ) {
++        return static_cast<C>(CPP2_FORWARD(x));
++    }
+     else if constexpr( !requires { as<C>(CPP2_FORWARD(x)); } ) {
+         static_assert(
+             program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
+@@ -3170,6 +3318,36 @@
      }
  }
  

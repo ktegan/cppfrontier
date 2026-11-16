@@ -481,7 +481,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   constructor `(out this, move that)`, or with no `operator=`, is
   `v = T{a, b}` or `v = T{}`, so `()` assigns the default value rather than
   what `{}` converts to; otherwise, and for `v = (x)`, the list is braced,
-  `v = {x}`, which a converting assignment takes.
+  `v = {x}`, which a converting assignment takes, except that where `T` may
+  have an initializer_list constructor `v = (x)` is
+  `cpp2::impl::assign_one(v, x)`, which is `v = x` when `x` is a `T`, or of
+  a class derived from `T`, as `v: T = (x)` copies it (see "One
+  initializer"), and `v = {x}` otherwise, also in a later assignment of a
+  deferred local.
   A returned or default `(x)` is `T{x}` too, or `cpp2::impl::braced<T>(x)`
   (see "One initializer"), but `{x}` for
   `cpp1_ref<T>`, `cpp1_rvalue_ref<T>` or an alias of one, a `decltype` type or
@@ -1254,7 +1259,8 @@ leaves open.
   constructor's member or base initializer
   (`m(cpp2::impl::braced<M>(v))`, a generated copy `m(that.m)` or
   `B(static_cast<B const&>(that))`), a base an assignment sets from `(v)`
-  (`B::operator=(cpp2::impl::braced<B>(v))`), a default
+  (`B::operator=(cpp2::impl::braced<B>(v))`), an assignment `w = (v)` to a
+  local, parameter or member declared `w: T`, as `w` or `this.w`, a default
   argument, a returned `(v)` and `:T = v`, where `T`, possibly `const`, may
   have an initializer_list constructor: a class template's specialization
   such as `std::vector<T>`, a type of this translation unit that declares
@@ -1262,7 +1268,9 @@ leaves open.
   template parameter other than one that a `forward` parameter deduces (as a
   reference), or an alias of one of these. A reference `T` (a Cpp1 alias
   template) binds only an lvalue there, as a temporary would not outlive the
-  call. Any other type keeps `T{v}`, as does a literal value, a grouped list
+  call. Any other type keeps `T{v}`, as does a constant value, a literal, a
+  `sizeof`, `sizeof...` or `alignof`, or binary operators applied to these,
+  which does not narrow where its value fits `T`, a grouped list
   `((a, b))` and a pack expansion `(xs...)`: an arithmetic type, a pointer,
   a reference, another type of this translation unit (whose private
   constructor `T{v}` may call), a member type such as
@@ -1274,13 +1282,18 @@ leaves open.
   a `v` of its own type as the list's element.
   A same-type `v` that is a temporary of a type that cannot be moved, such as
   `std::atomic<int>`, does not compile through `braced`. A
-  list `(a, b)` is `T{a, b}`.
+  list `(a, b)` is `T{a, b}`. `unique.new<T>(v)`, `shared.new<T>(v)` and
+  `new<T>(v)` construct `T(v)` from a `v` of type `T` or of a class derived
+  from it, whatever `T` is, and are otherwise `T{args}` where it is valid.
 - **Deferred locals.** An uninitialized typed local lowers to
   `cpp2::impl::deferred_init<T>`, which constructs once. Its first direct
   assignment of a list constructs from the prvalue
-  `std::type_identity_t<T>{elements}` with `.construct_from`; of any value to
-  an arithmetic `T`, with `.construct(std::type_identity_t<T>{value})`; and
-  otherwise with `.construct(value)`. List initialization keeps narrowing
+  `std::type_identity_t<T>{elements}` with `.construct_from`, as is one of a
+  constant (see "One initializer") to a `T` not known to be arithmetic, such
+  as a type parameter; of any value to an arithmetic `T`, with
+  `.construct(std::type_identity_t<T>{value})`; and otherwise with
+  `.construct(value)`. The same holds for an `out` parameter and a named
+  return value. List initialization keeps narrowing
   diagnostics, and a constant such as `sizeof...(xs)` that fits `T` does not
   narrow. Later reads use `.value()` and later assignments assign to
   `.value()`. `decltype(x)` of a deferred local or an `out` parameter is its
