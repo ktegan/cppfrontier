@@ -18,7 +18,7 @@ namespace cpp2 {
 template <typename T>
 class lazy {
 public:
-    using initializer = T (*)();
+    using initializer = std::remove_cv_t<T> (*)();
 
     constexpr explicit lazy(initializer init) noexcept : init_{init} {}
     lazy(lazy const&) = delete;
