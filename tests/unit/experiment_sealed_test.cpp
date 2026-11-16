@@ -97,11 +97,12 @@ TEST_CASE("@sealed makes the base's constructors private with its derived types 
     const auto has = [&](std::string_view fragment) {
         return result.cpp1.find(fragment) != std::string::npos;
     };
-    CHECK(has("virtual ~Shape() noexcept { }\n"
-              "private: Shape() = default;\n"
-              "Shape(Shape const&) = delete;\n"
-              "friend Circle; friend Square;\n"
-              "public: auto operator=(Shape const&) -> void = delete;\n"
+    // Each generated member is on the type's line.
+    CHECK(has("#line 1\nvirtual ~Shape() noexcept { }\n"
+              "#line 1\nprivate: Shape() = default;\n"
+              "#line 1\nShape(Shape const&) = delete;\n"
+              "#line 1\nfriend Circle; friend Square;\n"
+              "#line 1\npublic: auto operator=(Shape const&) -> void = delete;\n"
               "};"));
     CHECK(has("Circle::Circle(cpp2::impl::in<double> r_) : Shape{}, r{r_} {"));
 
@@ -122,14 +123,14 @@ TEST_CASE("@sealed makes the base's constructors private with its derived types 
     REQUIRE(written.diagnostics.empty());
     CHECK(written.cpp1.find("private: int id;\nexplicit Shape();\n"
                             "public: [[nodiscard]] virtual auto area() const -> double = 0;\n"
-                            "virtual ~Shape() noexcept { }\n"
-                            "private: Shape(Shape const&) = delete;\n"
-                            "friend Circle;\n") != std::string::npos);
+                            "#line 2\nvirtual ~Shape() noexcept { }\n"
+                            "#line 2\nprivate: Shape(Shape const&) = delete;\n"
+                            "#line 2\nfriend Circle;\n") != std::string::npos);
     CHECK(written.cpp1.find("private: Base() = default;\n"
-                            "Base([[maybe_unused]] Base const& that);\n"
-                            "Base([[maybe_unused]] Base&& that) noexcept;\n"
-                            "friend Leaf;\n"
-                            "protected: auto operator=([[maybe_unused]] Base const& that) -> Base&;\n")
+                            "#line 9\nBase([[maybe_unused]] Base const& that);\n"
+                            "#line 9\nBase([[maybe_unused]] Base&& that) noexcept;\n"
+                            "#line 9\nfriend Leaf;\n"
+                            "#line 9\nprotected: auto operator=([[maybe_unused]] Base const& that) -> Base&;\n")
           != std::string::npos);
 }
 

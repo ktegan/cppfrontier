@@ -261,10 +261,20 @@ line gets a `#line` (`place_on_line`), as does a `next` clause, whose
 directive goes back. A constructor's member initializer from a `member =
 value;` statement is placed on the line of its value, and a named return
 value on the line of its name. A statement or contract a metafunction
-generates is on its function's line, which is the type's. A value on a later line than its statement
+generates is on its function's line, which is the type's, and a member
+generated in a type body begins on the type's line, with a `#line` back to it.
+A parameter on a later line of its signature begins on that line, in each
+declaration and in a function expression's lambda. An inspect's subject,
+the argument its lambda takes after the alternatives, gets a `#line` back to
+its own line: the renderer marks it with `line_back_prefix` and
+`line_ahead_prefix` names, which `substitute_function_expressions` replaces.
+A let-else declaration's names are declared on its line after the `else`
+block, and an operator constraint's `static_assert` on a deduced object is on
+the object's line. A value on a later line than its statement
 begins, such as an initializer after `x :=`, a returned value after
 `return` or a UFCS call's first argument, keeps the line breaks before
-it.
+it; in UFCS, those after the object count, so each call of a chain that
+spans lines keeps its arguments on their line.
 A function expression's name in a text is followed by the line breaks the
 expression spans, which its lambda's lines replace, and text after a lambda
 whose line differs from the text's gets a `#line`; an unevaluated copy of an
