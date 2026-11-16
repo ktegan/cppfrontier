@@ -2172,11 +2172,14 @@ auto render_statement_text(const statement& statement, line_text& output, int de
             if (loop.wraps_next) {
                 output += nested_indent + "if (" + loop.break_flag + ") break;\n";
             }
-            // The next clause follows the body, so its line goes back.
+            // The next clause follows the body, so its line goes back, with
+            // its items on it.
             if (const auto begin = form.next.position_of(0)) {
                 place_on_line(expression_options, output, statement, begin->line);
             }
-            for (const auto& item : next_items) output += nested_indent + item + ";\n";
+            auto items = next_statements(next_items);
+            items.pop_back();
+            output += nested_indent + items + "\n";
             output += indent + "}\n";
             break;
         }
