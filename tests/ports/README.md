@@ -5,7 +5,7 @@ compiler cases. Each was written from the Cpp2 documentation, so it also checks
 that the documentation is enough to write correct code.
 
 - `<topic>/<name>.cpp2` with `<name>.out`: translated, compiled with
-  `-std=c++23` (or `// cxx-std: c++26`), run, and compared with the `.out` file,
+  `-std=c++23` (or `// cxx-std: c++26`) and `-Werror=narrowing`, run, and compared with the `.out` file,
   trailing newlines included. The program must exit 0, or with the status a
   `// exit: N` line gives.
 - `<topic>/<name>.cpp2` with `// expect-error: text` lines: must be rejected,

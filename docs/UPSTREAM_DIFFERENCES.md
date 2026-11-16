@@ -595,6 +595,11 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   the storage for `set_n` to destroy the alternative it replaces
   (`union_converting_assignment` port). Upstream resets the storage and
   discriminator first, which leaks the alternative.
+- A `@union`'s `set_x(args...)` assigns an active alternative
+  `T(args...)`, initialized with parentheses as `std::construct_at` initializes
+  an inactive one (`union_set_arguments` port). Upstream assigns `T{args...}`,
+  so `set_name(3u, 'x')` is `"xxx"` only when the union holds no name, and a
+  narrowing error otherwise.
 - A `@union`'s copy or move assignment from a union that holds no
   alternative leaves the target empty, destroying the alternative it held
   (`union_empty_assignment` port). Upstream's sets only an alternative the
@@ -1402,7 +1407,9 @@ these differences.
   pass (a block saves only the variables declared before it that hold a value) and leaves the
   returned values, `inout` and `out` parameters and members with the values
   the function gives them, a forward derivative initializes an `out`
-  parameter before its derivative, and in forward mode a `return` before the end of the function returns.
+  parameter before its derivative, in forward mode a `return` before the end of the function returns,
+  and a generated temporary and its derivative have the types of their values, so an `int`
+  subexpression is not narrowed to `double`.
   A loop's `next` expression with an active value, `next y = y * x`, is an
   alpha limitation, where upstream drops its derivative.
   An `@autodiff` type at file scope is differentiated as one in a namespace,

@@ -1,0 +1,25 @@
+// Source: metafunctions.md "@union". `set_x(args...)` initializes the
+// alternative as `std::construct_at` does, with parentheses, whether or not
+// it is the active alternative: `set_name(3u, 'x')` is "xxx" both times, and
+// `set_list(2, 7)` two elements. Upstream assigns `T{args...}` to an active
+// alternative, a one-element list or a narrowing error.
+item: @union <T: type> type = {
+    name: std::string;
+    list: std::vector<T>;
+    number: T;
+}
+main: () = {
+    u: item<int> = ();
+    u.set_name(3u, 'x');
+    std::cout << u.name() << " ";
+    u.set_name(3u, 'y');
+    std::cout << u.name() << " ";
+    u.set_name(u.name());
+    std::cout << u.name() << " ";
+    u.set_list(2, 7);
+    u.set_list(3, 8);
+    std::cout << u.list().ssize() << " " << u.list()[2] << " ";
+    u.set_number(5);
+    u.set_number();
+    std::cout << u.number() << "\n";
+}
