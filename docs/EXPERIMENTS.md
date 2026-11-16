@@ -266,7 +266,8 @@ entry here is the reference for its exact rules and implementation.
   `@hashable` and `@delegate` after them and `@print`, and `@unit` only
   with `@print` (`newtype-composition`). The safety pass reports `x as T` between two such
   types, for a name declared with one or a deduced local initialized with
-  `x as T` or `T(...)`, as `newtype-conversion`. The runtime gains
+  `x as T` or `T(...)`, qualified or through an alias, as
+  `newtype-conversion`. The runtime gains
   `as<C, literal>()` for a type that declares `cpp2_newtype_rep` (only these
   types do), so `7 as Count` works. Touches `src/reflection.cpp`
   (`apply_newtype`, `apply_unit`, no converting assignment in
