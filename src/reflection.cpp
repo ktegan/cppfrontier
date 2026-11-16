@@ -2803,19 +2803,28 @@ auto apply_newtype(metafunction_context& context) -> void {
         "operator=: (out this, that) = { value = that.value; }\n"
         "operator<=>: (this, that) -> _;\n";
     if (is_quantity) {
+        // Each result is computed by a compound assignment to a `U`, so an
+        // integer `U` narrower than `int` wraps, or is checked, like `+=`.
         const auto k = unhiding_name("k", {name});
-        text += "operator+: (this, that) -> " + name + " = " + name + "(value + that.value);\n"
-            "operator-: (this, that) -> " + name + " = " + name + "(value - that.value);\n"
-            "operator-: (this) -> " + name + " = " + name + "(-value);\n"
+        const auto r = unhiding_name("r", {name});
+        const auto computed = [&](const std::string& type, const std::string& start,
+                                  const std::string& update) {
+            return " = { " + r + ": " + type + " = " + start + "; " + r + " " + update +
+                "; return " + r + "; }\n";
+        };
+        text += "operator+: (this, that) -> " + name + computed(name, "this", "+= that") +
+            "operator-: (this, that) -> " + name + computed(name, "this", "-= that") +
+            "operator-: (this) -> " + name + computed(name, "this", "*= -1") +
             "operator+=: (inout this, that) = { value += that.value; }\n"
             "operator-=: (inout this, that) = { value -= that.value; }\n"
-            "operator*: (this, " + k + ": " + underlying + ") -> " + name + " = " + name +
-                "(value * " + k + ");\n"
-            "operator/: (this, " + k + ": " + underlying + ") -> " + name + " = " + name +
-                "(value / " + k + ");\n"
+            "operator*: (this, " + k + ": " + underlying + ") -> " + name +
+                computed(name, "this", "*= " + k) +
+            "operator/: (this, " + k + ": " + underlying + ") -> " + name +
+                computed(name, "this", "/= " + k) +
             "operator*=: (inout this, " + k + ": " + underlying + ") = { value *= " + k + "; }\n"
             "operator/=: (inout this, " + k + ": " + underlying + ") = { value /= " + k + "; }\n"
-            "operator/: (this, that) -> " + underlying + " = value / that.value;\n";
+            "operator/: (this, that) -> " + underlying +
+                computed(underlying, "value", "/= that.value");
     }
     add_generated_members(context.program, declaration, text, context.experiments, diagnostics);
     for (auto& member : declaration.members) {

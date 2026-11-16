@@ -118,8 +118,9 @@ p2.cpp2(8) unsigned int fnv1a(cpp2::impl::in<std::basic_string_view<char> >): Ar
     integer initializer (`i := 1`), also when qualified (`limits::max`) or
     named by a using-declaration (`using limits::max;`);
   - data members declared with an integer type, named in a member function
-    as `x`, `this.x` or `that.x`, so the `+`, `-`, `+=` and `-=` that
-    `@quantity` generates are checked like its `*`. A member of any other
+    as `x`, `this.x` or `that.x`, so the compound assignments that
+    `@quantity` generates, and through them its other operators, are
+    checked against its underlying type. A member of any other
     object (`t.v`) is not known. A range-`for` variable is deduced from
     the range, whose element type is not known, so it is not known either;
   - `x as T` and `: T = x` with an integer `T`;
@@ -162,4 +163,5 @@ Tests:
 [`checked_arithmetic.cpp2`](../../tests/ports/experiments/checked_arithmetic.cpp2),
 [`checked_arithmetic_wrapping.cpp2`](../../tests/ports/experiments/checked_arithmetic_wrapping.cpp2),
 [`checked_arithmetic_division.cpp2`](../../tests/ports/experiments/checked_arithmetic_division.cpp2),
+[`checked_arithmetic_quantity.cpp2`](../../tests/ports/experiments/checked_arithmetic_quantity.cpp2),
 [`experiment_checked_arithmetic_test.cpp`](../../tests/unit/experiment_checked_arithmetic_test.cpp).

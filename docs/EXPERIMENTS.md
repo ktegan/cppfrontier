@@ -256,7 +256,8 @@ entry here is the reference for its exact rules and implementation.
   `operator*` at namespace scope after the outermost enclosing type, found by
   argument-dependent lookup (so a nested quantity must not be private or
   protected, or be in a template type, `quantity-scope`) and the ratio of two
-  quantities. `@unit<U, L, M,
+  quantities, each operator computing its result by a compound assignment to
+  a `U`. `@unit<U, L, M,
   T, ...>` makes the type an alias of `cpp2::quantity<U, cpp2::dims<...>>`
   from `runtime/cpp2units.h`, where `*` and `/` add and subtract exponents; a
   unit is its dimensions, so two non-template `@unit` types with the same
