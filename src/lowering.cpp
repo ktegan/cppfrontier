@@ -1859,11 +1859,12 @@ auto render_statement_text(const statement& statement, line_text& output, int de
                                                 data.type.is_wildcard() ? data.type : declared,
                                                 text_options_for(text_key::part::initializer));
             }
-            output += ";\n";
+            output += ";";
             if (const auto assertion = deduced_constraint_assertion(data.type, name);
                 !assertion.empty() && !data.initializer.empty()) {
-                output += indent + assertion + "\n";
+                output += " " + assertion;
             }
+            output += "\n";
         }
         else {
             output += indent + render_cpp1_expression(form.text,
@@ -4511,7 +4512,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                                                   expression_options) + ";";
             if (const auto assertion = deduced_constraint_assertion(declaration.type, name);
                 !assertion.empty()) {
-                result += "\n" + assertion;
+                result += " " + assertion;
             }
             return result;
         }
@@ -4532,7 +4533,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
              ";");
         if (const auto assertion = deduced_constraint_assertion(declaration.type, name);
             !assertion.empty()) {
-            result += "\n" + assertion;
+            result += " " + assertion;
         }
         return result;
     }
