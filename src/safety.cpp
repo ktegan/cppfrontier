@@ -2577,19 +2577,34 @@ private:
         return found == members_.end() ? nullptr : found->second;
     }
 
+    // The first initializer token of `value` declared `x := v` or `x: _ = v`.
+    auto deduced_initializer(const symbol& value) const -> std::optional<std::size_t> {
+        const auto name = name_token(value);
+        const auto& tokens = *all_tokens_;
+        if (!name || *name + 4 >= tokens.size()) return std::nullopt;
+        if (tokens[*name + 1].text == ":=") return *name + 2;
+        if (tokens[*name + 1].text == ":" && tokens[*name + 2].text == "_" &&
+            tokens[*name + 3].text == "=") {
+            return *name + 4;
+        }
+        return std::nullopt;
+    }
+
     // The type of `value`: its declared type, or that of the typed value that
     // initializes it, `T` in `x := :T = v;`.
     auto value_type(const symbol& value) const -> type_id {
-        if (!value.type.empty() && !value.type.is_cpp1_auto()) return value.type;
-        const auto name = name_token(value);
+        if (!value.type.empty() && !value.type.is_cpp1_auto() && !value.type.is_wildcard()) {
+            return value.type;
+        }
+        const auto start = deduced_initializer(value);
         const auto& tokens = *all_tokens_;
         const auto text = [&](std::size_t index) {
             return index < tokens.size() ? std::string_view{tokens[index].text} : "";
         };
-        if (!name || text(*name + 1) != ":=" || text(*name + 2) != ":") return value.type;
+        if (!start || text(*start) != ":") return value.type;
         auto spelled = std::string{};
         auto depth = 0;
-        for (auto index = *name + 3; index < tokens.size(); ++index) {
+        for (auto index = *start + 1; index < tokens.size(); ++index) {
             const auto token = text(index);
             if (depth == 0 && (token == "=" || token == "==")) return parse_type(spelled);
             if (depth == 0 && (token == ";" || token == ")")) break;
@@ -2777,10 +2792,10 @@ private:
     auto is_deduced_non_integer(const symbol& value) const -> bool {
         const auto type = value_type(value);
         if (!type.empty() && !type.is_cpp1_auto() && !type.is_wildcard()) return false;
-        const auto name = name_token(value);
-        if (!name) return true;
+        const auto start = deduced_initializer(value);
+        if (!start) return true;
         const auto& tokens = *all_tokens_;
-        const auto index = tokens[*name + 1].text == ":=" ? *name + 2 : *name + 3;
+        const auto index = *start;
         return index + 1 >= tokens.size() || tokens[index].kind != token_kind::integer_literal ||
             tokens[index + 1].text != ";";
     }

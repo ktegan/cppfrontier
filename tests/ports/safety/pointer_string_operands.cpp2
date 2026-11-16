@@ -5,7 +5,8 @@
 // call or a subscript also concatenates, and so does a local or generic
 // parameter of deduced type, `w := std::string("x")` or `(s, p)`, unless an
 // integer literal initializes it. A local initialized with a typed value,
-// `u := :std::string = "x"`, has its type on either side. Upstream rejects
+// `u := :std::string = "x"` or `v: _ = :std::string = "x"`, has its type on
+// either side. Upstream rejects
 // `p + s`; both reject `p + n`.
 #include <iostream>
 #include <string>
@@ -30,5 +31,6 @@ main: () = {
     u := :std::string = "[";
     w := std::string("]");
     std::cout << (u + p) << (w + p) << join(u, p) << "\n";
-    std::cout << (p + u) << "\n";
+    v: _ = :std::string = "{";
+    std::cout << (p + u) << (p + v) << (v + p) << "\n";
 }
