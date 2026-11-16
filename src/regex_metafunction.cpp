@@ -2,6 +2,8 @@
 
 #include <cppfrontier/pipeline.hpp>
 
+#include "cpp1_text.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
@@ -110,11 +112,6 @@ auto string_literal(std::string_view text) -> std::string {
 }
 
 auto char_literal(char c) -> std::string { return "'" + escape_char(c, '\'') + "'"; }
-
-auto raw_string_literal(std::string_view text) -> std::string {
-    const auto delimiter = text.find(")\"") == std::string_view::npos ? "" : "cpp2";
-    return std::string{"R\""} + delimiter + "(" + std::string{text} + ")" + delimiter + "\"";
-}
 
 // Perl matches a lookbehind of at most 255 characters.
 constexpr int max_lookbehind = 255;
@@ -663,6 +660,24 @@ struct branch_reset_state final {
     }
 };
 
+// `text` with each control character written as an escape, so a message
+// that quotes it stays on one line.
+auto visible(std::string_view text) -> std::string {
+    constexpr auto digits = std::string_view{"0123456789abcdef"};
+    auto result = std::string{};
+    for (const auto c : text) {
+        const auto code = static_cast<unsigned char>(c);
+        if (c == '\n') result += "\\n";
+        else if (c == '\r') result += "\\r";
+        else if (c == '\t') result += "\\t";
+        else if (code < 0x20 || code == 0x7f) {
+            result += std::string{"\\x"} + digits[code >> 4] + digits[code & 15];
+        }
+        else result += c;
+    }
+    return result;
+}
+
 class parse_context final {
 public:
     explicit parse_context(std::string_view regex)
@@ -831,7 +846,7 @@ public:
     auto error(const std::string& message) -> token_ptr { return error_at(pos_, message); }
     auto error_at(std::size_t pos, const std::string& message) -> token_ptr {
         if (error_message.empty()) {
-            error_message = "Error during parsing of regex '" + std::string{regex_} +
+            error_message = "Error during parsing of regex '" + visible(regex_) +
                 "' at position '" + std::to_string(pos) + "': " + message;
         }
         return nullptr;
@@ -1651,8 +1666,9 @@ auto parse_context::parse_until(char term) -> bool {
     };
     const auto guard = depth_guard{group_depth_, term != '\0'};
     if (guard.group) ++group_depth_;
+    // The whole pattern, `term` '\0', ends at its end, so a NUL in it is a character.
     for (; valid(); next()) {
-        if (current() == term) return true;
+        if (term != '\0' && current() == term) return true;
         auto token = token_ptr{};
         for (const auto parser : parsers) {
             if (token || !valid()) break;
@@ -1713,9 +1729,10 @@ auto generate_regex_matcher(std::string_view name, std::string_view pattern) -> 
               "    return r;\n"
               "  }\n";
     source += named_group_lookup(ctx.named_groups);
-    source += "  to_string: () -> std::string = { return " +
-        raw_string_literal(modifier_escape + ctx.get_as_token()->to_string() + modifier_escape +
-                           modifier) + "; }\n";
+    // An ordinary literal and its length keep a CR or NUL that the pattern holds.
+    const auto text = modifier_escape + ctx.get_as_token()->to_string() + modifier_escape + modifier;
+    source += "  to_string: () -> std::string = { return std::string(" + string_literal(text) +
+        ", " + std::to_string(text.size()) + "u); }\n";
     source += "}\n";
     return {std::move(source), {}};
 }
@@ -1829,7 +1846,7 @@ auto apply_regex(ir_declaration& type, std::vector<diagnostic>& diagnostics) -> 
             error(member.span, "Regular expression must have an initializer.");
         }
         else if (member.body.tree().tokens.size() != 1) {
-            error(member.span, "Unknown string format '" + text + "'");
+            error(member.span, "Unknown string format '" + visible(text) + "'");
         }
         else if (const auto open = text.find('('); text.starts_with("R\"") &&
                  open != std::string::npos &&
@@ -1838,13 +1855,17 @@ auto apply_regex(ir_declaration& type, std::vector<diagnostic>& diagnostics) -> 
             expressions[member.name] = {text.substr(open + 1, text.size() - 2 * open - 1),
                                         member.span};
         }
+        else if (!detail::scan_interpolations(text).parts.empty()) {
+            error(member.span, "a regular expression cannot hold a string interpolation "
+                  "'(...)$' - write a pattern that holds ')$' as a raw string literal R\"(...)\"");
+        }
         else if (text.size() >= 2 && text.starts_with('"') && text.ends_with('"')) {
             auto [pattern, message] = decoded_string(std::string_view{text}.substr(1, text.size() - 2));
             if (message.empty()) expressions[member.name] = {std::move(pattern), member.span};
             else error(member.span, std::move(message));
         }
         else {
-            error(member.span, "Unknown string format '" + text + "'");
+            error(member.span, "Unknown string format '" + visible(text) + "'");
         }
         return true;
     });

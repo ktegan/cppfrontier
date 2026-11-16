@@ -325,6 +325,34 @@ TEST_CASE("lexer reports unterminated literals and comments", "[lexer][lexy][dia
     CHECK(lexer_messages("x := u8'a' + 'b' + '\\'';\n").empty());
 }
 
+TEST_CASE("lexer names the closing an unterminated raw string literal needs",
+          "[lexer][lexy][diagnostics][hunt]") {
+    using strings = std::vector<std::string>;
+    CHECK(lexer_messages("x := R\"d(abc)\";\n") ==
+          strings{"raw string literal is missing its closing )d\""});
+    CHECK(lexer_messages("x := $R\"d(abc)\";\n") ==
+          strings{"raw string literal is missing its closing )d\""});
+    CHECK(lexer_messages("x := R\"abc\ny := 1;\n") ==
+          strings{"raw string literal is missing the '(' that ends its delimiter on its line"});
+}
+
+TEST_CASE("lexer reports a numeric escape in a string literal too large for its code unit",
+          "[lexer][lexy][diagnostics][hunt]") {
+    const auto message = [](int bits) {
+        return "a numeric escape sequence in this string literal names a value that does not "
+            "fit in its " + std::to_string(bits) + "-bit code unit";
+    };
+    CHECK(lexer_messages("x := \"a\\x100\";\n") == std::vector{message(8)});
+    CHECK(lexer_messages("x := u8\"\\400\";\n") == std::vector{message(8)});
+    CHECK(lexer_messages("x := \"\\o{777}\";\n") == std::vector{message(8)});
+    CHECK(lexer_messages("x := u\"\\x{10000}\";\n") == std::vector{message(16)});
+    // An escape in a string literal in an interpolation is checked once, there.
+    CHECK(lexer_messages("x := \"(x)$ (std::string(\\\"\\\\x100\\\"))$\";\n") ==
+          std::vector{message(8)});
+    CHECK(lexer_messages("x := \"\\xff\\377\\x0041\\\\x100\" u\"\\xffff\" U\"\\x10000\" "
+                         "L\"\\x10000\" R\"(\\x100)\";\n").empty());
+}
+
 TEST_CASE("lexer reports a character literal that is not one character",
           "[lexer][lexy][diagnostics][hunt]") {
     using strings = std::vector<std::string>;
@@ -340,6 +368,17 @@ TEST_CASE("lexer reports a character literal that is not one character",
                          "u8'x' + U'\\U0001F600' + u'\\u00e9' + '\\x{41}' + '\\o{101}' + "
                          "u'\xc3\xa9' + U'\xc3\xa9' + L'\xc3\xa9' + '\"' + 1'000;\n")
               .empty());
+    const auto too_large = [](const std::string& literal, int bits) {
+        return "the escape sequence in character literal " + literal + " names a value that "
+            "does not fit in its " + std::to_string(bits) + "-bit code unit";
+    };
+    CHECK(lexer_messages("x := '\\x100' + u8'\\400' + '\\x{100}' + '\\o{400}' + "
+                         "'\\xfffffffffffffffffff';\n") ==
+          strings{too_large("'\\x100'", 8), too_large("u8'\\400'", 8), too_large("'\\x{100}'", 8),
+                  too_large("'\\o{400}'", 8), too_large("'\\xfffffffffffffffffff'", 8)});
+    CHECK(lexer_messages("x := u'\\x10000';\n") == strings{too_large("u'\\x10000'", 16)});
+    CHECK(lexer_messages("x := '\\xff' + '\\377' + u8'\\x0000041' + u'\\xffff' + U'\\x10000' + "
+                         "L'\\x10000' + '\\x41'_c;\n").empty());
     const auto code_units = [](const std::string& literal, const std::string& unprefixed) {
         return "character literal " + literal + " holds more than one UTF-8 code unit - write "
             "U" + unprefixed + " for one code point, or a string literal for text";

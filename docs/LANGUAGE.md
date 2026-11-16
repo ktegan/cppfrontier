@@ -930,7 +930,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   one UTF-8 code unit and a `u` literal one UTF-16 code unit, so `'é'`,
   `u8'é'` and `u'😀'` are errors too; `u'é'`, `U'😀'` and `L'é'` are not. Upstream rejects them, and also rejects octal escapes
   such as `'\101'`, which are accepted here. A universal character name counts as the code point it names, so
-  `'\u00e9'` is an error too, which upstream accepts. A user-defined suffix
+  `'\u00e9'` is an error too, which upstream accepts, and a numeric escape
+  names a value that fits the code unit, so `'\x100'`, `'\400'` and
+  `u'\x10000'` are errors, which GCC truncates with a warning, as is one in
+  a string literal, such as `"\x100"`. A user-defined suffix
   is part of the literal, so `'a'_c as long` converts `'a'_c`.
 - **`not`.** `not` followed by whitespace or a comment is the operator `!`,
   so `not b` and `not/**/b` are `!b`. Otherwise `not` is an ordinary name: `not(b)` calls a function `not`
@@ -1409,7 +1412,10 @@ leaves open.
   or move assignment from a union that holds no alternative destroys the
   one the target holds, leaving it empty.
   An alternative has a type and is not `const`, since `set_` assigns it
-  (`union-alternative-type`).
+  (`union-alternative-type`). `set_x(args...)` initializes the alternative
+  from `args` with parentheses, as `std::construct_at` does, whether it
+  constructs one or assigns the active one, so `set_name(3u, 'x')` is always
+  `"xxx"`.
   Any Cpp2 type can be an alternative, a pointer or function pointer
   included. A move-only alternative keeps the generated copy members, since
   constraining them without types would work only in
@@ -1440,7 +1446,9 @@ leaves open.
   `"a\d"`, whose `\d` is no escape sequence, is an error that suggests
   `\\d` or a raw string literal; a raw string literal, `R"(a\d)"`, is the
   pattern as written. A delimited escape, `"\u{41}"`, is an error in a
-  pattern, which decodes only the escapes of C++20. UPSTREAM_DIFFERENCES.md lists the cases.
+  pattern, which decodes only the escapes of C++20. A `(...)$` in an
+  ordinary string is an interpolation, as in any string, so a pattern that
+  holds one, as `"^(ab)$"`, is an error that suggests a raw string literal. UPSTREAM_DIFFERENCES.md lists the cases.
 
 ## Mixed files
 
@@ -1455,7 +1463,10 @@ leaves open.
 - **Byte order mark.** A leading UTF-8 byte order mark is skipped.
 - **Line breaks.** A line ends at an LF, a CRLF or a CR that no LF follows,
   so a file with CR line breaks has one line per CR: a `//` comment ends at
-  the CR, and `#line` directives and diagnostics count those lines.
+  the CR, and `#line` directives and diagnostics count those lines. Each line
+  break is read as an LF, as Cpp1 reads one in a raw string literal, so a raw
+  string or `@regex` pattern that spans lines holds an LF, and the Cpp1 output
+  ends its lines with LFs.
 - **Directive lines.** A directive or an import continues through a line
   splice, and through a block comment it opens to the line that closes the
   comment, which is copied with it and read as no directive of its own.

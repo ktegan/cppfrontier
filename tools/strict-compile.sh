@@ -99,6 +99,22 @@ ports/language/autodiff_reopened_namespace -Wunused-but-set-variable clang++: @a
 ports/language/autodiff_file_scope -Wunused-variable: @autodiff's reverse mode declares an adjoint for each temporary, as upstream's does
 ports/language/autodiff_reverse_branches -Wunused-variable: @autodiff's reverse mode declares an adjoint for each temporary, as upstream's does
 ports/language/autodiff_reverse_blocks -Wunused-variable: @autodiff's reverse mode declares an adjoint for each local of a block in its primal pass
+ports/language/autodiff_passive_returns -Wunused-parameter: a passive return value's derivative reads no derivative of a parameter
+ports/language/autodiff_block_scopes -Wunused-variable: @autodiff's reverse mode declares an adjoint for each local of a block in its primal pass
+ports/language/autodiff_type_copies -Wunused-but-set-variable clang++: @autodiff's reverse mode declares an adjoint for each temporary, as upstream's does
+ports/language/autodiff_ufcs_calls -Wunused-but-set-variable clang++: @autodiff's reverse mode declares an adjoint for each temporary, as upstream's does
+ports/language/interface_bases -Wdefaulted-function-deleted clang++: an interface's defaulted protected copy and move members are deleted where its base `lock` has none
+ports/language/pack_captures -Wunused-lambda-capture clang++: user text: a captured pack that only `sizeof...` reads
+ports/language/pack_captures -Wunused-result: user text: a comma fold discards all but its last result
+ports/experiments/checked_arithmetic_captures -Wself-assign clang++: user text: `x = x;`
+ports/experiments/checked_arithmetic_captures -Wunused-parameter: user text: an unused named parameter
+ports/experiments/defer_contract_groups -Wunused-parameter: user text: an unused named parameter
+ports/language/contract_group_reads -Wunused-parameter: user text: an unused named parameter
+ports/experiments/linear_default_constructor -Wpessimizing-move clang++: user text: `(move Box<long>())` moves a temporary
+ports/experiments/move_only_to_known_callees_adl -Wunused-parameter: user text: an unused named parameter
+ports/experiments/move_only_to_known_callees_adl -Wunused-result: user text: a discarded result
+ports/experiments/move_only_to_known_callees_cpp1_overload -Wunused-parameter: user text: an unused named parameter
+pure2-last-use -Wunused-variable: user text: `min_value` is unused
 ports/language/autodiff_file_scope -Wunused-parameter: @autodiff gives a member's derivative a `this_d` parameter, as upstream's does
 EOF
 )
@@ -159,7 +175,8 @@ EOF
   export UBSAN_OPTIONS=log_path=$OUT/log/ubsan:print_stacktrace=1
   (cd "$BUILD" && timeout 2400 ctest -LE 'corpus|ports|scaling' -j "${JOBS:-4}" --timeout 1200) \
     > ctest.txt 2>&1
-  sed -n 's/^ *[0-9]* - \(.*\) (.*)$/\1/p' ctest.txt > failed.txt
+  # ctest indents each failing test with a tab.
+  sed -n 's/^[[:space:]]*[0-9]* - \(.*\) (.*)$/\1/p' ctest.txt > failed.txt
   grep -h ': warning:' log/cc-?????? 2> /dev/null | sed -E 's/^[^:]*\/([^/:]+):[0-9:]+: /\1: /' |
     sort | uniq -c | sort -rn > warnings.txt
   grep -lE "$SANITIZER_REPORT" log/asan* log/ubsan* 2> /dev/null > sanitizer.txt

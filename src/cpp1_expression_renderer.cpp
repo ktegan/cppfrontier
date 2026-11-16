@@ -1536,12 +1536,15 @@ private:
         // mis-substitutes a lambda in a requires-expression directly in a
         // generic lambda in a template. The generic lambda's return type is
         // deduced, since Clang does not instantiate one whose return type is
-        // given when a concept's definition calls it. A constexpr subject is a
-        // copy, since a reference to a temporary or a local is not a constant
-        // expression.
+        // given when a concept's definition calls it. In a template, so is a
+        // subject with a UFCS call, whose generic lambda in a parameter's type
+        // crashes Clang 20. A constexpr subject is a copy, since a reference to
+        // a temporary or a local is not a constant expression.
         const auto argument = !type_subject && qualifier.empty();
         const auto argument_text = argument ? render(node.children[0]) : std::string{};
-        const auto generic = argument && !subject_typed_by_copy(node.children[0]);
+        const auto generic = argument && (!subject_typed_by_copy(node.children[0]) ||
+            (argument_text.find("CPP2_UFCS") != std::string::npos &&
+             (options_.scopes == nullptr || options_.scopes->in_template(options_.point))));
         // The type's copy of the subject is on the inspect's first line.
         ++one_line_;
         const auto typed_text = argument && !generic ? render(node.children[0]) : std::string{};

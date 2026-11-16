@@ -352,6 +352,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - A character literal whose universal character name names a code point that
   needs more than one code unit, such as `'\u00e9'` or `u'\U0001F600'`, is an
   error, as `'é'` is; upstream accepts it.
+- A character or string literal whose numeric escape names a value that does
+  not fit its code unit, such as `'\x100'`, `"\400"` or `u'\x10000'`, is an
+  error; upstream accepts it, and GCC truncates the value with a warning.
 - In a string interpolation's expression, outside its literals, a backslash
   before a character other than `"` and `\` is an error; upstream drops the
   backslash, so `(\n)$` reads the name `n`.
@@ -592,6 +595,11 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   the storage for `set_n` to destroy the alternative it replaces
   (`union_converting_assignment` port). Upstream resets the storage and
   discriminator first, which leaks the alternative.
+- A `@union`'s `set_x(args...)` assigns an active alternative
+  `T(args...)`, initialized with parentheses as `std::construct_at` initializes
+  an inactive one (`union_set_arguments` port). Upstream assigns `T{args...}`,
+  so `set_name(3u, 'x')` is `"xxx"` only when the union holds no name, and a
+  narrowing error otherwise.
 - A `@union`'s copy or move assignment from a union that holds no
   alternative leaves the target empty, destroying the alternative it held
   (`union_empty_assignment` port). Upstream's sets only an alternative the
@@ -1296,7 +1304,12 @@ these differences.
   sequences decoded before it is parsed, so `"a\\d"` is the pattern `a\d`
   (a digit) and `"x\ty"` holds a tab, and an escape that a string literal
   cannot hold, such as `"a\d"`, is an error. Upstream parses the literal's
-  text as written, so `"a\\d"` matches a backslash and a `d`.
+  text as written, so `"a\\d"` matches a backslash and a `d`. A pattern that
+  holds a string interpolation, as `"^(ab)$"` or `$R"(^(ab)$)"`, is an error
+  that suggests a raw string literal; upstream reports an unknown string
+  format or a missing closing quote.
+  A NUL or CR that a decoded pattern holds is a character of the pattern,
+  which `to_string()` returns as one.
 - `@regex` diagnoses groups nested more than 256 levels deep, the limit on
   brackets in source; upstream overflows its stack.
 - `@regex` diagnoses two members with one name; upstream diagnoses only two
@@ -1394,7 +1407,9 @@ these differences.
   pass (a block saves only the variables declared before it that hold a value) and leaves the
   returned values, `inout` and `out` parameters and members with the values
   the function gives them, a forward derivative initializes an `out`
-  parameter before its derivative, and in forward mode a `return` before the end of the function returns.
+  parameter before its derivative, in forward mode a `return` before the end of the function returns,
+  and a generated temporary and its derivative have the types of their values, so an `int`
+  subexpression is not narrowed to `double`.
   A loop's `next` expression with an active value, `next y = y * x`, is an
   alpha limitation, where upstream drops its derivative.
   An `@autodiff` type at file scope is differentiated as one in a namespace,
@@ -1633,6 +1648,9 @@ these differences.
 - A CR that no LF follows ends a line, as in Cpp1; upstream reads a file
   with CR line breaks as a single line, so one whose first line is Cpp1 is
   copied as one Cpp1 line.
+- Each line break, CRLF included, is read as an LF, so a `@regex` raw string
+  pattern that spans CRLF lines holds an LF, as a Cpp1 raw string does, and
+  the output's lines end with LFs; upstream keeps the CR in the pattern.
 - `#include "x.h2"` after a block comment, or followed by a comment, spaces
   or the carriage return of a CRLF line, includes `x.h`; upstream changes the
   line only when it ends with `.h2"`.

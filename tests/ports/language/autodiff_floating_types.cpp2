@@ -10,17 +10,17 @@
 doubler: type = { public k: int = 0; }
 
 fw: @autodiff type = {
-    a: (x: double) -> (r: double) = { y: float = x; r = y * y; }
+    a: (x: double) -> (r: double) = { y: float = (); y = x; r = y * y; }
     b: (x: float) -> (r: double) = { r = x * x * x; }
     c: (x: double) -> (r: longdouble) = { y: longdouble = x; r = y * x; }
     d: (x: double) -> (r: double) = { d: doubler = (); d.k = 2; r = d.k * x; }
 }
 taylor: @autodiff<"order=2"> type = {
-    a: (x: double) -> (r: double) = { y: float = x; r = y * y * x; }
-    c: (x: double) -> (r: double) = { y: longdouble = x; r = y * x; }
+    a: (x: double) -> (r: double) = { y: float = (); y = x; r = y * y * x; }
+    c: (x: double) -> (r: double) = { y: longdouble = x; r = 0.0; r = y * x; }
 }
 rv: @autodiff<"reverse"> type = {
-    a: (x: double) -> (r: double) = { y: float = x; r = y * y; }
+    a: (x: double) -> (r: double) = { y: float = (); y = x; r = y * y; }
     b: (x: float) -> (r: double) = { r = x * x * x; }
 }
 

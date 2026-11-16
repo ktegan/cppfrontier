@@ -253,14 +253,17 @@ auto scan_line(std::string_view line, detail::line_scanner& state,
     return result;
 }
 
-// `text` without a leading UTF-8 byte order mark, and with each CR that no LF
-// follows, a line break, read as an LF, which keeps every offset.
+// `text` without a leading UTF-8 byte order mark, and with each line break, a
+// CRLF or a CR that no LF follows, read as an LF, as Cpp1 reads one in a raw
+// string literal.
 auto normalized(std::string text) -> std::string {
     if (text.starts_with("\xEF\xBB\xBF")) text.erase(0, 3);
-    for (auto offset = text.find('\r'); offset != std::string::npos;
-         offset = text.find('\r', offset + 1)) {
-        if (offset + 1 == text.size() || text[offset + 1] != '\n') text[offset] = '\n';
+    auto kept = std::size_t{0};
+    for (auto offset = std::size_t{0}; offset < text.size(); ++offset) {
+        if (text[offset] != '\r') text[kept++] = text[offset];
+        else if (offset + 1 == text.size() || text[offset + 1] != '\n') text[kept++] = '\n';
     }
+    text.resize(kept);
     return text;
 }
 
