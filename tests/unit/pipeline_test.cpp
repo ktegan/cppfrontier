@@ -4884,7 +4884,7 @@ TEST_CASE("qualifiers alone before '=' omit the deduced type", "[pipeline][hunt]
           codes{"1:13 type-scope-object-requires-type"});
 }
 
-TEST_CASE("a base assigned a list binds it without constructing the base", "[pipeline][hunt]") {
+TEST_CASE("a base assigned (that) binds it without constructing the base", "[pipeline][hunt]") {
     const auto cpp1 = last_use_output(
         "#include <iostream>\n"
         "Shape: type = {\n"
@@ -4908,7 +4908,7 @@ TEST_CASE("a base assigned a list binds it without constructing the base", "[pip
         "    std::cout << b.id << b.area();\n"
         "}\n");
     INFO(cpp1);
-    CHECK(cpp1.find("Shape::operator=({that});") != std::string::npos);
+    CHECK(cpp1.find("Shape::operator=(static_cast<Shape const&>(that));") != std::string::npos);
     CHECK(run_mixed_program(cpp1, "abstract-base-assignment") == "34");
 }
 

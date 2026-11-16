@@ -3109,11 +3109,20 @@ auto initializer_value(const ir_declaration::member_initializer& base) -> parsed
                                  ? base.value.substr(0, base.value.size() - 3) : base.value};
 }
 
+// Whether a base's value is `that` or `(that)`, a copy or move from `that`.
+auto is_that_value(std::string_view value) -> bool {
+    return value == "that" || value == "(that)";
+}
+
 // A base copied or moved from `that` is cast so the base's own copy or move
-// is chosen over any converting constructor or assignment.
-auto render_base_from_that(const ir_declaration::member_initializer& base) -> std::string {
-    return "static_cast<" + render_base_type(base) + (base.move_that ? "&&" : " const&") +
-        ">(that)";
+// is chosen over any converting constructor or assignment. A leading
+// `Base = that;` moves at the last use of `that`.
+auto render_base_from_that(const ir_declaration::member_initializer& base,
+                           const cpp1_expression_options& options) -> std::string {
+    const auto moves = base.move_that ||
+        (base.source && render_cpp1_expression(parsed_expression{base.value}, options)
+                            .find("cpp2::move(that)") != std::string::npos);
+    return "static_cast<" + render_base_type(base) + (moves ? "&&" : " const&") + ">(that)";
 }
 
 // An expression statement's text as in a function body, without its semicolon.
@@ -3268,7 +3277,7 @@ auto render_member_initializers(const ir_declaration& declaration,
         const auto name = initializer.is_base ? render_base_type(initializer)
                                               : render_name(initializer.member);
         const auto expansion = is_base_pack(initializer) ? "..." : "";
-        const auto from_that = initializer.is_base && initializer.value == "that";
+        const auto from_that = initializer.is_base && is_that_value(initializer.value);
         auto prefix = output.checked || checks.empty() ? line_pieces{} : checks;
         if (!prefix.empty()) prefix.emplace_back(0, ", ");
         prefix.insert(prefix.end(), out_initializations.begin(), out_initializations.end());
@@ -3282,12 +3291,18 @@ auto render_member_initializers(const ir_declaration& declaration,
         // that may already have its type, which `M{x}` could take as an
         // initializer_list's element, is direct-initialized: a copy or move
         // from `that` as `m(that.m)`, any other value as
-        // `m(cpp2::impl::braced<M>(x))`.
-        const auto& held_type = initializer.type;
-        const auto copies_that = !initializer.is_base && !initializer.source &&
+        // `m(cpp2::impl::braced<M>(x))`. So is a base copied or moved from
+        // `that`, `B(static_cast<B const&>(that))`; a base set from another
+        // value keeps `B{x}`, since an abstract `B` cannot be a `braced` result.
+        const auto held_type = !initializer.is_base || !initializer.type.empty()
+            ? initializer.type
+            : parse_type(is_base_pack(initializer)
+                             ? initializer.member.substr(0, initializer.member.size() - 3)
+                             : initializer.member);
+        const auto copies_that = from_that || (!initializer.is_base && !initializer.source &&
             (initializer.value == "that." + render_name(initializer.member) ||
-             initializer.value == "cpp2::move(that)." + render_name(initializer.member));
-        const auto direct = !from_that && (!initializer.is_base || !held.empty()) &&
+             initializer.value == "cpp2::move(that)." + render_name(initializer.member)));
+        const auto direct = (!initializer.is_base || !initializer.type.empty() || from_that) &&
             !held_type.empty() && !is_list_initializer(value) &&
             initializes_through_braced(held_type, value, options);
         const auto open = !direct ? "{" + (held.empty() ? "" : held + "{")
@@ -3297,7 +3312,7 @@ auto render_member_initializers(const ir_declaration& declaration,
         const auto close = std::string{!direct ? (held.empty() ? "}" : "}}")
                                        : !held.empty() ? ")}" : copies_that ? ")" : "))"};
         if (!prefix.empty() && (from_that || !is_empty_initializer(value.source()))) {
-            auto items = from_that ? std::vector{render_base_from_that(initializer)}
+            auto items = from_that ? std::vector{render_base_from_that(initializer, options)}
                 : is_expression_list(value) ? render_cpp1_expression_items(value, options)
                 : std::vector{render_cpp1_expression(value, options)};
             result += name + open + "(";
@@ -3312,12 +3327,14 @@ auto render_member_initializers(const ir_declaration& declaration,
             continue;
         }
         if (direct) {
-            const auto one = render_initializer(value, options);
-            result += name + open + one.text + close + expansion;
+            result += name + open +
+                (from_that ? render_base_from_that(initializer, options)
+                           : render_initializer(value, options).text) +
+                close + expansion;
             continue;
         }
         result += from_that
-            ? name + "{" + render_base_from_that(initializer) + "}"
+            ? name + "{" + render_base_from_that(initializer, options) + "}"
             : !held.empty()
             ? name + "{" + held + render_object_initializer(value, options) + "}"
             : initializer.is_base || is_braced_initializer(value)
@@ -3930,27 +3947,41 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                     render_object_initializer(text, member_options) + "; ";
                 continue;
             }
-            // A leading member or `out` parameter assignment is rendered as in the body.
-            if (source != nullptr && !assignment.is_base) {
+            const auto copies_that =
+                assignment.value == "that." + render_name(assignment.member) ||
+                assignment.value == "cpp2::move(that)." + render_name(assignment.member);
+            const auto assigns_braced = !assignment.is_base && !assignment.type.empty() &&
+                !copies_that && assignment.type.kind != type_kind::fundamental &&
+                (source == nullptr || is_braced_initializer(text));
+            // A leading `out` parameter assignment, or member assignment `m = x;`
+            // other than from a grouped `(x)`, is rendered as in the body.
+            if (source != nullptr && !assignment.is_base && !assigns_braced) {
                 that_assignments +=
                     render_statement_text(*source, expression_options_with_out) + "; ";
                 continue;
             }
-            // A member's default initializer `x` or `(x)` sets it as `m = x` when
-            // it is assignable from `x`, else as `m = M{x}`; a fundamental `m`
-            // is assignable.
-            const auto copies_that =
-                assignment.value == "that." + render_name(assignment.member) ||
-                assignment.value == "cpp2::move(that)." + render_name(assignment.member);
-            if (!assignment.is_base && !assignment.type.empty() && !copies_that &&
-                assignment.type.kind != type_kind::fundamental) {
+            // A member set from one value, `(x)` by a leading statement or `x`
+            // or `(x)` by its default initializer, as a constructor initializes it, is
+            // set as `m = x` when it is assignable from `x`, else as `m = M{x}`;
+            // a fundamental `m` is assignable.
+            if (assigns_braced) {
+                if (source != nullptr) {
+                    options = expression_options_with_out;
+                    options.last_uses = &uses;
+                }
+                // A grouped list `((a, b))` is one braced element, `m = M{{a, b}}`.
+                if (const auto one = render_initializer(text, options); !one.single) {
+                    that_assignments += render_name(assignment.member) + " = " +
+                        value_initialized_type(assignment.type) + one.text + "; ";
+                    continue;
+                }
                 const auto braced = render_object_initializer(text, options);
                 that_assignments += "cpp2::impl::assign_braced(" + render_name(assignment.member) +
                     ", " + braced.substr(1, braced.size() - 2) + "); ";
                 continue;
             }
-            const auto value = assignment.is_base && assignment.value == "that"
-                ? render_base_from_that(assignment)
+            const auto value = assignment.is_base && is_that_value(assignment.value)
+                ? render_base_from_that(assignment, options)
                 : assignment.is_base && is_list
                 ? render_base_type(assignment) +
                     render_object_initializer(text, options)

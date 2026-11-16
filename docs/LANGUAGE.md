@@ -455,9 +455,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `= ()` is `T{a, b}` or `T{}`, in an `operator=` a member or base set from
   a list, by its declared initializer or a leading `m = (a, b);`, is assigned
   `M{a, b}`, and one set by a declared initializer of one value
-  `m: M = (x)` or `m: M = x` is assigned `x` when `M` is assignable from it (so a
+  `m: M = (x)` or `m: M = x`, or by a leading `m = (x);`, is assigned `x`
+  when `M` is assignable from it (so a
   `std::atomic<int> = (4)` member is set), else `M{x}`
-  (`cpp2::impl::assign_braced`). Elsewhere an assignment `v = (a, b)` or `v = ()` to a local,
+  (`cpp2::impl::assign_braced`); a grouped list `((a, b))` is the one
+  element `M{{a, b}}`. Elsewhere an assignment `v = (a, b)` or `v = ()` to a local,
   parameter or member `v: T`, also as `this.v`, or to `this` in a member of
   `T`, where `T` is a Cpp2 type, or
   an alias of one, with an `operator=` that takes `that` other than a move
@@ -485,12 +487,13 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   a `const` member or a member of type `cpp1_ref<T>` or `cpp1_rvalue_ref<T>`,
   or of an alias of this translation unit of one of these,
   is `generated-assignment-member` at the member, also in a type template,
-  naming the generated function. To do without it: beside
+  naming the generated function, as is a written assignment that sets one
+  by default, from `that` or its default initializer. To do without it: beside
   `(out this, that)` write `(out this, move that) = { }`, which keeps the
   type unassignable; instead of `@value` use `@copy_constructible`; in a
-  written assignment that a move assignment is generated from, leave the
-  member with `m = _;`; a converting constructor's assignment can only be
-  written explicitly.
+  `@linear` type write the move assignment; in a written assignment, or one
+  that a move assignment is generated from, leave the member with `m = _;`;
+  a converting constructor's assignment can only be written explicitly.
 
 ## Functions and parameters
 
@@ -1207,12 +1210,15 @@ leaves open.
   `T x = cpp2::impl::braced<T>(v);`, which is `T(v)` when `v` is a `T` and
   `T{v}` otherwise, so it rejects narrowing and may call an explicit
   constructor, but never makes `v` the one element of an
-  `std::initializer_list`, as `std::vector<std::any>{v}` would. This holds
+  `std::initializer_list`, as `std::vector<std::any>{v}` would; a `v` of a
+  class derived from `T` is copied as a `T`. This holds
   for a local, a statement parameter, a namespace object, the assignment that
   initializes a local declared without an initializer, an `out` parameter or
-  a named return value, a member's default initializer and a constructor's
-  member initializer
-  (`m(cpp2::impl::braced<M>(v))`, a generated copy `m(that.m)`), a default
+  a named return value, a member's or base's default initializer and a
+  constructor's member or base initializer
+  (`m(cpp2::impl::braced<M>(v))`, a generated copy `m(that.m)` or
+  `B(static_cast<B const&>(that))`), a base an assignment sets from `(v)`
+  (`B::operator=(cpp2::impl::braced<B>(v))`), a default
   argument, a returned `(v)` and `:T = v`, where `T`, possibly `const`, may
   have an initializer_list constructor: a class template's specialization
   such as `std::vector<T>`, a type of this translation unit that declares

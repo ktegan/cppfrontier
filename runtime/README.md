@@ -93,8 +93,8 @@ Differences from upstream in `cpp2util.h`. The first twenty are collected in
   value, `m: M = (x)`: `m = x` when `M` is assignable from `x`, else
   `m = M{x}`, so a generated assignment sets a `std::atomic<int> = (4)` and a
   `std::chrono::seconds = (2)` member alike.
-- `braced<T>(x)` initializes a `T` from one value: `T(x)` when `x` is a `T`,
-  else `T{x}`, so `x: std::vector<std::any> = v` copies `v` rather than
+- `braced<T>(x)` initializes a `T` from one value: `T(x)` when `x` is a `T`
+  or of a class derived from `T`, else `T{x}`, so `x: std::vector<std::any> = v` copies `v` rather than
   making a one-element vector, while narrowing stays rejected and an explicit
   constructor may be called.
 - `CPP2_SOURCE_LOCATION_NONE_AS` passes an empty location to `as_`, which
