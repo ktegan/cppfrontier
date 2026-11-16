@@ -307,12 +307,14 @@ entry here is the reference for its exact rules and implementation.
   function), other than the function's own parameters, or a name a
   using-declaration there declares or a using-directive there brings from a
   namespace declared beside it, are qualified from
-  the global namespace (`::lib::Counter::Kind`), and named return values
+  the global namespace (`::lib::Counter::Kind`, a template by its template
+  parameters, `::Stack<T>::Store::Size`), and named return values
   return the member type's `f_ret`, `f_ret<Ts>` for a function template. A function the type has is kept,
   `@delegate<member, f, g>` forwards only those (one it cannot forward is
   `delegate-not-forwardable`), and a name two `@delegate`s would forward is
   `delegate-ambiguous`. The member's type must be a non-template type of this
-  translation unit, or an alias or using-declaration of one, as Cpp1 lookup
+  translation unit, nested in no template that does not enclose the type,
+  or an alias or using-declaration of one, as Cpp1 lookup
   finds it (`delegate-unknown-type`,
   `delegate-template-type`); its metafunctions are applied first, so the
   functions they generate are forwarded wherever it is declared.

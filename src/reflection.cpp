@@ -3460,10 +3460,19 @@ auto declaration_path(const std::vector<ir_declaration>& declarations,
 }
 
 // The name of the last declaration of `path` qualified from the global
-// namespace, as `::lib::Point`.
+// namespace, as `::lib::Point`, a template by its template parameters, as
+// `::Outer<T>::Inner`.
 auto qualified_name(std::span<const ir_declaration* const> path) -> std::string {
     auto result = std::string{};
-    for (const auto* declaration : path) result += "::" + declaration->name;
+    for (const auto* declaration : path) {
+        result += "::" + declaration->name;
+        for (std::size_t index = 0; index < declaration->template_parameters.size(); ++index) {
+            const auto& value = declaration->template_parameters[index];
+            result += std::string{index == 0 ? "<" : ", "} + value.name +
+                (value.is_variadic ? "..." : "") +
+                (index + 1 == declaration->template_parameters.size() ? ">" : "");
+        }
+    }
     return result;
 }
 
@@ -3582,9 +3591,18 @@ auto make_forwarding_function(const ir_declaration& type, std::string_view membe
     const auto qualify = [&](const std::string& text) {
         return qualify_names(text, path, blocks, hidden);
     };
+    // A reparsed type takes `typename` where it names a member of a template
+    // parameter in scope, of `type` or the function.
+    auto in_scope = type.template_names_in_scope;
+    for (const auto& value : function.template_parameters) in_scope.push_back(value.name);
+    const auto reparsed = [&](const std::string& text) {
+        auto result = parse_type(text);
+        mark_dependent_names(result, in_scope);
+        return result;
+    };
     const auto qualified = [&](const type_id& value) {
         auto text = qualify(value.text);
-        return text == value.text ? value : parse_type(text);
+        return text == value.text ? value : reparsed(text);
     };
     auto forwarding = ir_declaration{};
     forwarding.kind = declaration_kind::function;
@@ -3593,7 +3611,7 @@ auto make_forwarding_function(const ir_declaration& type, std::string_view membe
     // declares, which takes a function template's template parameters.
     forwarding.type = function.named_returns.empty()
         ? qualified(function.type)
-        : parse_type(qualified_name(path) + "::" + function.type.text + arguments);
+        : reparsed(qualified_name(path) + "::" + function.type.text + arguments);
     forwarding.deduction = function.deduction;
     const auto qualify_expression = [&](parsed_expression& value) {
         if (auto text = qualify(value.source()); text != value.source()) {
@@ -3673,6 +3691,17 @@ auto apply_delegate(metafunction_context& context) -> void {
                      "' because its type '" + source->name + "' is a template");
     }
     const auto path = declaration_path(context.program.declarations, *source);
+    // A template enclosing the member's type is named by its template
+    // parameters, so it must enclose `type` too.
+    const auto within = declaration_path(context.program.declarations, type);
+    for (const auto* enclosing : path) {
+        if (!enclosing->template_parameters.empty() &&
+            std::find(within.begin(), within.end(), enclosing) == within.end()) {
+            return error("delegate-template-type", "cannot delegate to '" + member_name +
+                         "' because its type '" + source->name + "' is nested in the template '" +
+                         enclosing->name + "'");
+        }
+    }
     // The member's type is reflected first, so that the functions its
     // metafunctions generate are forwarded wherever it is declared.
     if (!path.empty() && !context.reflected.contains(source->symbol)) {
