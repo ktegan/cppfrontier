@@ -262,7 +262,9 @@ directive goes back. A constructor's member initializer from a `member =
 value;` statement is placed on the line of its value, and a named return
 value on the line of its name. A statement or contract a metafunction
 generates is on its function's line, which is the type's, and a member
-generated in a type body begins on the type's line, with a `#line` back to it. A value on a later line than its statement
+generated in a type body begins on the type's line, with a `#line` back to it.
+A parameter on a later line of its signature begins on that line, in each
+declaration and in a function expression's lambda. A value on a later line than its statement
 begins, such as an initializer after `x :=`, a returned value after
 `return` or a UFCS call's first argument, keeps the line breaks before
 it.

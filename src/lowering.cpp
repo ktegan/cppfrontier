@@ -2315,8 +2315,11 @@ auto is_constrained_auto(const parameter& parsed_parameter) -> bool {
          parsed_parameter.passing == passing_style::inout);
 }
 
+// With `keep_lines`, a parameter on a later source line of the declaration
+// begins on it.
 auto render_function_parameters(const ir_declaration& declaration, bool with_defaults,
-                                const scope_model* scopes = nullptr) -> std::string {
+                                const scope_model* scopes = nullptr, bool keep_lines = false)
+    -> std::string {
     if (is_main_args_entry_point(declaration)) return "int const argc_, char** argv_";
     const auto is_special_member_that = [&](const parameter& value, std::size_t index) {
         return index == 1 && is_that_parameter(value) &&
@@ -2327,14 +2330,21 @@ auto render_function_parameters(const ir_declaration& declaration, bool with_def
     };
     auto result = std::string{};
     auto first = true;
+    auto line = declaration.span.begin.line;
     for (std::size_t index = 0; index < declaration.parameters.size(); ++index) {
         const auto& parsed_parameter = declaration.parameters[index];
         if (declaration.scope == declaration_scope::type_scope &&
             is_this_parameter(parsed_parameter)) {
             continue;
         }
-        if (!first) result += ", ";
+        const auto begin = parsed_parameter.name_span.begin;
+        const auto breaks = keep_lines && begin.line > line &&
+            begin.line <= declaration.span.end.line && begin.column < generated_column
+            ? begin.line - line : 0;
+        if (!first) result += breaks == 0 ? ", " : ",";
         first = false;
+        result += std::string(breaks, '\n');
+        line += breaks;
         // A typed pack deduces its elements, which a constraint converts.
         auto type = parsed_parameter.type.is_wildcard() ||
                 is_typed_pack(declaration, parsed_parameter)
@@ -2919,10 +2929,10 @@ auto render_function_signature(const ir_declaration& declaration, bool with_defa
     if (declaration.special_member ==
         ir_declaration::special_member_kind::converting_constructor) {
         return (in_class && is_explicit_constructor(declaration) ? "explicit " : "") + owner + "(" +
-            render_function_parameters(declaration, with_defaults, scopes) + ")";
+            render_function_parameters(declaration, with_defaults, scopes, true) + ")";
     }
     auto result = "auto " + std::string{qualifier} + render_name(declaration.name) + "(" +
-        render_function_parameters(declaration, with_defaults, scopes) + ")";
+        render_function_parameters(declaration, with_defaults, scopes, true) + ")";
     if (declaration.special_member ==
         ir_declaration::special_member_kind::move_assignment) {
         result += " noexcept";
@@ -4117,11 +4127,15 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         else if (!declaration.body.empty()) {
             const auto prolog = function_prolog(declaration);
             auto prefix = line_text{prolog.empty() ? std::string{} : prolog + " "};
+            // The line of the signature's end.
+            const auto header = result + member_initializers;
+            const auto end = declaration.span.begin.line +
+                static_cast<std::uint32_t>(std::count(header.begin(), header.end(), '\n'));
             if (!declaration.contracts.empty()) {
-                // The prefix follows the `{ ` on the declaration's line.
+                // The prefix follows the `{ ` on that line.
                 prefix = line_text{"\n" + postcondition_guard(declaration)};
-                auto anchor = line_anchor{&prefix, {declaration.span.begin.line},
-                                          declaration.span.begin, declaration.is_generated};
+                auto anchor = line_anchor{&prefix, {end}, declaration.span.begin,
+                                          declaration.is_generated};
                 if (!initialization.checked) {
                     add_function_contracts(declaration, false, anchor, prefix,
                                            expression_options_with_out);
@@ -4137,9 +4151,6 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             // A body on a later line than the signature's end begins on its line.
             else if (const auto begin = declaration.body.position_of(0);
                      !declaration.is_generated && begin && begin->column < generated_column) {
-                const auto header = result + member_initializers;
-                const auto end = declaration.span.begin.line +
-                    static_cast<std::uint32_t>(std::count(header.begin(), header.end(), '\n'));
                 if (begin->line > end) {
                     prefix = line_text{std::string(begin->line - end, '\n') + "    " +
                                        std::string{prefix.pieces().front().text}};
@@ -4730,7 +4741,7 @@ auto render_function_expression(const ir_declaration& declaration,
         parameter.type = with_declared_types(std::move(parameter.type), captures_options);
     }
     signature.type = with_declared_types(std::move(signature.type), captures_options);
-    head += "(" + render_function_parameters(signature, true, expression_options.scopes) + ")";
+    head += "(" + render_function_parameters(signature, true, expression_options.scopes, true) + ")";
     // A call operator that may change a capture is `mutable`; a `==` function
     // expression's stays const.
     if (!expression.captures.empty() && !declaration.is_constexpr &&
@@ -6419,10 +6430,10 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             return stage == type_stage::early ||
                 (stage == type_stage::defaults && has_late_defaults(value));
         };
-        // Each declaration begins on its source line.
+        // Each declaration begins on its source line, and its parameters on theirs.
         const auto on_line = [&](line_text text) {
             auto result = line_text{};
-            result.begin_line(declaration.span.begin.line, declaration.span.begin.line);
+            result.begin_line(declaration.span.begin.line, declaration.span.end.line);
             result.append(std::move(text));
             result += "\n";
             return result;

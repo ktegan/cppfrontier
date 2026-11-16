@@ -380,3 +380,46 @@ TEST_CASE("the members generated in a type body are on the type's line", "[sourc
     CHECK(lines_of("point p {};") == std::vector<std::uint32_t>{8});
     check_source_map("generated members", 9, result, translate(source, false));
 }
+
+TEST_CASE("the parameters of a signature that spans lines are on their lines",
+          "[source-map][hunt]") {
+    const auto source = std::string{
+        "f: (a: int,\n"                       // 1
+        "   b: std::string,\n"                // 2
+        "   c: int) -> int = {\n"             // 3
+        "    return a + c;\n"                 // 4
+        "}\n"                                 // 5
+        "T: type = {\n"                       // 6
+        "    g: (this,\n"                     // 7
+        "        x: int)\n"                   // 8
+        "        pre(x > 0)\n"                // 9
+        "        = x + 1;\n"                  // 10
+        "}\n"                                 // 11
+        "main: () = {\n"                      // 12
+        "    h := :(p: int,\n"                // 13
+        "           q: int) -> int = p + q;\n" // 14
+        "    _ = h(1, 2);\n"                  // 15
+        "}\n"};                               // 16
+    const auto result = translate(source, true);
+    REQUIRE_FALSE(result.has_errors());
+    const auto lines = split_lines(result.cpp1);
+    const auto lines_of = [&](std::string_view text) {
+        auto found = std::vector<std::uint32_t>{};
+        for (const auto& [generated, original] : result.source_map) {
+            if (lines[generated.line - 1].find(text) != std::string_view::npos) {
+                found.push_back(original.line);
+            }
+        }
+        return found;
+    };
+    CHECK(lines_of("auto f(") == std::vector<std::uint32_t>{1, 1});
+    CHECK(lines_of("std::string> b,") == std::vector<std::uint32_t>{2, 2});
+    CHECK(lines_of("int> c)") == std::vector<std::uint32_t>{3, 3});
+    CHECK(lines_of("return a + c;") == std::vector<std::uint32_t>{4});
+    CHECK(lines_of("int> x)") == std::vector<std::uint32_t>{8, 8});
+    CHECK(lines_of("report_violation") == std::vector<std::uint32_t>{9});
+    CHECK(lines_of("return x + 1;") == std::vector<std::uint32_t>{10});
+    CHECK(lines_of("int> q)") == std::vector<std::uint32_t>{14});
+    CHECK(lines_of("(h)(1, 2));") == std::vector<std::uint32_t>{15});
+    check_source_map("multi-line signatures", 16, result, translate(source, false));
+}
