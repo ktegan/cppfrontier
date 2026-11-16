@@ -4,6 +4,7 @@
 #include <array>
 #include <cassert>
 #include <cctype>
+#include <charconv>
 #include <functional>
 #include <limits>
 #include <list>
@@ -4772,7 +4773,8 @@ struct rendered_lambda final {
 // pads them with blank lines after the line it ends, which the lambda's own
 // lines, including its `#line` directives, replace. A line after a lambda, and
 // the text after it on its line, that does not have the line it had in `text`
-// begins with a `#line`. `text` begins on source line `line`, or 0 if unknown.
+// begins with a `#line`, as does text after a `line_back_prefix` mark.
+// `text` begins on source line `line`, or 0 if unknown.
 auto substitute_function_expressions(const line_text& text,
     const std::function<std::optional<rendered_lambda>(const std::string&)>& render,
     std::uint32_t line = 0) -> line_text {
@@ -4826,6 +4828,27 @@ auto substitute_function_expressions(const line_text& text,
                                     source[position] == '_')) {
                 end = position + 1;
                 while (end < source.size() && detail::is_identifier_continue(source[end])) ++end;
+                const auto name = std::string_view{source}.substr(position, end - position);
+                const auto back = name.starts_with(line_back_prefix);
+                if (back || name.starts_with(line_ahead_prefix)) {
+                    // The mark and the space that separates it.
+                    auto lines = std::uint32_t{0};
+                    std::from_chars(name.data() + (back ? line_back_prefix : line_ahead_prefix).size(),
+                                    name.data() + name.size(), lines);
+                    position = end;
+                    if (result.tail().ends_with(' ')) result.tail().pop_back();
+                    else if (position < source.size() && source[position] == ' ') ++position;
+                    if (known && back && lines < expected) {
+                        expected -= lines;
+                        result += "\n";
+                        result.begin_line(expected);
+                        actual = expected;
+                    }
+                    else if (known && !back) {
+                        expected += lines;
+                    }
+                    continue;
+                }
                 if (const auto found = render(source.substr(position, end - position))) {
                     // `x[[]...]` would begin an attribute.
                     const auto& tail = result.tail();

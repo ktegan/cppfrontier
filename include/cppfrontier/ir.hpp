@@ -229,6 +229,14 @@ enum class return_form : std::uint8_t {
 // may not use.
 inline constexpr auto generated_name_prefix = std::string_view{"__cpp2_"};
 
+// A rendered expression's marks around text emitted after text on later
+// source lines: `__cpp2_line_back_<n>` before it, which emission replaces
+// with a `#line` to the source line `n` lines before, and
+// `__cpp2_line_ahead_<n>` after it, `n` lines before the line that follows,
+// which returns there.
+inline constexpr auto line_back_prefix = std::string_view{"__cpp2_line_back_"};
+inline constexpr auto line_ahead_prefix = std::string_view{"__cpp2_line_ahead_"};
+
 [[nodiscard]] inline auto is_function_expression_name(std::string_view name) -> bool {
     return name.starts_with("__cpp2_function_expression_");
 }

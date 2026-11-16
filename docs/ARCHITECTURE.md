@@ -264,7 +264,13 @@ value on the line of its name. A statement or contract a metafunction
 generates is on its function's line, which is the type's, and a member
 generated in a type body begins on the type's line, with a `#line` back to it.
 A parameter on a later line of its signature begins on that line, in each
-declaration and in a function expression's lambda. A value on a later line than its statement
+declaration and in a function expression's lambda. An inspect's subject,
+the argument its lambda takes after the alternatives, gets a `#line` back to
+its own line: the renderer marks it with `line_back_prefix` and
+`line_ahead_prefix` names, which `substitute_function_expressions` replaces.
+A let-else declaration's names are declared on its line after the `else`
+block, and an operator constraint's `static_assert` on a deduced object is on
+the object's line. A value on a later line than its statement
 begins, such as an initializer after `x :=`, a returned value after
 `return` or a UFCS call's first argument, keeps the line breaks before
 it.
