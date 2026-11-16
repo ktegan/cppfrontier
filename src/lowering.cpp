@@ -6435,7 +6435,11 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         // Each declaration begins on its source line, and its parameters on theirs.
         const auto on_line = [&](line_text text) {
             auto result = line_text{};
-            result.begin_line(declaration.span.begin.line, declaration.span.end.line);
+            auto lines = std::uint32_t{0};
+            for (const auto& piece : text.pieces()) {
+                lines += static_cast<std::uint32_t>(std::ranges::count(piece.text, '\n'));
+            }
+            result.begin_line(declaration.span.begin.line, declaration.span.begin.line + lines);
             result.append(std::move(text));
             result += "\n";
             return result;
