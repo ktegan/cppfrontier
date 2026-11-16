@@ -10,7 +10,7 @@ config_rx: @regex type = {
     regex_comment := R"(^\s*(#|;|$))";
     regex_quoted := R"q(^"((?:[^"\\]|\\.)*)"$)q";
     regex_int := R"(^[+-]?\d+$)";
-    regex_bool := "/^(true|false|yes|no|on|off)$/i";
+    regex_bool := R"(/^(true|false|yes|no|on|off)$/i)";
     regex_list := R"(\s*([^,]+?)\s*(?:,|$))";
 }
 

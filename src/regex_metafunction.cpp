@@ -2,6 +2,8 @@
 
 #include <cppfrontier/pipeline.hpp>
 
+#include "cpp1_text.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
@@ -1837,6 +1839,10 @@ auto apply_regex(ir_declaration& type, std::vector<diagnostic>& diagnostics) -> 
             // R"d(...)d", whose closing ")d\"" is as long as its opening "R\"d".
             expressions[member.name] = {text.substr(open + 1, text.size() - 2 * open - 1),
                                         member.span};
+        }
+        else if (!detail::scan_interpolations(text).parts.empty()) {
+            error(member.span, "a regular expression cannot hold a string interpolation "
+                  "'(...)$' - write a pattern that holds ')$' as a raw string literal R\"(...)\"");
         }
         else if (text.size() >= 2 && text.starts_with('"') && text.ends_with('"')) {
             auto [pattern, message] = decoded_string(std::string_view{text}.substr(1, text.size() - 2));

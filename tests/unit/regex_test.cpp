@@ -535,3 +535,20 @@ TEST_CASE("@regex reads an escape's argument without skipping x-mode whitespace"
     CHECK_FALSE(message("/(a)\\g {1}/x").empty());
     CHECK(message("/\\x41 \\x{ 41 } \\o{ 101 } (?<n>a) \\k<n> \\g{ 1 } \\g1/x").empty());
 }
+
+TEST_CASE("@regex rejects a pattern that holds a string interpolation",
+          "[regex][diagnostics][hunt]") {
+    const auto expected = std::string{"a regular expression cannot hold a string interpolation "
+        "'(...)$' - write a pattern that holds ')$' as a raw string literal R\"(...)\""};
+    for (const auto* initializer : {"\"^(ab)$\"", "\"a(b)$c\"", "$R\"(^(ab)$)\""}) {
+        INFO(initializer);
+        const auto result = cppfrontier::translator{}.translate_source(
+            std::string{"t: @regex type = {\n    regex := "} + initializer + ";\n}\n");
+        REQUIRE(result.diagnostics.size() == 1);
+        CHECK(result.diagnostics.front().message == expected);
+        CHECK(result.diagnostics.front().span.begin.line == 2);
+    }
+    CHECK(cppfrontier::translator{}.translate_source(
+        "t: @regex type = { regex := R\"(^(ab)$)\"; regex_2 := \"^a(b)c$\"; }\n")
+              .diagnostics.empty());
+}

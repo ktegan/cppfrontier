@@ -1288,7 +1288,10 @@ these differences.
   sequences decoded before it is parsed, so `"a\\d"` is the pattern `a\d`
   (a digit) and `"x\ty"` holds a tab, and an escape that a string literal
   cannot hold, such as `"a\d"`, is an error. Upstream parses the literal's
-  text as written, so `"a\\d"` matches a backslash and a `d`.
+  text as written, so `"a\\d"` matches a backslash and a `d`. A pattern that
+  holds a string interpolation, as `"^(ab)$"` or `$R"(^(ab)$)"`, is an error
+  that suggests a raw string literal; upstream reports an unknown string
+  format or a missing closing quote.
 - `@regex` diagnoses groups nested more than 256 levels deep, the limit on
   brackets in source; upstream overflows its stack.
 - `@regex` diagnoses two members with one name; upstream diagnoses only two
