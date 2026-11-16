@@ -2035,6 +2035,14 @@ public:
         }
     }
 
+    // A named return's initializer, which the derivative assigns where the body begins.
+    auto named_return(const initialized_parameter& value) -> void {
+        if (value.initializer.empty()) return;
+        if (const auto parsed = ctx.parse(value.value.name + " = " + value.initializer.source())) {
+            assignment(*parsed);
+        }
+    }
+
     // A function's `= value;` body, which is `{ return value; }`, or `{ value; }` in a
     // function without a return value.
     auto expression_body(const parsed_expression& text, bool returns) -> void {
@@ -2661,6 +2669,7 @@ private:
         }
         auto body = statement_handler{ctx, f};
         body.overwrite_push_pop = true;
+        for (const auto& named : f.named_returns) body.named_return(named);
         if (f.function_statements) {
             const auto& statements = f.function_statements->statements;
             if (!statements.empty()) body.last = statements.back().get();

@@ -1461,6 +1461,8 @@ these differences.
   computes `x * (n + 1)` as `x * n + 1`.
   A function whose body is an expression, `= x * x;`, is differentiated as
   `{ return x * x; }`.
+  A named return's initializer, `-> (r: double = x * x)`, is differentiated
+  as an assignment where the body begins, where upstream drops it.
   A passive argument of a called function's active parameter, such as `2`
   for a `double`, passes a copy with a zero derivative.
   A call of a function the program declares with the name of a special
