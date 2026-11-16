@@ -357,6 +357,25 @@ TEST_CASE("LSP counts a byte order mark as a character of the first line", "[lsp
     CHECK(range_of(*second.find("range")) == std::vector<double>{0, 1, 0, 12});
 }
 
+TEST_CASE("LSP reads a CR that no LF follows as a line break", "[lsp][hunt]") {
+    auto server = lsp::session{};
+    const auto uri = std::string{"file:///work/cr.cpp2"};
+    static_cast<void>(server.handle(request(1, "initialize", json::object{})));
+    const auto replies = server.handle(notify("textDocument/didOpen", json::object{
+        {"textDocument", json::object{{"uri", uri}, {"version", 1},
+                                      {"text", "x: int = 1;\r s: std::string = \"\xC3\xA9\xC3\xA9\"; "
+                                               "y := x +;\rz: int = x;\r"}}}}));
+    REQUIRE(replies.size() == 1);
+    const auto published = parse(replies.front());
+    const auto& diagnostics = published.find("params")->find("diagnostics")->as_array();
+    REQUIRE(diagnostics.size() == 1);
+    CHECK(range_of(*diagnostics.front().find("range")) == std::vector<double>{1, 31, 1, 32});
+    const auto definition = *parse(server.handle(request(2, "textDocument/definition", json::object{
+        {"textDocument", json::object{{"uri", uri}}}, {"position", position(2, 9)}})).at(0)).find("result");
+    REQUIRE(definition.is_object());
+    CHECK(range_of(*definition.find("range")) == std::vector<double>{0, 0, 0, 11});
+}
+
 TEST_CASE("LSP exit without shutdown fails", "[lsp]") {
     auto server = lsp::session{};
     server.handle(request(1, "initialize", json::object{}));
