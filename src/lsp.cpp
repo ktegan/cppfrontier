@@ -123,8 +123,10 @@ auto read_message(std::istream& input) -> std::optional<std::string> {
         const auto colon = header.find(':');
         if (colon == std::string::npos) return std::nullopt;
         if (lower(std::string_view{header}.substr(0, colon)) != "content-length") continue;
+        // As in HTTP, spaces and tabs around the value are not part of it.
         auto value = std::string_view{header}.substr(colon + 1);
-        while (!value.empty() && value.front() == ' ') value.remove_prefix(1);
+        value.remove_prefix(std::min(value.find_first_not_of(" \t"), value.size()));
+        value.remove_suffix(value.size() - (value.find_last_not_of(" \t") + 1));
         auto parsed = std::size_t{0};
         const auto result = std::from_chars(value.data(), value.data() + value.size(), parsed);
         if (result.ec != std::errc{} || result.ptr != value.data() + value.size() ||
@@ -145,16 +147,22 @@ auto write_message(std::ostream& output, std::string_view content) -> void {
     output.flush();
 }
 
-auto utf16_offset(std::string_view line, std::uint32_t column) -> std::uint32_t {
-    const auto end = std::min<std::size_t>(column == 0 ? 0 : column - 1, line.size());
+auto utf16_offsets(std::string_view line) -> std::vector<std::uint32_t> {
+    auto offsets = std::vector<std::uint32_t>{};
+    offsets.reserve(line.size() + 1);
     auto offset = std::uint32_t{0};
-    for (auto position = std::size_t{0}; position < end;) {
+    for (auto position = std::size_t{0}; position < line.size();) {
         const auto [bytes, units] = next_character(line.substr(position));
-        if (position + bytes > end) break;
+        offsets.insert(offsets.end(), bytes, offset);
         position += bytes;
         offset += units;
     }
-    return offset;
+    offsets.push_back(offset);
+    return offsets;
+}
+
+auto utf16_offset(std::string_view line, std::uint32_t column) -> std::uint32_t {
+    return utf16_offsets(line)[std::min<std::size_t>(column == 0 ? 0 : column - 1, line.size())];
 }
 
 auto byte_column(std::string_view line, std::uint32_t offset) -> std::uint32_t {
@@ -172,10 +180,10 @@ auto session::to_lsp(const document& file, source_position position) const -> js
     const auto line = position.line == 0 ? 0 : position.line - 1;
     const auto text = line < file.lines.size() ? std::string_view{file.lines[line]}
                                                : std::string_view{};
-    const auto character = line < file.ascii.size() && file.ascii[line]
-        ? std::min<std::uint32_t>(position.column == 0 ? 0 : position.column - 1,
-                                  static_cast<std::uint32_t>(text.size()))
-        : utf16_offset(text, position.column);
+    const auto byte = std::min<std::size_t>(position.column == 0 ? 0 : position.column - 1,
+                                            text.size());
+    const auto character = line < file.utf16.size() && !file.utf16[line].empty()
+        ? file.utf16[line][byte] : static_cast<std::uint32_t>(byte);
     return json::object{{"line", line},
                         {"character", character + (line == 0 && file.byte_order_mark ? 1 : 0)}};
 }
@@ -196,10 +204,11 @@ auto session::open(const std::string& uri, std::uint64_t version, std::string te
     file.lines = split_lines(text);
     file.byte_order_mark = file.lines.front().starts_with("\xEF\xBB\xBF");
     if (file.byte_order_mark) file.lines.front().erase(0, 3);
-    file.ascii.clear();
+    file.utf16.clear();
     for (const auto& line : file.lines) {
-        file.ascii.push_back(std::ranges::all_of(line,
-            [](char value) { return static_cast<unsigned char>(value) < 0x80; }));
+        const auto ascii = std::ranges::all_of(line,
+            [](char value) { return static_cast<unsigned char>(value) < 0x80; });
+        file.utf16.push_back(ascii ? std::vector<std::uint32_t>{} : utf16_offsets(line));
     }
     server_.open_document({uri, version, std::move(text)});
     auto diagnostics = json::array{};

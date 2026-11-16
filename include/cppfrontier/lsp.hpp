@@ -20,8 +20,11 @@ namespace cppfrontier::lsp {
 [[nodiscard]] auto read_message(std::istream& input) -> std::optional<std::string>;
 auto write_message(std::ostream& output, std::string_view content) -> void;
 
-// The 0-based UTF-16 offset of 1-based byte column `column` in `line`. Bytes
-// that are not valid UTF-8 count as one code unit each.
+// The 0-based UTF-16 offset of each 0-based byte offset in `line`, and of its
+// end: a byte inside a character has the offset of its start. Bytes that are
+// not valid UTF-8 count as one code unit each.
+[[nodiscard]] auto utf16_offsets(std::string_view line) -> std::vector<std::uint32_t>;
+// The 0-based UTF-16 offset of 1-based byte column `column` in `line`.
 [[nodiscard]] auto utf16_offset(std::string_view line, std::uint32_t column) -> std::uint32_t;
 // The 1-based byte column of 0-based UTF-16 offset `offset` in `line`. An
 // offset inside a surrogate pair is the start of its character, and one past
@@ -41,8 +44,9 @@ private:
     struct document final {
         std::uint64_t version = 0;
         std::vector<std::string> lines;
-        // Whether each line is ASCII, so that its byte and UTF-16 columns agree.
-        std::vector<bool> ascii;
+        // The `utf16_offsets` of each line, or none for an ASCII line, whose byte
+        // and UTF-16 columns agree.
+        std::vector<std::vector<std::uint32_t>> utf16;
         // Whether the text begins with a byte order mark, which the translator
         // skips and the client counts as a character of the first line.
         bool byte_order_mark = false;

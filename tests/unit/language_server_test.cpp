@@ -373,3 +373,62 @@ TEST_CASE("language server resolves a member of that", "[language-server][types]
     CHECK(definition.span.begin.line == 2);
     CHECK(definition.span.begin.column == 5);
 }
+
+TEST_CASE("language server places a static local at its name", "[language-server][hunt]") {
+    const auto source = std::string{
+        "next: () -> int = { static count: int = 0; static step := 2; count += step; return count; }\n"};
+    cppfrontier::language_server server;
+    const auto symbols = server.open_document({"file:///static.cpp2", 1, source});
+    REQUIRE(symbols.symbols.size() == 3);
+    CHECK(symbols.symbols[1].name == "count");
+    CHECK(symbols.symbols[1].span.begin.column == 28);
+    CHECK(symbols.symbols[2].name == "step");
+    CHECK(symbols.symbols[2].span.begin.column == 51);
+    const auto definition = server.goto_definition("file:///static.cpp2", 1, {1, 72});
+    REQUIRE(definition.found);
+    CHECK(definition.span.begin.column == 51);
+}
+
+TEST_CASE("language server resolves each qualifier after a template argument list",
+          "[language-server][qualified][hunt]") {
+    const auto source = std::string{
+        "t: <T> type = { mode: @enum type = { a; b; } inner: type = { deeper: type = { k: int == 1; } } }\n"
+        "main: () = { _ = t<int>::mode::b; _ = t<int>::inner::deeper::k; }\n"};
+    cppfrontier::language_server server;
+    server.open_document({"file:///specialized.cpp2", 1, source});
+
+    const auto at = [&](std::uint32_t column) {
+        const auto definition = server.goto_definition("file:///specialized.cpp2", 1, {2, column});
+        return definition.found ? std::pair{definition.span.begin.line, definition.span.begin.column}
+                                : std::pair{0u, 0u};
+    };
+    CHECK(at(26) == std::pair{1u, 17u});  // mode
+    CHECK(at(32) == std::pair{1u, 41u});  // b
+    CHECK(at(47) == std::pair{1u, 46u});  // inner
+    CHECK(at(54) == std::pair{1u, 62u});  // deeper
+    CHECK(at(62) == std::pair{1u, 79u});  // k
+}
+
+TEST_CASE("language server resolves a name after a leading :: at file scope",
+          "[language-server][qualified][hunt]") {
+    const auto source = std::string{
+        "x: int = 1;\n"
+        "N: namespace = { x: int = 2; f: () -> int = ::x; }\n"
+        "k: (x: int) -> int = { N: int = 3; return x + ::x + ::N::x + N; }\n"
+        "v: std::vector<int> = (); value_type: type == int; t: decltype(v)::value_type = 1;\n"};
+    cppfrontier::language_server server;
+    server.open_document({"file:///global.cpp2", 1, source});
+
+    const auto at = [&](std::uint32_t line, std::uint32_t column) {
+        const auto definition = server.goto_definition("file:///global.cpp2", 1, {line, column});
+        return definition.found ? std::pair{definition.span.begin.line, definition.span.begin.column}
+                                : std::pair{0u, 0u};
+    };
+    CHECK(at(2, 47) == std::pair{1u, 1u});   // ::x in N
+    CHECK(at(3, 43) == std::pair{3u, 5u});   // the parameter x
+    CHECK(at(3, 49) == std::pair{1u, 1u});   // ::x
+    CHECK(at(3, 55) == std::pair{2u, 1u});   // N in ::N::x
+    CHECK(at(3, 58) == std::pair{2u, 18u});  // x in ::N::x
+    CHECK(at(3, 62) == std::pair{3u, 24u});  // the local N
+    CHECK(at(4, 69) == std::pair{0u, 0u});   // value_type of decltype(v)
+}

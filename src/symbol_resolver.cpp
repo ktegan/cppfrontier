@@ -228,9 +228,18 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
                     tokens[position - 2].text.find_first_not_of('>') == std::string::npos
                 ? specialization_member(position, name, point)
                 : std::nullopt;
-            const auto* found = member ? member_of(position - 2, name, point)
-                : specialized          ? *specialized
-                                       : scopes.lookup(name, point);
+            // After a `::` that follows no template argument list, a name is at
+            // file scope, as `x` in `::x`, unless the `::` follows `decltype(...)`.
+            const auto after_scope = !member && !specialized && position >= 1 &&
+                tokens[position - 1].text == "::";
+            const auto names_nothing = after_scope && position >= 2 && tokens[position - 2].text == ")";
+            const auto lookup = [&](std::string_view qualified) -> const scope_model::entry* {
+                if (specialized) return *specialization_member(position, qualified, point);
+                if (names_nothing) return nullptr;
+                if (after_scope) return scopes.lookup("::" + std::string{qualified}, point);
+                return scopes.lookup(qualified, point);
+            };
+            const auto* found = member ? member_of(position - 2, name, point) : lookup(name);
             // A UFCS call `x.f(args)` without a member `f` calls the function `f`.
             if (found == nullptr && member && tokens[position - 1].text == "." &&
                 position + 1 < tokens.size() &&
@@ -248,8 +257,8 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
                 references.push_back({found->symbol, value.span});
             }
             // Each qualifier of a name written without spaces, `a` and `a::b` in
-            // `a::b::c`, names what it names alone; its reference follows the name's.
-            if (!specialized && value.span.begin.line == value.span.end.line &&
+            // `a::b::c`, is looked up as the name is; its reference follows the name's.
+            if (value.span.begin.line == value.span.end.line &&
                 value.span.end.column - value.span.begin.column == value.text.size()) {
                 const auto at = [&](std::size_t offset) {
                     return source_position{value.span.begin.line,
@@ -258,7 +267,7 @@ auto resolve_symbols(const ir_program& program, const scope_model& scopes,
                 for (auto component = std::size_t{0}, separator = name.find("::");
                      separator != std::string_view::npos;
                      component = separator + 2, separator = name.find("::", component)) {
-                    const auto* qualifier = scopes.lookup(name.substr(0, separator), point);
+                    const auto* qualifier = lookup(name.substr(0, separator));
                     if (qualifier != nullptr) qualifier = scopes.resolve(*qualifier);
                     if (qualifier != nullptr && qualifier->symbol != invalid_symbol) {
                         references.push_back({qualifier->symbol, {at(component), at(separator)}});

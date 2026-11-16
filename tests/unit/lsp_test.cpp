@@ -446,3 +446,49 @@ TEST_CASE("LSP symbols of one long line take linear time", "[lsp][hunt]") {
     CHECK(range_of(*result.back().find("location")->find("range")) ==
           std::vector<double>{0, 94874, 0, 94890});
 }
+
+TEST_CASE("LSP symbols of one long line that is not ASCII take linear time", "[lsp][hunt]") {
+    auto server = lsp::session{};
+    const auto uri = std::string{"file:///work/long.cpp2"};
+    // "é" is two bytes and one UTF-16 code unit.
+    auto text = std::string{"/* \xC3\xA9 */ "};
+    for (auto index = 0; index < 6000; ++index) {
+        text += "a" + std::to_string(index) + ": int = 0; ";
+    }
+    static_cast<void>(server.handle(request(1, "initialize", json::object{})));
+    static_cast<void>(server.handle(notify("textDocument/didOpen", json::object{{"textDocument",
+        json::object{{"uri", uri}, {"version", 1}, {"text", text + "\n"}}}})));
+
+    const auto start = std::chrono::steady_clock::now();
+    const auto symbols = parse(server.handle(request(2, "textDocument/documentSymbol",
+        json::object{{"textDocument", json::object{{"uri", uri}}}})).at(0));
+    CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds{5});
+    const auto& result = symbols.find("result")->as_array();
+    REQUIRE(result.size() == 6000);
+    CHECK(range_of(*result.front().find("location")->find("range")) ==
+          std::vector<double>{0, 8, 0, 20});
+    CHECK(range_of(*result.back().find("location")->find("range")) ==
+          std::vector<double>{0, 94882, 0, 94898});
+}
+
+TEST_CASE("LSP reads a Content-Length with spaces and tabs around its value", "[lsp][hunt]") {
+    auto input = std::istringstream{"Content-Length:\t2 \t\r\n\r\n{}Content-Length:  2\r\n\r\n[]"};
+    CHECK(lsp::read_message(input) == "{}");
+    CHECK(lsp::read_message(input) == "[]");
+    auto blank = std::istringstream{"Content-Length: \t\r\n\r\n{}"};
+    CHECK_FALSE(lsp::read_message(blank).has_value());
+}
+
+TEST_CASE("LSP ranges an empty interpolation over its parentheses", "[lsp][hunt]") {
+    auto server = lsp::session{};
+    static_cast<void>(server.handle(request(1, "initialize", json::object{})));
+    const auto replies = server.handle(notify("textDocument/didOpen", json::object{
+        {"textDocument", json::object{{"uri", "file:///work/empty.cpp2"}, {"version", 1},
+                                      {"text", "main: () = { s := \"\xC3\xA9 ( )$ x\"; }\n"}}}}));
+    REQUIRE(replies.size() == 1);
+    const auto published = parse(replies.front());
+    const auto& diagnostics = published.find("params")->find("diagnostics")->as_array();
+    REQUIRE(diagnostics.size() == 1);
+    CHECK(diagnostics.front().find("code")->as_string() == "empty-interpolation");
+    CHECK(range_of(*diagnostics.front().find("range")) == std::vector<double>{0, 21, 0, 25});
+}
