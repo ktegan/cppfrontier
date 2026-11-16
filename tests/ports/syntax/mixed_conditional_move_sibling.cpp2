@@ -1,7 +1,8 @@
 // Source: LANGUAGE.md "`#if` branches": a declaration does not move into a
-// conditional branch it is not in: `depth`, in the `#else` branch, stays
-// after `Probe`, which names it in the sibling `#if` branch that is not
-// taken, where it would not be compiled.
+// conditional branch it is not in: `depth`, in the `#else` branch, moves
+// ahead of `Probe`, which names it in the sibling `#if` branch that is not
+// taken, before that branch and in copies of the `#else` branch's
+// directives, so it is compiled as in place.
 #include <iostream>
 #define WITH_PROBE 0
 #if WITH_PROBE
