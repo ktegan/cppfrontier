@@ -287,7 +287,7 @@ auto escaping_jump(const statement_list& statements, std::vector<std::string> la
 // cannot be `move` or `forward`; `kind` names the parameter for the message.
 auto check_statement_parameter(token_cursor& context, const parameter& value,
                                const token& head, std::string_view kind) -> void {
-    context.check_parameter_constness(value);
+    context.check_parameter_qualifiers(value);
     if (value.is_variadic || !value.default_value.empty()) {
         context.add_diagnostic("statement-parameter-pack", diagnostic_severity::error,
                                value.name_span,

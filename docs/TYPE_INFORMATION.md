@@ -225,8 +225,9 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   `requires (!std::is_lvalue_reference_v<decltype(x)>)`. A deduced default
   is a defaulted template argument `std::remove_cvref_t<decltype(value)>`.
 - **Constrained parameters** are `C auto` for `in`, `copy` and `inout`, so
-  Cpp1 orders overloads by subsumption, and keep `requires` for `move` and
-  `forward`, since `C auto&&` would check `C<T&>`.
+  Cpp1 orders overloads by subsumption; a `move` or `forward` one, since
+  `C auto&&` would check `C<T&>`, and one with an operator constraint take an
+  invented template parameter that the `requires` clause constrains.
 - **Forwarding returns.** What a return refers into is found syntactically:
   its leading name, followed through member accesses, subscripts, calls,
   postfix operators and `move` and `forward`, up to a postfix `*`. `-> forward T` and

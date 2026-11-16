@@ -512,6 +512,10 @@ private:
     // Positive while rendering a requires-expression, whose UFCS calls must
     // fail substitution rather than compilation.
     int requirements_ = 0;
+    // Whether the check that `enabled` turns on applies: a requires-expression
+    // is not evaluated, and a check there would make an invalid operation an
+    // error rather than an unsatisfied requirement.
+    [[nodiscard]] auto checks(bool enabled) const -> bool { return enabled && requirements_ == 0; }
     // Positive while rendering an unevaluated copy of an inspect alternative's
     // value, which stays on one line so that the evaluated copy after it keeps
     // the value's source lines.
@@ -1176,7 +1180,7 @@ private:
         case expression_kind::postfix:
             if (token(node.op) == "?" && options_.try_hoists != nullptr) return render_try(node);
             if (token(node.op) == "*") {
-                return options_.check_null_dereference
+                return checks(options_.check_null_dereference)
                     ? "*cpp2::impl::assert_not_null(" + render(node.children.front()) + ")"
                     : "*" + render(node.children.front());
             }
@@ -1189,7 +1193,7 @@ private:
             }
             if (token(node.op) == "++" || token(node.op) == "--") {
                 const auto& operand = node.children.front();
-                if (options_.check_arithmetic && known_integer(operand)) {
+                if (checks(options_.check_arithmetic) && known_integer(operand)) {
                     return std::string{token(node.op) == "++" ? "cpp2::checked_add_assign("
                                                                : "cpp2::checked_sub_assign("} +
                         render_operand(operand) + ", 1)";
@@ -1226,7 +1230,7 @@ private:
         }
         case expression_kind::prefix:
             // `-x` on a known integer, other than a literal, is `cpp2::checked_neg(x)`.
-            if (options_.check_arithmetic && node.children.front().first == node.first + 1 &&
+            if (checks(options_.check_arithmetic) && node.children.front().first == node.first + 1 &&
                 token(node.first) == "-" &&
                 node.children.front().kind != expression_kind::literal &&
                 known_integer(node.children.front())) {
@@ -2134,7 +2138,7 @@ private:
 
     // A single-index subscript is bounds checked, as upstream.
     auto render_subscript(const expression& node) -> std::string {
-        if (!options_.check_subscripts || node.children.size() != 2) {
+        if (!checks(options_.check_subscripts) || node.children.size() != 2) {
             return unchecked_subscript(node);
         }
         // `xs...[0]` indexes a pack (C++26), which is not a subscript.
@@ -2242,7 +2246,9 @@ private:
         const auto checked = [&](std::size_t index, const std::string& lhs,
                                  const std::string& rhs, const std::string& breaks) {
             const auto op = operator_text(index);
-            if (op == "==" || !options_.check_comparisons) return lhs + op + breaks + rhs;
+            if (op == "==" || !checks(options_.check_comparisons)) {
+                return lhs + op + breaks + rhs;
+            }
             const auto literal = either_sign_literal(node.children[index - 1]) ||
                 either_sign_literal(node.children[index]);
             auto left = lhs;
@@ -2254,10 +2260,12 @@ private:
                 (literal ? "_literal(" : "(") + left + "," + breaks + right + ")";
         };
         if (node.children.size() == 2) {
-            if (kinds == "e" || !options_.check_comparisons) return std::nullopt;
+            if (kinds == "e" || !checks(options_.check_comparisons)) return std::nullopt;
             return checked(1, texts[0], texts[1], operator_line_breaks(node, 1));
         }
-        if (options_.constant) {
+        // A constant, or a requires-expression, which is not evaluated, repeats
+        // the middle operands.
+        if (options_.constant || requirements_ > 0) {
             auto body = std::string{};
             for (auto index = std::size_t{1}; index < node.children.size(); ++index) {
                 if (!body.empty()) body += " && ";
@@ -2338,7 +2346,8 @@ private:
             const auto op = binary_operator(*tokens_, node, index);
             const auto& operand = node.children[index];
             auto text = texts[index];
-            if ((op == "/" || op == "%") && options_.check_division_by_zero && !options_.constant) {
+            if ((op == "/" || op == "%") && checks(options_.check_division_by_zero) &&
+                !options_.constant) {
                 text = checked_denominator(result, operand, text);
             }
             const auto divides = (op == "/" || op == "%") && !is_integer_literal_node(operand);
@@ -2360,10 +2369,10 @@ private:
     auto render_binary(const expression& node) -> std::string {
         auto texts = render_children(node);
         if (auto chain = render_comparison_chain(node, texts)) return *std::move(chain);
-        if (options_.check_arithmetic) {
+        if (checks(options_.check_arithmetic)) {
             if (auto chain = render_checked_arithmetic(node, texts)) return *std::move(chain);
         }
-        if (options_.check_division_by_zero && !options_.constant) {
+        if (checks(options_.check_division_by_zero) && !options_.constant) {
             // The numerator is everything before the operator: `a * b / c` divides `a * b`.
             auto numerator = texts.front();
             for (auto index = std::size_t{1}; index < node.children.size(); ++index) {
@@ -2426,11 +2435,11 @@ private:
             }
         }
         auto texts = std::vector<std::string>{render_lvalue(target), render(value)};
-        if (options_.check_division_by_zero && (op == "/=" || op == "%=")) {
+        if (checks(options_.check_division_by_zero) && (op == "/=" || op == "%=")) {
             texts[1] = checked_denominator(texts[0], value, texts[1]);
         }
         const auto divides = (op == "/=" || op == "%=") && !is_integer_literal_node(value);
-        if (options_.check_arithmetic && (op == "+=" || op == "-=" || op == "*=" || divides) &&
+        if (checks(options_.check_arithmetic) && (op == "+=" || op == "-=" || op == "*=" || divides) &&
             known_integer(target) && known_integer(value)) {
             return std::string{op == "+=" ? "cpp2::checked_add_assign(" : op == "-="
                 ? "cpp2::checked_sub_assign(" : op == "*=" ? "cpp2::checked_mul_assign("

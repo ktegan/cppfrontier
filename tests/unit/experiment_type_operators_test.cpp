@@ -133,14 +133,16 @@ TEST_CASE("intersection and union constraints lower to requires clauses",
     CHECK(contains(result.cpp1, "template<typename T, std::integral U> [[nodiscard]] auto "
                                 "g(T const& x, U const& y) -> T requires (std::integral<T> || "
                                 "std::floating_point<T>);"));
-    CHECK(contains(result.cpp1, "auto h(auto const& x) -> int requires "
-                                "(std::integral<CPP2_TYPEOF(x)> && small<CPP2_TYPEOF(x)>);"));
-    CHECK(contains(result.cpp1, "auto k(auto&& x) -> int requires "
-                                "((std::integral<CPP2_TYPEOF(x)> || std::floating_point<CPP2_TYPEOF(x)>) "
+    CHECK(contains(result.cpp1, "template<typename __cpp2_type_x> [[nodiscard]] auto "
+                                "h(__cpp2_type_x const& x) -> int requires "
+                                "(std::integral<__cpp2_type_x> && small<__cpp2_type_x>);"));
+    CHECK(contains(result.cpp1, "template<typename __cpp2_type_x> [[nodiscard]] auto "
+                                "k(__cpp2_type_x&& x) -> int requires "
+                                "((std::integral<__cpp2_type_x> || std::floating_point<__cpp2_type_x>) "
                                 "&& !std::is_lvalue_reference_v<decltype(x)>);"));
-    CHECK(contains(result.cpp1, "template<typename __cpp2_default_x = std::remove_cvref_t<decltype(1)>> "
-                                "[[nodiscard]] auto m(__cpp2_default_x const& x = 1) -> int requires "
-                                "(std::integral<__cpp2_default_x> && small<__cpp2_default_x>);"));
+    CHECK(contains(result.cpp1, "template<typename __cpp2_type_x = std::remove_cvref_t<decltype(1)>> "
+                                "[[nodiscard]] auto m(__cpp2_type_x const& x = 1) -> int requires "
+                                "(std::integral<__cpp2_type_x> && small<__cpp2_type_x>);"));
     CHECK(contains(result.cpp1, "template<typename T> requires (std::integral<T> && small<T>) "
                                 "struct Box"));
     CHECK(contains(result.cpp1, "template<typename T> requires ((std::integral<T> && small<T>) && "

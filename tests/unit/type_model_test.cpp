@@ -221,7 +221,8 @@ TEST_CASE("a parameter constraint without arguments or on a pack is valid Cpp1",
 }
 
 // `C auto` deduces the value type, so it applies only where Cpp1 deduces one;
-// `auto&&` would check `C<T&>`, so `move` and `forward` keep a requires clause.
+// `auto&&` would check `C<T&>`, so `move` and `forward` constrain an invented
+// template parameter in a requires clause.
 TEST_CASE("a parameter constraint on a deduced value type orders overloads",
           "[type-model][constraints]") {
     const auto cpp1 = translate(
@@ -235,9 +236,11 @@ TEST_CASE("a parameter constraint on a deduced value type orders overloads",
     CHECK(cpp1.find("auto f(std::signed_integral auto const& x) -> int;") != std::string::npos);
     CHECK(cpp1.find("auto a(std::integral auto x) -> void;") != std::string::npos);
     CHECK(cpp1.find("auto b(std::integral auto& x) -> void;") != std::string::npos);
-    CHECK(cpp1.find("auto c(auto&& x) -> void requires (std::integral<CPP2_TYPEOF(x)> && "
+    CHECK(cpp1.find("template<typename __cpp2_type_x> auto c(__cpp2_type_x&& x) -> void "
+                    "requires (std::integral<__cpp2_type_x> && "
                     "!std::is_lvalue_reference_v<decltype(x)>);") != std::string::npos);
-    CHECK(cpp1.find("auto d(auto&& x) -> void requires (std::integral<CPP2_TYPEOF(x)>);") !=
+    CHECK(cpp1.find("template<typename __cpp2_type_x> auto d(__cpp2_type_x&& x) -> void "
+                    "requires (std::integral<std::remove_cvref_t<__cpp2_type_x>>);") !=
           std::string::npos);
 }
 
