@@ -92,7 +92,6 @@ explicit UserId(cpp2::impl::in<std::int64_t> v);
 UserId([[maybe_unused]] UserId const& that);
 [[nodiscard]] auto operator<=>([[maybe_unused]] UserId const& that) const& -> auto = default;
 constexpr explicit operator std::int64_t() const { return value; }
-template<typename __cpp2_target> requires std::same_as<__cpp2_target, std::int64_t> friend constexpr auto as(UserId const& x) -> std::int64_t { return x.value; }
 UserId([[maybe_unused]] UserId&& that) noexcept;
 auto operator=([[maybe_unused]] UserId const& that) -> UserId&;
 auto operator=([[maybe_unused]] UserId&& that) noexcept -> UserId&;
@@ -173,8 +172,9 @@ exponent-list:
   literal in any base, without a suffix, as an `@enum` value is, so `010`
   is 8. Missing ones are zero. A `@unit` with no exponents is dimensionless and converts
   implicitly to `U`.
-- `x as U` converts to the underlying type, through the hidden friend
-  `as<U>`. `literal as T` constructs `T` when the literal converts to `U`
+- `x as U` converts to the underlying type by the explicit conversion
+  function, also for a `U` with an initializer_list constructor, such as
+  `std::vector<std::any>`, that `x` converts to an element of. `literal as T` constructs `T` when the literal converts to `U`
   without narrowing, using the runtime's `as<C, literal>()` for a type that
   declares `cpp2_newtype_rep`.
 - Nothing converts implicitly between `T` and `U` or between two distinct

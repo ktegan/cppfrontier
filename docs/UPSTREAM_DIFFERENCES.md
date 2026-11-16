@@ -1059,7 +1059,11 @@ these differences.
   translator cannot tell has one, such as a Cpp1 alias or class, keeps
   `T{v}` (LANGUAGE.md "One initializer"). Upstream emits `auto w {v};` and
   `T x {v};`, which for `v: std::vector<std::any>` make a one-element vector
-  holding `v`, a bug.
+  holding `v`, a bug. An assignment `w = (v)` to a `w: T` is
+  `cpp2::impl::assign_one(w, v)`, `w = v` for such a `v` and `w = {v}`
+  otherwise, which upstream emits as `w = {v};`. `unique.new<T>(v)`, `shared.new<T>(v)` and
+  `new<T>(v)` construct `T(v)` from such a `v` for every `T`, where upstream's
+  runtime constructs `T{v}`.
 - A constructor checks its preconditions before its member initializers
   evaluate any value, a member's declared initializer included, and an
   assignment before it assigns the members, so
@@ -1571,7 +1575,10 @@ these differences.
   expression (`constexpr-deferred` port); and `x as T` where `x` is a
   `std::variant`, `std::any` or `std::optional` of type `T` is `x`, where
   upstream's overloads are ambiguous, and `x is T` is statically true, where
-  upstream's is false for an optional or any (`as_same_type` port); and an integer
+  upstream's is false for an optional or any (`as_same_type` port); and
+  `x as T` of such an `x` holding a `T` that `T{x}` would also construct, as
+  `std::vector<std::any>{x}` does, is the `T` it holds, where upstream's
+  overloads are ambiguous (`as_list_from_dynamic` port); and an integer
   or character literal `as` a class type converts as an object of its type
   does, so `5 as S` compiles as `x as S` does (`as_literal_class` port); and
   `pb as *D` for a pointer to a polymorphic base of `D` is

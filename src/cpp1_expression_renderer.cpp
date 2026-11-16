@@ -409,6 +409,9 @@ auto is_nested_in_template(const scope_model::entry* entry, const scope_model& s
     return false;
 }
 
+auto is_literal_value(const std::vector<expression_token>& tokens, const expression& value)
+    -> bool;
+
 class tree_renderer final {
 public:
     explicit tree_renderer(const cpp1_expression_options& options) : options_{options} {}
@@ -2403,21 +2406,31 @@ private:
                     return cpp1_identifier(name) + ".construct()";
                 }
                 // One value `x` or `(x)` that may be a `T` constructs as
-                // `x: T = x` does, `cpp2::impl::braced<T>(x)`.
-                if (!reassigned && !parameter->type.empty() && parameter->entry != nullptr &&
+                // `x: T = x` does, `cpp2::impl::braced<T>(x)`, and a later `(x)`
+                // assigns as a local's does, `cpp2::impl::assign_one(x.value(), x)`.
+                if ((!reassigned || value.kind == expression_kind::group) &&
+                    !parameter->type.empty() && parameter->entry != nullptr &&
                     initializes_through_braced(parameter->entry->type, *tokens_, value,
                                                options_.scopes, options_.point)) {
                     if (value.kind == expression_kind::group) text = text.substr(1, text.size() - 2);
+                    if (reassigned) {
+                        return "cpp2::impl::assign_one(" + cpp1_identifier(name) + ".value(), " +
+                            operator_line_breaks(node, 1) + text + ")";
+                    }
                     return cpp1_identifier(name) + ".construct_from([&]{ return " +
                         operator_line_breaks(node, 1) + "cpp2::impl::braced<" + parameter->type +
                         ">(" + text + "); })";
                 }
-                // A list, and a value of arithmetic type, is converted before it is
-                // forwarded, so a constant such as `42` or `sizeof(T)` does not narrow
-                // and a list initializes an aggregate; a list constructs the object
-                // from a returned prvalue and another single value initializes it in
-                // place, either of which needs no copy or move constructor.
-                if (!parameter->type.empty() && (value.kind == expression_kind::group ||
+                // A list, a constant and a value of arithmetic type are converted
+                // before they are forwarded, so a constant such as `42` or
+                // `sizeof(T)` does not narrow, also to a type parameter, and a list
+                // initializes an aggregate; a list or constant constructs the
+                // object from a returned prvalue and another single value
+                // initializes it in place, either of which needs no copy or move
+                // constructor.
+                const auto constant = !reassigned && !parameter->type.empty() &&
+                    !is_arithmetic_type(parameter->type) && is_literal_value(*tokens_, value);
+                if (!parameter->type.empty() && (value.kind == expression_kind::group || constant ||
                         (is_arithmetic_type(parameter->type) && !reassigned))) {
                     text = "std::type_identity_t<" +
                         parameter->type + ">{" +
@@ -2427,7 +2440,7 @@ private:
                 // The value keeps the line breaks before it.
                 text = operator_line_breaks(node, 1) + text;
                 if (!reassigned && !parameter->type.empty() &&
-                    value.kind == expression_kind::group) {
+                    (value.kind == expression_kind::group || constant)) {
                     return cpp1_identifier(name) + ".construct_from([&]{ return " + text + "; })";
                 }
                 return cpp1_identifier(name) +
@@ -2450,12 +2463,20 @@ private:
         // object declared `v: T` of a Cpp2 type assigned from itself, whose
         // constructor may be explicit; `v = ()` is `T{}` too, not a `{}` that a
         // converting assignment takes, and `v = (x)` is `{ x }`, which one
-        // does. `v: T = (1, 2)` is a declaration.
+        // does, or `cpp2::impl::assign_one(v, x)`, which assigns an `x` that is
+        // already a `T` as `v = x`, where `{x}` may take it as an
+        // initializer_list's element. `v: T = (1, 2)` is a declaration.
         if (op == "=" && value.kind == expression_kind::group &&
             (target.first == 0 || token(target.first - 1) != ":")) {
+            const auto* assigned = value.children.size() == 1 ? assigned_object(target) : nullptr;
             if (const auto type = value.children.size() != 1 ? list_target_type(target)
                                                               : std::nullopt) {
                 texts[1] = value_initialized(*type, inner(value));
+            }
+            else if (assigned != nullptr &&
+                     initializes_through_braced(assigned->type, *tokens_, value,
+                                                options_.scopes, options_.point)) {
+                return "cpp2::impl::assign_one(" + texts[0] + ", " + inner(value) + ")";
             }
             else if (!value.children.empty() && texts[1].size() >= 2 &&
                      texts[1].front() == '(' && texts[1].back() == ')') {
@@ -2476,13 +2497,27 @@ private:
         const auto single = [](const expression& node) {
             return node.kind == expression_kind::name && node.last == node.first + 1;
         };
-        const auto* found = static_cast<const scope_model::entry*>(nullptr);
         if (single(target) && token(target.first) == "this") {
             const auto* type = scopes.enclosing_type(options_.point);
             if (type == nullptr) return std::nullopt;
             return assigned_from_itself(parse_type(type->name), {type->scope, type->ordinal});
         }
-        if (single(target)) {
+        const auto* found = assigned_object(target);
+        if (found == nullptr) return std::nullopt;
+        return assigned_from_itself(found->type, {found->scope, found->ordinal});
+    }
+
+    // The object or parameter `target`, a name or `this.name`, declares, other
+    // than a `forward` parameter, whose type may be deduced as a reference.
+    [[nodiscard]] auto assigned_object(const expression& target) const
+        -> const scope_model::entry* {
+        if (options_.scopes == nullptr || !options_.point.valid()) return nullptr;
+        const auto& scopes = *options_.scopes;
+        const auto single = [](const expression& node) {
+            return node.kind == expression_kind::name && node.last == node.first + 1;
+        };
+        const auto* found = static_cast<const scope_model::entry*>(nullptr);
+        if (single(target) && token(target.first) != "this") {
             found = scopes.lookup(std::string{token(target.first)}, options_.point);
         }
         else if (target.kind == expression_kind::member && token(target.op) == "." &&
@@ -2497,9 +2532,9 @@ private:
                                  found->kind != scope_model::entry_kind::parameter) ||
             (found->declared_parameter != nullptr &&
              found->declared_parameter->passing == passing_style::forward)) {
-            return std::nullopt;
+            return nullptr;
         }
-        return assigned_from_itself(found->type, {found->scope, found->ordinal});
+        return found;
     }
 
     // `declared`, a type named at `at`, when it names a Cpp2 type, directly or
@@ -2794,8 +2829,9 @@ auto interpolated_path_offset(std::string_view literal, std::span<const std::siz
 
 namespace {
 
-// Whether `value` is a literal, possibly grouped or signed, or `true`,
-// `false` or `nullptr`.
+// Whether `value` is a literal, possibly grouped or signed, `true`, `false`
+// or `nullptr`, a `sizeof`, `sizeof...` or `alignof`, or a binary operation
+// on these: a constant, whose narrowing `T{x}` checks by its value.
 auto is_literal_value(const std::vector<expression_token>& tokens, const expression& value)
     -> bool {
     const auto* node = &value;
@@ -2809,6 +2845,22 @@ auto is_literal_value(const std::vector<expression_token>& tokens, const express
         node = &node->children.front();
     }
     if (node->kind == expression_kind::literal) return true;
+    if (node->kind == expression_kind::binary) {
+        return std::ranges::all_of(node->children, [&](const expression& operand) {
+            return is_literal_value(tokens, operand);
+        });
+    }
+    if (tokens[node->first].text == "sizeof" || tokens[node->first].text == "alignof") {
+        auto open = node->first + 1;
+        if (open < node->last && tokens[open].text == "...") ++open;
+        if (open >= node->last || tokens[open].text != "(") return false;
+        auto depth = 0;
+        for (auto at = open; at < node->last; ++at) {
+            if (tokens[at].text == "(") ++depth;
+            if (tokens[at].text == ")" && --depth == 0) return at + 1 == node->last;
+        }
+        return false;
+    }
     if (node->kind != expression_kind::name || node->last != node->first + 1) return false;
     const auto& text = tokens[node->first].text;
     return text == "true" || text == "false" || text == "nullptr";

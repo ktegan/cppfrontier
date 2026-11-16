@@ -1,0 +1,27 @@
+// Source: objects.md "Guaranteed initialization": a typed object of a type
+// template parameter initialized, or assigned with `(x)`, from a constant,
+// `sizeof`, `sizeof...`, `alignof` or binary operators on these and
+// literals, is `T{x}`, which does not narrow where the value fits `T`, so
+// `T = short` compiles; a `T` with an initializer_list constructor takes the
+// value as its one element, as `std::vector<std::size_t>{sizeof(int)}` does.
+#include <cstddef>
+#include <iostream>
+#include <vector>
+count: <T, Ts...: type> (xs...: Ts) -> T = {
+    n: T = sizeof...(xs);
+    a: T = (alignof(T));
+    s: T = (sizeof(T) * 2 + 1);
+    n = (sizeof...(Ts) + 1);
+    return n + a + s;
+}
+box: <T> type = {
+    public m: T = ();
+    set: (inout this) = { m = (sizeof(int)); }
+}
+main: () = {
+    b: box<short> = ();
+    b.set();
+    v: box<std::vector<std::size_t>> = ();
+    v.set();
+    std::cout << count<short>(1, 2) << " " << b.m << " " << v.m.size() << v.m[0] << "\n";
+}

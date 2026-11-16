@@ -94,7 +94,9 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   a type declared here that declares one, a type template parameter, or an
   alias of one. Elsewhere it is `T x {v};`, so a Cpp1 class not spelled with
   template arguments, such as a `J` with `J(std::initializer_list<J>)`,
-  makes `v` its one element; `x := v` copies it.
+  makes `v` its one element; `x := v` copies it. An assignment `w = (v)`
+  copies a `v` of `w`'s type only where `w` is a name or `this.w`, whose
+  declared type is visible: `o.m = (v)` is `o.m = {v}`.
 - **First assignment of a deferred local.** The construction form is chosen
   by syntax: a braced list is `construct_from` a lambda that returns
   `std::type_identity_t<T>{...}`,
