@@ -6028,9 +6028,9 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     // the `#pragma` lines that enter or leave none of them.
     const auto regions = find_directive_regions(source);
     // The `#pragma` lines that enter or leave no region, and the lines that
-    // may define or undefine a macro, in order.
+    // may define or undefine a macro, with its name, empty for an `#include`.
     auto pragmas = std::vector<std::uint32_t>{};
-    auto macro_lines = std::vector<std::uint32_t>{};
+    auto macro_lines = std::map<std::uint32_t, std::string>{};
     {
         auto region_lines = std::set<std::uint32_t>{};
         for (const auto& region : regions.regions) {
@@ -6042,7 +6042,12 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             const auto name = directive_name(source, index);
             if (name == "pragma" && !region_lines.contains(number)) pragmas.push_back(number);
             if (name == "define" || name == "undef" || name.starts_with("include")) {
-                macro_lines.push_back(number);
+                auto& macro = macro_lines[number];
+                if (!name.starts_with("include")) {
+                    detail::for_each_word(directive_text(source, index), [&](std::string_view word) {
+                        if (macro.empty() && word != "define" && word != "undef") macro = word;
+                    });
+                }
             }
         }
     }
@@ -6067,33 +6072,59 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     // copy of its directives enters at `from`: one that holds `from` and not
     // `to`, from its opening to `from`, or one that holds `to` and not
     // `from`, from `from` to its opening, where the line it holds may be
-    // compiled with it.
-    // A declaration moved out of regions is emitted in copies of their
+    // compiled with it. A declaration moved out of regions is emitted in copies of their
     // directives, and the regions it is moved out of are left before it and
     // entered again after it by copies of theirs.
     const auto crosses_directive = [&](std::uint32_t from, std::uint32_t to) {
-        // Whether `lines` has one from `first` to before `last` that may be
-        // compiled with line `at`.
-        const auto any_between = [&](const std::vector<std::uint32_t>& lines,
-                                     std::uint32_t first, std::uint32_t last, std::uint32_t at) {
-            return std::any_of(std::ranges::lower_bound(lines, first), lines.end(),
-                [&](auto line) { return line < last && !excludes(line, at); });
+        if (std::any_of(std::ranges::lower_bound(pragmas, from), pragmas.end(),
+                        [&](auto line) { return line < to && !excludes(line, to); })) {
+            return true;
+        }
+        // Whether a line from `first` to before `last` that line `at` may be
+        // compiled with may change the conditions of the regions `chain` holds
+        // from index `shared` on: an `#include`, or a `#define` or `#undef` of
+        // a word of the directives that enter them other than `defined`, or of
+        // a macro they name.
+        const auto changes = [&](const std::vector<std::size_t>& chain, std::size_t shared,
+                                 std::uint32_t first, std::uint32_t last, std::uint32_t at) {
+            auto words = std::set<std::string>{};
+            for (auto index = shared; index < chain.size(); ++index) {
+                for (const auto opening : regions.opening(chain[index])) {
+                    const auto name = directive_name(source, opening - 1);
+                    auto text = directive_text(source, opening - 1);
+                    text.remove_prefix(text.find(name) + name.size());
+                    for (auto line = std::size_t{opening};; ++line) {
+                        detail::for_each_word(text, [&](std::string_view word) { words.emplace(word); });
+                        if (!continues_line(source, line)) break;
+                        text = source.lines()[line].text;
+                    }
+                }
+            }
+            add_macro_words(words);
+            words.erase("defined");
+            for (auto entry = macro_lines.lower_bound(first);
+                 !words.empty() && entry != macro_lines.end() && entry->first < last; ++entry) {
+                if ((entry->second.empty() || words.contains(entry->second)) &&
+                    !excludes(entry->first, at)) {
+                    return true;
+                }
+            }
+            return false;
         };
-        if (any_between(pragmas, from, to, to)) return true;
         const auto& outer = chain_of(from);
         const auto& inner = chain_of(to);
         const auto shared = static_cast<std::size_t>(
             std::ranges::mismatch(outer, inner).in1 - outer.begin());
         return (shared < inner.size() &&
-                any_between(macro_lines, from, regions.opening(inner.back()).back(), to)) ||
+                changes(inner, shared, from, regions.opening(inner.back()).back(), to)) ||
             (shared < outer.size() &&
-             any_between(macro_lines, regions.opening(outer[shared]).front(), from, from));
+             changes(outer, shared, regions.opening(outer[shared]).front(), from, from));
     };
     // Whether a Cpp1 line or directive from line `from` to before `to` that
     // `to` may be compiled with may declare or include what `declaration`
-    // names other than its parameters: a word of such a line other than `std` and Cpp1 keywords, or,
-    // after an `#include` or import there, any name not declared in Cpp2. A
-    // move `crosses_directive` blocks counts too.
+    // names other than its parameters: a word of such a line other than `std`
+    // and Cpp1 keywords, or, after an `#include` or import there, any name not
+    // declared in Cpp2. A move `crosses_directive` blocks counts too.
     const auto cpp1_between = [&](std::uint32_t from, std::uint32_t to,
                                   const ir_declaration& declaration) {
         if (crosses_directive(from, to)) return true;

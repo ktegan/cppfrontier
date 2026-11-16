@@ -1,14 +1,20 @@
 // Source: LANGUAGE.md "Conditional regions": a declaration does not move
 // out of its conditional branch past a `#define`, `#undef` or `#include`
-// before the branch's directives, since a copy of them before it would be
-// evaluated without it: `w` and `v` stay after the `#define` and `#undef`
-// that select their branches, so `f` and `g`, whose default arguments name
-// them, are declared at their definitions, after them.
+// before the branch's directives that may change their condition, since a
+// copy of them before it would be evaluated without it: `w` and `v` stay
+// after the `#define` and `#undef` that select their branches, so `f` and
+// `g`, whose default arguments name them, are declared at their
+// definitions, after them. `Box`'s default template argument `elem` and the
+// constant `size` move past the `#define` of a macro their branches do not
+// name.
 #include <iostream>
 #define WIDE 1
 f: (x: int = w) -> int = x;
 g: (x: int = v) -> int = x;
+Box: <T: type = elem> type = { public t: T = 7; }
+size: int == base * 2;
 #define LEVEL 2
+#define UNRELATED 3
 #if LEVEL > 1
 w: int == 3;
 #else
@@ -22,6 +28,14 @@ v: int == 5;
 v: int == 6;
 #endif
 #endif
+#if defined(NARROW) || UNRELATED_TOO
+elem: type == long;
+base: int == 10;
+#else
+elem: type == short;
+base: int == 20;
+#endif
 main: () = {
-    std::cout << f() << " " << w << " " << g() << " " << v << "\n";
+    std::cout << f() << " " << w << " " << g() << " " << v << " " << sizeof(Box<>().t) << " "
+              << size << "\n";
 }

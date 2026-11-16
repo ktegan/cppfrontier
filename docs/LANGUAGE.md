@@ -98,11 +98,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   files" in UPSTREAM_AUDIT.md), a `#pragma` other than the directives of a
   push region, which may change how what follows it is compiled, or, when a
   branch of an `#if` or a `#pragma` push region (see "Conditional regions")
-  holds the use and not the declaration, a `#define`, `#undef` or
-  `#include` from its opening to the use, or, when one holds the
-  declaration and not the use, from the use to its opening, which may change
-  its condition (one in another branch of an `#if` group that holds the
-  use or the declaration is not compiled with it). A declaration that moves out of the branches and regions
+  holds the use and not the declaration, an `#include`, or a `#define` or
+  `#undef` of a macro its directives name (other than `defined`, through
+  the macros those name), from its opening to the use, or, when one holds
+  the declaration and not the use, from the use to its opening, which may
+  change its condition (one in another branch of an `#if` group that holds
+  the use or the declaration is not compiled with it). A declaration that moves out of the branches and regions
   that hold it and not the use is emitted inside copies of their directives,
   so it stays conditional, and before those that hold the use and not it. A namespace function
   or object whose declaration names a later constant that stays after such a
@@ -1538,10 +1539,10 @@ leaves open.
   when `A` is true, as without the `#if`. A region that holds the earlier
   one and not the moved one is left before the moved one and entered again
   after it by copies of its directives, so `Outer` in `#if 1` ... `#endif`
-  compiles too, unless a `#define`, `#undef` or `#include` from that region's
-  opening to the earlier one may change its condition. Nor does one move out
-  of a region past such a line before the region's opening, which its copy
-  would be evaluated without (`tests/ports/syntax/mixed_conditional_move_define.cpp2`).
+  compiles too, unless an `#include`, or a `#define` or `#undef` of a macro
+  its directives name, from that region's opening to the earlier one may
+  change its condition. Nor does one move out of a region past such a line
+  before the region's opening, which its copy would be evaluated without (`tests/ports/syntax/mixed_conditional_move_define.cpp2`).
   None moves past a `#pragma` that is no region's. A copy's
   condition is evaluated where the copy is, so a `#define` or `#undef`
   between the two places can change its branch, as the `#define` of an
