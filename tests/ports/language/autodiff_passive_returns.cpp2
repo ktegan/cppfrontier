@@ -10,7 +10,7 @@
 
 fw: @autodiff type = {
     g: (a: double) -> int = { return a * 2.0; }
-    h: (a: double) -> (n: int) = { n = a * 2.0; }
+    h: (a: double) -> (n: int) = { n = unchecked_narrow<int>(a * 2.0); }
     e: (a: double) -> int = a * 3.0;
     f: (x: double) -> (r: double) = { r = g(x) * x + h(x) * x * x + e(x); }
 }

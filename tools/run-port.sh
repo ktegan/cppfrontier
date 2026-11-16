@@ -9,7 +9,8 @@
 # program, in it or in such a header, is translated with the same flags first,
 # and the program's directory is searched for the other files it includes. Each
 # `// link: x.tu.cpp2` line names another translation unit beside the program,
-# translated with the same flags, with its headers, and linked into it.
+# translated with the same flags, with its headers, and linked into it. A narrowing
+# conversion in braces, which the standard rejects and g++ only warns about, is an error.
 # usage: run-port.sh <cppfrontier> <c++ compiler> <cppfront include dir> <file.cpp2> <scratch dir>
 set -u
 bin=$(realpath "$1") cxx=$2 include=$(realpath "$3") source=$(realpath "$4") scratch=$5
@@ -54,7 +55,7 @@ while (( ${#pending[@]} )); do
       { echo "translation of $header failed:"; echo "$output"; exit 1; }
   done < <(sed -n 's|^[[:space:]]*#[[:space:]]*include[[:space:]]*"\([^"]*\.h2\)".*|\1|p' "$file")
 done
-timeout 120 "$cxx" "-std=${std:-c++23}" -I "$include" -I "$(dirname "$source")" -o "$scratch/$name" "${units[@]}" 2>&1 ||
+timeout 120 "$cxx" "-std=${std:-c++23}" -Werror=narrowing -I "$include" -I "$(dirname "$source")" -o "$scratch/$name" "${units[@]}" 2>&1 ||
   { echo "Cpp1 compilation failed"; exit 1; }
 expected=${source%.cpp2}.out
 [[ -f $expected ]] || { echo "missing $expected"; exit 1; }

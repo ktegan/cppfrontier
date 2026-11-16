@@ -1409,7 +1409,10 @@ leaves open.
   or move assignment from a union that holds no alternative destroys the
   one the target holds, leaving it empty.
   An alternative has a type and is not `const`, since `set_` assigns it
-  (`union-alternative-type`).
+  (`union-alternative-type`). `set_x(args...)` initializes the alternative
+  from `args` with parentheses, as `std::construct_at` does, whether it
+  constructs one or assigns the active one, so `set_name(3u, 'x')` is always
+  `"xxx"`.
   Any Cpp2 type can be an alternative, a pointer or function pointer
   included. A move-only alternative keeps the generated copy members, since
   constraining them without types would work only in

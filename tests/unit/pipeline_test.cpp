@@ -3432,6 +3432,21 @@ TEST_CASE("an inspect's subject that renders as a lambda or has ++ is a generic 
     check_compiles_without_warnings(cpp1, "inspect-generic-subjects");
 }
 
+TEST_CASE("an inspect's subject with a UFCS call is a generic lambda's argument only in a template",
+          "[hunt][lowering]") {
+    const auto cpp1 = last_use_output(
+        "S: type = { val: (this) -> int = 3; }\n"
+        "t: <T> (s: T) -> int = inspect s.val() -> int { is 3 = 1; is _ = 0; };\n"
+        "n: (s: S) -> int = inspect s.val() -> int { is 3 = 1; is _ = 0; };\n"
+        "main: () -> int = { s: S = (); return t(s) + n(s) - 2; }\n");
+    INFO(cpp1);
+    CHECK(cpp1.find("auto t(T const& s) -> int { return [&] ([[maybe_unused]] auto&& __cpp2_expr) -> "
+                    "decltype(auto)") != std::string::npos);
+    CHECK(cpp1.find("auto n(cpp2::impl::in<S> s) -> int { return [&] ([[maybe_unused]] decltype((") !=
+          std::string::npos);
+    check_compiles_without_warnings(cpp1, "inspect-ufcs-subjects");
+}
+
 TEST_CASE("the subject of a wildcard-only inspect may be unused", "[hunt][lowering]") {
     const auto cpp1 = last_use_output(
         "f: (x: int) -> int = {\n"
