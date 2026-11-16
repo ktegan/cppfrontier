@@ -1042,18 +1042,32 @@ public:
 
     auto leave_function() -> void { stack.back().variables.pop_back(); }
 
-    // The variables a block or loop declares, which are visible only in it.
+    // The variables a block or loop declares, which are visible only in it, as are
+    // their assignments.
     class block_scope final {
     public:
-        explicit block_scope(context& value) : ctx_{value} {
+        explicit block_scope(context& value)
+            : ctx_{value}, assigned_{value.assigned_count()} {
             ctx_.stack.back().variables.emplace_back();
         }
         block_scope(const block_scope&) = delete;
         auto operator=(const block_scope&) -> block_scope& = delete;
-        ~block_scope() { ctx_.stack.back().variables.pop_back(); }
+        ~block_scope() {
+            const auto& declared = ctx_.stack.back().variables.back();
+            const auto declared_here = [&](const std::string& name) {
+                return std::any_of(declared.begin(), declared.end(),
+                                   [&](const auto& variable) { return variable.name == name; });
+            };
+            auto& assigned = ctx_.assigned_;
+            const auto first = assigned.begin() +
+                static_cast<std::ptrdiff_t>(std::min(assigned_, assigned.size()));
+            assigned.erase(std::remove_if(first, assigned.end(), declared_here), assigned.end());
+            ctx_.stack.back().variables.pop_back();
+        }
 
     private:
         context& ctx_;
+        std::size_t assigned_;
     };
 
     auto push_stack(ir_declaration& value) -> void { stack.push_back({&value}); }
@@ -2046,12 +2060,13 @@ public:
             ctx.restore_assigned(before);
             rerun.traverse(*value);
         }
-        ir_detail::visit_statements(statements, [&](const statement& value) {
-            if (value.kind != statement_kind::declaration_statement) return;
-            const auto& declaration = value.as<statement::declaration_form>().declaration;
-            if (!declaration) return;
-            std::erase(handler.overwritten, declaration->name);
-        });
+        // A nested block's handler has dropped the names it declares, so a name it
+        // shadows is still the outer variable's here.
+        for (const auto& value : statements) {
+            if (value->kind != statement_kind::declaration_statement) continue;
+            const auto& declaration = value->as<statement::declaration_form>().declaration;
+            if (declaration) std::erase(handler.overwritten, declaration->name);
+        }
         add_overwritten(handler.overwritten);
         // A variable without a value before the block has none to save.
         std::erase_if(handler.overwritten, [&](const std::string& name) {
