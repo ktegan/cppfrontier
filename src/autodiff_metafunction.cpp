@@ -2187,8 +2187,16 @@ private:
             ctx.error("AD: A deduced declaration requires an initializer: " + lhs);
             return;
         }
-        // `p := point()` declares a local of the type it constructs, and `q := p` or
-        // `q := make()` one of the Cpp2 type of the value.
+        // `p := point()` declares a local of the type it constructs, as `p: point =
+        // point()` does, and `q := p` or `q := make()` one of the Cpp2 type of the value.
+        const auto may_construct = type != "_" && has_initializer &&
+            (std::isalpha(static_cast<unsigned char>(initializer.front())) != 0 ||
+             initializer.front() == '_') && initializer.back() == ')';
+        if (auto value = may_construct ? ctx.constructed(initializer) : std::nullopt;
+            value && ctx.resolve(type).declaration != nullptr &&
+            ctx.resolve(value->first).declaration == ctx.resolve(type).declaration) {
+            initializer = std::move(value->second);
+        }
         if (type == "_") {
             if (auto value = ctx.constructed(initializer)) {
                 std::tie(type, initializer) = std::move(*value);

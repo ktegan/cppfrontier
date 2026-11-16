@@ -1,6 +1,7 @@
 // Source: written for cppfrontier. @autodiff: a deduced local initialized by
 // constructing a Cpp2 type, `p := point()`, a class template specialization or
-// an alias of one, is differentiated as a local of that type. The derivatives
+// an alias of one, is differentiated as a local of that type, as a typed local
+// initialized by constructing its type, `p: point = point()`, is. The derivatives
 // are checked against central finite differences. Upstream cppfront treats
 // such a local as passive.
 #include <cmath>
@@ -20,6 +21,8 @@ fw: @autodiff type = {
     b: (x: double) -> (r: double) = { p := box<int>(); p.x = x * x; r = p.x * x; }
     c: (x: double) -> (r: double) = { p := boxi(); p.x = x; r = p.x * p.x * x; }
     d: (x: double) -> (r: double) = { p := point(2.0); r = p.twice(x) * x; }
+    e: (x: double) -> (r: double) = { p: point = point(2.0); r = p.twice(x) * x; }
+    f: (x: double) -> (r: double) = { p: boxi = box<int>(); p.x = x; r = p.x * p.x * x; }
 }
 
 main: () = {
@@ -29,5 +32,7 @@ main: () = {
               << (std::abs(fw::b_d(x, 1.0).r_d - (fw::b(x + h) - fw::b(x - h)) / (2.0 * h)) < 1e-5)
               << (std::abs(fw::c_d(x, 1.0).r_d - (fw::c(x + h) - fw::c(x - h)) / (2.0 * h)) < 1e-5)
               << (std::abs(fw::d_d(x, 1.0).r_d - (fw::d(x + h) - fw::d(x - h)) / (2.0 * h)) < 1e-5)
+              << (std::abs(fw::e_d(x, 1.0).r_d - (fw::e(x + h) - fw::e(x - h)) / (2.0 * h)) < 1e-5)
+              << (std::abs(fw::f_d(x, 1.0).r_d - (fw::f(x + h) - fw::f(x - h)) / (2.0 * h)) < 1e-5)
               << "\n";
 }

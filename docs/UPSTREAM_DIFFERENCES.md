@@ -1421,7 +1421,8 @@ these differences.
   of a class template's specialization, such as `point_t<int>` or an alias
   of one, with a derivative template specialized with the same arguments,
   where upstream treats it as passive. So is a deduced local that constructs
-  one, `p := point()`, and a local of a qualified name such as `n::point`,
+  one, `p := point()`, a typed one that constructs its own type,
+  `p: point = point()`, which upstream rejects, and a local of a qualified name such as `n::point`,
   also through a namespace alias, which is diagnosed when the type is
   outside the scopes that enclose the `@autodiff` type. A qualified alias
   names its type from its own scope, so a local of `n::real` for
