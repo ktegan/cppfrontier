@@ -615,7 +615,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   assign a `const` data member or one whose type is `cpp1_ref<T>` or
   `cpp1_rvalue_ref<T>`, or a Cpp2 alias of one, is `generated-assignment-member`, reported at the
   member, also in a type template whose assignment is never used
-  (`generated_assignment_member_error` port). The message says how to do
+  (`generated_assignment_member_error` port), as is a written assignment
+  that sets such a member by default, from `that` or its default initializer. The message says how to do
   without the assignment: write the move constructor beside
   `(out this, that)`, use `@copy_constructible`, leave the member with
   `m = _;` in the written assignment, or write a converting assignment
@@ -1040,7 +1041,8 @@ these differences.
 - An object initialized by one value of its own type is a copy of it:
   `w := v` is `auto w = v;` and `x: T = v` is
   `T x = cpp2::impl::braced<T>(v);`, which is `T(v)` for a `v` of type `T`
-  and `T{v}` otherwise, for locals, statement parameters, namespace objects,
+  and `T{v}` otherwise (a `v` of a class derived from `T` is copied as a `T`),
+  for locals, statement parameters, namespace objects,
   members' default initializers, constructors' member initializers, default
   arguments, returned `(v)` and `:T = v`, where `T` may have an
   initializer_list constructor, such as `std::vector<std::any>`; a type the
@@ -1178,14 +1180,20 @@ these differences.
   nested initializer: `m: std::map<std::string, int> = (("CPU", 10), ("GPU", 15))`
   lowers to `{{"CPU", 10}, {"GPU", 15}}` (#1037). Upstream emits the comma
   operator.
-- The converting assignment generated from an `out this` constructor assigns
-  a member that the constructor initializes as `m = (x)` the braced
-  `m = { x }`, as any assignment of a parenthesized value, so it converts as
-  the constructor's `m{x}` does. Upstream writes `m = x`. Clang warns
-  `-Wbraced-scalar-init` for a scalar member. A base set as `B = (x)` is
-  assigned the same way, `B::operator=({x})`, so `B = (that)` binds `that`
-  without constructing a `B`, which an abstract base cannot be; upstream
-  writes `B::operator=(x)`.
+- An assignment, written or generated from an `out this` constructor,
+  sets a member that a leading statement sets as `m = (x)` as its one-value
+  default `m: M = (x)` is set, `m = x` when assignable, else `m = M{x}`
+  (`cpp2::impl::assign_braced`), so it converts as the constructor's
+  `m(cpp2::impl::braced<M>(x))` does; upstream writes `m = x`, and its
+  constructor `m{x}`. Clang warns `-Wbraced-scalar-init` for a fundamental
+  member, which is assigned `m = {x}`. A base set as `B = (x)` is assigned
+  `B::operator=({x})`; upstream writes `B::operator=(x)`. A base set as
+  `B = that` or `B = (that)` is copied or moved from
+  `static_cast<B const&>(that)` or `static_cast<B&&>(that)`, at the last
+  use of `that`, in a constructor and an assignment, so a
+  `std::vector<std::any>` base is not given `that` as its one element,
+  where upstream's `B{that}` recurses, and the move functions generated
+  from copy functions that write it move the base, as upstream's do.
 - A type of qualifiers alone omits the `_` wildcard, so `p: * = x&;` is
   `p: *_ = x&;` and `(copy x: const)` is `auto const x`, as upstream's
   objects. In a parameter upstream drops the qualifiers: `(copy x: const)` is
