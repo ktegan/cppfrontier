@@ -1259,7 +1259,9 @@ leaves open.
   template parameter other than one that a `forward` parameter deduces (as a
   reference), or an alias of one of these. A reference `T` (a Cpp1 alias
   template) binds only an lvalue there, as a temporary would not outlive the
-  call. Any other type keeps `T{v}`, as does a literal value, a grouped list
+  call. Any other type keeps `T{v}`, as does a constant value, a literal, a
+  `sizeof`, `sizeof...` or `alignof`, or binary operators applied to these,
+  which does not narrow where its value fits `T`, a grouped list
   `((a, b))` and a pack expansion `(xs...)`: an arithmetic type, a pointer,
   a reference, another type of this translation unit (whose private
   constructor `T{v}` may call), a member type such as

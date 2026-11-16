@@ -2822,8 +2822,9 @@ auto interpolated_path_offset(std::string_view literal, std::span<const std::siz
 
 namespace {
 
-// Whether `value` is a literal, possibly grouped or signed, or `true`,
-// `false` or `nullptr`.
+// Whether `value` is a literal, possibly grouped or signed, `true`, `false`
+// or `nullptr`, a `sizeof`, `sizeof...` or `alignof`, or a binary operation
+// on these: a constant, whose narrowing `T{x}` checks by its value.
 auto is_literal_value(const std::vector<expression_token>& tokens, const expression& value)
     -> bool {
     const auto* node = &value;
@@ -2837,6 +2838,22 @@ auto is_literal_value(const std::vector<expression_token>& tokens, const express
         node = &node->children.front();
     }
     if (node->kind == expression_kind::literal) return true;
+    if (node->kind == expression_kind::binary) {
+        return std::ranges::all_of(node->children, [&](const expression& operand) {
+            return is_literal_value(tokens, operand);
+        });
+    }
+    if (tokens[node->first].text == "sizeof" || tokens[node->first].text == "alignof") {
+        auto open = node->first + 1;
+        if (open < node->last && tokens[open].text == "...") ++open;
+        if (open >= node->last || tokens[open].text != "(") return false;
+        auto depth = 0;
+        for (auto at = open; at < node->last; ++at) {
+            if (tokens[at].text == "(") ++depth;
+            if (tokens[at].text == ")" && --depth == 0) return at + 1 == node->last;
+        }
+        return false;
+    }
     if (node->kind != expression_kind::name || node->last != node->first + 1) return false;
     const auto& text = tokens[node->first].text;
     return text == "true" || text == "false" || text == "nullptr";
