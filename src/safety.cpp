@@ -454,6 +454,9 @@ struct local_use final {
     // children: an inspect alternative, and an operand after the first of
     // `&&` or `||`.
     std::vector<std::pair<const expression*, std::size_t>> choices;
+    // It is in the guard or value of a for-comprehension, which is evaluated
+    // once per element.
+    bool repeated = false;
     // Where a mention in a capture `x$` is, which `token` does not say.
     std::optional<source_span> span;
     // The token indices from the outermost text, as `mention::path`.
@@ -576,6 +579,7 @@ auto locate_use(const expression_text& text, std::size_t token, local_use& use) 
         else if (*index > 0 && is_short_circuit(text, *parent)) {
             use.choices.emplace_back(parent, *index);
         }
+        if (parent->kind == expression_kind::comprehension && *index > 0) use.repeated = true;
         parent = &child;
     }
 }
@@ -1271,6 +1275,16 @@ auto analyze_moves(source_span at, const local_uses& uses, analysis_state& state
         const auto moves = any([](const move_access& path) { return path.moves > 0; });
         if (any([](const move_access& path) { return path.moves + path.reads > 0; })) {
             report_moved_use(*entry, local, at, linear && moves, context);
+        }
+        const auto repeated = std::ranges::find_if(local_uses, [&](const local_use& use) {
+            return use.repeated &&
+                (use.role == mention_role::moved || (linear && !contract && use.passes));
+        });
+        if (repeated != local_uses.end() && context.first_report(*entry, "same-statement", at)) {
+            context.diagnostics.push_back({linear ? "linear-consumed-twice" : "move-in-loop",
+                diagnostic_severity::error, at, local.name +
+                (linear ? " is consumed" : " is moved") + " in a comprehension, whose guard "
+                "and value are evaluated once per element"});
         }
         if (any([](const move_access& path) {
                 return path.moves > 0 && path.moves + path.reads > 1;

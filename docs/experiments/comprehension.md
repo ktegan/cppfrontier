@@ -152,6 +152,11 @@ a variable.
 - The bound name hides an outer name of the same spelling inside the
   comprehension. It is not a mention of the outer name for the safety
   analyses, and it is rendered unchanged.
+- The guard and value are evaluated once per element, so a `move` there of
+  a name declared outside the comprehension is `move-in-loop` (experiment
+  [`use-after-move`](use-after-move.md)), and passing on a `@linear` value
+  declared outside it is `linear-consumed-twice`. The range is evaluated
+  once and may be moved.
 - Nothing inside a comprehension is moved from at a last use, since the
   view may run later. A local or statement parameter whose initializer
   holds a comprehension, or names one that does, also through a capture,
@@ -195,5 +200,6 @@ Tests: [`comprehension.cpp2`](../../tests/ports/experiments/comprehension.cpp2),
 [`comprehension_list_ranges.cpp2`](../../tests/ports/experiments/comprehension_list_ranges.cpp2),
 [`comprehension_list_range_error.cpp2`](../../tests/ports/experiments/comprehension_list_range_error.cpp2),
 [`comprehension_move_only.cpp2`](../../tests/ports/experiments/comprehension_move_only.cpp2),
+[`comprehension_move_error.cpp2`](../../tests/ports/experiments/comprehension_move_error.cpp2),
 [`comprehension_held_names.cpp2`](../../tests/ports/experiments/comprehension_held_names.cpp2),
 [`experiment_comprehension_test.cpp`](../../tests/unit/experiment_comprehension_test.cpp).

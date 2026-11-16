@@ -328,7 +328,9 @@ entry here is the reference for its exact rules and implementation.
   `use-after-move`, since the order of evaluation is unspecified. A loop is
   analyzed again from the join of the states reaching it and its next
   iteration: a use found there of a move made inside the loop is
-  `move-in-loop`, and after the loop the name may have been moved. A path
+  `move-in-loop`, and after the loop the name may have been moved; a move
+  in the guard or value of a for-comprehension of a name declared outside
+  it is `move-in-loop` too. A path
   that leaves (`return`, `break`, `continue`, `throw`, and the early return
   of a hoisted `?`) does not reach the code after its statement; returning
   reads the named return values and what the postconditions mention. Inspect alternatives are separate paths,

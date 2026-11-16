@@ -10,7 +10,9 @@ explicit `move x` argument. After `f(move x)`, a mention of `x` before it
 is assigned again is an error: `use-after-move` when every path to the
 mention moved it, `use-after-maybe-move` when some path did. A name
 declared outside a loop and moved inside it, on a path that reaches its
-use on the next iteration, is `move-in-loop`. Each move is reported once.
+use on the next iteration, is `move-in-loop`, and so is a move in the
+guard or value of a for-comprehension of a name declared outside it. Each
+move is reported once.
 
 The analysis follows locals, destructuring bindings and non-`in`
 parameters whose type is not a scalar. Assigning the name again, `x = ...`, or passing it as `out x`,
@@ -199,7 +201,10 @@ Diagnostics:
   statement as the move.
 - `use-after-maybe-move`: a mention after a move on some path.
 - `move-in-loop`: a name declared outside a loop is moved inside it and
-  used, without being assigned again, on the next iteration.
+  used, without being assigned again, on the next iteration; or a name
+  declared outside a for-comprehension (experiment
+  [`comprehension`](comprehension.md)) is moved in its guard or value,
+  which are evaluated once per element.
 
 [`linear`](linear.md) uses the same analysis for `@linear` values, with or
 without this experiment.
