@@ -6066,29 +6066,28 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     // `#undef` or `#include` could change the condition of a region that a
     // copy of its directives enters at `from`: one that holds `from` and not
     // `to`, from its opening to `from`, or one that holds `to` and not
-    // `from`, from `from` to its opening, where `to` may be compiled with it.
+    // `from`, from `from` to its opening, where the line it holds may be
+    // compiled with it.
     // A declaration moved out of regions is emitted in copies of their
     // directives, and the regions it is moved out of are left before it and
     // entered again after it by copies of theirs.
     const auto crosses_directive = [&](std::uint32_t from, std::uint32_t to) {
+        // Whether `lines` has one from `first` to before `last` that may be
+        // compiled with line `at`.
         const auto any_between = [&](const std::vector<std::uint32_t>& lines,
-                                     std::uint32_t first, std::uint32_t last) {
+                                     std::uint32_t first, std::uint32_t last, std::uint32_t at) {
             return std::any_of(std::ranges::lower_bound(lines, first), lines.end(),
-                [&](auto line) { return line < last && !excludes(line, to); });
+                [&](auto line) { return line < last && !excludes(line, at); });
         };
-        if (any_between(pragmas, from, to)) return true;
+        if (any_between(pragmas, from, to, to)) return true;
         const auto& outer = chain_of(from);
         const auto& inner = chain_of(to);
         const auto shared = static_cast<std::size_t>(
             std::ranges::mismatch(outer, inner).in1 - outer.begin());
-        if (shared < inner.size() &&
-            any_between(macro_lines, from, regions.opening(inner.back()).back())) {
-            return true;
-        }
-        if (shared == outer.size()) return false;
-        const auto opened = regions.opening(outer[shared]).front();
-        const auto next = std::ranges::lower_bound(macro_lines, opened);
-        return next != macro_lines.end() && *next < from;
+        return (shared < inner.size() &&
+                any_between(macro_lines, from, regions.opening(inner.back()).back(), to)) ||
+            (shared < outer.size() &&
+             any_between(macro_lines, regions.opening(outer[shared]).front(), from, from));
     };
     // Whether a Cpp1 line or directive from line `from` to before `to` that
     // `to` may be compiled with may declare or include what `declaration`

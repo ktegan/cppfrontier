@@ -101,7 +101,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   holds the use and not the declaration, a `#define`, `#undef` or
   `#include` from its opening to the use, or, when one holds the
   declaration and not the use, from the use to its opening, which may change
-  its condition. A declaration that moves out of the branches and regions
+  its condition (one in another branch of an `#if` group that holds the
+  use or the declaration is not compiled with it). A declaration that moves out of the branches and regions
   that hold it and not the use is emitted inside copies of their directives,
   so it stays conditional, and before those that hold the use and not it. A namespace function
   or object whose declaration names a later constant that stays after such a
