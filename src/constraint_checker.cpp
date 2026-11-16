@@ -147,6 +147,7 @@ auto check_constraints(const ir_program& program, const scope_model& scopes)
             checker.check(declaration.type, inside);
             for (const auto& value : declaration.template_parameters) {
                 checker.check_constraint(value.constraint, inside, value.name);
+                checker.check(value.type, inside);
             }
             for (const auto& value : declaration.parameters) checker.check(value.type, inside);
             for (const auto& value : declaration.named_returns) {
