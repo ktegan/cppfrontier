@@ -5,9 +5,9 @@
 main: () = {
     n := 2;
     vs: std::vector<std::variant<int, std::string>> = (1, "a", 2);
-    std::cout << inspect n -> std::size_t {
+    std::cout << inspect n -> std::ptrdiff_t {
         is 2 = std::ranges::distance(for (1, 2, 3) do (k) if k > 1 yield k * n);
-        is _ = 0u;
+        is _ = 0;
     } << "\n";
     names := for vs do (v) yield inspect v -> std::string { is int = "i(v as int)$"; is _ = "s"; };
     for names do (s) std::cout << s << " ";
