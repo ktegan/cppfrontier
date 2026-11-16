@@ -1303,6 +1303,15 @@ public:
             if (decl.is_active) return {primal, fwd, rws, true};
             return {primal, "", "", false};
         }
+        // An argument's passing keyword, `out y`, passes its derivative the same way; its
+        // adjoint is passed `inout`.
+        if (term.kind() == expression_kind::argument && term.size() == 1) {
+            const auto keyword = term.token(term.value->op) + " ";
+            auto inner = handle_expression_term(term.child(0));
+            inner.primal = keyword + inner.primal;
+            if (inner.active) inner.fwd = keyword + inner.fwd;
+            return inner;
+        }
         if (term.kind() == expression_kind::group) {
             if (term.size() != 1) {
                 ctx.error("Can not handle multiple expressions. " + term.to_string());
@@ -2265,8 +2274,11 @@ private:
                     }
                 }
             }
+            // A local without a value is initialized before its derivative, as an `out`
+            // argument pair is, in the order they are declared.
+            if (!has_initializer) diff.add_forward(lhs + " : " + type + ";\n");
             diff.add_forward(lhs + ctx.fwd_suffix + " : " + fwd_ad_type + fwd_init + ";\n");
-            diff.add_forward(lhs + " : " + type + prim_init + ";\n");
+            if (has_initializer) diff.add_forward(lhs + " : " + type + prim_init + ";\n");
             diff.add_reverse_primal(lhs + ctx.rws_suffix + " : " + rws_ad_type + " = ();\n");
             diff.add_reverse_primal(lhs + " : " + type + prim_init + ";\n");
         }
@@ -2368,11 +2380,12 @@ private:
             diff.add_reverse_backprop(t_b + " := " + h_lhs.rws_name + ";\n");
         }
         else {
-            // An `out` parameter, which the right side does not read, is initialized before
-            // its derivative, in the order they are declared.
+            // An `out` parameter or a local without a value, which the right side does not
+            // read, is initialized before its derivative, in the order they are declared.
             h.value_first = is_variable && !reads_self &&
-                std::find(ctx.out_parameters.begin(), ctx.out_parameters.end(), name) !=
-                    ctx.out_parameters.end();
+                (std::find(ctx.out_parameters.begin(), ctx.out_parameters.end(), name) !=
+                     ctx.out_parameters.end() ||
+                 !ctx.was_assigned(name, ctx.assigned_count()));
             h.gen_assignment(name, h_lhs.fwd_expr, h_lhs.rws_name);
             diff.append(h.diff);
         }
