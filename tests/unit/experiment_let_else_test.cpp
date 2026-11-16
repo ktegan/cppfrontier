@@ -48,8 +48,7 @@ TEST_CASE("let-else lowers to a test of a held value", "[experiments][let-else]"
     INFO(result.cpp1);
     REQUIRE_FALSE(result.has_errors());
     CHECK(contains(result,
-        "    auto&& __cpp2_let_2_5 = o;\n"
-        "    if (!cpp2::impl::is<int>(__cpp2_let_2_5)) {\n"
+        "    auto&& __cpp2_let_2_5 = o; if (!cpp2::impl::is<int>(__cpp2_let_2_5)) {\n"
         "#line 2\n"
         "        return 0;\n"
         "    }\n"
