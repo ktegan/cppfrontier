@@ -475,8 +475,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `v = {x}`, which a converting assignment takes, except that where `T` may
   have an initializer_list constructor `v = (x)` is
   `cpp2::impl::assign_one(v, x)`, which is `v = x` when `x` is a `T`, or of
-  a class derived from `T`, and `v = T{x}` otherwise, as `v: T = (x)`
-  initializes (see "One initializer"), also in a later assignment of a
+  a class derived from `T`, as `v: T = (x)` copies it (see "One
+  initializer"), and `v = {x}` otherwise, also in a later assignment of a
   deferred local.
   A returned or default `(x)` is `T{x}` too, or `cpp2::impl::braced<T>(x)`
   (see "One initializer"), but `{x}` for

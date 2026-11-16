@@ -2404,7 +2404,7 @@ private:
                 }
                 // One value `x` or `(x)` that may be a `T` constructs as
                 // `x: T = x` does, `cpp2::impl::braced<T>(x)`, and a later `(x)`
-                // assigns as it, `cpp2::impl::assign_one(x.value(), x)`.
+                // assigns as a local's does, `cpp2::impl::assign_one(x.value(), x)`.
                 if ((!reassigned || value.kind == expression_kind::group) &&
                     !parameter->type.empty() && parameter->entry != nullptr &&
                     initializes_through_braced(parameter->entry->type, *tokens_, value,
@@ -2456,8 +2456,8 @@ private:
         // object declared `v: T` of a Cpp2 type assigned from itself, whose
         // constructor may be explicit; `v = ()` is `T{}` too, not a `{}` that a
         // converting assignment takes, and `v = (x)` is `{ x }`, which one
-        // does, or `cpp2::impl::assign_one(v, x)`, which assigns as `v: T = (x)`
-        // initializes, where `T{x}` may take an `x` that is already a `T` as an
+        // does, or `cpp2::impl::assign_one(v, x)`, which assigns an `x` that is
+        // already a `T` as `v = x`, where `{x}` may take it as an
         // initializer_list's element. `v: T = (1, 2)` is a declaration.
         if (op == "=" && value.kind == expression_kind::group &&
             (target.first == 0 || token(target.first - 1) != ":")) {

@@ -4,8 +4,11 @@
 // element of the vector: to a local, a deferred local after its first
 // assignment, an `inout` parameter, a member as `m` and `this.m`, and a
 // type template's member, as a constructor's leading `m = (x);` sets it.
-// A value of another type is still the one element. Each size is 3, then 1.
+// A value of another type is still assigned as a braced list, `{x}`: the
+// one element of a vector, or the value of a `std::atomic<int>`, which has
+// no copy assignment. Each size is 3, then 1.
 #include <any>
+#include <atomic>
 #include <vector>
 #include <iostream>
 anys: type == std::vector<std::any>;
@@ -46,5 +49,7 @@ main: () = {
     e = (n);
     f: std::vector<int> = ();
     f = (n);
-    std::cout << e.size() << f.size() << "\n";
+    a: std::atomic<int> = ();
+    a = (n);
+    std::cout << e.size() << f.size() << " " << a.load() << "\n";
 }

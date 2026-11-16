@@ -1651,9 +1651,9 @@ constexpr auto braced(X&& x) -> T
     }
 }
 
-//  Assigns one value `m = (x)` as `braced<M>(x)` initializes an `M`, without
-//  a temporary for an `x` that is an `M`: `m = x` when `x` is an `M` or of a
-//  class derived from `M`, else `m = M{x}`
+//  Assigns one value `m = (x)`: `m = x` when `x` is an `M` or of a class
+//  derived from `M`, as `braced<M>(x)` copies it, else `m = {x}`, which
+//  would take such an `x` as an initializer_list's one element
 //
 template<typename M, typename X>
 constexpr auto assign_one(M& m, X&& x) -> void
@@ -1663,7 +1663,7 @@ constexpr auto assign_one(M& m, X&& x) -> void
         m = CPP2_FORWARD(x);
     }
     else {
-        m = M{CPP2_FORWARD(x)};
+        m = {CPP2_FORWARD(x)};
     }
 }
 
