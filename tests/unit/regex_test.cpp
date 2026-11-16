@@ -581,3 +581,24 @@ TEST_CASE("@regex matches and prints a NUL or CR that a decoded pattern holds",
     REQUIRE_FALSE(run.timed_out);
     CHECK(run.exit_status == 0);
 }
+
+TEST_CASE("a CRLF is an LF, also in a raw string literal and a @regex pattern",
+          "[source][model][hunt]") {
+    const auto text = std::string{
+        "R: @regex type = {\r\n    regex := R\"(a\r\nb)\";\r\n}\r\n"
+        "f: () -> int = (\r\n    :() -> int = { return 1; }\r\n)();\r\n"
+        "main: () -> int = {\r\n    r: R = ();\r\n    s: std::string = R\"(a\r\nb)\";\r\n"
+        "    if s.size() != 3 || !r.regex.match(s).matched { return 1; }\r\n"
+        "    if r.regex.to_string() != s { return 2; }\r\n    return f() - 1;\r\n}\r\n"};
+    auto lf = text;
+    std::erase(lf, '\r');
+    const auto result = cppfrontier::translator{}.translate_source(text);
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    REQUIRE_FALSE(result.has_errors());
+    CHECK(result.cpp1 == cppfrontier::translator{}.translate_source(lf).cpp1);
+    CHECK(result.cpp1.find('\r') == std::string::npos);
+    const auto run = run_program(result.cpp1, "crlf-raw-string");
+    INFO(run.output);
+    REQUIRE_FALSE(run.timed_out);
+    CHECK(run.exit_status == 0);
+}

@@ -1635,6 +1635,9 @@ these differences.
 - A CR that no LF follows ends a line, as in Cpp1; upstream reads a file
   with CR line breaks as a single line, so one whose first line is Cpp1 is
   copied as one Cpp1 line.
+- Each line break, CRLF included, is read as an LF, so a `@regex` raw string
+  pattern that spans CRLF lines holds an LF, as a Cpp1 raw string does, and
+  the output's lines end with LFs; upstream keeps the CR in the pattern.
 - `#include "x.h2"` after a block comment, or followed by a comment, spaces
   or the carriage return of a CRLF line, includes `x.h`; upstream changes the
   line only when it ends with `.h2"`.

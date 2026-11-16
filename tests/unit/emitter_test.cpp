@@ -598,7 +598,7 @@ TEST_CASE("a file without Cpp2 includes x.h for an #include of x.h2", "[emitter]
         "#include \"b.h2\"\n"
         "int f() { return g(); }") ==
         std::string{
-        "#include \"a.h\"\r\n"
+        "#include \"a.h\"\n"
         "#define LINE \\\n"
         "#include \"b.h2\"\n"
         "int f() { return g(); }"});
