@@ -6027,7 +6027,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     // The conditional branches and `#pragma` push regions of the source, and
     // the `#pragma` lines that enter or leave none of them.
     const auto regions = find_directive_regions(source);
-    // The `#pragma` lines that enter or leave no region, and the lines that
+    // The pragma lines that enter or leave no region, and the lines that
     // may define or undefine a macro, with its name, empty for an `#include`.
     auto pragmas = std::vector<std::uint32_t>{};
     auto macro_lines = std::map<std::uint32_t, std::string>{};
@@ -6050,6 +6050,16 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 }
             }
         }
+        // A Cpp1 line that applies a pragma by the `_Pragma` operator, also
+        // through a macro, is such a `#pragma` line too.
+        for (const auto* word : {"_Pragma", "__pragma"}) {
+            const auto found = cpp1_words.find(word);
+            if (found == cpp1_words.end()) continue;
+            for (const auto line : found->second) {
+                if (source.lines()[line - 1].category == source_category::cpp1) pragmas.push_back(line);
+            }
+        }
+        std::ranges::sort(pragmas);
     }
     const auto chain_of = [&](std::uint32_t line) -> const std::vector<std::size_t>& {
         return regions.chains[regions.line_chains[line - 1]];

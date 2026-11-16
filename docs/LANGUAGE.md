@@ -96,7 +96,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `std` and Cpp1 keywords, or an `#include` or import when it names anything
   not declared in Cpp2 (its own parameters are), as for a function declaration (see "Mixed Cpp1/Cpp2
   files" in UPSTREAM_AUDIT.md), a `#pragma` other than the directives of a
-  push region, which may change how what follows it is compiled, or, when a
+  push region, or a Cpp1 line that applies one by the `_Pragma` operator,
+  also through a macro, which may change how what follows it is compiled, or, when a
   branch of an `#if` or a `#pragma` push region (see "Conditional regions")
   holds the use and not the declaration, an `#include`, or a `#define` or
   `#undef` of a macro its directives name (other than `defined`, through
