@@ -1575,7 +1575,10 @@ these differences.
   expression (`constexpr-deferred` port); and `x as T` where `x` is a
   `std::variant`, `std::any` or `std::optional` of type `T` is `x`, where
   upstream's overloads are ambiguous, and `x is T` is statically true, where
-  upstream's is false for an optional or any (`as_same_type` port); and an integer
+  upstream's is false for an optional or any (`as_same_type` port); and
+  `x as T` of such an `x` holding a `T` that `T{x}` would also construct, as
+  `std::vector<std::any>{x}` does, is the `T` it holds, where upstream's
+  overloads are ambiguous (`as_list_from_dynamic` port); and an integer
   or character literal `as` a class type converts as an object of its type
   does, so `5 as S` compiles as `x as S` does (`as_literal_class` port); and
   `pb as *D` for a pointer to a polymorphic base of `D` is

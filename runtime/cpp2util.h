@@ -2057,7 +2057,12 @@ constexpr auto as(auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS) -> declty
             ||  std::is_floating_point_v<CPP2_TYPEOF(x)>
             ||  std::is_base_of_v<C, CPP2_TYPEOF(x)>
             ||  std::is_base_of_v<CPP2_TYPEOF(x), C>
-            ||  requires { C{CPP2_FORWARD(x)}; }
+            //  A std::any, std::optional or std::variant converts by its own `as`
+            ||  (   requires { C{CPP2_FORWARD(x)}; }
+                &&  !std::is_same_v<CPP2_TYPEOF(x), std::any>
+                &&  !specialization_of_template<CPP2_TYPEOF(x), std::optional>
+                &&  !specialization_of_template<CPP2_TYPEOF(x), std::variant>
+                )
             )
 {
     if constexpr (

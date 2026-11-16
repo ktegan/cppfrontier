@@ -37,7 +37,9 @@ Differences from upstream in `cpp2util.h`. The first twenty-two are collected in
 - `as` for `std::variant`, `std::any` and `std::optional` does not apply when
   the target is the operand's own type, so `v as V` is the general `as`,
   which returns `v`; upstream finds both overloads and the call is ambiguous.
-  Nor does `is` for `std::any` and `std::optional` (nor, for
+  Nor does the general `as` construct `C{x}` from such an `x`, so
+  `a as std::vector<std::any>` is the vector `a` holds; upstream's call is
+  ambiguous there too. Nor does `is` for `std::any` and `std::optional` (nor, for
   `std::optional`, `is` a base of it), so `o is O` is the general `is`, statically true as for `std::variant` and every other type,
   also for an empty optional; upstream's is false.
 - `cmp_less` and its siblings take `zero`, which lowering emits for a literal
