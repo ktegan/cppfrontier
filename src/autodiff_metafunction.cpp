@@ -1258,7 +1258,9 @@ public:
         if (ctx.is_taylor()) {
             diff.add_reverse_primal(lhs_d + ": " + type_or_wildcard(type_d) + " = " + rhs_d + ";\n");
         }
-        diff.add_reverse_primal(lhs_b + ": " + type_or_wildcard(type_b) + " = 0.0;\n");
+        // A typed adjoint, which may be an `int` one, is value-initialized.
+        diff.add_reverse_primal(lhs_b + ": " + type_or_wildcard(type_b) +
+                                (type_b.empty() ? " = 0.0;\n" : " = ();\n"));
         diff.add_reverse_primal(lhs + ": " + type_or_wildcard(type) + " = " + rhs + ";\n");
         diff.add_reverse_backprop(lhs_b + " = 0.0;\n");
         diff.add_reverse_backprop(prepare_backprop(rhs_b, lhs, lhs_d, lhs_b));

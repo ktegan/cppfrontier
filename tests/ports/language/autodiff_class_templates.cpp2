@@ -3,8 +3,9 @@
 // differentiated with the derivative template specialized with the same
 // arguments; a member function of a specialization takes the derivative of a
 // parameter whose type names a template parameter; a template's value
-// parameter is passive; and an @autodiff class template has a template
-// derivative type. The derivatives are checked against central finite
+// parameter is passive; a passive argument `2` of `s: T` in `point_t<int>`
+// passes a value-initialized `int` adjoint in reverse mode; and an @autodiff
+// class template has a template derivative type. The derivatives are checked against central finite
 // differences. Upstream cppfront treats such a local as passive.
 #include <cmath>
 #include <iostream>
@@ -46,6 +47,9 @@ fw: @autodiff type = {
 taylor: @autodiff<"order=2", "suffix=_t"> type = {
     h: (x: double) -> (r: double) = { p: holder<int, 2> = (); p.w = x * x; r = p.w * x; }
 }
+rv: @autodiff<"reverse"> type = {
+    c: (x: double) -> (r: double) = { p: pti = (); r = (p.scaled(2) + x) * x; }
+}
 scaler: @autodiff <T: type> type = {
     public k: T = ();
     g: (this, x: double) -> (r: double) = { r = k * x * x; }
@@ -71,5 +75,11 @@ main: () = {
     s.k = 2.0;
     s_d: scaler_d<double> = ();
     s_d.k_d = 1.0;
+    x_b := 0.0;
+    r_b := 1.0;
+    _ = rv::c_b(x, x_b, r_b);
+    _ = r_b;
+    std::cout << "reverse " << (std::abs(x_b - (rv::c(x + 1e-6) - rv::c(x - 1e-6)) / 2e-6) < 1e-5)
+              << "\n";
     std::cout << "k " << (std::abs(s.g_d(s_d, x, 0.0).r_d - x * x) < 1e-12) << "\n";
 }
