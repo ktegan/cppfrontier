@@ -2450,6 +2450,12 @@ private:
                       "variable: " + range);
             return;
         }
+        // A data member's derivative is a member of `this` derivative.
+        const auto* range_variable = ctx.find_variable_declaration(range);
+        const auto range_derivative = [&](const std::string& suffix) {
+            return (range_variable && range_variable->is_member ? "this" + suffix + "." : "") +
+                range + suffix;
+        };
         auto rws = std::string{"("};
         auto rws_restore = std::string{};
         diff.add_forward("(");
@@ -2467,13 +2473,13 @@ private:
             }
             diff.add_forward(diff_params.fwd);
         }
-        diff.add_forward("copy " + name + ctx.fwd_suffix + "_iter := " + range + ctx.fwd_suffix +
-                         ".begin())\n");
+        diff.add_forward("copy " + name + ctx.fwd_suffix + "_iter := " +
+                         range_derivative(ctx.fwd_suffix) + ".begin())\n");
         // The iterator advances in `next`, or, since `next` is one expression, where it is
         // read when the loop has its own `next`.
         const auto iter = name + ctx.fwd_suffix + "_iter";
         diff.add_forward(label + "for " + range + " next " + (next.empty() ? "(" + iter + "++)" : next));
-        rws += "copy " + name + ctx.rws_suffix + "_iter := " + range + ctx.rws_suffix +
+        rws += "copy " + name + ctx.rws_suffix + "_iter := " + range_derivative(ctx.rws_suffix) +
             ".rbegin())\n";
         rws += "for std::ranges::reverse_view(" + range + ") next (";
         diff.add_reverse_primal("for " + range + " next (");
