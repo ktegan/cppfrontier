@@ -1,12 +1,12 @@
 // Source: mixed.md side-by-side Cpp1 and Cpp2, and declarations.md: Cpp2
 // declarations may be in any order. A constant that names a word of a Cpp1
-// line or directive, or is in an `#if` branch, stays after the line or the
-// `#if`, so a function or object whose declaration names that constant
-// earlier, in a parameter type, a default argument or a result type, is first
-// declared at its definition, after the constant, and so is one whose
-// declaration names that function. `plain` names the `k` before
-// it, not the later `legacy_ns::k`, so it is declared in place, before
-// `holder`, whose initializer calls it.
+// line or directive stays after the line, so a function or object whose
+// declaration names that constant earlier, in a parameter type, a default
+// argument or a result type, is first declared at its definition, after the
+// constant, and so is one whose declaration names that function. `plain`
+// names the `k` before it, not the later `legacy_ns::k`, so it is declared in
+// place, before `holder`, whose initializer calls it. `ck`, in an `#if`
+// branch, moves out of it ahead of `cond_user`, inside a copy of the `#if`.
 #include <iostream>
 #include <array>
 plain: (x: int = k) -> int = x;
