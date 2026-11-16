@@ -182,7 +182,8 @@ or `&` and past a `(` that follows one. There is no lexing change.
   declares a function; a group is never needed there, since unions flatten.
 - The code a metafunction generates follows the experiment, so a member of
   an `@union`, `@adt`, `@newtype` underlying type, or `@trait` or `@given`
-  function may have a union type.
+  function may have a union type, and so may the type a `@given` or an
+  `@impl<Trait, Type>` marker names.
 - Without the experiment `|` or `&` between two types or constraints, where
   the experiment would read a type operator, is the error
   `type-operator-experiment`, which names the experiment; `int & long` is

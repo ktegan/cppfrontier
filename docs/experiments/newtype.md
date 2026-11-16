@@ -152,6 +152,13 @@ exponent-list:
   `@print`, and `@unit` only with `@print`. Any other metafunction would
   generate members of its own. `@hashable` and `@delegate` use the member
   `value`, so they follow the metafunction that generates it.
+- Each `@quantity` operator that returns a value computes it by a compound
+  assignment to a `U`: `a + b` copies `a` and adds `b` with `+=`, `-a`
+  multiplies a copy by `-1` with `*=`, and the ratio `a / b` divides a `U`
+  holding `a.value` with `/=`. A `U` narrower than `int` therefore wraps
+  to `U` in every operator, and experiment
+  [`checked-arithmetic`](checked-arithmetic.md) checks each against `U`,
+  as it checks `+=`.
 - The `k * q` operator of a `@quantity` type is a Cpp2 function at
   namespace scope, declared after the outermost type the quantity is nested
   in (`k: A::Q::cpp2_newtype_rep, q: A::Q`), where argument-dependent
@@ -199,4 +206,5 @@ Tests:
 [`newtype.cpp2`](../../tests/ports/experiments/newtype.cpp2),
 [`newtype_nested.cpp2`](../../tests/ports/experiments/newtype_nested.cpp2),
 [`newtype_error.cpp2`](../../tests/ports/experiments/newtype_error.cpp2),
+[`checked_arithmetic_quantity.cpp2`](../../tests/ports/experiments/checked_arithmetic_quantity.cpp2),
 [`experiment_newtype_test.cpp`](../../tests/unit/experiment_newtype_test.cpp).

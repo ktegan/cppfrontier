@@ -423,7 +423,7 @@ static auto unescaped_arguments(const ir_declaration& type, std::string_view met
 }
 
 auto apply_impl(const ir_program& program, ir_declaration& type, const trait_table& traits,
-                std::vector<diagnostic>& diagnostics) -> bool {
+                const experiment_set& experiments, std::vector<diagnostic>& diagnostics) -> bool {
     const auto arguments = unescaped_arguments(type, "impl");
     const auto error = [&](std::string code, std::string message) {
         add_error(diagnostics, type.span, std::move(code), std::move(message));
@@ -451,7 +451,8 @@ auto apply_impl(const ir_program& program, ir_declaration& type, const trait_tab
         return is_marker;
     }
     type.trailing_cpp1 = "static_assert(" + trait->qualified_name + "<" +
-        (is_marker ? render_cpp1_type(parse_type(arguments[1]))
+        (is_marker ? render_cpp1_type(parse_type(arguments[1], {},
+                                                 {experiments.enabled("type-operators")}))
                    : qualified_name(program, type.symbol)) +
         ">, \"" + (is_marker ? arguments[1] : type.name) + " does not satisfy " + trait->name +
         "\");";
@@ -459,7 +460,8 @@ auto apply_impl(const ir_program& program, ir_declaration& type, const trait_tab
 }
 
 auto apply_given(ir_program& program, ir_declaration& type, const ir_declaration* parent,
-                 const trait_table& traits, std::vector<diagnostic>& diagnostics)
+                 const trait_table& traits, const experiment_set& experiments,
+                 std::vector<diagnostic>& diagnostics)
     -> surrounding_declarations {
     const auto arguments = unescaped_arguments(type, "given");
     const auto error = [&](const source_span& span, std::string code, std::string message) {
@@ -487,7 +489,8 @@ auto apply_given(ir_program& program, ir_declaration& type, const ir_declaration
         failed = true;
     }
     const auto& instance = arguments[1];
-    const auto instance_type = render_cpp1_type(parse_type(instance));
+    const auto instance_type =
+        render_cpp1_type(parse_type(instance, {}, {experiments.enabled("type-operators")}));
     for (const auto& member : type.members) {
         if (member.is_generated) continue;
         if (member.kind != declaration_kind::function) {
