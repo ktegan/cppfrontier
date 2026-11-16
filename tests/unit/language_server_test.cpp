@@ -408,3 +408,27 @@ TEST_CASE("language server resolves each qualifier after a template argument lis
     CHECK(at(54) == std::pair{1u, 62u});  // deeper
     CHECK(at(62) == std::pair{1u, 79u});  // k
 }
+
+TEST_CASE("language server resolves a name after a leading :: at file scope",
+          "[language-server][qualified][hunt]") {
+    const auto source = std::string{
+        "x: int = 1;\n"
+        "N: namespace = { x: int = 2; f: () -> int = ::x; }\n"
+        "k: (x: int) -> int = { N: int = 3; return x + ::x + ::N::x + N; }\n"
+        "v: std::vector<int> = (); value_type: type == int; t: decltype(v)::value_type = 1;\n"};
+    cppfrontier::language_server server;
+    server.open_document({"file:///global.cpp2", 1, source});
+
+    const auto at = [&](std::uint32_t line, std::uint32_t column) {
+        const auto definition = server.goto_definition("file:///global.cpp2", 1, {line, column});
+        return definition.found ? std::pair{definition.span.begin.line, definition.span.begin.column}
+                                : std::pair{0u, 0u};
+    };
+    CHECK(at(2, 47) == std::pair{1u, 1u});   // ::x in N
+    CHECK(at(3, 43) == std::pair{3u, 5u});   // the parameter x
+    CHECK(at(3, 49) == std::pair{1u, 1u});   // ::x
+    CHECK(at(3, 55) == std::pair{2u, 1u});   // N in ::N::x
+    CHECK(at(3, 58) == std::pair{2u, 18u});  // x in ::N::x
+    CHECK(at(3, 62) == std::pair{3u, 24u});  // the local N
+    CHECK(at(4, 69) == std::pair{0u, 0u});   // value_type of decltype(v)
+}
