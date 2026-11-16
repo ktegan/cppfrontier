@@ -33,11 +33,6 @@ namespace {
 // The names of the type aliases a program declares, `R: type == cpp1_ref<int>;`.
 using alias_names = std::set<std::string, std::less<>>;
 
-// The `:T` that begins a typed value; a space keeps the `:` of `::T` apart.
-auto typed_value_type(const std::string& type) -> std::string {
-    return (type.starts_with(':') ? ": " : ":") + type;
-}
-
 // The name `name` in generated Cpp2 code: escaped where Cpp2 or Cpp1 reads
 // the word as other than a name, as `__identifier__in` for a type `in`.
 auto code_name(std::string_view name) -> std::string {
@@ -1513,9 +1508,12 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
     };
     // `std::type_identity_t` makes each type a template argument, where any Cpp2
     // type can be written, as `*const char` cannot be in `sizeof(...)`.
+    const auto identity_type = [&](const std::string& type, bool dependent) {
+        return "std::type_identity_t<" + std::string{type_operators || dependent ? "type " : ""} +
+            grouped(type) + ">";
+    };
     for (const auto& [name, type, dependent] : alternatives) {
-        const auto identity = "(std::type_identity_t<" +
-            std::string{type_operators || dependent ? "type " : ""} + grouped(type) + ">)";
+        const auto identity = "(" + identity_type(type, dependent) + ")";
         sizes += (sizes.empty() ? "sizeof" : ", sizeof") + identity;
         alignments += (alignments.empty() ? "alignof" : ", alignof") + identity;
     }
@@ -1541,7 +1539,8 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
             "* = _value; } _discriminator = " + value + "; }\n" +
             "set_" + name + ": (inout this, forward _args...: _) = { if !is_" + name +
             "() { _destroy(); std::construct_at(" + storage + ", forward _args...); } else { " +
-            storage + "* = " + typed_value_type(type) + " = (forward _args...); } _discriminator = " + value +
+            storage + "* = " + identity_type(type, dependent) +
+            "(forward _args...); } _discriminator = " + value +
             "; }\n";
         destroy += "if _discriminator == " + value + " { std::destroy_at(" + storage + "); }\n";
         value_set += "if that.is_" + name + "() { set_" + name + "(that." + member + "()); }\n";

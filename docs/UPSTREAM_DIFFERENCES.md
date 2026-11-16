@@ -592,6 +592,11 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   the storage for `set_n` to destroy the alternative it replaces
   (`union_converting_assignment` port). Upstream resets the storage and
   discriminator first, which leaks the alternative.
+- A `@union`'s `set_x(args...)` assigns an active alternative
+  `T(args...)`, initialized with parentheses as `std::construct_at` initializes
+  an inactive one (`union_set_arguments` port). Upstream assigns `T{args...}`,
+  so `set_name(3u, 'x')` is `"xxx"` only when the union holds no name, and a
+  narrowing error otherwise.
 - A `@union`'s copy or move assignment from a union that holds no
   alternative leaves the target empty, destroying the alternative it held
   (`union_empty_assignment` port). Upstream's sets only an alternative the
