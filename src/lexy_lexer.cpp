@@ -364,6 +364,23 @@ auto character_literal_problem(std::string_view literal) -> std::string {
         escape.remove_prefix(escape[2] == '{' ? 3 : 2);
         std::from_chars(escape.data(), escape.data() + escape.size(), named, 16);
     }
+    // The value that a numeric escape, `\xX...`, `\ooo`, `\x{X...}` or `\o{o...}`,
+    // names fits one code unit of an unprefixed, `u8` or `u` literal.
+    if (const auto escape = literal.substr(prefix + 1); escape.size() > 2 && escape[0] == '\\' &&
+        (escape[1] == 'x' || escape[1] == 'o' || (escape[1] >= '0' && escape[1] <= '7')) &&
+        (prefix == 0 || literal.starts_with("u8") || literal.starts_with("u'"))) {
+        const auto octal = escape[1] != 'x';
+        const auto digits = escape.substr(escape[1] <= '7' ? 1 : escape[2] == '{' ? 3 : 2);
+        auto value = std::uint64_t{0};
+        const auto parsed = std::from_chars(digits.data(), digits.data() + digits.size(), value,
+                                            octal ? 8 : 16);
+        const auto bits = literal.starts_with("u'") ? 16 : 8;
+        if (parsed.ec == std::errc::result_out_of_range || (value >> bits) != 0) {
+            return "the escape sequence in character literal " + std::string{literal} +
+                " names a value that does not fit in its " + std::to_string(bits) +
+                "-bit code unit";
+        }
+    }
     if ((prefix == 0 || literal.starts_with("u8")) &&
         (static_cast<unsigned char>(literal[prefix + 1]) >= 0x80 || named >= 0x80)) {
         return "character literal " + std::string{literal} + " holds more than one UTF-8 "
