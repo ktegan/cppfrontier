@@ -602,3 +602,17 @@ TEST_CASE("a CRLF is an LF, also in a raw string literal and a @regex pattern",
     REQUIRE_FALSE(run.timed_out);
     CHECK(run.exit_status == 0);
 }
+
+TEST_CASE("@regex writes a pattern's control characters as escapes in a message",
+          "[regex][diagnostics][hunt]") {
+    const auto message = [](const std::string& initializer) {
+        const auto result = cppfrontier::translator{}.translate_source(
+            "t: @regex type = {\n    regex := " + initializer + ";\n}\n");
+        return result.diagnostics.empty() ? std::string{} : result.diagnostics.front().message;
+    };
+    CHECK(message("\"/a # c\\n\\t(\\x01/x\"") ==
+          "Error during parsing of regex 'a # c\\n\\t(\\x01' at position '9': Group without "
+          "closing bracket.");
+    CHECK(message("R\"(a\n(b)\"") ==
+          "Error during parsing of regex 'a\\n(b' at position '4': Group without closing bracket.");
+}

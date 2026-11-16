@@ -660,6 +660,24 @@ struct branch_reset_state final {
     }
 };
 
+// `text` with each control character written as an escape, so a message
+// that quotes it stays on one line.
+auto visible(std::string_view text) -> std::string {
+    constexpr auto digits = std::string_view{"0123456789abcdef"};
+    auto result = std::string{};
+    for (const auto c : text) {
+        const auto code = static_cast<unsigned char>(c);
+        if (c == '\n') result += "\\n";
+        else if (c == '\r') result += "\\r";
+        else if (c == '\t') result += "\\t";
+        else if (code < 0x20 || code == 0x7f) {
+            result += std::string{"\\x"} + digits[code >> 4] + digits[code & 15];
+        }
+        else result += c;
+    }
+    return result;
+}
+
 class parse_context final {
 public:
     explicit parse_context(std::string_view regex)
@@ -828,7 +846,7 @@ public:
     auto error(const std::string& message) -> token_ptr { return error_at(pos_, message); }
     auto error_at(std::size_t pos, const std::string& message) -> token_ptr {
         if (error_message.empty()) {
-            error_message = "Error during parsing of regex '" + std::string{regex_} +
+            error_message = "Error during parsing of regex '" + visible(regex_) +
                 "' at position '" + std::to_string(pos) + "': " + message;
         }
         return nullptr;
@@ -1828,7 +1846,7 @@ auto apply_regex(ir_declaration& type, std::vector<diagnostic>& diagnostics) -> 
             error(member.span, "Regular expression must have an initializer.");
         }
         else if (member.body.tree().tokens.size() != 1) {
-            error(member.span, "Unknown string format '" + text + "'");
+            error(member.span, "Unknown string format '" + visible(text) + "'");
         }
         else if (const auto open = text.find('('); text.starts_with("R\"") &&
                  open != std::string::npos &&
@@ -1847,7 +1865,7 @@ auto apply_regex(ir_declaration& type, std::vector<diagnostic>& diagnostics) -> 
             else error(member.span, std::move(message));
         }
         else {
-            error(member.span, "Unknown string format '" + text + "'");
+            error(member.span, "Unknown string format '" + visible(text) + "'");
         }
         return true;
     });
