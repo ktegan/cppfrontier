@@ -971,8 +971,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `u8'é'` and `u'😀'` are errors too; `u'é'`, `U'😀'` and `L'é'` are not. Upstream rejects them, and also rejects octal escapes
   such as `'\101'`, which are accepted here. A universal character name counts as the code point it names, so
   `'\u00e9'` is an error too, which upstream accepts, and a numeric escape
-  names a value that fits the code unit, so `'\x100'`, `'\400'` and
-  `u'\x10000'` are errors, which GCC truncates with a warning, as is one in
+  names a value that fits the code unit, 32 bits for `U` and `L`, so
+  `'\x100'`, `'\400'`, `u'\x10000'` and `U'\x100000000'` are errors, which GCC truncates with a warning, as is one in
   a string literal, such as `"\x100"`. A user-defined suffix
   is part of the literal, so `'a'_c as long` converts `'a'_c`.
 - **`not`.** `not` followed by whitespace or a comment is the operator `!`,

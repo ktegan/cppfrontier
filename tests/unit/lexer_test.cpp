@@ -351,6 +351,9 @@ TEST_CASE("lexer reports a numeric escape in a string literal too large for its 
           std::vector{message(8)});
     CHECK(lexer_messages("x := \"\\xff\\377\\x0041\\\\x100\" u\"\\xffff\" U\"\\x10000\" "
                          "L\"\\x10000\" R\"(\\x100)\";\n").empty());
+    // A `U` or `L` code unit holds 32 bits.
+    CHECK(lexer_messages("x := U\"\\xffffffff\\x100000000\";\n") == std::vector{message(32)});
+    CHECK(lexer_messages("x := L\"\\x{100000000}\";\n") == std::vector{message(32)});
 }
 
 TEST_CASE("lexer reports a character literal that is not one character",
@@ -377,6 +380,8 @@ TEST_CASE("lexer reports a character literal that is not one character",
           strings{too_large("'\\x100'", 8), too_large("u8'\\400'", 8), too_large("'\\x{100}'", 8),
                   too_large("'\\o{400}'", 8), too_large("'\\xfffffffffffffffffff'", 8)});
     CHECK(lexer_messages("x := u'\\x10000';\n") == strings{too_large("u'\\x10000'", 16)});
+    CHECK(lexer_messages("x := U'\\x100000000';\n") ==
+          strings{too_large("U'\\x100000000'", 32)});
     CHECK(lexer_messages("x := '\\xff' + '\\377' + u8'\\x0000041' + u'\\xffff' + U'\\x10000' + "
                          "L'\\x10000' + '\\x41'_c;\n").empty());
     const auto code_units = [](const std::string& literal, const std::string& unprefixed) {

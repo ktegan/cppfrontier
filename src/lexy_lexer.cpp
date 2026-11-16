@@ -347,10 +347,11 @@ auto holds_one_character(std::string_view literal) -> bool {
     return length == literal.size();
 }
 
-// The bits of a code unit of a literal with the encoding prefix `prefix`, or 0
-// for `U` and `L`, whose code units hold any value an escape names here.
+// The bits of a code unit of a literal with the encoding prefix `prefix`, at
+// most 32 for `L`, or 0 for a raw literal.
 auto code_unit_bits(std::string_view prefix) -> int {
-    return prefix.empty() || prefix == "u8" ? 8 : prefix == "u" ? 16 : 0;
+    return prefix.empty() || prefix == "u8" ? 8 : prefix == "u" ? 16
+        : prefix == "U" || prefix == "L" ? 32 : 0;
 }
 
 // Whether the escape at `at` of `text` is numeric, `\xX...`, `\ooo`, `\x{X...}`
