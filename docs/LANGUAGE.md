@@ -126,7 +126,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   type or of a specialization, `J: type == J_t<int>;`, is declared ahead of
   the type definitions, as the type it names is, unless its value is an
   expression, `decltype(W())`, which needs that type complete, or names a
-  name that a using-declaration declares, which is emitted in place. Everywhere
+  name that a using-declaration declares, which is emitted in place. A
+  declaration holds whole the types it holds directly or as an argument of
+  `std::optional`, `std::variant`, `std::pair`, `std::tuple` or
+  `std::array`, not through a pointer or another template, so a type holding
+  `std::variant<a, b>` follows `a` and `b` when they name it only through
+  `std::shared_ptr`. Everywhere
   the order asks which types a declaration holds whole, an alias stands for
   the types it holds whole, through other aliases too: a type that holds
   `node: type == node_t<int>;` in a `std::variant` follows `node_t`, and a

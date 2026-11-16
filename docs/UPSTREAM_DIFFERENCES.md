@@ -219,6 +219,12 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   before `inner: type`), and a nested type may derive from or hold its
   enclosing type, being defined after it (`struct expr::lit : public expr`);
   upstream emits nested types in source order and in place.
+- A type that holds a later type whole, directly or as an argument of
+  `std::optional`, `std::variant`, `std::pair`, `std::tuple` or
+  `std::array`, is defined after it, so `node` holding
+  `std::variant<alt, rep>` works before `alt` and `rep`, which hold it
+  through `std::shared_ptr` (`standard_holder_order` port); upstream
+  defines types in source order.
 - A file that begins with `module;` or a module declaration produces output
   that begins with `module;`, then the generated includes, the global module
   fragment, the module declaration and its imports (#1190, #1358).
