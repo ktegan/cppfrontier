@@ -1464,7 +1464,9 @@ these differences.
   A named return's initializer, `-> (r: double = x * x)`, is differentiated
   as an assignment where the body begins, where upstream drops it.
   A passive argument of a called function's active parameter, such as `2`
-  for a `double`, passes a copy with a zero derivative.
+  for a `double`, passes a copy with a zero derivative. A call that omits an
+  argument with a default passes the default, as the derivative's parameters
+  have none, where upstream's call omits it and does not compile.
   A call of a function the program declares with the name of a special
   function, such as `sin`, is differentiated as that function.
   A function with an unnamed return cannot declare `r`, the name of its

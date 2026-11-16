@@ -1393,11 +1393,19 @@ public:
         // A declared function takes a derivative for each active parameter: a passive argument
         // of one passes a copy, converted as an argument is, with a zero derivative, and an
         // active argument of a passive one passes none.
-        if (const auto parameters = callee_parameters(object, function_name);
-            parameters && parameters->size() == args.size()) {
+        const auto callee = callee_parameters(object, function_name);
+        // An omitted argument is the parameter's default, which the derivative has not.
+        for (auto index = args.size(); callee && index < callee->size(); ++index) {
+            const auto* value = (*callee)[index].default_value;
+            const auto parsed = value != nullptr ? ctx.root(*value) : std::nullopt;
+            if (!parsed) break;
+            args.push_back(handle_expression_term(*parsed));
+        }
+        if (callee && callee->size() == args.size()) {
             for (std::size_t index = 0; index < args.size(); ++index) {
                 auto& arg = args[index];
-                const auto& [type, active] = (*parameters)[index];
+                const auto& type = (*callee)[index].type;
+                const auto active = (*callee)[index].active;
                 if (!active) arg.active = false;
                 // A scalar's derivative is the active type, or of its own type when it
                 // names a template parameter.
@@ -1560,6 +1568,7 @@ public:
     struct callee_parameter final {
         std::string type;
         bool active = false;
+        const parsed_expression* default_value = nullptr;
     };
 
     // The parameters, without `this`, of the function a call names, when the program
@@ -1593,7 +1602,8 @@ public:
             const auto dependent = std::ranges::any_of(template_names,
                 [&](const std::string& value) { return mentions_name(parameter.type, value); });
             result.push_back({replace_words(type, words),
-                              dependent || ctx.is_object_active(type, {})});
+                              dependent || ctx.is_object_active(type, {}),
+                              parameter.default_value.empty() ? nullptr : &parameter.default_value});
         }
         return result;
     }
