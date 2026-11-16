@@ -498,7 +498,7 @@ private:
     }
 
     auto push_parameter(declaration& output, parameter value) -> void {
-        context_.check_parameter_constness(value);
+        context_.check_parameter_qualifiers(value);
         output.parameters.push_back(std::move(value));
     }
 

@@ -143,7 +143,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   names a member of a Cpp2 type, `Z::k`, or applies `sizeof` or `alignof`
   to one, `sizeof(Z)`, is defined in source order, after
   that type's definition, and before an earlier type or function that it
-  constrains.
+  constrains. So is a concept that names a type a concept constrains,
+  `requires { wide<T>::k; }` where `wide: <T> type requires big<T>`, which
+  is declared after the concepts it does not name, and a concept that names
+  such a concept.
 - **Using and namespace aliases.** A using-directive and a namespace alias
   name a namespace, and a using-declaration names a member that is not one;
   naming a Cpp2 declaration of another kind is `invalid-using-declaration` or
@@ -506,7 +509,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **`const` parameters.** Only a `copy` parameter's type may be `const`: an
   `in` one is always const, an `inout` or `out` one changes its argument, a
   `move` one moves from it and a `forward` one passes along its constness
-  (`const-parameter`).
+  (`const-parameter`). A `forward` parameter, of a function or a statement,
+  cannot have a deduced pointer type, `forward p: * _`, since Cpp1 has no
+  forwarding reference to a pointer (`forward-deduced-pointer`).
 - **Typed `out` parameters** lower to `cpp2::impl::out<T>`, which constructs
   once: a direct assignment is `.construct(rhs)`, other uses read through
   `.value()`, and an `out x` argument is `cpp2::impl::out(&x)`. An omitted or
@@ -539,9 +544,21 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   constraint `!std::is_lvalue_reference_v<decltype(x)>`, so an lvalue
   argument is rejected rather than moved from at the parameter's last use.
 - **Constrained parameters.** `x: _ is C` lowers to `C auto` for `in`, `copy`
-  and `inout`, so overloads are ordered by subsumption.
-- **Deduced defaults.** `y := 2` lowers to a template parameter whose default
-  is the default argument's type, so the argument can be omitted. A typed
+  and `inout`, so overloads are ordered by subsumption. Any other, a `move`
+  or `forward` one or one with an operator constraint (`_ is A & B`), takes
+  its type from an invented template parameter, `__cpp2_type_x&& x`, and
+  checks `C` on it in the `requires` clause, `C<std::remove_cvref_t<__cpp2_type_x>>`
+  for a `forward` one, since `C auto&&` would check `C<T&>` for an lvalue;
+  Cpp1 orders overloads by such a constraint, but not by one on
+  `decltype(x)`. Overloads that differ only in the constraints of `move`
+  parameters are still ambiguous, since each one's rvalue check is its own.
+  A pack, an `out` parameter, and a `forward` statement or loop parameter
+  check `C<CPP2_TYPEOF(x)>`, in a `requires` clause or a `static_assert`.
+- **Deduced defaults.** `y := 2` lowers to an invented template parameter
+  `__cpp2_type_y` whose default is the default argument's type, so the
+  argument can be omitted. A function expression's invented template
+  parameters also carry its number, `__cpp2_type_y_0`, so they do not
+  shadow those of a template it is in. A typed
   `forward` parameter's template parameter defaults to its declared type,
   so `forward s: std::string = "c"` binds a `std::string` temporary.
 - **Default order.** A parameter with a default followed by one without is
@@ -549,7 +566,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   is a function parameter's default argument that names an earlier parameter.
 - **Requires-expression parameters** use Cpp2 parameter syntax,
   `requires (inout a: T) { a += a; }`, and may be a pack,
-  `requires (as...: Ts) { (as + ...); }`.
+  `requires (as...: Ts) { (as + ...); }`. A requires-expression is not
+  evaluated, so its subscripts, comparisons, divisions and dereferences are
+  the Cpp1 operations without run-time checks, and a chained comparison
+  repeats its middle operands: a type without the operation leaves the
+  requirement unsatisfied rather than failing to compile.
 - **Signature order.** After its parameters, a function declares `throws`,
   then `->` and its return type, then its contracts, then its `requires`
   clause; any other order is `signature-order` or `contract-after-requires`,

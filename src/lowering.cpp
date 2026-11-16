@@ -975,10 +975,14 @@ auto is_typed_pack(const ir_declaration& declaration, const parameter& parsed_pa
 }
 
 // `static_assert(...);` for an operator constraint on the deduced type of
-// `name`, which `render_deduced_type` leaves out; empty otherwise.
-auto deduced_constraint_assertion(const type_id& type, const std::string& name) -> std::string {
+// `name`, which `render_deduced_type` leaves out, or with `any` for every
+// constraint; empty otherwise.
+auto deduced_constraint_assertion(const type_id& type, const std::string& name, bool any = false)
+    -> std::string {
     const auto* constraint = type.constraint();
-    if (!type.is_wildcard() || constraint == nullptr || !constraint->is_operator()) return {};
+    if (!type.is_wildcard() || constraint == nullptr || (!any && !constraint->is_operator())) {
+        return {};
+    }
     return "static_assert(" + render_cpp1_constraint(*constraint, "CPP2_TYPEOF(" + name + ")") +
         ");";
 }
@@ -990,12 +994,14 @@ auto is_typed_forward(const parameter& value) -> bool {
 }
 
 // The assertions on a statement or loop parameter `value`: its operator
-// constraint; for a deduced `move` one, which is a forwarding reference, that
-// it binds an rvalue; and for a typed `forward` one, that it binds a value
-// convertible to its type; as for function parameters.
+// constraint, or any constraint of a `forward` one, since `C auto&&` would
+// check `C<T&>` for an lvalue; for a deduced `move` one, which is a forwarding
+// reference, that it binds an rvalue; and for a typed `forward` one, that it
+// binds a value convertible to its type; as for function parameters.
 auto statement_parameter_assertions(const parameter& value) -> std::string {
     const auto name = render_parameter_name(value, 1);
-    auto result = deduced_constraint_assertion(value.type, name);
+    auto result = deduced_constraint_assertion(value.type, name,
+                                               value.passing == passing_style::forward);
     const auto add = [&](const std::string& assertion) {
         result += std::string{result.empty() ? "" : " "} + assertion;
     };
@@ -1013,7 +1019,9 @@ auto statement_parameter_assertions(const parameter& value) -> std::string {
 
 auto render_range_parameter(const parameter& value) -> std::string {
     const auto deduced = value.type.is_wildcard() || is_typed_forward(value);
-    auto type = deduced ? render_deduced_type(value.type) : render_cpp1_type(value.type);
+    auto type = !deduced ? render_cpp1_type(value.type)
+        : value.passing == passing_style::forward ? std::string{"auto"}
+        : render_deduced_type(value.type);
     // A function type, as for a function's parameter: a `copy` one is declared
     // by value, and a qualified one names it as one type name.
     if (!deduced && value.type.core().is_function()) {
@@ -2299,10 +2307,6 @@ auto has_defaulted_type(const declaration_signature& declaration,
          !is_dependent_parameter_type(declaration, parsed_parameter.type));
 }
 
-auto defaulted_type_name(const parameter& parsed_parameter) -> std::string {
-    return "__cpp2_default_" + render_name(parsed_parameter.name);
-}
-
 // An `in`, `copy` or `inout` parameter `x: _ is C` deduces its value type, so
 // it lowers to `C auto`, which Cpp1 orders by subsumption.
 auto is_constrained_auto(const parameter& parsed_parameter) -> bool {
@@ -2313,6 +2317,40 @@ auto is_constrained_auto(const parameter& parsed_parameter) -> bool {
          parsed_parameter.passing == passing_style::in_ref ||
          parsed_parameter.passing == passing_style::copy ||
          parsed_parameter.passing == passing_style::inout);
+}
+
+// Whether a parameter's type is an invented template parameter: one with a
+// defaulted type, and `x: _ is C` that is not `C auto`, an operator
+// constraint or a `move` or `forward` one, since Cpp1 orders overloads by a
+// constraint on a template parameter but not on `decltype(x)`. A pack and
+// an `out` parameter keep `auto`.
+auto has_invented_type(const declaration_signature& declaration,
+                       const parameter& parsed_parameter) -> bool {
+    if (has_defaulted_type(declaration, parsed_parameter)) return true;
+    return parsed_parameter.type.is_wildcard() && parsed_parameter.type.constraint() != nullptr &&
+        !is_constrained_auto(parsed_parameter) && !parsed_parameter.is_variadic &&
+        parsed_parameter.passing != passing_style::out;
+}
+
+// The invented template parameter of the parameter at `ordinal`. A function
+// expression's also names the expression, since its lambda may be in a
+// template that has one for a parameter of the same name.
+auto invented_type_name(const declaration_signature& declaration,
+                        const parameter& parsed_parameter, std::size_t ordinal) -> std::string {
+    auto name = "__cpp2_type_" + render_parameter_name(parsed_parameter, ordinal);
+    if (is_function_expression_name(declaration.name)) {
+        name += declaration.name.substr(std::string_view{"__cpp2_function_expression"}.size());
+    }
+    return name;
+}
+
+// The type an invented template parameter's constraint checks: a `forward`
+// parameter's deduces `T&` for an lvalue.
+auto invented_type_subject(const declaration_signature& declaration,
+                           const parameter& parsed_parameter, std::size_t ordinal) -> std::string {
+    const auto name = invented_type_name(declaration, parsed_parameter, ordinal);
+    return parsed_parameter.passing == passing_style::forward
+        ? "std::remove_cvref_t<" + name + ">" : name;
 }
 
 auto render_function_parameters(const ir_declaration& declaration, bool with_defaults,
@@ -2339,8 +2377,8 @@ auto render_function_parameters(const ir_declaration& declaration, bool with_def
         auto type = parsed_parameter.type.is_wildcard() ||
                 is_typed_pack(declaration, parsed_parameter)
             ? std::string{"auto"} : render_cpp1_type(parsed_parameter.type);
-        if (has_defaulted_type(declaration, parsed_parameter)) {
-            type = defaulted_type_name(parsed_parameter);
+        if (has_invented_type(declaration, parsed_parameter)) {
+            type = invented_type_name(declaration, parsed_parameter, index + 1);
         }
         else if (is_constrained_auto(parsed_parameter)) {
             type = render_cpp1_type(*parsed_parameter.type.constraint()) + " auto";
@@ -2411,7 +2449,7 @@ auto render_function_parameters(const ir_declaration& declaration, bool with_def
         case passing_style::forward:
             // A type naming a template parameter deduces, so it needs no constraint.
             if (!is_dependent_parameter_type(declaration, parsed_parameter.type) &&
-                !has_defaulted_type(declaration, parsed_parameter)) {
+                !has_invented_type(declaration, parsed_parameter)) {
                 type = "auto";
             }
             qualifier = "&&";
@@ -2574,13 +2612,11 @@ auto parameter_type_constraint(const ir_declaration& declaration,
                                std::size_t ordinal) -> constraint_condition {
     const auto* constraint = parsed_parameter.type.constraint();
     if (constraint == nullptr || is_constrained_auto(parsed_parameter)) return {};
-    // A defaulted parameter's type is a template parameter; an operator
-    // constraint on it is checked there, since it cannot be the parameter's kind.
-    // A generic `out` parameter `x_` is the caller's `cpp2::impl::out<T>`, constraining `T`.
+    // An invented type is the template parameter's. A generic `out` parameter
+    // `x_` is the caller's `cpp2::impl::out<T>`, constraining `T`.
     const auto name = render_parameter_name(parsed_parameter, ordinal);
-    const auto subject =
-        constraint->is_operator() && has_defaulted_type(declaration, parsed_parameter)
-        ? defaulted_type_name(parsed_parameter)
+    const auto subject = has_invented_type(declaration, parsed_parameter)
+        ? invented_type_subject(declaration, parsed_parameter, ordinal)
         : parsed_parameter.passing == passing_style::out && !is_this_parameter(parsed_parameter)
         ? "CPP2_TYPEOF(" + name + "_.value())"
         : "CPP2_TYPEOF(" + name + ")";
@@ -2657,17 +2693,20 @@ auto cpp1_template_parameters(const ir_declaration& declaration, const scope_mod
         parameters.push_back(render_template_parameter(parameter, scopes, point));
     }
     if (declaration.kind == declaration_kind::function) {
-        for (const auto& parameter : declaration.parameters) {
-            if (!has_defaulted_type(declaration, parameter)) continue;
+        for (std::size_t index = 0; index < declaration.parameters.size(); ++index) {
+            const auto& parameter = declaration.parameters[index];
+            if (!has_invented_type(declaration, parameter)) continue;
             auto added = cpp1_template_parameter{};
-            added.name = defaulted_type_name(parameter);
-            const auto* constraint = parameter.type.constraint();
-            added.kind = constraint != nullptr && !constraint->is_operator()
-                ? render_cpp1_type(*constraint) : "typename";
-            added.default_argument = parameter.type.is_wildcard()
-                ? "std::remove_cvref_t<decltype(" +
-                    render_default_argument(parameter.default_value, parameter.type) + ")>"
-                : render_cpp1_type(parameter.type);
+            added.name = invented_type_name(declaration, parameter, index + 1);
+            // Any other constraint goes in the requires clause.
+            added.kind = is_constrained_auto(parameter)
+                ? render_cpp1_type(*parameter.type.constraint()) : "typename";
+            if (has_defaulted_type(declaration, parameter)) {
+                added.default_argument = parameter.type.is_wildcard()
+                    ? "std::remove_cvref_t<decltype(" +
+                        render_default_argument(parameter.default_value, parameter.type) + ")>"
+                    : render_cpp1_type(parameter.type);
+            }
             parameters.push_back(std::move(added));
         }
     }
@@ -2765,7 +2804,7 @@ auto render_deduction_guides(const ir_declaration& type, const scope_model* scop
         const auto is_placeholder = [&](const parameter& parsed_parameter) {
             return !is_this_parameter(parsed_parameter) &&
                 ((has_deduced_type(parsed_parameter.type) &&
-                  !has_defaulted_type(guide, parsed_parameter)) ||
+                  !has_invented_type(guide, parsed_parameter)) ||
                  is_typed_pack(guide, parsed_parameter));
         };
         if (!forwards || std::ranges::any_of(guide.parameters, names_member) ||
@@ -6343,10 +6382,17 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         }
     };
     // A concept that names what a Cpp1 line may declare, a function declared in
-    // place after a using-directive or a using-declaration's name, or such a
+    // place after a using-directive, a using-declaration's name, a type that a
+    // concept constrains, which is declared after the concepts, or such a
     // concept, is defined in source order.
     auto late_concepts = std::set<std::string>{};
     {
+        auto constrained_types = std::set<std::string>{};
+        ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
+            if (is_type(declaration) && is_constrained_type(declaration)) {
+                constrained_types.insert(declaration.name);
+            }
+        });
         auto others = std::vector<std::pair<std::string, std::set<std::string>>>{};
         ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
             if (!is_concept(declaration)) return;
@@ -6360,7 +6406,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             add_size_operands(declaration.body.tree().tokens, qualifiers);
             if (names_cpp1(declaration.span.begin.line, names, own) ||
                 std::ranges::any_of(names, [&](const auto& name) {
-                    return unhoisted_functions.contains(name) || using_names.contains(name);
+                    return unhoisted_functions.contains(name) || using_names.contains(name) ||
+                        (constrained_types.contains(name) && !own.contains(name));
                 }) ||
                 std::ranges::any_of(qualifiers, [&](const auto& name) {
                     return type_names.contains(name) && !own.contains(name);

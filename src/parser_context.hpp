@@ -364,8 +364,9 @@ public:
     // Reports Cpp1 `auto` as the type of `name`, which Cpp2 writes as `replacement`.
     auto check_cpp1_auto(const type_id& type, std::string_view name,
                          std::string_view replacement) -> void;
-    // An `in` parameter is always const, so its type cannot be `const`.
-    auto check_parameter_constness(const parameter& value) -> void;
+    // Reports a `const` parameter type other than a `copy` one's, and a
+    // deduced pointer `* _` passed `forward`.
+    auto check_parameter_qualifiers(const parameter& value) -> void;
     // Reports a function, type or concept named `_`.
     auto add_wildcard_name_diagnostic(source_span name_span) -> void;
     // Reports an object named `_` whose type is deduced, as `_ := f();`.

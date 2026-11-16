@@ -1,0 +1,13 @@
+// A deduced value template parameter `N: _ is C` takes the same checks as a
+// deduced function parameter: `C` must be a concept that takes the written
+// arguments plus the constrained type (LANGUAGE.md "Constraints"). Without
+// them, `template<widget auto N>` is "two or more data types in declaration".
+// expect-error: 'widget' is not a concept, so it cannot constrain '_'
+// expect-error: 'same' as a type constraint takes 1 template argument after the constrained type, but 0 are written
+#include <concepts>
+widget: type = { }
+same: <T, U> concept = std::same_as<T, U>;
+f: <N: _ is widget> () -> int = 1;
+g: <N: _ is same> () -> int = 2;
+box: <N: _ is widget> type = { }
+main: () = { }
