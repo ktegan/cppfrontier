@@ -540,12 +540,19 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   constraint `!std::is_lvalue_reference_v<decltype(x)>`, so an lvalue
   argument is rejected rather than moved from at the parameter's last use.
 - **Constrained parameters.** `x: _ is C` lowers to `C auto` for `in`, `copy`
-  and `inout`, so overloads are ordered by subsumption. A `forward` one,
-  with or without a default argument, and a `forward` statement or loop
-  parameter check `C<CPP2_TYPEOF(x)>`, in a `requires` clause or a
-  `static_assert`, since `C auto&&` would check `C<T&>` for an lvalue.
-- **Deduced defaults.** `y := 2` lowers to a template parameter whose default
-  is the default argument's type, so the argument can be omitted. A typed
+  and `inout`, so overloads are ordered by subsumption. Any other, a `move`
+  or `forward` one or one with an operator constraint (`_ is A & B`), takes
+  its type from an invented template parameter, `__cpp2_type_x&& x`, and
+  checks `C` on it in the `requires` clause, `C<std::remove_cvref_t<__cpp2_type_x>>`
+  for a `forward` one, since `C auto&&` would check `C<T&>` for an lvalue;
+  Cpp1 orders overloads by such a constraint, but not by one on
+  `decltype(x)`. Overloads that differ only in the constraints of `move`
+  parameters are still ambiguous, since each one's rvalue check is its own.
+  A pack, an `out` parameter, and a `forward` statement or loop parameter
+  check `C<CPP2_TYPEOF(x)>`, in a `requires` clause or a `static_assert`.
+- **Deduced defaults.** `y := 2` lowers to an invented template parameter
+  `__cpp2_type_y` whose default is the default argument's type, so the
+  argument can be omitted. A typed
   `forward` parameter's template parameter defaults to its declared type,
   so `forward s: std::string = "c"` binds a `std::string` temporary.
 - **Default order.** A parameter with a default followed by one without is

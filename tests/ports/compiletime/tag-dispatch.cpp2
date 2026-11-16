@@ -38,11 +38,12 @@ advance2: <It> (inout it: It, n: int) = {
 }
 
 // 3. The same with overloads constrained by concepts; random_access_iterator
-// subsumes input_iterator. (Written `inout it: _ is std::input_iterator`, the
-// first overload lowers to `requires std::input_iterator<CPP2_TYPEOF(it)>`,
-// which is not ordered against `std::random_access_iterator<It>`, and the
-// call is ambiguous in both translators.)
-advance3: <It> (inout it: It, n: int) requires std::input_iterator<It> = {
+// subsumes input_iterator. The first is written as a constrained parameter,
+// `std::input_iterator auto& it`, which Cpp1 orders against
+// `std::random_access_iterator<It>`; upstream emits
+// `requires std::input_iterator<CPP2_TYPEOF(it)>`, and GCC reports the call as
+// ambiguous.
+advance3: (inout it: _ is std::input_iterator, n: int) = {
     (copy i := 0) while i < n next i++ { it++; }
     std::cout << "[input] ";
 }

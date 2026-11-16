@@ -129,7 +129,7 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `x: std::array<int, 1 << 3> = ();` and the unnamed object
   `u := :std::array<int, 1 << 3> = ();`; upstream rejects both.
 - A parameter with a deduced default, `y := 2`, gets a defaulted template
-  parameter (`template<typename __cpp2_default_y = std::remove_cvref_t<decltype(2)>>`)
+  parameter (`template<typename __cpp2_type_y = std::remove_cvref_t<decltype(2)>>`)
   so the argument can be omitted, and so does a typed `forward` parameter,
   `forward s: std::string = "c"`, with its declared type as the default. Upstream
   emits `auto const& y = 2` and `auto&& s = "c"`, from which Cpp1 cannot deduce
@@ -1158,8 +1158,10 @@ these differences.
   `C auto const&`, `C auto` or `C auto&`, so overloads on
   `_ is std::integral` and `_ is std::signed_integral` are ordered by
   subsumption. Upstream emits `auto const& x` with a `requires` clause, and
-  GCC reports the call as ambiguous. `move` and `forward` parameters keep the
-  `requires` clause.
+  GCC reports the call as ambiguous. A `move` or `forward` parameter, and one
+  with an operator constraint, take their type from an invented template
+  parameter that the `requires` clause constrains, so `forward` overloads are
+  ordered too.
 - In a range `for` with a `next` clause, `break` does not run `next` (#1436),
   and a labeled `continue`, in the loop's body or a nested loop, runs `next`,
   which upstream skips.

@@ -16,9 +16,8 @@ hashable: <T> concept = std::is_invocable_r_v<std::size_t, std::hash<T>, T>;
 convertible_from: <T, U> concept = std::convertible_to<U, T>;
 
 // Overload selection among disjoint constraints. (Subsumption between
-// `_ is std::integral` and `_ is std::signed_integral` is not used: both
-// translators lower `_ is C` to `requires C<CPP2_TYPEOF(x)>`, which Clang
-// orders but GCC reports as ambiguous.)
+// `_ is std::integral` and `_ is std::signed_integral` is in
+// constraint-overloads.cpp2.)
 describe: (x: _ is std::unsigned_integral) -> std::string = "unsigned integral (x)$";
 describe: (x: _ is std::signed_integral) -> std::string = "signed integral (x)$";
 describe: (x: _ is std::floating_point) -> std::string = "floating point";
