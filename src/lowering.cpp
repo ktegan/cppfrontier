@@ -3969,6 +3969,12 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                     options = expression_options_with_out;
                     options.last_uses = &uses;
                 }
+                // A grouped list `((a, b))` is one braced element, `m = M{{a, b}}`.
+                if (const auto one = render_initializer(text, options); !one.single) {
+                    that_assignments += render_name(assignment.member) + " = " +
+                        value_initialized_type(assignment.type) + one.text + "; ";
+                    continue;
+                }
                 const auto braced = render_object_initializer(text, options);
                 that_assignments += "cpp2::impl::assign_braced(" + render_name(assignment.member) +
                     ", " + braced.substr(1, braced.size() - 2) + "); ";

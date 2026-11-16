@@ -458,7 +458,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `m: M = (x)` or `m: M = x`, or by a leading `m = (x);`, is assigned `x`
   when `M` is assignable from it (so a
   `std::atomic<int> = (4)` member is set), else `M{x}`
-  (`cpp2::impl::assign_braced`). Elsewhere an assignment `v = (a, b)` or `v = ()` to a local,
+  (`cpp2::impl::assign_braced`); a grouped list `((a, b))` is the one
+  element `M{{a, b}}`. Elsewhere an assignment `v = (a, b)` or `v = ()` to a local,
   parameter or member `v: T`, also as `this.v`, or to `this` in a member of
   `T`, where `T` is a Cpp2 type, or
   an alias of one, with an `operator=` that takes `that` other than a move
