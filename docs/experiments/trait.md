@@ -113,7 +113,7 @@ Shape_calls: <__cpp2_T> type = {
     __cpp2_satisfied: () -> bool ==
         requires (__cpp2_T const& __cpp2_self) { { __cpp2_self.area() } -> std::convertible_to<double>; }
         && requires (__cpp2_T const& __cpp2_self) { { __cpp2_self.name() } -> std::convertible_to<std::string>; };
-    __cpp2_area: (in_ref __cpp2_self: __cpp2_T) -> double = __cpp2_self.area();
+    __cpp2_call_area: (in_ref __cpp2_self: __cpp2_T) -> double = __cpp2_self.area();
     // ...
 }
 
@@ -128,15 +128,15 @@ dyn_Shape: type = {
         area: (this) -> double;
         name: (this) -> std::string;
     }
-    __cpp2_model: <T: Shape> type = {
+    __cpp2_model: <__cpp2_T: Shape> type = {
         this: __cpp2_interface = ();
-        __cpp2_value: T;
+        __cpp2_value: __cpp2_T;
         // ...
-        area: (override this) -> double = Shape_calls<T>::__cpp2_area(__cpp2_value);
+        area: (override this) -> double = Shape_calls<__cpp2_T>::__cpp2_call_area(__cpp2_value);
         // ...
     }
     __cpp2_self: std::unique_ptr<__cpp2_interface>;
-    operator=: <T: Shape> (implicit out this, copy value: T) requires !std::same_as<T, dyn_Shape> && std::copy_constructible<T> = { /* ... */ }
+    operator=: <__cpp2_T: Shape> (implicit out this, copy value: __cpp2_T) requires !std::same_as<__cpp2_T, dyn_Shape> && std::copy_constructible<__cpp2_T> = { /* ... */ }
     // ... copy clones the held value, move moves the pointer
     area: (this) -> double = __cpp2_self*.area();
     name: (this) -> std::string = __cpp2_self*.name();
@@ -258,6 +258,7 @@ Tests: [`trait.cpp2`](../../tests/ports/experiments/trait.cpp2),
 [`trait_namespaces.cpp2`](../../tests/ports/experiments/trait_namespaces.cpp2),
 [`trait_order.cpp2`](../../tests/ports/experiments/trait_order.cpp2),
 [`trait_returns.cpp2`](../../tests/ports/experiments/trait_returns.cpp2),
+[`trait_function_names.cpp2`](../../tests/ports/experiments/trait_function_names.cpp2),
 [`trait_function_error.cpp2`](../../tests/ports/experiments/trait_function_error.cpp2),
 [`trait_generated_name_error.cpp2`](../../tests/ports/experiments/trait_generated_name_error.cpp2),
 [`trait_scope_error.cpp2`](../../tests/ports/experiments/trait_scope_error.cpp2),

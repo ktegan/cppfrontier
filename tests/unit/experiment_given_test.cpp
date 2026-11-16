@@ -97,7 +97,7 @@ TEST_CASE("a trait admits a given through UFCS", "[experiments][given]") {
     REQUIRE(declared != std::string::npos);
     REQUIRE(calls != std::string::npos);
     CHECK(declared < calls);
-    CHECK(cpp1.find("{ return Show_calls<T>::__cpp2_show(__cpp2_value); }") != std::string::npos);
+    CHECK(cpp1.find("{ return Show_calls<__cpp2_T>::__cpp2_call_show(__cpp2_value); }") != std::string::npos);
     CHECK(cpp1.find("static_assert(::Show<int>, \"int does not satisfy Show\");") != std::string::npos);
     CHECK(cpp1.find("Show_instance") == std::string::npos);
 }
