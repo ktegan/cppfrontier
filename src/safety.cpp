@@ -4641,12 +4641,27 @@ private:
             (bound == parts.binding ? "'as' binding" : "destructuring")});
     }
 
-    // `x as T` between two distinct value types: neither converts to the other.
+    // Whether the underlying type of the distinct type `type` is `other`.
+    auto has_underlying(const scope_entry& type, const scope_entry& other) const -> bool {
+        const auto* found = scopes_.lookup(distinct_types_.at(type.symbol),
+                                           {type.scope, type.ordinal});
+        if (found != nullptr) found = scopes_.resolve(*found);
+        if (const auto* aliased = found != nullptr ? scopes_.aliased(*found) : nullptr) {
+            found = aliased;
+        }
+        return found != nullptr && found->symbol == other.symbol;
+    }
+
+    // `x as T` between two distinct value types: neither converts to the
+    // other, unless one is the other's underlying type.
     auto check_distinct_conversion(const expression_text& text, const expression& node,
                                    source_span span, scope_point point) -> void {
         const auto* source = distinct_type(text, node.children[0], point, true);
         const auto* target = distinct_type(text, node.children[1], point, false);
-        if (source == nullptr || target == nullptr || source->symbol == target->symbol) return;
+        if (source == nullptr || target == nullptr || source->symbol == target->symbol ||
+            has_underlying(*source, *target) || has_underlying(*target, *source)) {
+            return;
+        }
         const auto written = [&](const expression& part) {
             auto result = std::string{};
             for (auto index = part.first; index < part.last; ++index) result += text.tokens[index].text;
