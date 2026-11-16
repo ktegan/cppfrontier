@@ -1339,6 +1339,16 @@ public:
             if (!inner.active) inner.primal = term.to_string();
             return inner;
         }
+        // A data member, `p.x`, is passed itself, as an `inout` argument must be.
+        if (const auto access = is_postfix(term) && !ctx.is_reverse() &&
+                std::ranges::all_of(flatten(term).terms,
+                                    [](const auto& value) { return value.op == "."; });
+            access && ctx.is_active(term)) {
+            auto handler = expression_handler{ctx};
+            handler.traverse(term);
+            append(handler);
+            return {handler.primal_expr, handler.fwd_expr, "", true};
+        }
         if (ctx.is_active(term)) {
             auto handler = expression_handler{ctx};
             handler.traverse(term);
