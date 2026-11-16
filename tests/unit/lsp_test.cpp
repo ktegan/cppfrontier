@@ -459,3 +459,17 @@ TEST_CASE("LSP reads a Content-Length with spaces and tabs around its value", "[
     auto blank = std::istringstream{"Content-Length: \t\r\n\r\n{}"};
     CHECK_FALSE(lsp::read_message(blank).has_value());
 }
+
+TEST_CASE("LSP ranges an empty interpolation over its parentheses", "[lsp][hunt]") {
+    auto server = lsp::session{};
+    static_cast<void>(server.handle(request(1, "initialize", json::object{})));
+    const auto replies = server.handle(notify("textDocument/didOpen", json::object{
+        {"textDocument", json::object{{"uri", "file:///work/empty.cpp2"}, {"version", 1},
+                                      {"text", "main: () = { s := \"\xC3\xA9 ( )$ x\"; }\n"}}}}));
+    REQUIRE(replies.size() == 1);
+    const auto published = parse(replies.front());
+    const auto& diagnostics = published.find("params")->find("diagnostics")->as_array();
+    REQUIRE(diagnostics.size() == 1);
+    CHECK(diagnostics.front().find("code")->as_string() == "empty-interpolation");
+    CHECK(range_of(*diagnostics.front().find("range")) == std::vector<double>{0, 21, 0, 25});
+}

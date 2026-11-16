@@ -1662,6 +1662,7 @@ auto find_expression_problem(const expression_text& tree, bool statement, bool l
             if (nested.find_first_not_of(" \t\r\n") == std::string::npos) {
                 auto found = problem("empty-interpolation", index);
                 found.offset = interpolated_offset(literal, ordinal, 0) - 1;
+                found.word = "(" + nested + ")$";
                 return found;
             }
             const auto parsed = parse_expression_text(nested, try_operator, comprehension);
