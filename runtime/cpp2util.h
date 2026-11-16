@@ -3253,6 +3253,12 @@ constexpr auto as_( auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS ) -> dec
             "'as' does not allow unsafe pointer conversions - if you're sure you want this, use `unchecked_cast<T>()` to explicitly force the cast"
             );
     }
+    //  A `@newtype`, `@quantity` or `@unit` value (cppfrontier experiment
+    //  `newtype`) converts to its underlying type by its explicit conversion
+    //  function, which `C{x}` would take as an initializer_list's element
+    else if constexpr( requires { requires std::is_same_v<C, typename CPP2_TYPEOF(x)::cpp2_newtype_rep>; } ) {
+        return static_cast<C>(CPP2_FORWARD(x));
+    }
     else if constexpr( !requires { as<C>(CPP2_FORWARD(x)); } ) {
         static_assert(
             program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,

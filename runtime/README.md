@@ -109,6 +109,10 @@ Differences from upstream in `cpp2util.h`. The first twenty-one are collected in
   (a `@newtype`, `@quantity` or `@unit` type of experiment `newtype`) from a
   literal when `C{literal}` is valid, so `7 as Count` works. No other type
   declares the name, so the overload does not change existing programs.
+- `as_<C>(x)` for an `x` of a type that declares `cpp2_newtype_rep` as `C`
+  is `static_cast<C>(x)`, its explicit conversion function, so `n as U` of a
+  `@newtype<U>` is not `U{n}`, which for a `U` such as
+  `std::vector<std::any>` makes `n` its one element.
 - `cmp_less_literal` and its siblings, which experiment
   `nonnegative-literal-comparisons` emits for a comparison with a
   non-negative decimal literal (`s > 0`): they reject `bool` operands as

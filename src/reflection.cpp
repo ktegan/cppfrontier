@@ -2842,9 +2842,8 @@ auto apply_newtype(metafunction_context& context) -> void {
         member.generates_no_assignment = member.is_generated && member.special_member ==
             ir_declaration::special_member_kind::converting_constructor;
     }
-    // Cpp2 spells neither a conversion function nor a friend. `as` cannot use
-    // an explicit conversion function, so `t as U` is a hidden friend `as<U>`
-    // that `cpp2::impl::as_` finds by argument-dependent lookup.
+    // Cpp2 spells no conversion function. `t as U` is `cpp2::impl::as_<U>(t)`,
+    // which converts a type that declares `cpp2_newtype_rep` by this one.
     const auto cpp1_underlying = render_cpp1_type(
         argument_type(underlying, declaration, context.experiments.enabled("type-operators")));
     auto conversions = ir_declaration{};
@@ -2855,10 +2854,7 @@ auto apply_newtype(metafunction_context& context) -> void {
     conversions.span = declaration.span;
     conversions.is_generated = true;
     conversions.cpp1_text = "constexpr explicit operator " + cpp1_underlying +
-        "() const { return value; }\n"
-        "template<typename __cpp2_target> requires std::same_as<__cpp2_target, " + cpp1_underlying +
-        "> friend constexpr auto as(" + name + " const& x) -> " + cpp1_underlying +
-        " { return x.value; }";
+        "() const { return value; }";
     add_member(context.program, declaration, std::move(conversions));
     if (!is_quantity) return;
     // `operator*: <Ts> (k: Q<Ts>::cpp2_newtype_rep, q: Q<Ts>) -> Q<Ts> = q * k;`

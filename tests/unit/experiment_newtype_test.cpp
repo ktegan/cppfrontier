@@ -119,7 +119,6 @@ TEST_CASE("@newtype generates a distinct value type over the underlying type",
     CHECK(has(result.cpp1, "Length([[maybe_unused]] Length const& that);"));
     CHECK(has(result.cpp1, "operator<=>([[maybe_unused]] Length const& that) const& -> auto = default;"));
     CHECK(has(result.cpp1, "constexpr explicit operator float() const { return value; }"));
-    CHECK(has(result.cpp1, "friend constexpr auto as(Length const& x) -> float { return x.value; }"));
     CHECK_FALSE(has(result.cpp1, "operator+"));
     CHECK_FALSE(has(result.cpp1, "operator*"));
     CHECK_FALSE(has(result.cpp1, "cpp2units.h"));

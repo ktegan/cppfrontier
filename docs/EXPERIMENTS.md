@@ -249,8 +249,8 @@ entry here is the reference for its exact rules and implementation.
   `src/translator.cpp`.
 - [`newtype`](experiments/newtype.md) (none): `@newtype<U>` makes a distinct value type holding one `U`
   in the private member `value`, with an explicit constructor from `U` and no
-  assignment from it, copy, `<=>`, an explicit conversion to `U` and a
-  hidden-friend `as<U>` (the only Cpp1 text, as Cpp2 spells neither); a
+  assignment from it, copy, `<=>` and an explicit conversion to `U` (the
+  only Cpp1 text, as Cpp2 spells none), which `x as U` calls; a
   member named `value` is `newtype-member-name`. `@quantity<U>` adds
   same-type `+ - += -=`, unary `-`, scaling by `U`, `k * q` as an
   `operator*` at namespace scope after the outermost enclosing type, found by
@@ -268,7 +268,9 @@ entry here is the reference for its exact rules and implementation.
   types, for a name declared with one or a deduced local initialized with
   `x as T` or `T(...)`, as `newtype-conversion`. The runtime gains
   `as<C, literal>()` for a type that declares `cpp2_newtype_rep` (only these
-  types do), so `7 as Count` works. Touches `src/reflection.cpp`
+  types do), so `7 as Count` works, and `as_<U>(x)` converts such an `x` to
+  its `cpp2_newtype_rep` `U` by the conversion function, which `U{x}` would
+  take as an initializer_list's element. Touches `src/reflection.cpp`
   (`apply_newtype`, `apply_unit`, no converting assignment in
   `generate_value_set`), `src/safety.cpp`
   (`distinct_types_of`, `deduced_distinct_type`), `src/lowering.cpp`
