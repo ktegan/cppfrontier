@@ -385,7 +385,12 @@ auto unlexable_message(std::string_view text) -> std::string {
     if (literal.starts_with('$')) literal.remove_prefix(1);
     if (!literal.empty()) literal.remove_prefix(detail::encoding_prefix_size(literal, 0));
     if (text.starts_with("/*")) return "block comment is missing its closing */";
-    if (literal.starts_with("R\"")) return "raw string literal is missing its closing )\"";
+    if (literal.starts_with("R\"")) {
+        const auto terminator = detail::raw_string_terminator(literal, 0);
+        return terminator.empty()
+            ? "raw string literal is missing the '(' that ends its delimiter on its line"
+            : "raw string literal is missing its closing " + terminator;
+    }
     // Cpp2 has no line splices.
     const auto last = literal.find_last_not_of('\r');
     const auto spliced = last != std::string_view::npos && literal[last] == '\\'

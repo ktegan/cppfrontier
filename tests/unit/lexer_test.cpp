@@ -325,6 +325,17 @@ TEST_CASE("lexer reports unterminated literals and comments", "[lexer][lexy][dia
     CHECK(lexer_messages("x := u8'a' + 'b' + '\\'';\n").empty());
 }
 
+TEST_CASE("lexer names the closing an unterminated raw string literal needs",
+          "[lexer][lexy][diagnostics][hunt]") {
+    using strings = std::vector<std::string>;
+    CHECK(lexer_messages("x := R\"d(abc)\";\n") ==
+          strings{"raw string literal is missing its closing )d\""});
+    CHECK(lexer_messages("x := $R\"d(abc)\";\n") ==
+          strings{"raw string literal is missing its closing )d\""});
+    CHECK(lexer_messages("x := R\"abc\ny := 1;\n") ==
+          strings{"raw string literal is missing the '(' that ends its delimiter on its line"});
+}
+
 TEST_CASE("lexer reports a character literal that is not one character",
           "[lexer][lexy][diagnostics][hunt]") {
     using strings = std::vector<std::string>;
