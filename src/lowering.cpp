@@ -6370,10 +6370,17 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         }
     };
     // A concept that names what a Cpp1 line may declare, a function declared in
-    // place after a using-directive or a using-declaration's name, or such a
+    // place after a using-directive, a using-declaration's name, a type that a
+    // concept constrains, which is declared after the concepts, or such a
     // concept, is defined in source order.
     auto late_concepts = std::set<std::string>{};
     {
+        auto constrained_types = std::set<std::string>{};
+        ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
+            if (is_type(declaration) && is_constrained_type(declaration)) {
+                constrained_types.insert(declaration.name);
+            }
+        });
         auto others = std::vector<std::pair<std::string, std::set<std::string>>>{};
         ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
             if (!is_concept(declaration)) return;
@@ -6387,7 +6394,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             add_size_operands(declaration.body.tree().tokens, qualifiers);
             if (names_cpp1(declaration.span.begin.line, names, own) ||
                 std::ranges::any_of(names, [&](const auto& name) {
-                    return unhoisted_functions.contains(name) || using_names.contains(name);
+                    return unhoisted_functions.contains(name) || using_names.contains(name) ||
+                        (constrained_types.contains(name) && !own.contains(name));
                 }) ||
                 std::ranges::any_of(qualifiers, [&](const auto& name) {
                     return type_names.contains(name) && !own.contains(name);

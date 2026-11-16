@@ -142,7 +142,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   names a member of a Cpp2 type, `Z::k`, or applies `sizeof` or `alignof`
   to one, `sizeof(Z)`, is defined in source order, after
   that type's definition, and before an earlier type or function that it
-  constrains.
+  constrains. So is a concept that names a type a concept constrains,
+  `requires { wide<T>::k; }` where `wide: <T> type requires big<T>`, which
+  is declared after the concepts it does not name, and a concept that names
+  such a concept.
 - **Using and namespace aliases.** A using-directive and a namespace alias
   name a namespace, and a using-declaration names a member that is not one;
   naming a Cpp2 declaration of another kind is `invalid-using-declaration` or
