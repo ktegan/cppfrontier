@@ -1402,9 +1402,16 @@ constexpr auto Typeid( [[maybe_unused]] auto&& x ) -> decltype(auto) {
 struct {
     template<typename T>
     [[nodiscard]] auto cpp2_new(auto&& ...args) const -> std::unique_ptr<T> {
+        //  One value that is already a `T`, or of a class derived from `T`,
+        //  is copied or moved, as `braced` does: `T{x}` would take it as the
+        //  one element of an initializer_list constructor
+        if constexpr (sizeof...(args) == 1 &&
+                      (std::is_base_of_v<std::remove_cv_t<T>, CPP2_TYPEOF(args)> && ...)) {
+            return std::unique_ptr<T>( new T(CPP2_FORWARD(args)...) );
+        }
         //  Prefer { } to ( ) so that initializing a vector<int> with
         //  (10), (10, 20), and (10, 20, 30) is consistent
-        if constexpr (requires { T{CPP2_FORWARD(args)...}; }) {
+        else if constexpr (requires { T{CPP2_FORWARD(args)...}; }) {
             //  This is because apparently make_unique can't deal with list
             //  initialization of aggregates, even after P0960
             return std::unique_ptr<T>( new T{CPP2_FORWARD(args)...} );

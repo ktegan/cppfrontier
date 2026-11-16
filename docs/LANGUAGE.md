@@ -1265,7 +1265,9 @@ leaves open.
   a `v` of its own type as the list's element.
   A same-type `v` that is a temporary of a type that cannot be moved, such as
   `std::atomic<int>`, does not compile through `braced`. A
-  list `(a, b)` is `T{a, b}`.
+  list `(a, b)` is `T{a, b}`. `unique.new<T>(v)`, `shared.new<T>(v)` and
+  `new<T>(v)` construct `T(v)` from a `v` of type `T` or of a class derived
+  from it, whatever `T` is, and are otherwise `T{args}` where it is valid.
 - **Deferred locals.** An uninitialized typed local lowers to
   `cpp2::impl::deferred_init<T>`, which constructs once. Its first direct
   assignment of a list constructs from the prvalue
