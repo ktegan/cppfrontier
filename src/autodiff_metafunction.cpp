@@ -1984,6 +1984,19 @@ public:
             if (!form.declaration) return expression_statement(form.text);
             const auto& declaration = *form.declaration;
             if (declaration.is_named_return) return;
+            // A local `==` constant is passive, and the derivatives declare it as written.
+            const auto value = declaration.initializer.empty() ? declaration.alias
+                                                               : declaration.initializer.source();
+            if (declaration.kind == declaration_kind::object && declaration.is_alias &&
+                declaration.template_parameters.empty() && !value.empty()) {
+                const auto text = declaration.name + ": " + type_or_wildcard(declaration.type) +
+                    " == " + value + ";\n";
+                diff.add_forward(text);
+                diff.add_reverse_primal(text);
+                ctx.add_variable_declaration(declaration.name, type_or_wildcard(declaration.type),
+                                             false);
+                return;
+            }
             if (declaration.kind != declaration_kind::object || declaration.is_alias) {
                 ctx.error("AD: Do not know how to handle declaration: " + form.text.source());
                 return;

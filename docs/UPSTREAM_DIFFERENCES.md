@@ -1460,6 +1460,7 @@ these differences.
   `b := x > y`, is passive, where upstream generates `r_d = ;`, reports that
   relational expressions are not handled, or
   computes `x * (n + 1)` as `x * n + 1`.
+  A local `==` constant is passive, where upstream cannot find it.
   A function whose body is an expression, `= x * x;`, is differentiated as
   `{ return x * x; }`.
   A named return's initializer, `-> (r: double = x * x)`, is differentiated
