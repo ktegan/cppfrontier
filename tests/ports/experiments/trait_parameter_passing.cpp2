@@ -1,0 +1,47 @@
+// Experiment given: a trait function's parameters may be passed in any style
+// but forward, also out, through a template constrained by the trait, a
+// given and dyn_Acc; an inout function returning 'forward' returns a
+// reference the caller can modify.
+// flags: -experiment=given
+#include <iostream>
+#include <string>
+#include <vector>
+Acc: @trait type = {
+    add: (inout this, x: int);
+    total: (this) -> int;
+    take: (inout this, move s: std::string) -> std::size_t;
+    fill: (this, out r: int);
+    peek: (inout this) -> forward int;
+}
+Acc_vec: @given<Acc, std::vector<int>> type = {
+    add: (inout v: std::vector<int>, x: int) = { v.push_back(x); }
+    total: (v: std::vector<int>) -> int = { s := 0; for v do (e) s += e; return s; }
+    take: (inout v: std::vector<int>, move s: std::string) -> std::size_t = { v.push_back(1); return s.size(); }
+    fill: (v: std::vector<int>, out r: int) = { r = unchecked_narrow<int>(v.size()); }
+    peek: (inout v: std::vector<int>) -> forward int = v.back();
+}
+Acc_ptr: @given<Acc, *int> type = {
+    add: (inout p: *int, x: int) = { p* += x; }
+    total: (p: *int) -> int = p*;
+    take: (inout p: *int, move s: std::string) -> std::size_t = { return s.size(); }
+    fill: (p: *int, out r: int) = { r = p*; }
+    peek: (inout p: *int) -> forward int = p*;
+}
+run: <A: Acc> (inout a: A) -> int = {
+    a.add(5);
+    s: std::string = "abc";
+    n := a.take(s);
+    r: int;
+    a.fill(out r);
+    a.peek() += 100;
+    return a.total() * 1000 + n * 100 + r;
+}
+main: () = {
+    v: std::vector<int> = (1, 2);
+    std::cout << run(v) << " "; _ = v;
+    i := 10;
+    p: *int = i&;
+    std::cout << run(p) << " " << i << " "; _ = p;
+    d: dyn_Acc = std::vector<int>();
+    std::cout << run(d) << "\n"; _ = d;
+}

@@ -71,12 +71,14 @@ auto argument_name(std::size_t index) -> std::string {
     return std::string{generated_name_prefix} + "arg" + std::to_string(index);
 }
 
-// `, inout __cpp2_arg0: T, ...`, or with each parameter unnamed as `_`.
+// `, inout __cpp2_arg0: T, ...`, or with each parameter but an `out` one,
+// which must be named, unnamed as `_`.
 auto parameter_list(const trait_function& function, bool named) -> std::string {
     auto result = std::string{};
     for (auto index = std::size_t{0}; index < function.parameters.size(); ++index) {
         const auto& value = function.parameters[index];
-        result += ", " + keyword(value.passing) + (named ? argument_name(index) : "_") + ": " +
+        result += ", " + keyword(value.passing) +
+            (named || value.passing == passing_style::out ? argument_name(index) : "_") + ": " +
             value.type;
     }
     return result;
