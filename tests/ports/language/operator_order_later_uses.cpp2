@@ -1,7 +1,10 @@
 // Source: hello-world.md "Order-independent by default": a constant in one
 // block of a namespace may call an operator function of a later block, by
 // its name, `a.operator+(b)` or `N::operator-(a)`, or by its token, `a * b`,
-// so the function is defined before that block, as within one block.
+// so the function is defined before that block, as within one block. A
+// type-scope constant that calls an operator function declared before its
+// type, `(own(1) + own(2)).n`, is defined after the type and that function,
+// which needs the type complete.
 #include <iostream>
 M: namespace = { sum: int == N::V(2).operator+(N::V(3)).n; }
 M: namespace = { negated: int == N::operator-(N::V(4)).n; }
@@ -16,7 +19,16 @@ M: namespace = { N: namespace = {
     operator-: (a: V) -> V == V(-a.n);
     operator*: (a: V, b: V) -> int == a.n * b.n;
 } }
+operator+: (a: own, b: own) -> own == own(a.n + b.n);
+own: type = {
+    public n: int = 0;
+    operator=: (implicit out this, x: int) == { n = x; }
+    operator=: (out this, that) == { n = that.n; }
+    three: int == (own(1) + own(2)).n;
+    four: int == own(2).operator+(own(2)).n;
+}
 main: () = {
     static_assert(M::sum == 5 && M::negated == -4 && M::product == 10);
-    std::cout << M::sum << " " << M::negated << " " << M::product << "\n";
+    static_assert(own::three == 3 && own::four == 4);
+    std::cout << M::sum << " " << M::negated << " " << M::product << " " << own::three << own::four << "\n";
 }

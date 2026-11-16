@@ -6793,7 +6793,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     // names and that moves before it, and returns whether any did.
     // The operator functions that `declaration` may call where it is defined:
     // for a type, those its constants may call, at any depth, which Cpp1 may
-    // evaluate in the type, and for a namespace, those of its members.
+    // evaluate in the type or right after it, but not those of a constant
+    // defined after the types, and for a namespace, those of its members.
     const auto defined_operators = [&](const auto& self, const ir_declaration& declaration)
         -> std::set<std::string> {
         if (is_namespace(declaration)) {
@@ -6805,7 +6806,9 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         auto result = std::set<std::string>{};
         for (const auto& member : declaration.members) {
             if (is_type(member)) result.merge(self(self, member));
-            else if (member.kind == declaration_kind::object && !member.alias.empty()) {
+            else if (member.kind == declaration_kind::object && !member.alias.empty() &&
+                     (!is_alias_defined_out_of_line(declaration, member) ||
+                      aliases_defined_early.contains(&member))) {
                 result.merge(called_operators(member, true));
             }
         }
