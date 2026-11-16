@@ -538,7 +538,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   constraint `!std::is_lvalue_reference_v<decltype(x)>`, so an lvalue
   argument is rejected rather than moved from at the parameter's last use.
 - **Constrained parameters.** `x: _ is C` lowers to `C auto` for `in`, `copy`
-  and `inout`, so overloads are ordered by subsumption.
+  and `inout`, so overloads are ordered by subsumption. A `forward` one,
+  with or without a default argument, and a `forward` statement or loop
+  parameter check `C<CPP2_TYPEOF(x)>`, in a `requires` clause or a
+  `static_assert`, since `C auto&&` would check `C<T&>` for an lvalue.
 - **Deduced defaults.** `y := 2` lowers to a template parameter whose default
   is the default argument's type, so the argument can be omitted. A typed
   `forward` parameter's template parameter defaults to its declared type,

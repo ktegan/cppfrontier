@@ -975,10 +975,14 @@ auto is_typed_pack(const ir_declaration& declaration, const parameter& parsed_pa
 }
 
 // `static_assert(...);` for an operator constraint on the deduced type of
-// `name`, which `render_deduced_type` leaves out; empty otherwise.
-auto deduced_constraint_assertion(const type_id& type, const std::string& name) -> std::string {
+// `name`, which `render_deduced_type` leaves out, or with `any` for every
+// constraint; empty otherwise.
+auto deduced_constraint_assertion(const type_id& type, const std::string& name, bool any = false)
+    -> std::string {
     const auto* constraint = type.constraint();
-    if (!type.is_wildcard() || constraint == nullptr || !constraint->is_operator()) return {};
+    if (!type.is_wildcard() || constraint == nullptr || (!any && !constraint->is_operator())) {
+        return {};
+    }
     return "static_assert(" + render_cpp1_constraint(*constraint, "CPP2_TYPEOF(" + name + ")") +
         ");";
 }
@@ -990,12 +994,14 @@ auto is_typed_forward(const parameter& value) -> bool {
 }
 
 // The assertions on a statement or loop parameter `value`: its operator
-// constraint; for a deduced `move` one, which is a forwarding reference, that
-// it binds an rvalue; and for a typed `forward` one, that it binds a value
-// convertible to its type; as for function parameters.
+// constraint, or any constraint of a `forward` one, since `C auto&&` would
+// check `C<T&>` for an lvalue; for a deduced `move` one, which is a forwarding
+// reference, that it binds an rvalue; and for a typed `forward` one, that it
+// binds a value convertible to its type; as for function parameters.
 auto statement_parameter_assertions(const parameter& value) -> std::string {
     const auto name = render_parameter_name(value, 1);
-    auto result = deduced_constraint_assertion(value.type, name);
+    auto result = deduced_constraint_assertion(value.type, name,
+                                               value.passing == passing_style::forward);
     const auto add = [&](const std::string& assertion) {
         result += std::string{result.empty() ? "" : " "} + assertion;
     };
@@ -1013,7 +1019,9 @@ auto statement_parameter_assertions(const parameter& value) -> std::string {
 
 auto render_range_parameter(const parameter& value) -> std::string {
     const auto deduced = value.type.is_wildcard() || is_typed_forward(value);
-    auto type = deduced ? render_deduced_type(value.type) : render_cpp1_type(value.type);
+    auto type = !deduced ? render_cpp1_type(value.type)
+        : value.passing == passing_style::forward ? std::string{"auto"}
+        : render_deduced_type(value.type);
     // A function type, as for a function's parameter: a `copy` one is declared
     // by value, and a qualified one names it as one type name.
     if (!deduced && value.type.core().is_function()) {
@@ -2575,11 +2583,13 @@ auto parameter_type_constraint(const ir_declaration& declaration,
     const auto* constraint = parsed_parameter.type.constraint();
     if (constraint == nullptr || is_constrained_auto(parsed_parameter)) return {};
     // A defaulted parameter's type is a template parameter; an operator
-    // constraint on it is checked there, since it cannot be the parameter's kind.
+    // constraint on it is checked there, since it cannot be the parameter's
+    // kind, except for a `forward` one, which deduces `T&` for an lvalue.
     // A generic `out` parameter `x_` is the caller's `cpp2::impl::out<T>`, constraining `T`.
     const auto name = render_parameter_name(parsed_parameter, ordinal);
     const auto subject =
-        constraint->is_operator() && has_defaulted_type(declaration, parsed_parameter)
+        constraint->is_operator() && has_defaulted_type(declaration, parsed_parameter) &&
+            parsed_parameter.passing != passing_style::forward
         ? defaulted_type_name(parsed_parameter)
         : parsed_parameter.passing == passing_style::out && !is_this_parameter(parsed_parameter)
         ? "CPP2_TYPEOF(" + name + "_.value())"
@@ -2662,7 +2672,10 @@ auto cpp1_template_parameters(const ir_declaration& declaration, const scope_mod
             auto added = cpp1_template_parameter{};
             added.name = defaulted_type_name(parameter);
             const auto* constraint = parameter.type.constraint();
-            added.kind = constraint != nullptr && !constraint->is_operator()
+            // A `forward` parameter's type deduces `T&` for an lvalue, so its
+            // constraint goes in the requires clause.
+            added.kind = constraint != nullptr && !constraint->is_operator() &&
+                    parameter.passing != passing_style::forward
                 ? render_cpp1_type(*constraint) : "typename";
             added.default_argument = parameter.type.is_wildcard()
                 ? "std::remove_cvref_t<decltype(" +
