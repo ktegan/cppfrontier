@@ -149,11 +149,12 @@ Any others name functions of the member's type.
   parameter or template parameter (`_`) as Cpp1 names it. An expression body
   forwards as an expression body, so a deduced return type is deduced the
   same way.
-- A name in a parameter type, the return type or a default value that
-  names a declaration of the member type's scopes, a type, namespace, alias,
-  object or function, is qualified from the global namespace, as in
-  `::lib::Counter::Kind` or `::lib::Counter::start`, and so
-  is one that a using-declaration in such a scope declares, or that a
+- A name in a parameter type, the return type, a default value, a template
+  parameter or the `requires` clause that names a declaration of the member
+  type's scopes, a type, namespace, alias, object, function or concept, is
+  qualified from the global namespace, as in `::lib::Counter::Kind` or
+  `::lib::Counter::start`, and so is one that a using-declaration in such a
+  scope declares, or that a
   using-directive there brings from a namespace declared beside it,
   `::lib::Unit` for `using detail::Unit;` in `lib`. The function's own
   parameters and template parameters hide those names. A
@@ -186,7 +187,7 @@ Full entry: [`EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
 Tests:
 [`delegate.cpp2`](../../tests/ports/experiments/delegate.cpp2),
 [`delegate_forms.cpp2`](../../tests/ports/experiments/delegate_forms.cpp2),
-[`delegate_default_values.cpp2`](../../tests/ports/experiments/delegate_default_values.cpp2),
+[`delegate_signature_names.cpp2`](../../tests/ports/experiments/delegate_signature_names.cpp2),
 [`delegate_generated_functions.cpp2`](../../tests/ports/experiments/delegate_generated_functions.cpp2),
 [`delegate_enclosing_namespaces.cpp2`](../../tests/ports/experiments/delegate_enclosing_namespaces.cpp2),
 [`delegate_error.cpp2`](../../tests/ports/experiments/delegate_error.cpp2),

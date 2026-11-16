@@ -3574,15 +3574,24 @@ auto make_forwarding_function(const ir_declaration& type, std::string_view membe
         ? qualified(function.type)
         : parse_type(qualified_name(path) + "::" + function.type.text + arguments);
     forwarding.deduction = function.deduction;
+    const auto qualify_expression = [&](parsed_expression& value) {
+        if (auto text = qualify(value.source()); text != value.source()) {
+            value = parsed_expression{std::move(text)};
+        }
+    };
     forwarding.template_parameters = function.template_parameters;
+    for (auto& value : forwarding.template_parameters) {
+        value.type = qualified(value.type);
+        value.default_type = qualified(value.default_type);
+        value.constraint = qualified(value.constraint);
+        qualify_expression(value.default_value);
+    }
     forwarding.requires_clause = function.requires_clause;
+    qualify_expression(forwarding.requires_clause);
     forwarding.parameters = function.parameters;
     for (auto& value : forwarding.parameters) {
         value.type = qualified(value.type);
-        if (auto text = qualify(value.default_value.source());
-            text != value.default_value.source()) {
-            value.default_value = parsed_expression{std::move(text)};
-        }
+        qualify_expression(value.default_value);
     }
     forwarding.parameters.front() = parameter{function.parameters.front().passing,
                                               parse_type(type.name), "this"};

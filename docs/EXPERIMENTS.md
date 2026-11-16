@@ -300,7 +300,8 @@ entry here is the reference for its exact rules and implementation.
   an operator or special member, a forwarding function with the same name,
   template parameters, parameters and return form that calls
   `this.member.f<Ts>(args...)`, as ordinary IR members. Names in its
-  parameter types, return type and default values that name a declaration
+  parameter types, return type, default values, template parameters and
+  `requires` clause that name a declaration
   of the member type's scopes (a type, namespace, alias, object or
   function), other than the function's own parameters, or a name a
   using-declaration there declares or a using-directive there brings from a
