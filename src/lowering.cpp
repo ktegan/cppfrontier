@@ -2332,16 +2332,23 @@ auto has_invented_type(const declaration_signature& declaration,
         parsed_parameter.passing != passing_style::out;
 }
 
-// The invented template parameter of the parameter at `ordinal`.
-auto invented_type_name(const parameter& parsed_parameter, std::size_t ordinal) -> std::string {
-    return "__cpp2_type_" + render_parameter_name(parsed_parameter, ordinal);
+// The invented template parameter of the parameter at `ordinal`. A function
+// expression's also names the expression, since its lambda may be in a
+// template that has one for a parameter of the same name.
+auto invented_type_name(const declaration_signature& declaration,
+                        const parameter& parsed_parameter, std::size_t ordinal) -> std::string {
+    auto name = "__cpp2_type_" + render_parameter_name(parsed_parameter, ordinal);
+    if (is_function_expression_name(declaration.name)) {
+        name += declaration.name.substr(std::string_view{"__cpp2_function_expression"}.size());
+    }
+    return name;
 }
 
 // The type an invented template parameter's constraint checks: a `forward`
 // parameter's deduces `T&` for an lvalue.
-auto invented_type_subject(const parameter& parsed_parameter, std::size_t ordinal)
-    -> std::string {
-    const auto name = invented_type_name(parsed_parameter, ordinal);
+auto invented_type_subject(const declaration_signature& declaration,
+                           const parameter& parsed_parameter, std::size_t ordinal) -> std::string {
+    const auto name = invented_type_name(declaration, parsed_parameter, ordinal);
     return parsed_parameter.passing == passing_style::forward
         ? "std::remove_cvref_t<" + name + ">" : name;
 }
@@ -2371,7 +2378,7 @@ auto render_function_parameters(const ir_declaration& declaration, bool with_def
                 is_typed_pack(declaration, parsed_parameter)
             ? std::string{"auto"} : render_cpp1_type(parsed_parameter.type);
         if (has_invented_type(declaration, parsed_parameter)) {
-            type = invented_type_name(parsed_parameter, index + 1);
+            type = invented_type_name(declaration, parsed_parameter, index + 1);
         }
         else if (is_constrained_auto(parsed_parameter)) {
             type = render_cpp1_type(*parsed_parameter.type.constraint()) + " auto";
@@ -2609,7 +2616,7 @@ auto parameter_type_constraint(const ir_declaration& declaration,
     // `x_` is the caller's `cpp2::impl::out<T>`, constraining `T`.
     const auto name = render_parameter_name(parsed_parameter, ordinal);
     const auto subject = has_invented_type(declaration, parsed_parameter)
-        ? invented_type_subject(parsed_parameter, ordinal)
+        ? invented_type_subject(declaration, parsed_parameter, ordinal)
         : parsed_parameter.passing == passing_style::out && !is_this_parameter(parsed_parameter)
         ? "CPP2_TYPEOF(" + name + "_.value())"
         : "CPP2_TYPEOF(" + name + ")";
@@ -2690,7 +2697,7 @@ auto cpp1_template_parameters(const ir_declaration& declaration, const scope_mod
             const auto& parameter = declaration.parameters[index];
             if (!has_invented_type(declaration, parameter)) continue;
             auto added = cpp1_template_parameter{};
-            added.name = invented_type_name(parameter, index + 1);
+            added.name = invented_type_name(declaration, parameter, index + 1);
             // Any other constraint goes in the requires clause.
             added.kind = is_constrained_auto(parameter)
                 ? render_cpp1_type(*parameter.type.constraint()) : "typename";

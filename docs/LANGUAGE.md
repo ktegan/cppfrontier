@@ -552,7 +552,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   check `C<CPP2_TYPEOF(x)>`, in a `requires` clause or a `static_assert`.
 - **Deduced defaults.** `y := 2` lowers to an invented template parameter
   `__cpp2_type_y` whose default is the default argument's type, so the
-  argument can be omitted. A typed
+  argument can be omitted. A function expression's invented template
+  parameters also carry its number, `__cpp2_type_y_0`, so they do not
+  shadow those of a template it is in. A typed
   `forward` parameter's template parameter defaults to its declared type,
   so `forward s: std::string = "c"` binds a `std::string` temporary.
 - **Default order.** A parameter with a default followed by one without is
