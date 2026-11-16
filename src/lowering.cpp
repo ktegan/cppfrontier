@@ -6046,19 +6046,36 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             }
         }
     }
+    const auto chain_of = [&](std::uint32_t line) -> const std::vector<std::size_t>& {
+        return regions.chains[regions.line_chains[line - 1]];
+    };
+    // Whether line `line` is compiled only when line `to` is not: it is in
+    // another branch of an `#if` group that holds `to`.
+    const auto excludes = [&](std::uint32_t line, std::uint32_t to) {
+        const auto& left = chain_of(line);
+        const auto& right = chain_of(to);
+        const auto [first, second] = std::ranges::mismatch(left, right);
+        if (first == left.end() || second == right.end()) return false;
+        const auto& branch = regions.regions[*second];
+        return branch.closing != 0 && branch.closing == regions.regions[*first].closing &&
+            directive_name(source, branch.line - 1) != "pragma";
+    };
     // Whether a declaration at line `to` may not move to line `from`, before
-    // it: when a `#pragma` between them, such as `pack`, could change how it
-    // is compiled, or `from` is in regions that do not enclose `to` and a
-    // `#define`, `#undef` or `#include` between their opening and `from`
-    // could change their conditions. A declaration moved out of regions is emitted
-    // in copies of their directives, and the regions it is moved out of are
-    // left before it and entered again after it by copies of theirs.
+    // it: when a `#pragma` between them that `to` may be compiled with, such
+    // as `pack`, could change how it is compiled, or `from` is in regions
+    // that do not enclose `to` and a `#define`, `#undef` or `#include`
+    // between their opening and `from` could change their conditions. A
+    // declaration moved out of regions is emitted in copies of their
+    // directives, and the regions it is moved out of are left before it and
+    // entered again after it by copies of theirs.
     const auto crosses_directive = [&](std::uint32_t from, std::uint32_t to) {
-        if (std::ranges::any_of(pragmas, [&](auto line) { return line >= from && line < to; })) {
+        if (std::ranges::any_of(pragmas, [&](auto line) {
+                return line >= from && line < to && !excludes(line, to);
+            })) {
             return true;
         }
-        const auto& outer = regions.chains[regions.line_chains[from - 1]];
-        const auto& inner = regions.chains[regions.line_chains[to - 1]];
+        const auto& outer = chain_of(from);
+        const auto& inner = chain_of(to);
         const auto shared = static_cast<std::size_t>(
             std::ranges::mismatch(outer, inner).in1 - outer.begin());
         if (shared == outer.size()) return false;
@@ -6066,15 +6083,17 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         const auto next = std::ranges::lower_bound(macro_lines, opened);
         return next != macro_lines.end() && *next < from;
     };
-    // Whether a Cpp1 line or directive from line `from` to before `to` may
-    // declare or include what `declaration` names: a word of such a line other
-    // than `std` and Cpp1 keywords, or, after an `#include` or import there,
-    // any name not declared in Cpp2. A move `crosses_directive` blocks counts
-    // too.
+    // Whether a Cpp1 line or directive from line `from` to before `to` that
+    // `to` may be compiled with may declare or include what `declaration`
+    // names: a word of such a line other than `std` and Cpp1 keywords, or,
+    // after an `#include` or import there, any name not declared in Cpp2. A
+    // move `crosses_directive` blocks counts too.
     const auto cpp1_between = [&](std::uint32_t from, std::uint32_t to,
                                   const ir_declaration& declaration) {
         if (crosses_directive(from, to)) return true;
-        const auto within = [&](std::uint32_t line) { return line >= from && line < to; };
+        const auto within = [&](std::uint32_t line) {
+            return line >= from && line < to && !excludes(line, to);
+        };
         const auto included = std::ranges::any_of(include_lines, within);
         return names_any(declaration, [&](const std::string& part) {
             if (cpp2_names.contains(part) || is_cpp1_reserved_name(part) ||
