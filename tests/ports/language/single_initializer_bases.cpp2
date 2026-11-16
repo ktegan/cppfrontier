@@ -1,0 +1,58 @@
+// Source: types.md "operator=": a base and a data member set from one value
+// of their own type copy it, as `x: T = v` does, rather than making a
+// one-element `std::vector<std::any>`: a base's copy from `that`, by default
+// or by `Base = (that);`, a member that a constructor with a precondition
+// sets from its default initializer, and a member that an assignment sets
+// by a leading `m = (v);`, as the constructor it is generated from sets it.
+// Each size is 3.
+#include <any>
+#include <vector>
+#include <iostream>
+anys: type == std::vector<std::any>;
+g: anys = (1, 2, 3);
+copied: type = {
+    this: anys = (1, 2, 3);
+    operator=: (out this) = { }
+    operator=: (out this, that) = { }
+}
+explicit_that: <T> type = {
+    this: T = (1, 2, 3);
+    operator=: (out this) = { }
+    operator=: (out this, that) = { T = (that); }
+    operator=: (inout this, that) = { T = (that); }
+}
+checked: <T> type = {
+    public m: T = g;
+    operator=: (out this, x: int) pre(x > 0) = { _ = x; }
+}
+assigned: type = {
+    public m: anys = ();
+    operator=: (out this, x: int) = { m = (g); _ = x; }
+}
+valued: @value <T> type = {
+    this: T = (1, 2, 3);
+}
+main: () = {
+    a: copied = ();
+    b: copied = a;
+    std::cout << b.size();
+    b.clear();
+    b = a;
+    std::cout << b.size();
+    c: explicit_that<anys> = ();
+    d: explicit_that<anys> = c;
+    std::cout << d.size();
+    d.clear();
+    d = c;
+    std::cout << d.size();
+    h: checked<anys> = 1;
+    std::cout << h.m.size();
+    i: assigned = 1;
+    std::cout << i.m.size();
+    i.m.clear();
+    i = 2;
+    std::cout << i.m.size();
+    j: valued<anys> = ();
+    k: valued<anys> = j;
+    std::cout << k.size() << "\n";
+}

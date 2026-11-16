@@ -2,11 +2,13 @@
 // constructor sets each member that the constructor leaves to its default
 // initializer. A default `m: M = (x)` or `m: M = x` sets it as `m = x` when `M` is
 // assignable from `x`, else as `m = M{x}`, and a list `(a, b)` as
-// `m = M{a, b}`: so a `std::atomic<int>`, which cannot be copy-assigned, a
+// `m = M{a, b}`, and a grouped list `((a, b))` as the one element
+// `m = M{{a, b}}`: so a `std::atomic<int>`, which cannot be copy-assigned, a
 // type with only a converting assignment, and `std::chrono::seconds`, whose
 // constructor from an integer is explicit, are all set. A
 // `std::vector<std::any>` default `(v)` copies `v` rather than making a
-// one-element vector.
+// one-element vector, also when the constructor sets it by a leading
+// `m = (v);`.
 #include <any>
 #include <atomic>
 #include <chrono>
@@ -32,7 +34,9 @@ holder: type = {
     public copied: std::vector<std::any> = (items);
     public later: std::chrono::seconds = 6;
     public kept: only_converting = 2;
-    operator=: (out this, id: int) = { std::cout << "set " << id << "\n"; }
+    public nested: std::vector<std::vector<int>> = ((1, 2));
+    public led: std::vector<std::any> = ();
+    operator=: (out this, id: int) = { led = (items); std::cout << "set " << id << "\n"; }
 }
 
 main: () = {
@@ -44,9 +48,14 @@ main: () = {
     h.copied.clear();
     h.later = std::chrono::seconds(0);
     h.kept = 1;
+    h.nested.clear();
+    h.led.clear();
     std::cout << h.count << " " << h.delay.count() << " " << h.converted.v << " "
-              << h.pair.first << " " << h.copied.ssize() << " " << h.later.count() << " " << h.kept.v << "\n";
+              << h.pair.first << " " << h.copied.ssize() << " " << h.later.count() << " " << h.kept.v
+              << " " << h.nested.ssize() << " " << h.led.ssize() << "\n";
     h = 3;
+    std::cout << h.nested[0].ssize() << " ";
     std::cout << h.count << " " << h.delay.count() << " " << h.converted.v << " "
-              << h.pair.first << " " << h.copied.ssize() << " " << h.later.count() << " " << h.kept.v << "\n";
+              << h.pair.first << " " << h.copied.ssize() << " " << h.later.count() << " " << h.kept.v
+              << " " << h.nested.ssize() << " " << h.led.ssize() << "\n";
 }
