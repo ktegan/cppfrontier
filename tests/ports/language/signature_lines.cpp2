@@ -1,0 +1,47 @@
+// Source: the #line mapping of a signature that spans lines and of an inspect
+// subject: each `z(__LINE__, n)` is on source line n, so the line the Cpp1
+// compiler counts there must be n, in a default argument on a later line of
+// a function, member function, constructor or function expression, in a
+// contract of an expression body after such a signature, and in an inspect's
+// subject, which is evaluated after its alternatives.
+failures: int = 0;
+z: (got: int, want: int) -> int = {
+    if got != want { std::cout << "line " << want << " reported as " << got << "\n"; failures++; }
+    return 0;
+}
+sum: (a: int,
+      b: int = z(__LINE__, 13),
+      c: int = z(__LINE__, 14)) -> int = a + b + c;
+counter: type = {
+    public n: int = 0;
+    operator=: (out this,
+                start: int = z(__LINE__, 18)) = {
+        n = start;
+    }
+    add: (inout this,
+          step: int = z(__LINE__, 22))
+        pre(z(__LINE__, 23) == 0)
+        = { n += step; }
+    get: (this,
+          extra: int = z(__LINE__, 26))
+        -> int
+        pre(z(__LINE__, 28) == 0)
+        = n + extra;
+}
+main: () = {
+    c: counter = ();
+    c.add();
+    f := :(x: int,
+           y: int = z(__LINE__, 35)) -> int = x + y;
+    v := inspect z(__LINE__, 36) + sum(1) + c.get() + f(1) -> int {
+        is 0 = 1;
+        is _ = 2;
+    };
+    w := inspect (v + z(__LINE__, 40)
+                  + z(__LINE__, 41)) -> int {
+        is 1 = 0;
+        is _ = 1;
+    };
+    std::cout << "inspect: " << v << w << "\n";
+    std::cout << "failures: " << failures << "\n";
+}

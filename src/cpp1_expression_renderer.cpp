@@ -1549,9 +1549,13 @@ private:
         const auto generic = argument && (!subject_typed_by_copy(node.children[0]) ||
             (argument_text.find("CPP2_UFCS") != std::string::npos &&
              (options_.scopes == nullptr || options_.scopes->in_template(options_.point))));
+        // The type's copy of the subject is on the inspect's first line.
+        ++one_line_;
+        const auto typed_text = argument && !generic ? render(node.children[0]) : std::string{};
+        --one_line_;
         auto result = "[" + capture_default() + "] (" +
             (!argument ? std::string{} : generic ? "[[maybe_unused]] auto&& __cpp2_expr"
-                : "[[maybe_unused]] decltype((" + argument_text + "))&& __cpp2_expr") + ") -> " +
+                : "[[maybe_unused]] decltype((" + typed_text + "))&& __cpp2_expr") + ") -> " +
             (generic ? "decltype(auto) { return [&] () -> " + type + " {" : type + " {");
         ++inspect_bodies_;
         if (!type_subject && !argument) {
@@ -1618,7 +1622,17 @@ private:
         if (!wildcard) result += " std::terminate();";
         --inspect_bodies_;
         result += leading(node.last - 1) + "}(";
-        return generic ? result + "); }(" + argument_text + ")" : result + argument_text + ")";
+        // The subject is evaluated after the alternatives, on its own lines:
+        // the text has its line breaks there, but not those after it.
+        auto after = std::size_t{0};
+        for (auto index = node.children[0].last; index < node.last; ++index) {
+            after += static_cast<std::size_t>(std::ranges::count((*tokens_)[index].leading, '\n'));
+        }
+        const auto subject_text = argument_text.empty() || after == 0
+            ? argument_text
+            : std::string{line_back_prefix} + std::to_string(after) + " " + argument_text + " " +
+                std::string{line_ahead_prefix} + std::to_string(after);
+        return generic ? result + "); }(" + subject_text + ")" : result + subject_text + ")";
     }
 
     // Whether the type of the subject `node` is named by a second copy of it:
@@ -2035,16 +2049,25 @@ private:
         return macro + "(" + name + ")(" + object + call_arguments(node, true) + ")";
     }
 
-    // The rendered arguments of call `node`, each after a comma if `leading`.
+    // The rendered arguments of call `node`, each after a comma if `leading`,
+    // as in UFCS, where they follow the object.
     auto call_arguments(const expression& node, bool leading) -> std::string {
         auto texts = render_children(node, {});
         const auto end = has_trailing_comma(node) ? node.last - 2 : node.last - 1;
-        if (node.children.size() <= 1) return {};
-        // A first argument on a later line than the call keeps the line breaks before it.
-        const auto before = this->leading(node.op + 1);
-        const auto breaks = before.find('\n') == std::string::npos
-            ? std::string{leading ? " " : ""} : before;
-        return (leading ? "," : "") + breaks + splice(node.op + 1, end, node.children, texts);
+        // A first argument on a later line than the call, or in UFCS than the
+        // object, keeps the line breaks before it.
+        auto before = std::string{};
+        for (auto index = leading ? node.children.front().children[0].last : node.op + 1;
+             index <= node.op + 1 && index < node.last; ++index) {
+            before += this->leading(index);
+        }
+        const auto last = before.rfind('\n');
+        const auto breaks = last == std::string::npos ? std::string{}
+            : std::string(static_cast<std::size_t>(std::ranges::count(before, '\n')), '\n') +
+                before.substr(last + 1);
+        if (node.children.size() <= 1) return breaks;
+        return (leading ? "," : "") + (breaks.empty() && leading ? " " : breaks) +
+            splice(node.op + 1, end, node.children, texts);
     }
 
     auto render_call(const expression& node) -> std::string {

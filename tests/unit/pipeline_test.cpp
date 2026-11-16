@@ -1998,7 +1998,8 @@ TEST_CASE("inspect expressions lower to immediately invoked lambdas", "[pipeline
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
     CHECK(result.cpp1.find("return [&] ([[maybe_unused]] decltype((x))&& __cpp2_expr) -> std::string {") != std::string::npos);
-    CHECK(result.cpp1.find("\n    }(x);") != std::string::npos);
+    // The subject is on its own line.
+    CHECK(result.cpp1.find("\n    }(\n#line 2\nx);\n#line 7\n") != std::string::npos);
     CHECK(result.cpp1.find(
               "if (cpp2::impl::is<int>(__cpp2_expr)) { static_assert(requires { std::string{"
               "std::to_string(cpp2::impl::as_<int>(x))}; }, \"inspect alternative value does not "
