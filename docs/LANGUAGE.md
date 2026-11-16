@@ -455,7 +455,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `= ()` is `T{a, b}` or `T{}`, in an `operator=` a member or base set from
   a list, by its declared initializer or a leading `m = (a, b);`, is assigned
   `M{a, b}`, and one set by a declared initializer of one value
-  `m: M = (x)` or `m: M = x` is assigned `x` when `M` is assignable from it (so a
+  `m: M = (x)` or `m: M = x`, or by a leading `m = (x);`, is assigned `x`
+  when `M` is assignable from it (so a
   `std::atomic<int> = (4)` member is set), else `M{x}`
   (`cpp2::impl::assign_braced`). Elsewhere an assignment `v = (a, b)` or `v = ()` to a local,
   parameter or member `v: T`, also as `this.v`, or to `this` in a member of
@@ -1208,12 +1209,15 @@ leaves open.
   `T x = cpp2::impl::braced<T>(v);`, which is `T(v)` when `v` is a `T` and
   `T{v}` otherwise, so it rejects narrowing and may call an explicit
   constructor, but never makes `v` the one element of an
-  `std::initializer_list`, as `std::vector<std::any>{v}` would. This holds
+  `std::initializer_list`, as `std::vector<std::any>{v}` would; a `v` of a
+  class derived from `T` is copied as a `T`. This holds
   for a local, a statement parameter, a namespace object, the assignment that
   initializes a local declared without an initializer, an `out` parameter or
-  a named return value, a member's default initializer and a constructor's
-  member initializer
-  (`m(cpp2::impl::braced<M>(v))`, a generated copy `m(that.m)`), a default
+  a named return value, a member's or base's default initializer and a
+  constructor's member or base initializer
+  (`m(cpp2::impl::braced<M>(v))`, a generated copy `m(that.m)` or
+  `B(static_cast<B const&>(that))`), a base an assignment sets from `(v)`
+  (`B::operator=(cpp2::impl::braced<B>(v))`), a default
   argument, a returned `(v)` and `:T = v`, where `T`, possibly `const`, may
   have an initializer_list constructor: a class template's specialization
   such as `std::vector<T>`, a type of this translation unit that declares

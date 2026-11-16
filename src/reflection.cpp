@@ -1994,7 +1994,8 @@ auto apply_member_initialization(const ir_program& program, const alias_names& a
                 }
                 else if (checks_preconditions && !is_empty_list(object->body)) {
                     check_hidden(*object);
-                    initializers.push_back({object->name, object->body.source()});
+                    initializers.push_back({object->name, object->body.source(), false, {},
+                                            false, object->type});
                 }
             }
             else if (statements != nullptr && !function.is_generated && !object->is_generated) {

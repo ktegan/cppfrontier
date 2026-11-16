@@ -1621,10 +1621,11 @@ public:
 };
 
 
-//  `T{x}` for one value `x`, except that an `x` that is already a `T` is
-//  copied or moved: `T{x}` would take it as the one element of an
-//  initializer_list constructor, as `std::vector<std::any>{v}` does. A
-//  reference `T` binds an lvalue; a temporary would not outlive the call
+//  `T{x}` for one value `x`, except that an `x` that is already a `T`, or of
+//  a class derived from `T`, is copied or moved: `T{x}` would take it as the
+//  one element of an initializer_list constructor, as
+//  `std::vector<std::any>{v}` does. A reference `T` binds an lvalue; a
+//  temporary would not outlive the call
 //
 template<typename T, typename X>
 constexpr auto braced(X&& x) -> T
@@ -1634,7 +1635,8 @@ constexpr auto braced(X&& x) -> T
             "a reference initialized from a temporary would dangle");
         return CPP2_FORWARD(x);
     }
-    else if constexpr (std::is_same_v<std::remove_cvref_t<X>, std::remove_cv_t<T>>) {
+    else if constexpr (std::is_same_v<std::remove_cvref_t<X>, std::remove_cv_t<T>> ||
+                       std::is_base_of_v<std::remove_cv_t<T>, std::remove_cvref_t<X>>) {
         return T(CPP2_FORWARD(x));
     }
     else {
