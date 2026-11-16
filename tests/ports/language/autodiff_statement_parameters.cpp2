@@ -1,0 +1,54 @@
+// Source: written for cppfrontier. @autodiff in forward and Taylor mode of
+// loops with statement parameters: active `copy` parameters initialized by
+// an expression whose derivative needs temporaries, by calls of a
+// differentiated function and a special function, an `inout` parameter
+// bound to a local, and parameters of `for` loops over passive and active
+// ranges. The derivatives are checked against central finite differences,
+// and the Taylor ones against the exact values. Upstream cppfront declares
+// the initializer's temporaries nowhere, which does not compile, and
+// generates invalid Cpp2 for a `for` loop with statement parameters.
+#include <cmath>
+#include <iostream>
+#include <vector>
+
+fw: @autodiff type = {
+    g: (x: double) -> (r: double) = { r = x * x; }
+    a: (x: double) -> (r: double) = {
+        r = 0.0;
+        (copy y := sin(x) * x + x * x * x) while r < 10.0 { r = r + y; }
+    }
+    b: (x: double) -> (r: double) = {
+        r = 0.0;
+        (copy y := g(x) * g(x * x), copy i := 0) while i < 3 next i++ { r = r + y * x; }
+    }
+    c: (x: double) -> (r: double) = {
+        r = 1.0;
+        (inout z := r) while z < 10.0 { z = z * (x + 1.0); }
+    }
+    d: (x: double, v: std::vector<double>) -> (r: double) = {
+        r = 0.0;
+        (copy y := exp(x) * x) for (1, 2, 3) do (k) { r = r + y * k; y = y * x; }
+        (copy w := g(x) * x) for v do (z) { r = r + w * z; }
+    }
+}
+taylor: @autodiff<"order=2"> type = {
+    g: (x: double) -> (r: double) = { r = x * x; }
+    b: (x: double) -> (r: double) = {
+        r = 0.0;
+        (copy y := g(x) * g(x * x), copy i := 0) while i < 3 next i++ { r = r + y * x; }
+    }
+}
+
+main: () = {
+    e := 1e-6;
+    v: std::vector<double> = (0.5, 1.5);
+    v_d: std::vector<double> = (0.0, 0.0);
+    for (0.7, 1.3) do (x) {
+        std::cout << "x = " << x << ": "
+                  << (std::abs(fw::a_d(x, 1.0).r_d - (fw::a(x + e) - fw::a(x - e)) / (2.0 * e)) < 1e-4)
+                  << (std::abs(fw::b_d(x, 1.0).r_d - (fw::b(x + e) - fw::b(x - e)) / (2.0 * e)) < 1e-4)
+                  << (std::abs(fw::c_d(x, 1.0).r_d - (fw::c(x + e) - fw::c(x - e)) / (2.0 * e)) < 1e-4)
+                  << (std::abs(fw::d_d(x, 1.0, v, v_d).r_d - (fw::d(x + e, v) - fw::d(x - e, v)) / (2.0 * e)) < 1e-4)
+                  << ", taylor " << taylor::b_d(x, 1.0).r_d[2] / (x * x * x * x * x) << "\n";
+    }
+}

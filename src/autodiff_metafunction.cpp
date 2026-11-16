@@ -2197,6 +2197,8 @@ private:
                 if (const auto parsed = ctx.root(parameter.initializer)) {
                     auto handler = expression_handler{ctx};
                     handler.traverse(*parsed);
+                    // The initializer's temporaries are declared before the statement.
+                    diff.append(handler.diff);
                     init = " = " + handler.primal_expr;
                     if (active) init_d = " = " + handler.fwd_expr;
                 }
