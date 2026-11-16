@@ -195,6 +195,7 @@ Tests:
 [`delegate_enclosing_namespaces.cpp2`](../../tests/ports/experiments/delegate_enclosing_namespaces.cpp2),
 [`delegate_template_scope.cpp2`](../../tests/ports/experiments/delegate_template_scope.cpp2),
 [`delegate_file_scope_names.cpp2`](../../tests/ports/experiments/delegate_file_scope_names.cpp2),
+[`delegate_chain.cpp2`](../../tests/ports/experiments/delegate_chain.cpp2),
 [`delegate_error.cpp2`](../../tests/ports/experiments/delegate_error.cpp2),
 [`delegate_nested_in_template_error.cpp2`](../../tests/ports/experiments/delegate_nested_in_template_error.cpp2),
 [`experiment_delegate_test.cpp`](../../tests/unit/experiment_delegate_test.cpp).

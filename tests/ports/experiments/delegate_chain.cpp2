@@ -1,0 +1,22 @@
+// Experiment delegate (docs/EXPERIMENTS.md): a chain of delegating types
+// forwards a constrained value template, a pack, a forward return and a
+// generic parameter through each link.
+// flags: -experiment=all
+#include <iostream>
+#include <utility>
+Src: type = {
+    public v: std::pair<int, int> = (1, 2);
+    operator=: (out this) = { }
+    pick: <N: int> (this) -> int requires (N < 2) = { if constexpr (N == 0) { return v.first; } else { return v.second; } }
+    sum: <Ts...: type> (this, xs...: Ts) -> int = (0 + ... + xs);
+    ref: (inout this) -> forward int = v.first;
+    each: (this, f: _) = { f(v.first); f(v.second); }
+}
+Mid: @delegate<s> type = { s: Src = (); operator=: (out this) = { } }
+Top: @delegate<m> type = { m: Mid = (); operator=: (out this) = { } }
+main: () = {
+    t: Top = ();
+    t.ref() = 9;
+    t.each(:(x) = std::cout << x;);
+    std::cout << t.pick<0>() << t.pick<1>() << t.sum(1, 2, 3) << "\n";
+}
