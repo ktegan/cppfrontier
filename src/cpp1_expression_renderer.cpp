@@ -409,6 +409,9 @@ auto is_nested_in_template(const scope_model::entry* entry, const scope_model& s
     return false;
 }
 
+auto is_literal_value(const std::vector<expression_token>& tokens, const expression& value)
+    -> bool;
+
 class tree_renderer final {
 public:
     explicit tree_renderer(const cpp1_expression_options& options) : options_{options} {}
@@ -2418,12 +2421,16 @@ private:
                         operator_line_breaks(node, 1) + "cpp2::impl::braced<" + parameter->type +
                         ">(" + text + "); })";
                 }
-                // A list, and a value of arithmetic type, is converted before it is
-                // forwarded, so a constant such as `42` or `sizeof(T)` does not narrow
-                // and a list initializes an aggregate; a list constructs the object
-                // from a returned prvalue and another single value initializes it in
-                // place, either of which needs no copy or move constructor.
-                if (!parameter->type.empty() && (value.kind == expression_kind::group ||
+                // A list, a constant and a value of arithmetic type are converted
+                // before they are forwarded, so a constant such as `42` or
+                // `sizeof(T)` does not narrow, also to a type parameter, and a list
+                // initializes an aggregate; a list or constant constructs the
+                // object from a returned prvalue and another single value
+                // initializes it in place, either of which needs no copy or move
+                // constructor.
+                const auto constant = !reassigned && !parameter->type.empty() &&
+                    !is_arithmetic_type(parameter->type) && is_literal_value(*tokens_, value);
+                if (!parameter->type.empty() && (value.kind == expression_kind::group || constant ||
                         (is_arithmetic_type(parameter->type) && !reassigned))) {
                     text = "std::type_identity_t<" +
                         parameter->type + ">{" +
@@ -2433,7 +2440,7 @@ private:
                 // The value keeps the line breaks before it.
                 text = operator_line_breaks(node, 1) + text;
                 if (!reassigned && !parameter->type.empty() &&
-                    value.kind == expression_kind::group) {
+                    (value.kind == expression_kind::group || constant)) {
                     return cpp1_identifier(name) + ".construct_from([&]{ return " + text + "; })";
                 }
                 return cpp1_identifier(name) +

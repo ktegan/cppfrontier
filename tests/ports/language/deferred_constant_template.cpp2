@@ -1,0 +1,28 @@
+// Source: objects.md "Guaranteed initialization": the first assignment of a
+// constant, a literal, `sizeof` or `sizeof...`, to a deferred local, an
+// `out` parameter or a named return value of a type template parameter
+// constructs it as `T{x}` at the assignment, which does not narrow where the
+// value fits, so each compiles for `T = short`, as it does for a local
+// declared `short`; a class `T` takes the constant as `T{x}` does.
+#include <iostream>
+#include <string>
+#include <vector>
+set: <T> (out x: T) = { x = 7; }
+named: <T> () -> (r: T) = { r = sizeof(int); }
+local: <T, Ts...: type> (xs...: Ts) -> T = {
+    a: T;
+    a = sizeof...(xs);
+    b: T;
+    b = (2);
+    return a + b;
+}
+main: () = {
+    s: short;
+    set(out s);
+    v: std::vector<int>;
+    set(out v);
+    t: std::string;
+    t = "text";
+    std::cout << s << " " << named<short>() << " " << local<short>(1, 2, 3) << " ";
+    std::cout << v.size() << v[0] << " " << t << "\n";
+}

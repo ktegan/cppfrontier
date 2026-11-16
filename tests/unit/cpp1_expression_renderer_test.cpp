@@ -339,7 +339,9 @@ TEST_CASE("deferred initialization converts a value to a standard or Cpp2 arithm
     }
     const auto options = cppfrontier::cpp1_expression_options{
         .wrapped_parameters = {{"n", "std::int_fast_t", false}}, .constructions = &constructions};
-    CHECK(cppfrontier::render_cpp1_expression("n = 0;", options) == "n.construct(0);");
+    CHECK(cppfrontier::render_cpp1_expression("n = 0;", options) ==
+          "n.construct_from([&]{ return std::type_identity_t<std::int_fast_t>{0}; });");
+    CHECK(cppfrontier::render_cpp1_expression("n = m;", options) == "n.construct(m);");
 }
 
 TEST_CASE("initializer-list assignments preserve brace construction",
