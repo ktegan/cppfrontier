@@ -149,12 +149,15 @@ Any others name functions of the member's type.
   parameter or template parameter (`_`) as Cpp1 names it. An expression body
   forwards as an expression body, so a deduced return type is deduced the
   same way.
-- A name in a parameter type, the return type or a default value that
-  names a type, namespace or alias declared in the member type's scopes is
-  qualified from the global namespace, as in `::lib::Counter::Kind`, and so
-  is one that a using-declaration in such a scope declares, or that a
+- A name in a parameter type, the return type, a default value, a template
+  parameter or the `requires` clause that names a declaration of the member
+  type's scopes, a type, namespace, alias, object, function or concept, is
+  qualified from the global namespace, as in `::lib::Counter::Kind` or
+  `::lib::Counter::start`, and so is one that a using-declaration in such a
+  scope declares, or that a
   using-directive there brings from a namespace declared beside it,
-  `::lib::Unit` for `using detail::Unit;` in `lib`. A
+  `::lib::Unit` for `using detail::Unit;` in `lib`. The function's own
+  parameters and template parameters hide those names. A
   function with a named return list returns the member type's `f_ret`:
   `minmax: (this, v: std::vector<int>) -> (lo: int, hi: int)` forwards as
   `auto Wrapper::minmax(...) const& -> ::Stats::minmax_ret`, and a function
@@ -163,7 +166,9 @@ Any others name functions of the member's type.
   so one declaration hides every overload of that name.
 - The member's type is found by name lookup from the type: a nested type,
   a namespaced type, in any declaration of a reopened namespace, or one
-  declared later in the file.
+  declared later in the file. Its metafunctions are applied first, so the
+  functions they generate, such as an `@adt`'s `is_Case()` or another
+  `@delegate`'s forwarding functions, are forwarded wherever it is declared.
 - `delegate-unknown-member`: no member is named, or the type has no data
   member of that name.
 - `delegate-unknown-type`: the member's type is not declared in this
@@ -182,6 +187,8 @@ Full entry: [`EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
 Tests:
 [`delegate.cpp2`](../../tests/ports/experiments/delegate.cpp2),
 [`delegate_forms.cpp2`](../../tests/ports/experiments/delegate_forms.cpp2),
+[`delegate_signature_names.cpp2`](../../tests/ports/experiments/delegate_signature_names.cpp2),
+[`delegate_generated_functions.cpp2`](../../tests/ports/experiments/delegate_generated_functions.cpp2),
 [`delegate_enclosing_namespaces.cpp2`](../../tests/ports/experiments/delegate_enclosing_namespaces.cpp2),
 [`delegate_error.cpp2`](../../tests/ports/experiments/delegate_error.cpp2),
 [`experiment_delegate_test.cpp`](../../tests/unit/experiment_delegate_test.cpp).

@@ -45,13 +45,14 @@ struct trait_table final {
 // trailing `static_assert(Trait<Type>)`. Returns whether `type` is a marker,
 // which gets no generated members.
 auto apply_impl(const ir_program& program, ir_declaration& type, const trait_table& traits,
-                std::vector<diagnostic>& diagnostics) -> bool;
+                const experiment_set& experiments, std::vector<diagnostic>& diagnostics) -> bool;
 
 // `@given<Trait, Type>`: `type`, declared in `parent` (null at file scope),
 // holds the trait's functions for `Type`, each taking the instance first.
 // They become free functions following `type`, which is left an empty marker.
 [[nodiscard]] auto apply_given(ir_program& program, ir_declaration& type,
                                const ir_declaration* parent, const trait_table& traits,
+                               const experiment_set& experiments,
                                std::vector<diagnostic>& diagnostics)
     -> surrounding_declarations;
 

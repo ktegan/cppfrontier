@@ -1266,7 +1266,9 @@ leaves open.
   outcome selects, through `!` and parentheses:
   `if !ok || !parse(out n) { return; } use(n);`. Inside a loop, an `out`
   argument of a local declared outside it is `initialization-in-loop`,
-  whether or not it is evaluated on every path. Within one expression, the initialization analysis
+  whether or not it is evaluated on every path, and so is one in the guard
+  or value of a for-comprehension (experiment `comprehension`), which are
+  evaluated once per element. Within one expression, the initialization analysis
   follows C++17 sequencing: the operands of `<<`, `>>`, `&&` and `||` and
   the elements of a list `(a, b)` are evaluated left to right, an
   assignment's right operand before its left, and an `inspect` subject

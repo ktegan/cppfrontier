@@ -1567,7 +1567,8 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
 auto reflect_type(ir_program& program, ir_declaration& declaration, ir_declaration* parent,
                   std::vector<std::pair<ir_declaration*, ir_declaration>>& namespace_members,
                   std::vector<std::pair<symbol_id, surrounding_declarations>>& surrounding,
-                  const trait_table& traits, const alias_names& aliases,
+                  std::set<symbol_id>& reflected, const trait_table& traits,
+                  const alias_names& aliases,
                   const experiment_set& experiments, std::vector<diagnostic>& diagnostics) -> void;
 
 // A constructor that initializes the bases and data members.
@@ -2648,6 +2649,8 @@ struct metafunction_context final {
     // Declarations to insert after the declaration with the given symbol, in
     // its scope, once every type is reflected.
     std::vector<std::pair<symbol_id, surrounding_declarations>>& surrounding;
+    // The types reflected or being reflected.
+    std::set<symbol_id>& reflected;
     // The `@trait` types of the program, for `@given`.
     const trait_table& traits;
     // The names of the program's type aliases.
@@ -2812,19 +2815,28 @@ auto apply_newtype(metafunction_context& context) -> void {
         "operator=: (out this, that) = { value = that.value; }\n"
         "operator<=>: (this, that) -> _;\n";
     if (is_quantity) {
+        // Each result is computed by a compound assignment to a `U`, so an
+        // integer `U` narrower than `int` wraps, or is checked, like `+=`.
         const auto k = unhiding_name("k", {name});
-        text += "operator+: (this, that) -> " + name + " = " + name + "(value + that.value);\n"
-            "operator-: (this, that) -> " + name + " = " + name + "(value - that.value);\n"
-            "operator-: (this) -> " + name + " = " + name + "(-value);\n"
+        const auto r = unhiding_name("r", {name});
+        const auto computed = [&](const std::string& type, const std::string& start,
+                                  const std::string& update) {
+            return " = { " + r + ": " + type + " = " + start + "; " + r + " " + update +
+                "; return " + r + "; }\n";
+        };
+        text += "operator+: (this, that) -> " + name + computed(name, "this", "+= that") +
+            "operator-: (this, that) -> " + name + computed(name, "this", "-= that") +
+            "operator-: (this) -> " + name + computed(name, "this", "*= -1") +
             "operator+=: (inout this, that) = { value += that.value; }\n"
             "operator-=: (inout this, that) = { value -= that.value; }\n"
-            "operator*: (this, " + k + ": " + underlying + ") -> " + name + " = " + name +
-                "(value * " + k + ");\n"
-            "operator/: (this, " + k + ": " + underlying + ") -> " + name + " = " + name +
-                "(value / " + k + ");\n"
+            "operator*: (this, " + k + ": " + underlying + ") -> " + name +
+                computed(name, "this", "*= " + k) +
+            "operator/: (this, " + k + ": " + underlying + ") -> " + name +
+                computed(name, "this", "/= " + k) +
             "operator*=: (inout this, " + k + ": " + underlying + ") = { value *= " + k + "; }\n"
             "operator/=: (inout this, " + k + ": " + underlying + ") = { value /= " + k + "; }\n"
-            "operator/: (this, that) -> " + underlying + " = value / that.value;\n";
+            "operator/: (this, that) -> " + underlying +
+                computed(underlying, "value", "/= that.value");
     }
     add_generated_members(context.program, declaration, text, context.experiments, diagnostics);
     for (auto& member : declaration.members) {
@@ -2962,8 +2974,8 @@ auto reflect_nested(metafunction_context& context, ir_declaration& type, ir_decl
         if (member.kind == declaration_kind::type) reflect_nested(context, member, &type);
     }
     reflect_type(context.program, type, parent, context.namespace_members,
-                 context.surrounding, context.traits, context.aliases, context.experiments,
-                 context.diagnostics);
+                 context.surrounding, context.reflected, context.traits, context.aliases,
+                 context.experiments, context.diagnostics);
 }
 
 // Reflects the types a metafunction generated in `context.type`, which were
@@ -3479,22 +3491,19 @@ auto path_blocks(const std::vector<ir_declaration>& declarations,
     return result;
 }
 
-// `text` with each unqualified name of a type, namespace or alias declared in
-// a declaration of `path`, in any of its `blocks`, qualified from the global
-// namespace, as `::lib::Point`, so it means the same outside `path`. The
-// names `hidden` are not qualified.
+// `text` with each unqualified name declared in a declaration of `path`, in
+// any of its `blocks`, qualified from the global namespace, as `::lib::Point`,
+// so it means the same outside `path`. The names `hidden` are not qualified.
 auto qualify_names(const std::string& text, const std::vector<const ir_declaration*>& path,
                    const std::vector<std::vector<const ir_declaration*>>& blocks,
-                   const std::vector<template_parameter>& hidden) -> std::string {
+                   const std::vector<std::string>& hidden) -> std::string {
     const auto parsed = parse_expression_text(text);
     auto result = std::string{};
     auto previous = std::string_view{};
     for (const auto& token : parsed.tokens) {
         result += token.leading;
         const auto qualifies = token.kind == expression_token_kind::identifier &&
-            previous != "::" && previous != "." &&
-            std::none_of(hidden.begin(), hidden.end(),
-                         [&](const template_parameter& value) { return value.name == token.text; });
+            previous != "::" && previous != "." && std::ranges::find(hidden, token.text) == hidden.end();
         // Whether `block` declares the name, or a using-declaration in it
         // names it, or a using-directive in it names a namespace declared
         // beside it that does, as qualified lookup in the block's namespace
@@ -3505,9 +3514,7 @@ auto qualify_names(const std::string& text, const std::vector<const ir_declarati
             return std::any_of(block->members.begin(), block->members.end(),
                                [&](const ir_declaration& member) {
                 if (member.kind != declaration_kind::using_declaration) {
-                    return member.name == token.text &&
-                        (member.kind == declaration_kind::type ||
-                         member.kind == declaration_kind::namespace_node || !member.alias.empty());
+                    return member.name == token.text;
                 }
                 if (member.using_name.ends_with("::" + token.text)) return true;
                 const auto nominated = member.using_name.substr(
@@ -3568,8 +3575,12 @@ auto make_forwarding_function(const ir_declaration& type, std::string_view membe
         if (value.is_variadic) call += "...";
     }
     call += ")";
+    // The function's template parameters and parameters hide the names of `path`.
+    auto hidden = std::vector<std::string>{};
+    for (const auto& value : function.template_parameters) hidden.push_back(value.name);
+    for (const auto& value : function.parameters) hidden.push_back(value.name);
     const auto qualify = [&](const std::string& text) {
-        return qualify_names(text, path, blocks, function.template_parameters);
+        return qualify_names(text, path, blocks, hidden);
     };
     const auto qualified = [&](const type_id& value) {
         auto text = qualify(value.text);
@@ -3584,15 +3595,24 @@ auto make_forwarding_function(const ir_declaration& type, std::string_view membe
         ? qualified(function.type)
         : parse_type(qualified_name(path) + "::" + function.type.text + arguments);
     forwarding.deduction = function.deduction;
+    const auto qualify_expression = [&](parsed_expression& value) {
+        if (auto text = qualify(value.source()); text != value.source()) {
+            value = parsed_expression{std::move(text)};
+        }
+    };
     forwarding.template_parameters = function.template_parameters;
+    for (auto& value : forwarding.template_parameters) {
+        value.type = qualified(value.type);
+        value.default_type = qualified(value.default_type);
+        value.constraint = qualified(value.constraint);
+        qualify_expression(value.default_value);
+    }
     forwarding.requires_clause = function.requires_clause;
+    qualify_expression(forwarding.requires_clause);
     forwarding.parameters = function.parameters;
     for (auto& value : forwarding.parameters) {
         value.type = qualified(value.type);
-        if (auto text = qualify(value.default_value.source());
-            text != value.default_value.source()) {
-            value.default_value = parsed_expression{std::move(text)};
-        }
+        qualify_expression(value.default_value);
     }
     forwarding.parameters.front() = parameter{function.parameters.front().passing,
                                               parse_type(type.name), "this"};
@@ -3652,6 +3672,15 @@ auto apply_delegate(metafunction_context& context) -> void {
         return error("delegate-template-type", "cannot delegate to '" + member_name +
                      "' because its type '" + source->name + "' is a template");
     }
+    const auto path = declaration_path(context.program.declarations, *source);
+    // The member's type is reflected first, so that the functions its
+    // metafunctions generate are forwarded wherever it is declared.
+    if (!path.empty() && !context.reflected.contains(source->symbol)) {
+        // `source` is part of `context.program`, which is not const.
+        auto* parent = path.size() > 1 ? const_cast<ir_declaration*>(path[path.size() - 2])
+                                       : nullptr;
+        reflect_nested(context, const_cast<ir_declaration&>(*source), parent);
+    }
     const auto selection = std::vector<std::string>{names.begin() + 1, names.end()};
     for (const auto& name : selection) {
         const auto has = [&](auto predicate) {
@@ -3672,7 +3701,6 @@ auto apply_delegate(metafunction_context& context) -> void {
                   "or 'inout' 'this', so @delegate cannot forward it");
         }
     }
-    const auto path = declaration_path(context.program.declarations, *source);
     const auto blocks = path_blocks(context.program.declarations, path);
     const auto named = [](const std::vector<std::string>& values, std::string_view name) {
         return std::find(values.begin(), values.end(), name) != values.end();
@@ -3820,14 +3848,15 @@ constexpr auto metafunctions = std::to_array<metafunction>({
         context.lower(member_generation::none);
     }, experiment_id{"trait"}},
     {"impl", [](metafunction_context& context) {
-        if (apply_impl(context.program, context.type, context.traits, context.diagnostics)) {
+        if (apply_impl(context.program, context.type, context.traits, context.experiments,
+                       context.diagnostics)) {
             context.lower(member_generation::none);
         }
     }, experiment_id{"trait"}},
     {"given", [](metafunction_context& context) {
         context.surrounding.emplace_back(context.type.symbol,
             apply_given(context.program, context.type, context.parent, context.traits,
-                        context.diagnostics));
+                        context.experiments, context.diagnostics));
         context.lower(member_generation::none);
     }, experiment_id{"given"}},
     {"delegate", apply_delegate, experiment_id{"delegate"}},
@@ -3895,12 +3924,17 @@ auto check_generated_names(const ir_declaration& type,
 auto reflect_type(ir_program& program, ir_declaration& declaration, ir_declaration* parent,
                   std::vector<std::pair<ir_declaration*, ir_declaration>>& namespace_members,
                   std::vector<std::pair<symbol_id, surrounding_declarations>>& surrounding,
-                  const trait_table& traits, const alias_names& aliases,
+                  std::set<symbol_id>& reflected, const trait_table& traits,
+                  const alias_names& aliases,
                   const experiment_set& experiments, std::vector<diagnostic>& diagnostics) -> void {
+    // A generated type has no symbol yet, and is reflected once where it is added.
+    if (declaration.symbol != invalid_symbol && !reflected.insert(declaration.symbol).second) {
+        return;
+    }
     classify_special_members(declaration, diagnostics);
     auto context = metafunction_context{program, declaration, parent, {}, diagnostics,
                                         member_generation::all, {}, namespace_members,
-                                        surrounding, traits, aliases, experiments};
+                                        surrounding, reflected, traits, aliases, experiments};
     // Each name a metafunction generated, with the first metafunction that did.
     auto generated_by = std::map<std::string, std::string, std::less<>>{};
     auto earlier = std::set<std::string, std::less<>>{};
@@ -4066,14 +4100,15 @@ auto apply_reflection(ir_program input, const experiment_set& experiments) -> re
     });
     auto namespace_members = std::vector<std::pair<ir_declaration*, ir_declaration>>{};
     auto surrounding = std::vector<std::pair<symbol_id, surrounding_declarations>>{};
+    auto reflected = std::set<symbol_id>{};
     // Each declaration after its members, so a type's nested types are complete.
     const auto visit = [&](const auto& self, std::vector<ir_declaration>& declarations,
                            ir_declaration* parent) -> void {
         for (auto& declaration : declarations) {
             self(self, declaration.members, &declaration);
             if (declaration.kind == declaration_kind::type) {
-                reflect_type(program, declaration, parent, namespace_members,
-                             surrounding, traits, aliases, experiments, result.diagnostics);
+                reflect_type(program, declaration, parent, namespace_members, surrounding,
+                             reflected, traits, aliases, experiments, result.diagnostics);
                 continue;
             }
             for (const auto& metaclass : declaration.metaclasses) {
