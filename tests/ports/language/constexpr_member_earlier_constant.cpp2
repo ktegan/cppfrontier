@@ -1,7 +1,8 @@
 // Source: hello-world.md "Order-independent by default": a constexpr member
 // function that names only earlier constants, and the constexpr functions
 // and constants they name, is defined in its type, so a later type's member
-// can evaluate it; also across namespaces and through a macro. A deduced
+// can evaluate it; also across namespaces and through a macro, and when
+// those constants name later ones and later constexpr functions. A deduced
 // constexpr function and one it calls that calls it back, directly or
 // through another, are defined with the deduced one first.
 #define SIX 6
@@ -31,8 +32,13 @@ down: (n: int) -> int == { if n <= 0 { return 2; } return up(n - 1); }
 a: (n: int) -> _ == { if n <= 0 { return 0; } return b(n - 1) + 1; }
 b: (n: int) -> int == { if n <= 0 { return 1; } return c(n - 1); }
 c: (n: int) -> int == { if n <= 0 { return 2; } return a(n - 1); }
+j2: int == later2() + N2::z;
+w: type = { public f: () -> int == j2 * 2; }
+E: type = { public a: std::array<int, w::f()> = (); }
 main: () = {
     d: D = ();
     std::cout << C().arr.ssize() << " " << d.a.ssize() << " " << d.b.ssize() << " "
-              << d.c.ssize() << " " << up(3) << " " << a(5) << "\n";
+              << d.c.ssize() << " " << up(3) << " " << a(5) << " " << E().a.ssize() << "\n";
 }
+later2: () -> int == 1;
+N2: namespace = { z: int == y + 1; y: int == later2() + 1; }

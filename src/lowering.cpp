@@ -5720,28 +5720,31 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     });
     // A constant, or a hoisted constexpr function, that names no Cpp2 type and
     // no function whose result type is deduced at run time, and only such
-    // constants and functions declared before it, is defined where it is
-    // declared.
+    // constants and functions, is defined where it is declared, after what it
+    // names; with `before`, it is also declared before `before`.
     auto in_order = std::map<const ir_declaration*, bool>{};
     const auto defined_before = [&](const auto& self, std::string_view name,
-                                    std::pair<std::uint32_t, std::uint32_t> before) -> bool {
+                                    std::optional<std::pair<std::uint32_t, std::uint32_t>> before)
+        -> bool {
         const auto [first, last] = in_namespace.equal_range(name);
         if (first == last || unhoisted_others.contains(std::string{name})) return false;
         return std::all_of(first, last, [&](const auto& entry) {
             const auto* value = entry.second;
-            if (source_end(*value) >= before) return false;
+            if (before && source_end(*value) >= *before) return false;
             if (const auto found = in_order.find(value); found != in_order.end()) {
                 return found->second;
             }
+            // A function in a cycle is not.
+            in_order.emplace(value, false);
             const auto result = (value->kind == declaration_kind::object ||
                                  (value->is_constexpr && is_hoisted_function(*value))) &&
                 !names_any(*value, [&](const std::string& part) {
                     return part != value->name &&
                         (type_names.contains(part) || deduced_runtime_names.contains(part) ||
                          ((unhoisted_names.contains(part) || function_names.contains(part)) &&
-                          !self(self, part, at(value->span.begin))));
+                          !self(self, part, std::nullopt)));
                 });
-            in_order.emplace(value, result);
+            in_order[value] = result;
             return result;
         });
     };
