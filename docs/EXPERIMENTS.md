@@ -300,8 +300,9 @@ entry here is the reference for its exact rules and implementation.
   an operator or special member, a forwarding function with the same name,
   template parameters, parameters and return form that calls
   `this.member.f<Ts>(args...)`, as ordinary IR members. Names in its
-  parameter types, return type and default values that name a type,
-  namespace or alias declared in the member type's scopes, or a name a
+  parameter types, return type and default values that name a declaration
+  of the member type's scopes (a type, namespace, alias, object or
+  function), other than the function's own parameters, or a name a
   using-declaration there declares or a using-directive there brings from a
   namespace declared beside it, are qualified from
   the global namespace (`::lib::Counter::Kind`), and named return values

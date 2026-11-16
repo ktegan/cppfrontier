@@ -3470,22 +3470,19 @@ auto path_blocks(const std::vector<ir_declaration>& declarations,
     return result;
 }
 
-// `text` with each unqualified name of a type, namespace or alias declared in
-// a declaration of `path`, in any of its `blocks`, qualified from the global
-// namespace, as `::lib::Point`, so it means the same outside `path`. The
-// names `hidden` are not qualified.
+// `text` with each unqualified name declared in a declaration of `path`, in
+// any of its `blocks`, qualified from the global namespace, as `::lib::Point`,
+// so it means the same outside `path`. The names `hidden` are not qualified.
 auto qualify_names(const std::string& text, const std::vector<const ir_declaration*>& path,
                    const std::vector<std::vector<const ir_declaration*>>& blocks,
-                   const std::vector<template_parameter>& hidden) -> std::string {
+                   const std::vector<std::string>& hidden) -> std::string {
     const auto parsed = parse_expression_text(text);
     auto result = std::string{};
     auto previous = std::string_view{};
     for (const auto& token : parsed.tokens) {
         result += token.leading;
         const auto qualifies = token.kind == expression_token_kind::identifier &&
-            previous != "::" && previous != "." &&
-            std::none_of(hidden.begin(), hidden.end(),
-                         [&](const template_parameter& value) { return value.name == token.text; });
+            previous != "::" && previous != "." && std::ranges::find(hidden, token.text) == hidden.end();
         // Whether `block` declares the name, or a using-declaration in it
         // names it, or a using-directive in it names a namespace declared
         // beside it that does, as qualified lookup in the block's namespace
@@ -3496,9 +3493,7 @@ auto qualify_names(const std::string& text, const std::vector<const ir_declarati
             return std::any_of(block->members.begin(), block->members.end(),
                                [&](const ir_declaration& member) {
                 if (member.kind != declaration_kind::using_declaration) {
-                    return member.name == token.text &&
-                        (member.kind == declaration_kind::type ||
-                         member.kind == declaration_kind::namespace_node || !member.alias.empty());
+                    return member.name == token.text;
                 }
                 if (member.using_name.ends_with("::" + token.text)) return true;
                 const auto nominated = member.using_name.substr(
@@ -3559,8 +3554,12 @@ auto make_forwarding_function(const ir_declaration& type, std::string_view membe
         if (value.is_variadic) call += "...";
     }
     call += ")";
+    // The function's template parameters and parameters hide the names of `path`.
+    auto hidden = std::vector<std::string>{};
+    for (const auto& value : function.template_parameters) hidden.push_back(value.name);
+    for (const auto& value : function.parameters) hidden.push_back(value.name);
     const auto qualify = [&](const std::string& text) {
-        return qualify_names(text, path, blocks, function.template_parameters);
+        return qualify_names(text, path, blocks, hidden);
     };
     const auto qualified = [&](const type_id& value) {
         auto text = qualify(value.text);

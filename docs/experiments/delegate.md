@@ -150,11 +150,13 @@ Any others name functions of the member's type.
   forwards as an expression body, so a deduced return type is deduced the
   same way.
 - A name in a parameter type, the return type or a default value that
-  names a type, namespace or alias declared in the member type's scopes is
-  qualified from the global namespace, as in `::lib::Counter::Kind`, and so
+  names a declaration of the member type's scopes, a type, namespace, alias,
+  object or function, is qualified from the global namespace, as in
+  `::lib::Counter::Kind` or `::lib::Counter::start`, and so
   is one that a using-declaration in such a scope declares, or that a
   using-directive there brings from a namespace declared beside it,
-  `::lib::Unit` for `using detail::Unit;` in `lib`. A
+  `::lib::Unit` for `using detail::Unit;` in `lib`. The function's own
+  parameters and template parameters hide those names. A
   function with a named return list returns the member type's `f_ret`:
   `minmax: (this, v: std::vector<int>) -> (lo: int, hi: int)` forwards as
   `auto Wrapper::minmax(...) const& -> ::Stats::minmax_ret`, and a function
@@ -184,6 +186,7 @@ Full entry: [`EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
 Tests:
 [`delegate.cpp2`](../../tests/ports/experiments/delegate.cpp2),
 [`delegate_forms.cpp2`](../../tests/ports/experiments/delegate_forms.cpp2),
+[`delegate_default_values.cpp2`](../../tests/ports/experiments/delegate_default_values.cpp2),
 [`delegate_generated_functions.cpp2`](../../tests/ports/experiments/delegate_generated_functions.cpp2),
 [`delegate_enclosing_namespaces.cpp2`](../../tests/ports/experiments/delegate_enclosing_namespaces.cpp2),
 [`delegate_error.cpp2`](../../tests/ports/experiments/delegate_error.cpp2),

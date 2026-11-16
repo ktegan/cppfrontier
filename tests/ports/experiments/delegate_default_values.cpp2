@@ -1,0 +1,30 @@
+// Experiment delegate (docs/EXPERIMENTS.md) with lazy: a forwarded default
+// value means what it means in the member's type, so the objects and
+// functions it names there, a namespace's or a static member, lazy or not,
+// are qualified; a parameter of the function hides a name of those scopes.
+// flags: -experiment=delegate -experiment=lazy
+#include <iostream>
+
+lib: namespace = {
+    base: lazy int = 100;
+    plain: int = 7;
+    twice: (x: int) -> int = 2 * x;
+    Counter: type = {
+        public start: lazy int = 5;
+        public step: int == 2;
+        public first: (x: int) -> int = x + 1;
+        next: (this, by: int = start) -> int = by + base;
+        more: (this, by: int = step + plain) -> int = by;
+        call: (this, by: int = twice(first(plain))) -> int = by;
+        same: (this, plain: long, as_long: decltype(plain) = 3) -> long = plain + as_long;
+    }
+}
+plain: int = -1;
+
+W: @delegate<c> type = { public c: lib::Counter = (); }
+
+main: () = {
+    w: W = ();
+    std::cout << w.next() << " " << w.next(1) << " " << w.more() << " " << w.call() << " "
+              << w.same(1) << "\n";
+}
