@@ -1,0 +1,50 @@
+// Source: objects.md "Guaranteed initialization": an assignment `v = (x)`
+// assigns one value as `v: T = (x)` initializes it, so an `x` that is
+// already a `std::vector<std::any>` is copied rather than made the one
+// element of the vector: to a local, a deferred local after its first
+// assignment, an `inout` parameter, a member as `m` and `this.m`, and a
+// type template's member, as a constructor's leading `m = (x);` sets it.
+// A value of another type is still the one element. Each size is 3, then 1.
+#include <any>
+#include <vector>
+#include <iostream>
+anys: type == std::vector<std::any>;
+g: anys = (1, 2, 3);
+holder: type = {
+    public m: anys = ();
+    operator=: (out this) = { m = (g); }
+    set: (inout this) = { m = (g); }
+    set_this: (inout this) = { this.m = (g); }
+}
+box: <T> type = {
+    public m: T = ();
+    set: (inout this, x: T) = { m = (x); }
+}
+assign: (inout v: anys) = { v = (g); }
+main: () = {
+    v: anys = ();
+    v = (g);
+    d: anys;
+    d = g;
+    d = (v);
+    w: anys = ();
+    assign(w);
+    std::cout << v.size() << d.size() << w.size();
+    h: holder = ();
+    std::cout << h.m.size();
+    h.m.clear();
+    h.set();
+    std::cout << h.m.size();
+    h.m.clear();
+    h.set_this();
+    std::cout << h.m.size();
+    b: box<anys> = ();
+    b.set(g);
+    std::cout << b.m.size() << " ";
+    n := 7;
+    e: anys = ();
+    e = (n);
+    f: std::vector<int> = ();
+    f = (n);
+    std::cout << e.size() << f.size() << "\n";
+}

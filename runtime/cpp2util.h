@@ -1651,6 +1651,22 @@ constexpr auto braced(X&& x) -> T
     }
 }
 
+//  Assigns one value `m = (x)` as `braced<M>(x)` initializes an `M`, without
+//  a temporary for an `x` that is an `M`: `m = x` when `x` is an `M` or of a
+//  class derived from `M`, else `m = M{x}`
+//
+template<typename M, typename X>
+constexpr auto assign_one(M& m, X&& x) -> void
+{
+    if constexpr (std::is_same_v<std::remove_cvref_t<X>, M> ||
+                  std::is_base_of_v<M, std::remove_cvref_t<X>>) {
+        m = CPP2_FORWARD(x);
+    }
+    else {
+        m = M{CPP2_FORWARD(x)};
+    }
+}
+
 //  Sets a member from the one value `x` of its default initializer `m: M = (x)`:
 //  `m = x` when `M` is assignable from `x`, else `m = M{x}`
 //

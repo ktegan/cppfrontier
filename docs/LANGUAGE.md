@@ -472,7 +472,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   constructor `(out this, move that)`, or with no `operator=`, is
   `v = T{a, b}` or `v = T{}`, so `()` assigns the default value rather than
   what `{}` converts to; otherwise, and for `v = (x)`, the list is braced,
-  `v = {x}`, which a converting assignment takes.
+  `v = {x}`, which a converting assignment takes, except that where `T` may
+  have an initializer_list constructor `v = (x)` is
+  `cpp2::impl::assign_one(v, x)`, which is `v = x` when `x` is a `T`, or of
+  a class derived from `T`, and `v = T{x}` otherwise, as `v: T = (x)`
+  initializes (see "One initializer"), also in a later assignment of a
+  deferred local.
   A returned or default `(x)` is `T{x}` too, or `cpp2::impl::braced<T>(x)`
   (see "One initializer"), but `{x}` for
   `cpp1_ref<T>`, `cpp1_rvalue_ref<T>` or an alias of one, a `decltype` type or
@@ -1245,7 +1250,8 @@ leaves open.
   constructor's member or base initializer
   (`m(cpp2::impl::braced<M>(v))`, a generated copy `m(that.m)` or
   `B(static_cast<B const&>(that))`), a base an assignment sets from `(v)`
-  (`B::operator=(cpp2::impl::braced<B>(v))`), a default
+  (`B::operator=(cpp2::impl::braced<B>(v))`), an assignment `w = (v)` to a
+  local, parameter or member declared `w: T`, a default
   argument, a returned `(v)` and `:T = v`, where `T`, possibly `const`, may
   have an initializer_list constructor: a class template's specialization
   such as `std::vector<T>`, a type of this translation unit that declares

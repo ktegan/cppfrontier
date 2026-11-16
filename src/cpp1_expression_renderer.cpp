@@ -2403,11 +2403,17 @@ private:
                     return cpp1_identifier(name) + ".construct()";
                 }
                 // One value `x` or `(x)` that may be a `T` constructs as
-                // `x: T = x` does, `cpp2::impl::braced<T>(x)`.
-                if (!reassigned && !parameter->type.empty() && parameter->entry != nullptr &&
+                // `x: T = x` does, `cpp2::impl::braced<T>(x)`, and a later `(x)`
+                // assigns as it, `cpp2::impl::assign_one(x.value(), x)`.
+                if ((!reassigned || value.kind == expression_kind::group) &&
+                    !parameter->type.empty() && parameter->entry != nullptr &&
                     initializes_through_braced(parameter->entry->type, *tokens_, value,
                                                options_.scopes, options_.point)) {
                     if (value.kind == expression_kind::group) text = text.substr(1, text.size() - 2);
+                    if (reassigned) {
+                        return "cpp2::impl::assign_one(" + cpp1_identifier(name) + ".value(), " +
+                            operator_line_breaks(node, 1) + text + ")";
+                    }
                     return cpp1_identifier(name) + ".construct_from([&]{ return " +
                         operator_line_breaks(node, 1) + "cpp2::impl::braced<" + parameter->type +
                         ">(" + text + "); })";
@@ -2450,12 +2456,20 @@ private:
         // object declared `v: T` of a Cpp2 type assigned from itself, whose
         // constructor may be explicit; `v = ()` is `T{}` too, not a `{}` that a
         // converting assignment takes, and `v = (x)` is `{ x }`, which one
-        // does. `v: T = (1, 2)` is a declaration.
+        // does, or `cpp2::impl::assign_one(v, x)`, which assigns as `v: T = (x)`
+        // initializes, where `T{x}` may take an `x` that is already a `T` as an
+        // initializer_list's element. `v: T = (1, 2)` is a declaration.
         if (op == "=" && value.kind == expression_kind::group &&
             (target.first == 0 || token(target.first - 1) != ":")) {
+            const auto* assigned = value.children.size() == 1 ? assigned_object(target) : nullptr;
             if (const auto type = value.children.size() != 1 ? list_target_type(target)
                                                               : std::nullopt) {
                 texts[1] = value_initialized(*type, inner(value));
+            }
+            else if (assigned != nullptr &&
+                     initializes_through_braced(assigned->type, *tokens_, value,
+                                                options_.scopes, options_.point)) {
+                return "cpp2::impl::assign_one(" + texts[0] + ", " + inner(value) + ")";
             }
             else if (!value.children.empty() && texts[1].size() >= 2 &&
                      texts[1].front() == '(' && texts[1].back() == ')') {
@@ -2476,13 +2490,27 @@ private:
         const auto single = [](const expression& node) {
             return node.kind == expression_kind::name && node.last == node.first + 1;
         };
-        const auto* found = static_cast<const scope_model::entry*>(nullptr);
         if (single(target) && token(target.first) == "this") {
             const auto* type = scopes.enclosing_type(options_.point);
             if (type == nullptr) return std::nullopt;
             return assigned_from_itself(parse_type(type->name), {type->scope, type->ordinal});
         }
-        if (single(target)) {
+        const auto* found = assigned_object(target);
+        if (found == nullptr) return std::nullopt;
+        return assigned_from_itself(found->type, {found->scope, found->ordinal});
+    }
+
+    // The object or parameter `target`, a name or `this.name`, declares, other
+    // than a `forward` parameter, whose type may be deduced as a reference.
+    [[nodiscard]] auto assigned_object(const expression& target) const
+        -> const scope_model::entry* {
+        if (options_.scopes == nullptr || !options_.point.valid()) return nullptr;
+        const auto& scopes = *options_.scopes;
+        const auto single = [](const expression& node) {
+            return node.kind == expression_kind::name && node.last == node.first + 1;
+        };
+        const auto* found = static_cast<const scope_model::entry*>(nullptr);
+        if (single(target) && token(target.first) != "this") {
             found = scopes.lookup(std::string{token(target.first)}, options_.point);
         }
         else if (target.kind == expression_kind::member && token(target.op) == "." &&
@@ -2497,9 +2525,9 @@ private:
                                  found->kind != scope_model::entry_kind::parameter) ||
             (found->declared_parameter != nullptr &&
              found->declared_parameter->passing == passing_style::forward)) {
-            return std::nullopt;
+            return nullptr;
         }
-        return assigned_from_itself(found->type, {found->scope, found->ordinal});
+        return found;
     }
 
     // `declared`, a type named at `at`, when it names a Cpp2 type, directly or

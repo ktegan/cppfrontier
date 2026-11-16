@@ -1052,7 +1052,9 @@ these differences.
   translator cannot tell has one, such as a Cpp1 alias or class, keeps
   `T{v}` (LANGUAGE.md "One initializer"). Upstream emits `auto w {v};` and
   `T x {v};`, which for `v: std::vector<std::any>` make a one-element vector
-  holding `v`, a bug. `unique.new<T>(v)`, `shared.new<T>(v)` and
+  holding `v`, a bug. An assignment `w = (v)` to a `w: T` is
+  `cpp2::impl::assign_one(w, v)`, `w = v` for such a `v` and `w = T{v}`
+  otherwise, which upstream emits as `w = {v};`. `unique.new<T>(v)`, `shared.new<T>(v)` and
   `new<T>(v)` construct `T(v)` from such a `v` for every `T`, where upstream's
   runtime constructs `T{v}`.
 - A constructor checks its preconditions before its member initializers
