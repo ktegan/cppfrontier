@@ -551,7 +551,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   is a function parameter's default argument that names an earlier parameter.
 - **Requires-expression parameters** use Cpp2 parameter syntax,
   `requires (inout a: T) { a += a; }`, and may be a pack,
-  `requires (as...: Ts) { (as + ...); }`.
+  `requires (as...: Ts) { (as + ...); }`. A requires-expression is not
+  evaluated, so its subscripts, comparisons, divisions and dereferences are
+  the Cpp1 operations without run-time checks, and a chained comparison
+  repeats its middle operands: a type without the operation leaves the
+  requirement unsatisfied rather than failing to compile.
 - **Signature order.** After its parameters, a function declares `throws`,
   then `->` and its return type, then its contracts, then its `requires`
   clause; any other order is `signature-order` or `contract-after-requires`,
