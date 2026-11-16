@@ -29,7 +29,7 @@ The generated functions are ordinary IR members of the type, so later
 stages treat them like written ones and they appear in the lowered Cpp1.
 
 The limits: the member's type must be a non-template type declared in this
-translation unit, since the translator has no Cpp1 type information. A
+translation unit, and not nested in another template, since the translator has no Cpp1 type information. A
 `std::vector` member cannot be delegated to.
 
 ## Prior art
@@ -151,9 +151,11 @@ Any others name functions of the member's type.
   same way.
 - A name in a parameter type, the return type, a default value, a template
   parameter or the `requires` clause that names a declaration of the member
-  type's scopes, a type, namespace, alias, object, function or concept, is
-  qualified from the global namespace, as in `::lib::Counter::Kind` or
-  `::lib::Counter::start`, and so is one that a using-declaration in such a
+  type's scopes, file scope included, a type, namespace, alias, object,
+  function or concept, is qualified from the global namespace, as in
+  `::lib::Counter::Kind`, `::lib::Counter::start` or `::Kind`, so that a
+  member of the delegating type does not hide it, a template by its template parameters, as in
+  `::Stack<T>::Store::Size`, and so is one that a using-declaration in such a
   scope declares, or that a
   using-directive there brings from a namespace declared beside it,
   `::lib::Unit` for `using detail::Unit;` in `lib`. The function's own
@@ -173,7 +175,8 @@ Any others name functions of the member's type.
   member of that name.
 - `delegate-unknown-type`: the member's type is not declared in this
   translation unit.
-- `delegate-template-type`: the member's type is a template.
+- `delegate-template-type`: the member's type is a template, or is nested
+  in a template that does not enclose the type.
 - `delegate-unknown-function`: a selected name is not a function of the
   member's type.
 - `delegate-not-forwardable`: a selected function cannot be forwarded,
@@ -190,5 +193,9 @@ Tests:
 [`delegate_signature_names.cpp2`](../../tests/ports/experiments/delegate_signature_names.cpp2),
 [`delegate_generated_functions.cpp2`](../../tests/ports/experiments/delegate_generated_functions.cpp2),
 [`delegate_enclosing_namespaces.cpp2`](../../tests/ports/experiments/delegate_enclosing_namespaces.cpp2),
+[`delegate_template_scope.cpp2`](../../tests/ports/experiments/delegate_template_scope.cpp2),
+[`delegate_file_scope_names.cpp2`](../../tests/ports/experiments/delegate_file_scope_names.cpp2),
+[`delegate_chain.cpp2`](../../tests/ports/experiments/delegate_chain.cpp2),
 [`delegate_error.cpp2`](../../tests/ports/experiments/delegate_error.cpp2),
+[`delegate_nested_in_template_error.cpp2`](../../tests/ports/experiments/delegate_nested_in_template_error.cpp2),
 [`experiment_delegate_test.cpp`](../../tests/unit/experiment_delegate_test.cpp).

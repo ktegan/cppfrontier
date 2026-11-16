@@ -4543,16 +4543,22 @@ private:
             : nullptr;
     }
 
-    // The `@newtype`, `@quantity` or `@unit` type that an unqualified name declared
-    // at `point` has, or that it names, or null.
+    // The `@newtype`, `@quantity` or `@unit` type that a name, `x` or
+    // `lib::x`, declared at `point` has, or that it names, also through an
+    // alias, or null.
     auto distinct_type(const expression_text& text, const expression& node, scope_point point,
                        bool declared_type) const -> const scope_entry* {
-        if (node.last != node.first + 1 || !point.valid() ||
-            text.tokens[node.first].kind != expression_token_kind::identifier) {
-            return nullptr;
+        if (!point.valid()) return nullptr;
+        auto name = std::string{};
+        for (auto index = node.first; index < node.last; ++index) {
+            const auto& token = text.tokens[index];
+            if (token.kind != expression_token_kind::identifier && token.text != "::") {
+                return nullptr;
+            }
+            name += token.text;
         }
         using kind = scope_model::entry_kind;
-        const auto* found = scopes_.lookup(text.tokens[node.first].text, point);
+        const auto* found = scopes_.lookup(name, point);
         if (found != nullptr) found = scopes_.resolve(*found);
         if (found != nullptr && declared_type) {
             if (found->kind != kind::object && found->kind != kind::parameter &&
@@ -4560,8 +4566,12 @@ private:
                 return nullptr;
             }
             if (found->type.is_wildcard()) return deduced_distinct_type(*found);
-            found = scopes_.lookup(found->type.text, point);
+            found = scopes_.lookup(found->type.text, {found->scope, found->ordinal});
             if (found != nullptr) found = scopes_.resolve(*found);
+        }
+        // A `@unit` type is itself an alias, of a type not declared here.
+        if (const auto* aliased = found != nullptr ? scopes_.aliased(*found) : nullptr) {
+            found = aliased;
         }
         return found != nullptr && found->kind == kind::type && distinct_types_.contains(found->symbol)
             ? found : nullptr;
@@ -4631,17 +4641,37 @@ private:
             (bound == parts.binding ? "'as' binding" : "destructuring")});
     }
 
-    // `x as T` between two distinct value types: neither converts to the other.
+    // Whether the underlying type of the distinct type `type` is `other`.
+    auto has_underlying(const scope_entry& type, const scope_entry& other) const -> bool {
+        const auto* found = scopes_.lookup(distinct_types_.at(type.symbol),
+                                           {type.scope, type.ordinal});
+        if (found != nullptr) found = scopes_.resolve(*found);
+        if (const auto* aliased = found != nullptr ? scopes_.aliased(*found) : nullptr) {
+            found = aliased;
+        }
+        return found != nullptr && found->symbol == other.symbol;
+    }
+
+    // `x as T` between two distinct value types: neither converts to the
+    // other, unless one is the other's underlying type.
     auto check_distinct_conversion(const expression_text& text, const expression& node,
                                    source_span span, scope_point point) -> void {
         const auto* source = distinct_type(text, node.children[0], point, true);
         const auto* target = distinct_type(text, node.children[1], point, false);
-        if (source == nullptr || target == nullptr || source->symbol == target->symbol) return;
+        if (source == nullptr || target == nullptr || source->symbol == target->symbol ||
+            has_underlying(*source, *target) || has_underlying(*target, *source)) {
+            return;
+        }
+        const auto written = [&](const expression& part) {
+            auto result = std::string{};
+            for (auto index = part.first; index < part.last; ++index) result += text.tokens[index].text;
+            return result;
+        };
         diagnostics_.push_back({"newtype-conversion", diagnostic_severity::error, span,
             "no conversion between distinct types " + source->name + " and " + target->name +
-            " - convert through the underlying type, as in '(" +
-            text.tokens[node.children[0].first].text + " as " +
-            distinct_types_.find(source->symbol)->second + ") as " + target->name + "'"});
+            " - convert through the underlying type, as in '(" + written(node.children[0]) +
+            " as " + distinct_types_.find(source->symbol)->second + ") as " +
+            written(node.children[1]) + "'"});
     }
 
     auto check_signedness(const expression_text& text, const expression& left,

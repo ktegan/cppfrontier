@@ -402,20 +402,26 @@ auto add_qualifiers(const type_id& type, std::set<std::string>& names) -> void {
 // through a pointer or a template argument, other than one of a standard
 // type that holds its arguments (`std::optional`, `std::variant`, `std::pair`,
 // `std::tuple`, `std::array`), so a type that needs it complete, and of each
-// qualified name in its template arguments.
-auto add_held_type_names(const type_id& type, std::set<std::string>& names) -> void {
+// qualified name in its template arguments. Written in the type `scope`, a
+// name it qualifies, `scope::Inner`, holds its nested type `Inner`.
+auto add_held_type_names(const type_id& type, std::set<std::string>& names,
+                         std::string_view scope = {}) -> void {
     add_argument_qualifiers(type, names);
-    if (type.kind == type_kind::name) names.insert(type.components.front().identifier);
+    if (type.kind == type_kind::name) {
+        const auto nested = type.components.size() > 1 && !scope.empty() &&
+            type.components.front().identifier == scope;
+        names.insert(type.components[nested ? 1 : 0].identifier);
+    }
     if (type.kind == type_kind::name && type.components.size() == 2 &&
         type.components.front().identifier == "std" &&
         std::set<std::string_view>{"optional", "variant", "pair", "tuple", "array"}.contains(
             type.components.back().identifier)) {
         for (const auto& argument : type.components.back().arguments) {
-            add_held_type_names(argument, names);
+            add_held_type_names(argument, names, scope);
         }
     }
     if (type.kind == type_kind::constant || type.kind == type_kind::union_type) {
-        for (const auto& child : type.children) add_held_type_names(child, names);
+        for (const auto& child : type.children) add_held_type_names(child, names, scope);
     }
 }
 
@@ -490,14 +496,16 @@ private:
 
 // The names of the types that `member` needs complete where it is defined:
 // an object's type, and those of a nested type's objects and bases, and the
-// types an alias among them holds whole.
-auto complete_type_names(const ir_declaration& member) -> std::set<std::string> {
+// types an alias among them holds whole. `member` is declared in the type
+// `scope`, if any.
+auto complete_type_names(const ir_declaration& member, std::string_view scope = {})
+    -> std::set<std::string> {
     // The names as written, where a type's template parameters and member
     // aliases hide the program's aliases of those names.
-    const auto written = [](const auto& self, const ir_declaration& value) -> std::set<std::string> {
+    const auto written = [&](const auto& self, const ir_declaration& value) -> std::set<std::string> {
         auto names = std::set<std::string>{};
         if (value.kind == declaration_kind::object && !value.is_lazy) {
-            add_held_type_names(value.type, names);
+            add_held_type_names(value.type, names, scope);
         }
         if (value.kind == declaration_kind::type && value.alias.empty()) {
             for (const auto& nested : value.members) names.merge(self(self, nested));
@@ -534,7 +542,7 @@ auto nested_types_defined_after(const ir_declaration& type)
     auto held = std::map<const ir_declaration*, std::set<std::string>>{};
     for (const auto& member : type.members) {
         if (member.kind == declaration_kind::type && member.alias.empty()) {
-            held.emplace(&member, complete_type_names(member));
+            held.emplace(&member, complete_type_names(member, type.name));
         }
     }
     // Each name a nested type holds whole, with that type.
@@ -4357,7 +4365,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                     if (head_names_nested(*entry->second)) self(self, *entry->second);
                 }
             }
-            auto complete = complete_type_names(member);
+            auto complete = complete_type_names(member, declaration.name);
             if (member.kind == declaration_kind::type) complete.merge(template_head_names(member));
             complete.merge(template_default_names(member));
             // A constant's value, also one defined in a nested type, may name a

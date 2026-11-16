@@ -1,0 +1,23 @@
+// Source: hello-world.md "Order-independent by default": a member that
+// names a later nested type qualified by its enclosing type, Outer::Inner,
+// needs that nested type complete as one naming it unqualified does, also in
+// a nested type, in std::optional and through @delegate.
+// flags: -experiment=delegate
+#include <iostream>
+#include <optional>
+Outer: type = {
+    public i: Outer::Inner = ();
+    public o: std::optional<Outer::Leaf> = ();
+    Inner: type = { public x: Outer::Leaf = (); g: (this) -> int = 2; }
+    Leaf: type = { h: (this) -> int = 3; }
+}
+Wrap: @delegate<inner> type = {
+    Inner: @delegate<leaf> type = { leaf: Wrap::Leaf = (); g: (this) -> int = 4; }
+    Leaf: type = { h: (this) -> int = 5; }
+    inner: Inner = ();
+}
+main: () = {
+    o: Outer = ();
+    w: Wrap = ();
+    std::cout << o.i.g() << o.i.x.h() << o.o.has_value() << " " << w.g() << w.h() << "\n";
+}

@@ -1,0 +1,27 @@
+// Experiment newtype (docs/EXPERIMENTS.md): `x as T` between distinct types
+// is rejected also when either is named qualified, or through an alias, and
+// for a deduced local constructed by a qualified name.
+// flags: -experiment=newtype
+// expect-error: no conversion between distinct types Id and Other - convert through the underlying type, as in '(a as i64) as lib::Other'
+// expect-error: no conversion between distinct types Id and Other - convert through the underlying type, as in '(b as i64) as lib::Other'
+// expect-error: no conversion between distinct types Id and Other - convert through the underlying type, as in '(lib::c as i64) as Same'
+// expect-error: no conversion between distinct types Id and Other - convert through the underlying type, as in '(d as i64) as lib::Other'
+
+lib: namespace = {
+    Id: @newtype<i64> type = { }
+    Other: @newtype<i64> type = { }
+    c: Id = 3 as Id;
+}
+Alias: type == lib::Id;
+Same: type == lib::Other;
+
+main: () = {
+    a: lib::Id = 1 as lib::Id;
+    _ = a as lib::Other;
+    b: Alias = 2 as Alias;
+    _ = b as lib::Other;
+    _ = lib::c as Same;
+    d := lib::Id(4);
+    _ = d as lib::Other;
+    _ = a as Alias;
+}

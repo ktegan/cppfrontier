@@ -1,0 +1,31 @@
+// Experiment delegate (docs/EXPERIMENTS.md): a forwarded signature's name
+// declared at file scope, a type, object, function or concept, is qualified
+// from the global namespace, so a member of the delegating type with the
+// same name does not hide it.
+// flags: -experiment=delegate
+#include <iostream>
+
+Kind: type == int;
+limit: int = 7;
+twice: (x: int) -> int = 2 * x;
+small: <T> concept = sizeof(T) <= 4u;
+
+Src: type = {
+    operator=: (out this) = { }
+    get: (this, k: Kind = limit) -> Kind = k;
+    call: (this, k: int = twice(limit)) -> int = k;
+    pick: <T> (this, x: T) -> int requires small<T> = x;
+}
+
+W: @delegate<s> type = {
+    Kind: type == double;
+    limit: int == 1;
+    twice: (x: int) -> int = x;
+    s: Src = ();
+    operator=: (out this) = { }
+}
+
+main: () = {
+    w: W = ();
+    std::cout << w.get() << " " << w.get(2) << " " << w.call() << " " << w.pick(3) << "\n";
+}

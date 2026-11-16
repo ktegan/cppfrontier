@@ -187,7 +187,9 @@ exponent-list:
   seven.
 - `newtype-conversion`: `x as T` where `x` is declared with one distinct
   type, or is a deduced local initialized with `y as S` or `S(...)` of
-  one, and `T` is another.
+  one, and `T` is another that is not its underlying type and does not
+  have it as its underlying type. Any of these names may be qualified, as
+  `lib::x` or `lib::T`, or an alias of the type.
 - `newtype-member-name`: a `@newtype` or `@quantity` type declares a
   member named `value`.
 - `newtype-composition`: a metafunction other than those listed above is
@@ -206,5 +208,7 @@ Tests:
 [`newtype.cpp2`](../../tests/ports/experiments/newtype.cpp2),
 [`newtype_nested.cpp2`](../../tests/ports/experiments/newtype_nested.cpp2),
 [`newtype_error.cpp2`](../../tests/ports/experiments/newtype_error.cpp2),
+[`newtype_conversion_names_error.cpp2`](../../tests/ports/experiments/newtype_conversion_names_error.cpp2),
+[`newtype_of_newtype.cpp2`](../../tests/ports/experiments/newtype_of_newtype.cpp2),
 [`checked_arithmetic_quantity.cpp2`](../../tests/ports/experiments/checked_arithmetic_quantity.cpp2),
 [`experiment_newtype_test.cpp`](../../tests/unit/experiment_newtype_test.cpp).

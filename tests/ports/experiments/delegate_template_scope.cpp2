@@ -1,0 +1,41 @@
+// Experiment delegate (docs/EXPERIMENTS.md): a member's type nested in the
+// delegating template, or in a template enclosing it, is named with the
+// template's parameters, so a forwarded signature that names its nested
+// alias, a template parameter or its struct of named return values means the
+// same in the delegating type.
+// flags: -experiment=delegate
+#include <iostream>
+
+Stack: @delegate<items> <T> type = {
+    Store: type = {
+        Size: type == int;
+        public n: Size = 2;
+        operator=: (out this) = { }
+        grow: (inout this, by: Size) -> Size = { n += by; return n; }
+        top: (this) -> (count: Size, value: T) = { count = n; value = T(); }
+    }
+    items: Store = ();
+    operator=: (out this) = { }
+}
+
+Outer: <U> type = {
+    Leaf: type = {
+        Pair: type == std::pair<U, int>;
+        operator=: (out this) = { }
+        make: (this, u: U) -> Pair = (u, 1);
+    }
+    Node: @delegate<leaf> type = {
+        leaf: Leaf = ();
+        operator=: (out this) = { }
+    }
+}
+
+main: () = {
+    s: Stack<double> = ();
+    std::cout << s.grow(3) << " ";
+    t := s.top();
+    std::cout << t.count << " " << t.value << "\n";
+    n: Outer<char>::Node = ();
+    p := n.make('x');
+    std::cout << p.first << p.second << "\n";
+}

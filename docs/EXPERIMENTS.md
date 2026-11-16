@@ -266,7 +266,8 @@ entry here is the reference for its exact rules and implementation.
   `@hashable` and `@delegate` after them and `@print`, and `@unit` only
   with `@print` (`newtype-composition`). The safety pass reports `x as T` between two such
   types, for a name declared with one or a deduced local initialized with
-  `x as T` or `T(...)`, as `newtype-conversion`. The runtime gains
+  `x as T` or `T(...)`, qualified or through an alias, as
+  `newtype-conversion`. The runtime gains
   `as<C, literal>()` for a type that declares `cpp2_newtype_rep` (only these
   types do), so `7 as Count` works, and `as_<U>(x)` converts such an `x` to
   its `cpp2_newtype_rep` `U` by the conversion function, which `U{x}` would
@@ -305,16 +306,18 @@ entry here is the reference for its exact rules and implementation.
   `this.member.f<Ts>(args...)`, as ordinary IR members. Names in its
   parameter types, return type, default values, template parameters and
   `requires` clause that name a declaration
-  of the member type's scopes (a type, namespace, alias, object or
-  function), other than the function's own parameters, or a name a
+  of the member type's scopes, file scope included (a type, namespace,
+  alias, object or function), other than the function's own parameters, or a name a
   using-declaration there declares or a using-directive there brings from a
   namespace declared beside it, are qualified from
-  the global namespace (`::lib::Counter::Kind`), and named return values
+  the global namespace (`::lib::Counter::Kind`, a template by its template
+  parameters, `::Stack<T>::Store::Size`), and named return values
   return the member type's `f_ret`, `f_ret<Ts>` for a function template. A function the type has is kept,
   `@delegate<member, f, g>` forwards only those (one it cannot forward is
   `delegate-not-forwardable`), and a name two `@delegate`s would forward is
   `delegate-ambiguous`. The member's type must be a non-template type of this
-  translation unit, or an alias or using-declaration of one, as Cpp1 lookup
+  translation unit, nested in no template that does not enclose the type,
+  or an alias or using-declaration of one, as Cpp1 lookup
   finds it (`delegate-unknown-type`,
   `delegate-template-type`); its metafunctions are applied first, so the
   functions they generate are forwarded wherever it is declared.

@@ -71,12 +71,14 @@ auto argument_name(std::size_t index) -> std::string {
     return std::string{generated_name_prefix} + "arg" + std::to_string(index);
 }
 
-// `, inout __cpp2_arg0: T, ...`, or with each parameter unnamed as `_`.
+// `, inout __cpp2_arg0: T, ...`, or with each parameter but an `out` one,
+// which must be named, unnamed as `_`.
 auto parameter_list(const trait_function& function, bool named) -> std::string {
     auto result = std::string{};
     for (auto index = std::size_t{0}; index < function.parameters.size(); ++index) {
         const auto& value = function.parameters[index];
-        result += ", " + keyword(value.passing) + (named ? argument_name(index) : "_") + ": " +
+        result += ", " + keyword(value.passing) +
+            (named || value.passing == passing_style::out ? argument_name(index) : "_") + ": " +
             value.type;
     }
     return result;
@@ -208,7 +210,7 @@ auto trait_functions(const ir_declaration& type, std::vector<diagnostic>& diagno
 // `Trait_calls: <T> type`, defined after every function declaration, so that
 // a function given for `T` is visible to it wherever it is declared. Its
 // `__cpp2_satisfied()` is whether `T` has each trait function, as a member or
-// as a free function UFCS reaches, and each `__cpp2_f` calls the function `f`.
+// as a free function UFCS reaches, and each `__cpp2_call_f` calls the function `f`.
 // With `type_operators`, a return type in a template argument is marked a
 // type, since it may be a union.
 auto render_calls(const std::string& name, const std::vector<trait_function>& functions,
@@ -237,7 +239,7 @@ auto render_calls(const std::string& name, const std::vector<trait_function>& fu
             parameters + ") { " + requirement + " }";
         auto forwarder = function;
         if (function.returns_forward) forwarder.return_type = forwarded;
-        forwarders += "    __cpp2_" + function.name + ": (" +
+        forwarders += "    __cpp2_call_" + function.name + ": (" +
             (function.is_inout ? "inout" : "in_ref") + " __cpp2_self: __cpp2_T" +
             parameter_list(function, true) + ")" + return_list(forwarder) + body(function, call);
     }
@@ -259,7 +261,7 @@ auto render_archetype(const std::string& name, const std::vector<trait_function>
 
 // `dyn_Trait`: a value holding any copyable type satisfying the trait, through
 // the inner `@interface` `__cpp2_interface` and its implementation
-// `__cpp2_model<T>`, which holds the value.
+// `__cpp2_model<__cpp2_T>`, which holds the value.
 auto render_dyn(const std::string& name, const std::vector<trait_function>& functions)
     -> std::string {
     const auto dyn = "dyn_" + name;
@@ -270,7 +272,7 @@ auto render_dyn(const std::string& name, const std::vector<trait_function>& func
         const auto arguments = argument_list(function);
         interface += "        " + function.name + ": " + signature(function, "", true) + ";\n";
         model += "        " + function.name + ": " + signature(function, "override ", true) +
-            body(function, name + "_calls<T>::__cpp2_" + function.name + "(__cpp2_value" +
+            body(function, name + "_calls<__cpp2_T>::__cpp2_call_" + function.name + "(__cpp2_value" +
                                (arguments.empty() ? "" : ", " + arguments) + ")");
         forwarders += "    " + function.name + ": " + signature(function, "", true) +
             body(function, "__cpp2_self*." + function.name + "(" + arguments + ")");
@@ -279,17 +281,17 @@ auto render_dyn(const std::string& name, const std::vector<trait_function>& func
         "    __cpp2_interface: @interface type = {\n"
         "        __cpp2_clone: (this) -> std::unique_ptr<__cpp2_interface>;\n" + interface +
         "    }\n"
-        "    __cpp2_model: <T: " + name + "> type = {\n"
+        "    __cpp2_model: <__cpp2_T: " + name + "> type = {\n"
         "        this: __cpp2_interface = ();\n"
-        "        __cpp2_value: T;\n"
-        "        operator=: (out this, copy value: T) = { __cpp2_value = value; }\n"
+        "        __cpp2_value: __cpp2_T;\n"
+        "        operator=: (out this, copy value: __cpp2_T) = { __cpp2_value = value; }\n"
         "        __cpp2_clone: (override this) -> std::unique_ptr<__cpp2_interface> = "
         "std::make_unique<__cpp2_model>(__cpp2_value);\n" + model +
         "    }\n"
         "    __cpp2_self: std::unique_ptr<__cpp2_interface>;\n"
-        "    operator=: <T: " + name + "> (implicit out this, copy value: T) "
-        "requires !std::same_as<T, " + dyn + "> && std::copy_constructible<T> = { "
-        "__cpp2_self = std::make_unique<__cpp2_model<T>>(value); }\n"
+        "    operator=: <__cpp2_T: " + name + "> (implicit out this, copy value: __cpp2_T) "
+        "requires !std::same_as<__cpp2_T, " + dyn + "> && std::copy_constructible<__cpp2_T> = { "
+        "__cpp2_self = std::make_unique<__cpp2_model<__cpp2_T>>(value); }\n"
         "    operator=: (out this, that) = { __cpp2_self = that.__cpp2_self*.__cpp2_clone(); }\n"
         "    operator=: (out this, move that) = { __cpp2_self = that.__cpp2_self; }\n"
         "    operator=: (inout this, that) = { __cpp2_self = that.__cpp2_self*.__cpp2_clone(); }\n"
