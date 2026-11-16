@@ -1292,6 +1292,8 @@ these differences.
   holds a string interpolation, as `"^(ab)$"` or `$R"(^(ab)$)"`, is an error
   that suggests a raw string literal; upstream reports an unknown string
   format or a missing closing quote.
+  A NUL or CR that a decoded pattern holds is a character of the pattern,
+  which `to_string()` returns as one.
 - `@regex` diagnoses groups nested more than 256 levels deep, the limit on
   brackets in source; upstream overflows its stack.
 - `@regex` diagnoses two members with one name; upstream diagnoses only two

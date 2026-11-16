@@ -113,11 +113,6 @@ auto string_literal(std::string_view text) -> std::string {
 
 auto char_literal(char c) -> std::string { return "'" + escape_char(c, '\'') + "'"; }
 
-auto raw_string_literal(std::string_view text) -> std::string {
-    const auto delimiter = text.find(")\"") == std::string_view::npos ? "" : "cpp2";
-    return std::string{"R\""} + delimiter + "(" + std::string{text} + ")" + delimiter + "\"";
-}
-
 // Perl matches a lookbehind of at most 255 characters.
 constexpr int max_lookbehind = 255;
 constexpr int longer_than_lookbehind = max_lookbehind + 1;
@@ -1653,8 +1648,9 @@ auto parse_context::parse_until(char term) -> bool {
     };
     const auto guard = depth_guard{group_depth_, term != '\0'};
     if (guard.group) ++group_depth_;
+    // The whole pattern, `term` '\0', ends at its end, so a NUL in it is a character.
     for (; valid(); next()) {
-        if (current() == term) return true;
+        if (term != '\0' && current() == term) return true;
         auto token = token_ptr{};
         for (const auto parser : parsers) {
             if (token || !valid()) break;
@@ -1715,9 +1711,10 @@ auto generate_regex_matcher(std::string_view name, std::string_view pattern) -> 
               "    return r;\n"
               "  }\n";
     source += named_group_lookup(ctx.named_groups);
-    source += "  to_string: () -> std::string = { return " +
-        raw_string_literal(modifier_escape + ctx.get_as_token()->to_string() + modifier_escape +
-                           modifier) + "; }\n";
+    // An ordinary literal and its length keep a CR or NUL that the pattern holds.
+    const auto text = modifier_escape + ctx.get_as_token()->to_string() + modifier_escape + modifier;
+    source += "  to_string: () -> std::string = { return std::string(" + string_literal(text) +
+        ", " + std::to_string(text.size()) + "u); }\n";
     source += "}\n";
     return {std::move(source), {}};
 }

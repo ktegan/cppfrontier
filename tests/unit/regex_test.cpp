@@ -41,8 +41,8 @@ TEST_CASE("@regex replaces regex members with generated matchers", "[regex]") {
     CHECK(result.cpp1.find("cpp2::regex::regular_expression<char, regex_no_case_matcher<char>> "
                            "regex_no_case {};") != std::string::npos);
     CHECK(result.cpp1.find("match_context<CharT, Iter, 3>") != std::string::npos);
-    CHECK(result.cpp1.find("return R\"((\\w+) (\\w+))\";") != std::string::npos);
-    CHECK(result.cpp1.find("return R\"(/(ab)+/i)\";") != std::string::npos);
+    CHECK(result.cpp1.find("return std::string(\"(\\\\w+) (\\\\w+)\", 11u);") != std::string::npos);
+    CHECK(result.cpp1.find("return std::string(\"/(ab)+/i\", 8u);") != std::string::npos);
     CHECK(result.cpp1.find("int other {1};") != std::string::npos);
 }
 
@@ -551,4 +551,33 @@ TEST_CASE("@regex rejects a pattern that holds a string interpolation",
     CHECK(cppfrontier::translator{}.translate_source(
         "t: @regex type = { regex := R\"(^(ab)$)\"; regex_2 := \"^a(b)c$\"; }\n")
               .diagnostics.empty());
+}
+
+TEST_CASE("@regex matches and prints a NUL or CR that a decoded pattern holds",
+          "[regex][runtime][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "m: @regex type = {\n"
+        "    regex_nul := \"a\\0b\";\n"
+        "    regex_class := \"[\\0]+\";\n"
+        "    regex_cr := \"a\\rb\";\n"
+        "    regex_quote := \"\\\\)cpp2\\\"\";\n"
+        "}\n"
+        "main: () -> int = {\n"
+        "    v: m = ();\n"
+        "    nul: std::string = (\"a_b\");\n"
+        "    nul[1] = '\\0';\n"
+        "    if !v.regex_nul.match(nul).matched { return 1; }\n"
+        "    if v.regex_nul.match(\"a\").matched { return 2; }\n"
+        "    if v.regex_class.search(nul).group_start(0) != 1 { return 3; }\n"
+        "    if v.regex_nul.to_string() != nul { return 4; }\n"
+        "    if v.regex_cr.to_string() != \"a\\rb\" || !v.regex_cr.match(\"a\\rb\").matched { return 5; }\n"
+        "    if v.regex_quote.to_string() != \"\\\\)cpp2\\\"\" { return 6; }\n"
+        "    return 0;\n"
+        "}\n");
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    REQUIRE_FALSE(result.has_errors());
+    const auto run = run_program(result.cpp1, "regex-nul-cr");
+    INFO(run.output);
+    REQUIRE_FALSE(run.timed_out);
+    CHECK(run.exit_status == 0);
 }
