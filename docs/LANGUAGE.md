@@ -1467,8 +1467,11 @@ leaves open.
   object's definition) is emitted inside the regions that enclose the
   declaration in the source: the branches of `#if`, `#ifdef`, `#ifndef`,
   `#elif` and `#else`, and the `#pragma` push regions, such as `#pragma GCC
-  diagnostic push` ... `#pragma GCC diagnostic pop` or `#pragma pack(push, 1)`
-  ... `#pragma pack(pop)`. A piece emitted where the copied Cpp1 lines do not
+  diagnostic push` ... `#pragma GCC diagnostic pop`, `#pragma pack(push, 1)`
+  ... `#pragma pack(pop)`, `#pragma GCC visibility push(hidden)` ...
+  `#pragma GCC visibility pop` or `#pragma GCC push_options` ... `#pragma GCC
+  pop_options`, whose kind is `GCC`, so `#pragma GCC target("avx2")` in it is
+  copied with it. A piece emitted where the copied Cpp1 lines do not
   put it in those regions is emitted inside copies of their directives: the
   directives of an `#if` group through its branch's, and a push with the
   `#pragma` lines of its kind directly in it before the declaration, such as
@@ -1480,7 +1483,9 @@ leaves open.
   stay in place. A region open at the first code line whose end no code follows,
   such as a header guard, encloses every piece: the generated declarations
   follow its opening lines, and the definitions precede the line that ends
-  it. A push and a pop of different kinds, or in different branches, are not
+  it, where a definition from an earlier point of a push region, before a
+  later `#pragma` of its kind, is emitted in a copy of the region as far as
+  that point. A push and a pop of different kinds, or in different branches, are not
   a region.
 - **Declaration starts.** A line outside Cpp1 braces begins a Cpp2
   declaration when it begins with a name, or `operator` and its symbol,
@@ -1489,8 +1494,9 @@ leaves open.
   A line that begins inside a block comment begins one after the `*/` only
   when a Cpp2 line or a line holding only comments opened the comment, not a
   Cpp1 code line. A directive or an import may follow a block comment, as in
-  `/* ... */ #include <x>`; when it is the first code line, the comment lines
-  that open its comment are copied with it.
+  `/* ... */ #include <x>`; one before the first code line, and the copy of
+  a directive that encloses a declaration (see "Conditional regions"), is
+  emitted from its `#`, without the comment.
   A line `enum : int { ... };` or `struct : B { ... } b;`, where the name is
   `enum`, `struct`, `class` or `union` and a `{` follows the `:` before any
   `=` or `;`, is an unnamed Cpp1 enum or class, and `module :private;`

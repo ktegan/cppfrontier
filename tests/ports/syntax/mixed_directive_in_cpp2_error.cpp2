@@ -1,11 +1,15 @@
 // Source: mixed.md: Cpp1 and Cpp2 may be mixed only between declarations, so a
 // preprocessor directive inside a Cpp2 declaration (a function body, a type
 // body or an initializer) is reported at the directive, as upstream reports
-// "unexpected text '#'". Between declarations an `#if` is Cpp1, as on line 9.
-// expect-error: (13,1): error: a preprocessor directive cannot appear inside a Cpp2 declaration
-// expect-error: (15,1): error: a preprocessor directive cannot appear inside a Cpp2 declaration
-// expect-error: (18,1): error: a preprocessor directive cannot appear inside a Cpp2 declaration
-// expect-error: (23,5): error: a preprocessor directive cannot appear inside a Cpp2 declaration
+// "unexpected text '#'", also after a block comment, and after one that the
+// declaration's last line opens, which continues it. Between declarations an
+// `#if` is Cpp1, as on line 13.
+// expect-error: (17,1): error: a preprocessor directive cannot appear inside a Cpp2 declaration
+// expect-error: (19,1): error: a preprocessor directive cannot appear inside a Cpp2 declaration
+// expect-error: (22,1): error: a preprocessor directive cannot appear inside a Cpp2 declaration
+// expect-error: (27,5): error: a preprocessor directive cannot appear inside a Cpp2 declaration
+// expect-error: (30,18): error: a preprocessor directive cannot appear inside a Cpp2 declaration
+// expect-error: (34,12): error: a preprocessor directive cannot appear inside a Cpp2 declaration
 #if 1
 first: () -> int = 1;
 #endif
@@ -22,3 +26,9 @@ values: std::array<int, 2> = (
     1,
     #ifdef NOTDEF
     2);
+second: () -> int = {
+    /* a note */ #if 1
+    return 2;
+}
+third: () -> int = 3; /* a comment that
+   ends */ #define AFTER 4

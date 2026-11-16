@@ -419,7 +419,8 @@ auto categorize_lines(std::string_view text, const experiment_set& experiments)
                 cpp2_braces = 0;
             }
         }
-        lines.push_back({std::string{line}, category, in_later_branch, spliced_from_previous});
+        lines.push_back({std::string{line}, category, in_later_branch, spliced_from_previous,
+                         static_cast<std::uint32_t>(scanned.has_code() ? scanned.first_code : 0)});
     }
 
     if (text.empty()) lines.push_back({});
@@ -554,25 +555,30 @@ auto continues_line(const source_text& source, std::size_t index) -> bool {
     return index < source.lines().size() && source.lines()[index].spliced;
 }
 
-namespace {
-
-// The name of the directive that begins at the first `#` of a directive line.
-auto directive_at_hash(std::string_view text) -> std::string_view {
-    const auto hash = text.find('#');
-    return hash == std::string_view::npos ? std::string_view{} : directive_name(text.substr(hash));
+auto directive_text(const source_text& source, std::size_t index) -> std::string_view {
+    const auto& line = source.lines()[index];
+    if (line.category != source_category::preprocessor || continues_line(source, index)) return {};
+    return std::string_view{line.text}.substr(line.code_offset);
 }
 
+auto directive_name(const source_text& source, std::size_t index) -> std::string_view {
+    const auto text = directive_text(source, index);
+    return text.empty() ? text : directive_name(text);
+}
+
+namespace {
+
 // A `#pragma` line's leading words, `GCC diagnostic ignored` or `pack`, and
-// whether it pushes or pops: `GCC diagnostic push` or `pack(push, 1)` pushes
-// kind `GCC diagnostic` or `pack`.
+// whether it pushes or pops: `GCC diagnostic push`, `GCC visibility
+// push(hidden)`, `GCC push_options` or `pack(push, 1)` pushes kind `GCC
+// diagnostic`, `GCC visibility`, `GCC` or `pack`.
 struct pragma_form final {
     std::vector<std::string_view> words;
     int change = 0;
 };
 
 auto read_pragma(std::string_view text) -> pragma_form {
-    text.remove_prefix(std::min(text.size(), text.find('#') + 1));
-    text = trimmed(text).substr(6);
+    text = trimmed(text.substr(1)).substr(6);
     auto result = pragma_form{};
     const auto word = [&] {
         text = trimmed(text);
@@ -584,30 +590,34 @@ auto read_pragma(std::string_view text) -> pragma_form {
     };
     for (auto next = word(); !next.empty(); next = word()) result.words.push_back(next);
     const auto change = [](std::string_view name) {
-        return name == "push" ? 1 : name == "pop" ? -1 : 0;
+        return name == "push" || name == "push_options" ? 1
+            : name == "pop" || name == "pop_options" ? -1 : 0;
     };
-    if (text.starts_with('(')) {
-        text.remove_prefix(1);
-        result.change = change(word());
-    }
-    else if (!result.words.empty() && change(result.words.back()) != 0) {
+    if (!result.words.empty() && change(result.words.back()) != 0) {
         result.change = change(result.words.back());
         result.words.pop_back();
+    }
+    else if (text.starts_with('(')) {
+        text.remove_prefix(1);
+        result.change = change(word());
     }
     return result;
 }
 
 }
 
+auto directive_regions::opening(std::size_t region) const -> std::vector<std::uint32_t> {
+    auto result = std::vector<std::uint32_t>{};
+    for (; region != directive_region::none; region = regions[region].previous) {
+        result.push_back(regions[region].line);
+    }
+    std::ranges::reverse(result);
+    return result;
+}
+
 auto find_directive_regions(const source_text& source) -> directive_regions {
     const auto& lines = source.lines();
-    const auto directive = [&](std::size_t index) -> std::string_view {
-        if (lines[index].category != source_category::preprocessor ||
-            continues_line(source, index)) {
-            return {};
-        }
-        return directive_at_hash(lines[index].text);
-    };
+    const auto directive = [&](std::size_t index) { return directive_name(source, index); };
     const auto opens = [](std::string_view name) {
         return name == "if" || name == "ifdef" || name == "ifndef";
     };
@@ -620,7 +630,6 @@ auto find_directive_regions(const source_text& source) -> directive_regions {
     {
         // Each open `#if` (an empty kind) and push, by line.
         auto open = std::vector<std::pair<std::size_t, std::vector<std::string_view>>>{};
-        auto pushes = std::vector<pragma_form>(lines.size());
         const auto drop_pushes = [&] {
             while (!open.empty() && !open.back().second.empty()) open.pop_back();
         };
@@ -633,7 +642,7 @@ auto find_directive_regions(const source_text& source) -> directive_regions {
                 if (!open.empty()) open.pop_back();
             }
             else if (name == "pragma") {
-                auto form = read_pragma(lines[index].text);
+                auto form = read_pragma(directive_text(source, index));
                 if (form.change > 0 && !form.words.empty()) {
                     open.push_back({index, form.words});
                 }
@@ -675,15 +684,14 @@ auto find_directive_regions(const source_text& source) -> directive_regions {
         const auto line = static_cast<std::uint32_t>(index + 1);
         const auto name = directive(index);
         if (opens(name)) {
-            enter({{line}});
+            enter({line});
             open.push_back({{chain.back()}, {}});
         }
         else if (branches(name) && !open.empty() && open.back().kind.empty()) {
-            auto opening = result.regions[chain.back()].opening;
-            result.regions[chain.back()].end = line;
+            const auto before = chain.back();
+            result.regions[before].end = line;
             chain.pop_back();
-            opening.push_back(line);
-            enter({std::move(opening)});
+            enter({line, before});
             open.back().group.push_back(chain.back());
         }
         else if (name == "endif" && !open.empty() && open.back().kind.empty()) {
@@ -695,11 +703,11 @@ auto find_directive_regions(const source_text& source) -> directive_regions {
         else if (name == "pragma") {
             if (const auto pop = pops.find(index); pop != pops.end()) {
                 const auto closing = static_cast<std::uint32_t>(pop->second + 1);
-                enter({{line}, closing, closing});
-                open.push_back({{}, read_pragma(lines[index].text).words});
+                enter({line, directive_region::none, closing, closing});
+                open.push_back({{}, read_pragma(directive_text(source, index)).words});
             }
             else if (!open.empty() && !open.back().kind.empty()) {
-                const auto form = read_pragma(lines[index].text);
+                const auto form = read_pragma(directive_text(source, index));
                 if (form.change < 0) {
                     if (result.regions[chain.back()].closing == line) {
                         chain.pop_back();
@@ -710,7 +718,8 @@ auto find_directive_regions(const source_text& source) -> directive_regions {
                          std::equal(open.back().kind.begin(), open.back().kind.end(),
                                     form.words.begin())) {
                     auto region = result.regions[chain.back()];
-                    region.opening.push_back(line);
+                    region.line = line;
+                    region.previous = chain.back();
                     chain.pop_back();
                     enter(std::move(region));
                 }
@@ -739,17 +748,13 @@ auto code_begin_index(const source_text& source) -> std::size_t {
     };
     auto first = std::size_t{0};
     while (first < lines.size() && !is_code(first)) ++first;
-    // A first code line or directive that begins inside a block comment that
-    // comment lines open begins with them, so that they are copied with it.
+    // A first code line that begins inside a block comment that comment lines
+    // open begins with them, so that they are copied with it. A directive
+    // before it is copied from its `#`.
     auto scanner = detail::line_scanner{};
     auto opened = first;
     for (auto index = std::size_t{0}; index < first; ++index) {
         const auto before = scanner.in_block_comment;
-        if (before && lines[index].category != source_category::comment &&
-            lines[opened].category == source_category::comment) {
-            first = opened;
-            break;
-        }
         static_cast<void>(scan_line(lines[index].text, scanner));
         if (!before && scanner.in_block_comment) opened = index;
     }
@@ -762,7 +767,7 @@ auto code_begin_index(const source_text& source) -> std::size_t {
     const auto regions = find_directive_regions(source);
     for (const auto region : regions.chains[regions.line_chains[first]]) {
         const auto& value = regions.regions[region];
-        if (value.end < last_code) return value.opening.front() - 1;
+        if (value.end < last_code) return regions.opening(region).front() - 1;
     }
     return first;
 }

@@ -507,10 +507,9 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
         if (diagnostics == nullptr) return;
         const auto at = offset + position;
         const auto begin = position_after(line_starts, at);
-        // A `#` that begins its line.
+        // A `#` that begins its line's code, after the comments before it.
         const auto directive = data[at] == '#' &&
-            std::string_view{data}.substr(at - (begin.column - 1), begin.column - 1)
-                .find_first_not_of(" \t") == std::string_view::npos;
+            source.lines()[begin.line - 1].code_offset + 1 == begin.column;
         diagnostics->push_back({"lexer", diagnostic_severity::error,
             {begin, position_after(line_starts, offset + end)},
             directive ? std::string{directive_in_declaration_message}
