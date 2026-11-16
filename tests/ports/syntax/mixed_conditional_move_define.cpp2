@@ -1,0 +1,27 @@
+// Source: LANGUAGE.md "Conditional regions": a declaration does not move
+// out of its conditional branch past a `#define`, `#undef` or `#include`
+// before the branch's directives, since a copy of them before it would be
+// evaluated without it: `w` and `v` stay after the `#define` and `#undef`
+// that select their branches, so `f` and `g`, whose default arguments name
+// them, are declared at their definitions, after them.
+#include <iostream>
+#define WIDE 1
+f: (x: int = w) -> int = x;
+g: (x: int = v) -> int = x;
+#define LEVEL 2
+#if LEVEL > 1
+w: int == 3;
+#else
+w: int == 4;
+#endif
+#if WIDE
+#undef WIDE
+#ifndef WIDE
+v: int == 5;
+#else
+v: int == 6;
+#endif
+#endif
+main: () = {
+    std::cout << f() << " " << w << " " << g() << " " << v << "\n";
+}

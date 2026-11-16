@@ -320,7 +320,8 @@ remove exception or RTTI syntax from user source.
   its regions (`crosses_directive` in `emit_program`); a region that holds the point
   and not the declaration is left before it and entered again after it
   (`suspend_regions`), unless a `#define`, `#undef` or `#include` in it
-  before the point may change its condition. None moves past
+  before the point, or one between the point and the opening of a region
+  the declaration moves out of, may change its condition. None moves past
   a `#pragma` line that is no region's.
   Output follows upstream's phases: namespace-scope using-directives, after
   the namespaces they name (one that names a namespace alias or what a Cpp1
