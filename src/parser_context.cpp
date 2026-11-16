@@ -2136,8 +2136,18 @@ auto token_cursor::diagnose_block_initializer(std::size_t open, source_span name
 
 // A `const` type is only for a `copy` parameter: `in` is always const, and
 // `inout`, `out`, `move` and `forward` must be able to change their argument
-// or pass along its constness.
-auto token_cursor::check_parameter_constness(const parameter& value) -> void {
+// or pass along its constness. A `forward` parameter is `auto&&`, which
+// cannot be a pointer whose pointee is deduced.
+auto token_cursor::check_parameter_qualifiers(const parameter& value) -> void {
+    if (value.passing == passing_style::forward && value.type.kind == type_kind::pointer &&
+        value.type.core().is_wildcard()) {
+        add_diagnostic("forward-deduced-pointer", diagnostic_severity::error, value.type.span,
+                       "a 'forward' parameter cannot have the deduced pointer type '" +
+                           value.type.text + "', since Cpp1 has no forwarding reference to a "
+                           "pointer - pass the pointer 'in', or write 'forward " + value.name +
+                           ": _'");
+        return;
+    }
     if (value.type.kind != type_kind::constant || value.passing == passing_style::copy) return;
     const auto message = [&]() -> std::string {
         switch (value.passing) {

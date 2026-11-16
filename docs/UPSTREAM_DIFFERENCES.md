@@ -1147,6 +1147,9 @@ these differences.
   operators are, so `x is 1 + 1` is `(x is 1) + 1` and
   `x is 1 && y is 2` is two tests. Upstream takes the rest of the
   expression, `x is (1 + 1)` and `x is (1 && (y is 2))`.
+- A `forward` parameter with a deduced pointer type, `forward p: * _ is C`,
+  is `forward-deduced-pointer`. Upstream emits `auto&& p`, which drops the
+  pointer and checks `C` on the pointer type.
 - A `move` parameter lowered to a forwarding reference (`x: _`, a typed pack
   or `x: T` with `T` the function's type parameter) is constrained to
   rvalues. Upstream accepts an lvalue there, and the parameter's last use

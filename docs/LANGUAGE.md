@@ -505,7 +505,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **`const` parameters.** Only a `copy` parameter's type may be `const`: an
   `in` one is always const, an `inout` or `out` one changes its argument, a
   `move` one moves from it and a `forward` one passes along its constness
-  (`const-parameter`).
+  (`const-parameter`). A `forward` parameter, of a function or a statement,
+  cannot have a deduced pointer type, `forward p: * _`, since Cpp1 has no
+  forwarding reference to a pointer (`forward-deduced-pointer`).
 - **Typed `out` parameters** lower to `cpp2::impl::out<T>`, which constructs
   once: a direct assignment is `.construct(rhs)`, other uses read through
   `.value()`, and an `out x` argument is `cpp2::impl::out(&x)`. An omitted or

@@ -1,0 +1,17 @@
+// functions.md: a `forward` parameter is `auto&&`, with a constraint when a
+// type is named. A deduced pointer `* _` cannot be one: Cpp1 has no
+// forwarding reference to a pointer, so `auto&&` would take any argument
+// and `auto*&&` only an rvalue. Upstream emits `auto&& p` and drops the
+// pointer, checking `std::integral` on the pointer type.
+// expect-error: (11,16): error: a 'forward' parameter cannot have the deduced pointer type '* _ is std::integral'
+// expect-error: (12,16): error: a 'forward' parameter cannot have the deduced pointer type '* const _'
+// expect-error: (15,17): error: a 'forward' parameter cannot have the deduced pointer type '* _'
+#include <concepts>
+#include <iostream>
+f: (forward p: * _ is std::integral) -> int = p*;
+g: (forward p: * const _) -> int = p*;
+main: () = {
+    i := 1;
+    (forward q: * _ = i&) { std::cout << q*; }
+    std::cout << f(i&) << g(i&) << "\n";
+}
