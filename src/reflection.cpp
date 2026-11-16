@@ -1567,7 +1567,8 @@ auto apply_union(ir_program& program, ir_declaration& declaration,
 auto reflect_type(ir_program& program, ir_declaration& declaration, ir_declaration* parent,
                   std::vector<std::pair<ir_declaration*, ir_declaration>>& namespace_members,
                   std::vector<std::pair<symbol_id, surrounding_declarations>>& surrounding,
-                  const trait_table& traits, const alias_names& aliases,
+                  std::set<symbol_id>& reflected, const trait_table& traits,
+                  const alias_names& aliases,
                   const experiment_set& experiments, std::vector<diagnostic>& diagnostics) -> void;
 
 // A constructor that initializes the bases and data members.
@@ -2636,6 +2637,8 @@ struct metafunction_context final {
     // Declarations to insert after the declaration with the given symbol, in
     // its scope, once every type is reflected.
     std::vector<std::pair<symbol_id, surrounding_declarations>>& surrounding;
+    // The types reflected or being reflected.
+    std::set<symbol_id>& reflected;
     // The `@trait` types of the program, for `@given`.
     const trait_table& traits;
     // The names of the program's type aliases.
@@ -2950,8 +2953,8 @@ auto reflect_nested(metafunction_context& context, ir_declaration& type, ir_decl
         if (member.kind == declaration_kind::type) reflect_nested(context, member, &type);
     }
     reflect_type(context.program, type, parent, context.namespace_members,
-                 context.surrounding, context.traits, context.aliases, context.experiments,
-                 context.diagnostics);
+                 context.surrounding, context.reflected, context.traits, context.aliases,
+                 context.experiments, context.diagnostics);
 }
 
 // Reflects the types a metafunction generated in `context.type`, which were
@@ -3640,6 +3643,15 @@ auto apply_delegate(metafunction_context& context) -> void {
         return error("delegate-template-type", "cannot delegate to '" + member_name +
                      "' because its type '" + source->name + "' is a template");
     }
+    const auto path = declaration_path(context.program.declarations, *source);
+    // The member's type is reflected first, so that the functions its
+    // metafunctions generate are forwarded wherever it is declared.
+    if (!path.empty() && !context.reflected.contains(source->symbol)) {
+        // `source` is part of `context.program`, which is not const.
+        auto* parent = path.size() > 1 ? const_cast<ir_declaration*>(path[path.size() - 2])
+                                       : nullptr;
+        reflect_nested(context, const_cast<ir_declaration&>(*source), parent);
+    }
     const auto selection = std::vector<std::string>{names.begin() + 1, names.end()};
     for (const auto& name : selection) {
         const auto has = [&](auto predicate) {
@@ -3660,7 +3672,6 @@ auto apply_delegate(metafunction_context& context) -> void {
                   "or 'inout' 'this', so @delegate cannot forward it");
         }
     }
-    const auto path = declaration_path(context.program.declarations, *source);
     const auto blocks = path_blocks(context.program.declarations, path);
     const auto named = [](const std::vector<std::string>& values, std::string_view name) {
         return std::find(values.begin(), values.end(), name) != values.end();
@@ -3884,12 +3895,17 @@ auto check_generated_names(const ir_declaration& type,
 auto reflect_type(ir_program& program, ir_declaration& declaration, ir_declaration* parent,
                   std::vector<std::pair<ir_declaration*, ir_declaration>>& namespace_members,
                   std::vector<std::pair<symbol_id, surrounding_declarations>>& surrounding,
-                  const trait_table& traits, const alias_names& aliases,
+                  std::set<symbol_id>& reflected, const trait_table& traits,
+                  const alias_names& aliases,
                   const experiment_set& experiments, std::vector<diagnostic>& diagnostics) -> void {
+    // A generated type has no symbol yet, and is reflected once where it is added.
+    if (declaration.symbol != invalid_symbol && !reflected.insert(declaration.symbol).second) {
+        return;
+    }
     classify_special_members(declaration, diagnostics);
     auto context = metafunction_context{program, declaration, parent, {}, diagnostics,
                                         member_generation::all, {}, namespace_members,
-                                        surrounding, traits, aliases, experiments};
+                                        surrounding, reflected, traits, aliases, experiments};
     // Each name a metafunction generated, with the first metafunction that did.
     auto generated_by = std::map<std::string, std::string, std::less<>>{};
     auto earlier = std::set<std::string, std::less<>>{};
@@ -4055,14 +4071,15 @@ auto apply_reflection(ir_program input, const experiment_set& experiments) -> re
     });
     auto namespace_members = std::vector<std::pair<ir_declaration*, ir_declaration>>{};
     auto surrounding = std::vector<std::pair<symbol_id, surrounding_declarations>>{};
+    auto reflected = std::set<symbol_id>{};
     // Each declaration after its members, so a type's nested types are complete.
     const auto visit = [&](const auto& self, std::vector<ir_declaration>& declarations,
                            ir_declaration* parent) -> void {
         for (auto& declaration : declarations) {
             self(self, declaration.members, &declaration);
             if (declaration.kind == declaration_kind::type) {
-                reflect_type(program, declaration, parent, namespace_members,
-                             surrounding, traits, aliases, experiments, result.diagnostics);
+                reflect_type(program, declaration, parent, namespace_members, surrounding,
+                             reflected, traits, aliases, experiments, result.diagnostics);
                 continue;
             }
             for (const auto& metaclass : declaration.metaclasses) {

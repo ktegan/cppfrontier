@@ -311,7 +311,8 @@ entry here is the reference for its exact rules and implementation.
   `delegate-ambiguous`. The member's type must be a non-template type of this
   translation unit, or an alias or using-declaration of one, as Cpp1 lookup
   finds it (`delegate-unknown-type`,
-  `delegate-template-type`).
+  `delegate-template-type`); its metafunctions are applied first, so the
+  functions they generate are forwarded wherever it is declared.
   Touches `src/reflection.cpp` (`apply_delegate`).
 - [`use-after-move`](experiments/use-after-move.md) (none): a flow analysis beside definite initialization in
   `analyze_safety` follows explicit moves (`move x` arguments) of locals,

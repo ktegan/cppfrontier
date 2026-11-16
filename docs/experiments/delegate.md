@@ -163,7 +163,9 @@ Any others name functions of the member's type.
   so one declaration hides every overload of that name.
 - The member's type is found by name lookup from the type: a nested type,
   a namespaced type, in any declaration of a reopened namespace, or one
-  declared later in the file.
+  declared later in the file. Its metafunctions are applied first, so the
+  functions they generate, such as an `@adt`'s `is_Case()` or another
+  `@delegate`'s forwarding functions, are forwarded wherever it is declared.
 - `delegate-unknown-member`: no member is named, or the type has no data
   member of that name.
 - `delegate-unknown-type`: the member's type is not declared in this
@@ -182,6 +184,7 @@ Full entry: [`EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
 Tests:
 [`delegate.cpp2`](../../tests/ports/experiments/delegate.cpp2),
 [`delegate_forms.cpp2`](../../tests/ports/experiments/delegate_forms.cpp2),
+[`delegate_generated_functions.cpp2`](../../tests/ports/experiments/delegate_generated_functions.cpp2),
 [`delegate_enclosing_namespaces.cpp2`](../../tests/ports/experiments/delegate_enclosing_namespaces.cpp2),
 [`delegate_error.cpp2`](../../tests/ports/experiments/delegate_error.cpp2),
 [`experiment_delegate_test.cpp`](../../tests/unit/experiment_delegate_test.cpp).
