@@ -2367,6 +2367,7 @@ private:
             ctx.error("AD: Alpha limitiation now reverse mode for while, do while or for.");
         }
         const auto& next = form.next.source();
+        const auto label = form.label.empty() ? std::string{} : form.label + ": ";
         // `next` takes one expression, which has no room for a derivative's update.
         if (const auto parsed = next.empty() || ctx.is_reverse() ? std::nullopt : ctx.parse(next);
             parsed && ctx.is_active(*parsed)) {
@@ -2374,14 +2375,14 @@ private:
         }
         if (is_while) {
             if (!parameters.empty()) diff.add_forward("(" + diff_params.fwd + ")");
-            diff += "while " + form.condition.source() + " ";
+            diff += label + "while " + form.condition.source() + " ";
             if (!next.empty()) diff += "next " + next + " ";
             compound(form.body);
             return;
         }
         if (is_do) {
             if (!parameters.empty()) diff.add_forward("(" + diff_params.fwd + ")");
-            diff += "do ";
+            diff += label + "do ";
             compound(form.body);
             if (!next.empty()) diff += "next " + next + " ";
             diff += "while " + form.condition.source() + ";";
@@ -2400,7 +2401,7 @@ private:
         if (const auto parsed = ctx.parse(range); !ctx.is_reverse() && parsed &&
             !ctx.is_active(*parsed)) {
             if (!parameters.empty()) diff.add_forward("(" + diff_params.fwd + ")");
-            diff += "for " + range + " ";
+            diff += label + "for " + range + " ";
             if (!next.empty()) diff += "next " + next + " ";
             diff += "do (" + style + " " + name + ": " + type + ") ";
             ctx.add_variable_declaration(name, type, false);
@@ -2436,7 +2437,7 @@ private:
         // The iterator advances in `next`, or, since `next` is one expression, where it is
         // read when the loop has its own `next`.
         const auto iter = name + ctx.fwd_suffix + "_iter";
-        diff.add_forward("for " + range + " next " + (next.empty() ? "(" + iter + "++)" : next));
+        diff.add_forward(label + "for " + range + " next " + (next.empty() ? "(" + iter + "++)" : next));
         rws += "copy " + name + ctx.rws_suffix + "_iter := " + range + ctx.rws_suffix +
             ".rbegin())\n";
         rws += "for std::ranges::reverse_view(" + range + ") next (";

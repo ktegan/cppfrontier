@@ -1412,7 +1412,8 @@ these differences.
   pass (a block saves only the variables declared before it that hold a value) and leaves the
   returned values, `inout` and `out` parameters and members with the values
   the function gives them, a forward derivative initializes an `out`
-  parameter before its derivative, in forward mode a `return` before the end of the function returns,
+  parameter before its derivative, in forward mode a `return` before the end of the function returns
+  and a `break` or `continue`, also one naming an outer loop, jumps (upstream drops both),
   and a generated temporary and its derivative have the types of their values, so an `int`
   subexpression is not narrowed to `double`.
   A loop's `next` expression with an active value, `next y = y * x`, is an
