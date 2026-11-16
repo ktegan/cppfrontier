@@ -1388,6 +1388,8 @@ these differences.
   returned values, `inout` and `out` parameters and members with the values
   the function gives them, a forward derivative initializes an `out`
   parameter before its derivative, and in forward mode a `return` before the end of the function returns.
+  A loop's `next` expression with an active value, `next y = y * x`, is an
+  alpha limitation, where upstream drops its derivative.
   An `@autodiff` type at file scope is differentiated as one in a namespace,
   with its data members and the file-scope functions it calls. A member
   function may read a data member declared after it, and a type in a
@@ -1398,8 +1400,19 @@ these differences.
   of one, with a derivative template specialized with the same arguments,
   where upstream treats it as passive. So is a deduced local that constructs
   one, `p := point()`, and a local of a qualified name such as `n::point`,
-  also through a namespace alias, which is diagnosed when the type is outside the scopes that enclose the
-  `@autodiff` type. A `float` or `longdouble` is active, as a `double` is,
+  also through a namespace alias, which is diagnosed when the type is
+  outside the scopes that enclose the `@autodiff` type. A qualified alias
+  names its type from its own scope, so a local of `n::real` for
+  `real: type == double;` is active. A specialization of a Cpp1 template
+  with an active Cpp2 type argument, such as `std::vector<point>`, is active,
+  with the derivative type `std::vector<point_d>`, where upstream treats it
+  as passive, and a member of a Cpp1 type, `p.first`, keeps its name in the
+  derivative. An alias template's default arguments are used, so a local of
+  `real<>` for `real: <T: type = double> type == T;` is active.
+  A call by a qualified name, `n::f(x)` or `::f(x)`, calls the derivative of
+  the function that scope declares, as an unqualified call does, and a
+  qualified `==` constant, `n::k`, is passive, where upstream cannot find
+  either. A `float` or `longdouble` is active, as a `double` is,
   with a derivative of the active type, where upstream treats a `float` as
   passive. A deduced local initialized with a floating-point value that
   depends on no active variable, such as `1e2` or `one()` for a declared
