@@ -3,7 +3,8 @@
 // an expression whose derivative needs temporaries, by calls of a
 // differentiated function and a special function, an `inout` parameter
 // bound to a local, and parameters of `for` loops over passive and active
-// ranges. The derivatives are checked against central finite differences,
+// ranges, and parameters named like the generated temporaries, `temp_1`,
+// which the temporaries skip. The derivatives are checked against central finite differences,
 // and the Taylor ones against the exact values. Upstream cppfront declares
 // the initializer's temporaries nowhere, which does not compile, and
 // generates invalid Cpp2 for a `for` loop with statement parameters.
@@ -30,6 +31,11 @@ fw: @autodiff type = {
         (copy y := exp(x) * x) for (1, 2, 3) do (k) { r = r + y * k; y = y * x; }
         (copy w := g(x) * x) for v do (z) { r = r + w * z; }
     }
+    e: (x: double, n: int) -> (r: double) = {
+        r = 0.0;
+        (copy temp_1 := x * x, copy temp_3 := 0) while temp_3 < n next temp_3++ { r = r + temp_1 * x * x; }
+        for (1, 2) do (temp_5) { r = r + temp_5 * x * x; }
+    }
 }
 taylor: @autodiff<"order=2"> type = {
     g: (x: double) -> (r: double) = { r = x * x; }
@@ -49,6 +55,7 @@ main: () = {
                   << (std::abs(fw::b_d(x, 1.0).r_d - (fw::b(x + e) - fw::b(x - e)) / (2.0 * e)) < 1e-4)
                   << (std::abs(fw::c_d(x, 1.0).r_d - (fw::c(x + e) - fw::c(x - e)) / (2.0 * e)) < 1e-4)
                   << (std::abs(fw::d_d(x, 1.0, v, v_d).r_d - (fw::d(x + e, v) - fw::d(x - e, v)) / (2.0 * e)) < 1e-4)
+                  << (std::abs(fw::e_d(x, 1.0, 2).r_d - (fw::e(x + e, 2) - fw::e(x - e, 2)) / (2.0 * e)) < 1e-4)
                   << ", taylor " << taylor::b_d(x, 1.0).r_d[2] / (x * x * x * x * x) << "\n";
     }
 }

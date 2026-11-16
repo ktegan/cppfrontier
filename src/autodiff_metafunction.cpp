@@ -999,8 +999,20 @@ public:
         if (function.function_statements) {
             ir_detail::visit_statements(function.function_statements->statements,
                                         [&](const statement& value) {
-                const auto* form = std::get_if<statement::declaration_form>(&value.form);
-                if (form && form->declaration) function_names_.push_back(form->declaration->name);
+                if (const auto* form = std::get_if<statement::declaration_form>(&value.form);
+                    form && form->declaration) {
+                    function_names_.push_back(form->declaration->name);
+                }
+                // A statement parameter and a for loop's parameter are names of the function.
+                if (const auto* form = std::get_if<statement::block_form>(&value.form)) {
+                    for (const auto& parameter : form->parameters) {
+                        function_names_.push_back(parameter.value.name);
+                    }
+                }
+                if (const auto* form = std::get_if<statement::loop_form>(&value.form);
+                    form && form->range_parameter) {
+                    function_names_.push_back(form->range_parameter->name);
+                }
             });
         }
         restored_.clear();
