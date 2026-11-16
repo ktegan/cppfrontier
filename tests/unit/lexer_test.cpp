@@ -336,6 +336,23 @@ TEST_CASE("lexer names the closing an unterminated raw string literal needs",
           strings{"raw string literal is missing the '(' that ends its delimiter on its line"});
 }
 
+TEST_CASE("lexer reports a numeric escape in a string literal too large for its code unit",
+          "[lexer][lexy][diagnostics][hunt]") {
+    const auto message = [](int bits) {
+        return "a numeric escape sequence in this string literal names a value that does not "
+            "fit in its " + std::to_string(bits) + "-bit code unit";
+    };
+    CHECK(lexer_messages("x := \"a\\x100\";\n") == std::vector{message(8)});
+    CHECK(lexer_messages("x := u8\"\\400\";\n") == std::vector{message(8)});
+    CHECK(lexer_messages("x := \"\\o{777}\";\n") == std::vector{message(8)});
+    CHECK(lexer_messages("x := u\"\\x{10000}\";\n") == std::vector{message(16)});
+    // An escape in a string literal in an interpolation is checked once, there.
+    CHECK(lexer_messages("x := \"(x)$ (std::string(\\\"\\\\x100\\\"))$\";\n") ==
+          std::vector{message(8)});
+    CHECK(lexer_messages("x := \"\\xff\\377\\x0041\\\\x100\" u\"\\xffff\" U\"\\x10000\" "
+                         "L\"\\x10000\" R\"(\\x100)\";\n").empty());
+}
+
 TEST_CASE("lexer reports a character literal that is not one character",
           "[lexer][lexy][diagnostics][hunt]") {
     using strings = std::vector<std::string>;

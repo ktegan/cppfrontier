@@ -347,6 +347,27 @@ auto holds_one_character(std::string_view literal) -> bool {
     return length == literal.size();
 }
 
+// The bits of a code unit of a literal with the encoding prefix `prefix`, or 0
+// for `U` and `L`, whose code units hold any value an escape names here.
+auto code_unit_bits(std::string_view prefix) -> int {
+    return prefix.empty() || prefix == "u8" ? 8 : prefix == "u" ? 16 : 0;
+}
+
+// Whether the escape at `at` of `text` is numeric, `\xX...`, `\ooo`, `\x{X...}`
+// or `\o{o...}`, and names a value that does not fit in `bits` bits.
+auto numeric_escape_too_large(std::string_view text, std::size_t at, int bits) -> bool {
+    if (at + 2 >= text.size() || text[at] != '\\') return false;
+    const auto kind = text[at + 1];
+    if (kind != 'x' && kind != 'o' && (kind < '0' || kind > '7')) return false;
+    const auto begin = at + (kind <= '7' ? 1 : text[at + 2] == '{' ? 3 : 2);
+    // An octal escape without braces has at most three digits.
+    const auto end = kind <= '7' ? std::min(begin + 3, text.size()) : text.size();
+    auto value = std::uint64_t{0};
+    const auto parsed = std::from_chars(text.data() + begin, text.data() + end, value,
+                                        kind == 'x' ? 16 : 8);
+    return parsed.ec == std::errc::result_out_of_range || (value >> bits) != 0;
+}
+
 // What is wrong with the character literal `literal`, or empty. An unprefixed
 // or `u8` literal holds one UTF-8 code unit, and a `u` literal one UTF-16
 // code unit.
@@ -364,22 +385,10 @@ auto character_literal_problem(std::string_view literal) -> std::string {
         escape.remove_prefix(escape[2] == '{' ? 3 : 2);
         std::from_chars(escape.data(), escape.data() + escape.size(), named, 16);
     }
-    // The value that a numeric escape, `\xX...`, `\ooo`, `\x{X...}` or `\o{o...}`,
-    // names fits one code unit of an unprefixed, `u8` or `u` literal.
-    if (const auto escape = literal.substr(prefix + 1); escape.size() > 2 && escape[0] == '\\' &&
-        (escape[1] == 'x' || escape[1] == 'o' || (escape[1] >= '0' && escape[1] <= '7')) &&
-        (prefix == 0 || literal.starts_with("u8") || literal.starts_with("u'"))) {
-        const auto octal = escape[1] != 'x';
-        const auto digits = escape.substr(escape[1] <= '7' ? 1 : escape[2] == '{' ? 3 : 2);
-        auto value = std::uint64_t{0};
-        const auto parsed = std::from_chars(digits.data(), digits.data() + digits.size(), value,
-                                            octal ? 8 : 16);
-        const auto bits = literal.starts_with("u'") ? 16 : 8;
-        if (parsed.ec == std::errc::result_out_of_range || (value >> bits) != 0) {
-            return "the escape sequence in character literal " + std::string{literal} +
-                " names a value that does not fit in its " + std::to_string(bits) +
-                "-bit code unit";
-        }
+    if (const auto bits = code_unit_bits(literal.substr(0, prefix));
+        bits != 0 && numeric_escape_too_large(literal, prefix + 1, bits)) {
+        return "the escape sequence in character literal " + std::string{literal} +
+            " names a value that does not fit in its " + std::to_string(bits) + "-bit code unit";
     }
     if ((prefix == 0 || literal.starts_with("u8")) &&
         (static_cast<unsigned char>(literal[prefix + 1]) >= 0x80 || named >= 0x80)) {
@@ -611,6 +620,26 @@ auto tokenize(const source_text& source, std::uint32_t begin_line,
         }
         const auto interpolations = detail::scan_interpolations(literal);
         const auto begin = source_of(0);
+        // A numeric escape outside the interpolations names a value that fits a code unit.
+        if (const auto bits = code_unit_bits(literal.substr(dollar, prefix));
+            bits != 0 && literal.substr(dollar + prefix).starts_with('"')) {
+            auto part = interpolations.parts.begin();
+            for (auto at = dollar + prefix + 1; at + 1 < literal.size(); ++at) {
+                if (part != interpolations.parts.end() && at == part->first) {
+                    at = part++->second;
+                }
+                else if (literal[at] == '\\') {
+                    if (numeric_escape_too_large(literal, at, bits)) {
+                        diagnostics->push_back({"lexer", diagnostic_severity::error,
+                            {position_after(line_starts, source_of(at)),
+                             position_after(line_starts, source_of(at + 2))},
+                            "a numeric escape sequence in this string literal names a value "
+                            "that does not fit in its " + std::to_string(bits) + "-bit code unit"});
+                    }
+                    ++at;
+                }
+            }
+        }
         auto word = begin;
         while (word > 0 && (detail::is_identifier_continue(data[word - 1]) ||
                             data[word - 1] == '.')) {

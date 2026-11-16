@@ -352,9 +352,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - A character literal whose universal character name names a code point that
   needs more than one code unit, such as `'\u00e9'` or `u'\U0001F600'`, is an
   error, as `'é'` is; upstream accepts it.
-- A character literal whose numeric escape names a value that does not fit
-  its code unit, such as `'\x100'`, `'\400'` or `u'\x10000'`, is an error;
-  upstream accepts it, and GCC truncates the value with a warning.
+- A character or string literal whose numeric escape names a value that does
+  not fit its code unit, such as `'\x100'`, `"\400"` or `u'\x10000'`, is an
+  error; upstream accepts it, and GCC truncates the value with a warning.
 - In a string interpolation's expression, outside its literals, a backslash
   before a character other than `"` and `\` is an error; upstream drops the
   backslash, so `(\n)$` reads the name `n`.
