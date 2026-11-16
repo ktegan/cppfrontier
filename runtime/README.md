@@ -40,7 +40,10 @@ Differences from upstream in `cpp2util.h`. The first twenty-two are collected in
   Nor does the general `as` construct `C{x}` from such an `x` that can hold
   a `C`, so `a as std::vector<std::any>` is the vector `a` holds, while `as`
   a type that a `std::optional` or `std::variant` cannot hold is the general
-  `as` where `C{x}` constructs it; upstream's call is ambiguous in both. Nor does `is` for `std::any` and `std::optional` (nor, for
+  `as` where `C{x}` constructs it; upstream's call is ambiguous in both.
+  A `std::optional` holds its value type and its bases, so `o as D` for a
+  class `D` derived from the value type fails as `o is D` does; upstream's
+  `static_cast`s the value to a `D`, which it never is. Nor does `is` for `std::any` and `std::optional` (nor, for
   `std::optional`, `is` a base of it), so `o is O` is the general `is`, statically true as for `std::variant` and every other type,
   also for an empty optional; upstream's is false.
 - `cmp_less` and its siblings take `zero`, which lowering emits for a literal

@@ -2047,9 +2047,8 @@ constexpr auto as() -> auto
     #define CPP2_SOURCE_LOCATION_NONE_AS
 #endif
 //  Whether `as<C>` of a `std::any`, `std::optional` or `std::variant` `x` can
-//  return a `C` it holds: any `C` of a `std::any`, the value type or a type it
-//  converts to by reference of a `std::optional`, and an alternative of a
-//  `std::variant`
+//  return a `C` it holds: any `C` of a `std::any`, the value type or a base of
+//  it of a `std::optional`, and an alternative of a `std::variant`
 template< typename C, typename X >
 constexpr bool can_hold_as = false;
 
@@ -2058,7 +2057,7 @@ constexpr bool can_hold_as<C, std::any> = true;
 
 template< typename C, typename T >
 constexpr bool can_hold_as<C, std::optional<T>> =
-    requires (T& t) { static_cast<C&>(t); };
+    std::is_same_v<std::remove_cv_t<C>, T> || std::is_base_of_v<std::remove_cv_t<C>, T>;
 
 template< typename C, typename... Ts >
 constexpr bool can_hold_as<C, std::variant<Ts...>> = (std::is_same_v<C, Ts> || ...);
@@ -2374,7 +2373,7 @@ template<typename T, specialization_of_template<std::optional> X>
               && (can_hold_as<T, std::remove_cvref_t<X>> || !requires (X&& x) { T{CPP2_FORWARD(x)}; }))
 constexpr auto as( X&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS ) -> decltype(auto) { 
     constness_like_t<T, X>* ptr = nullptr;
-    if constexpr (requires { static_cast<constness_like_t<T, X>&>(*x); }) {
+    if constexpr (can_hold_as<T, std::remove_cvref_t<X>>) {
         if (x.has_value()) {
             ptr = &static_cast<constness_like_t<T, X>&>(*x);
         }
