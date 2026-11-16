@@ -4301,6 +4301,16 @@ TEST_CASE("a type moves ahead out of a #pragma push region but not past another 
         "Inner: type = { public c: char = 'a'; public x: int = 1; }\n");
     INFO(pragma);
     CHECK(pragma.find("#pragma pack(1)") < pragma.find("struct Inner {"));
+    // Nor past a Cpp1 line that applies one by the `_Pragma` operator, also
+    // through a macro.
+    for (const auto* line : {"_Pragma(\"pack(1)\")\n", "PACK\n"}) {
+        const auto operator_line = last_use_output(
+            std::string{"#define PACK _Pragma(\"pack(1)\")\n"
+                        "Outer: type = { public i: Inner = (); }\n"} +
+            line + "Inner: type = { public c: char = 'a'; public x: int = 1; }\n");
+        INFO(operator_line);
+        CHECK(operator_line.find(line) < operator_line.find("struct Inner {"));
+    }
 }
 
 TEST_CASE("only the declarations in a GCC push_options or visibility push region are in it",
