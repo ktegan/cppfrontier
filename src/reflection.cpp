@@ -3506,14 +3506,15 @@ auto qualify_names(const std::string& text, const std::vector<const ir_declarati
         // Whether `block` declares the name, or a using-declaration in it
         // names it, or a using-directive in it names a namespace declared
         // beside it that does, as qualified lookup in the block's namespace
-        // finds each of these.
+        // finds each of these. A constructor, named like its type, does not
+        // declare the type's name, which the enclosing scope declares.
         const auto declares = [&](const auto& self, const ir_declaration* block,
                                   const std::vector<const ir_declaration*>& siblings,
                                   int depth) -> bool {
             return std::any_of(block->members.begin(), block->members.end(),
                                [&](const ir_declaration& member) {
                 if (member.kind != declaration_kind::using_declaration) {
-                    return member.name == token.text;
+                    return member.name == token.text && !is_constructor(member);
                 }
                 if (member.using_name.ends_with("::" + token.text)) return true;
                 const auto nominated = member.using_name.substr(
