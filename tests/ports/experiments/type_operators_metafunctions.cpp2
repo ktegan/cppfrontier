@@ -1,7 +1,8 @@
 // Experiment type-operators (docs/EXPERIMENTS.md) with metafunctions: the code
 // @trait, @given, @union, @adt and @newtype generate follows the experiment, so
 // a union type works in what they declare. A template @union's dependent
-// alternative, `C::value_type`, is named `typename` in its storage.
+// alternative, `C::value_type`, is named `typename` in its storage. The type of
+// a @given or an @impl marker may be a union type.
 // flags: -experiment=type-operators -experiment=given -experiment=adt -experiment=newtype
 Tr: @trait type = { get: (this) -> int | std::string; ref: (inout this) -> forward *int | long; cref: (inout this) -> forward int | long; }
 S: type = {
@@ -19,6 +20,10 @@ G: @given<Tr, int> type = {
 U: @union type = { a: int | std::string; b: double; }
 Shape: @adt type = { Pt: (v: int | double); Box: (w: *int | long); }
 Id: @newtype<int | std::string> type = { }
+Name: @trait type = { name: (this) -> std::string; }
+NameV: @given<Name, int | std::string> type = { name: (x: int | std::string) -> std::string = "v"; }
+name: (x: long | double) -> std::string = "w";
+NameW: @impl<Name, long | double> type = { }
 TU: @union <C> type = { a: C::value_type; b: int | C::value_type; }
 use: <T: Tr> (inout x: T) = { std::cout << (x.get() is int) << (x.ref() is long) << (x.cref() is long) << " "; }
 main: () = {
@@ -29,5 +34,7 @@ main: () = {
   std::cout << ((n as std::variant<int, std::string>) is std::string) << " ";
   sh: Shape = Shape::Pt(1.5);
   std::cout << (sh.as_Pt().v is double) << " ";
-  tu: TU<std::vector<char>> = (); tu.set_a('c'); std::cout << tu.a() << "\n";
+  tu: TU<std::vector<char>> = (); tu.set_a('c'); std::cout << tu.a() << " ";
+  v: int | std::string = 1; d: dyn_Name = v; w: long | double = 2.0;
+  std::cout << d.name() << w.name() << "\n";
 }

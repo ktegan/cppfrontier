@@ -233,7 +233,8 @@ Diagnostics:
   from, or a defer body passes on a value declared outside it without
   `move`.
 - `linear-consumed-twice`: a consumption after one on every path, or
-  after one on some path ("may have been consumed").
+  after one on some path ("may have been consumed"), or one in the guard
+  or value of a for-comprehension, which are evaluated once per element.
 - `use-after-move`, `move-in-loop`: as in `use-after-move`, for a followed
   value.
 

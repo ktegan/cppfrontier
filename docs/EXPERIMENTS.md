@@ -256,7 +256,8 @@ entry here is the reference for its exact rules and implementation.
   `operator*` at namespace scope after the outermost enclosing type, found by
   argument-dependent lookup (so a nested quantity must not be private or
   protected, or be in a template type, `quantity-scope`) and the ratio of two
-  quantities. `@unit<U, L, M,
+  quantities, each operator computing its result by a compound assignment to
+  a `U`. `@unit<U, L, M,
   T, ...>` makes the type an alias of `cpp2::quantity<U, cpp2::dims<...>>`
   from `runtime/cpp2units.h`, where `*` and `/` add and subtract exponents; a
   unit is its dimensions, so two non-template `@unit` types with the same
@@ -300,8 +301,10 @@ entry here is the reference for its exact rules and implementation.
   an operator or special member, a forwarding function with the same name,
   template parameters, parameters and return form that calls
   `this.member.f<Ts>(args...)`, as ordinary IR members. Names in its
-  parameter types, return type and default values that name a type,
-  namespace or alias declared in the member type's scopes, or a name a
+  parameter types, return type, default values, template parameters and
+  `requires` clause that name a declaration
+  of the member type's scopes (a type, namespace, alias, object or
+  function), other than the function's own parameters, or a name a
   using-declaration there declares or a using-directive there brings from a
   namespace declared beside it, are qualified from
   the global namespace (`::lib::Counter::Kind`), and named return values
@@ -311,7 +314,8 @@ entry here is the reference for its exact rules and implementation.
   `delegate-ambiguous`. The member's type must be a non-template type of this
   translation unit, or an alias or using-declaration of one, as Cpp1 lookup
   finds it (`delegate-unknown-type`,
-  `delegate-template-type`).
+  `delegate-template-type`); its metafunctions are applied first, so the
+  functions they generate are forwarded wherever it is declared.
   Touches `src/reflection.cpp` (`apply_delegate`).
 - [`use-after-move`](experiments/use-after-move.md) (none): a flow analysis beside definite initialization in
   `analyze_safety` follows explicit moves (`move x` arguments) of locals,
@@ -324,7 +328,9 @@ entry here is the reference for its exact rules and implementation.
   `use-after-move`, since the order of evaluation is unspecified. A loop is
   analyzed again from the join of the states reaching it and its next
   iteration: a use found there of a move made inside the loop is
-  `move-in-loop`, and after the loop the name may have been moved. A path
+  `move-in-loop`, and after the loop the name may have been moved; a move
+  in the guard or value of a for-comprehension of a name declared outside
+  it is `move-in-loop` too. A path
   that leaves (`return`, `break`, `continue`, `throw`, and the early return
   of a hoisted `?`) does not reach the code after its statement; returning
   reads the named return values and what the postconditions mention. Inspect alternatives are separate paths,
@@ -462,7 +468,8 @@ entry here is the reference for its exact rules and implementation.
   the experiment the operators stay Cpp1 text. Not covered: operators in
   expressions (`x is (A | B)`, `as` targets), where `|` and `&` keep their
   meaning. Code a metafunction generates is parsed with the same
-  experiments, so its members may have union types. Touches
+  experiments, so its members may have union types, as may the type of a
+  `@given` or an `@impl` marker. Touches
   `src/type_model.cpp` (`union_type`, `intersection_type`,
   `type_parse_options`), the parser (`type_end`, `syntax_type`,
   `template_parameters`, type aliases), `ast.hpp`

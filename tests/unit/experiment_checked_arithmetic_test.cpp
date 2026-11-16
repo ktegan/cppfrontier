@@ -190,11 +190,11 @@ TEST_CASE("a data member declared with an integer type is a known integer",
                              "cpp2::checked_sub_assign((*this).x, 2);",
                              "{ return cpp2::checked_mul((*this).x, that.x); }",
                              "{ return (*this).d + 1; }", "s += e;",
-                             "Meters(cpp2::checked_add(value, that.value))",
-                             "Meters(cpp2::checked_sub(value, that.value))",
                              "cpp2::checked_add_assign(value, that.value);",
                              "cpp2::checked_sub_assign(value, that.value);",
-                             "Meters(cpp2::checked_mul(value, k))"}) {
+                             "cpp2::checked_mul_assign(value, k);",
+                             "cpp2::checked_div_assign(r, CPP2_ASSERT_NOT_ZERO(CPP2_TYPEOF(r),"
+                             "that.value));"}) {
         CAPTURE(text);
         CHECK(cpp1.find(text) != std::string::npos);
     }
