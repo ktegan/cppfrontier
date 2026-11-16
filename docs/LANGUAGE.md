@@ -1251,7 +1251,7 @@ leaves open.
   (`m(cpp2::impl::braced<M>(v))`, a generated copy `m(that.m)` or
   `B(static_cast<B const&>(that))`), a base an assignment sets from `(v)`
   (`B::operator=(cpp2::impl::braced<B>(v))`), an assignment `w = (v)` to a
-  local, parameter or member declared `w: T`, a default
+  local, parameter or member declared `w: T`, as `w` or `this.w`, a default
   argument, a returned `(v)` and `:T = v`, where `T`, possibly `const`, may
   have an initializer_list constructor: a class template's specialization
   such as `std::vector<T>`, a type of this translation unit that declares
