@@ -1794,8 +1794,11 @@ auto check_generated_assignment(const ir_program& program, const alias_names& al
             const auto& metafunction = !function.generated_by.empty() ? function.generated_by
                                                                       : from->generated_by;
             origin = " that @" + metafunction + " generates";
-            hint = " - @copy_constructible generates the copy and move constructors without "
-                   "the assignments";
+            hint = metafunction == "linear"
+                ? " - write that assignment, which may leave " + name + " as it is with '" +
+                    object->name + " = _;'"
+                : " - @copy_constructible generates the copy and move constructors without "
+                  "the assignments";
         }
         else if (!function.is_generated) {
             origin = " at " + std::to_string(function.span.begin.line) + ":" +

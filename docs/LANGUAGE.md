@@ -490,9 +490,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   by default, from `that` or its default initializer. To do without it: beside
   `(out this, that)` write `(out this, move that) = { }`, which keeps the
   type unassignable; instead of `@value` use `@copy_constructible`; in a
-  written assignment, or one that a move assignment is generated from,
-  leave the member with `m = _;`; a converting constructor's assignment can only be
-  written explicitly.
+  `@linear` type write the move assignment; in a written assignment, or one
+  that a move assignment is generated from, leave the member with `m = _;`;
+  a converting constructor's assignment can only be written explicitly.
 
 ## Functions and parameters
 
