@@ -6092,7 +6092,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     };
     // Whether a Cpp1 line or directive from line `from` to before `to` that
     // `to` may be compiled with may declare or include what `declaration`
-    // names: a word of such a line other than `std` and Cpp1 keywords, or,
+    // names other than its parameters: a word of such a line other than `std` and Cpp1 keywords, or,
     // after an `#include` or import there, any name not declared in Cpp2. A
     // move `crosses_directive` blocks counts too.
     const auto cpp1_between = [&](std::uint32_t from, std::uint32_t to,
@@ -6102,8 +6102,12 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             return line >= from && line < to && !excludes(line, to);
         };
         const auto included = std::ranges::any_of(include_lines, within);
+        auto own = std::set<std::string>{};
+        for (const auto& parameter : declaration.template_parameters) own.insert(parameter.name);
+        for (const auto& parameter : declaration.parameters) own.insert(parameter.name);
+        for (const auto& named : declaration.named_returns) own.insert(named.value.name);
         return names_any(declaration, [&](const std::string& part) {
-            if (cpp2_names.contains(part) || is_cpp1_reserved_name(part) ||
+            if (cpp2_names.contains(part) || own.contains(part) || is_cpp1_reserved_name(part) ||
                 is_fundamental_type_keyword(part)) {
                 return false;
             }

@@ -94,7 +94,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   directive that may declare it, other than one in another branch of an
   `#if` group that holds the declaration, which is not compiled with it: one holding a word it names other than
   `std` and Cpp1 keywords, or an `#include` or import when it names anything
-  not declared in Cpp2, as for a function declaration (see "Mixed Cpp1/Cpp2
+  not declared in Cpp2 (its own parameters are), as for a function declaration (see "Mixed Cpp1/Cpp2
   files" in UPSTREAM_AUDIT.md), a `#pragma` other than the directives of a
   push region, which may change how what follows it is compiled, or, when a
   branch of an `#if` or a `#pragma` push region (see "Conditional regions")
