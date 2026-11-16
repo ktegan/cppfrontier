@@ -1274,7 +1274,8 @@ leaves open.
   reference), or an alias of one of these. A reference `T` (a Cpp1 alias
   template) binds only an lvalue there, as a temporary would not outlive the
   call. Any other type keeps `T{v}`, as does a constant value, a literal, a
-  `sizeof`, `sizeof...` or `alignof`, or binary operators applied to these,
+  `sizeof`, `sizeof...` or `alignof`, a name of an object declared with `==`
+  or of a value template parameter, or binary operators applied to these,
   which does not narrow where its value fits `T`, a grouped list
   `((a, b))` and a pack expansion `(xs...)`: an arithmetic type, a pointer,
   a reference, another type of this translation unit (whose private
