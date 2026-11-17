@@ -1,5 +1,6 @@
 // Source: objects.md "Guaranteed initialization": the first assignment of a
-// constant, a literal, `sizeof` or `sizeof...`, to a deferred local, an
+// constant, a literal, `sizeof`, `sizeof...` or an object declared with
+// `==`, to a deferred local, an
 // `out` parameter or a named return value of a type template parameter
 // constructs it as `T{x}` at the assignment, which does not narrow where the
 // value fits, so each compiles for `T = short`, as it does for a local
@@ -8,6 +9,8 @@
 #include <string>
 #include <vector>
 set: <T> (out x: T) = { x = 7; }
+nine: int == 9;
+set_nine: <T> (out x: T) = { x = nine; }
 named: <T> () -> (r: T) = { r = sizeof(int); }
 local: <T, Ts...: type> (xs...: Ts) -> T = {
     a: T;
@@ -21,8 +24,10 @@ main: () = {
     set(out s);
     v: std::vector<int>;
     set(out v);
+    n: short;
+    set_nine(out n);
     t: std::string;
     t = "text";
     std::cout << s << " " << named<short>() << " " << local<short>(1, 2, 3) << " ";
-    std::cout << v.size() << v[0] << " " << t << "\n";
+    std::cout << v.size() << v[0] << " " << t << " " << n << "\n";
 }
