@@ -445,6 +445,28 @@ auto add_held_type_names(const type_id& type, std::set<std::string>& names,
     }
 }
 
+// The names in `type`, but those it only points to, by `*T` or a standard
+// smart pointer, which an object of `type` may hold while they are incomplete.
+auto add_unpointed_names(const type_id& type, std::set<std::string>& names) -> void {
+    if (type.kind == type_kind::pointer) return;
+    if (type.kind == type_kind::name) {
+        if (type.components.size() == 2 && type.components.front().identifier == "std" &&
+            std::set<std::string_view>{"unique_ptr", "shared_ptr", "weak_ptr"}.contains(
+                type.components.back().identifier)) {
+            return;
+        }
+        for (const auto& component : type.components) {
+            names.insert(component.identifier);
+            for (const auto& argument : component.arguments) add_unpointed_names(argument, names);
+        }
+    }
+    if (type.kind == type_kind::decltype_of || type.kind == type_kind::expression ||
+        type.kind == type_kind::cpp1) {
+        detail::for_each_word(type.text, [&](std::string_view word) { names.emplace(word); });
+    }
+    for (const auto& child : type.children) add_unpointed_names(child, names);
+}
+
 // For each type alias of the program being lowered on this thread, by name,
 // the first names of the types it holds whole, through other aliases too.
 thread_local const std::map<std::string, std::set<std::string>, std::less<>>* program_alias_types =
@@ -7163,9 +7185,24 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                         });
                     }
                     if (is_type(member)) return inner(inner, member, name);
-                    return names_any(member, [&](const std::string& part) {
+                    const auto needs = [&](std::string_view part) {
                         return part == name || alias_types(part).contains(name);
-                    });
+                    };
+                    // A data member may point to it.
+                    if (member.kind == declaration_kind::object && member.alias.empty()) {
+                        auto used = std::set<std::string>{};
+                        add_unpointed_names(member.type, used);
+                        add_identifiers(member.body.tree().tokens, used);
+                        return std::ranges::any_of(used, [&](std::string_view text) {
+                            for (std::size_t begin = 0; begin < text.size();) {
+                                const auto end = std::min(text.find("::", begin), text.size());
+                                if (needs(text.substr(begin, end - begin))) return true;
+                                begin = end + 2;
+                            }
+                            return false;
+                        });
+                    }
+                    return names_any(member, needs);
                 });
             };
             const auto names_holder = [&](const ir_declaration* other) {
