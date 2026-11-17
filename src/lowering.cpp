@@ -1952,14 +1952,11 @@ auto render_statement_text(const statement& statement, line_text& output, int de
                 : block_options.scopes->at(parameter);
             auto value = parameter.value;
             value.type = with_declared_types(std::move(value.type), options_at(block_options, point));
-            const auto owns = value.passing == passing_style::move ||
-                value.passing == passing_style::forward;
-            const auto constructs = (value.passing == passing_style::in ||
-                                     (owns && !has_deduced_type(value.type))) &&
-                !value.type.is_wildcard() && parameter.initializer.source().starts_with('(');
+            const auto constructs = constructs_from_list(parameter);
             const auto declarator = constructs
                 ? std::string{parameter_unused_prefix(value)} + render_cpp1_type(value.type) +
-                    (owns ? " " : " const ") + render_parameter_name(value, 1)
+                    (value.passing == passing_style::in ? " const " : " ") +
+                    render_parameter_name(value, 1)
                 : render_range_parameter(value);
             place_on_line(expression_options, output, statement, value.name_span.begin.line);
             // A deduced, constructed or `copy` parameter is an object declared

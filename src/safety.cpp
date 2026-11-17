@@ -3712,14 +3712,23 @@ private:
     [[nodiscard]] auto moves_object(const use_site& use) const -> bool {
         if (candidate_->kind == last_use_kind::move) return true;
         if (candidate_->kind == last_use_kind::forward) {
-            // A `forward` parameter is a reference, which binds as it was passed.
+            // A `forward` parameter is a reference, which binds as it was
+            // passed, unless it is a statement parameter constructed from a list.
             const auto* parameter = use.target->declared_parameter;
+            const auto* declaring = use.target->declaring_statement;
+            const auto constructed = [&] {
+                if (declaring == nullptr || declaring->kind != statement_kind::block) return false;
+                const auto& parameters = declaring->as<statement::block_form>().parameters;
+                return std::ranges::any_of(parameters, [&](const initialized_parameter& value) {
+                    return &value.value == parameter && constructs_from_list(value);
+                });
+            };
             if (use.target != candidate_->target ||
-                (parameter != nullptr && parameter->passing == passing_style::forward)) {
+                (parameter != nullptr && parameter->passing == passing_style::forward &&
+                 !constructed())) {
                 return false;
             }
             // A destructured name has its element's type, which may be a reference.
-            const auto* declaring = use.target->declaring_statement;
             if (declaring != nullptr &&
                 declaring->kind == statement_kind::destructuring_statement) {
                 const auto known = callees_.types().type_of(*use.target);
