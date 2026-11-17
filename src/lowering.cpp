@@ -6712,6 +6712,12 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             // such as `cpp2::impl::in`, which no declaration names.
             auto runtime = false;
             for (std::size_t at = 0; at < text.size();) {
+                // A literal or comment names nothing.
+                if (const auto lexeme = detail::lexeme_at(text, at);
+                    lexeme.kind != detail::lexeme_kind::none) {
+                    at = std::max(lexeme.end, at + 1);
+                    continue;
+                }
                 const auto first = static_cast<unsigned char>(text[at]);
                 if (!std::isalnum(first) && first != '_') {
                     ++at;
