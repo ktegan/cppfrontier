@@ -1,0 +1,12 @@
+// Source: expressions.md "as": `x as T` converts to a type `T`, so a literal
+// or a parenthesized expression after `as` is an error. A function type, whose
+// parameters are parenthesized, is a type.
+// expect-error: 'as' needs a type, but this is a value
+// expect-error: the type after 'as' is not parenthesized
+S: @struct type = { v: int = 0; }
+main: () = {
+    x := 5;
+    a := x as 5;
+    b := x as (S);
+    std::cout << a << b.v << (x as i64) << "\n";
+}

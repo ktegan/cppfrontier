@@ -374,7 +374,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   operator constraint `_ is C` applies only to a whole `_`. The type-id after
   `as` or `is` names a type, so a `_` or `auto` in it, as in `x as _`,
   `x as *_` or `x is std::vector<_>`, is `deduced-type-operand`; only a whole
-  `is _` matches anything.
+  `is _` matches anything. A literal or a parenthesized expression after
+  `as`, as in `x as 5` or `x as (T)`, is `value-after-as`, as upstream.
 - **Every type position is checked alike**: a declared type, an alias's
   value, a typed value `:T = v` and an inspect's result type `-> T {`.
 - **No Cpp1 references.** A written `T&` or `T&&` in a type, a type
