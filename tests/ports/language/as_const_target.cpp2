@@ -1,0 +1,22 @@
+// Source: expressions.md "as": `x as const T` of a `std::any`, `std::variant`
+// or `std::optional` `x` is the `T` it holds, as `x as T` is, whether `x` is
+// const or not. Upstream's `a as const int` does not compile for an `a` that
+// is not const, and its `v as const int` never finds the `int` alternative.
+#include <any>
+#include <iostream>
+#include <optional>
+#include <variant>
+throws: (copy f) -> bool = {
+    try { f(); } catch (_: std::exception) { return true; }
+    return false;
+}
+main: () = {
+    a: std::any = 1;
+    ca: const std::any = 2;
+    v: std::variant<int, std::string> = 3;
+    cv: const std::variant<int, std::string> = 4;
+    o: std::optional<int> = 5;
+    std::cout << (a as const int) << (ca as const int) << (v as const int)
+              << (cv as const int) << (o as const int)
+              << throws(:() = { _ = v$ as const std::string; }) << "\n";
+}

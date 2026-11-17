@@ -1,0 +1,14 @@
+// Source: expressions.md "is": `x is (v)` is a value query. A `std::variant`
+// compares its held alternative with `v`, and a `v` of the variant's own type
+// with the whole variant, `x == v`; upstream's compares the alternative with
+// the variant, which never matches.
+#include <iostream>
+#include <string>
+#include <variant>
+main: () = {
+    v: std::variant<int, std::string> = 3;
+    w: std::variant<int, std::string> = 3;
+    s: std::variant<int, std::string> = "3";
+    std::cout << (v is (w)) << (v is (s)) << (v is (3)) << (s is ("3")) << " "
+              << inspect v -> int { is (s) = 2; is (w) = 1; is _ = 0; } << "\n";
+}

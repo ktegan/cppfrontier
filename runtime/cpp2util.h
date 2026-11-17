@@ -2048,7 +2048,8 @@ constexpr auto as() -> auto
 #endif
 //  Whether `as<C>` of a `std::any`, `std::optional` or `std::variant` `x` can
 //  return a `C` it holds: any `C` of a `std::any`, the value type or a base of
-//  it of a `std::optional`, and an alternative of a `std::variant`
+//  it of a `std::optional`, and an alternative of a `std::variant`, whatever
+//  the cv-qualifiers of `C`
 template< typename C, typename X >
 constexpr bool can_hold_as = false;
 
@@ -2059,8 +2060,19 @@ template< typename C, typename T >
 constexpr bool can_hold_as<C, std::optional<T>> =
     std::is_same_v<std::remove_cv_t<C>, T> || std::is_base_of_v<std::remove_cv_t<C>, T>;
 
+//  Whether `as<C>` of a `std::optional` `x` of a pointer returns its value
+//  converted to `C`, a pointer to a base of its pointee
+template< typename C, typename X >
+constexpr bool optional_pointer_upcast = false;
+
+template< typename C, typename T >
+constexpr bool optional_pointer_upcast<C, std::optional<T>> =
+    std::is_pointer_v<C> && std::is_pointer_v<T> && !std::is_same_v<std::remove_cv_t<C>, T>
+    && std::is_base_of_v<std::remove_cv_t<std::remove_pointer_t<C>>, std::remove_cv_t<std::remove_pointer_t<T>>>
+    && std::is_convertible_v<T, C>;
+
 template< typename C, typename... Ts >
-constexpr bool can_hold_as<C, std::variant<Ts...>> = (std::is_same_v<C, Ts> || ...);
+constexpr bool can_hold_as<C, std::variant<Ts...>> = (std::is_same_v<std::remove_cv_t<C>, Ts> || ...);
 
 template< typename C >
 constexpr auto as(auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS) -> decltype(auto)
@@ -2192,16 +2204,22 @@ constexpr auto is( X const& x ) -> auto
 template <specialization_of_template<std::variant> X>
 constexpr auto is( X const& x, auto&& value ) -> bool
 {
-    return type_find_if(x, [&]<typename It>(It const&) -> bool {
-        if (x.index() == It::index) {
-            if constexpr (valid_predicate<decltype(value), decltype(std::get<It::index>(x))>) {
-                return value(std::get<It::index>(x));
-            } else if constexpr ( requires { bool{std::get<It::index>(x) == value}; }  ) {
-                return std::get<It::index>(x) == value;
+    //  A value of the variant's own type compares as `x == value`
+    if constexpr (requires{ bool{ x == value }; }) {
+        return x == value;
+    }
+    else {
+        return type_find_if(x, [&]<typename It>(It const&) -> bool {
+            if (x.index() == It::index) {
+                if constexpr (valid_predicate<decltype(value), decltype(std::get<It::index>(x))>) {
+                    return value(std::get<It::index>(x));
+                } else if constexpr ( requires { bool{std::get<It::index>(x) == value}; }  ) {
+                    return std::get<It::index>(x) == value;
+                }
             }
-        }
-        return false;
-    }) != std::variant_npos;
+            return false;
+        }) != std::variant_npos;
+    }
 }
 
 //  `as` the variant type itself is the general `as`, as for std::any and std::optional,
@@ -2213,7 +2231,7 @@ auto as(X&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS) -> decltype(auto)
 {
     constness_like_t<C, decltype(x)>* ptr = nullptr;
     type_find_if(CPP2_FORWARD(x), [&]<typename It>(It const&) -> bool {
-        if constexpr (std::is_same_v< typename It::type, C >) { if (CPP2_FORWARD(x).index() ==  It::index) { ptr = &std::get<It::index>(x); return true; } }; 
+        if constexpr (std::is_same_v< typename It::type, std::remove_cv_t<C> >) { if (CPP2_FORWARD(x).index() ==  It::index) { ptr = &std::get<It::index>(x); return true; } }; 
         return false;
     });
     if (!ptr) { Throw( std::bad_variant_access(), "'as' cast failed for 'variant'" CPP2_SOURCE_LOCATION_ARG_AS); }
@@ -2326,7 +2344,7 @@ constexpr auto is( std::any const& x, auto&& value ) -> bool
 template<typename T, same_type_as<std::any> X>
     requires (!std::is_same_v<T, std::any>)
 constexpr auto as( X && x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS ) -> decltype(auto) {
-    constness_like_t<T, X>* ptr = std::any_cast<T>( &x );
+    constness_like_t<T, X>* ptr = std::any_cast<std::remove_cv_t<T>>( &x );
     if (!ptr) { Throw( std::bad_any_cast(), "'as' cast failed for 'std::any'" CPP2_SOURCE_LOCATION_ARG_AS); }
     return cpp2::forward_like<X>(*ptr);
 }
@@ -2344,8 +2362,7 @@ constexpr auto is( X const& x ) -> bool {
     if (!x.has_value()) {
         return std::same_as<T, empty>;
     }
-    return std::same_as<T, typename X::value_type> 
-        || std::derived_from<std::remove_pointer_t<typename X::value_type>, std::remove_pointer_t<T>>;
+    return can_hold_as<T, X> || optional_pointer_upcast<T, X>;
 }
 
 //  is Value
@@ -2358,9 +2375,9 @@ constexpr auto is( std::optional<T> const& x, auto&& value ) -> bool
         return value(x);
     }
 
-    //  Value case
-    else if constexpr (requires{ bool{ x.value() == value }; }) {
-        return x.has_value() && x.value() == value;
+    //  Value case: `x == value`, as for other types, so an empty `x` is `std::nullopt`
+    else if constexpr (requires{ bool{ x == value }; }) {
+        return x == value;
     }
     return false;
 }
@@ -2372,14 +2389,20 @@ template<typename T, specialization_of_template<std::optional> X>
     requires (!std::is_same_v<T, std::remove_cvref_t<X>>
               && (can_hold_as<T, std::remove_cvref_t<X>> || !requires (X&& x) { T{CPP2_FORWARD(x)}; }))
 constexpr auto as( X&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS ) -> decltype(auto) { 
-    constness_like_t<T, X>* ptr = nullptr;
-    if constexpr (can_hold_as<T, std::remove_cvref_t<X>>) {
-        if (x.has_value()) {
-            ptr = &static_cast<constness_like_t<T, X>&>(*x);
-        }
+    if constexpr (optional_pointer_upcast<T, std::remove_cvref_t<X>>) {
+        if (!x.has_value()) { Throw( std::bad_optional_access(), "'as' cast failed for 'std::optional'" CPP2_SOURCE_LOCATION_ARG_AS); }
+        return static_cast<T>(*x);
     }
-    if (!ptr) { Throw( std::bad_optional_access(), "'as' cast failed for 'std::optional'" CPP2_SOURCE_LOCATION_ARG_AS); }
-    return cpp2::forward_like<X>(*ptr);
+    else {
+        constness_like_t<T, X>* ptr = nullptr;
+        if constexpr (can_hold_as<T, std::remove_cvref_t<X>>) {
+            if (x.has_value()) {
+                ptr = &static_cast<constness_like_t<T, X>&>(*x);
+            }
+        }
+        if (!ptr) { Throw( std::bad_optional_access(), "'as' cast failed for 'std::optional'" CPP2_SOURCE_LOCATION_ARG_AS); }
+        return cpp2::forward_like<X>(*ptr);
+    }
 }
 
 
@@ -2431,9 +2454,10 @@ constexpr auto is(std::expected<T, U> const& x, auto&& value) -> bool
         return false;
     }
 
-    //  Value case
-    else if constexpr (requires{ bool{ x.value() == value }; }) {
-        return x.has_value() && x.value() == value;
+    //  Value case: `x == value`, as for other types, so an `x` holding an
+    //  error `e` is `std::unexpected(e)`
+    else if constexpr (requires{ bool{ x == value }; }) {
+        return x == value;
     }
     else {
         return false;

@@ -374,7 +374,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   operator constraint `_ is C` applies only to a whole `_`. The type-id after
   `as` or `is` names a type, so a `_` or `auto` in it, as in `x as _`,
   `x as *_` or `x is std::vector<_>`, is `deduced-type-operand`; only a whole
-  `is _` matches anything.
+  `is _` matches anything. A literal or a parenthesized expression after
+  `as`, as in `x as 5` or `x as (T)`, is `value-after-as`, as upstream.
 - **Every type position is checked alike**: a declared type, an alias's
   value, a typed value `:T = v` and an inspect's result type `-> T {`.
 - **No Cpp1 references.** A written `T&` or `T&&` in a type, a type
@@ -907,7 +908,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   with `-`, `+` or `!` are values; anything else is a type-id, so a variable
   is parenthesized, `x is (y)`: a name after `is` that names an object, a
   parameter, a value template parameter, an enumerator or a function
-  declared here is `value-after-is`.
+  declared here is `value-after-is`, and a parenthesized type that is
+  visibly one, `x is (T)`, is `type-as-operand`, as `x is (int)` is.
   The value is one prefix expression, like the
   operands of binary operators, so `x is 1 + 1` is `(x is 1) + 1` and
   `x is 1 && y is 2` is two tests. Upstream takes the rest of the expression
@@ -932,7 +934,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   or predicate after `is`, as in `T is 0` or `is (0) = ...`, also after `|`,
   is `type-subject-value`, and so is a binding or destructuring of the
   `patterns` experiment, `is int as v` or `is (a, b)`, since a type has no
-  value. Any other subject is a value.
+  value, as is such a type before `as`, `T as U`. Any other subject is a
+  value.
 - **`inspect` result type.** Each alternative's value initializes the
   result type `T` as `:T = value` does (expressions.md), `T{value}` or
   `cpp2::impl::braced<T>(value)` (see "One initializer"), so explicit
