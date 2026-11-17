@@ -1185,8 +1185,9 @@ leaves open.
   virtual function, which has no ref-qualifier, as `grow(x)` for
   `grow: (inout s: std::string)`, the call is `inout-last-use`, which
   names the fix (also for a name whose last use forwards it, such as a
-  `std::string` local, unless its type is visibly a reference, a type
-  parameter or a member type of a specialization, which may be one), unless a Cpp1 line or directive holds the function's name,
+  `std::string` local, unless it is a `forward` parameter, or its type is
+  visibly a reference, a type parameter or a member type of a
+  specialization, which may be one), unless a Cpp1 line or directive holds the function's name,
   which may declare an overload that takes the moved argument. When ordinary
   lookup finds only namespace functions, or none, argument-dependent lookup
   adds the functions of that name of the namespace of each argument's type,

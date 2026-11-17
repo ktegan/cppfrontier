@@ -3587,7 +3587,10 @@ private:
     [[nodiscard]] auto moves_object(const use_site& use) const -> bool {
         if (candidate_->kind == last_use_kind::move) return true;
         if (candidate_->kind == last_use_kind::forward) {
+            // A `forward` parameter is a reference, which binds as it was passed.
+            const auto* parameter = use.target->declared_parameter;
             return use.target == candidate_->target &&
+                (parameter == nullptr || parameter->passing != passing_style::forward) &&
                 forwards_object(use.target->type, {use.target->scope, use.target->ordinal});
         }
         if (candidate_->kind != last_use_kind::this_member) return false;
