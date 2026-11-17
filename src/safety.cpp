@@ -4,6 +4,7 @@
 #include "cpp1_text.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <array>
 #include <functional>
 #include <limits>
@@ -4532,11 +4533,11 @@ auto integer_signedness(const type_id& type) -> std::optional<bool> {
 // experiment `newtype`, also `x as T` from one distinct value type to another.
 class comparison_checker final {
 public:
-    comparison_checker(const scope_model& scopes, bool check_signedness,
+    comparison_checker(const known_types& types, bool check_signedness,
                        const experiment_set& experiments,
                        const std::map<symbol_id, std::string>& distinct_types,
                        std::vector<diagnostic>& diagnostics)
-        : scopes_{scopes}, check_signedness_{check_signedness},
+        : types_{types}, scopes_{types.scopes()}, check_signedness_{check_signedness},
           literals_either_sign_{experiments.enabled("nonnegative-literal-comparisons")},
           distinct_types_{distinct_types}, diagnostics_{diagnostics} {}
 
@@ -4554,9 +4555,9 @@ public:
 private:
     auto signedness(const expression_text& text, const expression& node, scope_point point) const
         -> std::optional<bool> {
-        if (node.last != node.first + 1) return std::nullopt;
         const auto& value = text.tokens[node.first];
-        if (node.kind == expression_kind::literal && value.kind == expression_token_kind::number) {
+        if (node.kind == expression_kind::literal && node.last == node.first + 1 &&
+            value.kind == expression_token_kind::number) {
             const auto& digits = value.text;
             // A floating or user-defined literal is not an integer literal.
             const auto suffix = detail::integer_literal_suffix(digits);
@@ -4568,18 +4569,9 @@ private:
             if (literals_either_sign_) return std::nullopt;
             return true;
         }
-        if (node.kind != expression_kind::name || value.kind != expression_token_kind::identifier ||
-            !point.valid()) {
-            return std::nullopt;
-        }
-        using kind = scope_model::entry_kind;
-        const auto* found = scopes_.lookup(value.text, point);
-        if (found != nullptr) found = scopes_.resolve(*found);
-        if (found == nullptr || (found->kind != kind::object && found->kind != kind::parameter &&
-                                 found->kind != kind::statement_parameter)) {
-            return std::nullopt;
-        }
-        return integer_signedness(found->type);
+        const auto type = types_.type_of(text, node, point);
+        if (!type) return std::nullopt;
+        return integer_signedness(unaliased(type->type, scopes_, type->point));
     }
 
     auto check(const expression_text& text, const expression& node, source_span span,
@@ -4775,16 +4767,26 @@ private:
             has_underlying(*source, *target) || has_underlying(*target, *source)) {
             return;
         }
-        const auto written = [&](const expression& part) {
-            auto result = std::string{};
-            for (auto index = part.first; index < part.last; ++index) result += text.tokens[index].text;
-            return result;
-        };
         diagnostics_.push_back({"newtype-conversion", diagnostic_severity::error, span,
             "no conversion between distinct types " + source->name + " and " + target->name +
-            " - convert through the underlying type, as in '(" + written(node.children[0]) +
+            " - convert through the underlying type, as in '(" + spelled(text, node.children[0]) +
             " as " + distinct_types_.find(source->symbol)->second + ") as " +
-            written(node.children[1]) + "'"});
+            spelled(text, node.children[1]) + "'"});
+    }
+
+    static auto spelled(const expression_text& text, const expression& node) -> std::string {
+        auto result = std::string{};
+        const auto word = [](char value) {
+            return std::isalnum(static_cast<unsigned char>(value)) != 0 || value == '_';
+        };
+        for (auto index = node.first; index < node.last; ++index) {
+            const auto& token = text.tokens[index].text;
+            if (!result.empty() && !token.empty() && word(result.back()) && word(token.front())) {
+                result += ' ';
+            }
+            result += token;
+        }
+        return result;
     }
 
     auto check_signedness(const expression_text& text, const expression& left,
@@ -4804,11 +4806,12 @@ private:
             : std::string{};
         diagnostics_.push_back({"mixed-sign-comparison", diagnostic_severity::error,
             span_of(left.first, span),
-            "'" + text.tokens[left.first].text + " " + op + " " + text.tokens[right.first].text +
+            "'" + spelled(text, left) + " " + op + " " + spelled(text, right) +
             "' is a mixed signed/unsigned comparison, which is unsafe - " + suffix +
             "use 'as' to change the signedness of one operand, or " + opt_out + " to opt out"});
     }
 
+    const known_types& types_;
     const scope_model& scopes_;
     bool check_signedness_;
     bool literals_either_sign_;
@@ -4928,12 +4931,13 @@ auto visit_texts(const ir_program& program, const scope_model& scopes, const Vis
     });
 }
 
-auto check_comparisons(const ir_program& program, const scope_model& scopes,
+auto check_comparisons(const ir_program& program, const known_types& types,
                        bool check_signedness, const experiment_set& experiments,
                        std::vector<diagnostic>& diagnostics) -> void {
+    const auto& scopes = types.scopes();
     const auto distinct_types = experiments.enabled("newtype")
         ? distinct_types_of(program) : std::map<symbol_id, std::string>{};
-    auto checker = comparison_checker{scopes, check_signedness, experiments, distinct_types,
+    auto checker = comparison_checker{types, check_signedness, experiments, distinct_types,
                                       diagnostics};
     // Everything lexically inside an `unsafe` block, function expressions too.
     const auto unsafe_blocks = experiments.enabled("unsafe")
@@ -5696,7 +5700,7 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
         analyze_statements(declaration.function_statements->statements, state, context, 0, &end);
         report_uninitialized(state, diagnostics);
     });
-    cppfrontier::check_comparisons(program, scopes, check_comparisons, experiments, diagnostics);
+    cppfrontier::check_comparisons(program, types, check_comparisons, experiments, diagnostics);
     check_forward_arguments(program, scopes, diagnostics);
     auto copies = member_copy_checker{scopes, output.plan, diagnostics};
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {

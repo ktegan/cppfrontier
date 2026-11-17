@@ -126,9 +126,13 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
 - **Mixed-sign comparisons.** Every `<`, `<=`, `>`, `>=` lowers to
   `cpp2::impl::cmp_*`, whose `static_assert` rejects mixed-sign operands in
   the Cpp1 compile. The translator reports `mixed-sign-comparison` itself
-  only when both operands are known integers. That means an unqualified name
-  declared with a fundamental integer type, or a decimal or `u`-suffixed
-  literal. `v.size() >= 3` fails only in the Cpp1 compile. `char` has no
+  only when both operands are known integers. That means a decimal or
+  `u`-suffixed literal, or an operand whose type is known, as for
+  `use-after-move` below (a name or member written with or deduced
+  from a value of known type, `x as T`, or a call of a function declared
+  here with a written return type), that is a fundamental integer type or a
+  type alias declared here for one. `v.size() >= 3` and a capture `x$` fail only
+  in the Cpp1 compile. `char` has no
   known signedness, and hex, octal and binary literals may be unsigned.
 - **Division by zero.** Every `/` and `%` denominator is
   `CPP2_ASSERT_NOT_ZERO(CPP2_TYPEOF(numerator), denominator)` (`_LITERAL`
