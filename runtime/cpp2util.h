@@ -2048,7 +2048,8 @@ constexpr auto as() -> auto
 #endif
 //  Whether `as<C>` of a `std::any`, `std::optional` or `std::variant` `x` can
 //  return a `C` it holds: any `C` of a `std::any`, the value type or a base of
-//  it of a `std::optional`, and an alternative of a `std::variant`
+//  it of a `std::optional`, and an alternative of a `std::variant`, whatever
+//  the cv-qualifiers of `C`
 template< typename C, typename X >
 constexpr bool can_hold_as = false;
 
@@ -2060,7 +2061,7 @@ constexpr bool can_hold_as<C, std::optional<T>> =
     std::is_same_v<std::remove_cv_t<C>, T> || std::is_base_of_v<std::remove_cv_t<C>, T>;
 
 template< typename C, typename... Ts >
-constexpr bool can_hold_as<C, std::variant<Ts...>> = (std::is_same_v<C, Ts> || ...);
+constexpr bool can_hold_as<C, std::variant<Ts...>> = (std::is_same_v<std::remove_cv_t<C>, Ts> || ...);
 
 template< typename C >
 constexpr auto as(auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS) -> decltype(auto)
@@ -2213,7 +2214,7 @@ auto as(X&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS) -> decltype(auto)
 {
     constness_like_t<C, decltype(x)>* ptr = nullptr;
     type_find_if(CPP2_FORWARD(x), [&]<typename It>(It const&) -> bool {
-        if constexpr (std::is_same_v< typename It::type, C >) { if (CPP2_FORWARD(x).index() ==  It::index) { ptr = &std::get<It::index>(x); return true; } }; 
+        if constexpr (std::is_same_v< typename It::type, std::remove_cv_t<C> >) { if (CPP2_FORWARD(x).index() ==  It::index) { ptr = &std::get<It::index>(x); return true; } }; 
         return false;
     });
     if (!ptr) { Throw( std::bad_variant_access(), "'as' cast failed for 'variant'" CPP2_SOURCE_LOCATION_ARG_AS); }
@@ -2326,7 +2327,7 @@ constexpr auto is( std::any const& x, auto&& value ) -> bool
 template<typename T, same_type_as<std::any> X>
     requires (!std::is_same_v<T, std::any>)
 constexpr auto as( X && x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS ) -> decltype(auto) {
-    constness_like_t<T, X>* ptr = std::any_cast<T>( &x );
+    constness_like_t<T, X>* ptr = std::any_cast<std::remove_cv_t<T>>( &x );
     if (!ptr) { Throw( std::bad_any_cast(), "'as' cast failed for 'std::any'" CPP2_SOURCE_LOCATION_ARG_AS); }
     return cpp2::forward_like<X>(*ptr);
 }

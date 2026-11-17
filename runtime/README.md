@@ -49,7 +49,10 @@ Differences from upstream in `cpp2util.h`. The first twenty-two are collected in
   `std::optional` that holds a value is whether `o as T` returns it, the value
   type or a base of it; upstream's compares the pointees of `T` and of the
   value type, so an optional of a `D` is a `*B` for a base `B` of `D`, and an
-  optional of a `*D` is one too, which its `as *B` cannot return.
+  optional of a `*D` is one too, which its `as *B` cannot return. `as`
+  a cv-qualified type, `x as const int`, finds the `int` that such an `x`
+  holds, as `x as int` does; upstream's `a as const int` does not compile
+  for a `std::any` that is not const, and its `v as const int` always throws.
 - `cmp_less` and its siblings take `zero`, which lowering emits for a literal
   `0` operand: a comparison category, such as the result of `<=>`, is
   compared with the literal `0`, and any other operand with `0` as usual, so
