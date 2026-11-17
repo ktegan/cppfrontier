@@ -288,7 +288,9 @@ auto known_types::declared_type(const known_type& type) const -> const scope_mod
     }
     const auto* found = scopes_.lookup(name, type.point);
     if (found != nullptr) found = scopes_.resolve(*found);
-    return found != nullptr && found->kind == entry_kind::type ? found : nullptr;
+    return found != nullptr && found->kind == entry_kind::type &&
+            !scopes_.cpp1_specialized(*found, core, cpp1_words_)
+        ? found : nullptr;
 }
 
 auto known_types::is_scalar(const known_type& type) -> bool {

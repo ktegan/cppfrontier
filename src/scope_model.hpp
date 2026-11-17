@@ -6,6 +6,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -123,6 +124,12 @@ public:
     // The type declared here that the type alias `value` names, through
     // aliases, else null; `value` when it is not an alias.
     [[nodiscard]] auto aliased(const entry& value) const -> const entry*;
+    // Whether `written`, which names the type `found`, is a specialization of
+    // a template whose name a Cpp1 line holds, `cpp1_words`, which may
+    // specialize it with other members.
+    [[nodiscard]] auto cpp1_specialized(const entry& found, const type_id& written,
+                                        const std::set<std::string, std::less<>>& cpp1_words) const
+        -> bool;
     // The type whose members are visible at `point` through `this`.
     [[nodiscard]] auto enclosing_type(scope_point point) const -> const entry*;
     // The innermost namespace scope that holds `scope`, or `scope` itself.

@@ -871,6 +871,15 @@ auto scope_model::base_member(const type_id& base, std::string_view name,
     return nullptr;
 }
 
+auto scope_model::cpp1_specialized(const entry& found, const type_id& written,
+                                   const std::set<std::string, std::less<>>& cpp1_words) const
+    -> bool {
+    const auto* type = aliased(found);
+    return type != nullptr && type->is_template && cpp1_words.contains(type->name) &&
+        (std::ranges::any_of(written.core().components, &type_name_component::has_arguments) ||
+         found.alias.find('<') != std::string::npos);
+}
+
 auto scope_model::enclosing_type(scope_point point) const -> const entry* {
     for (auto scope = point.scope; scope != none; scope = scopes_[scope].parent) {
         if (scopes_[scope].kind == scope_kind::type) {

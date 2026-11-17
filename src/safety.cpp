@@ -2615,6 +2615,7 @@ private:
         const auto* owner = scopes_.lookup(name, scopes_.at(object->span.begin));
         if (owner != nullptr) owner = scopes_.resolve(*owner);
         if (owner == nullptr || owner->kind != scope_model::entry_kind::type) return nullptr;
+        if (scopes_.cpp1_specialized(*owner, *core, program_.cpp1_words)) return nullptr;
         const auto* member = scopes_.member(*owner, name_text(index));
         using kind = scope_model::entry_kind;
         if (member == nullptr || (member->kind != kind::object &&

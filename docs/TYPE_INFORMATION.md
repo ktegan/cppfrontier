@@ -157,7 +157,7 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   and for `*T` data members, and calls of a member function that returns
   one and has no overloads, reached through `this` or an object of a type
   declared here, found by scope lookup (`A::S`, `const S`, `T<int>` and an
-  alias of one name `S` and `T`),
+  alias of one name `S` and `T`, unless a Cpp1 line holds `T`'s name),
   each also in grouping parentheses or dereferenced to a
   pointer (`pp*` for `pp: **int`), and for calls of a function without
   overloads that returns a pointer, since overload resolution is not
@@ -210,7 +210,9 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   its scope's, and the name before `::` finds only a namespace or a type,
   through an alias of one (of a specialization, `B: type == B_t<int>`, the
   template's members). `x.m` resolves only through `this` or an object whose
-  declared type names a Cpp2 type or an alias of one. For a call's
+  declared type names a Cpp2 type or an alias of one, other than a
+  specialization of a template whose name a Cpp1 line holds, which may
+  specialize it with other members (`template<> class B<int>`). For a call's
   candidates, argument-dependent lookup searches the namespace of an
   argument of a type declared here without bases or template arguments, and
   every namespace for an argument of another type that is not fundamental,
