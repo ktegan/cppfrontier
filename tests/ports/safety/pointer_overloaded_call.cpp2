@@ -1,0 +1,22 @@
+// Source: safety.md "Pointer arithmetic": a call of a function that returns
+// a pointer is checked like a pointer, but overload resolution is not
+// followed, so a call of an overloaded function, of written or deduced
+// result type, is not, and `f(1) + 1` adds the `int` its other overload
+// returns.
+#include <iostream>
+g: int = 1;
+f: (x: *int) -> *int = x;
+f: (x: int) -> int = x;
+d: (x: *int) -> _ = x;
+d: (x: int) -> _ = x;
+S: type = {
+    operator=: (out this) = { }
+    m: (this, x: *int) -> _ = x;
+    m: (this, x: int) -> _ = x;
+}
+main: () = {
+    s: S = ();
+    a := f(1) + 1;
+    b := d(2) + 1;
+    std::cout << a << b << (s.m(3) + 1) << (f(g&)* + d(g&)*) << "\n";
+}
