@@ -453,3 +453,24 @@ TEST_CASE("an object passed move cannot be used by another argument",
     CHECK(found.front().message ==
           "'v' is passed move and also used by another argument of the same call");
 }
+
+TEST_CASE("a default argument is checked", "[experiments][exclusivity][hunt]") {
+    const auto result = translate(
+        "addr: (inout a: int, b: int) -> int = { a += b; return a; }\n"  // 1
+        "gl: int = 1;\n"                                                  // 2
+        "T: type = {\n"                                                   // 3
+        "    f: (this, a: int = addr(gl, gl)) = { _ = a; }\n"             // 4
+        "    s: (a: int = addr(gl, 1)) = { _ = a; }\n"                    // 5
+        "}\n"                                                             // 6
+        "g: (a: int = addr(gl, gl)) = { _ = a; }\n"                       // 7
+        "main: () = {\n"                                                  // 8
+        "    l := :(a: int = addr(gl, gl)) = { _ = a; };\n"               // 9
+        "    l();\n"                                                      // 10
+        "}\n");
+    const auto found = violations(result);
+    for (const auto& issue : found) INFO(issue.span.begin.line << ":" << issue.span.begin.column);
+    CHECK(at(result, 4, 33));
+    CHECK(at(result, 7, 23));
+    CHECK(at(result, 9, 30));
+    CHECK(found.size() == 3);
+}

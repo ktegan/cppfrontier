@@ -852,7 +852,8 @@ auto token_cursor::parse_parameter_range(std::size_t begin, std::size_t end,
     };
     // An `out` argument is the caller's object, which a default cannot name.
     const auto set_default = [&](std::size_t equals) {
-        output.default_value = parsed_expression{syntax_text(equals + 1, end)};
+        output.default_value = expression(syntax_text(equals + 1, end),
+                                          token_at(equals + 1).span.begin);
         if (output.passing == passing_style::out) {
             add_diagnostic("out-parameter-default", diagnostic_severity::error,
                            token_at(equals).span,

@@ -138,7 +138,9 @@ vector it is iterating over.
   initializer, including a named return value's and a destructuring
   declaration's, a condition and a statement parameter's initializer. A
   call in a capture, `(add(x, x))$`, is checked with the statement that
-  holds its function expression, where the capture is evaluated.
+  holds its function expression, where the capture is evaluated. A
+  function parameter's default argument, `(a: int = addr(g, g))`, is
+  checked once, at its declaration.
 - Any mention in another argument counts, at any depth, including a
   capture `n$` in a lambda and a string interpolation: `add(x, x * 2)`,
   `add(v[0], size(v))` and `apply(n, :(v) -> int = v + n$)` all conflict.

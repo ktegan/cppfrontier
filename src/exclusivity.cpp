@@ -108,6 +108,14 @@ public:
         auto checked = std::set<const function_body*>{};
         ir_detail::visit_declarations(program_.declarations,
             [&](const ir_declaration& declaration) {
+                // A default argument is evaluated in each call that omits it.
+                if (!declaration.is_generated && declaration.kind == declaration_kind::function) {
+                    for (const auto& parameter : declaration.parameters) {
+                        if (parameter.default_value.empty()) continue;
+                        check(parameter.default_value, scopes_.inside(declaration.symbol),
+                              declaration.span);
+                    }
+                }
                 if (declaration.function_statements) {
                     if (checked.insert(declaration.function_statements.get()).second) {
                         ir_detail::visit_statements(declaration.function_statements->statements,
