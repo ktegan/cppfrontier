@@ -1189,8 +1189,10 @@ leaves open.
   `std::string` of a `std::pair<std::string, int>`, unless it is a
   `forward` parameter other than a statement parameter constructed from a
   parenthesized list, or its type is
-  visibly a reference, a type parameter or a member type of a
-  specialization, which may be one), unless a Cpp1 line or directive holds the function's name,
+  visibly a reference, a type parameter, a member type of a
+  specialization or a specialization of a template neither declared here
+  nor a standard class template, such as `std::add_lvalue_reference_t<int>`,
+  which may be one), unless a Cpp1 line or directive holds the function's name,
   which may declare an overload that takes the moved argument. When ordinary
   lookup finds only namespace functions, or none, argument-dependent lookup
   adds the functions of that name of the namespace of each argument's type,
@@ -1204,8 +1206,8 @@ leaves open.
   qualified call `x.N::f()` passes `x` to the `N::f` it names, as its
   `this` or first argument. In a `move this` function this includes the receiver, as
   in `grow()` or `this.grow()` for a member `grow: (inout this)`, and a
-  member whose type is not visibly a reference, a type parameter or a
-  member type of a specialization, as for a forwarded name. A pack's last use
+  member whose type is not one that may be a reference, as listed above
+  for a forwarded name. A pack's last use
   `xs...` is diagnosed when every candidate takes it in an `inout` pack, and
   the fix for a pack is `_ = (xs, ...);`. A construction calls the
   constructors of a type this translation unit declares: `T(x)`, `:T = x`,

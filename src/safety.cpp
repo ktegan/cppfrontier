@@ -3756,8 +3756,10 @@ private:
 
     // Whether forwarding a name of `type` moves an object: its type is not
     // visibly a reference, nor one that a template argument, `decltype` or a
-    // template specialization decides, as `std::vector<T>::reference`; a
-    // Cpp1 name such as `std::string` is taken for an object type.
+    // template specialization decides, as `std::vector<T>::reference` or an
+    // alias template's `std::add_lvalue_reference_t<int>`; a Cpp1 name such
+    // as `std::string` is taken for an object type, as is a specialization of
+    // a type template declared here or of a standard class template.
     [[nodiscard]] auto forwards_object(const type_id& type, scope_point point) const -> bool {
         const auto* core = &type;
         while (core->kind == type_kind::constant && !core->children.empty()) {
@@ -3777,7 +3779,21 @@ private:
         }
         const auto* entry = scopes_.lookup(name, point);
         if (entry != nullptr) entry = scopes_.resolve(*entry);
-        return entry == nullptr || entry->kind != scope_model::entry_kind::template_parameter;
+        if (!core->components.back().has_arguments) {
+            return entry == nullptr || entry->kind != scope_model::entry_kind::template_parameter;
+        }
+        if (entry != nullptr) {
+            return entry->kind == scope_model::entry_kind::type && entry->alias.empty();
+        }
+        static const auto standard = std::set<std::string_view>{
+            "array", "atomic", "basic_string", "basic_string_view", "bitset", "complex", "deque",
+            "expected", "forward_list", "function", "initializer_list", "list", "map",
+            "move_only_function", "multimap", "multiset", "optional", "pair", "priority_queue",
+            "queue", "set", "shared_ptr", "span", "stack", "tuple", "unique_ptr",
+            "unordered_map", "unordered_multimap", "unordered_multiset", "unordered_set",
+            "variant", "vector", "weak_ptr"};
+        return core->components.size() == 2 && core->components.front().identifier == "std" &&
+            standard.contains(core->components.back().identifier);
     }
 
     auto scan_text(const text_key& key, const parsed_expression& text, scope_point point,

@@ -58,8 +58,9 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   into an `inout` parameter of a function or constructor declared here is
   `inout-last-use`, as is one forwarded there, other than a `forward`
   parameter that is not a statement parameter constructed from a
-  parenthesized list, whose type is not visibly a reference, a type parameter or a
-  member type of a specialization; the
+  parenthesized list, whose type is not visibly a reference, a type parameter, a
+  member type of a specialization or a specialization of a template neither
+  declared here nor a standard class template; the
   candidates are those viable for the argument count, so a type with a copy
   constructor hides an `inout` converting constructor's last use. A later mention (`_ = x;`) is
   the workaround. The `move-only-to-known-callees`
