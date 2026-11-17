@@ -152,8 +152,8 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   for a postfix expression `v`, or `inspect v -> *T { ... }`. Names are
   found by scope lookup,
   and for `*T` data members reached through `this` or an object of a type
-  declared here, which is found by its last name (`A::S`, `const S` and
-  `T<int>` name `S` and `T`; a type of `std` is not one declared here),
+  declared here, found by scope lookup (`A::S`, `const S`, `T<int>` and an
+  alias of one name `S` and `T`),
   each also in grouping parentheses or dereferenced to a
   pointer (`pp*` for `pp: **int`), and for calls that return a pointer. A call through a function pointer gives the function's
   result type. A `+` or `-` whose other operand is a name of a named type,
