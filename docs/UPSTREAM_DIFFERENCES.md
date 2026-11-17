@@ -441,8 +441,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - A subject of `is` or `inspect` that is visibly a type, `T is X` for a
   template type parameter, fundamental type or type declared here, is a
   compile-time query on the type, and a value after it, `T is 0`, is
-  `type-subject-value`; upstream emits `cpp2::impl::is<X>(T)` and
-  `cpp2::impl::is(T, 0)`, which do not compile.
+  `type-subject-value`, as is such a type before `as`, `T as U`; upstream
+  emits `cpp2::impl::is<X>(T)`, `cpp2::impl::is(T, 0)` and
+  `cpp2::impl::as_<U>(T)`, which do not compile.
 - After `is`, `true`, `false`, `nullptr` and an operand beginning with `!`
   are values, so `b is true`, `p is nullptr` and `is !0 = v;` work; upstream
   reads the keywords as type-ids and rejects `!` in an inspect alternative.

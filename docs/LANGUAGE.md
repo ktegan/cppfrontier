@@ -924,7 +924,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   or predicate after `is`, as in `T is 0` or `is (0) = ...`, also after `|`,
   is `type-subject-value`, and so is a binding or destructuring of the
   `patterns` experiment, `is int as v` or `is (a, b)`, since a type has no
-  value. Any other subject is a value.
+  value, as is such a type before `as`, `T as U`. Any other subject is a
+  value.
 - **`inspect` result type.** Each alternative's value initializes the
   result type `T` as `:T = value` does (expressions.md), `T{value}` or
   `cpp2::impl::braced<T>(value)` (see "One initializer"), so explicit

@@ -4610,6 +4610,7 @@ private:
         }
         if (node.kind == expression_kind::is_as && text.tokens[node.op].text == "as") {
             check_distinct_conversion(text, node, span, point);
+            check_type_operand_of_as(text, node.children[0], span, point);
         }
         if (node.kind == expression_kind::is_as && text.tokens[node.op].text == "is") {
             check_type_subject(text, node.children[0], node.children[1], span, point);
@@ -4707,6 +4708,16 @@ private:
             span_of(pattern.first, span),
             "'" + text.tokens[subject.first].text + "' is a type, so it cannot be tested "
             "against a value - after 'is', write a type, a template or a concept"});
+    }
+
+    // `T as U`: a subject that is visibly a type has no value to convert.
+    auto check_type_operand_of_as(const expression_text& text, const expression& subject,
+                                  source_span span, scope_point point) -> void {
+        if (!point.valid() || !is_type_subject(text.tokens, subject, scopes_, point)) return;
+        diagnostics_.push_back({"type-subject-value", diagnostic_severity::error,
+            span_of(subject.first, span),
+            "'" + text.tokens[subject.first].text + "' is a type, so it has no value to "
+            "convert - 'as' converts a value"});
     }
 
     // `x is y`: a name after `is` is a type-id, so one that names an object,
