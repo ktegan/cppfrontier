@@ -418,3 +418,32 @@ TEST_CASE("a name that refers to an object is that object", "[experiments][exclu
     CHECK(found.front().message ==
           "'x' is passed inout and also used by another argument of the same call");
 }
+
+TEST_CASE("an object passed move cannot be used by another argument",
+          "[experiments][exclusivity][hunt]") {
+    const auto result = translate(
+        "mv: (move a: std::vector<int>, b: std::vector<int>) = { c := a; _ = b; }\n"   // 1
+        "mv2: (move a: std::vector<int>, move b: std::vector<int>) = { _ = a; }\n"     // 2
+        "T: type = {\n"                                                                // 3
+        "    public m: std::vector<int> = ();\n"                                       // 4
+        "    consume: (move this, k: std::vector<int>) = { _ = k; }\n"                 // 5
+        "}\n"                                                                          // 6
+        "main: () = {\n"                                                               // 7
+        "    v: std::vector<int> = (1, 2);\n"                                          // 8
+        "    w: std::vector<int> = (1, 2);\n"                                          // 9
+        "    mv(move v, v);\n"                                                         // 10
+        "    mv(move v, w);\n"                                                         // 11
+        "    mv2(move v, move v);\n"                                                   // 12
+        "    t: T = ();\n"                                                             // 13
+        "    (move t).consume(t.m);\n"                                                 // 14
+        "}\n");
+    const auto found = violations(result);
+    for (const auto& issue : found) INFO(issue.span.begin.line << ":" << issue.span.begin.column);
+    CHECK(at(result, 10, 16));
+    CHECK(at(result, 12, 22));
+    CHECK(at(result, 14, 22));
+    CHECK(found.size() == 3);
+    REQUIRE_FALSE(found.empty());
+    CHECK(found.front().message ==
+          "'v' is passed move and also used by another argument of the same call");
+}

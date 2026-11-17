@@ -5,8 +5,9 @@ Explores: a new feature.
 
 ## What it enables
 
-A check that a call does not pass an object `inout` or `out` while another
-argument of the same call also mentions that object, or a part of it. In
+A check that a call does not pass an object `inout`, `out` or `move` while
+another argument of the same call also mentions that object, or a part of
+it. In
 `append(a, a)`, where `append` takes its first parameter `inout`, the
 second argument reads `a` while the callee may be changing it, and the call
 is rejected.
@@ -96,9 +97,11 @@ vector it is iterating over.
 
 - The check applies to a call whose callee resolves to functions declared
   in this translation unit. When the callee is overloaded, every overload
-  viable for the argument count must make the argument `inout` or `out`;
-  the diagnostic says `out` when each makes it `out`. A call it cannot
-  resolve, such as `lib(out x, x.size())`, is not checked, nor a call of a
+  viable for the argument count must make the argument `inout`, `out` or
+  `move`; the diagnostic says `out` when each makes it `out`, and `move`
+  when each makes it `move`. A `move` argument may be moved from while
+  another reads it: `mv(move v, v)`, and `(move t).f(t.m)` for an `f` with
+  `move this`, conflict. A call it cannot resolve, such as `lib(out x, x.size())`, is not checked, nor a call of a
   namespace function whose name a Cpp1 line or directive holds, which may
   declare another overload.
 - Objects are locals, parameters, members, inherited or not, written `m`
@@ -142,7 +145,7 @@ vector it is iterating over.
 
 Diagnostics:
 
-- `exclusivity-violation`: an object passed `inout` or `out` is also
+- `exclusivity-violation`: an object passed `inout`, `out` or `move` is also
   mentioned by another argument of the same call.
 
 Full entry: [`docs/EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).

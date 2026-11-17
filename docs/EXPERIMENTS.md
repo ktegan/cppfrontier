@@ -369,7 +369,7 @@ entry here is the reference for its exact rules and implementation.
   consumption is `linear-consumed-twice`, and a path ending in `throw` is not
   checked. Touches `src/reflection.cpp` (`apply_linear`) and `src/safety.cpp`.
 - [`exclusivity`](experiments/exclusivity.md) (none): `check_exclusivity`, after symbol resolution,
-  rejects a call that passes an object `inout` or `out` to a function
+  rejects a call that passes an object `inout`, `out` or `move` to a function
   declared in this translation unit while another argument of the call
   mentions that object or a part of it (`exclusivity-violation`, at the later
   argument). Objects are locals, parameters, members, inherited or not, as

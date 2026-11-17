@@ -84,7 +84,7 @@ struct call_argument final {
     std::vector<argument_mention> mentions;
 };
 
-// Rejects a call that passes an object `inout` or `out` to a function declared
+// Rejects a call that passes an object `inout`, `out` or `move` to a function declared
 // in this translation unit while another argument of the same call mentions
 // the same object or a part of it. Cpp2 does not mark `inout` at the call
 // site, so the parameter passing comes from the callee's declaration, and a
@@ -391,7 +391,9 @@ private:
         const auto& callee = call.children.front();
         if (candidates.receiver) {
             const auto* object = &callee.children.front();
-            while (object->kind == expression_kind::group && object->children.size() == 1) {
+            // `(x).f()`, or `(move x).f()`.
+            while ((object->kind == expression_kind::group ||
+                    object->kind == expression_kind::argument) && object->children.size() == 1) {
                 object = &object->children.front();
             }
             arguments[0] = {object, bound_object(text, *object, point, paths),
@@ -412,11 +414,15 @@ private:
             arguments[index] = {node, bound_object(text, *node, point, paths),
                                 mentions_in(mentions, *node)};
         }
+        // Whether every candidate passes the argument `index` as `passing`, or
+        // for `inout`, as any of `inout`, `out` and `move`, which may change it.
         const auto passed = [&](std::size_t index, passing_style passing) {
             return !candidates.unseen_function &&
                 candidates.all_bind(index, [&](const parameter& found) {
                     return found.passing == passing ||
-                        (passing == passing_style::inout && found.passing == passing_style::out);
+                        (passing == passing_style::inout &&
+                         (found.passing == passing_style::out ||
+                          found.passing == passing_style::move));
                 });
         };
         for (auto later = std::size_t{1}; later < arguments.size(); ++later) {
@@ -434,7 +440,8 @@ private:
                     return std::nullopt;
                 };
                 const auto word = [&](std::size_t index) {
-                    return passed(index, passing_style::out) ? "out" : "inout";
+                    return passed(index, passing_style::out) ? "out"
+                        : passed(index, passing_style::move) ? "move" : "inout";
                 };
                 if (const auto token = conflict(earlier, later)) {
                     report(source, arguments[earlier].binds, word(earlier), *token, span);
