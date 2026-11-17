@@ -161,7 +161,8 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   each also in grouping parentheses or dereferenced to a
   pointer (`pp*` for `pp: **int`), and for calls of a function without
   overloads that returns a pointer, since overload resolution is not
-  followed. A call through a function pointer gives the function's
+  followed: not of one whose name a Cpp1 line holds, or to whose overload
+  set a using-directive of a namespace not declared here may add one. A call through a function pointer gives the function's
   result type. A `+` or `-` whose other operand is a name of a named type,
   declared or deduced as above (`u := :std::string = "x"`), that is not a
   `<cstdint>` integer, such as `std::string`, is an

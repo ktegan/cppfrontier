@@ -2580,15 +2580,22 @@ private:
                                  value->kind != declaration_kind::function)) {
             return nullptr;
         }
-        // A call of an overloaded function may take any of its overloads.
+        // A call of an overloaded function may take any of its overloads, and
+        // a Cpp1 line that holds a namespace function's name may declare one.
+        const auto outside = scopes_.outside(value->id);
         if (value->kind == declaration_kind::function &&
-            scopes_.declared(scopes_.outside(value->id).scope, value->name).size() > 1) {
+            (scopes_.declared(outside.scope, value->name).size() > 1 ||
+             (scopes_.enclosing_type(outside) == nullptr &&
+              program_.cpp1_words.contains(value->name)))) {
             return nullptr;
         }
-        // An unqualified name may name a member of a base of Cpp1 code instead.
+        // An unqualified name may name a member of a base of Cpp1 code
+        // instead, and a using-directive of Cpp1 code's names may add an overload.
         const auto qualified = index > 0 && (text(index - 1) == "::" || text(index - 1) == ".");
-        if (!qualified &&
-            scopes_.in_unseen_base(name_text(index), scopes_.at((*tokens_)[index].span.begin))) {
+        const auto at = scopes_.at((*tokens_)[index].span.begin);
+        if (!qualified && (scopes_.in_unseen_base(name_text(index), at) ||
+                           (value->kind == declaration_kind::function &&
+                            scopes_.nominates_unseen(name_text(index), at)))) {
             return nullptr;
         }
         return value;
