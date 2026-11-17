@@ -216,9 +216,11 @@ auto known_types::type_of(const expression_text& text, const expression& node, s
             if (type == nullptr) return std::nullopt;
             return known_type{parse_type(type->name), {type->scope, type->ordinal}};
         }
-        const auto* found = scopes_.lookup(tokens[node.first].text, point);
+        const auto& name = tokens[node.first].text;
+        const auto* found = scopes_.lookup(name, point);
         if (found != nullptr) found = scopes_.resolve(*found);
-        return found != nullptr && is_object(*found) ? type_of(*found, depth + 1) : std::nullopt;
+        return found != nullptr && is_object(*found) && !scopes_.in_unseen_base(name, point)
+            ? type_of(*found, depth + 1) : std::nullopt;
     }
     case expression_kind::member: {
         if (tokens[node.op].text != "." || node.children.size() != 2 ||
@@ -426,7 +428,11 @@ auto known_types::callee_functions(const expression_text& text, const expression
             found != function_expressions_.end()) {
             return {{found->second}};
         }
-        return {unqualified_functions(text, call, name, point, depth)};
+        // A member of a base of Cpp1 code may hide the functions found.
+        auto result = call_candidates{unqualified_functions(text, call, name, point, depth)};
+        result.unseen_function =
+            name.find("::") == std::string::npos && scopes_.in_unseen_base(name, point);
+        return result;
     }
     if (callee.kind != expression_kind::member || tokens[callee.op].text != "." ||
         callee.children.size() != 2) {
@@ -462,7 +468,8 @@ auto known_types::callee_functions(const expression_text& text, const expression
             else types.push_back(found);
         }
     }
-    return {unqualified_functions(text, call, name, point, depth), true, unseen};
+    return {unqualified_functions(text, call, name, point, depth), true,
+            unseen || scopes_.in_unseen_base(name, point)};
 }
 
 auto known_types::constructors(const known_type& type, std::size_t arguments,

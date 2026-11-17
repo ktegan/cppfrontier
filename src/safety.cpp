@@ -2585,6 +2585,12 @@ private:
             scopes_.declared(scopes_.outside(value->id).scope, value->name).size() > 1) {
             return nullptr;
         }
+        // An unqualified name may name a member of a base of Cpp1 code instead.
+        const auto qualified = index > 0 && (text(index - 1) == "::" || text(index - 1) == ".");
+        if (!qualified &&
+            scopes_.in_unseen_base(name_text(index), scopes_.at((*tokens_)[index].span.begin))) {
+            return nullptr;
+        }
         return value;
     }
 

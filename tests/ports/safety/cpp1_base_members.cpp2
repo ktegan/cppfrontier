@@ -1,0 +1,47 @@
+// Source: safety.md "Integer mixed-sign <, <=, >, and >=" and "pointer
+// arithmetic", and LANGUAGE.md "inout-last-use": in a member function of a
+// type with a base of Cpp1 code, an unqualified name may name a member of
+// that base, which Cpp1 lookup finds before a name of the file. So `first`
+// and `second` are the std::pair's ints, `compare` is std::string::compare,
+// which returns an int, and `push_back` is std::vector's.
+#include <iostream>
+#include <string>
+#include <utility>
+#include <vector>
+first: u32 = 3u;
+g: int = 0;
+second: *int = g&;
+compare: (x: std::string_view) -> u32 = unchecked_narrow<u32>(x.size());
+push_back: (inout x: int) = { x = 0; }
+P: type = {
+    this: std::pair<int, int> = (-1, 5);
+    test: (this) = {
+        n: int = 0;
+        x := second + 1;
+        std::cout << (first < n) << " " << x << "\n";
+    }
+}
+S: type = {
+    this: std::string = ("b");
+    test: (this) = {
+        n: int = 0;
+        std::cout << (compare("a") > n) << "\n";
+    }
+}
+V: type = {
+    this: std::vector<int> = ();
+    test: (inout this) = {
+        n: int = 7;
+        push_back(n);
+        std::cout << this.size() << "\n";
+    }
+}
+main: () = {
+    p: P = ();
+    p.test();
+    s: S = ();
+    s.test();
+    v: V = ();
+    v.test();
+    _ = v;
+}

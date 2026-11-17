@@ -213,7 +213,10 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   candidates, argument-dependent lookup searches the namespace of an
   argument of a type declared here without bases or template arguments, and
   every namespace for an argument of another type that is not fundamental,
-  unless ordinary lookup finds no function here. Overloads, other ADL, members
+  unless ordinary lookup finds no function here. In a member function of a
+  type with a base neither declared here nor dependent, which Cpp1 lookup
+  searches, an unqualified name found outside the type may name a member of
+  that base, so its type and its callees are unknown. Overloads, other ADL, members
   of other bases and Cpp1 declarations, a Cpp1 `using namespace` line
   included, are not modeled.
 - **Named arguments and by-name parameters** are not provided. They need the

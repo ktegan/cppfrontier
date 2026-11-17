@@ -846,7 +846,11 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   pointer, of class type nor of a deduced type other than an integer
   literal's, not after a call, a subscript or a member, so `name() + p` and
   `s + p` for a generic parameter `s` or a local `s := name()` concatenate a
-  string; upstream checks no pointer after `+`.
+  string; upstream checks no pointer after `+`. In a member function of a
+  type with a base neither declared here nor dependent, an unqualified name
+  that lookup finds outside the type may name a member of that base, so
+  `second + 1` for a file-scope `second: *int` is not checked beside a
+  `std::pair` base; upstream rejects it.
 - `[]`, `+`, `-`, `++` and `--` on a `*T` data member, named in a member
   function with or without `this.`, are pointer arithmetic, as on a `*T` local
   or parameter. Upstream checks only locals and parameters.
