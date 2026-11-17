@@ -736,9 +736,11 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `cpp1_rvalue_ref`) are reserved: declaring one is `reserved-support-name`.
   Upstream qualifies the declaration, `auto cpp2::unchecked_div(...)`, which
   does not compile.
-- A `<`, `<=`, `>` or `>=` whose operands are both unqualified names declared
-  with a fundamental integer type, or `u`-suffixed literals, of different
-  signedness is reported as `mixed-sign-comparison` during translation.
+- A `<`, `<=`, `>` or `>=` whose operands are both of a known fundamental
+  integer type (a name or member written with or deduced from a value of
+  known type, also through a type alias declared here, `x as T` or a call of
+  a function with a written return type), or `u`-suffixed literals, of
+  different signedness is reported as `mixed-sign-comparison` during translation.
   Upstream also rejects it, but only through the `static_assert` in
   `cpp2::impl::cmp_*` when the Cpp1 is compiled.
 - A division's zero check takes the type of everything before the operator,
