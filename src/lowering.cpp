@@ -406,11 +406,12 @@ thread_local const std::map<std::string, std::vector<bool>, std::less<>>* progra
 
 // The first name of each type that an object of `type` holds whole: not
 // through a pointer or a template argument, other than one of a standard
-// type that holds its arguments (`std::optional`, `std::variant`, `std::pair`,
-// `std::tuple`, `std::array`) or of a type template of the program that holds
-// that parameter whole, so a type that needs it complete, and of each
-// qualified name in its template arguments. Written in the type `scope`, a
-// name it qualifies, `scope::Inner`, holds its nested type `Inner`.
+// type that holds its arguments (`std::optional`, `std::variant`,
+// `std::expected`, `std::pair`, `std::tuple`, `std::array`) or of a type
+// template of the program that holds that parameter whole, so a type that
+// needs it complete, and of each qualified name in its template arguments.
+// Written in the type `scope`, a name it qualifies, `scope::Inner`, holds its
+// nested type `Inner`.
 auto add_held_type_names(const type_id& type, std::set<std::string>& names,
                          std::string_view scope = {}) -> void {
     add_argument_qualifiers(type, names);
@@ -421,8 +422,8 @@ auto add_held_type_names(const type_id& type, std::set<std::string>& names,
     }
     if (type.kind == type_kind::name && type.components.size() == 2 &&
         type.components.front().identifier == "std" &&
-        std::set<std::string_view>{"optional", "variant", "pair", "tuple", "array"}.contains(
-            type.components.back().identifier)) {
+        std::set<std::string_view>{"optional", "variant", "expected", "pair", "tuple",
+                                   "array"}.contains(type.components.back().identifier)) {
         for (const auto& argument : type.components.back().arguments) {
             add_held_type_names(argument, names, scope);
         }

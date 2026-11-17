@@ -136,9 +136,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   expression, `decltype(W())`, which needs that type complete, or names a
   name that a using-declaration declares, which is emitted in place. A
   declaration holds whole the types it holds directly or as an argument of
-  `std::optional`, `std::variant`, `std::pair`, `std::tuple` or
-  `std::array`, or of a parameter of a type template of the program that
-  holds that parameter whole (each argument of a pack one), not through a
+  `std::optional`, `std::variant`, `std::expected`, `std::pair`,
+  `std::tuple` or `std::array`, or of a parameter of a type template of
+  the program that holds that parameter whole (each argument of a pack one), not through a
   pointer or another template, so a type holding `std::variant<a, b>` or
   `box<a>`, where `box: <T> type = { t: T; }`, follows `a` and `b` when they
   name it only through `std::shared_ptr`. Everywhere
