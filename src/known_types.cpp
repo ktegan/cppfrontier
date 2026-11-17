@@ -281,7 +281,9 @@ auto known_types::type_of(const expression_text& text, const expression& node, s
 
 auto known_types::declared_type(const known_type& type) const -> const scope_model::entry* {
     const auto& core = type.type.core();
-    if (core.kind != type_kind::name || !type.point.valid()) return nullptr;
+    if (core.kind != type_kind::name || pointer_depth(type.type) > 0 || !type.point.valid()) {
+        return nullptr;
+    }
     auto name = std::string{};
     for (const auto& component : core.components) {
         name += (name.empty() ? "" : "::") + component.identifier;
@@ -367,8 +369,8 @@ auto known_types::associated_namespaces(const expression_text& text, const expre
         if (!type) return std::nullopt;
         if (type->type.core().kind == type_kind::fundamental) continue;
         // A type of Cpp1 code may alias any type, and a template's arguments
-        // and a type's bases add their namespaces.
-        const auto* declared = declared_type(*type);
+        // and a type's bases add their namespaces; a pointer, its pointee's.
+        const auto* declared = declared_type({type->type.core(), type->point});
         if (declared != nullptr) declared = scopes_.aliased(*declared);
         if (declared == nullptr || declared->is_template || !declared->bases.empty() ||
             std::ranges::any_of(type->type.core().components,

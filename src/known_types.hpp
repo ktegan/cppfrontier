@@ -86,8 +86,9 @@ public:
     // The type of the expression `node` of `text`, evaluated at `point`.
     [[nodiscard]] auto type_of(const expression_text& text, const expression& node,
                                scope_point point) const -> std::optional<known_type>;
-    // The type of this translation unit that `type` names, or null; null
-    // for a specialization of a template that a Cpp1 line may specialize.
+    // The type of this translation unit that `type` names, not a pointer to
+    // it, or null; null for a specialization of a template that a Cpp1 line
+    // may specialize.
     [[nodiscard]] auto declared_type(const known_type& type) const -> const scope_model::entry*;
     // A fundamental, pointer or reference type, whose move is a copy.
     [[nodiscard]] static auto is_scalar(const known_type& type) -> bool;
