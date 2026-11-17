@@ -272,8 +272,11 @@ auto render_dyn(const std::string& name, const std::vector<trait_function>& func
         model += "        " + function.name + ": " + signature(function, "override ", true) +
             body(function, name + "_calls<__cpp2_T>::__cpp2_call_" + function.name + "(__cpp2_value" +
                                (arguments.empty() ? "" : ", " + arguments) + ")");
+        // `unique_ptr` does not propagate `const`, so a `this` function calls
+        // through a const reference to reach the interface's `this` overload.
+        const auto target = function.is_inout ? "__cpp2_self*" : "std::as_const(__cpp2_self*)";
         forwarders += "    " + function.name + ": " + signature(function, "", true) +
-            body(function, "__cpp2_self*." + function.name + "(" + arguments + ")");
+            body(function, std::string{target} + "." + function.name + "(" + arguments + ")");
     }
     return dyn + ": type = {\n"
         "    __cpp2_interface: @interface type = {\n"

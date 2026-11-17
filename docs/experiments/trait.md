@@ -138,8 +138,8 @@ dyn_Shape: type = {
     __cpp2_self: std::unique_ptr<__cpp2_interface>;
     operator=: <__cpp2_T: Shape> (implicit out this, copy value: __cpp2_T) requires !std::same_as<__cpp2_T, dyn_Shape> && std::copy_constructible<__cpp2_T> = { /* ... */ }
     // ... copy clones the held value, move moves the pointer
-    area: (this) -> double = __cpp2_self*.area();
-    name: (this) -> std::string = __cpp2_self*.name();
+    area: (this) -> double = std::as_const(__cpp2_self*).area();
+    name: (this) -> std::string = std::as_const(__cpp2_self*).name();
 }
 ```
 
@@ -260,6 +260,7 @@ Tests: [`trait.cpp2`](../../tests/ports/experiments/trait.cpp2),
 [`trait_returns.cpp2`](../../tests/ports/experiments/trait_returns.cpp2),
 [`trait_function_names.cpp2`](../../tests/ports/experiments/trait_function_names.cpp2),
 [`trait_parameter_passing.cpp2`](../../tests/ports/experiments/trait_parameter_passing.cpp2),
+[`trait_dyn_overloads.cpp2`](../../tests/ports/experiments/trait_dyn_overloads.cpp2),
 [`trait_function_error.cpp2`](../../tests/ports/experiments/trait_function_error.cpp2),
 [`trait_generated_name_error.cpp2`](../../tests/ports/experiments/trait_generated_name_error.cpp2),
 [`trait_scope_error.cpp2`](../../tests/ports/experiments/trait_scope_error.cpp2),
