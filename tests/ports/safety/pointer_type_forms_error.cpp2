@@ -1,0 +1,50 @@
+// Source: safety.md "Pointer arithmetic" and "Null initialization": a pointer
+// is checked however its type is written or deduced: through a type alias or
+// alias template declared here, from `x as *T`, `unchecked_cast<*T>(v)`, an
+// `inspect` of a pointer result type, or the value a function of deduced
+// result type returns, and a member of an object of an alias of a type
+// declared here. An integer alias declared here is not a class type, so
+// `p + i` is pointer arithmetic. Upstream checks only `p + i`, `p := v as *T`
+// and the parameter default spelled `*int`.
+// expect-error: (30,6): error: ++ - pointer arithmetic is illegal
+// expect-error: (32,6): error: ++ - pointer arithmetic is illegal
+// expect-error: (34,11): error: + - pointer arithmetic is illegal
+// expect-error: (36,6): error: ++ - pointer arithmetic is illegal
+// expect-error: (38,6): error: ++ - pointer arithmetic is illegal
+// expect-error: (40,6): error: ++ - pointer arithmetic is illegal
+// expect-error: (41,13): error: + - pointer arithmetic is illegal
+// expect-error: (42,13): error: + - pointer arithmetic is illegal
+// expect-error: (43,12): error: pointer cannot be initialized to null or int
+// expect-error: (44,14): error: pointer cannot be initialized to null or int
+// expect-error: (47,12): error: pointer cannot be initialized to null or int
+// expect-error: (50,24): error: ++ - pointer arithmetic is illegal
+P: type == *int;
+Q: <T> type == *T;
+I: type == int;
+g: int = 1;
+f: () -> _ = { return g&; }
+h: () = g&;
+main: () = {
+    x := 1;
+    a: P = x&;
+    a++;
+    b: Q<int> = x&;
+    b++;
+    i: I = 1;
+    _ = a + i;
+    c := a as *int;
+    c++;
+    d := unchecked_cast<*int>(b);
+    d++;
+    e := inspect x -> *int { is _ = x&; };
+    e++;
+    _ = f() + 1;
+    _ = h() + 1;
+    m: P = nullptr;
+    _ = :P = 0;
+    _ = m;
+}
+k: (p: P = nullptr) = { _ = p; }
+T: type = { public p: *int; operator=: (out this, q: *int) = { p = q; } }
+A: type == T;
+j: (inout a: A) = { a.p++; }

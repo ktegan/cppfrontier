@@ -137,22 +137,29 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   everything before the operator, so `x / i / 0` with a `double x` is not
   checked.
 - **Pointers.** Null initialization and assignment, and pointer arithmetic,
-  are checked for names declared `*T` (or deduced, `q := v` or `q: _ = v`,
-  from a `v` that is a pointer-valued name, qualified or not, call or member `s.p` or
+  are checked for names declared `*T`, or with a type alias declared here
+  that names one, `P` or `Q<int>` for `P: type == *int` or `Q: <T> type == *T`
+  (not `decltype(q)`), or deduced (`q := v`, `q: _ = v`, `q: const _ = v` or
+  a function's result type `-> _` from its first returned value) from a `v`
+  that is a pointer-valued name, qualified or not, call or member `s.p` or
   `this.p`, possibly dereferenced, or any postfix expression ending in `&`,
-  as `this&` or `v[0]&`, also in grouping parentheses, or a typed value
-  `:*T = x&`) found by scope lookup,
+  as `this&` or `v[0]&`, also in grouping parentheses, or a value whose type
+  is written: a typed value `:*T = x&`, `unchecked_cast<*T>(v)`, `v as *T`
+  for a postfix expression `v`, or `inspect v -> *T { ... }`. Names are
+  found by scope lookup,
   and for `*T` data members reached through `this` or an object of a type
   declared here, which is found by its last name (`A::S`, `const S` and
   `T<int>` name `S` and `T`; a type of `std` is not one declared here),
   each also in grouping parentheses or dereferenced to a
   pointer (`pp*` for `pp: **int`), and for calls that return a pointer. A call through a function pointer gives the function's
-  result type. A `+` or `-` whose other operand is a name declared with a
-  named type, or initialized with a typed value of one (`u := :std::string = "x"`), that is not a `<cstdint>` integer, such as `std::string`, is an
+  result type. A `+` or `-` whose other operand is a name of a named type,
+  declared or deduced as above (`u := :std::string = "x"`), that is not a
+  `<cstdint>` integer, such as `std::string`, is an
   operator call, so `p + i` for an `i` of an integer alias declared elsewhere
   is not checked. A pointer after `+` is checked only after an integer
   literal or a name visibly not of class type: a generic parameter or a local
-  deduced from anything but an integer literal may be a `std::string`, so
+  deduced from anything but an integer literal or a value of written type
+  may be a `std::string`, so
   `s + p` is not checked. A pointer from a Cpp1 call or a member of a Cpp1 type is
   not checked.
 - **Null dereference.** `p*` stays a run-time `assert_not_null`, since writes

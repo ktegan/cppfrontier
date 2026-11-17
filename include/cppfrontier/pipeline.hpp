@@ -249,8 +249,8 @@ auto check_inspect_patterns(const ir_program& program, const scope_model& scopes
 
 // Null assignment, arithmetic and bitwise operations on names known to be
 // pointers. Reads the program's resolved `references`.
-[[nodiscard]] auto check_pointer_safety(const ir_program& program, const token_list& tokens)
-    -> std::vector<diagnostic>;
+[[nodiscard]] auto check_pointer_safety(const ir_program& program, const scope_model& scopes,
+                                        const token_list& tokens) -> std::vector<diagnostic>;
 
 // The `try-operator` experiment: `?` outside a function body statement that can
 // return early, in a function whose return type is neither `std::expected` nor

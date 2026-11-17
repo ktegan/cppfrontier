@@ -832,9 +832,11 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A `+` or `-` of a pointer and a name declared with a class type, such as
   `p + s` for a `std::string s` or `s := :std::string = "x"`, is an
   operator call, not pointer arithmetic; upstream rejects `p + s`. A local
-  declared `x := v` or `x: _ = v` and initialized with a typed value has its
-  type, so `p := :*int = x&;` is a
-  pointer and `p++` is rejected; upstream accepts it. A pointer after `+`, `1 + p`, is
+  of deduced type initialized with a value of written type has that type, so
+  `p := :*int = x&;`, `p := unchecked_cast<*int>(v);` and
+  `p := inspect x -> *int { ... };` are pointers and `p++` is rejected, as is
+  `f() + 1` for `f: () -> _ = x&;` and `p++` for `p: P` with
+  `P: type == *int`; upstream accepts them. A pointer after `+`, `1 + p`, is
   pointer arithmetic after an integer literal or a name that is neither a
   pointer, of class type nor of a deduced type other than an integer
   literal's, not after a call, a subscript or a member, so `name() + p` and

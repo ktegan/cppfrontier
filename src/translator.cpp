@@ -563,7 +563,7 @@ translation_result translator::translate_source(const std::string& source_data,
     std::erase_if(safety.diagnostics, in_recovered);
     result.diagnostics.insert(result.diagnostics.end(), safety.diagnostics.begin(),
                               safety.diagnostics.end());
-    auto pointer_issues = check_pointer_safety(result.program, result.tokens);
+    auto pointer_issues = check_pointer_safety(result.program, scopes, result.tokens);
     result.diagnostics.insert(result.diagnostics.end(), pointer_issues.begin(),
                               pointer_issues.end());
     if (result.options.experiments.enabled("patterns")) {
