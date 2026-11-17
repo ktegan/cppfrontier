@@ -156,7 +156,9 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   declared here, found by scope lookup (`A::S`, `const S`, `T<int>` and an
   alias of one name `S` and `T`),
   each also in grouping parentheses or dereferenced to a
-  pointer (`pp*` for `pp: **int`), and for calls that return a pointer. A call through a function pointer gives the function's
+  pointer (`pp*` for `pp: **int`), and for calls of a function without
+  overloads that returns a pointer, since overload resolution is not
+  followed. A call through a function pointer gives the function's
   result type. A `+` or `-` whose other operand is a name of a named type,
   declared or deduced as above (`u := :std::string = "x"`), that is not a
   `<cstdint>` integer, such as `std::string`, is an
