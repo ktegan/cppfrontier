@@ -447,12 +447,15 @@ auto add_held_type_names(const type_id& type, std::set<std::string>& names,
 }
 
 // The names in `type`, but those it only points to, by `*T` or a standard
-// smart pointer, which an object of `type` may hold while they are incomplete.
+// smart pointer, or holds in a `std::vector`, `std::list` or
+// `std::forward_list`, which an object of `type` may hold while they are
+// incomplete.
 auto add_unpointed_names(const type_id& type, std::set<std::string>& names) -> void {
     if (type.kind == type_kind::pointer) return;
     if (type.kind == type_kind::name) {
         if (type.components.size() == 2 && type.components.front().identifier == "std" &&
-            std::set<std::string_view>{"unique_ptr", "shared_ptr", "weak_ptr"}.contains(
+            std::set<std::string_view>{"unique_ptr", "shared_ptr", "weak_ptr", "vector", "list",
+                                       "forward_list"}.contains(
                 type.components.back().identifier)) {
             return;
         }
