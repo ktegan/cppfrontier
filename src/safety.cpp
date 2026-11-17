@@ -74,6 +74,8 @@ struct local_state final {
     // An `inout` or `out` parameter, whose value is the caller's: a linear
     // one must not be left moved from.
     bool borrowed = false;
+    // A let-else name, a reference into its value, which only `move` moves.
+    bool refers = false;
 };
 
 using scope_entry = scope_model::entry;
@@ -1106,6 +1108,10 @@ auto declare(analysis_state& state, const scope_entry& entry, int loop_depth,
                                        : initialization_state::uninitialized;
     local.deferred = !initialized;
     local.loop_depth = loop_depth;
+    const auto* destructuring = entry.declaring_statement != nullptr
+        ? std::get_if<statement::destructuring_form>(&entry.declaring_statement->form) : nullptr;
+    local.refers = (form != nullptr && form->is_let_else) ||
+        (destructuring != nullptr && destructuring->is_let_else);
     local.named_return = declaration != nullptr && declaration->is_named_return;
     local.returned = local.named_return || (parameter != nullptr && !initialized);
     // An `in` parameter is a const reference, which a move copies.
@@ -1184,7 +1190,8 @@ auto report_copy_capture(const parsed_expression& capture, source_span at,
 // The uses in `text` of the locals of `state` its mentions name at `point`,
 // in declaration order. With `initializer`, the text initializes a value, as
 // a capture `x$` initializes the capture. At `loop_depth`, a local declared
-// outside the loop has no definite last use.
+// outside the loop has no definite last use, and a let-else name's last use
+// leaves it a reference.
 auto uses_of_locals(const parsed_expression& text, const analysis_state& state,
                     const analysis_context& context, scope_point point, bool initializer,
                     int loop_depth = 0) -> local_uses {
@@ -1213,7 +1220,7 @@ auto uses_of_locals(const parsed_expression& text, const analysis_state& state,
         use.path = value.path;
         use.unmoved = passes && value.role != mention_role::moved &&
             ((context.unmoved != nullptr && context.unmoved->contains(entry)) ||
-             loop_depth > state.locals.at(entry).loop_depth);
+             loop_depth > state.locals.at(entry).loop_depth || state.locals.at(entry).refers);
         locate_use(text.tree(), value.path.front(), use);
         if (value.capture == nullptr && value.path.size() >= 3) use.interpolated = &text;
         use.span = captured;
@@ -1270,12 +1277,14 @@ auto analyze_moves(source_span at, const local_uses& uses, analysis_state& state
         if (std::any_of(local_uses.begin(), local_uses.end(),
                         [](const local_use& use) { return use.unmoved; }) &&
             context.first_report(*entry, "linear-not-consumed", at)) {
-            const auto place = context.unmoved != nullptr && context.unmoved->contains(entry)
-                ? std::string{"a defer body"} : std::string{"a loop"};
+            const auto deferred = context.unmoved != nullptr && context.unmoved->contains(entry);
+            const auto reason = !deferred && local.refers
+                ? local.name + " refers into its let-else value"
+                : std::string{deferred ? "a defer body" : "a loop"} + " does not move " +
+                    local.name + ", which is declared outside it";
             context.diagnostics.push_back({"linear-not-consumed", diagnostic_severity::error,
-                at, place + " does not move " + local.name +
-                ", which is declared outside it, so passing it on does not consume it - "
-                "write 'move " + local.name + "'"});
+                at, reason + ", so passing it on does not consume it - write 'move " +
+                    local.name + "'"});
         }
         auto pointers = std::vector<const local_use*>{};
         for (const auto& use : local_uses) pointers.push_back(&use);
