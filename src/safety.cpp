@@ -2569,9 +2569,10 @@ private:
         return value;
     }
 
-    // The data member `index` names in `object.member`, when `object` is
-    // declared with a type declared here, possibly const, qualified, an alias
-    // or a template's specialization, which has that member.
+    // The data member or function `index` names in `object.member`, when
+    // `object` is declared with a type declared here, possibly const,
+    // qualified, an alias or a template's specialization, which has that
+    // member and, for a function, no overload of it.
     auto member_referenced(std::size_t index) const -> const symbol* {
         const auto* object = referenced(index - 2);
         if (object == nullptr || object->kind != declaration_kind::object) return nullptr;
@@ -2590,7 +2591,12 @@ private:
         if (owner != nullptr) owner = scopes_.resolve(*owner);
         if (owner == nullptr || owner->kind != scope_model::entry_kind::type) return nullptr;
         const auto* member = scopes_.member(*owner, name_text(index));
-        if (member == nullptr || member->kind != scope_model::entry_kind::object) return nullptr;
+        using kind = scope_model::entry_kind;
+        if (member == nullptr || (member->kind != kind::object &&
+                                  (member->kind != kind::function ||
+                                   scopes_.overloads(*member).size() != 1))) {
+            return nullptr;
+        }
         return find_symbol(program_, member->symbol);
     }
 

@@ -151,7 +151,8 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   is written: a typed value `:*T = x&`, `unchecked_cast<*T>(v)`, `v as *T`
   for a postfix expression `v`, or `inspect v -> *T { ... }`. Names are
   found by scope lookup,
-  and for `*T` data members reached through `this` or an object of a type
+  and for `*T` data members, and calls of a member function that returns
+  one and has no overloads, reached through `this` or an object of a type
   declared here, found by scope lookup (`A::S`, `const S`, `T<int>` and an
   alias of one name `S` and `T`),
   each also in grouping parentheses or dereferenced to a
