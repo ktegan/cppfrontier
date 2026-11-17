@@ -1,0 +1,23 @@
+// Source: written for cppfrontier. A typed `in`, `move` or `forward`
+// statement parameter whose initializer is a parenthesized list constructs
+// a new object from it, as a declaration `x: T = (args)` does, also through
+// a type's explicit constructors: `in` a `T const`, `move` and `forward` a
+// `T` that it holds, as a `copy` one does, which its last use moves.
+point: type = {
+    public x: int;
+    public y: int;
+    operator=: (out this, x_: int, y_: int) = { x = x_; y = y_; }
+    operator=: (out this, that) = { x = that.x; y = that.y + 100; }
+    operator=: (out this, move that) = { x = that.x; y = that.y + 10; }
+}
+take: (move p: point) = std::cout << p.x << " " << p.y << "\n";
+keep: (copy p: point) = std::cout << p.x << " " << p.y << "\n";
+main: () = {
+    (move m: point = (1, 2)) take(m);
+    (forward f: point = (3, 4)) keep(f);
+    (i: point = (5, 6)) keep(i);
+    q: point = (7, 8);
+    (forward g: point = (q)) keep(g);
+    (forward r: point = q) keep(r);
+    (move n: point = (1, 2)) while n.x < 3 next n.x++ { }
+}

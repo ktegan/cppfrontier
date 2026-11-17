@@ -74,6 +74,8 @@ struct local_state final {
     // An `inout` or `out` parameter, whose value is the caller's: a linear
     // one must not be left moved from.
     bool borrowed = false;
+    // A let-else name, a reference into its value, which only `move` moves.
+    bool refers = false;
 };
 
 using scope_entry = scope_model::entry;
@@ -444,8 +446,8 @@ struct local_use final {
     // initializer, or a whole argument for a `copy`, `move` or `forward`
     // parameter.
     bool passes = false;
-    // It passes the value on without moving it, in a defer body that does
-    // not declare it.
+    // It passes the value on without moving it, in a defer body or a loop
+    // that does not declare it.
     bool unmoved = false;
     // The inspect alternatives holding the mention, outermost first, as the
     // inspect expression and the index of the alternative among its children.
@@ -1106,6 +1108,10 @@ auto declare(analysis_state& state, const scope_entry& entry, int loop_depth,
                                        : initialization_state::uninitialized;
     local.deferred = !initialized;
     local.loop_depth = loop_depth;
+    const auto* destructuring = entry.declaring_statement != nullptr
+        ? std::get_if<statement::destructuring_form>(&entry.declaring_statement->form) : nullptr;
+    local.refers = (form != nullptr && form->is_let_else) ||
+        (destructuring != nullptr && destructuring->is_let_else);
     local.named_return = declaration != nullptr && declaration->is_named_return;
     local.returned = local.named_return || (parameter != nullptr && !initialized);
     // An `in` parameter is a const reference, which a move copies.
@@ -1183,10 +1189,12 @@ auto report_copy_capture(const parsed_expression& capture, source_span at,
 
 // The uses in `text` of the locals of `state` its mentions name at `point`,
 // in declaration order. With `initializer`, the text initializes a value, as
-// a capture `x$` initializes the capture.
+// a capture `x$` initializes the capture. At `loop_depth`, a local declared
+// outside the loop has no definite last use, and a let-else name's last use
+// leaves it a reference.
 auto uses_of_locals(const parsed_expression& text, const analysis_state& state,
-                    const analysis_context& context, scope_point point, bool initializer)
-    -> local_uses {
+                    const analysis_context& context, scope_point point, bool initializer,
+                    int loop_depth = 0) -> local_uses {
     auto result = local_uses{};
     for_each_mention(text.tree(), [&](const mention& value) {
         if (value.compile_time || value.function_name) return;
@@ -1210,8 +1218,9 @@ auto uses_of_locals(const parsed_expression& text, const analysis_state& state,
         }
         auto& use = result[entry].emplace_back(local_use{value.role, value.path.front(), passes});
         use.path = value.path;
-        use.unmoved = passes && value.role != mention_role::moved && context.unmoved != nullptr &&
-            context.unmoved->contains(entry);
+        use.unmoved = passes && value.role != mention_role::moved &&
+            ((context.unmoved != nullptr && context.unmoved->contains(entry)) ||
+             loop_depth > state.locals.at(entry).loop_depth || state.locals.at(entry).refers);
         locate_use(text.tree(), value.path.front(), use);
         if (value.capture == nullptr && value.path.size() >= 3) use.interpolated = &text;
         use.span = captured;
@@ -1268,10 +1277,14 @@ auto analyze_moves(source_span at, const local_uses& uses, analysis_state& state
         if (std::any_of(local_uses.begin(), local_uses.end(),
                         [](const local_use& use) { return use.unmoved; }) &&
             context.first_report(*entry, "linear-not-consumed", at)) {
+            const auto deferred = context.unmoved != nullptr && context.unmoved->contains(entry);
+            const auto reason = !deferred && local.refers
+                ? local.name + " refers into its let-else value"
+                : std::string{deferred ? "a defer body" : "a loop"} + " does not move " +
+                    local.name + ", which is declared outside it";
             context.diagnostics.push_back({"linear-not-consumed", diagnostic_severity::error,
-                at, "a defer body does not move " + local.name +
-                ", which is declared outside it, so passing it on does not consume it - "
-                "write 'move " + local.name + "'"});
+                at, reason + ", so passing it on does not consume it - write 'move " +
+                    local.name + "'"});
         }
         auto pointers = std::vector<const local_use*>{};
         for (const auto& use : local_uses) pointers.push_back(&use);
@@ -1633,7 +1646,8 @@ auto analyze_initialization(const statement& statement, const parsed_expression&
 auto analyze_expression(const statement& statement, const parsed_expression& text,
                         analysis_state& state, const analysis_context& context, int loop_depth,
                         text_kind kind, scope_point point) -> void {
-    auto uses = uses_of_locals(text, state, context, point, kind == text_kind::initializer);
+    auto uses = uses_of_locals(text, state, context, point, kind == text_kind::initializer,
+                               loop_depth);
     for (const auto& [entry, local_uses] : uses) {
         report_repeated_out(*entry, state.locals.at(entry), local_uses, text, statement.span,
                             context);
@@ -3707,26 +3721,50 @@ private:
 
     // Whether the last use `use` moves an object: a moved name, or a `move
     // this` receiver, as itself, `f()` or a member whose declared type is
-    // visibly an object type. Another member may be a reference, which stays
-    // an lvalue.
+    // an object type as for a forwarded name. Another member may be a
+    // reference, which stays an lvalue.
     [[nodiscard]] auto moves_object(const use_site& use) const -> bool {
         if (candidate_->kind == last_use_kind::move) return true;
         if (candidate_->kind == last_use_kind::forward) {
-            return use.target == candidate_->target &&
-                forwards_object(use.target->type, {use.target->scope, use.target->ordinal});
+            // A `forward` parameter is a reference, which binds as it was
+            // passed, unless it is a statement parameter constructed from a list.
+            const auto* parameter = use.target->declared_parameter;
+            const auto* declaring = use.target->declaring_statement;
+            const auto constructed = [&] {
+                if (declaring == nullptr || declaring->kind != statement_kind::block) return false;
+                const auto& parameters = declaring->as<statement::block_form>().parameters;
+                return std::ranges::any_of(parameters, [&](const initialized_parameter& value) {
+                    return &value.value == parameter && constructs_from_list(value);
+                });
+            };
+            if (use.target != candidate_->target ||
+                (parameter != nullptr && parameter->passing == passing_style::forward &&
+                 !constructed())) {
+                return false;
+            }
+            // A destructured name has its element's type, which may be a reference.
+            if (declaring != nullptr &&
+                declaring->kind == statement_kind::destructuring_statement) {
+                const auto known = callees_.types().type_of(*use.target);
+                return known && forwards_object(known->type, known->point);
+            }
+            return forwards_object(use.target->type, {use.target->scope, use.target->ordinal});
         }
         if (candidate_->kind != last_use_kind::this_member) return false;
         const auto& target = *use.target;
         using enum scope_model::entry_kind;
+        const auto point = scope_point{target.scope, target.ordinal};
         return &target == candidate_->target || target.kind == function ||
-            (target.kind == object &&
-             !may_be_reference(target.type, scopes_, {target.scope, target.ordinal}));
+            (target.kind == object && (!may_be_reference(target.type, scopes_, point) ||
+                                       forwards_object(target.type, point)));
     }
 
     // Whether forwarding a name of `type` moves an object: its type is not
     // visibly a reference, nor one that a template argument, `decltype` or a
-    // template specialization decides, as `std::vector<T>::reference`; a
-    // Cpp1 name such as `std::string` is taken for an object type.
+    // template specialization decides, as `std::vector<T>::reference` or an
+    // alias template's `std::add_lvalue_reference_t<int>`; a Cpp1 name such
+    // as `std::string` is taken for an object type, as is a specialization of
+    // a type template declared here or of a standard class template.
     [[nodiscard]] auto forwards_object(const type_id& type, scope_point point) const -> bool {
         const auto* core = &type;
         while (core->kind == type_kind::constant && !core->children.empty()) {
@@ -3746,7 +3784,21 @@ private:
         }
         const auto* entry = scopes_.lookup(name, point);
         if (entry != nullptr) entry = scopes_.resolve(*entry);
-        return entry == nullptr || entry->kind != scope_model::entry_kind::template_parameter;
+        if (!core->components.back().has_arguments) {
+            return entry == nullptr || entry->kind != scope_model::entry_kind::template_parameter;
+        }
+        if (entry != nullptr) {
+            return entry->kind == scope_model::entry_kind::type && entry->alias.empty();
+        }
+        static const auto standard = std::set<std::string_view>{
+            "array", "atomic", "basic_string", "basic_string_view", "bitset", "complex", "deque",
+            "expected", "forward_list", "function", "initializer_list", "list", "map",
+            "move_only_function", "multimap", "multiset", "optional", "pair", "priority_queue",
+            "queue", "set", "shared_ptr", "span", "stack", "tuple", "unique_ptr",
+            "unordered_map", "unordered_multimap", "unordered_multiset", "unordered_set",
+            "variant", "vector", "weak_ptr"};
+        return core->components.size() == 2 && core->components.front().identifier == "std" &&
+            standard.contains(core->components.back().identifier);
     }
 
     auto scan_text(const text_key& key, const parsed_expression& text, scope_point point,

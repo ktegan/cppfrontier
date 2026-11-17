@@ -1,0 +1,15 @@
+// Experiment destructuring (docs/EXPERIMENTS.md): a name's last use forwards
+// it, which moves an element held by value, so passing one of a known
+// object type, `std::string` in a `std::pair<std::string, int>`, to an
+// `inout` parameter there is `inout-last-use`. An element bound by
+// reference, through `std::tie` or a `cpp1_ref` element type, is left an
+// lvalue (destructuring_inout_reference.cpp2).
+// flags: -experiment=destructuring
+// expect-error: destructuring_inout_last_use_error.cpp2(14,10): error: 'a' is passed 'inout' at its last use, so the value the call leaves in it is never used - to discard it, add '_ = a;' after the call
+grow: (inout s: std::string) = { s += "!"; }
+main: () = {
+    p: std::pair<std::string, int> = ("a", 1);
+    (a, b) := p;
+    std::cout << b;
+    grow(a);
+}

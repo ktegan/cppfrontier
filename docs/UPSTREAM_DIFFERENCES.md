@@ -430,7 +430,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   link.
 - A typed `in` statement parameter whose initializer is a parenthesized list
   constructs a `T const` object, so `(_: std::unique_lock = (m))` deduces its
-  template arguments (#1003).
+  template arguments (#1003); a typed `move` or `forward` one constructs a
+  `T` object, as a `copy` one does (`statement_parameter_constructs` port).
 - `uint` is a Cpp2 fundamental type alias like `ushort` and `ulong`. Upstream
   emits it unchanged, which compiles only where the C library declares a
   global `uint`.

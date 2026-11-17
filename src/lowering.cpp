@@ -1946,30 +1946,31 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         for (auto index = std::size_t{0}; index < form.parameters.size(); ++index) {
             const auto& parameter = form.parameters[index];
             // `(x: T = (args))` constructs a new object, which can deduce T's
-            // template arguments; `cpp2::impl::in<T>` could not.
+            // template arguments; `cpp2::impl::in<T>` could not. A `move` or
+            // `forward` one holds the new object, as a `copy` one does.
             const auto point = block_options.scopes == nullptr ? scope_point{}
                 : block_options.scopes->at(parameter);
             auto value = parameter.value;
             value.type = with_declared_types(std::move(value.type), options_at(block_options, point));
-            const auto constructs = value.passing == passing_style::in &&
-                !value.type.is_wildcard() && parameter.initializer.source().starts_with('(');
+            const auto constructs = constructs_from_list(parameter);
             const auto declarator = constructs
                 ? std::string{parameter_unused_prefix(value)} + render_cpp1_type(value.type) +
-                    " const " + render_parameter_name(value, 1)
+                    (value.passing == passing_style::in ? " const " : " ") +
+                    render_parameter_name(value, 1)
                 : render_range_parameter(value);
             place_on_line(expression_options, output, statement, value.name_span.begin.line);
             // A deduced, constructed or `copy` parameter is an object declared
             // from its initializer; any other binds a reference or `in<T>`.
             const auto initializer_options = text_options(options_at(block_options, point),
                 statement_key(statement, text_key::part::parameter, index));
-            const auto deduced = value.type.is_wildcard() || is_typed_forward(value);
+            const auto deduced = !constructs && (value.type.is_wildcard() || is_typed_forward(value));
             auto initializer = deduced || constructs || value.passing == passing_style::copy
                 ? render_declared_initializer(parameter.initializer,
                                               deduced ? type_id{} : value.type, initializer_options)
                 : render_object_initializer(parameter.initializer, initializer_options);
             if (initializer.starts_with('=')) initializer.insert(0, " ");
             output += indent + "    " + declarator + initializer + ";";
-            if (const auto assertion = statement_parameter_assertions(value);
+            if (const auto assertion = constructs ? std::string{} : statement_parameter_assertions(value);
                 !assertion.empty()) {
                 output += " " + assertion;
             }
@@ -6712,6 +6713,12 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             // such as `cpp2::impl::in`, which no declaration names.
             auto runtime = false;
             for (std::size_t at = 0; at < text.size();) {
+                // A literal or comment names nothing.
+                if (const auto lexeme = detail::lexeme_at(text, at);
+                    lexeme.kind != detail::lexeme_kind::none) {
+                    at = std::max(lexeme.end, at + 1);
+                    continue;
+                }
                 const auto first = static_cast<unsigned char>(text[at]);
                 if (!std::isalnum(first) && first != '_') {
                     ++at;

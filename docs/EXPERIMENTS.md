@@ -135,7 +135,8 @@ entry here is the reference for its exact rules and implementation.
   lookup and initialization. A name's definite last use, including
   `return a;`, is `CPP2_FORWARD(a)`: it moves an element held by value and
   copies one bound by reference, as through `std::tie`, which a move would
-  empty. Rejected at file, namespace and
+  empty; passing one of a known object type to an `inout` parameter there is
+  `inout-last-use`. Rejected at file, namespace and
   type scope, with fewer than two names, duplicate names, a declared type or
   a list initializer. Touches the line classifier (`src/source.cpp`), the
   parser, `ast.hpp`, `src/ir_builder.cpp`, `src/scope_model.cpp`,
@@ -361,7 +362,8 @@ entry here is the reference for its exact rules and implementation.
   ending a value's life passes it on, such as to a `move this` member. A
   path leaving the value's scope without consuming it, assigning over it
   (`x = ...`, `out x`) before it is consumed, or passing it on without
-  `move` in a defer body that does not declare it, which does not move it,
+  `move` in a defer body or a loop that does not declare it, or as a
+  let-else name, which refers into its value, which does not move it,
   is `linear-not-consumed`; an
   `inout` or `out` parameter instead must not be left moved from. A second
   consumption is `linear-consumed-twice`, and a path ending in `throw` is not
