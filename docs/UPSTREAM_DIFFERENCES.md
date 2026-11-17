@@ -1596,7 +1596,10 @@ these differences.
   upstream's compares pointees and is true (`is_optional_holds` port); and
   `x as const T` of such an `x` is the `T` it holds, as `x as T` is, where
   upstream's does not compile for a `std::any` and always throws for a
-  `std::variant` (`as_const_target` port); and an integer
+  `std::variant` (`as_const_target` port); and the value query `x is (v)` of
+  a `std::optional` or `std::expected` is `x == v`, so `o is (std::nullopt)`
+  is true for an empty optional, where upstream's compares only a held value
+  (`is_value_optional_expected` port); and an integer
   or character literal `as` a class type converts as an object of its type
   does, so `5 as S` compiles as `x as S` does (`as_literal_class` port); and
   `pb as *D` for a pointer to a polymorphic base of `D` is

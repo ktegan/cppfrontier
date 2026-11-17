@@ -53,6 +53,10 @@ Differences from upstream in `cpp2util.h`. The first twenty-two are collected in
   a cv-qualified type, `x as const int`, finds the `int` that such an `x`
   holds, as `x as int` does; upstream's `a as const int` does not compile
   for a `std::any` that is not const, and its `v as const int` always throws.
+  A value query `x is (v)` of a `std::optional` or `std::expected` is
+  `x == v`, as for other types, so `o is (std::nullopt)` is true for an empty
+  optional and `e is (std::unexpected(2))` for an expected holding the error
+  `2`; upstream's compares only a held value and is false for both.
 - `cmp_less` and its siblings take `zero`, which lowering emits for a literal
   `0` operand: a comparison category, such as the result of `<=>`, is
   compared with the literal `0`, and any other operand with `0` as usual, so

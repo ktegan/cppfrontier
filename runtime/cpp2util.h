@@ -2358,9 +2358,9 @@ constexpr auto is( std::optional<T> const& x, auto&& value ) -> bool
         return value(x);
     }
 
-    //  Value case
-    else if constexpr (requires{ bool{ x.value() == value }; }) {
-        return x.has_value() && x.value() == value;
+    //  Value case: `x == value`, as for other types, so an empty `x` is `std::nullopt`
+    else if constexpr (requires{ bool{ x == value }; }) {
+        return x == value;
     }
     return false;
 }
@@ -2431,9 +2431,10 @@ constexpr auto is(std::expected<T, U> const& x, auto&& value) -> bool
         return false;
     }
 
-    //  Value case
-    else if constexpr (requires{ bool{ x.value() == value }; }) {
-        return x.has_value() && x.value() == value;
+    //  Value case: `x == value`, as for other types, so an `x` holding an
+    //  error `e` is `std::unexpected(e)`
+    else if constexpr (requires{ bool{ x == value }; }) {
+        return x == value;
     }
     else {
         return false;

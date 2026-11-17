@@ -417,6 +417,19 @@
  }
  
  //  is Value
+@@ -2122,9 +2274,9 @@
+         return value(x);
+     }
+ 
+-    //  Value case
+-    else if constexpr (requires{ bool{ x.value() == value }; }) {
+-        return x.has_value() && x.value() == value;
++    //  Value case: `x == value`, as for other types, so an empty `x` is `std::nullopt`
++    else if constexpr (requires{ bool{ x == value }; }) {
++        return x == value;
+     }
+     return false;
+ }
 @@ -2133,14 +2285,16 @@
  //  as
  //
@@ -437,7 +450,21 @@
      return cpp2::forward_like<X>(*ptr);
  }
  
-@@ -2306,24 +2460,43 @@
+@@ -2193,9 +2347,10 @@
+         return false;
+     }
+ 
+-    //  Value case
+-    else if constexpr (requires{ bool{ x.value() == value }; }) {
+-        return x.has_value() && x.value() == value;
++    //  Value case: `x == value`, as for other types, so an `x` holding an
++    //  error `e` is `std::unexpected(e)`
++    else if constexpr (requires{ bool{ x == value }; }) {
++        return x == value;
+     }
+     else {
+         return false;
+@@ -2306,24 +2461,43 @@
  
  class finally_presuccess
  {
@@ -488,7 +515,7 @@
      }
  
      finally_presuccess(finally_presuccess const&) = delete;
-@@ -2331,8 +2504,8 @@
+@@ -2331,8 +2505,8 @@
      void operator=    (finally_presuccess &&)     = delete;
  
  private:
@@ -499,7 +526,7 @@
      bool invoke = true;
  };
  
-@@ -2370,7 +2543,7 @@
+@@ -2370,7 +2544,7 @@
          constexpr auto operator++()     -> iterator& { curr = std::min(curr+1, argc);  return *this; }
          constexpr auto operator--()     -> iterator& { curr = std::max(curr-1, 0   );  return *this; }
          constexpr auto operator++(int)  -> iterator  { auto old = *this;  ++*this;  return old; }
@@ -508,7 +535,7 @@
  
          constexpr auto operator<=>(iterator const&) const = default;
  
-@@ -2462,19 +2635,6 @@
+@@ -2462,19 +2636,6 @@
          }
      }
  
@@ -528,7 +555,7 @@
      class iterator 
      {
          TT first = T{};
-@@ -2527,7 +2687,7 @@
+@@ -2527,7 +2688,7 @@
          constexpr auto operator++()    -> iterator& { if (curr != last ) { ++curr; }  return *this; }
          constexpr auto operator--()    -> iterator& { if (curr != first) { --curr; }  return *this; }
          constexpr auto operator++(int) -> iterator  { auto old = *this;  ++*this;  return old; }
@@ -537,7 +564,7 @@
  
          //  And now all the random-access operations which can use relational
          //  comparisons (these functions are valid if T is random-access)
-@@ -2553,11 +2713,11 @@
+@@ -2553,11 +2714,11 @@
  
          friend 
          constexpr auto operator+ (difference_type i, iterator const& iter) -> iterator 
@@ -551,7 +578,7 @@
      };
  
      using const_iterator = typename range<const T>::iterator;
-@@ -2610,8 +2770,9 @@
+@@ -2610,8 +2771,9 @@
      }
  };
  
@@ -563,7 +590,7 @@
  template <typename T, typename U>
      requires has_common_type<T, U>
  range(
-@@ -2907,6 +3068,51 @@
+@@ -2907,6 +3069,51 @@
  
  
  
@@ -615,7 +642,7 @@
  //-----------------------------------------------------------------------
  //
  //  A static-asserting "as" for better diagnostics than raw 'nonesuch'
-@@ -2924,7 +3130,7 @@
+@@ -2924,7 +3131,7 @@
  //-----------------------------------------------------------------------
  //
  template< typename C >
@@ -624,7 +651,7 @@
  {
      if constexpr (is_narrowing_v<C, CPP2_TYPEOF(x)>) {
          static_assert(
-@@ -2932,21 +3138,35 @@
+@@ -2932,21 +3139,35 @@
              "'as' does not allow unsafe possibly-lossy narrowing conversions - if you're sure you want this, use 'unchecked_narrow<T>' to explicitly force the conversion and possibly lose information"
          );
      }
@@ -663,7 +690,7 @@
  }
  
  template< typename C, auto x >
-@@ -2959,15 +3179,11 @@
+@@ -2959,15 +3180,11 @@
                  "'as' does not allow unsafe possibly-lossy narrowing conversions - if you're sure you want this, use `unchecked_narrow<T>()` to explicitly force the conversion and possibly lose information"
                  );
          }
