@@ -1,9 +1,12 @@
 // Source: upstream cpp2util.h "implicit discard of an object's modified value
 // is not allowed": a last use that forwards a name refers to an object
-// elsewhere when its type is a reference, `cpp1_ref<T>` or a member type of
-// a specialization such as `std::vector<int>::reference`, and in a template
-// its type parameter may be one, so passing it `inout` there is not
-// diagnosed and changes the object it refers to.
+// elsewhere when its type is a reference, `cpp1_ref<T>`, a member type of
+// a specialization such as `std::vector<int>::reference` or a specialization
+// of an alias template such as `std::add_lvalue_reference_t<int>`, also for
+// a member in a `move this` function, in a template
+// its type parameter may be one, and a `forward` parameter is one, so
+// passing it `inout` there is not diagnosed and changes the object it refers
+// to.
 #include <iostream>
 #include <string>
 #include <vector>
@@ -11,12 +14,28 @@ grow: (inout s: std::string) = { s += "!"; }
 inc: (inout i: int) = { i++; }
 referred: (inout y: std::string) = { r: cpp1_ref<std::string> = y; grow(r); }
 element: (inout v: std::vector<int>) = { e: std::vector<int>::reference = v[0]; inc(e); }
+aliased: (inout i: int) = { a: std::add_lvalue_reference_t<int> = i; inc(a); }
+holder: @struct type = {
+    m: std::add_lvalue_reference_t<int>;
+    bump: (move this) = inc(m);
+}
 generic: <T> (copy t: T) = { grow(t); }
+forwarded: (forward s: std::string) = grow(s);
+grow_all: (inout xs...: std::string) = { (grow(xs), ...); }
+forwarded_pack: (forward xs...: std::string) = grow_all(xs...);
 main: () = {
     s: std::string = "a";
     referred(s);
     v: std::vector<int> = (1, 2);
     element(v);
+    aliased(v[1]);
+    holder(v[1]).bump();
     generic<cpp1_ref<std::string>>(s);
-    std::cout << s << " " << v[0] << "\n";
+    forwarded(s);
+    t: std::string = "b";
+    forwarded_pack(s, t);
+    (forward y: std::string = t) { grow(y); }
+    w: std::vector<std::string> = ("c", "d");
+    for w do (forward e: std::string) { grow(e); }
+    std::cout << s << " " << v[0] << v[1] << " " << t << " " << w[0] << w[1] << "\n";
 }

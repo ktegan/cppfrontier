@@ -1,0 +1,25 @@
+// Experiment linear (docs/EXPERIMENTS.md) with let-else: a let-else name,
+// also a destructured one, refers into its value, so its last use leaves it
+// a reference, and passing a @linear one on there does not move or consume
+// it; `move h` does (linear_let_else.cpp2).
+// flags: -experiment=linear -experiment=let-else -experiment=destructuring
+// expect-error: linear_let_else_error.cpp2(19,5): error: h refers into its let-else value, so passing it on does not consume it - write 'move h'
+// expect-error: linear_let_else_error.cpp2(23,5): error: a refers into its let-else value, so passing it on does not consume it - write 'move a'
+
+Handle: @linear type = {
+    public id: int;
+    operator=: (out this, id_: int) = { id = id_; }
+    release: (move this) = { }
+}
+
+close: (move h: Handle) = h.release();
+
+single: (move o: std::optional<Handle>) = {
+    h := o as Handle else { return; }
+    close(h);
+}
+pair: (move v: std::variant<int, std::pair<Handle, int>>) = {
+    (a, b) := v as std::pair<Handle, int> else { return; }
+    close(a);
+    _ = b;
+}
