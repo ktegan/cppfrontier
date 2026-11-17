@@ -1,0 +1,26 @@
+// Source: hello-world.md "Order-independent by default": naming a type
+// template checks its constraints, so what the concepts in its template
+// head and `requires` clause evaluate, constexpr and deduced `==` functions
+// and constants, is defined before a type, constant or member type that
+// names it, also when that user comes first and the concept is in a
+// namespace.
+holder: type = { public b: box<int> = (); }
+geo: namespace = {
+    flat: <T> concept = requires (x: T) { x + 1; } && plain();
+    plain: () -> bool == true;
+}
+box: <T> type requires geo::flat<T> = { public v: T = 1; }
+k: int == cbox<int>().v;
+user: type = { public a: std::array<int, cbox<int>().v> = (); }
+cbox: @struct <T> type requires fits_c<T> = { v: T = 2; }
+fits_c: <T> concept = fits<T>();
+fits: <T> () -> bool == sizeof(T) <= lim;
+lim: std::size_t == 8u;
+huser: type = { public a: std::array<int, dbox<int>::n> = (); }
+dbox: <T: small> type = { public n: int == 3; }
+small: <T> concept = deduced<T>();
+deduced: <T> () -> _ == sizeof(T) <= 8u;
+main: () = {
+    h: holder = ();
+    std::cout << h.b.v << k << user().a.ssize() << huser().a.ssize() << "\n";
+}

@@ -1,0 +1,11 @@
+// Source: hello-world.md "Order-independent by default": a type that holds
+// std::expected<T, E> holds T and E whole, so it is defined after them,
+// also when they name it only through a pointer.
+h: type = {
+    public v: std::expected<leaf, err> = ();
+    public operator=: (out this) = { }
+    public k: int == leaf::n;
+}
+leaf: @struct type = { x: int = 6; n: int == 2; back: std::shared_ptr<h> = (); }
+err: @struct type = { code: int = 1; back: std::weak_ptr<h> = (); }
+main: () = { a: h = (); std::cout << a.v.value().x << h::k << "\n"; }
