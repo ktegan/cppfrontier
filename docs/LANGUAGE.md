@@ -135,9 +135,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   name that a using-declaration declares, which is emitted in place. A
   declaration holds whole the types it holds directly or as an argument of
   `std::optional`, `std::variant`, `std::pair`, `std::tuple` or
-  `std::array`, not through a pointer or another template, so a type holding
-  `std::variant<a, b>` follows `a` and `b` when they name it only through
-  `std::shared_ptr`. Everywhere
+  `std::array`, or of a parameter of a type template of the program that
+  holds that parameter whole (each argument of a pack one), not through a
+  pointer or another template, so a type holding `std::variant<a, b>` or
+  `box<a>`, where `box: <T> type = { t: T; }`, follows `a` and `b` when they
+  name it only through `std::shared_ptr`. Everywhere
   the order asks which types a declaration holds whole, an alias stands for
   the types it holds whole, through other aliases too: a type that holds
   `node: type == node_t<int>;` in a `std::variant` follows `node_t`, and a

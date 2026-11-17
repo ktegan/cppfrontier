@@ -398,10 +398,17 @@ auto add_qualifiers(const type_id& type, std::set<std::string>& names) -> void {
     for (const auto& child : type.children) add_qualifiers(child, names);
 }
 
+// For each type template of the program being lowered on this thread, by name,
+// whether it holds each template parameter whole, the last for each argument
+// of a trailing pack.
+thread_local const std::map<std::string, std::vector<bool>, std::less<>>* program_template_holds =
+    nullptr;
+
 // The first name of each type that an object of `type` holds whole: not
 // through a pointer or a template argument, other than one of a standard
 // type that holds its arguments (`std::optional`, `std::variant`, `std::pair`,
-// `std::tuple`, `std::array`), so a type that needs it complete, and of each
+// `std::tuple`, `std::array`) or of a type template of the program that holds
+// that parameter whole, so a type that needs it complete, and of each
 // qualified name in its template arguments. Written in the type `scope`, a
 // name it qualifies, `scope::Inner`, holds its nested type `Inner`.
 auto add_held_type_names(const type_id& type, std::set<std::string>& names,
@@ -420,7 +427,20 @@ auto add_held_type_names(const type_id& type, std::set<std::string>& names,
             add_held_type_names(argument, names, scope);
         }
     }
-    if (type.kind == type_kind::constant || type.kind == type_kind::union_type) {
+    if (type.kind == type_kind::name && program_template_holds != nullptr &&
+        type.components.front().identifier != "std") {
+        const auto& last = type.components.back();
+        const auto found = program_template_holds->find(last.identifier);
+        if (found != program_template_holds->end() && !found->second.empty()) {
+            for (std::size_t index = 0; index < last.arguments.size(); ++index) {
+                if (found->second[std::min(index, found->second.size() - 1)]) {
+                    add_held_type_names(last.arguments[index], names, scope);
+                }
+            }
+        }
+    }
+    if (type.kind == type_kind::constant || type.kind == type_kind::union_type ||
+        type.kind == type_kind::pack) {
         for (const auto& child : type.children) add_held_type_names(child, names, scope);
     }
 }
@@ -440,11 +460,53 @@ auto alias_types(std::string_view name) -> const std::set<std::string>& {
     return found == program_alias_types->end() ? none : found->second;
 }
 
-// Sets `program_alias_types` for `program` while it is lowered.
+// Sets `program_template_holds` and `program_alias_types` for `program` while
+// it is lowered.
 class program_alias_types_scope final {
 public:
     explicit program_alias_types_scope(const ir_program& program)
-        : previous_{program_alias_types} {
+        : previous_{program_alias_types}, previous_holds_{program_template_holds} {
+        // Each type template, after the templates its data members, bases or
+        // value name.
+        auto templates = std::map<std::string, std::vector<const ir_declaration*>, std::less<>>{};
+        ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
+            if (value.kind != declaration_kind::type || value.template_parameters.empty()) return;
+            templates[value.name].push_back(&value);
+            auto& held = holds_[value.name];
+            held.resize(std::max(held.size(), value.template_parameters.size()));
+        });
+        program_template_holds = &holds_;
+        auto visited = std::set<std::string_view>{};
+        const auto compute = [&](const auto& self, std::string_view name) -> void {
+            if (!visited.insert(name).second) return;
+            for (const auto* value : templates.find(name)->second) {
+                auto types = std::vector<type_id>{};
+                if (!value->alias.empty()) types.push_back(parse_type(value->alias));
+                for (const auto& member : value->members) {
+                    if (member.kind == declaration_kind::object && !member.is_lazy) {
+                        types.push_back(member.type);
+                    }
+                }
+                const auto visit_names = [&](const auto& inner, const type_id& type) -> void {
+                    for (const auto& component : type.components) {
+                        const auto found = templates.find(component.identifier);
+                        if (found != templates.end()) self(self, found->first);
+                        for (const auto& argument : component.arguments) inner(inner, argument);
+                    }
+                    for (const auto& child : type.children) inner(inner, child);
+                };
+                auto names = std::set<std::string>{};
+                for (const auto& type : types) {
+                    visit_names(visit_names, type);
+                    add_held_type_names(type, names);
+                }
+                auto& held = holds_.find(name)->second;
+                for (std::size_t index = 0; index < value->template_parameters.size(); ++index) {
+                    if (names.contains(value->template_parameters[index].name)) held[index] = true;
+                }
+            }
+        };
+        for (const auto& [name, unused] : templates) compute(compute, name);
         auto direct = std::map<std::string, std::set<std::string>, std::less<>>{};
         ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
             if (value.kind != declaration_kind::type || value.alias.empty()) return;
@@ -485,13 +547,18 @@ public:
         }
         program_alias_types = &types_;
     }
-    ~program_alias_types_scope() { program_alias_types = previous_; }
+    ~program_alias_types_scope() {
+        program_alias_types = previous_;
+        program_template_holds = previous_holds_;
+    }
     program_alias_types_scope(const program_alias_types_scope&) = delete;
     auto operator=(const program_alias_types_scope&) -> program_alias_types_scope& = delete;
 
 private:
     std::map<std::string, std::set<std::string>, std::less<>> types_;
     const std::map<std::string, std::set<std::string>, std::less<>>* previous_;
+    std::map<std::string, std::vector<bool>, std::less<>> holds_;
+    const std::map<std::string, std::vector<bool>, std::less<>>* previous_holds_;
 };
 
 // The names of the types that `member` needs complete where it is defined:
