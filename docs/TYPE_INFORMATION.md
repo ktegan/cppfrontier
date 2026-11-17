@@ -189,7 +189,8 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   member call `x.N::f()`. `inout-last-use` and the exclusivity check do not report
   `x.f()` for `x` of a type other than a fundamental or pointer type or one
   declared here with bases declared here, or an alias of one, which may have
-  a member `f` they cannot see, nor a call of a namespace function whose name a Cpp1 line or
+  a member `f` they cannot see, nor one whose `f` is a data member, such as
+  a `std::function`, which may call any function, nor a call of a namespace function whose name a Cpp1 line or
   directive holds, which may declare another overload.
 - **Qualified UFCS.** `x.N::f(args)` is the free call `N::f(x, args)`,
   unless `N::f` is a function with a `this` parameter of a type declared

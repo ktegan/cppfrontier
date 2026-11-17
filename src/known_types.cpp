@@ -458,8 +458,13 @@ auto known_types::callee_functions(const expression_text& text, const expression
     }
     const auto object = type_of(text, callee.children[0], point, depth);
     const auto* type = object ? declared_type(*object) : nullptr;
-    auto members = overloads(type != nullptr ? scopes_.member(*type, name) : nullptr);
-    if (!members.empty()) return {std::move(members), true};
+    // A member of the type takes the call; a data member, such as a
+    // `std::function`, may call any function.
+    if (const auto* member = type != nullptr ? scopes_.member(*type, name) : nullptr) {
+        auto members = overloads(member);
+        const auto unseen = members.empty();
+        return {std::move(members), true, unseen};
+    }
     // Another type, as of Cpp1 code, or a type with such a base, may have a
     // member `f` that the call takes.
     auto unseen = type == nullptr &&
