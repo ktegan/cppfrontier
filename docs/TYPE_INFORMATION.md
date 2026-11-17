@@ -216,7 +216,10 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   unless ordinary lookup finds no function here. In a member function of a
   type with a base neither declared here nor dependent, which Cpp1 lookup
   searches, an unqualified name found outside the type may name a member of
-  that base, so its type and its callees are unknown. Overloads, other ADL, members
+  that base, so its type and its callees are unknown, as are the callees of
+  an unqualified call whose overload set a using-declaration of a name not
+  declared here or a using-directive of a namespace not declared here may
+  add functions of Cpp1 code to. Overloads, other ADL, members
   of other bases and Cpp1 declarations, a Cpp1 `using namespace` line
   included, are not modeled.
 - **Named arguments and by-name parameters** are not provided. They need the
@@ -405,7 +408,8 @@ known in this translation unit:
   with a written return type that its overloads viable for the call share,
   or a name or member of known type. A call of a namespace function is not
   known when a Cpp1 line holds its name, which may declare another
-  overload, nor when it is unqualified and an argument's type may be of
+  overload, or a using-declaration or using-directive of Cpp1 code's names
+  may add one, nor when it is unqualified and an argument's type may be of
   another namespace, whose functions of Cpp1 code argument-dependent lookup
   may find, as `std::distance` for iterators. Range-for and destructuring know only standard containers, `std::pair` and
   `std::tuple`. `n := args.ssize()` is not followed, and

@@ -808,6 +808,22 @@ auto scope_model::in_unseen_base(std::string_view name, scope_point point) const
     return false;
 }
 
+auto scope_model::nominates_unseen(std::string_view name, scope_point point) const -> bool {
+    for (auto scope = point.scope, ordinal = point.ordinal; point.valid() && scope != none;
+         ordinal = scopes_[scope].anchor, scope = scopes_[scope].parent) {
+        const auto found = find_in(scope, ordinal, name, finds::any, 0) != nullptr ||
+            find_in_bases(scope, name, finds::any, 0) != nullptr;
+        if (found && scopes_[scope].kind != scope_kind::namespace_scope) return false;
+        for (const auto& directive : scopes_[scope].using_namespaces) {
+            if ((!ordered(scope) || directive.ordinal <= ordinal) && directive.named == none) {
+                return true;
+            }
+        }
+        if (found) return false;
+    }
+    return false;
+}
+
 auto scope_model::lookup(std::string_view name, scope_point point) const -> const entry* {
     if (!point.valid() || name.empty()) return nullptr;
     return qualified(name, point, 0);

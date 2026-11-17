@@ -166,6 +166,10 @@ public:
     // declared here: lookup reaches a type, before it finds `name`, with such a
     // base that is not dependent, which Cpp1 lookup searches.
     [[nodiscard]] auto in_unseen_base(std::string_view name, scope_point point) const -> bool;
+    // Whether unqualified lookup of `name` at `point` passes a using-directive
+    // of a namespace not declared here, whose functions of Cpp1 code may
+    // join the overload set, before it finds `name` outside a namespace.
+    [[nodiscard]] auto nominates_unseen(std::string_view name, scope_point point) const -> bool;
     // Whether `value` is a member function of a type whose overloads all have
     // `this` and none takes `count` arguments after it.
     [[nodiscard]] auto no_member_takes(const entry& value, std::size_t count) const -> bool;

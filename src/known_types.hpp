@@ -32,7 +32,9 @@ struct call_candidates final {
     // The call has an explicit receiver, `x.f()`.
     bool receiver = false;
     // The call may take a function that `functions` omits: a member of a
-    // receiver's type of Cpp1 code, or an overload that a Cpp1 line may declare.
+    // receiver's type or a base of Cpp1 code, an overload that a Cpp1 line
+    // may declare, or one that a using-declaration or using-directive of
+    // Cpp1 code's names adds.
     bool unseen_function = false;
     // A Cpp1 line or directive holds the function's name, so it may declare
     // an overload that `functions` omits.
@@ -151,10 +153,14 @@ private:
     [[nodiscard]] auto associated_namespaces(const expression_text& text, const expression& call,
                                              scope_point point, int depth) const
         -> std::optional<std::vector<std::size_t>>;
+    // Whether the overload set `set` holds a using-declaration of a name not
+    // declared here, which may name functions of Cpp1 code.
+    [[nodiscard]] auto unseen_overloads(const std::vector<const scope_model::entry*>& set) const
+        -> bool;
     // The functions an unqualified call `call` of `name` at `point` may call.
     [[nodiscard]] auto unqualified_functions(const expression_text& text, const expression& call,
                                              const std::string& name, scope_point point,
-                                             int depth) const -> std::vector<const ir_declaration*>;
+                                             int depth) const -> call_candidates;
     // The overloads a call's callee names, of any number of parameters.
     [[nodiscard]] auto callee_functions(const expression_text& text, const expression& call,
                                         scope_point point, int depth) const -> call_candidates;
