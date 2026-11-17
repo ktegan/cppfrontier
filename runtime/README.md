@@ -45,7 +45,11 @@ Differences from upstream in `cpp2util.h`. The first twenty-two are collected in
   class `D` derived from the value type fails as `o is D` does; upstream's
   `static_cast`s the value to a `D`, which it never is. Nor does `is` for `std::any` and `std::optional` (nor, for
   `std::optional`, `is` a base of it), so `o is O` is the general `is`, statically true as for `std::variant` and every other type,
-  also for an empty optional; upstream's is false.
+  also for an empty optional; upstream's is false. `o is T` for a
+  `std::optional` that holds a value is whether `o as T` returns it, the value
+  type or a base of it; upstream's compares the pointees of `T` and of the
+  value type, so an optional of a `D` is a `*B` for a base `B` of `D`, and an
+  optional of a `*D` is one too, which its `as *B` cannot return.
 - `cmp_less` and its siblings take `zero`, which lowering emits for a literal
   `0` operand: a comparison category, such as the result of `<=>`, is
   compared with the literal `0`, and any other operand with `0` as usual, so

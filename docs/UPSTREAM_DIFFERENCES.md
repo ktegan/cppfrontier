@@ -1588,7 +1588,10 @@ these differences.
   (`as_list_from_dynamic` and `as_construct_from_dynamic` ports); and
   `o as D` of a `std::optional` whose value type is a base of `D` throws
   `std::bad_optional_access`, as `o is D` is false, where upstream's
-  `static_cast`s the value to a `D` it is not (`as_optional_derived` port); and an integer
+  `static_cast`s the value to a `D` it is not (`as_optional_derived` port); and
+  `o is T` of a `std::optional` holding a value is whether `o as T` returns
+  it, so `o is *B` is false for an optional of a `D` or of a `*D`, where
+  upstream's compares pointees and is true (`is_optional_holds` port); and an integer
   or character literal `as` a class type converts as an object of its type
   does, so `5 as S` compiles as `x as S` does (`as_literal_class` port); and
   `pb as *D` for a pointer to a polymorphic base of `D` is
