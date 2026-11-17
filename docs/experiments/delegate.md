@@ -159,7 +159,8 @@ Any others name functions of the member's type.
   scope declares, or that a
   using-directive there brings from a namespace declared beside it,
   `::lib::Unit` for `using detail::Unit;` in `lib`. The function's own
-  parameters and template parameters hide those names. A
+  parameters and template parameters hide those names, as do the template
+  parameters of the templates enclosing the member type. A
   function with a named return list returns the member type's `f_ret`:
   `minmax: (this, v: std::vector<int>) -> (lo: int, hi: int)` forwards as
   `auto Wrapper::minmax(...) const& -> ::Stats::minmax_ret`, and a function
