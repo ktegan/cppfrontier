@@ -41,7 +41,7 @@ struct trait_function final {
     struct parameter final {
         passing_style passing = passing_style::in;
         std::string type;
-        // As a Cpp1 parameter of a requires-expression.
+        // Its Cpp1 declaration as a parameter of a requires-expression.
         std::string cpp1;
     };
     std::string name;
@@ -189,13 +189,13 @@ auto trait_functions(const ir_declaration& type, std::vector<diagnostic>& diagno
                       "a trait function parameter cannot have a default argument");
                 failed = true;
             }
-            const auto cpp1 = render_cpp1_type(parameter.type);
             const auto by_reference = parameter.passing == passing_style::inout ||
                 parameter.passing == passing_style::out ||
                 parameter.type.kind == type_kind::constant;
+            const auto declarator = std::string{parameter.passing == passing_style::move ? "&& "
+                : by_reference ? "& " : "const& "} + argument_name(function.parameters.size());
             function.parameters.push_back({parameter.passing, parameter.type.text,
-                parameter.passing == passing_style::move ? cpp1 + "&&"
-                : by_reference ? cpp1 + "&" : cpp1 + " const&"});
+                render_cpp1_type_declaration(parameter.type, declarator)});
         }
         functions.push_back(std::move(function));
     }
@@ -220,9 +220,7 @@ auto render_calls(const std::string& name, const std::vector<trait_function>& fu
     for (const auto& function : functions) {
         auto parameters = std::string{"__cpp2_T"} + (function.is_inout ? "& " : " const& ") +
             "__cpp2_self";
-        for (auto index = std::size_t{0}; index < function.parameters.size(); ++index) {
-            parameters += ", " + function.parameters[index].cpp1 + " " + argument_name(index);
-        }
+        for (const auto& parameter : function.parameters) parameters += ", " + parameter.cpp1;
         const auto call = "__cpp2_self." + function.name + "(" + argument_list(function) + ")";
         // A forwarded result is an lvalue, const unless `this` is `inout`, as a
         // member function returning `forward` returns it.
