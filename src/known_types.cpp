@@ -484,23 +484,35 @@ auto known_types::callees(const expression_text& text, const expression& call,
         return {};
     }
     const auto& callee = call.children.front();
-    // `new<T>(...)`, `unique.new<T>(...)` and `shared.new<T>(...)` construct a `T`.
+    // `new<T>(...)`, `unique.new<T>(...)` and `shared.new<T>(...)` construct a
+    // `T`, also qualified by `cpp2::`.
+    const auto unqualified = [&](const expression& name) {
+        auto at = name.first + (text.tokens[name.first].text == "::" ? 1 : 0);
+        return at + 2 < name.last && text.tokens[at].text == "cpp2" &&
+                text.tokens[at + 1].text == "::"
+            ? at + 2 : name.first;
+    };
+    // The first token of the type that `name` allocates, or 0.
     const auto allocation = [&](const expression& name) {
-        return name.kind == expression_kind::name && name.last >= name.first + 4 &&
-            text.tokens[name.first].text == "new" && text.tokens[name.first + 1].text == "<" &&
-            text.tokens[name.last - 1].text == ">";
+        if (name.kind != expression_kind::name) return std::size_t{0};
+        const auto at = unqualified(name);
+        return name.last >= at + 4 && text.tokens[at].text == "new" &&
+                text.tokens[at + 1].text == "<" && text.tokens[name.last - 1].text == ">"
+            ? at + 2 : std::size_t{0};
     };
     const auto allocator = [&](const expression& object) {
-        if (object.kind != expression_kind::name || object.last != object.first + 1) return false;
-        const auto& name = text.tokens[object.first].text;
-        return (name == "unique" || name == "shared") && scopes_.lookup(name, point) == nullptr;
+        if (object.kind != expression_kind::name) return false;
+        const auto at = unqualified(object);
+        const auto& name = text.tokens[at].text;
+        return at + 1 == object.last && (name == "unique" || name == "shared") &&
+            (at != object.first || scopes_.lookup(name, point) == nullptr);
     };
-    const auto* allocated = allocation(callee) ? &callee
+    const auto* allocated = allocation(callee) != 0 ? &callee
         : callee.kind == expression_kind::member && text.tokens[callee.op].text == "." &&
-                allocator(callee.children[0]) && allocation(callee.children[1])
+                allocator(callee.children[0]) && allocation(callee.children[1]) != 0
             ? &callee.children[1] : nullptr;
     if (allocated != nullptr) {
-        return constructors({parse_type(text.tokens, allocated->first + 2, allocated->last - 1),
+        return constructors({parse_type(text.tokens, allocation(*allocated), allocated->last - 1),
                              point}, call.children.size() - 1);
     }
     if (callee.kind == expression_kind::name) {

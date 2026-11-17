@@ -1209,7 +1209,8 @@ leaves open.
   `xs...` is diagnosed when every candidate takes it in an `inout` pack, and
   the fix for a pack is `_ = (xs, ...);`. A construction calls the
   constructors of a type this translation unit declares: `T(x)`, `:T = x`,
-  `new<T>(x)`, `unique.new<T>(x)`, `shared.new<T>(x)`, a declaration
+  `new<T>(x)`, `unique.new<T>(x)`, `shared.new<T>(x)` (also qualified by
+  `cpp2::`), a declaration
   `v: T = x` or `v: T = (x, y)`, and an assignment `v = x`
   to `v` of such a type, which also takes its assignments, as an `out`
   parameter's or a member's initialization does. Of a type that declares no

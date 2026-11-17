@@ -7,20 +7,22 @@
 // an `int`, which its copy constructor does not take, is diagnosed too, as
 // is one of a type that declares a copy constructor, `k: C = g`, where `g`
 // is not a `C`, and `m = h`, while `m: C = k` calls that copy constructor.
-// An allocation `new<T>(n)`, `unique.new<T>(p)` or `shared.new<T>(q, 1)`
-// constructs a `T` too.
-// expect-error: constructor_inout_last_use_error.cpp2(35,48): error: 'x' is passed 'inout' at its last use
-// expect-error: constructor_inout_last_use_error.cpp2(37,34): error: 'z' is passed 'inout' at its last use
-// expect-error: constructor_inout_last_use_error.cpp2(40,11): error: 'b' is passed 'inout' at its last use
-// expect-error: constructor_inout_last_use_error.cpp2(42,14): error: 'c' is passed 'inout' at its last use
-// expect-error: constructor_inout_last_use_error.cpp2(44,13): error: 'd' is passed 'inout' at its last use
-// expect-error: constructor_inout_last_use_error.cpp2(46,9): error: 'e' is passed 'inout' at its last use
-// expect-error: constructor_inout_last_use_error.cpp2(48,12): error: 'f' is passed 'inout' at its last use
-// expect-error: constructor_inout_last_use_error.cpp2(50,12): error: 'g' is passed 'inout' at its last use
-// expect-error: constructor_inout_last_use_error.cpp2(54,9): error: 'h' is passed 'inout' at its last use
-// expect-error: constructor_inout_last_use_error.cpp2(57,16): error: 'n' is passed 'inout' at its last use
-// expect-error: constructor_inout_last_use_error.cpp2(59,23): error: 'p' is passed 'inout' at its last use
-// expect-error: constructor_inout_last_use_error.cpp2(61,23): error: 'q' is passed 'inout' at its last use
+// An allocation `new<T>(n)`, `unique.new<T>(p)` or `shared.new<T>(q, 1)`,
+// also qualified by `cpp2::`, constructs a `T` too.
+// expect-error: constructor_inout_last_use_error.cpp2(37,48): error: 'x' is passed 'inout' at its last use
+// expect-error: constructor_inout_last_use_error.cpp2(39,34): error: 'z' is passed 'inout' at its last use
+// expect-error: constructor_inout_last_use_error.cpp2(42,11): error: 'b' is passed 'inout' at its last use
+// expect-error: constructor_inout_last_use_error.cpp2(44,14): error: 'c' is passed 'inout' at its last use
+// expect-error: constructor_inout_last_use_error.cpp2(46,13): error: 'd' is passed 'inout' at its last use
+// expect-error: constructor_inout_last_use_error.cpp2(48,9): error: 'e' is passed 'inout' at its last use
+// expect-error: constructor_inout_last_use_error.cpp2(50,12): error: 'f' is passed 'inout' at its last use
+// expect-error: constructor_inout_last_use_error.cpp2(52,12): error: 'g' is passed 'inout' at its last use
+// expect-error: constructor_inout_last_use_error.cpp2(56,9): error: 'h' is passed 'inout' at its last use
+// expect-error: constructor_inout_last_use_error.cpp2(59,16): error: 'n' is passed 'inout' at its last use
+// expect-error: constructor_inout_last_use_error.cpp2(61,23): error: 'p' is passed 'inout' at its last use
+// expect-error: constructor_inout_last_use_error.cpp2(63,23): error: 'q' is passed 'inout' at its last use
+// expect-error: constructor_inout_last_use_error.cpp2(65,22): error: 's' is passed 'inout' at its last use
+// expect-error: constructor_inout_last_use_error.cpp2(67,31): error: 't' is passed 'inout' at its last use
 T: type = {
     public v: int = 0;
     operator=: (out this, inout x: int) = { v = x; x = 0; }
@@ -59,6 +61,10 @@ main: () = {
     _ = unique.new<T>(p);
     q := 10;
     _ = shared.new<T>(q, 1);
+    s := 11;
+    _ = cpp2::new<T>(s);
+    t := 12;
+    _ = ::cpp2::unique.new<T>(t);
 }
 C: type = {
     public v: int = 0;
