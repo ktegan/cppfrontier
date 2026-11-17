@@ -56,8 +56,9 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   parameter (`std::exchange(x, 0)`, an `inout` parameter of a function
   expression called through a `std::function`) does not compile; one moved
   into an `inout` parameter of a function or constructor declared here is
-  `inout-last-use`, as is one forwarded there whose type is not visibly a
-  reference, a type parameter or a member type of a specialization; the
+  `inout-last-use`, as is one forwarded there, other than a `forward`
+  parameter, whose type is not visibly a reference, a type parameter or a
+  member type of a specialization; the
   candidates are those viable for the argument count, so a type with a copy
   constructor hides an `inout` converting constructor's last use. A later mention (`_ = x;`) is
   the workaround. The `move-only-to-known-callees`
