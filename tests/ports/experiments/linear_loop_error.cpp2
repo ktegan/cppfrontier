@@ -1,0 +1,43 @@
+// Experiment linear (docs/EXPERIMENTS.md): a mention inside a loop of a name
+// declared outside it is never its definite last use, so passing a @linear
+// value on there does not move or consume it, even on a path that leaves
+// the loop by `break` or `return`; `move h` does. linear_loop.cpp2 is the
+// accepted case.
+// flags: -experiment=linear
+// expect-error: linear_loop_error.cpp2(22,9): error: a loop does not move h, which is declared outside it, so passing it on does not consume it - write 'move h'
+// expect-error: linear_loop_error.cpp2(29,21): error: a loop does not move p, which is declared outside it, so passing it on does not consume it - write 'move p'
+// expect-error: linear_loop_error.cpp2(37,9): error: a loop does not move h, which is declared outside it, so passing it on does not consume it - write 'move h'
+
+Handle: @linear type = {
+    public id: int;
+    operator=: (out this, id_: int) = { id = id_; }
+    release: (move this) = { }
+}
+
+close: (move h: Handle) = h.release();
+
+local: () = {
+    h := Handle(1);
+    while true {
+        close(h);
+        break;
+    }
+}
+
+parameter: (move p: Handle) = {
+    for (1, 2) do (i) {
+        if i == 1 { close(p); return; }
+    }
+    close(move p);
+}
+
+initializer: () = {
+    h := Handle(2);
+    do {
+        g := h;
+        close(move g);
+        break;
+    } while true;
+}
+
+main: () = { }

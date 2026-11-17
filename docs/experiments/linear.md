@@ -230,8 +230,8 @@ Diagnostics:
 - `linear-not-consumed`: some path leaves the value's scope without
   consuming it (reported at the declaration), the value is assigned over
   before it is consumed, an `inout` or `out` parameter is left moved
-  from, or a defer body passes on a value declared outside it without
-  `move`.
+  from, or a defer body or a loop passes on a value declared outside it
+  without `move`, which is not its definite last use there.
 - `linear-consumed-twice`: a consumption after one on every path, or
   after one on some path ("may have been consumed"), or one in the guard
   or value of a for-comprehension, which are evaluated once per element.

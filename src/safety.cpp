@@ -444,8 +444,8 @@ struct local_use final {
     // initializer, or a whole argument for a `copy`, `move` or `forward`
     // parameter.
     bool passes = false;
-    // It passes the value on without moving it, in a defer body that does
-    // not declare it.
+    // It passes the value on without moving it, in a defer body or a loop
+    // that does not declare it.
     bool unmoved = false;
     // The inspect alternatives holding the mention, outermost first, as the
     // inspect expression and the index of the alternative among its children.
@@ -1183,10 +1183,11 @@ auto report_copy_capture(const parsed_expression& capture, source_span at,
 
 // The uses in `text` of the locals of `state` its mentions name at `point`,
 // in declaration order. With `initializer`, the text initializes a value, as
-// a capture `x$` initializes the capture.
+// a capture `x$` initializes the capture. At `loop_depth`, a local declared
+// outside the loop has no definite last use.
 auto uses_of_locals(const parsed_expression& text, const analysis_state& state,
-                    const analysis_context& context, scope_point point, bool initializer)
-    -> local_uses {
+                    const analysis_context& context, scope_point point, bool initializer,
+                    int loop_depth = 0) -> local_uses {
     auto result = local_uses{};
     for_each_mention(text.tree(), [&](const mention& value) {
         if (value.compile_time || value.function_name) return;
@@ -1210,8 +1211,9 @@ auto uses_of_locals(const parsed_expression& text, const analysis_state& state,
         }
         auto& use = result[entry].emplace_back(local_use{value.role, value.path.front(), passes});
         use.path = value.path;
-        use.unmoved = passes && value.role != mention_role::moved && context.unmoved != nullptr &&
-            context.unmoved->contains(entry);
+        use.unmoved = passes && value.role != mention_role::moved &&
+            ((context.unmoved != nullptr && context.unmoved->contains(entry)) ||
+             loop_depth > state.locals.at(entry).loop_depth);
         locate_use(text.tree(), value.path.front(), use);
         if (value.capture == nullptr && value.path.size() >= 3) use.interpolated = &text;
         use.span = captured;
@@ -1268,8 +1270,10 @@ auto analyze_moves(source_span at, const local_uses& uses, analysis_state& state
         if (std::any_of(local_uses.begin(), local_uses.end(),
                         [](const local_use& use) { return use.unmoved; }) &&
             context.first_report(*entry, "linear-not-consumed", at)) {
+            const auto place = context.unmoved != nullptr && context.unmoved->contains(entry)
+                ? std::string{"a defer body"} : std::string{"a loop"};
             context.diagnostics.push_back({"linear-not-consumed", diagnostic_severity::error,
-                at, "a defer body does not move " + local.name +
+                at, place + " does not move " + local.name +
                 ", which is declared outside it, so passing it on does not consume it - "
                 "write 'move " + local.name + "'"});
         }
@@ -1633,7 +1637,8 @@ auto analyze_initialization(const statement& statement, const parsed_expression&
 auto analyze_expression(const statement& statement, const parsed_expression& text,
                         analysis_state& state, const analysis_context& context, int loop_depth,
                         text_kind kind, scope_point point) -> void {
-    auto uses = uses_of_locals(text, state, context, point, kind == text_kind::initializer);
+    auto uses = uses_of_locals(text, state, context, point, kind == text_kind::initializer,
+                               loop_depth);
     for (const auto& [entry, local_uses] : uses) {
         report_repeated_out(*entry, state.locals.at(entry), local_uses, text, statement.span,
                             context);
