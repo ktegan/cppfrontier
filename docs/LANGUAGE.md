@@ -1382,7 +1382,8 @@ leaves open.
 
 - **Comparisons.** A single or chained `<`, `<=`, `>` or `>=` goes through
   `cpp2::impl::cmp_*`, which rejects `bool` operands and mixed signedness
-  when the Cpp1 is compiled. When both operand types are known, the
+  when the Cpp1 is compiled. When both operand types are known integer
+  types, through type aliases declared here too, the
   translator reports a mixed-sign comparison itself
   (`mixed-sign-comparison`). An unsuffixed literal is signed, like any other
   operand, so `s > 0` for an unsigned `s` needs `0u`; the message says so.

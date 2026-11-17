@@ -1,0 +1,31 @@
+// Source: safety.md "Integer mixed-sign <, <=, >, and >=": an operand's
+// signedness is known wherever its type is: a local deduced from a typed
+// value or `as`, through a type alias declared here, a member through
+// `this`, and a call of a function with a written result type.
+// Upstream reports these only in the Cpp1 compile.
+// expect-error: 'a < b' is a mixed signed/unsigned comparison
+// expect-error: 'c < b' is a mixed signed/unsigned comparison
+// expect-error: 'u < b' is a mixed signed/unsigned comparison
+// expect-error: 'd < b' is a mixed signed/unsigned comparison
+// expect-error: 'this.m < b' is a mixed signed/unsigned comparison
+// expect-error: 'count() < b' is a mixed signed/unsigned comparison
+// expect-error: '(b as u32) < b' is a mixed signed/unsigned comparison
+U: type == u32;
+count: () -> u32 = 1u;
+S: type = {
+    m: u32 = 1u;
+    f: (this, b: i32) -> bool = this.m < b;
+}
+main: () = {
+    a := :u32 = 1u;
+    b: i32 = 2;
+    c: _ = :u32 = 1u;
+    u: U = 1u;
+    d := b as u32;
+    _ = a < b;
+    _ = c < b;
+    _ = u < b;
+    _ = d < b;
+    _ = count() < b;
+    _ = (b as u32) < b;
+}

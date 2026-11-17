@@ -6,7 +6,7 @@
 S: type = {
     public m: M = ();
     public a: A = ();
-    public b: Bp = nullptr;
+    public b: Bp = m&;
     public c: C = ();
     public d: D = 0;
     public e: E = ();
@@ -21,5 +21,5 @@ S: type = {
 G: type = { public inner: type = { public y: int = 4; } }
 main: () = {
     s: S = ();
-    std::cout << s.m.z << s.a.ssize() << (s.b == nullptr) << s.c.ssize() << s.d << s.e.y << "\n";
+    std::cout << s.m.z << s.a.ssize() << (s.b == s.m&) << s.c.ssize() << s.d << s.e.y << "\n";
 }

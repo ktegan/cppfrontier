@@ -1096,6 +1096,31 @@ auto scope_model::outside(symbol_id declaration) const -> scope_point {
     return {};
 }
 
+auto unaliased(type_id type, const scope_model& scopes, scope_point point) -> type_id {
+    for (auto depth = 0; depth < 8; ++depth) {
+        auto& core = type.core();
+        if (core.kind != type_kind::name || core.components.empty()) break;
+        auto name = std::string{core.is_global ? "::" : ""};
+        for (auto index = std::size_t{0}; index < core.components.size(); ++index) {
+            // A member of a specialization, `Box<int>::Inner`, may be specialized.
+            if (index + 1 < core.components.size() && core.components[index].has_arguments) {
+                return type;
+            }
+            if (index != 0) name += "::";
+            name += core.components[index].identifier;
+        }
+        const auto* entry = scopes.lookup(name, point);
+        if (entry != nullptr) entry = scopes.resolve(*entry);
+        if (entry == nullptr || entry->kind != scope_model::entry_kind::type ||
+            entry->alias.empty()) {
+            break;
+        }
+        point = {entry->scope, entry->ordinal};
+        core = parse_type(entry->alias);
+    }
+    return type;
+}
+
 auto is_reference_type(const type_id& type, const scope_model& scopes, scope_point point,
                        int depth) -> bool {
     if (depth > 8) return false;

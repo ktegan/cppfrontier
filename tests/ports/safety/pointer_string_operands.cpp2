@@ -6,11 +6,14 @@
 // parameter of deduced type, `w := std::string("x")` or `(s, p)`, unless an
 // integer literal initializes it. A local initialized with a typed value,
 // `u := :std::string = "x"` or `v: _ = :std::string = "x"`, has its type on
-// either side. Upstream rejects
-// `p + s`; both reject `p + n`.
+// either side. A local of a type deduced with a constraint, `c: const _ =
+// std::string("(")`, is deduced as `w` is, and a type alias declared here is
+// the type it names. Upstream rejects `p + s`; both reject `p + n`.
 #include <iostream>
 #include <string>
 #include <vector>
+
+Str: type == std::string;
 
 greet: (name: *const char) -> std::string = {
     s: std::string = "hello ";
@@ -33,4 +36,8 @@ main: () = {
     std::cout << (u + p) << (w + p) << join(u, p) << "\n";
     v: _ = :std::string = "{";
     std::cout << (p + u) << (p + v) << (v + p) << "\n";
+    c: const _ = std::string("(");
+    y: _ is std::copyable = std::string(")");
+    a: Str = "/";
+    std::cout << (c + p) << (y + p) << (p + a) << (a + p) << "\n";
 }
