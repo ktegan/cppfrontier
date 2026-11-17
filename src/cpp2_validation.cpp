@@ -754,6 +754,29 @@ auto check_named_pattern(const token_list& tokens, std::size_t op,
         return tokens[at].text == "_" || tokens[at].text == "auto";
     };
     const auto begin = op + 1;
+    // `as` takes no value: a literal, or a parenthesized expression other than
+    // the parameters of a function type `(x: int) -> int` and the empty list
+    // `()`, which is reported as one.
+    if (tokens[op].text == "as" && begin < tokens.size()) {
+        const auto& first = tokens[begin];
+        auto value = first.kind == token_kind::integer_literal ||
+            first.kind == token_kind::string_literal ||
+            first.kind == token_kind::character_literal || first.text == "true" ||
+            first.text == "false" || first.text == "nullptr";
+        if (first.text == "(") {
+            const auto close = parser_detail::bracket_close(tokens, begin, tokens.size());
+            value = close && *close > begin + 1 && *close + 1 < tokens.size() &&
+                tokens[*close + 1].text != "->" && tokens[*close + 1].text != "throws";
+        }
+        if (value) {
+            diagnostics.push_back({"value-after-as", diagnostic_severity::error, first.span,
+                first.text == "("
+                    ? "the type after 'as' is not parenthesized; write 'x as T'"
+                    : "'as' needs a type, but this is a value; write the type to convert "
+                      "to, as in 'x as int'"});
+            return;
+        }
+    }
     auto at = begin;
     while (at < tokens.size() && (tokens[at].text == "*" || tokens[at].text == "const")) ++at;
     auto found = at < tokens.size() && deduced(at) &&

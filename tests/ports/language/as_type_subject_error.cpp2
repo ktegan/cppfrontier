@@ -1,0 +1,13 @@
+// Source: expressions.md "as": `x as T` converts an object or expression `x`.
+// A subject that is visibly a type, a template type parameter, a fundamental
+// type or a type declared here, has no value to convert. A value is
+// unaffected.
+// expect-error: 'T' is a type, so it has no value to convert
+// expect-error: 'i32' is a type, so it has no value to convert
+// expect-error: 'S' is a type, so it has no value to convert
+S: type = { }
+widen: <T> (x: T) -> i64 = x as i64;
+f: <T> () -> i64 = T as i64;
+main: () = {
+    std::cout << widen(1) << (i32 as i64) << (S as i64) << f<int>() << "\n";
+}

@@ -443,8 +443,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
 - A subject of `is` or `inspect` that is visibly a type, `T is X` for a
   template type parameter, fundamental type or type declared here, is a
   compile-time query on the type, and a value after it, `T is 0`, is
-  `type-subject-value`; upstream emits `cpp2::impl::is<X>(T)` and
-  `cpp2::impl::is(T, 0)`, which do not compile.
+  `type-subject-value`, as is such a type before `as`, `T as U`, and one in
+  parentheses after `is`, `x is (T)`, is `type-as-operand`; upstream
+  emits `cpp2::impl::is<X>(T)`, `cpp2::impl::is(T, 0)`,
+  `cpp2::impl::as_<U>(T)` and `cpp2::impl::is(x, (T))`, which do not compile.
 - After `is`, `true`, `false`, `nullptr` and an operand beginning with `!`
   are values, so `b is true`, `p is nullptr` and `is !0 = v;` work; upstream
   reads the keywords as type-ids and rejects `!` in an inspect alternative.
@@ -1594,7 +1596,19 @@ these differences.
   (`as_list_from_dynamic` and `as_construct_from_dynamic` ports); and
   `o as D` of a `std::optional` whose value type is a base of `D` throws
   `std::bad_optional_access`, as `o is D` is false, where upstream's
-  `static_cast`s the value to a `D` it is not (`as_optional_derived` port); and an integer
+  `static_cast`s the value to a `D` it is not (`as_optional_derived` port); and
+  `o is T` of a `std::optional` holding a value is whether `o as T` returns
+  it, so `o is *B` is false for an optional of a `D`, where upstream's
+  compares pointees and is true, and `o as *B` of an optional of a `*D`
+  converts the pointer, where upstream's throws (`is_optional_holds` port); and
+  `x as const T` of such an `x` is the `T` it holds, as `x as T` is, where
+  upstream's does not compile for a `std::any` and always throws for a
+  `std::variant` (`as_const_target` port); and the value query `x is (v)` of
+  a `std::optional` or `std::expected` is `x == v`, so `o is (std::nullopt)`
+  is true for an empty optional, where upstream's compares only a held value
+  (`is_value_optional_expected` port), and so is that of a `std::variant`
+  against a `v` of its own type, where upstream's compares the held
+  alternative with `v` and is false (`is_value_variant` port); and an integer
   or character literal `as` a class type converts as an object of its type
   does, so `5 as S` compiles as `x as S` does (`as_literal_class` port); and
   `pb as *D` for a pointer to a polymorphic base of `D` is

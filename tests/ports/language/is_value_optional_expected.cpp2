@@ -1,0 +1,18 @@
+// Source: expressions.md "is": `x is (v)` is a value query, `x == v`. For a
+// `std::optional` or `std::expected` it compares as their `==` does, so an
+// empty optional is `std::nullopt` and an expected holding the error `e` is
+// `std::unexpected(e)`; upstream's compares only a held value, so both are
+// false.
+#include <expected>
+#include <iostream>
+#include <optional>
+main: () = {
+    none: std::optional<int> = ();
+    some: std::optional<int> = 3;
+    good: std::expected<int, int> = 4;
+    bad: std::expected<int, int> = std::unexpected(2);
+    std::cout << (none is (std::nullopt)) << (some is (std::nullopt)) << (some is (3))
+              << (none is (3)) << " " << (bad is (std::unexpected(2))) << (good is (4))
+              << (bad is (2)) << (good is (std::unexpected(4))) << " "
+              << inspect none -> int { is (std::nullopt) = 1; is _ = 0; } << "\n";
+}
