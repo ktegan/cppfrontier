@@ -7463,7 +7463,15 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         std::sort(named.begin(), named.end(), [&](const auto* left, const auto* right) {
             return position(left->object->span.begin) < position(right->object->span.begin);
         });
-        for (const auto* entry : named) static_cast<void>(try_move(try_move, *entry));
+        auto failed = std::vector<const named_object*>{};
+        for (const auto* entry : named) {
+            if (!try_move(try_move, *entry)) failed.push_back(entry);
+        }
+        // One tried while what it names was still being tried may move now.
+        if (moved && !failed.empty()) {
+            std::erase_if(visiting, [&](const auto* value) { return !moved_objects.contains(value); });
+            for (const auto* entry : failed) static_cast<void>(try_move(try_move, *entry));
+        }
         return moved;
     };
     auto render_type_definitions = [&](const auto& self, const ir_declaration& declaration)
