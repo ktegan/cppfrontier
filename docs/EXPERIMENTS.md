@@ -373,7 +373,9 @@ entry here is the reference for its exact rules and implementation.
   declared in this translation unit while another argument of the call
   mentions that object or a part of it (`exclusivity-violation`, at the later
   argument). Objects are locals, parameters, members, inherited or not, as
-  `m` or `this.m`, and `this`; distinct parts `x.a` and `x.b` of an object are disjoint. A mention
+  `m` or `this.m`, and `this`; distinct parts `x.a` and `x.b` of an object are disjoint. A
+  statement or range parameter or a local that refers to an object is that
+  object, and a range parameter is its whole range. A mention
   is any outside a compile-time context (`sizeof`, `decltype`, template
   arguments), including captures and string interpolations. The receiver of
   a member or UFCS call, `x.f()`, `(x).f()` or the implicit `this` of

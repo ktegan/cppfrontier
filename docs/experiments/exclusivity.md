@@ -110,6 +110,13 @@ vector it is iterating over.
   expression tree. A part conflicts with itself, with the parts it contains
   and with the whole object: `add(p.a, p.a)`, `add(p.a.x, p.a)` and
   `add(p.a, p)` conflict, and `this` conflicts with each of its members.
+- A name that refers to an object is that object: an `in`, `inout` or
+  `forward` statement parameter not constructed from a list, and a local or
+  statement parameter whose type is visibly a reference, are the object
+  their initializer binds, and a range `for` parameter that is not `copy` or
+  `move` is an element of its range, which is the whole range. So
+  `(inout q := p.a) { add(q, p.a); }` and `for v do (e) { app(v, e); }`
+  conflict, and `(inout q := p) { add(q.a, p.b); }` does not.
 - The receiver of a member or UFCS call, `x.f()` or `(x).f()`, is the
   first argument, so `t.bump(t.m)` conflicts when `bump` takes
   `inout this`. Inside a member function, an unqualified call to another

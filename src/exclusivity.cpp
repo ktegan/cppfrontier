@@ -122,6 +122,10 @@ private:
     const scope_model& scopes_;
     known_types types_;
     std::vector<diagnostic> diagnostics_;
+    // The loop of each range parameter seen.
+    std::unordered_map<const parameter*, const statement*> loops_;
+    // The names whose initializers access_at is following.
+    mutable std::vector<const scope_entry*> following_;
 
     auto check(const statement& value) -> void {
         const auto point = scopes_.at(value);
@@ -154,6 +158,7 @@ private:
                 check_text(form.condition, point);
             }
             else if constexpr (std::is_same_v<form_type, statement::loop_form>) {
+                if (form.range_parameter) loops_.emplace(&*form.range_parameter, &value);
                 check_text(form.condition, point);
                 check_text(form.next, point);
             }
@@ -273,17 +278,91 @@ private:
             parts.insert(parts.begin(), found->name);
             return {type, std::move(parts)};
         }
+        // A name that refers to an object is that object, or a part of it. A
+        // name in scope in its own initializer, `(q := q)`, is followed once.
+        auto referred = referent(*found);
+        if (referred && std::find(following_.begin(), following_.end(), found) == following_.end()) {
+            const auto& initializer = referred->text->tree();
+            const auto* root = &initializer.root;
+            if (root->kind == expression_kind::sequence && root->children.size() == 1) {
+                root = &root->children.front();
+            }
+            following_.push_back(found);
+            auto access = bound_object(initializer, *root, referred->point,
+                                       paths_of(initializer), &referred->exact);
+            following_.pop_back();
+            if (access.object != nullptr && access.object != found) {
+                if (referred->exact) {
+                    access.parts.insert(access.parts.end(), parts.begin(), parts.end());
+                }
+                return access;
+            }
+        }
         return {found, std::move(parts)};
     }
 
+    // The initializer of a name that refers to the objects it binds, at its
+    // point; `exact` when the name is the object it binds rather than an
+    // element of it.
+    struct referred_text final {
+        const parsed_expression* text = nullptr;
+        scope_point point;
+        bool exact = true;
+    };
+
+    // What `value` refers to when it is an `in`, `inout` or `forward`
+    // statement or range parameter, which refers to its initializer's object
+    // or an element of its range, or a statement parameter or local whose
+    // type is visibly a reference.
+    [[nodiscard]] auto referent(const scope_entry& value) const -> std::optional<referred_text> {
+        const auto* parameter = value.declared_parameter;
+        const auto refers = [&](const cppfrontier::parameter& found, scope_point point) {
+            return (found.passing != passing_style::copy && found.passing != passing_style::move &&
+                    found.passing != passing_style::out) ||
+                is_reference_type(found.type, scopes_, point);
+        };
+        if (value.kind == scope_model::entry_kind::statement_parameter && parameter != nullptr) {
+            const auto* form = value.declaring_statement != nullptr
+                ? std::get_if<statement::block_form>(&value.declaring_statement->form) : nullptr;
+            if (form == nullptr) return std::nullopt;
+            for (const auto& found : form->parameters) {
+                if (&found.value != parameter) continue;
+                const auto point = scopes_.at(found);
+                if (constructs_from_list(found) || !refers(found.value, point)) return std::nullopt;
+                return referred_text{&found.initializer, point};
+            }
+            return std::nullopt;
+        }
+        if (parameter != nullptr) {
+            const auto loop = loops_.find(parameter);
+            if (loop == loops_.end()) return std::nullopt;
+            const auto point = scopes_.at(*loop->second);
+            if (!refers(*parameter, point)) return std::nullopt;
+            return referred_text{&std::get<statement::loop_form>(loop->second->form).condition,
+                                 point, false};
+        }
+        const auto* form = value.declaring_statement != nullptr
+            ? std::get_if<statement::declaration_form>(&value.declaring_statement->form) : nullptr;
+        if (form == nullptr || !form->declaration) return std::nullopt;
+        const auto& data = *form->declaration;
+        const auto point = scopes_.at(*value.declaring_statement);
+        if (data.kind != declaration_kind::object || data.is_alias || data.initializer.empty() ||
+            !is_reference_type(data.type, scopes_, point)) {
+            return std::nullopt;
+        }
+        return referred_text{&data.initializer, point};
+    }
+
     // The object a name, member path or subscript path binds as a whole.
+    // `exact` is cleared when the path holds a subscript.
     [[nodiscard]] auto bound_object(const expression_text& text, const expression& node,
-                                    scope_point point, const member_paths& paths) const
-        -> access_path {
+                                    scope_point point, const member_paths& paths,
+                                    bool* exact = nullptr) const -> access_path {
         const auto* root = &node;
         while (root->kind == expression_kind::member || root->kind == expression_kind::subscript ||
                root->kind == expression_kind::group) {
             if (root->children.empty()) return {};
+            if (root->kind == expression_kind::subscript && exact != nullptr) *exact = false;
             root = &root->children.front();
         }
         return single_name(text, *root) ? access_at(text, root->first, point, paths)

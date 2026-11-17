@@ -376,3 +376,45 @@ TEST_CASE("a call of a function that a Cpp1 line may overload is not checked",
     CHECK(violations(translate(source)).size() == 1);
     CHECK(violations(translate("int two(int&, int);\n" + source)).empty());
 }
+
+TEST_CASE("a name that refers to an object is that object", "[experiments][exclusivity][hunt]") {
+    const auto result = translate(std::string{callees} +
+        "app: (inout v: std::vector<int>, x: int) = { v.push_back(x); }\n"  // 5
+        "P: @struct type = { x: int = 0; y: int = 0; }\n"                    // 6
+        "main: () = {\n"                                                     // 7
+        "    x := 1;\n"                                                      // 8
+        "    y := 2;\n"                                                      // 9
+        "    (inout q := x) { add(q, x); }\n"                                // 10
+        "    (q := x) { add(x, q); }\n"                                      // 11
+        "    (copy q := x) { add(x, q); }\n"                                 // 12
+        "    (q := y) { add(x, q); }\n"                                      // 13
+        "    (q: int = (x)) { add(x, q); }\n"                                // 14
+        "    p: P = ();\n"                                                   // 15
+        "    (inout q := p) { add(q.x, p.y); add(q.x, p.x); }\n"             // 16
+        "    (inout q := p.x) { add(q, p.y); add(q, p.x); }\n"               // 17
+        "    v: std::vector<int> = (1, 2);\n"                                // 18
+        "    for v do (e) { app(v, e); }\n"                                  // 19
+        "    for v do (inout e) { add(e, v[0]); }\n"                         // 20
+        "    for v do (copy e) { app(v, e); }\n"                             // 21
+        "    w: std::vector<P> = ();\n"                                      // 22
+        "    (inout e := w[0]) { add(e.x, w[1].y); }\n"                      // 23
+        "    r: cpp1_ref<int> = x;\n"                                        // 24
+        "    add(r, x);\n"                                                   // 25
+        "    (inout a := x) { (inout b := a) { add(b, x); } }\n"             // 26
+        "}\n");
+    const auto found = violations(result);
+    for (const auto& issue : found) INFO(issue.span.begin.line << ":" << issue.span.begin.column);
+    CHECK(at(result, 10, 29));
+    CHECK(at(result, 11, 23));
+    CHECK(at(result, 16, 46));
+    CHECK(at(result, 17, 44));
+    CHECK(at(result, 19, 27));
+    CHECK(at(result, 20, 33));
+    CHECK(at(result, 23, 34));
+    CHECK(at(result, 25, 12));
+    CHECK(at(result, 26, 46));
+    CHECK(found.size() == 9);
+    REQUIRE_FALSE(found.empty());
+    CHECK(found.front().message ==
+          "'x' is passed inout and also used by another argument of the same call");
+}
