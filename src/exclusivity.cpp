@@ -110,10 +110,31 @@ public:
             [&](const ir_declaration& declaration) {
                 // A default argument is evaluated in each call that omits it.
                 if (!declaration.is_generated && declaration.kind == declaration_kind::function) {
+                    const auto inside = scopes_.inside(declaration.symbol);
                     for (const auto& parameter : declaration.parameters) {
                         if (parameter.default_value.empty()) continue;
-                        check(parameter.default_value, scopes_.inside(declaration.symbol),
-                              declaration.span);
+                        check(parameter.default_value, inside, declaration.span);
+                    }
+                    // A contract sees the named return values, which the body declares first.
+                    auto contracts = inside;
+                    if (declaration.function_statements) {
+                        for (const auto& value : declaration.function_statements->statements) {
+                            const auto* form =
+                                std::get_if<statement::declaration_form>(&value->form);
+                            if (form == nullptr || !form->declaration ||
+                                !form->declaration->is_named_return) {
+                                break;
+                            }
+                            contracts = scopes_.at(*value);
+                        }
+                    }
+                    for (const auto& contract : declaration.contracts) {
+                        if (contract.group == "unevaluated") continue;
+                        check(contract.condition, contracts, declaration.span);
+                        check(contract.message, contracts, declaration.span);
+                        for (const auto& capture : contract.captures) {
+                            check(capture.expression, contracts, declaration.span);
+                        }
                     }
                 }
                 if (declaration.function_statements) {

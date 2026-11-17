@@ -558,3 +558,16 @@ TEST_CASE("a let-else name and a pattern test's binding refer into their value",
     CHECK(at(result, 10, 43));
     CHECK(found.size() == 3);
 }
+
+TEST_CASE("a function's contracts are checked", "[experiments][exclusivity][hunt]") {
+    const auto result = translate(
+        "chk: (inout a: int, b: int) -> bool = { a += b; return a > 0; }\n"        // 1
+        "f: (inout x: int) pre(chk(x, x)) post(chk(x, x$)) = { x += 1; }\n"        // 2
+        "g: (inout x: int) -> (r: int) post(chk(r, r)) = { r = x; }\n"             // 3
+        "h: (inout x: int) pre<unevaluated>(chk(x, x)) = { x += 1; }\n");          // 4
+    const auto found = violations(result);
+    for (const auto& issue : found) INFO(issue.span.begin.line << ":" << issue.span.begin.column);
+    CHECK(at(result, 2, 30));
+    CHECK(at(result, 3, 43));
+    CHECK(found.size() == 2);
+}
