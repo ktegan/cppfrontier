@@ -248,6 +248,7 @@ private:
             }
         };
         qualified(qualified, text.root);
+        inspect_bindings(text, text.root, point, paths.at(&text), mentions);
         std::stable_sort(mentions.begin(), mentions.end(),
             [](const auto& a, const auto& b) { return a.second < b.second; });
         const auto visit = [&](const auto& self, const expression& node) -> void {
@@ -272,6 +273,69 @@ private:
                                                               value.text);
             if (expression == nullptr) continue;
             for (const auto& capture : expression->captures) check(capture.expression, point, span);
+        }
+    }
+
+    // Adds the uses of the names that the alternatives of each inspect in
+    // `node` bind (experiment `patterns`), which refer into its subject, as
+    // uses of the subject.
+    auto inspect_bindings(const expression_text& text, const expression& node, scope_point point,
+                          const member_paths& paths,
+                          std::vector<argument_mention>& mentions) const -> void {
+        if (node.kind == expression_kind::inspect && node.children.size() > 2) {
+            const auto subject = bound_object(text, node.children[0], point, paths);
+            for (auto index = std::size_t{2}; subject.object != nullptr &&
+                 index < node.children.size(); ++index) {
+                const auto& alternative = node.children[index];
+                if (alternative.kind != expression_kind::alternative) continue;
+                const auto parts = inspect_alternative_of(text.tokens, alternative);
+                auto names = bound_names(text, parts);
+                if (names.empty()) continue;
+                for (const auto* used : {parts.guard, parts.value}) {
+                    if (used != nullptr) uses_of(text, *used, names, subject, mentions);
+                }
+            }
+        }
+        for (const auto& child : node.children) {
+            inspect_bindings(text, child, point, paths, mentions);
+        }
+    }
+
+    [[nodiscard]] static auto bound_names(const expression_text& text,
+                                          const inspect_alternative& parts)
+        -> std::vector<std::string_view> {
+        auto result = std::vector<std::string_view>{};
+        if (parts.binding != nullptr) result.push_back(text.tokens[parts.binding->first].text);
+        if (parts.destructuring != nullptr) {
+            for (const auto& item : parts.destructuring->children) {
+                result.push_back(text.tokens[item.first].text);
+            }
+        }
+        return result;
+    }
+
+    // Adds each use in `node` of one of `names` as a use of `subject`, except
+    // in a compile-time context, as a member name or where a nested
+    // alternative binds the name again.
+    static auto uses_of(const expression_text& text, const expression& node,
+                        std::vector<std::string_view> names, const access_path& subject,
+                        std::vector<argument_mention>& mentions) -> void {
+        if (node.kind == expression_kind::alternative) {
+            for (const auto name : bound_names(text, inspect_alternative_of(text.tokens, node))) {
+                std::erase(names, name);
+            }
+        }
+        if (node.kind == expression_kind::name && node.last == node.first + 1 &&
+            std::find(names.begin(), names.end(), text.tokens[node.first].text) != names.end()) {
+            mentions.emplace_back(subject, node.first);
+            return;
+        }
+        for (auto index = std::size_t{0}; index < node.children.size(); ++index) {
+            if (compile_time_child(text, node, index) ||
+                (node.kind == expression_kind::member && index == 1)) {
+                continue;
+            }
+            uses_of(text, node.children[index], names, subject, mentions);
         }
     }
 

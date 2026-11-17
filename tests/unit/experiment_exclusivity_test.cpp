@@ -571,3 +571,21 @@ TEST_CASE("a function's contracts are checked", "[experiments][exclusivity][hunt
     CHECK(at(result, 3, 43));
     CHECK(found.size() == 2);
 }
+
+TEST_CASE("a name an inspect alternative binds refers into the subject",
+          "[experiments][exclusivity][hunt]") {
+    const auto result = translate(
+        "#include <variant>\n"                                                      // 1
+        "V: type == std::variant<int, double>;\n"                                   // 2
+        "setv: (inout a: V, b: int) -> int = { a = 2.5; return b; }\n"              // 3
+        "f: (inout v: V, inout w: V) -> int = {\n"                                  // 4
+        "    x := inspect v -> int { is int as m = setv(v, m); is _ = 0; };\n"      // 5
+        "    y := inspect v -> int { is int as m = setv(w, m); is _ = 0; };\n"      // 6
+        "    z := inspect v -> int { is int as m if m > 0 = setv(v, sizeof(m)); is _ = 0; };\n"
+        "    return x + y + z;\n"
+        "}\n", true, "patterns");
+    const auto found = violations(result);
+    for (const auto& issue : found) INFO(issue.span.begin.line << ":" << issue.span.begin.column);
+    CHECK(at(result, 5, 51));
+    CHECK(found.size() == 1);
+}
