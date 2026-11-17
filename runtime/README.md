@@ -56,7 +56,10 @@ Differences from upstream in `cpp2util.h`. The first twenty-two are collected in
   A value query `x is (v)` of a `std::optional` or `std::expected` is
   `x == v`, as for other types, so `o is (std::nullopt)` is true for an empty
   optional and `e is (std::unexpected(2))` for an expected holding the error
-  `2`; upstream's compares only a held value and is false for both.
+  `2`; upstream's compares only a held value and is false for both. One of a
+  `std::variant` against a value of the variant's own type is `x == v` too,
+  where upstream's compares the held alternative with the variant and is
+  always false.
 - `cmp_less` and its siblings take `zero`, which lowering emits for a literal
   `0` operand: a comparison category, such as the result of `<=>`, is
   compared with the literal `0`, and any other operand with `0` as usual, so

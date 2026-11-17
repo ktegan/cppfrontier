@@ -1599,7 +1599,9 @@ these differences.
   `std::variant` (`as_const_target` port); and the value query `x is (v)` of
   a `std::optional` or `std::expected` is `x == v`, so `o is (std::nullopt)`
   is true for an empty optional, where upstream's compares only a held value
-  (`is_value_optional_expected` port); and an integer
+  (`is_value_optional_expected` port), and so is that of a `std::variant`
+  against a `v` of its own type, where upstream's compares the held
+  alternative with `v` and is false (`is_value_variant` port); and an integer
   or character literal `as` a class type converts as an object of its type
   does, so `5 as S` compiles as `x as S` does (`as_literal_class` port); and
   `pb as *D` for a pointer to a polymorphic base of `D` is

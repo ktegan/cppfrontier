@@ -2193,16 +2193,22 @@ constexpr auto is( X const& x ) -> auto
 template <specialization_of_template<std::variant> X>
 constexpr auto is( X const& x, auto&& value ) -> bool
 {
-    return type_find_if(x, [&]<typename It>(It const&) -> bool {
-        if (x.index() == It::index) {
-            if constexpr (valid_predicate<decltype(value), decltype(std::get<It::index>(x))>) {
-                return value(std::get<It::index>(x));
-            } else if constexpr ( requires { bool{std::get<It::index>(x) == value}; }  ) {
-                return std::get<It::index>(x) == value;
+    //  A value of the variant's own type compares as `x == value`
+    if constexpr (requires{ bool{ x == value }; }) {
+        return x == value;
+    }
+    else {
+        return type_find_if(x, [&]<typename It>(It const&) -> bool {
+            if (x.index() == It::index) {
+                if constexpr (valid_predicate<decltype(value), decltype(std::get<It::index>(x))>) {
+                    return value(std::get<It::index>(x));
+                } else if constexpr ( requires { bool{std::get<It::index>(x) == value}; }  ) {
+                    return std::get<It::index>(x) == value;
+                }
             }
-        }
-        return false;
-    }) != std::variant_npos;
+            return false;
+        }) != std::variant_npos;
+    }
 }
 
 //  `as` the variant type itself is the general `as`, as for std::any and std::optional,
