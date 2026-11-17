@@ -5337,6 +5337,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     // name, as an `#include` may.
     auto cpp1_words = std::map<std::string, std::vector<std::uint32_t>, std::less<>>{};
     auto include_lines = std::vector<std::uint32_t>{};
+    // The Cpp1 lines and directives after the leading lines, in order.
+    auto cpp1_lines = std::vector<std::uint32_t>{};
     auto macro_words = std::map<std::string, std::vector<std::string>, std::less<>>{};
     auto pasting_macros = std::set<std::string, std::less<>>{};
     for (std::size_t index = 0; index < source.lines().size(); ++index) {
@@ -5380,6 +5382,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             line.category != source_category::import) {
             continue;
         }
+        cpp1_lines.push_back(number);
         if (line.category == source_category::import || !include_header(line.text).empty()) {
             include_lines.push_back(number);
         }
@@ -5806,10 +5809,17 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     };
     // With `before`, the types each of whose declarations ends before it are
     // not late either, unless `before` is a type that they need complete, nor
-    // are the constants defined before it.
+    // are the constants defined before it, or, for a member of `before`,
+    // before the first Cpp1 line or directive after it, which move ahead of it.
     const auto names_late = [&](const ir_declaration& declaration,
                                 const std::set<std::string>& complete = {},
                                 const ir_declaration* before = nullptr) {
+        auto constants_end = before == nullptr ? std::pair{0u, 0u} : at(before->span.begin);
+        if (before != nullptr && declaration.scope == declaration_scope::type_scope) {
+            const auto next = std::ranges::upper_bound(cpp1_lines, source_end(*before).first);
+            constants_end = next == cpp1_lines.end() ? std::pair{UINT32_MAX, UINT32_MAX}
+                                                     : std::pair{*next, 0u};
+        }
         const auto late_type = [&](const std::string& part) {
             const auto end = type_ends.find(part);
             return type_names.contains(part) && !complete.contains(part) &&
@@ -5821,8 +5831,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         return names_any(declaration, [&](const std::string& part) {
             return late_type(part) || std::ranges::any_of(alias_types(part), late_type) ||
                 (unhoisted_names.contains(part) &&
-                 (before == nullptr ||
-                  !defined_before(defined_before, part, at(before->span.begin)))) ||
+                 (before == nullptr || !defined_before(defined_before, part, constants_end))) ||
                 (part != declaration.name && deduced_runtime_names.contains(part));
         }) || names_later_cpp1(declaration);
     };

@@ -255,7 +255,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   later (also a word that first appears in a later Cpp1 line or directive,
   other than its parameters, its locals and members after `.`; an earlier
   constant it names may name later constants and constexpr functions, which
-  are defined before that constant), a function whose return type is deduced and that is not constexpr,
+  are defined before that constant, and a constant declared after its
+  outermost type and before the next Cpp1 line or directive is not later,
+  and moves ahead of that type), a function whose return type is deduced and that is not constexpr,
   or a later constexpr member function in its outermost type whose return
   type is deduced or one that is defined after the types. One that names an
   alias of its outermost type defined after that type, outside a template, is
