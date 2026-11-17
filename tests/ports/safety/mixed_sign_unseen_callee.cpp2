@@ -1,0 +1,17 @@
+// Source: safety.md "Integer mixed-sign <, <=, >, and >=": a call's result
+// type is known only when no function of Cpp1 code may be called, so the
+// Cpp1 overload `count(int)` of a Cpp2 `count: () -> u32`, and
+// `std::distance` that argument-dependent lookup finds for iterators beside a
+// Cpp2 `distance`, return the signed values they declare.
+#include <iostream>
+#include <iterator>
+#include <vector>
+int count(int x) { return x; }
+count: () -> u32 = 1u;
+distance: (a: i32, b: i32) -> u32 = (b - a) as u32;
+main: () = {
+    v: std::vector<i32> = (1, 2, 3);
+    b: i32 = 2;
+    std::cout << (count(5) < b) << (count() < 5u) << (distance(v.begin(), v.end()) < b)
+              << (distance(1, 4) > 2u) << "\n";
+}

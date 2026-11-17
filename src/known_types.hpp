@@ -67,8 +67,9 @@ struct call_candidates final {
 // values and the callees of calls. A type is known when it is written, other
 // than `_`, or deduced from an initializer whose type is known: a literal,
 // `:T = v`, `x as T`, `T(...)` for a type of this translation unit, a call of
-// a function of it with a written return type that its overloads share, or a
-// name or member of known type. A range-for parameter has the element type of
+// a function of it with a written return type that its viable overloads
+// share, where no function of Cpp1 code may be called, or a name or member
+// of known type. A range-for parameter has the element type of
 // a range of type `std::C<T, ...>` for a standard container `C`, and a
 // destructuring binding its template argument of a `std::pair` or `std::tuple`.
 class known_types final {
