@@ -5,6 +5,7 @@
 #include <string_view>
 #include <variant>
 
+#include "cpp1_text.hpp"
 #include "ir_walk.hpp"
 #include "mentions.hpp"
 
@@ -191,6 +192,14 @@ auto known_types::type_of(const expression_text& text, const expression& node, s
         return node.children.size() == 1
             ? type_of(text, node.children.front(), point, depth + 1) : std::nullopt;
     case expression_kind::literal: {
+        // A user-defined literal, `"abc"s` or `10_km`, may be of any type.
+        for (auto at = node.first; at < node.last; ++at) {
+            if (tokens[at].kind == expression_token_kind::identifier ||
+                (tokens[at].kind == expression_token_kind::number &&
+                 detail::has_user_defined_suffix(tokens[at].text))) {
+                return std::nullopt;
+            }
+        }
         auto scalar = known_type{};
         scalar.type.kind = type_kind::fundamental;
         return scalar;

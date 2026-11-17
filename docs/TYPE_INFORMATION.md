@@ -396,7 +396,8 @@ The opt-in experiments ([EXPERIMENTS.md](EXPERIMENTS.md)) rely on what is
 known in this translation unit:
 
 - `use-after-move` follows only names whose type is known not to be a
-  scalar. That means written, or deduced from a literal, `:T = v`, `x as T`,
+  scalar. That means written, or deduced from a literal without a
+  user-defined suffix (`"ab"s` and `5_km` may be of any type), `:T = v`, `x as T`,
   a constructor of a type declared here, a call of a function declared here
   with a written return type that its overloads viable for the call share,
   or a name or member of known type. A call of a namespace function is not

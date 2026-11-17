@@ -65,8 +65,9 @@ struct call_candidates final {
 
 // What the declarations of this translation unit say about the types of
 // values and the callees of calls. A type is known when it is written, other
-// than `_`, or deduced from an initializer whose type is known: a literal,
-// `:T = v`, `x as T`, `T(...)` for a type of this translation unit, a call of
+// than `_`, or deduced from an initializer whose type is known: a literal
+// without a user-defined suffix, `:T = v`, `x as T`, `T(...)` for a type of
+// this translation unit, a call of
 // a function of it with a written return type that its viable overloads
 // share, where no function of Cpp1 code may be called, or a name or member
 // of known type. A range-for parameter has the element type of

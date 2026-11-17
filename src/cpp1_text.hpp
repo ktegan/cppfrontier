@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
@@ -112,6 +113,29 @@ inline auto integer_literal_suffix(std::string_view text) -> std::optional<std::
     if (!unsigned_first) take_unsigned();
     if (!rest.empty()) return std::nullopt;
     return suffix;
+}
+
+// Whether the number literal `text` has a user-defined suffix, as `10_km`
+// or `1.5ms`, rather than an integer or floating one.
+inline auto has_user_defined_suffix(std::string_view text) -> bool {
+    if (integer_literal_suffix(text)) return false;
+    const auto hex = text.starts_with("0x") || text.starts_with("0X");
+    auto at = std::size_t{hex ? 2u : 0u};
+    const auto digit = [&](char value) {
+        const auto c = static_cast<unsigned char>(value);
+        return value == '\'' || value == '.' || (hex ? std::isxdigit(c) : std::isdigit(c));
+    };
+    while (at < text.size() && digit(text[at])) ++at;
+    if (at < text.size() &&
+        std::string_view{hex ? "pP" : "eE"}.find(text[at]) != std::string_view::npos) {
+        ++at;
+        if (at < text.size() && (text[at] == '+' || text[at] == '-')) ++at;
+        while (at < text.size() && std::isdigit(static_cast<unsigned char>(text[at]))) ++at;
+    }
+    constexpr auto floating = std::array<std::string_view, 15>{
+        "", "f", "F", "l", "L", "f16", "f32", "f64", "f128", "F16", "F32", "F64", "F128",
+        "bf16", "BF16"};
+    return std::ranges::find(floating, text.substr(at)) == floating.end();
 }
 
 // Length of a string or character encoding prefix (`u8`, `u`, `U`, `L`) at
