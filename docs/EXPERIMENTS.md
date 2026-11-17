@@ -375,7 +375,7 @@ entry here is the reference for its exact rules and implementation.
   argument). Objects are locals, parameters, members, inherited or not, as
   `m` or `this.m`, and `this`; distinct parts `x.a` and `x.b` of an object are disjoint. A
   statement or range parameter or a local that refers to an object is that
-  object, and a range parameter is its whole range. A mention
+  object, or an element of it that overlaps all of it. A mention
   is any outside a compile-time context (`sizeof`, `decltype`, template
   arguments), including captures and string interpolations. The receiver of
   a member or UFCS call, `x.f()`, `(x).f()` or the implicit `this` of

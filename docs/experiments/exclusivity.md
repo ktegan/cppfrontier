@@ -116,10 +116,13 @@ vector it is iterating over.
 - A name that refers to an object is that object: an `in`, `inout` or
   `forward` statement parameter not constructed from a list, and a local or
   statement parameter whose type is visibly a reference, are the object
-  their initializer binds, and a range `for` parameter that is not `copy` or
-  `move` is an element of its range, which is the whole range. So
+  their initializer binds. When that is a subscript path, and for a range
+  `for` parameter that is not `copy` or `move`, the name is an element of
+  the path's object or the range, which conflicts with any part of it and
+  with its other elements, and whose distinct parts are disjoint. So
   `(inout q := p.a) { add(q, p.a); }` and `for v do (e) { app(v, e); }`
-  conflict, and `(inout q := p) { add(q.a, p.b); }` does not.
+  conflict, and `(inout q := p) { add(q.a, p.b); }` and
+  `for v do (inout e) { add(e.a, e.b); }` do not.
 - The receiver of a member or UFCS call, `x.f()` or `(x).f()`, is the
   first argument, so `t.bump(t.m)` conflicts when `bump` takes
   `inout this`. Inside a member function, an unqualified call to another

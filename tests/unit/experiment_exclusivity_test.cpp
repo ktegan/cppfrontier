@@ -401,6 +401,9 @@ TEST_CASE("a name that refers to an object is that object", "[experiments][exclu
         "    r: cpp1_ref<int> = x;\n"                                        // 24
         "    add(r, x);\n"                                                   // 25
         "    (inout a := x) { (inout b := a) { add(b, x); } }\n"             // 26
+        "    for w do (inout e) { add(e.x, e.y); add(e.x, e.x); }\n"         // 27
+        "    (inout e := w[0]) { add(e.x, e.y); }\n"                         // 28
+        "    for w do (inout e) { for w do (f) { add(e.x, f.y); } }\n"       // 29
         "}\n");
     const auto found = violations(result);
     for (const auto& issue : found) INFO(issue.span.begin.line << ":" << issue.span.begin.column);
@@ -413,7 +416,10 @@ TEST_CASE("a name that refers to an object is that object", "[experiments][exclu
     CHECK(at(result, 23, 34));
     CHECK(at(result, 25, 12));
     CHECK(at(result, 26, 46));
-    CHECK(found.size() == 9);
+    // Distinct parts of one element are disjoint; two elements may be one.
+    CHECK(at(result, 27, 50));
+    CHECK(at(result, 29, 50));
+    CHECK(found.size() == 11);
     REQUIRE_FALSE(found.empty());
     CHECK(found.front().message ==
           "'x' is passed inout and also used by another argument of the same call");

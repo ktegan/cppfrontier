@@ -29,13 +29,21 @@ using scope_entry = scope_model::entry;
 struct access_path final {
     const scope_entry* object = nullptr;
     std::vector<std::string> parts;
+    // For a name that refers to some element of a range or subscript path,
+    // the access of that whole path.
+    std::vector<access_path> within;
 
-    // Whether one access is the other or contains it.
+    // Whether one access is the other or contains it. Distinct parts of one
+    // element are disjoint, and an element overlaps any part of its container.
     [[nodiscard]] auto overlaps(const access_path& other) const -> bool {
-        const auto common = std::min(parts.size(), other.parts.size());
-        return object != nullptr && object == other.object &&
-            std::equal(parts.begin(), parts.begin() + static_cast<std::ptrdiff_t>(common),
-                       other.parts.begin());
+        if (object == nullptr || other.object == nullptr) return false;
+        if (object == other.object) {
+            const auto common = std::min(parts.size(), other.parts.size());
+            return std::equal(parts.begin(), parts.begin() + static_cast<std::ptrdiff_t>(common),
+                              other.parts.begin());
+        }
+        return (!within.empty() && within.front().overlaps(other)) ||
+            (!other.within.empty() && overlaps(other.within.front()));
     }
 };
 
@@ -278,8 +286,9 @@ private:
             parts.insert(parts.begin(), found->name);
             return {type, std::move(parts)};
         }
-        // A name that refers to an object is that object, or a part of it. A
-        // name in scope in its own initializer, `(q := q)`, is followed once.
+        // A name that refers to an object is that object, or a part of it, or
+        // an element within it. A name in scope in its own initializer,
+        // `(q := q)`, is followed once.
         auto referred = referent(*found);
         if (referred && std::find(following_.begin(), following_.end(), found) == following_.end()) {
             const auto& initializer = referred->text->tree();
@@ -292,9 +301,8 @@ private:
                                        paths_of(initializer), &referred->exact);
             following_.pop_back();
             if (access.object != nullptr && access.object != found) {
-                if (referred->exact) {
-                    access.parts.insert(access.parts.end(), parts.begin(), parts.end());
-                }
+                if (!referred->exact) return {found, std::move(parts), {std::move(access)}};
+                access.parts.insert(access.parts.end(), parts.begin(), parts.end());
                 return access;
             }
         }
