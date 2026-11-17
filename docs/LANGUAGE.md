@@ -84,7 +84,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `begin`, `end` and the iterator's `*`, `++` and `!=`), is defined before that
   use, with the later constants and constexpr functions it names, whether it
   is declared before or after it, unless it calls a function whose return
-  type is deduced and that is not defined before that use. A constexpr
+  type is deduced and that is not defined before that use, or names a type
+  that cannot be defined before that use (one that holds the type that uses
+  it whole), when it is only declared there. A constexpr
   member function is defined in its type, where the types enclosing it are
   complete, unless it names another type not declared before its outermost
   type or one that needs that type complete, a later function or one whose
