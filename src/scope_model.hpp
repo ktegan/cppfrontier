@@ -298,6 +298,12 @@ private:
     [[nodiscard]] auto resolve(const entry& value, int depth) const -> const entry*;
 };
 
+// `type` with the type alias of this translation unit that names its core,
+// under any `const` and pointers, replaced by the type it names, through
+// aliases: `const *int` for `const P` and `P: type == *int`.
+[[nodiscard]] auto unaliased(type_id type, const scope_model& scopes, scope_point point)
+    -> type_id;
+
 // Whether a declared type is visibly a Cpp1 reference: `cpp1_ref<T>`,
 // `cpp1_rvalue_ref<T>`, `const` of one, or an alias of this translation unit
 // for one.

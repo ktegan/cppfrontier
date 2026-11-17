@@ -4,6 +4,7 @@
 #include "cpp1_text.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <array>
 #include <functional>
 #include <limits>
@@ -2439,22 +2440,34 @@ auto integer_signedness(const type_id& type) -> std::optional<bool>;
 // pointer-valued name or call. Names are the program's resolved references.
 class pointer_checker final {
 public:
-    pointer_checker(const ir_program& program, const token_list& tokens)
-        : program_{program}, all_tokens_{&tokens}, tokens_{&tokens} {
+    pointer_checker(const ir_program& program, const scope_model& scopes,
+                    const token_list& tokens)
+        : program_{program}, scopes_{scopes}, all_tokens_{&tokens}, tokens_{&tokens} {
         for (auto index = std::size_t{0}; index < tokens.size(); ++index) {
             token_index_[key(tokens[index].span.begin)] = index;
         }
+        ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
+            if (value.kind != declaration_kind::function || value.symbol == invalid_symbol ||
+                !deduces_result_type(value)) {
+                return;
+            }
+            const auto* returned = value.function_statements ? nullptr : &value.body;
+            if (value.function_statements) {
+                ir_detail::visit_statements(value.function_statements->statements,
+                                            [&](const statement& item) {
+                    const auto* form = std::get_if<statement::expression_form>(&item.form);
+                    if (returned == nullptr && item.kind == statement_kind::return_statement &&
+                        form != nullptr && !form->text.empty()) {
+                        returned = &form->text;
+                    }
+                });
+            }
+            const auto position = returned != nullptr ? returned->position_of(0) : std::nullopt;
+            const auto found = position ? token_index_.find(key(*position)) : token_index_.end();
+            if (found != token_index_.end()) returned_.emplace(value.symbol, found->second);
+        });
         for (const auto& reference : program.references) {
             references_.try_emplace(key(reference.span), reference.symbol);
-        }
-        for (const auto& member : program.symbols) {
-            const auto* type = find_symbol(program, member.parent);
-            if (member.kind != declaration_kind::object || type == nullptr ||
-                type->kind != declaration_kind::type) {
-                continue;
-            }
-            const auto [found, added] = members_.try_emplace({type->name, member.name}, &member);
-            if (!added) found->second = nullptr;
         }
     }
 
@@ -2556,64 +2569,175 @@ private:
         return value;
     }
 
-    // The data member `index` names in `object.member`, when `object` is
-    // declared with a type, possibly const, qualified or a template's
-    // specialization, whose name is that of one type with that member; no
-    // type of `std` is declared here.
+    // The data member or function `index` names in `object.member`, when
+    // `object` is declared with a type declared here, possibly const,
+    // qualified, an alias or a template's specialization, which has that
+    // member and, for a function, no overload of it.
     auto member_referenced(std::size_t index) const -> const symbol* {
         const auto* object = referenced(index - 2);
         if (object == nullptr || object->kind != declaration_kind::object) return nullptr;
-        const auto type = value_type(*object);
+        const auto type = written_type(*object);
         const auto* core = &type;
         while (core->kind == type_kind::constant && !core->children.empty()) {
             core = &core->children.front();
         }
-        if (core->kind != type_kind::name || core->components.empty() ||
-            core->components.front().identifier == "std") {
+        if (core->kind != type_kind::name || core->components.empty()) return nullptr;
+        auto name = std::string{core->is_global ? "::" : ""};
+        for (auto part = std::size_t{0}; part < core->components.size(); ++part) {
+            if (part != 0) name += "::";
+            name += core->components[part].identifier;
+        }
+        const auto* owner = scopes_.lookup(name, scopes_.at(object->span.begin));
+        if (owner != nullptr) owner = scopes_.resolve(*owner);
+        if (owner == nullptr || owner->kind != scope_model::entry_kind::type) return nullptr;
+        const auto* member = scopes_.member(*owner, name_text(index));
+        using kind = scope_model::entry_kind;
+        if (member == nullptr || (member->kind != kind::object &&
+                                  (member->kind != kind::function ||
+                                   scopes_.overloads(*member).size() != 1))) {
             return nullptr;
         }
-        const auto found = members_.find({core->components.back().identifier,
-                                          std::string{name_text(index)}});
-        return found == members_.end() ? nullptr : found->second;
+        return find_symbol(program_, member->symbol);
     }
 
-    // The first initializer token of `value` declared `x := v` or `x: _ = v`.
+    auto all_text(std::size_t index) const -> std::string_view {
+        return index < (*all_tokens_).size() ? std::string_view{(*all_tokens_)[index].text} : "";
+    }
+
+    // The first token of the value that deduces the type of `value`: the
+    // initializer of an object of deduced type, `x := v` or `x: const _ = v`,
+    // or the first returned value of a function whose result type is deduced.
     auto deduced_initializer(const symbol& value) const -> std::optional<std::size_t> {
-        const auto name = name_token(value);
-        const auto& tokens = *all_tokens_;
-        if (!name || *name + 4 >= tokens.size()) return std::nullopt;
-        if (tokens[*name + 1].text == ":=") return *name + 2;
-        if (tokens[*name + 1].text == ":" && tokens[*name + 2].text == "_" &&
-            tokens[*name + 3].text == "=") {
-            return *name + 4;
+        if (value.kind == declaration_kind::function) {
+            const auto found = returned_.find(value.id);
+            return found == returned_.end() ? std::nullopt : std::optional{found->second};
         }
-        return std::nullopt;
+        const auto name = name_token(value);
+        if (!name) return std::nullopt;
+        auto index = *name + 1;
+        if (all_text(index) == ":=") return index + 1;
+        if (all_text(index) != ":") return std::nullopt;
+        for (auto depth = 0; all_text(index) != "=" || depth != 0; ++index) {
+            const auto token = all_text(index);
+            if (token == "(" || token == "[" || token == "<") ++depth;
+            else if (token == ")" || token == "]" || token == ">") --depth;
+            else if (token == ">>") depth -= 2;
+            if (depth < 0 || token.empty() ||
+                (depth == 0 && (token == "," || token == ";" || token == "{"))) {
+                return std::nullopt;
+            }
+        }
+        return index + 1;
     }
 
-    // The type of `value`: its declared type, or that of the typed value that
-    // initializes it, `T` in `x := :T = v;`.
-    auto value_type(const symbol& value) const -> type_id {
-        if (!value.type.empty() && !value.type.is_cpp1_auto() && !value.type.is_wildcard()) {
-            return value.type;
-        }
-        const auto start = deduced_initializer(value);
-        const auto& tokens = *all_tokens_;
-        const auto text = [&](std::size_t index) {
-            return index < tokens.size() ? std::string_view{tokens[index].text} : "";
-        };
-        if (!start || text(*start) != ":") return value.type;
+    // The tokens [first, last) of the section, spelled as a type.
+    auto spelled_type(std::size_t first, std::size_t last) const -> type_id {
         auto spelled = std::string{};
-        auto depth = 0;
-        for (auto index = *start + 1; index < tokens.size(); ++index) {
-            const auto token = text(index);
-            if (depth == 0 && (token == "=" || token == "==")) return parse_type(spelled);
-            if (depth == 0 && (token == ";" || token == ")")) break;
-            if (token == "(" || token == "[") ++depth;
-            if (token == ")" || token == "]") --depth;
-            spelled += token;
+        for (auto index = first; index < last; ++index) {
+            spelled += all_text(index);
             spelled += ' ';
         }
+        return parse_type(spelled);
+    }
+
+    // The end of the operand or type beginning at `index`: the first token
+    // outside brackets and template argument lists that `part` does not hold.
+    template <class Part>
+    auto operand_end(std::size_t index, const Part& part) const -> std::size_t {
+        const auto& tokens = *all_tokens_;
+        while (index < tokens.size()) {
+            const auto token = all_text(index);
+            if (token == "(" || token == "[") {
+                index = detail::bracket_end(tokens, index, tokens.size()) + 1;
+            }
+            else if (token == "<" && index > 0 && tokens[index - 1].kind == token_kind::identifier) {
+                const auto close = detail::angle_close(tokens, index, tokens.size());
+                if (!close) return index;
+                index = *close + 1;
+            }
+            else if (part(tokens[index])) {
+                ++index;
+            }
+            else {
+                return index;
+            }
+        }
+        return index;
+    }
+
+    // The type of the value beginning at token `start` of the section when
+    // it is written there: `T` in the typed value `:T = v`, in
+    // `unchecked_cast<T>(v)`, in `v as T` for a postfix expression `v`, and
+    // in `inspect v -> T { ... }`.
+    auto initializer_type(std::size_t start) const -> std::optional<type_id> {
+        const auto& tokens = *all_tokens_;
+        const auto ends = [&](std::size_t index) {
+            const auto token = all_text(index);
+            return index >= tokens.size() || token == ";" || token == "," || token == ")";
+        };
+        const auto type_part = [](const token& value) {
+            return (value.kind == token_kind::identifier && value.text != "as" &&
+                    value.text != "is") ||
+                value.text == "::" || value.text == "->" || is_star_run(value.text);
+        };
+        if (all_text(start) == ":") {
+            auto depth = 0;
+            for (auto index = start + 1; index < tokens.size(); ++index) {
+                const auto token = all_text(index);
+                if (depth == 0 && (token == "=" || token == "==")) {
+                    return spelled_type(start + 1, index);
+                }
+                if (depth == 0 && (token == ";" || token == ")")) break;
+                if (token == "(" || token == "[") ++depth;
+                if (token == ")" || token == "]") --depth;
+            }
+            return std::nullopt;
+        }
+        if (all_text(start) == "unchecked_cast" && all_text(start + 1) == "<") {
+            const auto close = detail::angle_close(tokens, start + 1, tokens.size());
+            if (!close || all_text(*close) != ">" || all_text(*close + 1) != "(" ||
+                !ends(detail::bracket_end(tokens, *close + 1, tokens.size()) + 1)) {
+                return std::nullopt;
+            }
+            return spelled_type(start + 2, *close);
+        }
+        if (all_text(start) == "inspect") {
+            const auto arrow = operand_end(start + 1, [](const token& value) {
+                return value.text != "->" && value.text != "{" && value.text != ";";
+            });
+            const auto brace = operand_end(arrow + 1, type_part);
+            if (all_text(arrow) != "->" || all_text(brace) != "{" ||
+                !ends(detail::bracket_end(tokens, brace, tokens.size()) + 1)) {
+                return std::nullopt;
+            }
+            return spelled_type(arrow + 1, brace);
+        }
+        const auto as = operand_end(start, [](const token& value) {
+            return (value.kind == token_kind::identifier && value.text != "as" &&
+                    value.text != "is") ||
+                value.kind == token_kind::pointer_dereference || value.text == "this" ||
+                value.text == "::" || value.text == "." || value.text == ".." ||
+                value.text == "$" || value.text == "&" || is_star_run(value.text);
+        });
+        if (as == start || all_text(as) != "as") return std::nullopt;
+        const auto end = operand_end(as + 1, type_part);
+        if (end == as + 1 || !ends(end)) return std::nullopt;
+        return spelled_type(as + 1, end);
+    }
+
+    // The type of `value`: its declared type, or that of the value that
+    // deduces it when that is written, `T` in `x := :T = v;`.
+    auto written_type(const symbol& value) const -> type_id {
+        if (value.type.empty() || value.type.is_cpp1_auto() || is_deduced(value.type)) {
+            const auto start = deduced_initializer(value);
+            if (auto written = start ? initializer_type(*start) : std::nullopt) return *written;
+        }
         return value.type;
+    }
+
+    // `written_type(value)` through the type aliases declared here.
+    auto value_type(const symbol& value) const -> type_id {
+        return unaliased(written_type(value), scopes_, scopes_.at(value.span.begin));
     }
 
     // Whether `type` is deduced, possibly const: `_`, `const _` or `_ is C`.
@@ -2627,31 +2751,13 @@ private:
 
     auto shape_of(const symbol& value) const -> shape {
         auto result = shape{};
-        if (const auto type = value_type(value);
-            value.kind == declaration_kind::function || !is_deduced(type)) {
+        if (const auto type = value_type(value); !is_deduced(type)) {
             result.stars = pointer_depth(type);
             return result;
         }
-        const auto name = name_token(value);
-        if (!name) return result;
-        // The initializer follows `:=`, or the `=` after a deduced type.
-        auto index = *name + 1;
-        if (text(index) == ":") {
-            for (auto depth = 0; text(index) != "=" || depth != 0; ++index) {
-                const auto token = text(index);
-                if (token == "(" || token == "[" || token == "<") ++depth;
-                else if (token == ")" || token == "]" || token == ">") --depth;
-                else if (token == ">>") depth -= 2;
-                if (depth < 0 || token.empty() ||
-                    (depth == 0 && (token == "," || token == ";" || token == "{"))) {
-                    return result;
-                }
-            }
-        }
-        else if (text(index) != ":=") {
-            return result;
-        }
-        ++index;
+        const auto start = deduced_initializer(value);
+        if (!start) return result;
+        auto index = *start;
         // Grouping parentheses around the whole initializer, `(p)`.
         auto groups = std::size_t{0};
         for (; text(index) == "("; ++index) ++groups;
@@ -2737,14 +2843,12 @@ private:
     }
 
     // The pointer depth of what calling `value`, a pointer to a function, returns.
-    static auto call_pointer_depth(const symbol& value) -> int {
-        const auto* type = &value.type;
-        while ((type->kind == type_kind::pointer || type->kind == type_kind::constant) &&
-               !type->children.empty()) {
-            type = &type->children.front();
-        }
-        return type->is_function() && !type->children.empty()
-            ? pointer_depth(type->children.back()) : 0;
+    auto call_pointer_depth(const symbol& value) const -> int {
+        const auto point = scopes_.at(value.span.begin);
+        const auto unaliased_type = unaliased(value.type, scopes_, point);
+        const auto& type = unaliased_type.core();
+        return type.is_function() && !type.children.empty()
+            ? pointer_depth(unaliased(type.children.back(), scopes_, point)) : 0;
     }
 
     auto is_pointer(const symbol* value, int dereferences, int addresses, int depth = 0)
@@ -2791,7 +2895,7 @@ private:
     // generic parameter, or a local not initialized with an integer literal.
     auto is_deduced_non_integer(const symbol& value) const -> bool {
         const auto type = value_type(value);
-        if (!type.empty() && !type.is_cpp1_auto() && !type.is_wildcard()) return false;
+        if (!type.empty() && !type.is_cpp1_auto() && !is_deduced(type)) return false;
         const auto start = deduced_initializer(value);
         if (!start) return true;
         const auto& tokens = *all_tokens_;
@@ -2807,14 +2911,21 @@ private:
 
     auto check_null_initializer(const symbol& value) -> void {
         const auto name = name_token(value);
-        if (!name || text(*name + 1) != ":" || pointer_depth(value.type) == 0) return;
+        if (!name || text(*name + 1) != ":" ||
+            pointer_depth(unaliased(value.type, scopes_, scopes_.at(value.span.begin))) == 0) {
+            return;
+        }
         check_null_initializer(*name + 2);
     }
 
     // Each pointer value template parameter's default.
     auto check_null_defaults(const std::vector<template_parameter>& parameters) -> void {
         for (const auto& parameter : parameters) {
-            if (parameter.default_value.empty() || pointer_depth(parameter.type) == 0) continue;
+            if (parameter.default_value.empty() ||
+                pointer_depth(unaliased(parameter.type, scopes_,
+                                        scopes_.at(parameter.type.span.begin))) == 0) {
+                continue;
+            }
             if (const auto found = token_index_.find(key(parameter.type.span.begin));
                 found != token_index_.end()) {
                 check_null_initializer(found->second);
@@ -2844,12 +2955,21 @@ private:
     // A typed value of a pointer type, an unnamed object, `:*int = value`,
     // whose `:` is token `index`; a named declaration's `:` follows its name.
     auto check_typed_value(std::size_t index) -> void {
-        if (index == 0 || text(index) != ":" || !text(index + 1).starts_with('*')) return;
+        if (index == 0 || text(index) != ":") return;
         const auto previous = text(index - 1);
         if ((*tokens_)[index - 1].kind == token_kind::identifier || previous == ")" ||
             previous == "]" || previous == ">" || previous == "...") {
             return;
         }
+        auto spelled = std::string{};
+        for (auto next = index + 1; next < (*tokens_).size() && text(next) != "=" &&
+                                    text(next) != ";" && text(next) != "{";
+             ++next) {
+            spelled += text(next);
+            spelled += ' ';
+        }
+        const auto point = scopes_.at((*tokens_)[index].span.begin);
+        if (pointer_depth(unaliased(parse_type(spelled), scopes_, point)) == 0) return;
         check_null_initializer(index + 1);
     }
 
@@ -2963,14 +3083,14 @@ private:
     }
 
     const ir_program& program_;
+    const scope_model& scopes_;
     const token_list* all_tokens_;
     const token_list* tokens_;
     std::unordered_map<std::uint64_t, std::size_t> token_index_;
     std::map<std::pair<std::uint64_t, std::uint64_t>, symbol_id> references_;
-    // The data member of each type name and member name, or null when
-    // several types of that name have such a member.
-    std::map<std::pair<std::string, std::string>, const symbol*> members_;
     std::unordered_map<const symbol*, shape> shapes_;
+    // The first token of the first value each function of deduced result type returns.
+    std::unordered_map<symbol_id, std::size_t> returned_;
     std::vector<diagnostic> diagnostics_;
 };
 
@@ -4419,11 +4539,11 @@ auto integer_signedness(const type_id& type) -> std::optional<bool> {
 // experiment `newtype`, also `x as T` from one distinct value type to another.
 class comparison_checker final {
 public:
-    comparison_checker(const scope_model& scopes, bool check_signedness,
+    comparison_checker(const known_types& types, bool check_signedness,
                        const experiment_set& experiments,
                        const std::map<symbol_id, std::string>& distinct_types,
                        std::vector<diagnostic>& diagnostics)
-        : scopes_{scopes}, check_signedness_{check_signedness},
+        : types_{types}, scopes_{types.scopes()}, check_signedness_{check_signedness},
           literals_either_sign_{experiments.enabled("nonnegative-literal-comparisons")},
           distinct_types_{distinct_types}, diagnostics_{diagnostics} {}
 
@@ -4441,9 +4561,9 @@ public:
 private:
     auto signedness(const expression_text& text, const expression& node, scope_point point) const
         -> std::optional<bool> {
-        if (node.last != node.first + 1) return std::nullopt;
         const auto& value = text.tokens[node.first];
-        if (node.kind == expression_kind::literal && value.kind == expression_token_kind::number) {
+        if (node.kind == expression_kind::literal && node.last == node.first + 1 &&
+            value.kind == expression_token_kind::number) {
             const auto& digits = value.text;
             // A floating or user-defined literal is not an integer literal.
             const auto suffix = detail::integer_literal_suffix(digits);
@@ -4455,18 +4575,9 @@ private:
             if (literals_either_sign_) return std::nullopt;
             return true;
         }
-        if (node.kind != expression_kind::name || value.kind != expression_token_kind::identifier ||
-            !point.valid()) {
-            return std::nullopt;
-        }
-        using kind = scope_model::entry_kind;
-        const auto* found = scopes_.lookup(value.text, point);
-        if (found != nullptr) found = scopes_.resolve(*found);
-        if (found == nullptr || (found->kind != kind::object && found->kind != kind::parameter &&
-                                 found->kind != kind::statement_parameter)) {
-            return std::nullopt;
-        }
-        return integer_signedness(found->type);
+        const auto type = types_.type_of(text, node, point);
+        if (!type) return std::nullopt;
+        return integer_signedness(unaliased(type->type, scopes_, type->point));
     }
 
     auto check(const expression_text& text, const expression& node, source_span span,
@@ -4662,16 +4773,26 @@ private:
             has_underlying(*source, *target) || has_underlying(*target, *source)) {
             return;
         }
-        const auto written = [&](const expression& part) {
-            auto result = std::string{};
-            for (auto index = part.first; index < part.last; ++index) result += text.tokens[index].text;
-            return result;
-        };
         diagnostics_.push_back({"newtype-conversion", diagnostic_severity::error, span,
             "no conversion between distinct types " + source->name + " and " + target->name +
-            " - convert through the underlying type, as in '(" + written(node.children[0]) +
+            " - convert through the underlying type, as in '(" + spelled(text, node.children[0]) +
             " as " + distinct_types_.find(source->symbol)->second + ") as " +
-            written(node.children[1]) + "'"});
+            spelled(text, node.children[1]) + "'"});
+    }
+
+    static auto spelled(const expression_text& text, const expression& node) -> std::string {
+        auto result = std::string{};
+        const auto word = [](char value) {
+            return std::isalnum(static_cast<unsigned char>(value)) != 0 || value == '_';
+        };
+        for (auto index = node.first; index < node.last; ++index) {
+            const auto& token = text.tokens[index].text;
+            if (!result.empty() && !token.empty() && word(result.back()) && word(token.front())) {
+                result += ' ';
+            }
+            result += token;
+        }
+        return result;
     }
 
     auto check_signedness(const expression_text& text, const expression& left,
@@ -4691,11 +4812,12 @@ private:
             : std::string{};
         diagnostics_.push_back({"mixed-sign-comparison", diagnostic_severity::error,
             span_of(left.first, span),
-            "'" + text.tokens[left.first].text + " " + op + " " + text.tokens[right.first].text +
+            "'" + spelled(text, left) + " " + op + " " + spelled(text, right) +
             "' is a mixed signed/unsigned comparison, which is unsafe - " + suffix +
             "use 'as' to change the signedness of one operand, or " + opt_out + " to opt out"});
     }
 
+    const known_types& types_;
     const scope_model& scopes_;
     bool check_signedness_;
     bool literals_either_sign_;
@@ -4815,12 +4937,13 @@ auto visit_texts(const ir_program& program, const scope_model& scopes, const Vis
     });
 }
 
-auto check_comparisons(const ir_program& program, const scope_model& scopes,
+auto check_comparisons(const ir_program& program, const known_types& types,
                        bool check_signedness, const experiment_set& experiments,
                        std::vector<diagnostic>& diagnostics) -> void {
+    const auto& scopes = types.scopes();
     const auto distinct_types = experiments.enabled("newtype")
         ? distinct_types_of(program) : std::map<symbol_id, std::string>{};
-    auto checker = comparison_checker{scopes, check_signedness, experiments, distinct_types,
+    auto checker = comparison_checker{types, check_signedness, experiments, distinct_types,
                                       diagnostics};
     // Everything lexically inside an `unsafe` block, function expressions too.
     const auto unsafe_blocks = experiments.enabled("unsafe")
@@ -5583,7 +5706,7 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
         analyze_statements(declaration.function_statements->statements, state, context, 0, &end);
         report_uninitialized(state, diagnostics);
     });
-    cppfrontier::check_comparisons(program, scopes, check_comparisons, experiments, diagnostics);
+    cppfrontier::check_comparisons(program, types, check_comparisons, experiments, diagnostics);
     check_forward_arguments(program, scopes, diagnostics);
     auto copies = member_copy_checker{scopes, output.plan, diagnostics};
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
@@ -5592,9 +5715,9 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
     return output;
 }
 
-auto check_pointer_safety(const ir_program& program, const token_list& tokens)
-    -> std::vector<diagnostic> {
-    return pointer_checker{program, tokens}.check();
+auto check_pointer_safety(const ir_program& program, const scope_model& scopes,
+                          const token_list& tokens) -> std::vector<diagnostic> {
+    return pointer_checker{program, scopes, tokens}.check();
 }
 
 }
