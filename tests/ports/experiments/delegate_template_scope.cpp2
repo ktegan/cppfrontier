@@ -2,9 +2,13 @@
 // delegating template, or in a template enclosing it, is named with the
 // template's parameters, so a forwarded signature that names its nested
 // alias, a template parameter or its struct of named return values means the
-// same in the delegating type.
+// same in the delegating type, also where a file-scope alias has the template
+// parameter's name.
 // flags: -experiment=delegate
 #include <iostream>
+
+T: type == long;
+U: type == long;
 
 Stack: @delegate<items> <T> type = {
     Store: type = {
@@ -13,6 +17,7 @@ Stack: @delegate<items> <T> type = {
         operator=: (out this) = { }
         grow: (inout this, by: Size) -> Size = { n += by; return n; }
         top: (this) -> (count: Size, value: T) = { count = n; value = T(); }
+        same: (this, x: T) -> T = x;
     }
     items: Store = ();
     operator=: (out this) = { }
@@ -23,6 +28,7 @@ Outer: <U> type = {
         Pair: type == std::pair<U, int>;
         operator=: (out this) = { }
         make: (this, u: U) -> Pair = (u, 1);
+        same: (this, u: U) -> U = u;
     }
     Node: @delegate<leaf> type = {
         leaf: Leaf = ();
@@ -37,5 +43,5 @@ main: () = {
     std::cout << t.count << " " << t.value << "\n";
     n: Outer<char>::Node = ();
     p := n.make('x');
-    std::cout << p.first << p.second << "\n";
+    std::cout << p.first << p.second << " " << s.same(2.5) << n.same('y') << "\n";
 }
