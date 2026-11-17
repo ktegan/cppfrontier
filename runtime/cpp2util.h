@@ -2060,6 +2060,17 @@ template< typename C, typename T >
 constexpr bool can_hold_as<C, std::optional<T>> =
     std::is_same_v<std::remove_cv_t<C>, T> || std::is_base_of_v<std::remove_cv_t<C>, T>;
 
+//  Whether `as<C>` of a `std::optional` `x` of a pointer returns its value
+//  converted to `C`, a pointer to a base of its pointee
+template< typename C, typename X >
+constexpr bool optional_pointer_upcast = false;
+
+template< typename C, typename T >
+constexpr bool optional_pointer_upcast<C, std::optional<T>> =
+    std::is_pointer_v<C> && std::is_pointer_v<T> && !std::is_same_v<std::remove_cv_t<C>, T>
+    && std::is_base_of_v<std::remove_cv_t<std::remove_pointer_t<C>>, std::remove_cv_t<std::remove_pointer_t<T>>>
+    && std::is_convertible_v<T, C>;
+
 template< typename C, typename... Ts >
 constexpr bool can_hold_as<C, std::variant<Ts...>> = (std::is_same_v<std::remove_cv_t<C>, Ts> || ...);
 
@@ -2351,7 +2362,7 @@ constexpr auto is( X const& x ) -> bool {
     if (!x.has_value()) {
         return std::same_as<T, empty>;
     }
-    return can_hold_as<T, X>;
+    return can_hold_as<T, X> || optional_pointer_upcast<T, X>;
 }
 
 //  is Value
@@ -2378,14 +2389,20 @@ template<typename T, specialization_of_template<std::optional> X>
     requires (!std::is_same_v<T, std::remove_cvref_t<X>>
               && (can_hold_as<T, std::remove_cvref_t<X>> || !requires (X&& x) { T{CPP2_FORWARD(x)}; }))
 constexpr auto as( X&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS ) -> decltype(auto) { 
-    constness_like_t<T, X>* ptr = nullptr;
-    if constexpr (can_hold_as<T, std::remove_cvref_t<X>>) {
-        if (x.has_value()) {
-            ptr = &static_cast<constness_like_t<T, X>&>(*x);
-        }
+    if constexpr (optional_pointer_upcast<T, std::remove_cvref_t<X>>) {
+        if (!x.has_value()) { Throw( std::bad_optional_access(), "'as' cast failed for 'std::optional'" CPP2_SOURCE_LOCATION_ARG_AS); }
+        return static_cast<T>(*x);
     }
-    if (!ptr) { Throw( std::bad_optional_access(), "'as' cast failed for 'std::optional'" CPP2_SOURCE_LOCATION_ARG_AS); }
-    return cpp2::forward_like<X>(*ptr);
+    else {
+        constness_like_t<T, X>* ptr = nullptr;
+        if constexpr (can_hold_as<T, std::remove_cvref_t<X>>) {
+            if (x.has_value()) {
+                ptr = &static_cast<constness_like_t<T, X>&>(*x);
+            }
+        }
+        if (!ptr) { Throw( std::bad_optional_access(), "'as' cast failed for 'std::optional'" CPP2_SOURCE_LOCATION_ARG_AS); }
+        return cpp2::forward_like<X>(*ptr);
+    }
 }
 
 

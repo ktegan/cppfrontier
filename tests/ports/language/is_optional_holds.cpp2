@@ -1,8 +1,9 @@
 // Source: expressions.md "is" and "as": `o is T` for a `std::optional` `o`
 // that holds a value is whether `o as T` returns it: `T` is the value type
-// or a base of it. An optional of a class is no pointer, and an optional of
-// a pointer `*D` holds no `*B`, which `o as *B` cannot return by reference;
-// upstream's `is` compares the pointees for both.
+// or a base of it, or, for an optional of a pointer `*D`, a pointer `*B` to
+// a base of `D`, which `o as *B` converts the value to. An optional of a
+// class is no pointer; upstream's `is` compares the pointees for it too, and
+// its `o as *B` throws.
 #include <iostream>
 #include <optional>
 struct B { virtual ~B() = default; int b = 1; };
@@ -14,7 +15,9 @@ fails: (f) -> bool = {
 main: () = {
     d: D = ();
     p: std::optional<*D> = d&;
+    n: std::optional<*D> = ();
     o: std::optional<D> = d;
-    std::cout << (p is *B) << (p is *D) << (p as *D)*.d << fails(:() = { _ = p$ as *B; })
+    std::cout << (p is *B) << (p is *const B) << (p is *D) << (p as *D)*.d << (p as *B)*.b
+              << (n is *B) << fails(:() = { _ = n$ as *B; })
               << " " << (o is *B) << (o is *D) << (o is B) << (o as B).b << "\n";
 }

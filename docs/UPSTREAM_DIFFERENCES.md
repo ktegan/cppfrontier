@@ -1592,8 +1592,9 @@ these differences.
   `std::bad_optional_access`, as `o is D` is false, where upstream's
   `static_cast`s the value to a `D` it is not (`as_optional_derived` port); and
   `o is T` of a `std::optional` holding a value is whether `o as T` returns
-  it, so `o is *B` is false for an optional of a `D` or of a `*D`, where
-  upstream's compares pointees and is true (`is_optional_holds` port); and
+  it, so `o is *B` is false for an optional of a `D`, where upstream's
+  compares pointees and is true, and `o as *B` of an optional of a `*D`
+  converts the pointer, where upstream's throws (`is_optional_holds` port); and
   `x as const T` of such an `x` is the `T` it holds, as `x as T` is, where
   upstream's does not compile for a `std::any` and always throws for a
   `std::variant` (`as_const_target` port); and the value query `x is (v)` of
