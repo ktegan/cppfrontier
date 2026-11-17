@@ -347,7 +347,9 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   macro declares without spelling it, or a Cpp1 declaration in a Cpp2
   namespace, is not seen.
 - **Type definitions** are ordered by bases and data members held whole, not
-  through a pointer or a template argument; a nested type that holds its
+  through a pointer or a template argument other than one of a standard
+  holder or of a type template of the program that holds that parameter
+  whole, found by the template's name; a nested type that holds its
   enclosing type so is defined after it.
 - **Deduced return types.** A definition waits for a later function with a
   deduced return type that it may call, found by the function's name in its

@@ -398,12 +398,20 @@ auto add_qualifiers(const type_id& type, std::set<std::string>& names) -> void {
     for (const auto& child : type.children) add_qualifiers(child, names);
 }
 
+// For each type template of the program being lowered on this thread, by name,
+// whether it holds each template parameter whole, the last for each argument
+// of a trailing pack.
+thread_local const std::map<std::string, std::vector<bool>, std::less<>>* program_template_holds =
+    nullptr;
+
 // The first name of each type that an object of `type` holds whole: not
 // through a pointer or a template argument, other than one of a standard
-// type that holds its arguments (`std::optional`, `std::variant`, `std::pair`,
-// `std::tuple`, `std::array`), so a type that needs it complete, and of each
-// qualified name in its template arguments. Written in the type `scope`, a
-// name it qualifies, `scope::Inner`, holds its nested type `Inner`.
+// type that holds its arguments (`std::optional`, `std::variant`,
+// `std::expected`, `std::pair`, `std::tuple`, `std::array`) or of a type
+// template of the program that holds that parameter whole, so a type that
+// needs it complete, and of each qualified name in its template arguments.
+// Written in the type `scope`, a name it qualifies, `scope::Inner`, holds its
+// nested type `Inner`.
 auto add_held_type_names(const type_id& type, std::set<std::string>& names,
                          std::string_view scope = {}) -> void {
     add_argument_qualifiers(type, names);
@@ -414,15 +422,53 @@ auto add_held_type_names(const type_id& type, std::set<std::string>& names,
     }
     if (type.kind == type_kind::name && type.components.size() == 2 &&
         type.components.front().identifier == "std" &&
-        std::set<std::string_view>{"optional", "variant", "pair", "tuple", "array"}.contains(
-            type.components.back().identifier)) {
+        std::set<std::string_view>{"optional", "variant", "expected", "pair", "tuple",
+                                   "array"}.contains(type.components.back().identifier)) {
         for (const auto& argument : type.components.back().arguments) {
             add_held_type_names(argument, names, scope);
         }
     }
-    if (type.kind == type_kind::constant || type.kind == type_kind::union_type) {
+    if (type.kind == type_kind::name && program_template_holds != nullptr &&
+        type.components.front().identifier != "std") {
+        const auto& last = type.components.back();
+        const auto found = program_template_holds->find(last.identifier);
+        if (found != program_template_holds->end() && !found->second.empty()) {
+            for (std::size_t index = 0; index < last.arguments.size(); ++index) {
+                if (found->second[std::min(index, found->second.size() - 1)]) {
+                    add_held_type_names(last.arguments[index], names, scope);
+                }
+            }
+        }
+    }
+    if (type.kind == type_kind::constant || type.kind == type_kind::union_type ||
+        type.kind == type_kind::pack) {
         for (const auto& child : type.children) add_held_type_names(child, names, scope);
     }
+}
+
+// The names in `type`, but those it only points to, by `*T` or a standard
+// smart pointer, or holds in a `std::vector`, `std::list` or
+// `std::forward_list`, which an object of `type` may hold while they are
+// incomplete.
+auto add_unpointed_names(const type_id& type, std::set<std::string>& names) -> void {
+    if (type.kind == type_kind::pointer) return;
+    if (type.kind == type_kind::name) {
+        if (type.components.size() == 2 && type.components.front().identifier == "std" &&
+            std::set<std::string_view>{"unique_ptr", "shared_ptr", "weak_ptr", "vector", "list",
+                                       "forward_list"}.contains(
+                type.components.back().identifier)) {
+            return;
+        }
+        for (const auto& component : type.components) {
+            names.insert(component.identifier);
+            for (const auto& argument : component.arguments) add_unpointed_names(argument, names);
+        }
+    }
+    if (type.kind == type_kind::decltype_of || type.kind == type_kind::expression ||
+        type.kind == type_kind::cpp1) {
+        detail::for_each_word(type.text, [&](std::string_view word) { names.emplace(word); });
+    }
+    for (const auto& child : type.children) add_unpointed_names(child, names);
 }
 
 // For each type alias of the program being lowered on this thread, by name,
@@ -440,11 +486,53 @@ auto alias_types(std::string_view name) -> const std::set<std::string>& {
     return found == program_alias_types->end() ? none : found->second;
 }
 
-// Sets `program_alias_types` for `program` while it is lowered.
+// Sets `program_template_holds` and `program_alias_types` for `program` while
+// it is lowered.
 class program_alias_types_scope final {
 public:
     explicit program_alias_types_scope(const ir_program& program)
-        : previous_{program_alias_types} {
+        : previous_{program_alias_types}, previous_holds_{program_template_holds} {
+        // Each type template, after the templates its data members, bases or
+        // value name.
+        auto templates = std::map<std::string, std::vector<const ir_declaration*>, std::less<>>{};
+        ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
+            if (value.kind != declaration_kind::type || value.template_parameters.empty()) return;
+            templates[value.name].push_back(&value);
+            auto& held = holds_[value.name];
+            held.resize(std::max(held.size(), value.template_parameters.size()));
+        });
+        program_template_holds = &holds_;
+        auto visited = std::set<std::string_view>{};
+        const auto compute = [&](const auto& self, std::string_view name) -> void {
+            if (!visited.insert(name).second) return;
+            for (const auto* value : templates.find(name)->second) {
+                auto types = std::vector<type_id>{};
+                if (!value->alias.empty()) types.push_back(parse_type(value->alias));
+                for (const auto& member : value->members) {
+                    if (member.kind == declaration_kind::object && !member.is_lazy) {
+                        types.push_back(member.type);
+                    }
+                }
+                const auto visit_names = [&](const auto& inner, const type_id& type) -> void {
+                    for (const auto& component : type.components) {
+                        const auto found = templates.find(component.identifier);
+                        if (found != templates.end()) self(self, found->first);
+                        for (const auto& argument : component.arguments) inner(inner, argument);
+                    }
+                    for (const auto& child : type.children) inner(inner, child);
+                };
+                auto names = std::set<std::string>{};
+                for (const auto& type : types) {
+                    visit_names(visit_names, type);
+                    add_held_type_names(type, names);
+                }
+                auto& held = holds_.find(name)->second;
+                for (std::size_t index = 0; index < value->template_parameters.size(); ++index) {
+                    if (names.contains(value->template_parameters[index].name)) held[index] = true;
+                }
+            }
+        };
+        for (const auto& [name, unused] : templates) compute(compute, name);
         auto direct = std::map<std::string, std::set<std::string>, std::less<>>{};
         ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& value) {
             if (value.kind != declaration_kind::type || value.alias.empty()) return;
@@ -485,13 +573,18 @@ public:
         }
         program_alias_types = &types_;
     }
-    ~program_alias_types_scope() { program_alias_types = previous_; }
+    ~program_alias_types_scope() {
+        program_alias_types = previous_;
+        program_template_holds = previous_holds_;
+    }
     program_alias_types_scope(const program_alias_types_scope&) = delete;
     auto operator=(const program_alias_types_scope&) -> program_alias_types_scope& = delete;
 
 private:
     std::map<std::string, std::set<std::string>, std::less<>> types_;
     const std::map<std::string, std::set<std::string>, std::less<>>* previous_;
+    std::map<std::string, std::vector<bool>, std::less<>> holds_;
+    const std::map<std::string, std::vector<bool>, std::less<>>* previous_holds_;
 };
 
 // The names of the types that `member` needs complete where it is defined:
@@ -642,6 +735,26 @@ auto default_complete_names(const ir_declaration& declaration) -> std::set<std::
         }
         add_argument_qualifiers(type, names);
         add_identifiers(parameter.default_value.tree().tokens, names, true);
+    }
+    return names;
+}
+
+// The names that qualify a name in the initializers of the data members and
+// the values of the constants of `type`, which need them complete, as `T` in
+// `v: int = T::k();`.
+auto initializer_qualifiers(const ir_declaration& type) -> std::set<std::string> {
+    auto names = std::set<std::string>{};
+    for (const auto& member : type.members) {
+        if (member.kind != declaration_kind::object) continue;
+        const auto value = member.alias.empty() ? std::vector<expression_token>{}
+                                                : parse_expression_text(member.alias).tokens;
+        const auto& tokens = member.alias.empty() ? member.body.tree().tokens : value;
+        for (std::size_t index = 0; index + 1 < tokens.size(); ++index) {
+            if (tokens[index].kind == expression_token_kind::identifier &&
+                tokens[index + 1].text == "::") {
+                names.insert(tokens[index].text);
+            }
+        }
     }
     return names;
 }
@@ -5333,6 +5446,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     // name, as an `#include` may.
     auto cpp1_words = std::map<std::string, std::vector<std::uint32_t>, std::less<>>{};
     auto include_lines = std::vector<std::uint32_t>{};
+    // The Cpp1 lines and directives after the leading lines, in order.
+    auto cpp1_lines = std::vector<std::uint32_t>{};
     auto macro_words = std::map<std::string, std::vector<std::string>, std::less<>>{};
     auto pasting_macros = std::set<std::string, std::less<>>{};
     for (std::size_t index = 0; index < source.lines().size(); ++index) {
@@ -5376,6 +5491,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             line.category != source_category::import) {
             continue;
         }
+        cpp1_lines.push_back(number);
         if (line.category == source_category::import || !include_header(line.text).empty()) {
             include_lines.push_back(number);
         }
@@ -5676,8 +5792,9 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         }
     });
     // Each type name with the end of its last declaration, and the types that
-    // need each name complete: that hold it whole, derive from it or name it
-    // in their template heads.
+    // need each name complete: that hold it whole, derive from it, name it in
+    // their template heads or qualify a name with it in a data member's
+    // initializer or a constant's value (`T` in `v: int = T::k();`).
     auto type_ends = std::map<std::string, std::pair<std::uint32_t, std::uint32_t>>{};
     auto held_by = std::multimap<std::string, std::string>{};
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
@@ -5691,6 +5808,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         auto held = complete_type_names(declaration);
         held.merge(template_head_names(declaration));
         held.merge(default_complete_names(declaration));
+        held.merge(initializer_qualifiers(declaration));
         for (auto& name : held) held_by.emplace(std::move(name), declaration.name);
     });
     // The names of the types that need `type` or one of its nested types
@@ -5802,10 +5920,17 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     };
     // With `before`, the types each of whose declarations ends before it are
     // not late either, unless `before` is a type that they need complete, nor
-    // are the constants defined before it.
+    // are the constants defined before it, or, for a member of `before`,
+    // before the first Cpp1 line or directive after it, which move ahead of it.
     const auto names_late = [&](const ir_declaration& declaration,
                                 const std::set<std::string>& complete = {},
                                 const ir_declaration* before = nullptr) {
+        auto constants_end = before == nullptr ? std::pair{0u, 0u} : at(before->span.begin);
+        if (before != nullptr && declaration.scope == declaration_scope::type_scope) {
+            const auto next = std::ranges::upper_bound(cpp1_lines, source_end(*before).first);
+            constants_end = next == cpp1_lines.end() ? std::pair{UINT32_MAX, UINT32_MAX}
+                                                     : std::pair{*next, 0u};
+        }
         const auto late_type = [&](const std::string& part) {
             const auto end = type_ends.find(part);
             return type_names.contains(part) && !complete.contains(part) &&
@@ -5817,8 +5942,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         return names_any(declaration, [&](const std::string& part) {
             return late_type(part) || std::ranges::any_of(alias_types(part), late_type) ||
                 (unhoisted_names.contains(part) &&
-                 (before == nullptr ||
-                  !defined_before(defined_before, part, at(before->span.begin)))) ||
+                 (before == nullptr || !defined_before(defined_before, part, constants_end))) ||
                 (part != declaration.name && deduced_runtime_names.contains(part));
         }) || names_later_cpp1(declaration);
     };
@@ -6433,16 +6557,21 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     // Whether the using-declaration `declaration` must still wait when the
     // declarations before `reached` (by default, itself) have been emitted:
     // a function it names begins at or after `reached` and has not moved
-    // ahead.
+    // ahead, or moved inside `rendering`, a namespace whose text is not
+    // emitted yet.
     const auto is_late_using = [&](const ir_declaration& declaration,
-                                   std::optional<source_position> reached = std::nullopt) {
+                                   std::optional<source_position> reached = std::nullopt,
+                                   const ir_declaration* rendering = nullptr) {
         const auto position = reached.value_or(declaration.span.begin);
         const auto at = std::pair{position.line, position.column};
         const auto [first, last] = unhoisted_functions.equal_range(using_declared_name(declaration));
         return is_function_using(declaration) && std::any_of(first, last, [&](const auto& entry) {
             const auto& function = *entry.second;
-            return std::pair{function.span.begin.line, function.span.begin.column} >= at &&
-                !moved_objects.contains(&function);
+            const auto begin = std::pair{function.span.begin.line, function.span.begin.column};
+            return begin >= at &&
+                (!moved_objects.contains(&function) ||
+                 (rendering != nullptr &&
+                  begin < std::pair{rendering->span.end.line, rendering->span.end.column}));
         });
     };
     // A constexpr function that is not defined in place moves with its
@@ -7094,9 +7223,24 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                         });
                     }
                     if (is_type(member)) return inner(inner, member, name);
-                    return names_any(member, [&](const std::string& part) {
+                    const auto needs = [&](std::string_view part) {
                         return part == name || alias_types(part).contains(name);
-                    });
+                    };
+                    // A data member may point to it.
+                    if (member.kind == declaration_kind::object && member.alias.empty()) {
+                        auto used = std::set<std::string>{};
+                        add_unpointed_names(member.type, used);
+                        add_identifiers(member.body.tree().tokens, used);
+                        return std::ranges::any_of(used, [&](std::string_view text) {
+                            for (std::size_t begin = 0; begin < text.size();) {
+                                const auto end = std::min(text.find("::", begin), text.size());
+                                if (needs(text.substr(begin, end - begin))) return true;
+                                begin = end + 2;
+                            }
+                            return false;
+                        });
+                    }
+                    return names_any(member, needs);
                 });
             };
             const auto names_holder = [&](const ir_declaration* other) {
@@ -7138,8 +7282,16 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                     [&](const auto& other) { return blocks(other) && !movable(other); })) {
                 return false;
             }
-            // A type that holds it whole is defined after it, and stays when
-            // that one cannot move.
+            const auto moves_definition = [&](const ir_declaration& value) {
+                return value.kind == declaration_kind::function &&
+                    (moves_defined(value) || is_defined_in_place(value));
+            };
+            // A type that holds it whole, or qualifies a name with it in an
+            // initializer, is defined after it, and stays when that one cannot
+            // move, as does a function moving with its definition that names a
+            // type or such a function that cannot.
+            const auto qualifiers = is_type(*object) ? initializer_qualifiers(*object)
+                                                     : std::set<std::string>{};
             push_holder(*object);
             auto holds_unmoved = false;
             // What it calls only declared moves after it.
@@ -7150,8 +7302,12 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                     continue;
                 }
                 if (not_yet_defined(*other->object) && !names_holder(other->object) &&
-                    !self(self, *other) && is_type(*other->object) &&
-                    names.contains(other->object->name)) {
+                    !self(self, *other) &&
+                    (is_type(*other->object) ? names.contains(other->object->name) ||
+                                                   qualifiers.contains(other->object->name) ||
+                                                   moves_definition(*object)
+                                             : moves_definition(*object) &&
+                                                   moves_definition(*other->object))) {
                     holds_unmoved = true;
                 }
             }
@@ -7273,8 +7429,9 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         }
         names.merge(defined_operators(defined_operators, user));
         // Checking a constraint evaluates what the concepts it names use, and
-        // naming a type template may evaluate its template parameter defaults,
-        // so what they name moves before `user` too.
+        // naming a type template may evaluate its template parameter defaults
+        // and checks its constraints, so what they name moves before `user`
+        // too.
         auto expanded = std::set<const ir_declaration*>{};
         for (auto pending = std::vector<std::string>(names.begin(), names.end()); !pending.empty();) {
             const auto name = std::move(pending.back());
@@ -7296,7 +7453,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                     names_any(value, add);
                     continue;
                 }
-                auto defaults = std::set<std::string>{};
+                auto defaults = template_head_names(value);
                 for (const auto& parameter : value.template_parameters) {
                     add_type_names(parameter.default_type, defaults);
                     add_identifiers(parameter.default_value.tree().tokens, defaults);
@@ -7321,7 +7478,15 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         std::sort(named.begin(), named.end(), [&](const auto* left, const auto* right) {
             return position(left->object->span.begin) < position(right->object->span.begin);
         });
-        for (const auto* entry : named) static_cast<void>(try_move(try_move, *entry));
+        auto failed = std::vector<const named_object*>{};
+        for (const auto* entry : named) {
+            if (!try_move(try_move, *entry)) failed.push_back(entry);
+        }
+        // One tried while what it names was still being tried may move now.
+        if (moved && !failed.empty()) {
+            std::erase_if(visiting, [&](const auto* value) { return !moved_objects.contains(value); });
+            for (const auto* entry : failed) static_cast<void>(try_move(try_move, *entry));
+        }
         return moved;
     };
     auto render_type_definitions = [&](const auto& self, const ir_declaration& declaration)
@@ -7370,7 +7535,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 for (auto pending = waiting_usings.begin(); pending != waiting_usings.end();) {
                     const auto inside = std::ranges::find(pending->path, &declaration);
                     if (inside == pending->path.end() ||
-                        is_late_using(*pending->declaration, member.span.begin)) {
+                        is_late_using(*pending->declaration, member.span.begin,
+                                      is_namespace(member) ? &member : nullptr)) {
                         ++pending;
                         continue;
                     }
@@ -8272,7 +8438,9 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 // A using-declaration waits for the functions it names, here
                 // in its namespaces.
                 for (auto pending = waiting_usings.begin(); pending != waiting_usings.end();) {
-                    if (is_late_using(*pending->declaration, next_declaration->span.begin) ||
+                    if (is_late_using(*pending->declaration, next_declaration->span.begin,
+                                      is_namespace(*next_declaration) ? &*next_declaration
+                                                                      : nullptr) ||
                         !in_base(pending->declaration->span.begin.line)) {
                         ++pending;
                         continue;

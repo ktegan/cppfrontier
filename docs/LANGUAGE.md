@@ -84,7 +84,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `begin`, `end` and the iterator's `*`, `++` and `!=`), is defined before that
   use, with the later constants and constexpr functions it names, whether it
   is declared before or after it, unless it calls a function whose return
-  type is deduced and that is not defined before that use. A constexpr
+  type is deduced and that is not defined before that use, or names a type
+  that cannot be defined before that use (one that holds the type that uses
+  it whole), when it is only declared there. A constexpr
   member function is defined in its type, where the types enclosing it are
   complete, unless it names another type not declared before its outermost
   type or one that needs that type complete, a later function or one whose
@@ -134,10 +136,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   expression, `decltype(W())`, which needs that type complete, or names a
   name that a using-declaration declares, which is emitted in place. A
   declaration holds whole the types it holds directly or as an argument of
-  `std::optional`, `std::variant`, `std::pair`, `std::tuple` or
-  `std::array`, not through a pointer or another template, so a type holding
-  `std::variant<a, b>` follows `a` and `b` when they name it only through
-  `std::shared_ptr`. Everywhere
+  `std::optional`, `std::variant`, `std::expected`, `std::pair`,
+  `std::tuple` or `std::array`, or of a parameter of a type template of
+  the program that holds that parameter whole (each argument of a pack one), not through a
+  pointer or another template, so a type holding `std::variant<a, b>` or
+  `box<a>`, where `box: <T> type = { t: T; }`, follows `a` and `b` when they
+  name it only through `std::shared_ptr`. Everywhere
   the order asks which types a declaration holds whole, an alias stands for
   the types it holds whole, through other aliases too: a type that holds
   `node: type == node_t<int>;` in a `std::variant` follows `node_t`, and a
@@ -207,8 +211,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   earliest, then each that waited only for it. A default argument or a data member's initializer is part of a declaration,
   so it cannot call a later one. A declaration that names a concept, or a
   type template, is ordered as if it named what the concept uses, or what
-  the type's template parameter defaults name, through the concepts and
-  types those name too, since naming it may evaluate them: a type template
+  the type's template parameter defaults, constraints and `requires` clause
+  name, through the concepts and types those name too, since naming it may
+  evaluate them: a type template
   constrained by `ok`, where `ok: <T> concept = fits<T>();`, follows the
   definition of a later `==` function `fits`, and so does a type holding a
   `box<int>` where `box: <T, N: int = fits<T>()> type`. A namespace function
@@ -249,13 +254,16 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   member type alias after a later nested type whose member it names
   (`m: type == inner::value_type`). A constexpr member function is defined
   in its type unless it names a type outside its outermost type that is declared after it or needs it complete
-  (holding it whole, deriving from it or naming it in its template head,
-  directly or through another type), a nested type that derives from or
+  (holding it whole, deriving from it, naming it in its template head or
+  qualifying a name with it in a data member's initializer or a constant's
+  value, as `v: int = T::k();`, directly or through another type), a nested type that derives from or
   holds its enclosing type (which is defined after it), something declared
   later (also a word that first appears in a later Cpp1 line or directive,
   other than its parameters, its locals and members after `.`; an earlier
   constant it names may name later constants and constexpr functions, which
-  are defined before that constant), a function whose return type is deduced and that is not constexpr,
+  are defined before that constant, and a constant declared after its
+  outermost type and before the next Cpp1 line or directive is not later,
+  and moves ahead of that type), a function whose return type is deduced and that is not constexpr,
   or a later constexpr member function in its outermost type whose return
   type is deduced or one that is defined after the types. One that names an
   alias of its outermost type defined after that type, outside a template, is
