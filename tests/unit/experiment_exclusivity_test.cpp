@@ -474,3 +474,31 @@ TEST_CASE("a default argument is checked", "[experiments][exclusivity][hunt]") {
     CHECK(at(result, 9, 30));
     CHECK(found.size() == 3);
 }
+
+TEST_CASE("a constructor call of a list is checked", "[experiments][exclusivity][hunt]") {
+    const auto result = translate(
+        "T: type = {\n"                                                             // 1
+        "    public v: int = 0;\n"                                                  // 2
+        "    operator=: (out this, inout a: int, b: int) = { a += b; v = a; }\n"   // 3
+        "}\n"                                                                       // 4
+        "gx: int = 1;\n"                                                            // 5
+        "U: type = { public t: T = (gx, gx); }\n"                                   // 6
+        "gt: T = (gx, gx);\n"                                                       // 7
+        "main: () = {\n"                                                            // 8
+        "    x := 1;\n"                                                             // 9
+        "    y := 2;\n"                                                             // 10
+        "    t1: T = (x, x);\n"                                                     // 11
+        "    t2 := :T = (x, x);\n"                                                  // 12
+        "    (q: T = (x, x)) { _ = q.v; }\n"                                        // 13
+        "    t3: T = (x, y);\n"                                                     // 14
+        "    _ = t1.v + t2.v + t3.v;\n"                                             // 15
+        "}\n");
+    const auto found = violations(result);
+    for (const auto& issue : found) INFO(issue.span.begin.line << ":" << issue.span.begin.column);
+    CHECK(at(result, 6, 32));
+    CHECK(at(result, 7, 14));
+    CHECK(at(result, 11, 17));
+    CHECK(at(result, 12, 20));
+    CHECK(at(result, 13, 17));
+    CHECK(found.size() == 5);
+}
