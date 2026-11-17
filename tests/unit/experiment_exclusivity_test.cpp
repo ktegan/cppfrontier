@@ -531,3 +531,30 @@ TEST_CASE("a qualified name is a use of the object it names", "[experiments][exc
     CHECK(at(result, 14, 14));
     CHECK(found.size() == 5);
 }
+
+TEST_CASE("a let-else name and a pattern test's binding refer into their value",
+          "[experiments][exclusivity][hunt]") {
+    auto options = cppfrontier::translation_options{};
+    for (const auto* name : {"exclusivity", "let-else", "condition-bindings"}) {
+        REQUIRE(options.experiments.enable(name));
+    }
+    const auto result = cppfrontier::translator{}.translate_source(
+        "#include <variant>\n"                                                      // 1
+        "setv: (inout a: std::variant<int, double>, b: int) = { a = 2.5 + b; }\n"   // 2
+        "add: (inout a: int, b: int) = { a += b; }\n"                               // 3
+        "f: (inout v: std::variant<int, double>) -> int = {\n"                      // 4
+        "    w: std::variant<int, double> = 1;\n"                                   // 5
+        "    n := v as int else { return 0; }\n"                                    // 6
+        "    setv(v, n);\n"                                                         // 7
+        "    setv(w, n);\n"                                                         // 8
+        "    if v is int as m { setv(v, m); }\n"                                    // 9
+        "    if w is int as k { setv(v, k); add(k, k); }\n"                         // 10
+        "    return 1;\n"                                                           // 11
+        "}\n", options);
+    const auto found = violations(result);
+    for (const auto& issue : found) INFO(issue.span.begin.line << ":" << issue.span.begin.column);
+    CHECK(at(result, 7, 13));
+    CHECK(at(result, 9, 32));
+    CHECK(at(result, 10, 43));
+    CHECK(found.size() == 3);
+}

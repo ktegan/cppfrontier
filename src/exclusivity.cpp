@@ -352,7 +352,7 @@ private:
         auto referred = referent(*found);
         if (referred && std::find(following_.begin(), following_.end(), found) == following_.end()) {
             const auto& initializer = referred->text->tree();
-            const auto* root = &initializer.root;
+            const auto* root = referred->node != nullptr ? referred->node : &initializer.root;
             if (root->kind == expression_kind::sequence && root->children.size() == 1) {
                 root = &root->children.front();
             }
@@ -369,19 +369,21 @@ private:
         return {found, std::move(parts)};
     }
 
-    // The initializer of a name that refers to the objects it binds, at its
-    // point; `exact` when the name is the object it binds rather than an
-    // element of it.
+    // The text that binds what a name refers to, at its point, and the
+    // expression of the text that does, or null for all of it; `exact` when
+    // the name is the object it binds rather than an element or part of it.
     struct referred_text final {
         const parsed_expression* text = nullptr;
         scope_point point;
         bool exact = true;
+        const expression* node = nullptr;
     };
 
     // What `value` refers to when it is an `in`, `inout` or `forward`
     // statement or range parameter, which refers to its initializer's object
-    // or an element of its range, or a statement parameter or local whose
-    // type is visibly a reference.
+    // or an element of its range, a statement parameter or local whose type
+    // is visibly a reference, or a let-else name or a pattern test's binding,
+    // which refers into the value it tests.
     [[nodiscard]] auto referent(const scope_entry& value) const -> std::optional<referred_text> {
         const auto* parameter = value.declared_parameter;
         const auto refers = [&](const cppfrontier::parameter& found, scope_point point) {
@@ -409,8 +411,20 @@ private:
             return referred_text{&std::get<statement::loop_form>(loop->second->form).condition,
                                  point, false};
         }
-        const auto* form = value.declaring_statement != nullptr
-            ? std::get_if<statement::declaration_form>(&value.declaring_statement->form) : nullptr;
+        if (value.declaring_statement == nullptr) return std::nullopt;
+        const auto& declaring = *value.declaring_statement;
+        if (const auto* initializer = let_else_initializer(declaring)) {
+            const auto* whole = whole_expression(initializer->tree());
+            if (whole == nullptr || whole->kind != expression_kind::is_as) return std::nullopt;
+            return referred_text{initializer, scopes_.at(declaring), false, &whole->children[0]};
+        }
+        if (const auto* condition = condition_of(declaring)) {
+            const auto& tree = condition->tree();
+            const auto* subject = bound_subject(tree, tree.root, value.name).first;
+            if (subject == nullptr) return std::nullopt;
+            return referred_text{condition, scopes_.at(declaring), false, subject};
+        }
+        const auto* form = std::get_if<statement::declaration_form>(&declaring.form);
         if (form == nullptr || !form->declaration) return std::nullopt;
         const auto& data = *form->declaration;
         const auto point = scopes_.at(*value.declaring_statement);
