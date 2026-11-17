@@ -211,6 +211,24 @@ private:
             const auto access = access_at(*value.text, value.token, point, found->second);
             if (access.object != nullptr) mentions.emplace_back(access, value.path.front());
         }, &program_.function_expressions);
+        // A qualified name is a use outside a compile-time context and a member name.
+        const auto qualified = [&](const auto& self, const expression& node) -> void {
+            if (const auto name = qualified_name(text, node); !name.empty()) {
+                const auto access = access_of(name, point, {});
+                if (access.object != nullptr) mentions.emplace_back(access, node.first);
+                return;
+            }
+            for (auto index = std::size_t{0}; index < node.children.size(); ++index) {
+                if (compile_time_child(text, node, index) ||
+                    (node.kind == expression_kind::member && index == 1)) {
+                    continue;
+                }
+                self(self, node.children[index]);
+            }
+        };
+        qualified(qualified, text.root);
+        std::stable_sort(mentions.begin(), mentions.end(),
+            [](const auto& a, const auto& b) { return a.second < b.second; });
         const auto visit = [&](const auto& self, const expression& node) -> void {
             if (node.kind == expression_kind::call || node.kind == expression_kind::typed_value) {
                 check_call(source, node, mentions, paths.at(&text), point, span);
@@ -247,6 +265,21 @@ private:
         return index < text.tokens.size() &&
             text.tokens[index].kind == expression_token_kind::identifier &&
             text.tokens[index].text.find("::") == std::string::npos;
+    }
+
+    // The spelling of a qualified name without template arguments, `N::x` or
+    // `::x`, or empty.
+    [[nodiscard]] static auto qualified_name(const expression_text& text, const expression& node)
+        -> std::string {
+        if (node.kind != expression_kind::name || node.last < node.first + 2 ||
+            !node.children.empty()) {
+            return {};
+        }
+        auto result = std::string{};
+        for (auto index = node.first; index < node.last; ++index) {
+            result += text.tokens[index].text;
+        }
+        return result;
     }
 
     [[nodiscard]] static auto single_name(const expression_text& text, const expression& node)
@@ -287,10 +320,15 @@ private:
     [[nodiscard]] auto access_at(const expression_text& text, std::size_t index,
                                  scope_point point, const member_paths& paths) const
         -> access_path {
-        const auto name = token_text(text, index);
-        const auto* type = scopes_.enclosing_type(point);
         const auto path = paths.find(index);
-        auto parts = path != paths.end() ? path->second : std::vector<std::string>{};
+        return access_of(token_text(text, index), point,
+                         path != paths.end() ? path->second : std::vector<std::string>{});
+    }
+
+    // The access of the possibly qualified `name` with the members `parts`.
+    [[nodiscard]] auto access_of(std::string_view name, scope_point point,
+                                 std::vector<std::string> parts) const -> access_path {
+        const auto* type = scopes_.enclosing_type(point);
         if (name == "this") {
             if (type == nullptr) return {};
             const auto* member = parts.empty() ? nullptr : scopes_.member(*type, parts.front());
@@ -395,8 +433,9 @@ private:
             if (root->kind == expression_kind::subscript && exact != nullptr) *exact = false;
             root = &root->children.front();
         }
-        return single_name(text, *root) ? access_at(text, root->first, point, paths)
-                                        : access_path{};
+        if (single_name(text, *root)) return access_at(text, root->first, point, paths);
+        const auto name = qualified_name(text, *root);
+        return name.empty() ? access_path{} : access_of(name, point, {});
     }
 
     // The mentions of `mentions` in `node`.

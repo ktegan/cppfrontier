@@ -502,3 +502,32 @@ TEST_CASE("a constructor call of a list is checked", "[experiments][exclusivity]
     CHECK(at(result, 13, 17));
     CHECK(found.size() == 5);
 }
+
+TEST_CASE("a qualified name is a use of the object it names", "[experiments][exclusivity][hunt]") {
+    const auto result = translate(
+        "add: (inout a: int, b: int) = { a += b; }\n"                             // 1
+        "g: int = 0;\n"                                                           // 2
+        "N: namespace = {\n"                                                      // 3
+        "    h: int = 0;\n"                                                       // 4
+        "    f: () = { add(h, N::h); add(h, g); }\n"                              // 5
+        "}\n"                                                                     // 6
+        "T: type = {\n"                                                           // 7
+        "    public m: int = 0;\n"                                                // 8
+        "    s: int = 0;\n"                                                       // 9
+        "    k: (inout this) = { add(T::s, s); add(m, T::m); add(m, T::s); }\n"   // 10
+        "}\n"                                                                     // 11
+        "main: () = {\n"                                                          // 12
+        "    add(N::h, N::h);\n"                                                  // 13
+        "    add(::g, g);\n"                                                      // 14
+        "    add(::g, sizeof(::g));\n"                                            // 15
+        "    add(N::h, g);\n"                                                     // 16
+        "}\n");
+    const auto found = violations(result);
+    for (const auto& issue : found) INFO(issue.span.begin.line << ":" << issue.span.begin.column);
+    CHECK(at(result, 5, 22));
+    CHECK(at(result, 10, 35));
+    CHECK(at(result, 10, 46));
+    CHECK(at(result, 13, 15));
+    CHECK(at(result, 14, 14));
+    CHECK(found.size() == 5);
+}

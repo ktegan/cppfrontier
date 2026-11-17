@@ -104,8 +104,9 @@ vector it is iterating over.
   `move this`, conflict. A call it cannot resolve, such as `lib(out x, x.size())`, is not checked, nor a call of a
   namespace function whose name a Cpp1 line or directive holds, which may
   declare another overload.
-- Objects are locals, parameters, members, inherited or not, written `m`
-  or `this.m`, and `this` itself. An argument binds an object as a whole when it is a name
+- Objects are locals, parameters, namespace-scope objects, members,
+  inherited or not, written `m`, `this.m` or `T::m`, and `this` itself; a
+  qualified name such as `N::x` or `::x` names the object `x` does. An argument binds an object as a whole when it is a name
   or a member or subscript path rooted at one, such as `p.x` or `v[0]`.
 - Distinct parts of an object are disjoint: `add(p.a, p.b)`,
   `add(p.a.x, p.a.y)`, `addb(p.b, p.a < 3)` and, inside a member function,
