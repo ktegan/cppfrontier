@@ -308,7 +308,8 @@ entry here is the reference for its exact rules and implementation.
   parameter types, return type, default values, template parameters and
   `requires` clause that name a declaration
   of the member type's scopes, file scope included (a type, namespace,
-  alias, object or function), other than the function's own parameters, or a name a
+  alias, object or function), other than the function's own parameters and
+  the template parameters of the templates enclosing it, or a name a
   using-declaration there declares or a using-directive there brings from a
   namespace declared beside it, are qualified from
   the global namespace (`::lib::Counter::Kind`, a template by its template

@@ -40,6 +40,27 @@ auto is_object(const scope_model::entry& value) -> bool {
         value.kind == entry_kind::statement_parameter;
 }
 
+// The candidates of `found` viable for `arguments` arguments besides the receiver.
+auto viable(const call_candidates& found, std::size_t arguments) -> call_candidates {
+    auto result = found;
+    result.functions.clear();
+    for (const auto* function : found.functions) {
+        const auto& parameters = function->parameters;
+        const auto count = arguments +
+            (found.receiver || cppfrontier::receiver(*function) != nullptr ? 1 : 0);
+        const auto variadic = std::any_of(parameters.begin(), parameters.end(),
+            [](const parameter& value) { return value.is_variadic; });
+        const auto required = static_cast<std::size_t>(std::count_if(
+            parameters.begin(), parameters.end(), [](const parameter& value) {
+                return value.default_value.empty() && !value.is_variadic;
+            }));
+        if (count >= required && (variadic || count <= parameters.size())) {
+            result.functions.push_back(function);
+        }
+    }
+    return result;
+}
+
 // `text` without the whitespace around it, as a multi-line initializer's.
 auto trimmed(std::string_view text) -> std::string {
     const auto begin = text.find_first_not_of(" \t\r\n");
@@ -212,9 +233,24 @@ auto known_types::type_of(const expression_text& text, const expression& node, s
                 return known_type{parse_type(tokens, callee.first, callee.last), point};
             }
         }
-        const auto found = callee_functions(text, node, point, depth + 1);
+        const auto found =
+            viable(callee_functions(text, node, point, depth + 1), node.children.size() - 1);
         const auto& functions = found.functions;
         if (found.unseen_function || functions.empty() || functions.front()->type.is_wildcard()) {
+            return std::nullopt;
+        }
+        // A Cpp1 line may declare another overload of a namespace function,
+        // and argument-dependent lookup of an unqualified call may find one of
+        // Cpp1 code for an argument whose type may be of any namespace.
+        const auto namespace_function = [](const ir_declaration* function) {
+            return function->scope == declaration_scope::file ||
+                function->scope == declaration_scope::namespace_scope;
+        };
+        if (std::ranges::any_of(functions, namespace_function) &&
+            (cpp1_words_.contains(functions.front()->name) ||
+             (callee.kind == expression_kind::name &&
+              name_spelling(text, callee).find("::") == std::string::npos &&
+              !associated_namespaces(text, node, point, depth + 1)))) {
             return std::nullopt;
         }
         // Overloads that return different types leave the call's type unknown.
@@ -418,31 +454,6 @@ auto known_types::callee_functions(const expression_text& text, const expression
         }
     }
     return {unqualified_functions(text, call, name, point, depth), true, unseen};
-}
-
-namespace {
-
-// The candidates of `found` viable for `arguments` arguments besides the receiver.
-auto viable(const call_candidates& found, std::size_t arguments) -> call_candidates {
-    auto result = found;
-    result.functions.clear();
-    for (const auto* function : found.functions) {
-        const auto& parameters = function->parameters;
-        const auto count = arguments +
-            (found.receiver || cppfrontier::receiver(*function) != nullptr ? 1 : 0);
-        const auto variadic = std::any_of(parameters.begin(), parameters.end(),
-            [](const parameter& value) { return value.is_variadic; });
-        const auto required = static_cast<std::size_t>(std::count_if(
-            parameters.begin(), parameters.end(), [](const parameter& value) {
-                return value.default_value.empty() && !value.is_variadic;
-            }));
-        if (count >= required && (variadic || count <= parameters.size())) {
-            result.functions.push_back(function);
-        }
-    }
-    return result;
-}
-
 }
 
 auto known_types::constructors(const known_type& type, std::size_t arguments,

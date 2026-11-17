@@ -3498,7 +3498,8 @@ auto path_blocks(const std::vector<ir_declaration>& declarations,
 // `text` with each unqualified name declared in a declaration of `path`, in
 // any of its `blocks`, or at file scope, in `file_scope`, qualified from the
 // global namespace, as `::lib::Point` or `::Point`, so it means the same
-// outside `path`. The names `hidden` are not qualified.
+// outside `path`. The names `hidden` and the template parameters of the
+// declarations of `path`, which `qualified_name` names, are not qualified.
 auto qualify_names(const std::string& text, const std::vector<const ir_declaration*>& path,
                    const std::vector<std::vector<const ir_declaration*>>& blocks,
                    const std::vector<ir_declaration>& file_scope,
@@ -3540,6 +3541,9 @@ auto qualify_names(const std::string& text, const std::vector<const ir_declarati
         };
         auto found = !qualifies;
         for (auto scope = path.size(); !found && scope-- > 0;) {
+            found = std::ranges::any_of(path[scope]->template_parameters,
+                [&](const auto& value) { return value.name == token.text; });
+            if (found) break;
             auto siblings = std::vector<const members*>{};
             for (const auto* block : blocks[scope]) siblings.push_back(&block->members);
             if (std::any_of(siblings.begin(), siblings.end(), [&](const members* block) {

@@ -2571,13 +2571,18 @@ private:
         return std::nullopt;
     }
 
-    // The object, function or parameter token `index` names.
+    // The object, parameter or function without overloads token `index` names.
     auto referenced(std::size_t index) const -> const symbol* {
         const auto found = references_.find(key((*tokens_)[index].span));
         if (found == references_.end()) return nullptr;
         const auto* value = find_symbol(program_, found->second);
         if (value == nullptr || (value->kind != declaration_kind::object &&
                                  value->kind != declaration_kind::function)) {
+            return nullptr;
+        }
+        // A call of an overloaded function may take any of its overloads.
+        if (value->kind == declaration_kind::function &&
+            scopes_.declared(scopes_.outside(value->id).scope, value->name).size() > 1) {
             return nullptr;
         }
         return value;

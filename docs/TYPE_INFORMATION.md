@@ -159,7 +159,9 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   declared here, found by scope lookup (`A::S`, `const S`, `T<int>` and an
   alias of one name `S` and `T`),
   each also in grouping parentheses or dereferenced to a
-  pointer (`pp*` for `pp: **int`), and for calls that return a pointer. A call through a function pointer gives the function's
+  pointer (`pp*` for `pp: **int`), and for calls of a function without
+  overloads that returns a pointer, since overload resolution is not
+  followed. A call through a function pointer gives the function's
   result type. A `+` or `-` whose other operand is a name of a named type,
   declared or deduced as above (`u := :std::string = "x"`), that is not a
   `<cstdint>` integer, such as `std::string`, is an
@@ -394,8 +396,12 @@ known in this translation unit:
 - `use-after-move` follows only names whose type is known not to be a
   scalar. That means written, or deduced from a literal, `:T = v`, `x as T`,
   a constructor of a type declared here, a call of a function declared here
-  with a written return type that its overloads share, or a name or member
-  of known type. Range-for and destructuring know only standard containers, `std::pair` and
+  with a written return type that its overloads viable for the call share,
+  or a name or member of known type. A call of a namespace function is not
+  known when a Cpp1 line holds its name, which may declare another
+  overload, nor when it is unqualified and an argument's type may be of
+  another namespace, whose functions of Cpp1 code argument-dependent lookup
+  may find, as `std::distance` for iterators. Range-for and destructuring know only standard containers, `std::pair` and
   `std::tuple`. `n := args.ssize()` is not followed, and
   `std::getline(in, line)` counts as a read.
 - `linear`, `exclusivity` and `move-only-to-known-callees` see the passing
