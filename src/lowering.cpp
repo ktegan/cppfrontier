@@ -6552,16 +6552,21 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     // Whether the using-declaration `declaration` must still wait when the
     // declarations before `reached` (by default, itself) have been emitted:
     // a function it names begins at or after `reached` and has not moved
-    // ahead.
+    // ahead, or moved inside `rendering`, a namespace whose text is not
+    // emitted yet.
     const auto is_late_using = [&](const ir_declaration& declaration,
-                                   std::optional<source_position> reached = std::nullopt) {
+                                   std::optional<source_position> reached = std::nullopt,
+                                   const ir_declaration* rendering = nullptr) {
         const auto position = reached.value_or(declaration.span.begin);
         const auto at = std::pair{position.line, position.column};
         const auto [first, last] = unhoisted_functions.equal_range(using_declared_name(declaration));
         return is_function_using(declaration) && std::any_of(first, last, [&](const auto& entry) {
             const auto& function = *entry.second;
-            return std::pair{function.span.begin.line, function.span.begin.column} >= at &&
-                !moved_objects.contains(&function);
+            const auto begin = std::pair{function.span.begin.line, function.span.begin.column};
+            return begin >= at &&
+                (!moved_objects.contains(&function) ||
+                 (rendering != nullptr &&
+                  begin < std::pair{rendering->span.end.line, rendering->span.end.column}));
         });
     };
     // A constexpr function that is not defined in place moves with its
@@ -7499,7 +7504,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 for (auto pending = waiting_usings.begin(); pending != waiting_usings.end();) {
                     const auto inside = std::ranges::find(pending->path, &declaration);
                     if (inside == pending->path.end() ||
-                        is_late_using(*pending->declaration, member.span.begin)) {
+                        is_late_using(*pending->declaration, member.span.begin,
+                                      is_namespace(member) ? &member : nullptr)) {
                         ++pending;
                         continue;
                     }
@@ -8401,7 +8407,9 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 // A using-declaration waits for the functions it names, here
                 // in its namespaces.
                 for (auto pending = waiting_usings.begin(); pending != waiting_usings.end();) {
-                    if (is_late_using(*pending->declaration, next_declaration->span.begin) ||
+                    if (is_late_using(*pending->declaration, next_declaration->span.begin,
+                                      is_namespace(*next_declaration) ? &*next_declaration
+                                                                      : nullptr) ||
                         !in_base(pending->declaration->span.begin.line)) {
                         ++pending;
                         continue;
