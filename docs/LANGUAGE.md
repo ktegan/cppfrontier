@@ -1201,11 +1201,10 @@ leaves open.
   qualified call `x.N::f()` passes `x` to the `N::f` it names, as its
   `this` or first argument. In a `move this` function this includes the receiver, as
   in `grow()` or `this.grow()` for a member `grow: (inout this)`, and a
-  member whose declared type is visibly an object type. A pack's last use
+  member whose type is not visibly a reference, a type parameter or a
+  member type of a specialization, as for a forwarded name. A pack's last use
   `xs...` is diagnosed when every candidate takes it in an `inout` pack, and
-  the fix for a pack is `_ = (xs, ...);`. A name that is forwarded rather
-  than moved, as `s: std::string` is, may be a reference, which binds, so
-  its call is left to the Cpp1 compiler. A construction calls the
+  the fix for a pack is `_ = (xs, ...);`. A construction calls the
   constructors of a type this translation unit declares: `T(x)`, `:T = x`,
   `new<T>(x)`, `unique.new<T>(x)`, `shared.new<T>(x)`, a declaration
   `v: T = x` or `v: T = (x, y)`, and an assignment `v = x`

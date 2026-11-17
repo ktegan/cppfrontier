@@ -3707,8 +3707,8 @@ private:
 
     // Whether the last use `use` moves an object: a moved name, or a `move
     // this` receiver, as itself, `f()` or a member whose declared type is
-    // visibly an object type. Another member may be a reference, which stays
-    // an lvalue.
+    // an object type as for a forwarded name. Another member may be a
+    // reference, which stays an lvalue.
     [[nodiscard]] auto moves_object(const use_site& use) const -> bool {
         if (candidate_->kind == last_use_kind::move) return true;
         if (candidate_->kind == last_use_kind::forward) {
@@ -3721,9 +3721,10 @@ private:
         if (candidate_->kind != last_use_kind::this_member) return false;
         const auto& target = *use.target;
         using enum scope_model::entry_kind;
+        const auto point = scope_point{target.scope, target.ordinal};
         return &target == candidate_->target || target.kind == function ||
-            (target.kind == object &&
-             !may_be_reference(target.type, scopes_, {target.scope, target.ordinal}));
+            (target.kind == object && (!may_be_reference(target.type, scopes_, point) ||
+                                       forwards_object(target.type, point)));
     }
 
     // Whether forwarding a name of `type` moves an object: its type is not
