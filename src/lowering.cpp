@@ -7347,8 +7347,9 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         }
         names.merge(defined_operators(defined_operators, user));
         // Checking a constraint evaluates what the concepts it names use, and
-        // naming a type template may evaluate its template parameter defaults,
-        // so what they name moves before `user` too.
+        // naming a type template may evaluate its template parameter defaults
+        // and checks its constraints, so what they name moves before `user`
+        // too.
         auto expanded = std::set<const ir_declaration*>{};
         for (auto pending = std::vector<std::string>(names.begin(), names.end()); !pending.empty();) {
             const auto name = std::move(pending.back());
@@ -7370,7 +7371,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                     names_any(value, add);
                     continue;
                 }
-                auto defaults = std::set<std::string>{};
+                auto defaults = template_head_names(value);
                 for (const auto& parameter : value.template_parameters) {
                     add_type_names(parameter.default_type, defaults);
                     add_identifiers(parameter.default_value.tree().tokens, defaults);

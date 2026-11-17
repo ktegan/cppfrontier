@@ -209,8 +209,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   earliest, then each that waited only for it. A default argument or a data member's initializer is part of a declaration,
   so it cannot call a later one. A declaration that names a concept, or a
   type template, is ordered as if it named what the concept uses, or what
-  the type's template parameter defaults name, through the concepts and
-  types those name too, since naming it may evaluate them: a type template
+  the type's template parameter defaults, constraints and `requires` clause
+  name, through the concepts and types those name too, since naming it may
+  evaluate them: a type template
   constrained by `ok`, where `ok: <T> concept = fits<T>();`, follows the
   definition of a later `==` function `fits`, and so does a type holding a
   `box<int>` where `box: <T, N: int = fits<T>()> type`. A namespace function
