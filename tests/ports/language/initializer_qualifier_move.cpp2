@@ -1,0 +1,14 @@
+// Source: hello-world.md "Order-independent by default": a type moves ahead
+// of an earlier type that names it only in a std::vector or
+// std::unique_ptr, which may hold it incomplete, only with the types its
+// initializers qualify names with, which it needs complete; when one cannot
+// move, as `cfg`, whose member needs the earlier type complete, it stays.
+user: type = {
+    public items: std::vector<item> = ();
+    public one: std::unique_ptr<item> = ();
+    public operator=: (out this) = { items.push_back(item()); }
+}
+item: @struct type = { v: int = cfg::n(); w: int = limits::k; }
+cfg: type = { n: () -> int == sizeof(user) / sizeof(user) + 1; }
+limits: type = { public k: int == 3; }
+main: () = { std::cout << user().items.size() << " " << item().v << item().w << "\n"; }

@@ -7275,9 +7275,12 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 return value.kind == declaration_kind::function &&
                     (moves_defined(value) || is_defined_in_place(value));
             };
-            // A type that holds it whole is defined after it, and stays when
-            // that one cannot move, as does a function moving with its
-            // definition that names a type or such a function that cannot.
+            // A type that holds it whole, or qualifies a name with it in an
+            // initializer, is defined after it, and stays when that one cannot
+            // move, as does a function moving with its definition that names a
+            // type or such a function that cannot.
+            const auto qualifiers = is_type(*object) ? initializer_qualifiers(*object)
+                                                     : std::set<std::string>{};
             push_holder(*object);
             auto holds_unmoved = false;
             // What it calls only declared moves after it.
@@ -7290,6 +7293,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 if (not_yet_defined(*other->object) && !names_holder(other->object) &&
                     !self(self, *other) &&
                     (is_type(*other->object) ? names.contains(other->object->name) ||
+                                                   qualifiers.contains(other->object->name) ||
                                                    moves_definition(*object)
                                              : moves_definition(*object) &&
                                                    moves_definition(*other->object))) {
