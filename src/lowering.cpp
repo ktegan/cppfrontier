@@ -732,11 +732,6 @@ auto render_object_initializer(const parsed_expression& text,
     return "{" + rendered + "}";
 }
 
-auto render_object_initializer(std::string_view text,
-                               cpp1_expression_options expression_options) -> std::string {
-    return render_object_initializer(parsed_expression{std::string{text}}, expression_options);
-}
-
 // Whether `text` is a list `(a, b)` of two or more elements or a pack
 // expansion `(xs...)`; `(x)` and `(x,)` are grouping. Cpp2 has no comma
 // operator, so a list is list-initialized.

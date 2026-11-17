@@ -1,9 +1,10 @@
 // Source: objects.md "Guaranteed initialization": a typed object of a type
 // template parameter initialized, or assigned with `(x)`, from a constant,
-// `sizeof`, `sizeof...`, `alignof` or binary operators on these and
-// literals, is `T{x}`, which does not narrow where the value fits `T`, so
+// `sizeof`, `sizeof...`, `alignof`, an object declared with `==`, a value
+// template parameter, or binary operators on these and literals, is `T{x}`, which does not narrow where the value fits `T`, so
 // `T = short` compiles; a `T` with an initializer_list constructor takes the
 // value as its one element, as `std::vector<std::size_t>{sizeof(int)}` does.
+// So is one of a `std::vector<short>` from such a named constant.
 #include <cstddef>
 #include <iostream>
 #include <vector>
@@ -18,10 +19,22 @@ box: <T> type = {
     public m: T = ();
     set: (inout this) = { m = (sizeof(int)); }
 }
+limit: int == 5;
+S: type = { public K: int == 7; }
+named: <M: int> () -> int = {
+    local :== 2;
+    v: std::vector<short> = (limit);
+    v = (S::K + M);
+    w: std::vector<short> = (local);
+    w = (M);
+    x: std::vector<short> = (S::K);
+    return v[0] * 100 + w[0] * 10 + x[0] - x.ssize() + v.ssize();
+}
 main: () = {
     b: box<short> = ();
     b.set();
     v: box<std::vector<std::size_t>> = ();
     v.set();
-    std::cout << count<short>(1, 2) << " " << b.m << " " << v.m.size() << v.m[0] << "\n";
+    std::cout << count<short>(1, 2) << " " << b.m << " " << v.m.size() << v.m[0] << " "
+              << named<3>() << "\n";
 }

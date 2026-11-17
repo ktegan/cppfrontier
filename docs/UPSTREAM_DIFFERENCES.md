@@ -359,7 +359,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   needs more than one code unit, such as `'\u00e9'` or `u'\U0001F600'`, is an
   error, as `'é'` is; upstream accepts it.
 - A character or string literal whose numeric escape names a value that does
-  not fit its code unit, such as `'\x100'`, `"\400"` or `u'\x10000'`, is an
+  not fit its code unit, such as `'\x100'`, `"\400"`, `u'\x10000'` or
+  `U"\x100000000"`, is an
   error; upstream accepts it, and GCC truncates the value with a warning.
 - In a string interpolation's expression, outside its literals, a backslash
   before a character other than `"` and `\` is an error; upstream drops the
@@ -1581,8 +1582,13 @@ these differences.
   upstream's overloads are ambiguous, and `x is T` is statically true, where
   upstream's is false for an optional or any (`as_same_type` port); and
   `x as T` of such an `x` holding a `T` that `T{x}` would also construct, as
-  `std::vector<std::any>{x}` does, is the `T` it holds, where upstream's
-  overloads are ambiguous (`as_list_from_dynamic` port); and an integer
+  `std::vector<std::any>{x}` does, is the `T` it holds, and `x as Y` of a
+  `std::optional` or `std::variant` that cannot hold a `Y` is `Y{x}` where
+  that constructs, where upstream's overloads are ambiguous
+  (`as_list_from_dynamic` and `as_construct_from_dynamic` ports); and
+  `o as D` of a `std::optional` whose value type is a base of `D` throws
+  `std::bad_optional_access`, as `o is D` is false, where upstream's
+  `static_cast`s the value to a `D` it is not (`as_optional_derived` port); and an integer
   or character literal `as` a class type converts as an object of its type
   does, so `5 as S` compiles as `x as S` does (`as_literal_class` port); and
   `pb as *D` for a pointer to a polymorphic base of `D` is

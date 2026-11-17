@@ -182,6 +182,7 @@ auto scope_model::add_function_scope(const ir_declaration& declaration, scope_ki
         value.name = parameter.name;
         value.kind = entry_kind::template_parameter;
         value.type = parameter.type;
+        value.is_constant = !parameter.type.empty();
         value.span = declaration.span;
         value.scope = scope;
         value.ordinal = signature;
@@ -240,6 +241,7 @@ auto scope_model::add_declaration(const ir_declaration& declaration, std::size_t
     value.has_this = declaration.kind == declaration_kind::function &&
         receiver(declaration) != nullptr;
     value.is_static_or_alias = !declaration.alias.empty();
+    value.is_constant = declaration.kind == declaration_kind::object && !declaration.alias.empty();
     if (declaration.kind == declaration_kind::type) value.alias = declaration.alias;
     if (declaration.kind == declaration_kind::using_declaration) {
         const auto separator = declaration.using_name.rfind("::");
@@ -304,6 +306,7 @@ auto scope_model::add_declaration(const ir_declaration& declaration, std::size_t
         template_value.name = parameter.name;
         template_value.kind = entry_kind::template_parameter;
         template_value.type = parameter.type;
+        template_value.is_constant = !parameter.type.empty();
         template_value.span = declaration.span;
         template_value.scope = inner;
         static_cast<void>(add_entry(std::move(template_value)));
@@ -344,6 +347,7 @@ auto scope_model::add_statement(const statement& value, std::size_t scope, bool 
             local.target = data.kind == declaration_kind::namespace_node ? data.alias : "";
             local.is_template = !data.template_parameters.empty();
             local.is_static_or_alias = data.is_static || data.is_alias;
+            local.is_constant = data.kind == declaration_kind::object && data.is_alias;
             if (data.kind == declaration_kind::type) local.alias = data.alias;
             local.declaring_statement = &value;
             statement_entries_.try_emplace(&value, add_entry(std::move(local)));

@@ -409,8 +409,8 @@ auto is_nested_in_template(const scope_model::entry* entry, const scope_model& s
     return false;
 }
 
-auto is_literal_value(const std::vector<expression_token>& tokens, const expression& value)
-    -> bool;
+auto is_literal_value(const std::vector<expression_token>& tokens, const expression& value,
+                      const scope_model* scopes, scope_point point) -> bool;
 
 class tree_renderer final {
 public:
@@ -2429,7 +2429,7 @@ private:
                 // initializes it in place, either of which needs no copy or move
                 // constructor.
                 const auto constant = !reassigned && !parameter->type.empty() &&
-                    !is_arithmetic_type(parameter->type) && is_literal_value(*tokens_, value);
+                    !is_arithmetic_type(parameter->type) && is_literal_value(*tokens_, value, options_.scopes, options_.point);
                 if (!parameter->type.empty() && (value.kind == expression_kind::group || constant ||
                         (is_arithmetic_type(parameter->type) && !reassigned))) {
                     text = "std::type_identity_t<" +
@@ -2830,10 +2830,11 @@ auto interpolated_path_offset(std::string_view literal, std::span<const std::siz
 namespace {
 
 // Whether `value` is a literal, possibly grouped or signed, `true`, `false`
-// or `nullptr`, a `sizeof`, `sizeof...` or `alignof`, or a binary operation
+// or `nullptr`, a `sizeof`, `sizeof...` or `alignof`, a name of an object
+// declared with `==` or of a value template parameter, or a binary operation
 // on these: a constant, whose narrowing `T{x}` checks by its value.
-auto is_literal_value(const std::vector<expression_token>& tokens, const expression& value)
-    -> bool {
+auto is_literal_value(const std::vector<expression_token>& tokens, const expression& value,
+                      const scope_model* scopes, scope_point point) -> bool {
     const auto* node = &value;
     while ((node->kind == expression_kind::group || node->kind == expression_kind::sequence) &&
            node->children.size() == 1) {
@@ -2847,7 +2848,7 @@ auto is_literal_value(const std::vector<expression_token>& tokens, const express
     if (node->kind == expression_kind::literal) return true;
     if (node->kind == expression_kind::binary) {
         return std::ranges::all_of(node->children, [&](const expression& operand) {
-            return is_literal_value(tokens, operand);
+            return is_literal_value(tokens, operand, scopes, point);
         });
     }
     if (tokens[node->first].text == "sizeof" || tokens[node->first].text == "alignof") {
@@ -2861,7 +2862,16 @@ auto is_literal_value(const std::vector<expression_token>& tokens, const express
         }
         return false;
     }
-    if (node->kind != expression_kind::name || node->last != node->first + 1) return false;
+    if (node->kind != expression_kind::name) return false;
+    if (scopes != nullptr && point.valid()) {
+        auto name = std::string{};
+        for (auto at = node->first; at < node->last; ++at) name += tokens[at].text;
+        if (const auto* found = scopes->lookup(name, point); found != nullptr) {
+            const auto* resolved = scopes->resolve(*found);
+            return resolved != nullptr && resolved->is_constant;
+        }
+    }
+    if (node->last != node->first + 1) return false;
     const auto& text = tokens[node->first].text;
     return text == "true" || text == "false" || text == "nullptr";
 }
@@ -2922,7 +2932,8 @@ auto initializes_through_braced(const type_id& type, const std::vector<expressio
     if (node->kind == expression_kind::group) return false;
     // So is a pack expansion `(xs...)`.
     if (node->last > node->first && tokens[node->last - 1].text == "...") return false;
-    return !is_literal_value(tokens, value) && names_braced_type(type, scopes, point, 0);
+    return !is_literal_value(tokens, value, scopes, point) &&
+        names_braced_type(type, scopes, point, 0);
 }
 
 auto is_type_subject(const std::vector<expression_token>& tokens, const expression& node,

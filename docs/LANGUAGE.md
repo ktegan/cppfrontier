@@ -972,8 +972,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `u8'é'` and `u'😀'` are errors too; `u'é'`, `U'😀'` and `L'é'` are not. Upstream rejects them, and also rejects octal escapes
   such as `'\101'`, which are accepted here. A universal character name counts as the code point it names, so
   `'\u00e9'` is an error too, which upstream accepts, and a numeric escape
-  names a value that fits the code unit, so `'\x100'`, `'\400'` and
-  `u'\x10000'` are errors, which GCC truncates with a warning, as is one in
+  names a value that fits the code unit, 32 bits for `U` and `L`, so
+  `'\x100'`, `'\400'`, `u'\x10000'` and `U'\x100000000'` are errors, which GCC truncates with a warning, as is one in
   a string literal, such as `"\x100"`. A user-defined suffix
   is part of the literal, so `'a'_c as long` converts `'a'_c`.
 - **`not`.** `not` followed by whitespace or a comment is the operator `!`,
@@ -1275,7 +1275,8 @@ leaves open.
   reference), or an alias of one of these. A reference `T` (a Cpp1 alias
   template) binds only an lvalue there, as a temporary would not outlive the
   call. Any other type keeps `T{v}`, as does a constant value, a literal, a
-  `sizeof`, `sizeof...` or `alignof`, or binary operators applied to these,
+  `sizeof`, `sizeof...` or `alignof`, a name of an object declared with `==`
+  or of a value template parameter, or binary operators applied to these,
   which does not narrow where its value fits `T`, a grouped list
   `((a, b))` and a pack expansion `(xs...)`: an arithmetic type, a pointer,
   a reference, another type of this translation unit (whose private
