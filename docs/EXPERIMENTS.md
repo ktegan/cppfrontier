@@ -135,7 +135,8 @@ entry here is the reference for its exact rules and implementation.
   lookup and initialization. A name's definite last use, including
   `return a;`, is `CPP2_FORWARD(a)`: it moves an element held by value and
   copies one bound by reference, as through `std::tie`, which a move would
-  empty. Rejected at file, namespace and
+  empty; passing one of a known object type to an `inout` parameter there is
+  `inout-last-use`. Rejected at file, namespace and
   type scope, with fewer than two names, duplicate names, a declared type or
   a list initializer. Touches the line classifier (`src/source.cpp`), the
   parser, `ast.hpp`, `src/ir_builder.cpp`, `src/scope_model.cpp`,

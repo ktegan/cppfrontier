@@ -3714,9 +3714,18 @@ private:
         if (candidate_->kind == last_use_kind::forward) {
             // A `forward` parameter is a reference, which binds as it was passed.
             const auto* parameter = use.target->declared_parameter;
-            return use.target == candidate_->target &&
-                (parameter == nullptr || parameter->passing != passing_style::forward) &&
-                forwards_object(use.target->type, {use.target->scope, use.target->ordinal});
+            if (use.target != candidate_->target ||
+                (parameter != nullptr && parameter->passing == passing_style::forward)) {
+                return false;
+            }
+            // A destructured name has its element's type, which may be a reference.
+            const auto* declaring = use.target->declaring_statement;
+            if (declaring != nullptr &&
+                declaring->kind == statement_kind::destructuring_statement) {
+                const auto known = callees_.types().type_of(*use.target);
+                return known && forwards_object(known->type, known->point);
+            }
+            return forwards_object(use.target->type, {use.target->scope, use.target->ordinal});
         }
         if (candidate_->kind != last_use_kind::this_member) return false;
         const auto& target = *use.target;
