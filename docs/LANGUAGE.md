@@ -252,8 +252,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   member type alias after a later nested type whose member it names
   (`m: type == inner::value_type`). A constexpr member function is defined
   in its type unless it names a type outside its outermost type that is declared after it or needs it complete
-  (holding it whole, deriving from it or naming it in its template head,
-  directly or through another type), a nested type that derives from or
+  (holding it whole, deriving from it, naming it in its template head or
+  qualifying a name with it in a data member's initializer or a constant's
+  value, as `v: int = T::k();`, directly or through another type), a nested type that derives from or
   holds its enclosing type (which is defined after it), something declared
   later (also a word that first appears in a later Cpp1 line or directive,
   other than its parameters, its locals and members after `.`; an earlier

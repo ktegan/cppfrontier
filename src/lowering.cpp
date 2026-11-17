@@ -735,6 +735,26 @@ auto default_complete_names(const ir_declaration& declaration) -> std::set<std::
     return names;
 }
 
+// The names that qualify a name in the initializers of the data members and
+// the values of the constants of `type`, which need them complete, as `T` in
+// `v: int = T::k();`.
+auto initializer_qualifiers(const ir_declaration& type) -> std::set<std::string> {
+    auto names = std::set<std::string>{};
+    for (const auto& member : type.members) {
+        if (member.kind != declaration_kind::object) continue;
+        const auto value = member.alias.empty() ? std::vector<expression_token>{}
+                                                : parse_expression_text(member.alias).tokens;
+        const auto& tokens = member.alias.empty() ? member.body.tree().tokens : value;
+        for (std::size_t index = 0; index + 1 < tokens.size(); ++index) {
+            if (tokens[index].kind == expression_token_kind::identifier &&
+                tokens[index + 1].text == "::") {
+                names.insert(tokens[index].text);
+            }
+        }
+    }
+    return names;
+}
+
 // The names in the template parameter defaults of `declaration`.
 auto template_default_names(const ir_declaration& declaration) -> std::set<std::string> {
     auto names = std::set<std::string>{};
@@ -5767,8 +5787,9 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         }
     });
     // Each type name with the end of its last declaration, and the types that
-    // need each name complete: that hold it whole, derive from it or name it
-    // in their template heads.
+    // need each name complete: that hold it whole, derive from it, name it in
+    // their template heads or qualify a name with it in a data member's
+    // initializer or a constant's value (`T` in `v: int = T::k();`).
     auto type_ends = std::map<std::string, std::pair<std::uint32_t, std::uint32_t>>{};
     auto held_by = std::multimap<std::string, std::string>{};
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
@@ -5782,6 +5803,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         auto held = complete_type_names(declaration);
         held.merge(template_head_names(declaration));
         held.merge(default_complete_names(declaration));
+        held.merge(initializer_qualifiers(declaration));
         for (auto& name : held) held_by.emplace(std::move(name), declaration.name);
     });
     // The names of the types that need `type` or one of its nested types
