@@ -1,0 +1,19 @@
+// Source: expressions.md "as": `o as T` is the `T` a `std::optional` holds,
+// which is its value type or a base of it. `o as D` for a class `D` derived
+// from the value type is not a downcast of the value, which is never a `D`:
+// it fails as `o is D` does, where upstream's runtime casts it.
+#include <iostream>
+#include <optional>
+#include <string>
+template<typename F> auto fails(F f) -> bool {
+    try { f(); } catch (std::bad_optional_access const&) { return true; }
+    return false;
+}
+base: @struct type = { k: int = 1; }
+derived: @copyable type = { this: base = (); public extra: std::string = "x"; operator=: (out this) = { } }
+main: () = {
+    o: std::optional<base> = base();
+    d: std::optional<derived> = derived();
+    std::cout << (o is derived) << fails(:() = { _ = (o$ as derived).extra; }) << " "
+              << (o as base).k << (d as base).k << (d as derived).extra << "\n";
+}

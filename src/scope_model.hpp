@@ -78,6 +78,9 @@ public:
         bool has_this = false;
         // A `static` local or an alias, which is not an ordinary local object.
         bool is_static_or_alias = false;
+        // An object declared with `==`, or a value template parameter: a
+        // constant expression.
+        bool is_constant = false;
         const statement* declaring_statement = nullptr;
         const parameter* declared_parameter = nullptr;
     };
