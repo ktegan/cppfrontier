@@ -4755,6 +4755,20 @@ private:
             check_value_after_is(text, pattern, span, point);
             return;
         }
+        // `x is (T)`: a parenthesized type is no value.
+        if (pattern.kind == expression_kind::group && pattern.children.size() == 1 &&
+            is_type_subject(text.tokens, pattern.children.front(), scopes_, point)) {
+            auto name = std::string{};
+            for (auto index = pattern.children.front().first;
+                 index < pattern.children.front().last; ++index) {
+                name += text.tokens[index].text;
+            }
+            diagnostics_.push_back({"type-as-operand", diagnostic_severity::error,
+                span_of(pattern.children.front().first, span),
+                "'" + name + "' is a type, not a value - to test the type, write 'is " + name +
+                "' without parentheses"});
+            return;
+        }
         if (!is_type_subject(text.tokens, subject, scopes_, point)) return;
         diagnostics_.push_back({"type-subject-value", diagnostic_severity::error,
             span_of(pattern.first, span),

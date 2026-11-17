@@ -908,7 +908,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   with `-`, `+` or `!` are values; anything else is a type-id, so a variable
   is parenthesized, `x is (y)`: a name after `is` that names an object, a
   parameter, a value template parameter, an enumerator or a function
-  declared here is `value-after-is`.
+  declared here is `value-after-is`, and a parenthesized type that is
+  visibly one, `x is (T)`, is `type-as-operand`, as `x is (int)` is.
   The value is one prefix expression, like the
   operands of binary operators, so `x is 1 + 1` is `(x is 1) + 1` and
   `x is 1 && y is 2` is two tests. Upstream takes the rest of the expression
