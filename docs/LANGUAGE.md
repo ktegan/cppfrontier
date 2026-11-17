@@ -1207,7 +1207,8 @@ leaves open.
   than moved, as `s: std::string` is, may be a reference, which binds, so
   its call is left to the Cpp1 compiler. A construction calls the
   constructors of a type this translation unit declares: `T(x)`, `:T = x`,
-  a declaration `v: T = x` or `v: T = (x, y)`, and an assignment `v = x`
+  `new<T>(x)`, `unique.new<T>(x)`, `shared.new<T>(x)`, a declaration
+  `v: T = x` or `v: T = (x, y)`, and an assignment `v = x`
   to `v` of such a type, which also takes its assignments, as an `out`
   parameter's or a member's initialization does. Of a type that declares no
   copy or move constructor, whose copy constructor Cpp1 declares, as for a

@@ -484,6 +484,25 @@ auto known_types::callees(const expression_text& text, const expression& call,
         return {};
     }
     const auto& callee = call.children.front();
+    // `new<T>(...)`, `unique.new<T>(...)` and `shared.new<T>(...)` construct a `T`.
+    const auto allocation = [&](const expression& name) {
+        return name.kind == expression_kind::name && name.last >= name.first + 4 &&
+            text.tokens[name.first].text == "new" && text.tokens[name.first + 1].text == "<" &&
+            text.tokens[name.last - 1].text == ">";
+    };
+    const auto allocator = [&](const expression& object) {
+        if (object.kind != expression_kind::name || object.last != object.first + 1) return false;
+        const auto& name = text.tokens[object.first].text;
+        return (name == "unique" || name == "shared") && scopes_.lookup(name, point) == nullptr;
+    };
+    const auto* allocated = allocation(callee) ? &callee
+        : callee.kind == expression_kind::member && text.tokens[callee.op].text == "." &&
+                allocator(callee.children[0]) && allocation(callee.children[1])
+            ? &callee.children[1] : nullptr;
+    if (allocated != nullptr) {
+        return constructors({parse_type(text.tokens, allocated->first + 2, allocated->last - 1),
+                             point}, call.children.size() - 1);
+    }
     if (callee.kind == expression_kind::name) {
         const auto* found = scopes_.lookup(name_spelling(text, callee), point);
         if (found != nullptr) found = scopes_.resolve(*found);
