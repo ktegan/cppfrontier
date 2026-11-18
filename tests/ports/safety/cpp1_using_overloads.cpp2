@@ -1,0 +1,22 @@
+// Source: safety.md "Integer mixed-sign <, <=, >, and >=" and LANGUAGE.md
+// "inout-last-use": a using-declaration of a Cpp1 function, or a
+// using-directive of a namespace of Cpp1 code, adds Cpp1 overloads to the set
+// an unqualified call takes. std::max<int> returns an int beside the Cpp2
+// `max` that returns a u32, and std::to_string(int) takes `n` by value
+// beside the Cpp2 `to_string` that takes it `inout`.
+#include <algorithm>
+#include <iostream>
+#include <string>
+using std::max;
+max: (a: long, b: long) -> u32 = 1u;
+using std::_;
+to_string: (inout x: long) -> std::string = "long";
+test: () = {
+    n: int = 5;
+    std::cout << to_string(n) << "\n";
+}
+main: () = {
+    n: int = -5;
+    std::cout << (max(n, n) > n) << "\n";
+    test();
+}

@@ -1,0 +1,20 @@
+// Source: safety.md "Integer mixed-sign <, <=, >, and >=" and "pointer
+// arithmetic": a Cpp1 line that holds a Cpp2 template's name may specialize
+// it, with other members, so the members of `B<int>` are not B's: `m` and
+// `get()` are ints and `p` is not a pointer.
+#include <iostream>
+g: int = 1;
+B: <T> type = {
+    public m: u32 = 1u;
+    public p: *int = g&;
+    get: (this) -> u32 = m;
+}
+template<> class B<int> { public: int m = -1; int p = 5; int get() const { return m; } };
+A: type == B<int>;
+main: () = {
+    n: int = 0;
+    b: B<int> = ();
+    a: A = ();
+    x := b.p + 1;
+    std::cout << (b.m < n) << (b.get() < n) << (a.m < n) << " " << x << "\n";
+}

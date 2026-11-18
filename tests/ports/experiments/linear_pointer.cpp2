@@ -1,0 +1,15 @@
+// flags: -experiment=linear
+// Source: docs/experiments/linear.md. A pointer to a linear value is not
+// linear: `p` reads `c`, which is consumed.
+#include <iostream>
+Conn: @linear type = {
+    public id: int = 0;
+    operator=: (out this, i: int) = { id = i; }
+    close: (move this) = { std::cout << "closed " << id << "\n"; }
+}
+main: () = {
+    c: Conn = 1;
+    p: *Conn = c&;
+    std::cout << p*.id << "\n";
+    (move c).close();
+}

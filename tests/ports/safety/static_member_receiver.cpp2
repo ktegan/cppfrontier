@@ -1,0 +1,15 @@
+// Source: safety.md "Integer mixed-sign <, <=, >, and >=": `s.f(x)` calls a
+// member function `f` without `this` with the arguments alone, so `s.f()`
+// does not call the `f: (x: int) -> u32` of S, and CPP2_UFCS calls the free
+// `f(s)`, which returns an `int`; `s.f(5)` calls S::f.
+#include <iostream>
+S: type = {
+    public k: int = 0;
+    f: (x: int) -> u32 = 1u;
+}
+f: (s: S) -> int = -1;
+main: () = {
+    s: S = ();
+    n: int = 0;
+    std::cout << (s.f() < n) << (s.f(5) > 0u) << "\n";
+}

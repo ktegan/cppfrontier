@@ -6,6 +6,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -123,6 +124,12 @@ public:
     // The type declared here that the type alias `value` names, through
     // aliases, else null; `value` when it is not an alias.
     [[nodiscard]] auto aliased(const entry& value) const -> const entry*;
+    // Whether `written`, which names the type `found`, is a specialization of
+    // a template whose name a Cpp1 line holds, `cpp1_words`, which may
+    // specialize it with other members.
+    [[nodiscard]] auto cpp1_specialized(const entry& found, const type_id& written,
+                                        const std::set<std::string, std::less<>>& cpp1_words) const
+        -> bool;
     // The type whose members are visible at `point` through `this`.
     [[nodiscard]] auto enclosing_type(scope_point point) const -> const entry*;
     // The innermost namespace scope that holds `scope`, or `scope` itself.
@@ -162,6 +169,14 @@ public:
     // Whether unqualified `name` at `point` is found in a dependent base, which
     // Cpp1 lookup skips.
     [[nodiscard]] auto in_dependent_base(std::string_view name, scope_point point) const -> bool;
+    // Whether unqualified `name` at `point` may name a member of a base not
+    // declared here: lookup reaches a type, before it finds `name`, with such a
+    // base that is not dependent, which Cpp1 lookup searches.
+    [[nodiscard]] auto in_unseen_base(std::string_view name, scope_point point) const -> bool;
+    // Whether unqualified lookup of `name` at `point` passes a using-directive
+    // of a namespace not declared here, whose functions of Cpp1 code may
+    // join the overload set, before it finds `name` outside a namespace.
+    [[nodiscard]] auto nominates_unseen(std::string_view name, scope_point point) const -> bool;
     // Whether `value` is a member function of a type whose overloads all have
     // `this` and none takes `count` arguments after it.
     [[nodiscard]] auto no_member_takes(const entry& value, std::size_t count) const -> bool;
@@ -283,6 +298,9 @@ private:
     // given, is set when that base is dependent.
     [[nodiscard]] auto find_in_bases(std::size_t scope, std::string_view name, finds kind,
                                      int depth, bool* dependent = nullptr) const -> const entry*;
+    // Whether the type whose scope is `scope`, or a base of it declared here,
+    // has a base that is neither declared here nor dependent.
+    [[nodiscard]] auto has_unseen_base(std::size_t scope) const -> bool;
     // A member of `scope`, or of a namespace a using-directive in it names.
     [[nodiscard]] auto find_member(std::size_t scope, std::string_view name,
                                    finds kind = finds::any, int depth = 0) const -> const entry*;

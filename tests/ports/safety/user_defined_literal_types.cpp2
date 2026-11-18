@@ -1,0 +1,22 @@
+// Source: safety.md "Integer mixed-sign <, <=, >, and >=" and LANGUAGE.md
+// "inout-last-use": a user-defined literal may be of any type. `"ab"s` is a
+// std::string, for which argument-dependent lookup finds std::ssize, which
+// returns a signed value, beside the Cpp2 `ssize`; and `f := 5_z` is a `Z`,
+// which `v: Z = f` copies rather than passing it to Z's `inout` constructor.
+#include <iostream>
+#include <string>
+#include <string_view>
+using std::literals::_;
+ssize: (x: std::string_view) -> u32 = unchecked_narrow<u32>(x.size());
+Z: @cpp1_rule_of_zero type = {
+    public v: int = 0;
+    operator=: (out this, inout x: int) = { v = x; x = 0; }
+}
+Z operator""_z(unsigned long long n) { int i = int(n); return Z(i); }
+main: () = {
+    n: int = -1;
+    std::cout << (ssize("ab"s) < n) << "\n";
+    f := 5_z;
+    v: Z = f;
+    std::cout << v.v << "\n";
+}

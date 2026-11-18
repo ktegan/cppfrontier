@@ -5,6 +5,7 @@
 #include <string_view>
 #include <variant>
 
+#include "cpp1_text.hpp"
 #include "ir_walk.hpp"
 #include "mentions.hpp"
 
@@ -40,14 +41,22 @@ auto is_object(const scope_model::entry& value) -> bool {
         value.kind == entry_kind::statement_parameter;
 }
 
+// Whether a parameter of `function` takes the receiver of a call, the
+// object of `x.f()` when `receiver`: its `this`, or the first parameter of
+// a function other than a member function without `this`, which `x.f()`
+// calls without `x`.
+auto binds_receiver(const ir_declaration& function, bool receiver) -> bool {
+    return cppfrontier::receiver(function) != nullptr ||
+        (receiver && function.scope != declaration_scope::type_scope);
+}
+
 // The candidates of `found` viable for `arguments` arguments besides the receiver.
 auto viable(const call_candidates& found, std::size_t arguments) -> call_candidates {
     auto result = found;
     result.functions.clear();
     for (const auto* function : found.functions) {
         const auto& parameters = function->parameters;
-        const auto count = arguments +
-            (found.receiver || cppfrontier::receiver(*function) != nullptr ? 1 : 0);
+        const auto count = arguments + (binds_receiver(*function, found.receiver) ? 1 : 0);
         const auto variadic = std::any_of(parameters.begin(), parameters.end(),
             [](const parameter& value) { return value.is_variadic; });
         const auto required = static_cast<std::size_t>(std::count_if(
@@ -72,7 +81,7 @@ auto trimmed(std::string_view text) -> std::string {
 
 auto call_candidates::parameter_for(const ir_declaration& function, std::size_t argument) const
     -> const parameter* {
-    const auto offset = receiver || cppfrontier::receiver(function) != nullptr ? 0 : 1;
+    const auto offset = binds_receiver(function, receiver) ? 0 : 1;
     if (argument < static_cast<std::size_t>(offset) || (constructs && argument == 0)) {
         return nullptr;
     }
@@ -191,6 +200,14 @@ auto known_types::type_of(const expression_text& text, const expression& node, s
         return node.children.size() == 1
             ? type_of(text, node.children.front(), point, depth + 1) : std::nullopt;
     case expression_kind::literal: {
+        // A user-defined literal, `"abc"s` or `10_km`, may be of any type.
+        for (auto at = node.first; at < node.last; ++at) {
+            if (tokens[at].kind == expression_token_kind::identifier ||
+                (tokens[at].kind == expression_token_kind::number &&
+                 detail::has_user_defined_suffix(tokens[at].text))) {
+                return std::nullopt;
+            }
+        }
         auto scalar = known_type{};
         scalar.type.kind = type_kind::fundamental;
         return scalar;
@@ -207,9 +224,11 @@ auto known_types::type_of(const expression_text& text, const expression& node, s
             if (type == nullptr) return std::nullopt;
             return known_type{parse_type(type->name), {type->scope, type->ordinal}};
         }
-        const auto* found = scopes_.lookup(tokens[node.first].text, point);
+        const auto& name = tokens[node.first].text;
+        const auto* found = scopes_.lookup(name, point);
         if (found != nullptr) found = scopes_.resolve(*found);
-        return found != nullptr && is_object(*found) ? type_of(*found, depth + 1) : std::nullopt;
+        return found != nullptr && is_object(*found) && !scopes_.in_unseen_base(name, point)
+            ? type_of(*found, depth + 1) : std::nullopt;
     }
     case expression_kind::member: {
         if (tokens[node.op].text != "." || node.children.size() != 2 ||
@@ -270,14 +289,18 @@ auto known_types::type_of(const expression_text& text, const expression& node, s
 
 auto known_types::declared_type(const known_type& type) const -> const scope_model::entry* {
     const auto& core = type.type.core();
-    if (core.kind != type_kind::name || !type.point.valid()) return nullptr;
+    if (core.kind != type_kind::name || pointer_depth(type.type) > 0 || !type.point.valid()) {
+        return nullptr;
+    }
     auto name = std::string{};
     for (const auto& component : core.components) {
         name += (name.empty() ? "" : "::") + component.identifier;
     }
     const auto* found = scopes_.lookup(name, type.point);
     if (found != nullptr) found = scopes_.resolve(*found);
-    return found != nullptr && found->kind == entry_kind::type ? found : nullptr;
+    return found != nullptr && found->kind == entry_kind::type &&
+            !scopes_.cpp1_specialized(*found, core, cpp1_words_)
+        ? found : nullptr;
 }
 
 auto known_types::is_scalar(const known_type& type) -> bool {
@@ -327,6 +350,14 @@ auto known_types::functions_of(const std::vector<const scope_model::entry*>& set
     return result;
 }
 
+auto known_types::unseen_overloads(const std::vector<const scope_model::entry*>& set) const
+    -> bool {
+    return std::ranges::any_of(set, [&](const scope_model::entry* entry) {
+        return entry->kind == entry_kind::using_name &&
+            scopes_.resolve(*entry)->kind == entry_kind::using_name;
+    });
+}
+
 auto known_types::associated_namespaces(const expression_text& text, const expression& call,
                                         scope_point point, int depth) const
     -> std::optional<std::vector<std::size_t>> {
@@ -346,8 +377,8 @@ auto known_types::associated_namespaces(const expression_text& text, const expre
         if (!type) return std::nullopt;
         if (type->type.core().kind == type_kind::fundamental) continue;
         // A type of Cpp1 code may alias any type, and a template's arguments
-        // and a type's bases add their namespaces.
-        const auto* declared = declared_type(*type);
+        // and a type's bases add their namespaces; a pointer, its pointee's.
+        const auto* declared = declared_type({type->type.core(), type->point});
         if (declared != nullptr) declared = scopes_.aliased(*declared);
         if (declared == nullptr || declared->is_template || !declared->bases.empty() ||
             std::ranges::any_of(type->type.core().components,
@@ -361,9 +392,15 @@ auto known_types::associated_namespaces(const expression_text& text, const expre
 
 auto known_types::unqualified_functions(const expression_text& text, const expression& call,
                                         const std::string& name, scope_point point,
-                                        int depth) const -> std::vector<const ir_declaration*> {
+                                        int depth) const -> call_candidates {
     const auto set = scopes_.lookup_overloads(name, point);
-    auto result = functions_of(set);
+    auto candidates = call_candidates{functions_of(set)};
+    // A using-declaration or using-directive of Cpp1 code's names, or a
+    // member of a base of Cpp1 code, may add functions of Cpp1 code.
+    candidates.unseen_function = unseen_overloads(set) ||
+        (name.find("::") == std::string::npos &&
+         (scopes_.nominates_unseen(name, point) || scopes_.in_unseen_base(name, point)));
+    auto& result = candidates.functions;
     // Argument-dependent lookup adds the functions of the namespaces of the
     // argument types, unless ordinary lookup finds a member, a local or an object.
     const auto adl = name.find("::") == std::string::npos &&
@@ -380,7 +417,7 @@ auto known_types::unqualified_functions(const expression_text& text, const expre
         std::ranges::all_of(others->second, [&](const ir_declaration* function) {
             return std::ranges::find(result, function) != result.end();
         })) {
-        return result;
+        return candidates;
     }
     const auto add = [&](const std::vector<const ir_declaration*>& functions) {
         for (const auto* function : functions) {
@@ -403,7 +440,7 @@ auto known_types::unqualified_functions(const expression_text& text, const expre
     else if (!set.empty()) {
         add(others->second);
     }
-    return result;
+    return candidates;
 }
 
 auto known_types::callee_functions(const expression_text& text, const expression& call,
@@ -417,7 +454,7 @@ auto known_types::callee_functions(const expression_text& text, const expression
             found != function_expressions_.end()) {
             return {{found->second}};
         }
-        return {unqualified_functions(text, call, name, point, depth)};
+        return unqualified_functions(text, call, name, point, depth);
     }
     if (callee.kind != expression_kind::member || tokens[callee.op].text != "." ||
         callee.children.size() != 2) {
@@ -428,12 +465,18 @@ auto known_types::callee_functions(const expression_text& text, const expression
     // `x.N::f()` calls the `N::f` that lookup finds, with `x` as its `this` or
     // first argument.
     if (name.find("::") != std::string::npos) {
-        return {functions_of(scopes_.lookup_overloads(name, point)), true};
+        const auto set = scopes_.lookup_overloads(name, point);
+        return {functions_of(set), true, unseen_overloads(set)};
     }
     const auto object = type_of(text, callee.children[0], point, depth);
     const auto* type = object ? declared_type(*object) : nullptr;
-    auto members = overloads(type != nullptr ? scopes_.member(*type, name) : nullptr);
-    if (!members.empty()) return {std::move(members), true};
+    // A member of the type takes the call; a data member, such as a
+    // `std::function`, may call any function.
+    if (const auto* member = type != nullptr ? scopes_.member(*type, name) : nullptr) {
+        auto members = overloads(member);
+        const auto unseen = members.empty();
+        return {std::move(members), true, unseen};
+    }
     // Another type, as of Cpp1 code, or a type with such a base, may have a
     // member `f` that the call takes.
     auto unseen = type == nullptr &&
@@ -453,7 +496,10 @@ auto known_types::callee_functions(const expression_text& text, const expression
             else types.push_back(found);
         }
     }
-    return {unqualified_functions(text, call, name, point, depth), true, unseen};
+    auto result = unqualified_functions(text, call, name, point, depth);
+    result.receiver = true;
+    result.unseen_function = result.unseen_function || unseen;
+    return result;
 }
 
 auto known_types::constructors(const known_type& type, std::size_t arguments,

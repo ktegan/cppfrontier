@@ -2,13 +2,21 @@
 // a pointer is checked like a pointer, but overload resolution is not
 // followed, so a call of an overloaded function, of written or deduced
 // result type, is not, and `f(1) + 1` adds the `int` its other overload
-// returns.
+// returns. Nor is a call of a function whose name a Cpp1 line holds, which
+// may declare an overload, as `int c(double)`, or of one that a
+// using-directive of a namespace of Cpp1 code may add an overload to, as
+// `std::midpoint(double, double)` for `using std::_;`.
 #include <iostream>
+#include <numeric>
 g: int = 1;
 f: (x: *int) -> *int = x;
 f: (x: int) -> int = x;
 d: (x: *int) -> _ = x;
 d: (x: int) -> _ = x;
+c: (x: int) -> *int = g&;
+int c(double) { return 5; }
+using std::_;
+midpoint: (x: int, y: int) -> *int = g&;
 S: type = {
     operator=: (out this) = { }
     m: (this, x: *int) -> _ = x;
@@ -18,5 +26,7 @@ main: () = {
     s: S = ();
     a := f(1) + 1;
     b := d(2) + 1;
-    std::cout << a << b << (s.m(3) + 1) << (f(g&)* + d(g&)*) << "\n";
+    h := 1.0;
+    std::cout << a << b << (s.m(3) + 1) << (f(g&)* + d(g&)*) << (c(h) + 1) << (midpoint(h, h) + 1)
+              << "\n";
 }

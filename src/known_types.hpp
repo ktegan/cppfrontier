@@ -32,7 +32,9 @@ struct call_candidates final {
     // The call has an explicit receiver, `x.f()`.
     bool receiver = false;
     // The call may take a function that `functions` omits: a member of a
-    // receiver's type of Cpp1 code, or an overload that a Cpp1 line may declare.
+    // receiver's type or a base of Cpp1 code, an overload that a Cpp1 line
+    // may declare, or one that a using-declaration or using-directive of
+    // Cpp1 code's names adds.
     bool unseen_function = false;
     // A Cpp1 line or directive holds the function's name, so it may declare
     // an overload that `functions` omits.
@@ -65,8 +67,9 @@ struct call_candidates final {
 
 // What the declarations of this translation unit say about the types of
 // values and the callees of calls. A type is known when it is written, other
-// than `_`, or deduced from an initializer whose type is known: a literal,
-// `:T = v`, `x as T`, `T(...)` for a type of this translation unit, a call of
+// than `_`, or deduced from an initializer whose type is known: a literal
+// without a user-defined suffix, `:T = v`, `x as T`, `T(...)` for a type of
+// this translation unit, a call of
 // a function of it with a written return type that its viable overloads
 // share, where no function of Cpp1 code may be called, or a name or member
 // of known type. A range-for parameter has the element type of
@@ -83,7 +86,9 @@ public:
     // The type of the expression `node` of `text`, evaluated at `point`.
     [[nodiscard]] auto type_of(const expression_text& text, const expression& node,
                                scope_point point) const -> std::optional<known_type>;
-    // The type of this translation unit that `type` names, or null.
+    // The type of this translation unit that `type` names, not a pointer to
+    // it, or null; null for a specialization of a template that a Cpp1 line
+    // may specialize.
     [[nodiscard]] auto declared_type(const known_type& type) const -> const scope_model::entry*;
     // A fundamental, pointer or reference type, whose move is a copy.
     [[nodiscard]] static auto is_scalar(const known_type& type) -> bool;
@@ -150,10 +155,14 @@ private:
     [[nodiscard]] auto associated_namespaces(const expression_text& text, const expression& call,
                                              scope_point point, int depth) const
         -> std::optional<std::vector<std::size_t>>;
+    // Whether the overload set `set` holds a using-declaration of a name not
+    // declared here, which may name functions of Cpp1 code.
+    [[nodiscard]] auto unseen_overloads(const std::vector<const scope_model::entry*>& set) const
+        -> bool;
     // The functions an unqualified call `call` of `name` at `point` may call.
     [[nodiscard]] auto unqualified_functions(const expression_text& text, const expression& call,
                                              const std::string& name, scope_point point,
-                                             int depth) const -> std::vector<const ir_declaration*>;
+                                             int depth) const -> call_candidates;
     // The overloads a call's callee names, of any number of parameters.
     [[nodiscard]] auto callee_functions(const expression_text& text, const expression& call,
                                         scope_point point, int depth) const -> call_candidates;
