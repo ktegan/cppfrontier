@@ -417,7 +417,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   other argument is an expression or a type name.
 - **Dependent names.** `type T::x` marks a type wherever a type-id may
   appear, and an alias of a dependent type carries the dependence. In a type
-  position, a qualified name whose first component is an enclosing template
+  position, a template parameter's type and default type included, a qualified name whose first component is an enclosing template
   type parameter or a nested type of an enclosing template (`nest<int>`
   for a nested template), or whose scope
   has template arguments that mention one, is dependent and lowers with `typename` (and `template` before a later
