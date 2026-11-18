@@ -3,7 +3,7 @@
 // and column of one in each of them, initialized once in the program.
 notes: std::multiset<std::string> = ();
 note: (s: std::string) -> int = {
-    notes.insert(s);
+    _ = notes.insert(s);
     return 0;
 }
 _: int = note("header");
