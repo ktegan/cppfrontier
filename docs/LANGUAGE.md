@@ -744,9 +744,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   parameters or its named return value (not as a member name, as `size` in
   `items.size()$`),
   `:(inout v: int) post(v == v$ + 1) = ...`, is taken on entry to each call,
-  as in a named function. Any other capture there, such as an
-  enclosing local `limit$`, is a capture of the function expression, whose
-  value on entry is the same unless the body changes it.
+  as in a named function. A local outside the function expression is not
+  in scope there, so one that such a capture also names, `(w.ssize() + n)$`,
+  is `invalid-capture`; it is captured on its own, `w.ssize()$ + n$`. Any
+  other capture there, such as an enclosing local `limit$`, is a capture of
+  the function expression, whose value on entry is the same unless the body
+  changes it.
 
 ## Returns
 
