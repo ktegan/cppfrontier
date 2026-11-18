@@ -131,7 +131,7 @@ vector it is iterating over.
   `for v do (inout e) { add(e.a, e.b); }` do not. A use of a name that an
   inspect alternative binds ([`patterns`](patterns.md)) is a use of the
   inspect's subject: `inspect v -> int { is int as m = setv(v, m); ... }`
-  conflicts.
+  conflicts, and so does a name that a nested `inspect m` binds.
 - The receiver of a member or UFCS call, `x.f()` or `(x).f()`, is the
   first argument, so `t.bump(t.m)` conflicts when `bump` takes
   `inout this`. Inside a member function, an unqualified call to another

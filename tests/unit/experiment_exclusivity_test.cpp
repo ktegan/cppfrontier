@@ -614,3 +614,23 @@ TEST_CASE("a name an inspect alternative binds refers into the subject",
     CHECK(at(result, 5, 51));
     CHECK(found.size() == 1);
 }
+
+TEST_CASE("a name a nested inspect of an alternative's binding binds refers into the outer subject",
+          "[experiments][exclusivity][hunt]") {
+    const auto result = translate(
+        "#include <variant>\n"                                                      // 1
+        "V: type == std::variant<int, double>;\n"                                   // 2
+        "setv: (inout a: V, b: int) -> int = { a = 2.5; return b; }\n"              // 3
+        "f: (inout v: V, inout w: V) -> int = {\n"                                  // 4
+        "    a := inspect v -> int { is int as m = inspect m -> int { is _ as k = setv(v, k); }; is _ = 0; };\n"
+        "    b := inspect v -> int { is int as m = inspect w -> int { is _ as m = setv(v, m); }; is _ = 0; };\n"
+        "    c := inspect v -> int { is int as m = inspect m -> int { is _ as k = setv(w, k); }; is _ = 0; };\n"
+        "    d := inspect v -> int { is int as m = inspect m -> int { is int as k if setv(v, k) > 0 = 1; is _ = 0; }; is _ = 0; };\n"
+        "    return a + b + c + d;\n"
+        "}\n", true, "patterns");
+    const auto found = violations(result);
+    for (const auto& issue : found) INFO(issue.span.begin.line << ":" << issue.span.begin.column);
+    CHECK(at(result, 5, 82));
+    CHECK(at(result, 8, 85));
+    CHECK(found.size() == 2);
+}

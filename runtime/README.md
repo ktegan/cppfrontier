@@ -127,7 +127,8 @@ Differences from upstream in `cpp2util.h`. The first twenty-three are collected 
 - `braced<T>(x)` initializes a `T` from one value: `T(x)` when `x` is a `T`
   or of a class derived from `T`, else `T{x}`, so `x: std::vector<std::any> = v` copies `v` rather than
   making a one-element vector, while narrowing stays rejected and an explicit
-  constructor may be called.
+  constructor may be called. A reference `T` binds `x`, an lvalue reference
+  only an lvalue, as GCC's `T{x}` does not.
 - `unique.new<T>(x)` and `shared.new<T>(x)` construct `T(x)` from one value
   that is a `T` or of a class derived from `T`, as `braced` does, so
   `unique.new<std::vector<std::any>>(v)` copies `v`; upstream's `T{x}` makes

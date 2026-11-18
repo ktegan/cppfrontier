@@ -225,11 +225,13 @@ read as the binding only after a pattern.
   when the subject is a name, qualified or not, or a member `this.m` declared with an `@adt`
   or `@enum` type (or an alias of one, `const` or not), or a `@sealed`
   base type with that experiment, the dereference `p*` of one declared as
-  a pointer to such a type, or `this` in a member function of one, each
+  a pointer to such a type, `this` in a member function of one, or a
+  capture `x$` of such a subject in a function expression, each
   possibly parenthesized, as in `inspect (this)` (a name an enclosing
   alternative binds is not declared, so an inspect of it needs `is _`), and the unguarded alternatives
   name every case: a type case as a type, `is Event::Key`, and an
-  enumerator as a value, `is (Light::red)`. `is Light::red` reads the
+  enumerator as a value, `is (Light::red)`, or name the type itself, as
+  `is Payment`. `is Light::red` reads the
   enumerator as a type-id, which is `value-after-is`. A guarded alternative does not count toward coverage. A
   `@flag_enum` has no recorded cases, since its values combine, so an
   inspect of one needs `is _`.

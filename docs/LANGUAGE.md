@@ -1330,7 +1330,11 @@ leaves open.
   template parameter other than one that a `forward` parameter deduces (as a
   reference), or an alias of one of these. A reference `T` (a Cpp1 alias
   template) binds only an lvalue there, as a temporary would not outlive the
-  call. Any other type keeps `T{v}`, as does a constant value, a literal, a
+  call; an rvalue reference binds an rvalue too. A `:T = v` or an inspect
+  value of a `T` that may be a reference (`cpp1_ref<U>`, `cpp1_rvalue_ref<U>`,
+  an alias of one, or a type template parameter that a `forward` parameter
+  deduces) is also `cpp2::impl::braced<T>(v)` unless `v` is a literal, which
+  binds `v`, where GCC's `T{v}` makes a temporary. Any other type keeps `T{v}`, as does a constant value, a literal, a
   `sizeof`, `sizeof...` or `alignof`, a name of an object declared with `==`
   or of a value template parameter, or binary operators applied to these,
   which does not narrow where its value fits `T`, a grouped list

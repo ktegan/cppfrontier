@@ -282,3 +282,16 @@ TEST_CASE("@sealed rejects a type nested in a type", "[experiments][sealed]") {
     CHECK(nested->span.begin.line == 2);
     CHECK(nested->message == "a @sealed type must be declared at namespace scope");
 }
+
+TEST_CASE("@sealed inspect is covered by an alternative of the sealed base itself",
+          "[experiments][sealed][hunt]") {
+    const auto result = translate(
+        "Shape: @sealed @polymorphic_base type = { }\n"
+        "Circle: type = { this: Shape = (); }\n"
+        "Square: type = { this: Shape = (); }\n"
+        "all: (s: Shape) -> int = inspect s -> int { is Circle = 1; is Shape = 2; };\n"
+        "some: (s: Shape) -> int = inspect s -> int { is Circle = 1; };\n");
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics[0].code == "inspect-not-exhaustive");
+    CHECK(result.diagnostics[0].span.begin.line == 5);
+}
