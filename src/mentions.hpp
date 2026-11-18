@@ -54,8 +54,7 @@ inline auto whole_expression(const expression_text& text) -> const expression* {
     }
     const auto* result = &children.front();
     while (result->kind == expression_kind::group && result->children.size() == 1 &&
-           !(result->children.front().kind == expression_kind::postfix &&
-             tokens[result->children.front().op].text == "...")) {
+           !is_list_group(tokens, *result)) {
         result = &result->children.front();
     }
     return result;

@@ -147,7 +147,8 @@ struct inspect_alternative final {
 // Whether `node` is a tuple pattern `(a, b)`: a group of two or more names.
 [[nodiscard]] auto is_tuple_pattern(const expression& node) -> bool;
 
-// Whether `node` is a list `()`, `(a, b)` or `(xs...)`; `(x)` is grouping.
+// Whether `node` is a list `()`, `(a, b)` or an expansion `(xs...)` or
+// `(xs + 1 ...)`; `(x)` is grouping.
 [[nodiscard]] auto is_list_group(const std::vector<expression_token>& tokens,
                                  const expression& node) -> bool;
 
