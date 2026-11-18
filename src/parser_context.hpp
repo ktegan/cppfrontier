@@ -386,6 +386,9 @@ public:
     // lists; returns whether there was one.
     auto diagnose_top_level_comma(std::size_t begin, std::size_t end,
                                   angle_rule rule = angle_rule::expression) -> bool;
+    // Reports a declaration `xs...: T` of anything but a parameter, its name
+    // at `name`; returns whether it is one.
+    auto diagnose_pack_declaration(std::size_t name) -> bool;
     // Reports an access specifier at `index` before a declaration outside a
     // type; returns whether there was one.
     auto diagnose_misplaced_access(std::size_t index) -> bool;

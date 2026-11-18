@@ -375,6 +375,26 @@ TEST_CASE("each move of a name in one statement is counted", "[experiments][use-
     CHECK(count_of(result, "use-after") == 2);
 }
 
+TEST_CASE("move xs... moves each element of a pack", "[experiments][use-after-move][hunt]") {
+    const auto result = translate(
+        "#include <string>\n"                                               // 1
+        "sink: (move xs...: std::string) = { }\n"                           // 2
+        "look: (xs...: std::string) = { }\n"                                // 3
+        "f: (copy xs...: std::string) = {\n"                                // 4
+        "    sink(move xs...);\n"                                           // 5
+        "    look(xs...);\n"                                                // 6
+        "}\n"
+        "g: (copy xs...: std::string, flag: bool) = {\n"                    // 8
+        "    if flag { sink(move xs...); }\n"                               // 9
+        "    look(xs...);\n"                                                // 10
+        "}\n"
+        "h: (copy xs...: std::string) = sink(move xs..., xs...);\n");       // 12
+    CHECK(has_diagnostic(result, "use-after-move", 6));
+    CHECK(has_diagnostic(result, "use-after-maybe-move", 10));
+    CHECK(has_diagnostic(result, "use-after-move", 12));
+    CHECK(count_of(result, "use-after") == 3);
+}
+
 TEST_CASE("every binding form is followed", "[experiments][use-after-move]") {
     const auto result = translate(take +
         "#include <vector>\n"                                               // 3

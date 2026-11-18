@@ -310,6 +310,13 @@ private:
             found->kind != kind::statement_parameter) {
             return false;
         }
+        // A typed pack or `forward` parameter has a deduced Cpp1 type that
+        // only converts to its declared one.
+        if (const auto* parameter = found->declared_parameter;
+            found->kind == kind::parameter && parameter != nullptr &&
+            (parameter->is_variadic || parameter->passing == passing_style::forward)) {
+            return false;
+        }
         if (!found->type.is_wildcard()) {
             return integer_type(found->type, {found->scope, found->ordinal});
         }

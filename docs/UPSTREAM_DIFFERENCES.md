@@ -674,6 +674,12 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   kind: the named value is a local the body initializes, so it cannot be a
   reference. Upstream emits Cpp1 that does not compile
   (`forward_named_return_error` port).
+- A named return value declared as a pack, `-> (xs...: int)`, is
+  `invalid-named-return`. Upstream drops the `...` and returns one `int`.
+- An object, function, type, alias or namespace declared as a pack,
+  `xs...: int = 1;`, is `pack-declaration`. Upstream reads one at namespace
+  scope as Cpp1, and drops the `...` of a member or local
+  (`pack_declaration_error` port).
 - A named return value with the name of a parameter, `f: (r: int) -> (r: int)`,
   is `duplicate-named-return`, as one with the name of an earlier named return
   value is. Upstream emits a local that shadows the parameter, which does not

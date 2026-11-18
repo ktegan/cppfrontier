@@ -1585,6 +1585,12 @@ TEST_CASE("a named return value's name and passing style are checked",
     const auto style = first("f: () -> (inout r: int) = { r = 1; }\n");
     CHECK(style.code == "invalid-named-return");
     CHECK(style.message == "a named return value cannot be 'inout' - it is 'out'");
+    const auto pack = first("f: () -> (a: int, xs...: int) = { a = 1; }\n");
+    CHECK(pack.code == "invalid-named-return");
+    CHECK(pack.message == "named return value 'xs' cannot be a pack");
+    CHECK(pack.span.begin.column == 19);
+    CHECK(first("main: () = { f := :() -> (xs...: int) = { }; }\n").code ==
+          "invalid-named-return");
     const auto twice = first("f: () -> (r: int, r: int) = { r = 1; }\n");
     CHECK(twice.code == "duplicate-named-return");
     CHECK(twice.span.begin.column == 19);

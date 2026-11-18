@@ -102,7 +102,8 @@ auto is_passing_word(std::string_view text) -> bool {
 // comprehension's `yield`), or the `)` of a `for` statement's `do (e)` or of
 // statement parameters. After a name, escaped ones included, it declares that
 // name, also `is`, `inspect`, `next` or `yield` where a declaration or
-// parameter begins, and after a declaration's `:` it is an error.
+// parameter begins, also after a name and `...`, and after a declaration's
+// `:` it is an error.
 template<class Tokens>
 auto begins_function_expression(const Tokens& tokens, std::size_t position) -> bool {
     if (position == 0 || position + 1 >= tokens.size() || tokens[position].text != ":") {
@@ -152,6 +153,11 @@ auto begins_function_expression(const Tokens& tokens, std::size_t position) -> b
             left.kind == token_kind::string_literal ||
             left.kind == token_kind::character_literal ||
             left.kind == token_kind::pointer_dereference || left.text == ")" || left.text == "]";
+    }
+    // `xs...: (` declares a pack, as a parameter does.
+    if (previous.text == "..." && position >= 2 &&
+        tokens[position - 2].kind == token_kind::identifier) {
+        return false;
     }
     // A declaration's `:` is followed by a type.
     return previous.kind == token_kind::punctuation && previous.text != ")" &&

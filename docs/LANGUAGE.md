@@ -291,7 +291,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   template parameter or argument is diagnosed, as is a `=` without a
   default. A pack is declared `Ts...: type`, never `Ts: type...`
   (`parameter-pack-type`), and a deduced value parameter `N: _`, never
-  `N: auto` (`cpp1-auto-type`). A template
+  `N: auto` (`cpp1-auto-type`). Only a parameter or template parameter is a
+  pack: `xs...: int = 1;` elsewhere is `pack-declaration`. A template
   parameter declared twice, and a pack that is not the last parameter of a
   template other than a function, are diagnosed, as are template parameters
   or a `requires` clause on a namespace (`namespace-template-parameters`),
@@ -800,7 +801,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Named return values** are `out` (the default). A `forward` named return
   is `forward-named-return`: it would be a reference the body binds, and one
   value is forwarded with `-> forward T`. Any other passing style is
-  `invalid-named-return`, and a name that a parameter or an earlier named
+  `invalid-named-return`, as is a pack, and a name that a parameter or an earlier named
   return value has is `duplicate-named-return`, since all are locals of one
   scope. A nested local or parameter may hide one, but not where a
   `return;` returns it (`hidden-named-return`). The result type of `f`'s named return values is `f_ret`, and of
@@ -860,7 +861,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 
 - **`(x)` is grouping** everywhere, including a `for` range, so
   `for ((1, 2))` iterates the list `(1, 2)`; a list needs two or more
-  elements, or is a pack expansion `(xs...)`. So in a function that
+  elements, or is a pack expansion `(xs...)`, also of a whole item,
+  `(-xs...)` or `(xs + 1 ...)`. So in a function that
   deduces its return type, `return (x);` and `= (x);` return what `return x;`
   does: the parentheses never make a `-> forward _` return a reference. (A
   declared return type is initialized from `(x)` as `T{x}`, or as

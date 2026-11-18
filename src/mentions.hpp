@@ -54,8 +54,7 @@ inline auto whole_expression(const expression_text& text) -> const expression* {
     }
     const auto* result = &children.front();
     while (result->kind == expression_kind::group && result->children.size() == 1 &&
-           !(result->children.front().kind == expression_kind::postfix &&
-             tokens[result->children.front().op].text == "...")) {
+           !is_list_group(tokens, *result)) {
         result = &result->children.front();
     }
     return result;
@@ -282,7 +281,12 @@ auto for_each_mention(const expression_text& text, const Visit& visit,
             break;
         case expression_kind::argument: {
             const auto& op = tokens[node.op].text;
-            self(self, node.children.front(), context{where.compile_time, where.expanded,
+            // `move xs...` passes each element of `xs` so.
+            const auto* operand = &node.children.front();
+            const auto spread = operand->kind == expression_kind::postfix &&
+                tokens[operand->op].text == "..." && operand->children.size() == 1;
+            if (spread) operand = &operand->children.front();
+            self(self, *operand, context{where.compile_time, where.expanded || spread,
                 op == "move" ? mention_role::moved : op == "out" ? mention_role::out
                                                                  : mention_role::read});
             return;
