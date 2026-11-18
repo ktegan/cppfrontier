@@ -2433,6 +2433,35 @@ auto check_deduced_list_returns(const statement_list& statements,
     }
 }
 
+// A `return;` in `statements` of `function` where a local or parameter hides
+// one of its named return values, which the return names to return them.
+auto check_hidden_named_returns(const statement_list& statements, const ir_declaration& function,
+                                const scope_model& scopes, std::vector<diagnostic>& diagnostics)
+    -> void {
+    for (const auto& statement_ptr : statements) {
+        const auto& statement = *statement_ptr;
+        if (statement.kind == statement_kind::return_statement) {
+            const auto point = scopes.at(statement);
+            for (const auto& named : function.named_returns) {
+                const auto* found = scopes.lookup(named.value.name, point);
+                const auto* declared = found != nullptr && found->declaring_statement != nullptr
+                    ? std::get_if<statement::declaration_form>(&found->declaring_statement->form)
+                    : nullptr;
+                if (declared == nullptr || !declared->declaration ||
+                    !declared->declaration->is_named_return) {
+                    diagnostics.push_back({"hidden-named-return", diagnostic_severity::error,
+                        statement.span, "'return;' returns named return value " +
+                            named.value.name + ", which a local or parameter of the same "
+                            "name hides here - rename that local or parameter"});
+                }
+            }
+        }
+        for_each_nested_list(statement, [&](const statement_list& nested) {
+            check_hidden_named_returns(nested, function, scopes, diagnostics);
+        });
+    }
+}
+
 auto is_star_run(std::string_view text) -> bool {
     return !text.empty() && text.find_first_not_of('*') == std::string_view::npos;
 }
@@ -5700,6 +5729,10 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
                                     referents);
             check_forward_returns(declaration.function_statements->statements, declaration,
                                   scopes, referents, reference, output.plan, diagnostics);
+        }
+        if (!declaration.named_returns.empty()) {
+            check_hidden_named_returns(declaration.function_statements->statements, declaration,
+                                       scopes, diagnostics);
         }
 
         auto loops = std::vector<loop_frame>{};

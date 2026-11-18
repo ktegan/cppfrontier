@@ -678,6 +678,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   is `duplicate-named-return`, as one with the name of an earlier named return
   value is. Upstream emits a local that shadows the parameter, which does not
   compile.
+- A `return;` where a local or parameter hides a named return value,
+  `(copy r := 5) { return; }`, is `hidden-named-return`. Upstream returns
+  the hiding object, or emits Cpp1 that does not compile
+  (`hidden_named_return_error` port).
 - Overloads with named return values in one namespace or type have distinct
   result types, `f_ret` and then `f_ret_2`, `f_ret_3`, ...
   (`named_return_overloads` port). Upstream declares `f_ret` for each, which

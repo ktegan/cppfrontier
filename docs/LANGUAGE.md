@@ -783,7 +783,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   value is forwarded with `-> forward T`. Any other passing style is
   `invalid-named-return`, and a name that a parameter or an earlier named
   return value has is `duplicate-named-return`, since all are locals of one
-  scope. The result type of `f`'s named return values is `f_ret`, and of
+  scope. A nested local or parameter may hide one, but not where a
+  `return;` returns it (`hidden-named-return`). The result type of `f`'s named return values is `f_ret`, and of
   each later overload of `f` with named return values in the same namespace
   or type, `f_ret_2`, `f_ret_3`, and so on, skipping a name that the
   namespace or type declares (a function `f_ret` beside `f`). A member
