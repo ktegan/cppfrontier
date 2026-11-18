@@ -370,12 +370,16 @@ entry here is the reference for its exact rules and implementation.
   consumption is `linear-consumed-twice`, and a path ending in `throw` is not
   checked. Touches `src/reflection.cpp` (`apply_linear`) and `src/safety.cpp`.
 - [`exclusivity`](experiments/exclusivity.md) (none): `check_exclusivity`, after symbol resolution,
-  rejects a call that passes an object `inout` or `out` to a function
+  rejects a call that passes an object `inout`, `out` or `move` to a function
   declared in this translation unit while another argument of the call
   mentions that object or a part of it (`exclusivity-violation`, at the later
-  argument). Objects are locals, parameters, members, inherited or not, as
-  `m` or `this.m`, and `this`; distinct parts `x.a` and `x.b` of an object are disjoint. A mention
-  is any outside a compile-time context (`sizeof`, `decltype`, template
+  argument). Objects are locals, parameters, namespace-scope objects, members,
+  inherited or not, as `m`, `this.m` or `T::m`, and `this`, also named
+  qualified; distinct parts `x.a` and `x.b` of an object are disjoint. A
+  statement or range parameter, a let-else name, a pattern test's binding or
+  a local that refers to an object is that object, or an element of it that
+  overlaps all of it, and a use of a name an inspect alternative binds is a
+  use of its subject. A mention is any outside a compile-time context (`sizeof`, `decltype`, template
   arguments), including captures and string interpolations. The receiver of
   a member or UFCS call, `x.f()`, `(x).f()` or the implicit `this` of
   `f()`, is the first argument, bound as for `linear`. Parts are member
