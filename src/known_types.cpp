@@ -41,14 +41,22 @@ auto is_object(const scope_model::entry& value) -> bool {
         value.kind == entry_kind::statement_parameter;
 }
 
+// Whether a parameter of `function` takes the receiver of a call, the
+// object of `x.f()` when `receiver`: its `this`, or the first parameter of
+// a function other than a member function without `this`, which `x.f()`
+// calls without `x`.
+auto binds_receiver(const ir_declaration& function, bool receiver) -> bool {
+    return cppfrontier::receiver(function) != nullptr ||
+        (receiver && function.scope != declaration_scope::type_scope);
+}
+
 // The candidates of `found` viable for `arguments` arguments besides the receiver.
 auto viable(const call_candidates& found, std::size_t arguments) -> call_candidates {
     auto result = found;
     result.functions.clear();
     for (const auto* function : found.functions) {
         const auto& parameters = function->parameters;
-        const auto count = arguments +
-            (found.receiver || cppfrontier::receiver(*function) != nullptr ? 1 : 0);
+        const auto count = arguments + (binds_receiver(*function, found.receiver) ? 1 : 0);
         const auto variadic = std::any_of(parameters.begin(), parameters.end(),
             [](const parameter& value) { return value.is_variadic; });
         const auto required = static_cast<std::size_t>(std::count_if(
@@ -73,7 +81,7 @@ auto trimmed(std::string_view text) -> std::string {
 
 auto call_candidates::parameter_for(const ir_declaration& function, std::size_t argument) const
     -> const parameter* {
-    const auto offset = receiver || cppfrontier::receiver(function) != nullptr ? 0 : 1;
+    const auto offset = binds_receiver(function, receiver) ? 0 : 1;
     if (argument < static_cast<std::size_t>(offset) || (constructs && argument == 0)) {
         return nullptr;
     }
