@@ -7,7 +7,7 @@ change the runtime too; the others are this project's own. `cpp2try.h` holds
 the `try-operator` experiment's `cpp2::try_hold` and `cpp2::try_failure`
 (docs/EXPERIMENTS.md), included when lowering hoists a `?` operand.
 
-Differences from upstream in `cpp2util.h`. The first twenty-two are collected in
+Differences from upstream in `cpp2util.h`. The first twenty-three are collected in
 `upstream.patch` for submission upstream, the rest in `experiments.patch`;
 `tools/runtime-patches.sh` checks that the patches reproduce the headers:
 
@@ -52,8 +52,10 @@ Differences from upstream in `cpp2util.h`. The first twenty-two are collected in
   pointees of `T` and of the value type, so an optional of a `D` is a `*B`
   too, and its `o as *B` throws. `as`
   a cv-qualified type, `x as const int`, finds the `int` that such an `x`
-  holds, as `x as int` does; upstream's `a as const int` does not compile
-  for a `std::any` that is not const, and its `v as const int` always throws.
+  holds, as `x as int` does, and `x is const int` is true where it does;
+  upstream's `a as const int` does not compile for a `std::any` that is not
+  const, its `v as const int` always throws, and its `v is const int` is
+  false.
   A value query `x is (v)` of a `std::optional` or `std::expected` is
   `x == v`, as for other types, so `o is (std::nullopt)` is true for an empty
   optional and `e is (std::unexpected(2))` for an expected holding the error
@@ -61,6 +63,10 @@ Differences from upstream in `cpp2util.h`. The first twenty-two are collected in
   `std::variant` against a value of the variant's own type is `x == v` too,
   where upstream's compares the held alternative with the variant and is
   always false.
+- `as` a base or a derived class of an rvalue operand is an rvalue
+  reference, so `d as B` compiles at the last use of `d`, which moves it;
+  upstream's `static_cast`s the rvalue to an lvalue reference, which does
+  not compile.
 - `cmp_less` and its siblings take `zero`, which lowering emits for a literal
   `0` operand: a comparison category, such as the result of `<=>`, is
   compared with the literal `0`, and any other operand with `0` as usual, so

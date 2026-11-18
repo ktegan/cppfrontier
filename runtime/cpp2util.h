@@ -2121,18 +2121,19 @@ constexpr auto as(auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS) -> declty
     else if constexpr (std::is_same_v<C, CPP2_TYPEOF(x)>) {
         return CPP2_FORWARD(x);
     }
+    //  A cast to a base or a derived class keeps the value category of `x`
     else if constexpr (std::is_base_of_v<C, CPP2_TYPEOF(x)>) {
         if constexpr (std::is_const_v<std::remove_reference_t<decltype(x)>>) {
-            return static_cast<C const&>(CPP2_FORWARD(x));
+            return cpp2::forward_like<decltype(x)>(static_cast<C const&>(x));
         } else {
-            return static_cast<C&>(CPP2_FORWARD(x));
+            return cpp2::forward_like<decltype(x)>(static_cast<C&>(x));
         }
     }
     else if constexpr (std::is_base_of_v<CPP2_TYPEOF(x), C>) {
         if constexpr (std::is_const_v<std::remove_reference_t<decltype(x)>>) {
-            return Dynamic_cast<C const&>(CPP2_FORWARD(x));
+            return cpp2::forward_like<decltype(x)>(Dynamic_cast<C const&>(x));
         } else {
-            return Dynamic_cast<C&>(CPP2_FORWARD(x));
+            return cpp2::forward_like<decltype(x)>(Dynamic_cast<C&>(x));
         }
     }
     else if constexpr (is_dynamic_pointer_downcast_v<C, CPP2_TYPEOF(x)>)
@@ -2194,7 +2195,7 @@ constexpr auto is( X const& x ) -> auto
             }
         }
         return type_find_if(x, [&]<typename It>(It const&) -> bool {
-            if (x.index() == It::index) { return std::is_same_v<C, std::variant_alternative_t<It::index, X>>;}
+            if (x.index() == It::index) { return std::is_same_v<std::remove_cv_t<C>, std::variant_alternative_t<It::index, X>>;}
             return false;
         }) != std::variant_npos;
     }
