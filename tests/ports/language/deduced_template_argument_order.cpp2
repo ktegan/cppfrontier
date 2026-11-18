@@ -1,0 +1,28 @@
+// Source: Cpp1 abbreviated templates, where `void f(auto x, auto y)` invents
+// one template parameter per `auto` in parameter order, so `f<char>(1, 2)`
+// gives `x` the type `char`. A parameter `y := 2` or `move y: _ is C` lowers
+// to a written template parameter, so each deduced parameter before it does
+// too, and explicit template arguments still follow the parameters: written
+// template parameters, then `x`, then `y`.
+sz: (x: _) -> std::string = std::to_string(sizeof(x));
+a: <T: type> (t: T, x: _ is std::integral, move y: _ is std::integral) -> std::string = sz(t) + sz(x) + sz(y);
+b: (out o: _, move y: _ is std::integral) = { o = sizeof(y); }
+c: (forward s: std::string, x: _, n := 3) -> std::string = s + sz(x) + sz(n);
+d: (copy x: _, inout w: _, y := 'c') -> std::string = sz(x) + sz(w) + sz(y);
+e: (x: _, forward y: _ is std::integral) -> std::string = sz(x) + sz(y);
+box: <T: type> type = {
+    m: (this, x: _, move y: _ is std::integral) -> std::string = sz(x) + sz(y);
+    operator=: (out this) = { }
+}
+main: () = {
+    std::cout << a<char, short>(1, 2, 3) << " " << a(1, 2, 3) << "\n";
+    r: std::size_t = 0;
+    b(out r, 2);
+    std::cout << r << " " << c<std::string, char>(std::string("s"), 1) << " " << c("t", 1, 2.0) << "\n";
+    w := 1.0;
+    std::cout << d<char>(1, w) << " " << d(1, w, 2L) << " " << e<char>(1, 2) << "\n";
+    bx: box<int> = ();
+    std::cout << bx.m<char>(1, 2) << "\n";
+    l := :(x: _, move y: _ is std::integral) -> std::string = sz(x) + sz(y);
+    std::cout << l(1.0, 2) << "\n";
+}

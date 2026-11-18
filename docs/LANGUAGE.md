@@ -596,7 +596,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   parameters also carry its number, `__cpp2_type_y_0`, so they do not
   shadow those of a template it is in. A typed
   `forward` parameter's template parameter defaults to its declared type,
-  so `forward s: std::string = "c"` binds a `std::string` temporary.
+  so `forward s: std::string = "c"` binds a `std::string` temporary. Cpp1
+  appends the template parameters of `auto` parameters after the written
+  ones, so a parameter declared `auto` there (`x: _` or a typed `forward`
+  one), other than a pack, before one with an invented template parameter
+  has one too, and explicit template arguments follow the
+  parameters: `f<char>(1, 2)` for `f: (x: _, y := 2)` gives `x` the type `char`.
 - **Default order.** A parameter with a default followed by one without is
   left to the Cpp1 compiler, for function and template parameters alike, as
   is a function parameter's default argument that names an earlier parameter.
