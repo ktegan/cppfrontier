@@ -41,7 +41,8 @@ The costs:
 
 The check is also partial. A call result, a member of an object other than
 `this` or `that` (`t.v`), a range-`for` variable, a deduced parameter
-(`x: _`) or a floating-point operand keeps the plain operator, as does arithmetic inside an `unsafe` block. A chain of
+(`x: _`), a typed pack or `forward` parameter, whose Cpp1 type is deduced too,
+or a floating-point operand keeps the plain operator, as does arithmetic inside an `unsafe` block. A chain of
 literals such as `2 + 3` is a constant and is left to the Cpp1 compiler.
 
 ## Prior art

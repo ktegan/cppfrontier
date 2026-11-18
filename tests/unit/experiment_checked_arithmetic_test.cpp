@@ -223,6 +223,20 @@ TEST_CASE("checked arithmetic computes in-range results as usual",
     CHECK(ran.output == "2147483647 100 -100 -2000000000\n127 18446744073709551614\n3\n");
 }
 
+TEST_CASE("a typed pack or forward parameter, deduced in Cpp1, keeps the plain operators",
+          "[experiments][checked-arithmetic][hunt]") {
+    const auto ran = compile_and_run(
+        "#include <iostream>\n"
+        "twice: (xs...: int) -> int = (0 + ... + (xs * 2));\n"
+        "inc: (forward x: int) -> int = x + 1;\n"
+        "main: () -> int = {\n"
+        "    std::cout << twice(1.5, 2) << \" \" << inc(2.5) << \"\\n\";\n"
+        "    return 0;\n"
+        "}\n", "checked-deduced-parameters");
+    CHECK(ran.exit_status == 0);
+    CHECK(ran.output == "7 3\n");
+}
+
 TEST_CASE("an overflowing operation terminates the program",
           "[experiments][checked-arithmetic]") {
     SECTION("addition") {
