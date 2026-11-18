@@ -3,7 +3,9 @@
 // capture, so one that only reads its captures can be called through an `in`
 // parameter; one that changes a capture keeps its state between calls. A
 // capture that initializes an object or `in` parameter of a type that may
-// refer to it, such as `std::span<int>`, may change, and postfix `~` reads.
+// refer to it, such as `std::span<int>`, may change, as may one assigned to an
+// object of such a type or is an inspect's value of one, and postfix `~` reads.
+// The value after an `is`, `x is (f(n$))`, is evaluated, and may change one.
 call_twice: (f) = {
     f();
     f();
@@ -17,6 +19,10 @@ call_inout: (inout f) = {
 twice: (x: int) -> int = 2 * x;
 show: (x: int) = std::cout << "show (x)$\n";
 first: (s: std::span<int>) -> int = { s[0] += 10; return s[0]; }
+bump: (inout x: int) -> int = { x++; return x; }
+Holder: @struct type = {
+    s: std::span<int> = ();
+}
 
 main: () = {
     n := 3;
@@ -31,6 +37,9 @@ main: () = {
     call_twice(:() = {
         copy_of := n$;
         copy_of++;
+        later: int;
+        later = n$;
+        copy_of += later - n$;
         std::cout << copy_of << " " << (name$ == "cpp2") << "\n";
     });
     std::cout << std::count_if(v.begin(), v.end(), :(e) = e > n$;) << "\n";
@@ -47,9 +56,20 @@ main: () = {
     append(6);
     viewed := :() -> int = first(v$);
     spanned := :() -> int = { s: std::span<int> = v$; s[1] += 20; return s[1]; };
-    std::cout << viewed() << viewed() << " " << spanned() << "\n";
+    assigned := :() -> int = { s: std::span<int>; s = v$; s[2] += 30; return s[2]; };
+    member_assigned := :() -> int = { h: Holder = (); h.s = v$; h.s[0] += 50; return h.s[0]; };
+    inspected := :() -> int = {
+        s := inspect 1 -> std::span<int> { is _ = v$; };
+        s[0] += 40;
+        return s[0];
+    };
+    std::cout << viewed() << viewed() << " " << spanned() << " " << assigned() << " " <<
+        member_assigned() << " " <<
+        inspected() << inspected() << "\n";
     exclaim := :() = { name$ += "!"; std::cout << name$ << "\n"; };
     call_inout(exclaim);
     exclaim();
+    bumped := :() -> bool = 4 is (bump(n$));
+    std::cout << bumped() << bumped() << "\n";
     std::cout << n << " " << v.size() << " " << name << "\n";
 }

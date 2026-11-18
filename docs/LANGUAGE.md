@@ -660,12 +660,14 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   function of this translation unit that no Cpp1 code may overload and
   takes it `in` or `copy`; a call of a Cpp1 function counts. So does
   initializing from it a parameter, local, statement parameter, named or
-  declared return value, typed value `:T = x$` or `x$ as T` of a type that
-  may refer to it, such as `std::span<int>`: any type but a deduced,
+  declared return value, typed value `:T = x$`, `x$ as T` or inspect value
+  `inspect k -> T { is _ = x$; }` of a type that may refer to it, or
+  assigning it to an object known to have such a type, `s = x$` or
+  `h.s = x$` for a `std::span<int>` `s`: any type but a deduced,
   fundamental or pointer type, or a type parameter of the callee. A capture
   that a token the expression parser does not place in an expression names
   counts too. Any other use reads it: an operand of another operator
-  (postfix `~` included), `is`, an interpolation, a condition, an
+  (postfix `~` included), `is`, an interpolation, a condition, any other
   assignment's value, or the capture of a nested function expression. A `==` function expression is never `mutable`.
 - **Virtual functions** may have an expression body. One that deduces its
   return type is `virtual-deduced-return`, since Cpp1 forbids it, and one
@@ -752,9 +754,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   parameters or its named return value (not as a member name, as `size` in
   `items.size()$`),
   `:(inout v: int) post(v == v$ + 1) = ...`, is taken on entry to each call,
-  as in a named function. Any other capture there, such as an
-  enclosing local `limit$`, is a capture of the function expression, whose
-  value on entry is the same unless the body changes it.
+  as in a named function. A local outside the function expression is not
+  in scope there, so one that such a capture also names, `(w.ssize() + n)$`,
+  is `invalid-capture`; it is captured on its own, `w.ssize()$ + n$`. Any
+  other capture there, such as an enclosing local `limit$`, is a capture of
+  the function expression, whose value on entry is the same unless the body
+  changes it.
 
 ## Returns
 
@@ -1163,7 +1168,10 @@ leaves open.
   `alignof`, `decltype`, `noexcept`, a requires-expression, a template
   argument) is never moved. `typeid` is a use: its operand is evaluated when
   it is polymorphic, which the translator cannot tell.
-- **Never moved:** an assignment target; a mention in an `assert`, so that
+- **Never moved:** an assignment target; a mention in the operand of a
+  postfix `&`, `++` or `--`, which may refer into it through a call or an
+  `as` cast, as in `(o as int)&` and `o.value()&`, so `first(v)&` is not
+  `inout-last-use` either; a mention in an `assert`, so that
   whether `g(x)` moves does not depend on contract checking; and a name
   beginning with `guard`, which is neither moved nor forwarded, `forward`
   parameters included.

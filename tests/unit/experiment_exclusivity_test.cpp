@@ -106,6 +106,31 @@ TEST_CASE("a call in a capture is checked where its function expression appears"
     CHECK(at(result, 8, 40));
 }
 
+TEST_CASE("a function expression's capture is an object of its own",
+          "[experiments][exclusivity][hunt]") {
+    const auto result = translate(std::string{callees} +
+        "P: @struct type = { x: int = 0; y: int = 0; }\n"
+        "main: () = {\n"
+        "    k := 1;\n"
+        "    j := 2;\n"
+        "    p: P = ();\n"
+        "    a := :() = two(k$, k$);\n"
+        "    b := :() = { add(k$, k$ * 2); };\n"
+        "    c := :() = { two(k$, j$); add(k$, j$); two(p$.x, p$.y); };\n"
+        "    d := :() = two(p$.x, p$.x);\n"
+        "    _ = a; _ = b; _ = c; _ = d;\n"
+        "}\n");
+    const auto found = violations(result);
+    REQUIRE(found.size() == 3);
+    CHECK(at(result, 10, 24));
+    CHECK(at(result, 11, 26));
+    CHECK(at(result, 13, 26));
+    CHECK(found.front().message ==
+          "'k$' is passed inout and also used by another argument of the same call");
+    CHECK(found.back().message ==
+          "'p$.x' is passed inout and also used by another argument of the same call");
+}
+
 TEST_CASE("distinct objects, in parameters and unknown callees are not reported",
           "[experiments][exclusivity]") {
     const auto result = translate(std::string{callees} +

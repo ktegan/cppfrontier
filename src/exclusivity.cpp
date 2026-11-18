@@ -108,6 +108,15 @@ public:
         auto checked = std::set<const function_body*>{};
         ir_detail::visit_declarations(program_.declarations,
             [&](const ir_declaration& declaration) {
+                captures_ = {};
+                if (const auto* expression = is_function_expression_name(declaration.name)
+                        ? find_function_expression(program_.function_expressions,
+                                                   declaration.name) : nullptr) {
+                    for (const auto& capture : expression->captures) {
+                        captures_.emplace(capture.name,
+                                          scope_entry{.name = capture.expression.source() + "$"});
+                    }
+                }
                 // A default argument is evaluated in each call that omits it.
                 if (!declaration.is_generated && declaration.kind == declaration_kind::function) {
                     const auto inside = scopes_.inside(declaration.symbol);
@@ -165,6 +174,9 @@ private:
     std::unordered_map<const parameter*, const statement*> loops_;
     // The names whose initializers access_at is following.
     mutable std::vector<const scope_entry*> following_;
+    // The captures of the function expression being checked, each an object
+    // of its own.
+    std::map<std::string, scope_entry, std::less<>> captures_;
 
     auto check(const statement& value) -> void {
         const auto point = scopes_.at(value);
@@ -421,7 +433,11 @@ private:
             return {type, std::move(parts)};
         }
         const auto* found = lookup(name, point);
-        if (found == nullptr) return {};
+        if (found == nullptr) {
+            const auto capture = captures_.find(name);
+            return capture != captures_.end() ? access_path{&capture->second, std::move(parts)}
+                                              : access_path{};
+        }
         // A member function called on the implicit `this` reads or writes `this`.
         if (found->kind == scope_model::entry_kind::function) {
             return is_member_function(*found, type) ? access_path{type, {}} : access_path{};

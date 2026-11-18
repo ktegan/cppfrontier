@@ -974,6 +974,11 @@ these differences.
   (functions.md: "a single use of that name"), so `f(x, x)`,
   `x.substr(x.size())` and `v[v[0]]` move nothing. Upstream moves the
   textually last mention unless a binary operator separates them.
+- No mention in the operand of a postfix `&`, `++` or `--` is moved, nor
+  is one `inout-last-use`, since the operand may refer into it, as
+  `o.value()&` and `std::get<0>(t)&` do.
+  Upstream moves the mentions in a call of the operand, which then has no
+  address.
 - A mention in a compile-time context (`sizeof`, `sizeof...`, `alignof`,
   `decltype`, `noexcept`, a requires-expression or a template argument list) is
   not a use and is never moved; upstream moves inside it, as in
@@ -1614,7 +1619,11 @@ these differences.
   converts the pointer, where upstream's throws (`is_optional_holds` port); and
   `x as const T` of such an `x` is the `T` it holds, as `x as T` is, where
   upstream's does not compile for a `std::any` and always throws for a
-  `std::variant` (`as_const_target` port); and the value query `x is (v)` of
+  `std::variant` (`as_const_target` port), and `x is const T` is true where
+  it returns it, where upstream's is false for a `std::variant`
+  (`is_const_target` port); and `x as B` for a base `B`, or a derived class,
+  of an rvalue `x`, as at a last use, is an rvalue reference, where
+  upstream's does not compile (`as_class_rvalue` port); and the value query `x is (v)` of
   a `std::optional` or `std::expected` is `x == v`, so `o is (std::nullopt)`
   is true for an empty optional, where upstream's compares only a held value
   (`is_value_optional_expected` port), and so is that of a `std::variant`

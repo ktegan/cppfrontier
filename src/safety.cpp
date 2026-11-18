@@ -3205,7 +3205,8 @@ struct use_site final {
     // A use that is not moved: with experiment `move-only-to-known-callees`,
     // a call argument not known to be taken by value or rvalue reference; a
     // pattern test's subject, or a mention of a name its bindings refer to;
-    // a pack indexed, `xs...[i]`, whose other elements remain.
+    // a pack indexed, `xs...[i]`, whose other elements remain; a mention in
+    // the operand of a postfix `&`, `++` or `--`.
     bool unmoved_argument = false;
     // The inspect alternatives whose value holds the mention; see `mention`.
     std::vector<std::pair<const expression*, const expression*>> alternatives;
@@ -3455,7 +3456,8 @@ private:
                     tokens[value.token + 1].text == "..." && tokens[value.token + 2].text == "[";
                 output.push_back({key, value.path, value.name(), target, value.expanded,
                                   value.function_name, false,
-                                  value.subject || indexed || (move_only_to_known_callees_ &&
+                                  value.subject || indexed || value.operand ||
+                                      (move_only_to_known_callees_ &&
                                                     unmoved(value, target, candidates(value))),
                                   value.alternatives});
                 if (passes_inout(value, target)) {
@@ -5506,6 +5508,35 @@ auto check_capture_scopes(const ir_program& program, const scope_model& scopes,
     });
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
         if (!is_function_expression_name(declaration.name)) return;
+        // A postcondition capture taken on entry to each call is evaluated in
+        // the function expression, where a local outside it is not in scope.
+        const auto inside = scopes.inside(declaration.symbol);
+        for (const auto& contract : declaration.contracts) {
+            for (const auto& capture : contract.captures) {
+                auto reported = false;
+                for_each_mention(capture.expression.tree(), [&](const mention& value) {
+                    if (reported || value.function_name || value.compile_time ||
+                        std::ranges::any_of(declaration.named_returns,
+                            [&](const initialized_parameter& named_return) {
+                                return named_return.value.name == value.name();
+                            })) {
+                        return;
+                    }
+                    const auto* named = scopes.lookup(value.name(), inside);
+                    if (named == nullptr || !scopes.outside_function_expression(*named, inside)) {
+                        return;
+                    }
+                    reported = true;
+                    diagnostics.push_back({"invalid-capture", diagnostic_severity::error,
+                        mention_span(capture.expression, value, declaration.span),
+                        "'" + value.name() + "' is declared outside this function expression, "
+                        "but this postcondition capture names its parameter or return value, "
+                        "so it is taken on entry to each call, where '" + value.name() +
+                        "' is not in scope - capture '" + value.name() + "' on its own, as '" +
+                        value.name() + "$'"});
+                });
+            }
+        }
         const auto* expression = find_function_expression(program.function_expressions,
                                                           declaration.name);
         if (expression == nullptr || expression->captures.empty()) return;
