@@ -1,0 +1,33 @@
+// Experiment trait: a type template constrained by a trait may be named with
+// a type satisfying it in a signature, a data member and a namespace-scope
+// object, also when the type satisfies it by a given declared later.
+// flags: -experiment=given
+#include <iostream>
+#include <string>
+N: namespace = {
+    Show: @trait type = { show: (this) -> std::string; }
+    Box: @value <T: Show> type = {
+        public v: T = ();
+        text: (this) -> std::string = "[" + v.show() + "]";
+    }
+}
+M: namespace = { Point: @value type = { public x: int = 1; } }
+C: @value type = { show: (this) -> std::string = "c"; }
+Holder: @value type = {
+    public c: N::Box<C> = ();
+    public p: N::Box<M::Point> = ();
+    public i: N::Box<int> = ();
+}
+global: N::Box<C> = ();
+both: (h: Holder) -> std::string = h.c.text() + h.p.text() + h.i.text();
+make: () -> N::Box<M::Point> = ();
+N: namespace = {
+    Show_point: @given<Show, M::Point> type = { show: (p: M::Point) -> std::string = "pt" + std::to_string(p.x); }
+    Show_int: @given<Show, int> type = { show: (i: int) -> std::string = "int" + std::to_string(i); }
+}
+main: () = {
+    h: Holder = ();
+    std::cout << both(h) << " " << global.text() << " " << make().text() << "\n";
+    d: N::dyn_Show = M::Point();
+    std::cout << d.show() << "\n";
+}

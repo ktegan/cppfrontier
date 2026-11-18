@@ -102,9 +102,9 @@ main: () = {
 
 The trait lowers to these Cpp2 declarations beside it
 (abridged). The concept asks `Shape_calls<T>` whether `T` has each
-function, `Shape_calls` is defined after every other declaration so that
-it sees functions declared anywhere, and `dyn_Shape` is an ordinary Cpp2
-type with an inner `@interface`:
+function, `Shape_calls` is defined after the declarations of the Cpp2
+functions it names, so that it sees one declared anywhere, and `dyn_Shape`
+is an ordinary Cpp2 type with an inner `@interface`:
 
 ```cpp
 Shape: <__cpp2_T> concept = Shape_calls<__cpp2_T>::__cpp2_satisfied();
@@ -138,8 +138,8 @@ dyn_Shape: type = {
     __cpp2_self: std::unique_ptr<__cpp2_interface>;
     operator=: <__cpp2_T: Shape> (implicit out this, copy value: __cpp2_T) requires !std::same_as<__cpp2_T, dyn_Shape> && std::copy_constructible<__cpp2_T> = { /* ... */ }
     // ... copy clones the held value, move moves the pointer
-    area: (this) -> double = __cpp2_self*.area();
-    name: (this) -> std::string = __cpp2_self*.name();
+    area: (this) -> double = std::as_const(__cpp2_self*).area();
+    name: (this) -> std::string = std::as_const(__cpp2_self*).name();
 }
 ```
 
@@ -150,7 +150,7 @@ definition:
 ```cpp
 static_assert(::Shape<::Circle>, "Circle does not satisfy Shape");
 // ...
-static_assert(::Shape<Rect>, "Rect does not satisfy Shape");
+static_assert(::Shape<::Rect_is_Shape::__cpp2_type>, "Rect does not satisfy Shape");
 // ...
 static_assert((static_cast<void>(&report<::Shape_archetype>), true), "the body of report is checked against Shape_archetype");
 ```
@@ -206,21 +206,30 @@ than `forward`, and no default argument. A function without `->` returns
 
 - A `@trait` type is declared at namespace scope, is not a template, and
   has only bodyless, non-template functions taking `this` or `inout this`,
-  other than `operator=`, without contracts.
+  other than operator functions, without contracts.
 - A type satisfies the trait when, for each function, `x.f(args)` is valid
   through a member or a free function that UFCS reaches, and its result
   converts to the declared return type. For a `void` function, any result
   is discarded. For `-> forward T`, the result is an lvalue that binds to
   `T const&`, or to `T&` for `inout this`, as a member function returning
   `forward T` returns.
+- The trait's concept may be checked wherever a type is complete, also in a
+  signature, a data member or a namespace-scope object, as for `Box<Circle>`
+  with `Box: <T: Shape> type`. A free function it reaches is a Cpp2
+  function declared anywhere, or, as for a Cpp2 concept, one in a Cpp1 line
+  before the trait. A Cpp2 free function named like a trait function whose
+  signature needs such a check, as `area: (h: Holder)` for a `Holder` holding
+  a `Box<Circle>`, is a cycle that the Cpp1 compiler reports.
 - `@impl<Trait>` on a type, or `@impl<Trait, Type>` on an empty marker
   type, checks `Trait<Type>` with a `static_assert`. The trait is found by
-  name lookup, and the check is in Cpp1, so a failure is a Cpp1 compile
-  error naming the type.
+  name lookup, and `Type` is looked up in the marker's scope. The check is
+  in Cpp1, so a failure is a Cpp1 compile error naming the type. The type
+  carrying `@impl` is not a template and is not in one.
 - A namespace-scope function template whose template parameters are all
   trait-constrained, with no `requires` clause, no overloads and no
   deduced (`_`) or variadic parameters, is instantiated with the
-  archetypes.
+  archetypes. Its overloads include those in another block of a reopened
+  namespace.
 - `dyn_Trait` holds any type satisfying the trait that is
   `std::copy_constructible`, since it copies by cloning; a move-only type is
   rejected at the conversion. It moves cheaply and has the trait's functions.
@@ -235,20 +244,23 @@ Diagnostics:
 - `trait-function-body`: a trait function has a body.
 - `trait-function-contract`: a trait function has a contract.
 - `trait-function-this`: a function without `this` or `inout this`.
-- `trait-function-form`: a function template or `operator=`.
+- `trait-function-form`: a function template or an operator function,
+  such as `operator=` or `operator+`.
 - `trait-deduced-return`: a deduced or named return; return `void`, or
   declare `-> T` or `-> forward T`.
 - `trait-generic-parameter`: a parameter without a declared type, a
   variadic one, or a `forward` one.
 - `trait-default-argument`: a parameter with a default argument.
 - `trait-empty`: a trait with no functions.
-- `trait-generated-name`: another declaration in the trait's scope uses
-  one of the generated names.
-- `trait-as-type`: a trait used as the type of an object, parameter or
-  return.
+- `trait-generated-name`: another declaration in the trait's scope, also
+  in another block of a reopened namespace, uses one of the generated names.
+- `trait-as-type`: a trait used as the type of an object, parameter,
+  return or type alias, or within one, as in `*Shape` or
+  `std::vector<Shape>`. A constraint `_ is Shape` and a value `Shape<T>`
+  are not types.
 - `impl-arguments`: `@impl` without arguments, or with more than two.
 - `impl-not-trait`: the first argument of `@impl` does not name a trait.
-- `impl-template-type`: `@impl` on a template type.
+- `impl-template-type`: `@impl` on a template type or a type in a template.
 - `impl-external-member`: an `@impl<Trait, Type>` marker type with members.
 
 Full entry: [`docs/EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
@@ -260,6 +272,11 @@ Tests: [`trait.cpp2`](../../tests/ports/experiments/trait.cpp2),
 [`trait_returns.cpp2`](../../tests/ports/experiments/trait_returns.cpp2),
 [`trait_function_names.cpp2`](../../tests/ports/experiments/trait_function_names.cpp2),
 [`trait_parameter_passing.cpp2`](../../tests/ports/experiments/trait_parameter_passing.cpp2),
+[`trait_dyn_overloads.cpp2`](../../tests/ports/experiments/trait_dyn_overloads.cpp2),
+[`trait_reopened_overloads.cpp2`](../../tests/ports/experiments/trait_reopened_overloads.cpp2),
+[`trait_constrained_types.cpp2`](../../tests/ports/experiments/trait_constrained_types.cpp2),
+[`trait_impl_markers.cpp2`](../../tests/ports/experiments/trait_impl_markers.cpp2),
+[`trait_operator_templates.cpp2`](../../tests/ports/experiments/trait_operator_templates.cpp2),
 [`trait_function_error.cpp2`](../../tests/ports/experiments/trait_function_error.cpp2),
 [`trait_generated_name_error.cpp2`](../../tests/ports/experiments/trait_generated_name_error.cpp2),
 [`trait_scope_error.cpp2`](../../tests/ports/experiments/trait_scope_error.cpp2),

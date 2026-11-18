@@ -1,0 +1,19 @@
+// Experiment trait: a constrained function template is checked against the
+// archetype only when it has no overloads, also none in another block of a
+// reopened namespace, since its address would be ambiguous.
+// flags: -experiment=trait
+#include <iostream>
+Shape: @trait type = { area: (this) -> double; }
+C: @value type = { area: (this) -> double = 2; }
+N: namespace = {
+    f: <T: Shape> (x: T) -> double = x.area();
+    g: <T: Shape> (x: T) -> double = x.area() + 1;
+}
+N: namespace = {
+    f: <T: Shape> (x: T, k: int) -> double = x.area() * k;
+}
+main: () = {
+    c: C = ();
+    d: dyn_Shape = c;
+    std::cout << N::f(c) << " " << N::f(d, 3) << " " << N::g(d) << "\n";
+}
