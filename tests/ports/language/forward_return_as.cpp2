@@ -1,0 +1,15 @@
+// Source: functions.md `-> forward _`, and types.md `as`: `v as T` may
+// return a reference to the value a `std::variant`, `std::any` or
+// `std::optional` holds, so it refers into `v`, as a member access does. A
+// cast of a caller's object returns a reference to it; a cast that converts
+// returns a value; one of a local or a `copy` parameter is rejected
+// (`static_assert` in the Cpp1 compile, `pipeline_test.cpp`).
+held: (inout v: std::variant<int, std::string>) -> forward std::string = v as std::string;
+dheld: (inout v: std::variant<int, std::string>) -> forward _ = { return v as std::string; }
+widened: (copy x: int) -> forward _ = { return x as long; }
+main: () = {
+    v: std::variant<int, std::string> = std::string("a");
+    held(v) = "b";
+    dheld(v) += "c";
+    std::cout << (v as std::string) << widened(2) << std::is_reference_v<decltype(widened(2))> << "\n";
+}

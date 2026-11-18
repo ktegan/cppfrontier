@@ -564,7 +564,7 @@ each page records the design.
 - [`forward-return-bare-names`](experiments/forward-return-bare-names.md):
   a default rule covers it: a `-> forward` return may not refer
   into a local or an `in`, `copy` or `move` parameter through member accesses, subscripts,
-  calls, postfix operators or `move` and `forward`, up to a postfix `*`.
+  calls, postfix operators, `as` casts or `move` and `forward`, up to a postfix `*`.
 - [`reject-postfix-star-template-arguments`](experiments/reject-postfix-star-template-arguments.md):
   a template argument ending in a postfix `*`, such as `std::vector<Foo*>`, is an error.
 - [`cpp2-requires-parameters`](experiments/cpp2-requires-parameters.md):

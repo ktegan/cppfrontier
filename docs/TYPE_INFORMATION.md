@@ -259,7 +259,7 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   invented template parameter that the `requires` clause constrains.
 - **Forwarding returns.** What a return refers into is found syntactically:
   its leading name, followed through member accesses, subscripts, calls,
-  postfix operators and `move` and `forward`, up to a postfix `*`. `-> forward T` and
+  postfix operators, `as` casts and `move` and `forward`, up to a postfix `*`. `-> forward T` and
   `-> forward_ref _` reject returns into locals and `copy`/`move`/`in`
   parameters. `return s[0];` for a local `std::span` is rejected though the
   element outlives the function, and a pointer to a local reached through

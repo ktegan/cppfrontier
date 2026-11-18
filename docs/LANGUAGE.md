@@ -799,9 +799,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   as the value itself as in a named function, but not several.
 - **What a return refers into** is the object named by its leading name,
   followed through member accesses, subscripts, calls, postfix operators,
-  parentheses and `move` and `forward` arguments, up to a postfix `*`
-  dereference. So `return s.x;` refers into
-  `s`, and `return it*.second*;` does not refer into `it`. A statement or
+  `as` casts, which may return the value a `std::variant`, `std::any` or
+  `std::optional` holds, parentheses and `move` and `forward` arguments, up
+  to a postfix `*` dereference. So `return s.x;` and `return v as T;` refer
+  into `s` and `v`, and `return it*.second*;` does not refer into `it`. A statement or
   range parameter refers into what its initializer or range refers into, so
   in `for v do (e)` and `(e := v)` it is `v`; a `copy` one, one constructed
   from a list, `(e: T = (args))`, and a catch parameter, which names the

@@ -2284,15 +2284,17 @@ auto check_entry_contracts(const ir_declaration& declaration, analysis_state& st
 
 
 // The name a returned value refers into: the leading name of a chain of member
-// accesses, subscripts, calls and postfix operators, through parentheses and
-// `move` and `forward`, up to a postfix `*`, which dereferences and so leaves
-// the name.
+// accesses, subscripts, calls, postfix operators and `as` casts, which may
+// return the value a `std::variant`, `std::any` or `std::optional` holds,
+// through parentheses and `move` and `forward`, up to a postfix `*`, which
+// dereferences and so leaves the name.
 auto returned_name(const parsed_expression& text) -> std::string_view {
     const auto& tree = text.tree();
     const auto* value = whole_expression(tree);
     while (value != nullptr &&
            (value->kind == expression_kind::call || value->kind == expression_kind::subscript ||
             value->kind == expression_kind::member ||
+            (value->kind == expression_kind::is_as && tree.tokens[value->op].text == "as") ||
             (value->kind == expression_kind::postfix && tree.tokens[value->op].text != "*") ||
             (value->kind == expression_kind::argument && tree.tokens[value->op].text != "out") ||
             (value->kind == expression_kind::group && value->children.size() == 1))) {
