@@ -236,6 +236,21 @@ TEST_CASE("a malformed trait's functions are not reported as missing bodies",
     CHECK(result.diagnostics.size() == 2);
 }
 
+TEST_CASE("a trait function cannot be an operator function", "[experiments][trait][hunt]") {
+    const auto result = translate(
+        "Num: @trait type = {\n"                         // 1
+        "    operator+: (this, o: int) -> int;\n"        // 2
+        "    operator(): (this, k: int) -> int;\n"       // 3
+        "    operator==: (this, o: int) -> bool;\n"      // 4
+        "    operators: (this) -> int;\n"                // 5
+        "}\n"
+        "main: () = { }\n");
+    CHECK(has_diagnostic(result, "trait-function-form", 2));
+    CHECK(has_diagnostic(result, "trait-function-form", 3));
+    CHECK(has_diagnostic(result, "trait-function-form", 4));
+    CHECK(result.diagnostics.size() == 3);
+}
+
 TEST_CASE("a program with a trait, dyn values and a generic function compiles and runs",
           "[experiments][trait][runtime]") {
     const auto result = translate(shapes_source);

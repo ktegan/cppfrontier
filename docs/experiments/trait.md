@@ -206,7 +206,7 @@ than `forward`, and no default argument. A function without `->` returns
 
 - A `@trait` type is declared at namespace scope, is not a template, and
   has only bodyless, non-template functions taking `this` or `inout this`,
-  other than `operator=`, without contracts.
+  other than operator functions, without contracts.
 - A type satisfies the trait when, for each function, `x.f(args)` is valid
   through a member or a free function that UFCS reaches, and its result
   converts to the declared return type. For a `void` function, any result
@@ -235,7 +235,8 @@ Diagnostics:
 - `trait-function-body`: a trait function has a body.
 - `trait-function-contract`: a trait function has a contract.
 - `trait-function-this`: a function without `this` or `inout this`.
-- `trait-function-form`: a function template or `operator=`.
+- `trait-function-form`: a function template or an operator function, such as `operator=` or
+  `operator+`.
 - `trait-deduced-return`: a deduced or named return; return `void`, or
   declare `-> T` or `-> forward T`.
 - `trait-generic-parameter`: a parameter without a declared type, a

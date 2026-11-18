@@ -1,6 +1,7 @@
 #include "trait_metafunction.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -152,9 +153,13 @@ auto trait_functions(const ir_declaration& type, std::vector<diagnostic>& diagno
             failed = true;
             continue;
         }
-        if (!member.template_parameters.empty() || member.name == "operator=") {
+        // `operator+` or another operator function.
+        const auto is_operator = member.name.starts_with("operator") &&
+            member.name.size() > 8 && member.name[8] != '_' &&
+            std::isalnum(static_cast<unsigned char>(member.name[8])) == 0;
+        if (!member.template_parameters.empty() || is_operator) {
             error(member.span, "trait-function-form",
-                  "a trait function cannot be a template or an operator=");
+                  "a trait function cannot be a template or an operator function");
             failed = true;
             continue;
         }
