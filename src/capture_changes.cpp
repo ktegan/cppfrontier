@@ -303,10 +303,15 @@ private:
             children(read, 1);
             return;
         }
-        case expression_kind::assignment:
-            walk(text, node.children[0], changed);
-            walk(text, node.children[1], read);
+        case expression_kind::assignment: {
+            // `v = x` initializes or assigns a `v` of its known type, which may refer to `x`.
+            const auto& target = node.children[0];
+            const auto type = tokens[node.op].text == "=" ? types_.type_of(text, target, point_)
+                                                          : std::nullopt;
+            walk(text, target, changed);
+            walk(text, node.children[1], !type || copies_value(type->type) ? read : changed);
             return;
+        }
         case expression_kind::typed_value:
             // `:T = x` initializes a `T`, which may refer to `x`.
             walk(text, node.children[1],
@@ -314,9 +319,14 @@ private:
                      ? read : changed);
             return;
         case expression_kind::is_as:
-            // `x as T` is `x` or a `T` made from it, which may refer to it.
-            walk(text, node.children[0], tokens[node.op].text != "as" ? read
-                 : copies_value(parse_type(tokens, node.children[1].first, node.children[1].last))
+            // `x as T` is `x` or a `T` made from it, which may refer to it;
+            // `x is (v)` evaluates the value `v`.
+            if (tokens[node.op].text != "as") {
+                children(read);
+                return;
+            }
+            walk(text, node.children[0],
+                 copies_value(parse_type(tokens, node.children[1].first, node.children[1].last))
                      ? how : changed);
             return;
         case expression_kind::conditional:
@@ -325,15 +335,20 @@ private:
             return;
         case expression_kind::inspect:
         case expression_kind::pattern_test: {
-            // The subject may be bound by reference.
+            // The subject may be bound by reference, and a value initializes
+            // the inspect's result type, which may refer to it.
             walk(text, node.children.front(), changed);
+            const auto values = node.kind != expression_kind::inspect ||
+                    copies_value(parse_type(tokens, node.children[1].first,
+                                            node.children[1].last))
+                ? read : changed;
             for (auto index = std::size_t{1}; index < node.children.size(); ++index) {
                 const auto& alternative = node.children[index];
                 if (alternative.kind != expression_kind::alternative) continue;
                 const auto parts = inspect_alternative_of(tokens, alternative);
                 for (const auto* pattern : parts.patterns) walk(text, *pattern, read);
                 if (parts.guard != nullptr) walk(text, *parts.guard, read);
-                if (parts.value != nullptr) walk(text, *parts.value, read);
+                if (parts.value != nullptr) walk(text, *parts.value, values);
             }
             return;
         }

@@ -5508,6 +5508,35 @@ auto check_capture_scopes(const ir_program& program, const scope_model& scopes,
     });
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
         if (!is_function_expression_name(declaration.name)) return;
+        // A postcondition capture taken on entry to each call is evaluated in
+        // the function expression, where a local outside it is not in scope.
+        const auto inside = scopes.inside(declaration.symbol);
+        for (const auto& contract : declaration.contracts) {
+            for (const auto& capture : contract.captures) {
+                auto reported = false;
+                for_each_mention(capture.expression.tree(), [&](const mention& value) {
+                    if (reported || value.function_name || value.compile_time ||
+                        std::ranges::any_of(declaration.named_returns,
+                            [&](const initialized_parameter& named_return) {
+                                return named_return.value.name == value.name();
+                            })) {
+                        return;
+                    }
+                    const auto* named = scopes.lookup(value.name(), inside);
+                    if (named == nullptr || !scopes.outside_function_expression(*named, inside)) {
+                        return;
+                    }
+                    reported = true;
+                    diagnostics.push_back({"invalid-capture", diagnostic_severity::error,
+                        mention_span(capture.expression, value, declaration.span),
+                        "'" + value.name() + "' is declared outside this function expression, "
+                        "but this postcondition capture names its parameter or return value, "
+                        "so it is taken on entry to each call, where '" + value.name() +
+                        "' is not in scope - capture '" + value.name() + "' on its own, as '" +
+                        value.name() + "$'"});
+                });
+            }
+        }
         const auto* expression = find_function_expression(program.function_expressions,
                                                           declaration.name);
         if (expression == nullptr || expression->captures.empty()) return;
