@@ -376,8 +376,8 @@ entry here is the reference for its exact rules and implementation.
   declared in this translation unit while another argument of the call
   mentions that object or a part of it (`exclusivity-violation`, at the later
   argument). Objects are locals, parameters, namespace-scope objects, members,
-  inherited or not, as `m`, `this.m` or `T::m`, and `this`, also named
-  qualified; distinct parts `x.a` and `x.b` of an object are disjoint. A
+  inherited or not, as `m`, `this.m` or `T::m`, `this`, also named
+  qualified, and a function expression's captures in its body; distinct parts `x.a` and `x.b` of an object are disjoint. A
   statement or range parameter, a let-else name, a pattern test's binding or
   a local that refers to an object is that object, or an element of it that
   overlaps all of it, and a use of a name an inspect alternative binds is a

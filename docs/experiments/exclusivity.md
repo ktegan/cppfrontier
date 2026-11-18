@@ -105,7 +105,9 @@ vector it is iterating over.
   namespace function whose name a Cpp1 line or directive holds, which may
   declare another overload.
 - Objects are locals, parameters, namespace-scope objects, members,
-  inherited or not, written `m`, `this.m` or `T::m`, and `this` itself; a
+  inherited or not, written `m`, `this.m` or `T::m`, `this` itself, and
+  in a function expression's body each of its captures, so
+  `:() = two(k$, k$)` conflicts and `:() = two(k$, j$)` does not; a
   qualified name such as `N::x` or `::x` names the object `x` does. An argument binds an object as a whole when it is a name
   or a member or subscript path rooted at one, such as `p.x` or `v[0]`.
 - Distinct parts of an object are disjoint: `add(p.a, p.b)`,
