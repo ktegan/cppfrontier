@@ -678,6 +678,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   is `duplicate-named-return`, as one with the name of an earlier named return
   value is. Upstream emits a local that shadows the parameter, which does not
   compile.
+- A `return;` where a local or parameter hides a named return value,
+  `(copy r := 5) { return; }`, is `hidden-named-return`. Upstream returns
+  the hiding object, or emits Cpp1 that does not compile
+  (`hidden_named_return_error` port).
 - Overloads with named return values in one namespace or type have distinct
   result types, `f_ret` and then `f_ret_2`, `f_ret_3`, ...
   (`named_return_overloads` port). Upstream declares `f_ret` for each, which
@@ -782,7 +786,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `pure2-forward-return-diagnostics-error.cpp2` included. It checks the leading name of any postfix chain, so it
   accepts `return (s).x;` and rejects `return it*.second;`. A statement or
   range parameter other than `copy` refers into what its initializer or
-  range does, and a `copy` one or a catch parameter is a local, so
+  range does, and a `copy` one, one constructed from a list or a catch
+  parameter is a local, as a typed `in` one is to a reference return, so
   `for v do (inout e) { return e; }` is accepted for an `inout v`; upstream
   rejects every local name, a statement or range parameter included.
   `this` is never owned, so `(this) -> forward T = this;` and `= this.m;`
@@ -792,6 +797,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   in the Cpp1 compile. Upstream rejects only a literal and a postfix `&` or
   `~`, and accepts `-> forward const int = x + 1;`, which returns a dangling
   reference.
+- A return of the address of a local or of an `in`, `copy` or `move`
+  parameter, `return x&;`, is `owned-address-return` in every function
+  (`owned_address_return_error` port). Upstream emits the dangling pointer.
 - A namespace-scope object whose initializer reads one declared later,
   `a: int = b + 1;` before `b: int = f();`, is `use-before-initialization`,
   as a data member's default initializer is; upstream reads the object

@@ -1,0 +1,16 @@
+// Source: functions.md `-> forward T` returns a reference. A typed `in`
+// statement or range parameter is `cpp2::impl::in<T>`, a copy for a small
+// type, so a reference return of it is rejected as one of an `in` function
+// parameter is; a statement parameter constructed from a list is an object
+// of its own. A deduced one, `(e := g)`, refers into its initializer
+// (`forward_return_statement_parameters` port). Upstream rejects a return of
+// any statement or range parameter.
+// expect-error: (13,48): error: a 'forward' return cannot return a reference into a local variable or an 'in', 'copy', or 'move' parameter
+// expect-error: (14,53): error: a 'forward' return cannot return a reference
+// expect-error: (15,84): error: a 'forward' return cannot return a reference
+g: int = 1;
+v: std::vector<int> = (1, 2);
+f1: () -> forward const int = { (e: int = g) { return e; } }
+f2: () -> forward const int = { for v do (e: int) { return e; } return g; }
+f3: () -> forward const std::vector<int> = { (move e: std::vector<int> = (1, 2)) { return e; } }
+main: () = { std::cout << f1() << f2() << f3().size() << "\n"; }
