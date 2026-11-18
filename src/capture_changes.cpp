@@ -303,10 +303,16 @@ private:
             children(read, 1);
             return;
         }
-        case expression_kind::assignment:
-            walk(text, node.children[0], changed);
-            walk(text, node.children[1], read);
+        case expression_kind::assignment: {
+            // `v = x` initializes or assigns a `v` of its declared type, which may refer to `x`.
+            const auto& target = node.children[0];
+            const auto* named = tokens[node.op].text == "=" && is_single_name(target)
+                ? types_.scopes().lookup(tokens[target.first].text, point_) : nullptr;
+            walk(text, target, changed);
+            walk(text, node.children[1],
+                 named == nullptr || copies_value(named->type) ? read : changed);
             return;
+        }
         case expression_kind::typed_value:
             // `:T = x` initializes a `T`, which may refer to `x`.
             walk(text, node.children[1],

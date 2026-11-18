@@ -653,11 +653,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   takes it `in` or `copy`; a call of a Cpp1 function counts. So does
   initializing from it a parameter, local, statement parameter, named or
   declared return value, typed value `:T = x$` or `x$ as T` of a type that
-  may refer to it, such as `std::span<int>`: any type but a deduced,
+  may refer to it, or assigning it to a name declared with such a type,
+  `s = x$` for `s: std::span<int>`: any type but a deduced,
   fundamental or pointer type, or a type parameter of the callee. A capture
   that a token the expression parser does not place in an expression names
   counts too. Any other use reads it: an operand of another operator
-  (postfix `~` included), `is`, an interpolation, a condition, an
+  (postfix `~` included), `is`, an interpolation, a condition, any other
   assignment's value, or the capture of a nested function expression. A `==` function expression is never `mutable`.
 - **Virtual functions** may have an expression body. One that deduces its
   return type is `virtual-deduced-return`, since Cpp1 forbids it, and one
