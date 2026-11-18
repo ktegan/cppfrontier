@@ -1,6 +1,7 @@
 #include "trait_metafunction.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <iterator>
 #include <optional>
@@ -386,16 +387,20 @@ auto apply_trait(ir_program& program, ir_declaration& type, const ir_declaration
     const auto functions = trait_functions(type, diagnostics);
     if (!functions) return {};
     auto collides = false;
-    const auto& siblings = parent == nullptr ? program.declarations : parent->members;
-    for (const auto& name : {type.name + "_calls", type.name + "_archetype", "dyn_" + type.name}) {
-        for (const auto& sibling : siblings) {
-            if (sibling.name != name) continue;
-            add_error(diagnostics, sibling.span, "trait-generated-name",
-                      "the trait '" + type.name + "' declares '" + name +
-                      "'; rename this declaration");
-            collides = true;
+    // The declarations of the trait's scope, also in another block of a
+    // reopened namespace.
+    const auto scope = scope_name(program, type.symbol);
+    const auto names = std::array{type.name + "_calls", type.name + "_archetype", "dyn_" + type.name};
+    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
+        const auto name = std::ranges::find(names, declaration.name);
+        if (name == names.end() || declaration.is_generated ||
+            scope_name(program, declaration.symbol) != scope) {
+            return;
         }
-    }
+        add_error(diagnostics, declaration.span, "trait-generated-name",
+                  "the trait '" + type.name + "' declares '" + *name + "'; rename this declaration");
+        collides = true;
+    });
     if (collides) return {};
     const auto calls = render_calls(type.name, *functions, experiments.enabled("type-operators"));
     auto before = parse_declarations(calls, parent, type, program, experiments, diagnostics);

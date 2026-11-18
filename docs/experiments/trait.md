@@ -252,8 +252,8 @@ Diagnostics:
   variadic one, or a `forward` one.
 - `trait-default-argument`: a parameter with a default argument.
 - `trait-empty`: a trait with no functions.
-- `trait-generated-name`: another declaration in the trait's scope uses
-  one of the generated names.
+- `trait-generated-name`: another declaration in the trait's scope, also
+  in another block of a reopened namespace, uses one of the generated names.
 - `trait-as-type`: a trait used as the type of an object, parameter,
   return or type alias, or within one, as in `*Shape` or
   `std::vector<Shape>`. A constraint `_ is Shape` and a value `Shape<T>`
