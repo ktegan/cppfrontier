@@ -5,8 +5,9 @@ Explores: a new feature.
 
 ## What it enables
 
-A check that a call does not pass an object `inout` or `out` while another
-argument of the same call also mentions that object, or a part of it. In
+A check that a call does not pass an object `inout`, `out` or `move` while
+another argument of the same call also mentions that object, or a part of
+it. In
 `append(a, a)`, where `append` takes its first parameter `inout`, the
 second argument reads `a` while the callee may be changing it, and the call
 is rejected.
@@ -96,13 +97,16 @@ vector it is iterating over.
 
 - The check applies to a call whose callee resolves to functions declared
   in this translation unit. When the callee is overloaded, every overload
-  viable for the argument count must make the argument `inout` or `out`;
-  the diagnostic says `out` when each makes it `out`. A call it cannot
-  resolve, such as `lib(out x, x.size())`, is not checked, nor a call of a
+  viable for the argument count must make the argument `inout`, `out` or
+  `move`; the diagnostic says `out` when each makes it `out`, and `move`
+  when each makes it `move`. A `move` argument may be moved from while
+  another reads it: `mv(move v, v)`, and `(move t).f(t.m)` for an `f` with
+  `move this`, conflict. A call it cannot resolve, such as `lib(out x, x.size())`, is not checked, nor a call of a
   namespace function whose name a Cpp1 line or directive holds, which may
   declare another overload.
-- Objects are locals, parameters, members, inherited or not, written `m`
-  or `this.m`, and `this` itself. An argument binds an object as a whole when it is a name
+- Objects are locals, parameters, namespace-scope objects, members,
+  inherited or not, written `m`, `this.m` or `T::m`, and `this` itself; a
+  qualified name such as `N::x` or `::x` names the object `x` does. An argument binds an object as a whole when it is a name
   or a member or subscript path rooted at one, such as `p.x` or `v[0]`.
 - Distinct parts of an object are disjoint: `add(p.a, p.b)`,
   `add(p.a.x, p.a.y)`, `addb(p.b, p.a < 3)` and, inside a member function,
@@ -110,12 +114,30 @@ vector it is iterating over.
   expression tree. A part conflicts with itself, with the parts it contains
   and with the whole object: `add(p.a, p.a)`, `add(p.a.x, p.a)` and
   `add(p.a, p)` conflict, and `this` conflicts with each of its members.
+- A name that refers to an object is that object: an `in`, `inout` or
+  `forward` statement parameter not constructed from a list, and a local or
+  statement parameter whose type is visibly a reference, are the object
+  their initializer binds. When that is a subscript path, and for a range
+  `for` parameter that is not `copy` or `move`, a let-else name
+  ([`let-else`](let-else.md)) and a pattern test's binding
+  ([`condition-bindings`](condition-bindings.md)), the name is an element of
+  the path's object, the range or the value tested, which conflicts with
+  any part of it and with its other elements, and whose distinct parts are
+  disjoint. So
+  `(inout q := p.a) { add(q, p.a); }` and `for v do (e) { app(v, e); }`
+  conflict, and `(inout q := p) { add(q.a, p.b); }` and
+  `for v do (inout e) { add(e.a, e.b); }` do not. A use of a name that an
+  inspect alternative binds ([`patterns`](patterns.md)) is a use of the
+  inspect's subject: `inspect v -> int { is int as m = setv(v, m); ... }`
+  conflicts.
 - The receiver of a member or UFCS call, `x.f()` or `(x).f()`, is the
   first argument, so `t.bump(t.m)` conflicts when `bump` takes
   `inout this`. Inside a member function, an unqualified call to another
   member takes the implicit `this` as its receiver. A qualified callee,
   `N::g(n, n)`, is checked like an unqualified one, and a call `T(x, x)` of
-  a type declared here calls its constructors, which have no receiver. The receiver binds
+  a type declared here calls its constructors, which have no receiver, as
+  do `:T = (x, x)` and the list initializers `t: T = (x, x)` and
+  `(q: T = (x, x))`. The receiver binds
   `this` of a member function of its type when it has one, and otherwise
   the first parameter of the function that lookup finds, as in
   [`linear`](linear.md#rules-and-diagnostics). Its type is known as in
@@ -125,7 +147,10 @@ vector it is iterating over.
   initializer, including a named return value's and a destructuring
   declaration's, a condition and a statement parameter's initializer. A
   call in a capture, `(add(x, x))$`, is checked with the statement that
-  holds its function expression, where the capture is evaluated.
+  holds its function expression, where the capture is evaluated. A
+  function parameter's default argument, `(a: int = addr(g, g))`, and a
+  function's evaluated contracts, `pre(chk(x, x))` and a `post` that sees
+  its named return values, are checked once, at its declaration.
 - Any mention in another argument counts, at any depth, including a
   capture `n$` in a lambda and a string interpolation: `add(x, x * 2)`,
   `add(v[0], size(v))` and `apply(n, :(v) -> int = v + n$)` all conflict.
@@ -135,7 +160,7 @@ vector it is iterating over.
 
 Diagnostics:
 
-- `exclusivity-violation`: an object passed `inout` or `out` is also
+- `exclusivity-violation`: an object passed `inout`, `out` or `move` is also
   mentioned by another argument of the same call.
 
 Full entry: [`docs/EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).

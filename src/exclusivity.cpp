@@ -29,13 +29,21 @@ using scope_entry = scope_model::entry;
 struct access_path final {
     const scope_entry* object = nullptr;
     std::vector<std::string> parts;
+    // For a name that refers to some element of a range or subscript path,
+    // the access of that whole path.
+    std::vector<access_path> within;
 
-    // Whether one access is the other or contains it.
+    // Whether one access is the other or contains it. Distinct parts of one
+    // element are disjoint, and an element overlaps any part of its container.
     [[nodiscard]] auto overlaps(const access_path& other) const -> bool {
-        const auto common = std::min(parts.size(), other.parts.size());
-        return object != nullptr && object == other.object &&
-            std::equal(parts.begin(), parts.begin() + static_cast<std::ptrdiff_t>(common),
-                       other.parts.begin());
+        if (object == nullptr || other.object == nullptr) return false;
+        if (object == other.object) {
+            const auto common = std::min(parts.size(), other.parts.size());
+            return std::equal(parts.begin(), parts.begin() + static_cast<std::ptrdiff_t>(common),
+                              other.parts.begin());
+        }
+        return (!within.empty() && within.front().overlaps(other)) ||
+            (!other.within.empty() && overlaps(other.within.front()));
     }
 };
 
@@ -84,7 +92,7 @@ struct call_argument final {
     std::vector<argument_mention> mentions;
 };
 
-// Rejects a call that passes an object `inout` or `out` to a function declared
+// Rejects a call that passes an object `inout`, `out` or `move` to a function declared
 // in this translation unit while another argument of the same call mentions
 // the same object or a part of it. Cpp2 does not mark `inout` at the call
 // site, so the parameter passing comes from the callee's declaration, and a
@@ -100,6 +108,35 @@ public:
         auto checked = std::set<const function_body*>{};
         ir_detail::visit_declarations(program_.declarations,
             [&](const ir_declaration& declaration) {
+                // A default argument is evaluated in each call that omits it.
+                if (!declaration.is_generated && declaration.kind == declaration_kind::function) {
+                    const auto inside = scopes_.inside(declaration.symbol);
+                    for (const auto& parameter : declaration.parameters) {
+                        if (parameter.default_value.empty()) continue;
+                        check(parameter.default_value, inside, declaration.span);
+                    }
+                    // A contract sees the named return values, which the body declares first.
+                    auto contracts = inside;
+                    if (declaration.function_statements) {
+                        for (const auto& value : declaration.function_statements->statements) {
+                            const auto* form =
+                                std::get_if<statement::declaration_form>(&value->form);
+                            if (form == nullptr || !form->declaration ||
+                                !form->declaration->is_named_return) {
+                                break;
+                            }
+                            contracts = scopes_.at(*value);
+                        }
+                    }
+                    for (const auto& contract : declaration.contracts) {
+                        if (contract.group == "unevaluated") continue;
+                        check(contract.condition, contracts, declaration.span);
+                        check(contract.message, contracts, declaration.span);
+                        for (const auto& capture : contract.captures) {
+                            check(capture.expression, contracts, declaration.span);
+                        }
+                    }
+                }
                 if (declaration.function_statements) {
                     if (checked.insert(declaration.function_statements.get()).second) {
                         ir_detail::visit_statements(declaration.function_statements->statements,
@@ -110,7 +147,9 @@ public:
                          (declaration.kind == declaration_kind::object ||
                           declaration.kind == declaration_kind::function)) {
                     check(declaration.body, scopes_.inside(declaration.symbol),
-                          declaration.span);
+                          declaration.span,
+                          declaration.kind == declaration_kind::object ? &declaration.type
+                                                                        : nullptr);
                 }
             });
         return std::move(diagnostics_);
@@ -122,11 +161,16 @@ private:
     const scope_model& scopes_;
     known_types types_;
     std::vector<diagnostic> diagnostics_;
+    // The loop of each range parameter seen.
+    std::unordered_map<const parameter*, const statement*> loops_;
+    // The names whose initializers access_at is following.
+    mutable std::vector<const scope_entry*> following_;
 
     auto check(const statement& value) -> void {
         const auto point = scopes_.at(value);
-        const auto check_text = [&](const parsed_expression& text, scope_point at) {
-            check(text, at, value.span);
+        const auto check_text = [&](const parsed_expression& text, scope_point at,
+                                    const type_id* constructed = nullptr) {
+            check(text, at, value.span, constructed);
         };
         std::visit([&](const auto& form) {
             using form_type = std::remove_cvref_t<decltype(form)>;
@@ -139,7 +183,7 @@ private:
                 }
                 else if (form.declaration->kind == declaration_kind::object &&
                          !form.declaration->is_alias && !form.declaration->initializer.empty()) {
-                    check_text(form.declaration->initializer, point);
+                    check_text(form.declaration->initializer, point, &form.declaration->type);
                 }
             }
             else if constexpr (std::is_same_v<form_type, statement::destructuring_form>) {
@@ -147,13 +191,15 @@ private:
             }
             else if constexpr (std::is_same_v<form_type, statement::block_form>) {
                 for (const auto& parameter : form.parameters) {
-                    check_text(parameter.initializer, scopes_.at(parameter));
+                    check_text(parameter.initializer, scopes_.at(parameter),
+                               constructs_from_list(parameter) ? &parameter.value.type : nullptr);
                 }
             }
             else if constexpr (std::is_same_v<form_type, statement::if_form>) {
                 check_text(form.condition, point);
             }
             else if constexpr (std::is_same_v<form_type, statement::loop_form>) {
+                if (form.range_parameter) loops_.emplace(&*form.range_parameter, &value);
                 check_text(form.condition, point);
                 check_text(form.next, point);
             }
@@ -164,8 +210,10 @@ private:
         }, value.form);
     }
 
-    // `span` is the statement or declaration that holds `source`.
-    auto check(const parsed_expression& source, scope_point point, source_span span) -> void {
+    // `span` is the statement or declaration that holds `source`, which
+    // initializes an object of type `constructed` when it is not null.
+    auto check(const parsed_expression& source, scope_point point, source_span span,
+               const type_id* constructed = nullptr) -> void {
         if (!point.valid()) return;
         const auto& text = source.tree();
         // The mentions that are uses, including those in captures and string
@@ -184,13 +232,40 @@ private:
             const auto access = access_at(*value.text, value.token, point, found->second);
             if (access.object != nullptr) mentions.emplace_back(access, value.path.front());
         }, &program_.function_expressions);
+        // A qualified name is a use outside a compile-time context and a member name.
+        const auto qualified = [&](const auto& self, const expression& node) -> void {
+            if (const auto name = qualified_name(text, node); !name.empty()) {
+                const auto access = access_of(name, point, {});
+                if (access.object != nullptr) mentions.emplace_back(access, node.first);
+                return;
+            }
+            for (auto index = std::size_t{0}; index < node.children.size(); ++index) {
+                if (compile_time_child(text, node, index) ||
+                    (node.kind == expression_kind::member && index == 1)) {
+                    continue;
+                }
+                self(self, node.children[index]);
+            }
+        };
+        qualified(qualified, text.root);
+        inspect_bindings(text, text.root, point, paths.at(&text), mentions);
+        std::stable_sort(mentions.begin(), mentions.end(),
+            [](const auto& a, const auto& b) { return a.second < b.second; });
         const auto visit = [&](const auto& self, const expression& node) -> void {
-            if (node.kind == expression_kind::call) {
+            if (node.kind == expression_kind::call || node.kind == expression_kind::typed_value) {
                 check_call(source, node, mentions, paths.at(&text), point, span);
             }
             for (const auto& child : node.children) self(self, child);
         };
         visit(visit, text.root);
+        // `v: T = (a, b)` calls a constructor of `T`.
+        const auto* whole = constructed != nullptr ? whole_expression(text) : nullptr;
+        if (whole != nullptr && whole->kind == expression_kind::group &&
+            whole->children.size() > 1) {
+            check_list(source, *whole, types_.constructors({*constructed, point},
+                                                           whole->children.size()),
+                       mentions, paths.at(&text), point, span);
+        }
         // A capture is evaluated where its function expression appears.
         for (const auto& value : text.tokens) {
             if (value.kind != expression_token_kind::identifier) continue;
@@ -198,6 +273,69 @@ private:
                                                               value.text);
             if (expression == nullptr) continue;
             for (const auto& capture : expression->captures) check(capture.expression, point, span);
+        }
+    }
+
+    // Adds the uses of the names that the alternatives of each inspect in
+    // `node` bind (experiment `patterns`), which refer into its subject, as
+    // uses of the subject.
+    auto inspect_bindings(const expression_text& text, const expression& node, scope_point point,
+                          const member_paths& paths,
+                          std::vector<argument_mention>& mentions) const -> void {
+        if (node.kind == expression_kind::inspect && node.children.size() > 2) {
+            const auto subject = bound_object(text, node.children[0], point, paths);
+            for (auto index = std::size_t{2}; subject.object != nullptr &&
+                 index < node.children.size(); ++index) {
+                const auto& alternative = node.children[index];
+                if (alternative.kind != expression_kind::alternative) continue;
+                const auto parts = inspect_alternative_of(text.tokens, alternative);
+                auto names = bound_names(text, parts);
+                if (names.empty()) continue;
+                for (const auto* used : {parts.guard, parts.value}) {
+                    if (used != nullptr) uses_of(text, *used, names, subject, mentions);
+                }
+            }
+        }
+        for (const auto& child : node.children) {
+            inspect_bindings(text, child, point, paths, mentions);
+        }
+    }
+
+    [[nodiscard]] static auto bound_names(const expression_text& text,
+                                          const inspect_alternative& parts)
+        -> std::vector<std::string_view> {
+        auto result = std::vector<std::string_view>{};
+        if (parts.binding != nullptr) result.push_back(text.tokens[parts.binding->first].text);
+        if (parts.destructuring != nullptr) {
+            for (const auto& item : parts.destructuring->children) {
+                result.push_back(text.tokens[item.first].text);
+            }
+        }
+        return result;
+    }
+
+    // Adds each use in `node` of one of `names` as a use of `subject`, except
+    // in a compile-time context, as a member name or where a nested
+    // alternative binds the name again.
+    static auto uses_of(const expression_text& text, const expression& node,
+                        std::vector<std::string_view> names, const access_path& subject,
+                        std::vector<argument_mention>& mentions) -> void {
+        if (node.kind == expression_kind::alternative) {
+            for (const auto name : bound_names(text, inspect_alternative_of(text.tokens, node))) {
+                std::erase(names, name);
+            }
+        }
+        if (node.kind == expression_kind::name && node.last == node.first + 1 &&
+            std::find(names.begin(), names.end(), text.tokens[node.first].text) != names.end()) {
+            mentions.emplace_back(subject, node.first);
+            return;
+        }
+        for (auto index = std::size_t{0}; index < node.children.size(); ++index) {
+            if (compile_time_child(text, node, index) ||
+                (node.kind == expression_kind::member && index == 1)) {
+                continue;
+            }
+            uses_of(text, node.children[index], names, subject, mentions);
         }
     }
 
@@ -212,6 +350,21 @@ private:
         return index < text.tokens.size() &&
             text.tokens[index].kind == expression_token_kind::identifier &&
             text.tokens[index].text.find("::") == std::string::npos;
+    }
+
+    // The spelling of a qualified name without template arguments, `N::x` or
+    // `::x`, or empty.
+    [[nodiscard]] static auto qualified_name(const expression_text& text, const expression& node)
+        -> std::string {
+        if (node.kind != expression_kind::name || node.last < node.first + 2 ||
+            !node.children.empty()) {
+            return {};
+        }
+        auto result = std::string{};
+        for (auto index = node.first; index < node.last; ++index) {
+            result += text.tokens[index].text;
+        }
+        return result;
     }
 
     [[nodiscard]] static auto single_name(const expression_text& text, const expression& node)
@@ -252,10 +405,15 @@ private:
     [[nodiscard]] auto access_at(const expression_text& text, std::size_t index,
                                  scope_point point, const member_paths& paths) const
         -> access_path {
-        const auto name = token_text(text, index);
-        const auto* type = scopes_.enclosing_type(point);
         const auto path = paths.find(index);
-        auto parts = path != paths.end() ? path->second : std::vector<std::string>{};
+        return access_of(token_text(text, index), point,
+                         path != paths.end() ? path->second : std::vector<std::string>{});
+    }
+
+    // The access of the possibly qualified `name` with the members `parts`.
+    [[nodiscard]] auto access_of(std::string_view name, scope_point point,
+                                 std::vector<std::string> parts) const -> access_path {
+        const auto* type = scopes_.enclosing_type(point);
         if (name == "this") {
             if (type == nullptr) return {};
             const auto* member = parts.empty() ? nullptr : scopes_.member(*type, parts.front());
@@ -273,21 +431,110 @@ private:
             parts.insert(parts.begin(), found->name);
             return {type, std::move(parts)};
         }
+        // A name that refers to an object is that object, or a part of it, or
+        // an element within it. A name in scope in its own initializer,
+        // `(q := q)`, is followed once.
+        auto referred = referent(*found);
+        if (referred && std::find(following_.begin(), following_.end(), found) == following_.end()) {
+            const auto& initializer = referred->text->tree();
+            const auto* root = referred->node != nullptr ? referred->node : &initializer.root;
+            if (root->kind == expression_kind::sequence && root->children.size() == 1) {
+                root = &root->children.front();
+            }
+            following_.push_back(found);
+            auto access = bound_object(initializer, *root, referred->point,
+                                       paths_of(initializer), &referred->exact);
+            following_.pop_back();
+            if (access.object != nullptr && access.object != found) {
+                if (!referred->exact) return {found, std::move(parts), {std::move(access)}};
+                access.parts.insert(access.parts.end(), parts.begin(), parts.end());
+                return access;
+            }
+        }
         return {found, std::move(parts)};
     }
 
+    // The text that binds what a name refers to, at its point, and the
+    // expression of the text that does, or null for all of it; `exact` when
+    // the name is the object it binds rather than an element or part of it.
+    struct referred_text final {
+        const parsed_expression* text = nullptr;
+        scope_point point;
+        bool exact = true;
+        const expression* node = nullptr;
+    };
+
+    // What `value` refers to when it is an `in`, `inout` or `forward`
+    // statement or range parameter, which refers to its initializer's object
+    // or an element of its range, a statement parameter or local whose type
+    // is visibly a reference, or a let-else name or a pattern test's binding,
+    // which refers into the value it tests.
+    [[nodiscard]] auto referent(const scope_entry& value) const -> std::optional<referred_text> {
+        const auto* parameter = value.declared_parameter;
+        const auto refers = [&](const cppfrontier::parameter& found, scope_point point) {
+            return (found.passing != passing_style::copy && found.passing != passing_style::move &&
+                    found.passing != passing_style::out) ||
+                is_reference_type(found.type, scopes_, point);
+        };
+        if (value.kind == scope_model::entry_kind::statement_parameter && parameter != nullptr) {
+            const auto* form = value.declaring_statement != nullptr
+                ? std::get_if<statement::block_form>(&value.declaring_statement->form) : nullptr;
+            if (form == nullptr) return std::nullopt;
+            for (const auto& found : form->parameters) {
+                if (&found.value != parameter) continue;
+                const auto point = scopes_.at(found);
+                if (constructs_from_list(found) || !refers(found.value, point)) return std::nullopt;
+                return referred_text{&found.initializer, point};
+            }
+            return std::nullopt;
+        }
+        if (parameter != nullptr) {
+            const auto loop = loops_.find(parameter);
+            if (loop == loops_.end()) return std::nullopt;
+            const auto point = scopes_.at(*loop->second);
+            if (!refers(*parameter, point)) return std::nullopt;
+            return referred_text{&std::get<statement::loop_form>(loop->second->form).condition,
+                                 point, false};
+        }
+        if (value.declaring_statement == nullptr) return std::nullopt;
+        const auto& declaring = *value.declaring_statement;
+        if (const auto* initializer = let_else_initializer(declaring)) {
+            const auto* whole = whole_expression(initializer->tree());
+            if (whole == nullptr || whole->kind != expression_kind::is_as) return std::nullopt;
+            return referred_text{initializer, scopes_.at(declaring), false, &whole->children[0]};
+        }
+        if (const auto* condition = condition_of(declaring)) {
+            const auto& tree = condition->tree();
+            const auto* subject = bound_subject(tree, tree.root, value.name).first;
+            if (subject == nullptr) return std::nullopt;
+            return referred_text{condition, scopes_.at(declaring), false, subject};
+        }
+        const auto* form = std::get_if<statement::declaration_form>(&declaring.form);
+        if (form == nullptr || !form->declaration) return std::nullopt;
+        const auto& data = *form->declaration;
+        const auto point = scopes_.at(*value.declaring_statement);
+        if (data.kind != declaration_kind::object || data.is_alias || data.initializer.empty() ||
+            !is_reference_type(data.type, scopes_, point)) {
+            return std::nullopt;
+        }
+        return referred_text{&data.initializer, point};
+    }
+
     // The object a name, member path or subscript path binds as a whole.
+    // `exact` is cleared when the path holds a subscript.
     [[nodiscard]] auto bound_object(const expression_text& text, const expression& node,
-                                    scope_point point, const member_paths& paths) const
-        -> access_path {
+                                    scope_point point, const member_paths& paths,
+                                    bool* exact = nullptr) const -> access_path {
         const auto* root = &node;
         while (root->kind == expression_kind::member || root->kind == expression_kind::subscript ||
                root->kind == expression_kind::group) {
             if (root->children.empty()) return {};
+            if (root->kind == expression_kind::subscript && exact != nullptr) *exact = false;
             root = &root->children.front();
         }
-        return single_name(text, *root) ? access_at(text, root->first, point, paths)
-                                        : access_path{};
+        if (single_name(text, *root)) return access_at(text, root->first, point, paths);
+        const auto name = qualified_name(text, *root);
+        return name.empty() ? access_path{} : access_of(name, point, {});
     }
 
     // The mentions of `mentions` in `node`.
@@ -306,13 +553,20 @@ private:
         const auto& text = source.tree();
         const auto candidates = types_.callees(text, call, point);
         if (candidates.functions.empty()) return;
+        // `:T = (a, b)` calls a constructor of `T`.
+        if (call.kind == expression_kind::typed_value) {
+            check_list(source, call.children[1], candidates, mentions, paths, point, span);
+            return;
+        }
         // Argument 0 is the receiver: the object of `x.f()`, or the implicit
         // `this` of an unqualified member function call, which no token spells.
         auto arguments = std::vector<call_argument>(call.children.size());
         const auto& callee = call.children.front();
         if (candidates.receiver) {
             const auto* object = &callee.children.front();
-            while (object->kind == expression_kind::group && object->children.size() == 1) {
+            // `(x).f()`, or `(move x).f()`.
+            while ((object->kind == expression_kind::group ||
+                    object->kind == expression_kind::argument) && object->children.size() == 1) {
                 object = &object->children.front();
             }
             arguments[0] = {object, bound_object(text, *object, point, paths),
@@ -326,18 +580,50 @@ private:
             arguments[0] = {nullptr, {type, {}}, {{{type, {}}, callee.first}}};
         }
         for (auto index = std::size_t{1}; index < call.children.size(); ++index) {
-            const auto* node = &call.children[index];
-            if (node->kind == expression_kind::argument && !node->children.empty()) {
-                node = &node->children.front();
-            }
-            arguments[index] = {node, bound_object(text, *node, point, paths),
-                                mentions_in(mentions, *node)};
+            arguments[index] = argument_of(text, call.children[index], mentions, paths, point);
         }
+        check_arguments(source, candidates, arguments, span);
+    }
+
+    [[nodiscard]] auto argument_of(const expression_text& text, const expression& item,
+                                   const std::vector<argument_mention>& mentions,
+                                   const member_paths& paths, scope_point point) const
+        -> call_argument {
+        const auto* node = &item;
+        if (node->kind == expression_kind::argument && !node->children.empty()) {
+            node = &node->children.front();
+        }
+        return {node, bound_object(text, *node, point, paths), mentions_in(mentions, *node)};
+    }
+
+    // The constructor call of the list `(a, b)`, or of the single value `value`.
+    auto check_list(const parsed_expression& source, const expression& value,
+                    const call_candidates& candidates,
+                    const std::vector<argument_mention>& mentions, const member_paths& paths,
+                    scope_point point, source_span span) -> void {
+        if (candidates.functions.empty()) return;
+        const auto list = value.kind == expression_kind::group && value.children.size() != 1;
+        auto arguments = std::vector<call_argument>(1);
+        for (auto index = std::size_t{0}; index < (list ? value.children.size() : 1); ++index) {
+            arguments.push_back(argument_of(source.tree(), list ? value.children[index] : value,
+                                            mentions, paths, point));
+        }
+        check_arguments(source, candidates, arguments, span);
+    }
+
+    // Reports an argument passed `inout`, `out` or `move` that another
+    // argument also mentions.
+    auto check_arguments(const parsed_expression& source, const call_candidates& candidates,
+                         const std::vector<call_argument>& arguments, source_span span) -> void {
+        // Whether every candidate passes the argument `index` as `passing`, or
+        // for `inout`, as any of `inout`, `out` and `move`, which may change it.
         const auto passed = [&](std::size_t index, passing_style passing) {
             return !candidates.unseen_function &&
                 candidates.all_bind(index, [&](const parameter& found) {
                     return found.passing == passing ||
-                        (passing == passing_style::inout && found.passing == passing_style::out);
+                        (passing == passing_style::inout &&
+                         (found.passing == passing_style::out ||
+                          found.passing == passing_style::move));
                 });
         };
         for (auto later = std::size_t{1}; later < arguments.size(); ++later) {
@@ -355,7 +641,8 @@ private:
                     return std::nullopt;
                 };
                 const auto word = [&](std::size_t index) {
-                    return passed(index, passing_style::out) ? "out" : "inout";
+                    return passed(index, passing_style::out) ? "out"
+                        : passed(index, passing_style::move) ? "move" : "inout";
                 };
                 if (const auto token = conflict(earlier, later)) {
                     report(source, arguments[earlier].binds, word(earlier), *token, span);

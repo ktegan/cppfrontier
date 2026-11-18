@@ -6,7 +6,9 @@
 #include <algorithm>
 #include <cstddef>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "cpp1_expression_renderer.hpp"
@@ -341,6 +343,52 @@ auto for_each_mention(const expression_text& text, const Visit& visit,
         bound.resize(depth);
     };
     walk(walk, text.root, context{compile_time, expanded});
+}
+
+// The subject of the pattern test in `text` that binds `name` (experiment
+// `condition-bindings`), and whether it binds it by `as`, or null.
+inline auto bound_subject(const expression_text& text, const expression& node,
+                          std::string_view name) -> std::pair<const expression*, bool> {
+    if (node.kind == expression_kind::pattern_test) {
+        const auto parts = inspect_alternative_of(text.tokens, node.children[1]);
+        if (parts.binding != nullptr && text.tokens[parts.binding->first].text == name) {
+            return {&node.children[0], true};
+        }
+        if (parts.destructuring != nullptr &&
+            std::any_of(parts.destructuring->children.begin(),
+                        parts.destructuring->children.end(), [&](const expression& item) {
+                            return text.tokens[item.first].text == name;
+                        })) {
+            return {&node.children[0], false};
+        }
+    }
+    for (const auto& child : node.children) {
+        if (const auto found = bound_subject(text, child, name); found.first != nullptr) {
+            return found;
+        }
+    }
+    return {nullptr, false};
+}
+
+// The condition of the `if` or `while` statement `value`, or null.
+inline auto condition_of(const statement& value) -> const parsed_expression* {
+    if (const auto* form = std::get_if<statement::if_form>(&value.form)) return &form->condition;
+    if (const auto* form = std::get_if<statement::loop_form>(&value.form)) return &form->condition;
+    return nullptr;
+}
+
+// The initializer `value as T` of the let-else declaration `value`
+// (experiment `let-else`), or null.
+inline auto let_else_initializer(const statement& value) -> const parsed_expression* {
+    if (const auto* form = std::get_if<statement::declaration_form>(&value.form);
+        form && form->is_let_else && form->declaration) {
+        return &form->declaration->initializer;
+    }
+    if (const auto* form = std::get_if<statement::destructuring_form>(&value.form);
+        form && form->is_let_else) {
+        return &form->initializer;
+    }
+    return nullptr;
 }
 
 }

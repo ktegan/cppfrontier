@@ -376,3 +376,216 @@ TEST_CASE("a call of a function that a Cpp1 line may overload is not checked",
     CHECK(violations(translate(source)).size() == 1);
     CHECK(violations(translate("int two(int&, int);\n" + source)).empty());
 }
+
+TEST_CASE("a name that refers to an object is that object", "[experiments][exclusivity][hunt]") {
+    const auto result = translate(std::string{callees} +
+        "app: (inout v: std::vector<int>, x: int) = { v.push_back(x); }\n"  // 5
+        "P: @struct type = { x: int = 0; y: int = 0; }\n"                    // 6
+        "main: () = {\n"                                                     // 7
+        "    x := 1;\n"                                                      // 8
+        "    y := 2;\n"                                                      // 9
+        "    (inout q := x) { add(q, x); }\n"                                // 10
+        "    (q := x) { add(x, q); }\n"                                      // 11
+        "    (copy q := x) { add(x, q); }\n"                                 // 12
+        "    (q := y) { add(x, q); }\n"                                      // 13
+        "    (q: int = (x)) { add(x, q); }\n"                                // 14
+        "    p: P = ();\n"                                                   // 15
+        "    (inout q := p) { add(q.x, p.y); add(q.x, p.x); }\n"             // 16
+        "    (inout q := p.x) { add(q, p.y); add(q, p.x); }\n"               // 17
+        "    v: std::vector<int> = (1, 2);\n"                                // 18
+        "    for v do (e) { app(v, e); }\n"                                  // 19
+        "    for v do (inout e) { add(e, v[0]); }\n"                         // 20
+        "    for v do (copy e) { app(v, e); }\n"                             // 21
+        "    w: std::vector<P> = ();\n"                                      // 22
+        "    (inout e := w[0]) { add(e.x, w[1].y); }\n"                      // 23
+        "    r: cpp1_ref<int> = x;\n"                                        // 24
+        "    add(r, x);\n"                                                   // 25
+        "    (inout a := x) { (inout b := a) { add(b, x); } }\n"             // 26
+        "    for w do (inout e) { add(e.x, e.y); add(e.x, e.x); }\n"         // 27
+        "    (inout e := w[0]) { add(e.x, e.y); }\n"                         // 28
+        "    for w do (inout e) { for w do (f) { add(e.x, f.y); } }\n"       // 29
+        "}\n");
+    const auto found = violations(result);
+    for (const auto& issue : found) INFO(issue.span.begin.line << ":" << issue.span.begin.column);
+    CHECK(at(result, 10, 29));
+    CHECK(at(result, 11, 23));
+    CHECK(at(result, 16, 46));
+    CHECK(at(result, 17, 44));
+    CHECK(at(result, 19, 27));
+    CHECK(at(result, 20, 33));
+    CHECK(at(result, 23, 34));
+    CHECK(at(result, 25, 12));
+    CHECK(at(result, 26, 46));
+    // Distinct parts of one element are disjoint; two elements may be one.
+    CHECK(at(result, 27, 50));
+    CHECK(at(result, 29, 50));
+    CHECK(found.size() == 11);
+    REQUIRE_FALSE(found.empty());
+    CHECK(found.front().message ==
+          "'x' is passed inout and also used by another argument of the same call");
+}
+
+TEST_CASE("an object passed move cannot be used by another argument",
+          "[experiments][exclusivity][hunt]") {
+    const auto result = translate(
+        "mv: (move a: std::vector<int>, b: std::vector<int>) = { c := a; _ = b; }\n"   // 1
+        "mv2: (move a: std::vector<int>, move b: std::vector<int>) = { _ = a; }\n"     // 2
+        "T: type = {\n"                                                                // 3
+        "    public m: std::vector<int> = ();\n"                                       // 4
+        "    consume: (move this, k: std::vector<int>) = { _ = k; }\n"                 // 5
+        "}\n"                                                                          // 6
+        "main: () = {\n"                                                               // 7
+        "    v: std::vector<int> = (1, 2);\n"                                          // 8
+        "    w: std::vector<int> = (1, 2);\n"                                          // 9
+        "    mv(move v, v);\n"                                                         // 10
+        "    mv(move v, w);\n"                                                         // 11
+        "    mv2(move v, move v);\n"                                                   // 12
+        "    t: T = ();\n"                                                             // 13
+        "    (move t).consume(t.m);\n"                                                 // 14
+        "}\n");
+    const auto found = violations(result);
+    for (const auto& issue : found) INFO(issue.span.begin.line << ":" << issue.span.begin.column);
+    CHECK(at(result, 10, 16));
+    CHECK(at(result, 12, 22));
+    CHECK(at(result, 14, 22));
+    CHECK(found.size() == 3);
+    REQUIRE_FALSE(found.empty());
+    CHECK(found.front().message ==
+          "'v' is passed move and also used by another argument of the same call");
+}
+
+TEST_CASE("a default argument is checked", "[experiments][exclusivity][hunt]") {
+    const auto result = translate(
+        "addr: (inout a: int, b: int) -> int = { a += b; return a; }\n"  // 1
+        "gl: int = 1;\n"                                                  // 2
+        "T: type = {\n"                                                   // 3
+        "    f: (this, a: int = addr(gl, gl)) = { _ = a; }\n"             // 4
+        "    s: (a: int = addr(gl, 1)) = { _ = a; }\n"                    // 5
+        "}\n"                                                             // 6
+        "g: (a: int = addr(gl, gl)) = { _ = a; }\n"                       // 7
+        "main: () = {\n"                                                  // 8
+        "    l := :(a: int = addr(gl, gl)) = { _ = a; };\n"               // 9
+        "    l();\n"                                                      // 10
+        "}\n");
+    const auto found = violations(result);
+    for (const auto& issue : found) INFO(issue.span.begin.line << ":" << issue.span.begin.column);
+    CHECK(at(result, 4, 33));
+    CHECK(at(result, 7, 23));
+    CHECK(at(result, 9, 30));
+    CHECK(found.size() == 3);
+}
+
+TEST_CASE("a constructor call of a list is checked", "[experiments][exclusivity][hunt]") {
+    const auto result = translate(
+        "T: type = {\n"                                                             // 1
+        "    public v: int = 0;\n"                                                  // 2
+        "    operator=: (out this, inout a: int, b: int) = { a += b; v = a; }\n"   // 3
+        "}\n"                                                                       // 4
+        "gx: int = 1;\n"                                                            // 5
+        "U: type = { public t: T = (gx, gx); }\n"                                   // 6
+        "gt: T = (gx, gx);\n"                                                       // 7
+        "main: () = {\n"                                                            // 8
+        "    x := 1;\n"                                                             // 9
+        "    y := 2;\n"                                                             // 10
+        "    t1: T = (x, x);\n"                                                     // 11
+        "    t2 := :T = (x, x);\n"                                                  // 12
+        "    (q: T = (x, x)) { _ = q.v; }\n"                                        // 13
+        "    t3: T = (x, y);\n"                                                     // 14
+        "    _ = t1.v + t2.v + t3.v;\n"                                             // 15
+        "}\n");
+    const auto found = violations(result);
+    for (const auto& issue : found) INFO(issue.span.begin.line << ":" << issue.span.begin.column);
+    CHECK(at(result, 6, 32));
+    CHECK(at(result, 7, 14));
+    CHECK(at(result, 11, 17));
+    CHECK(at(result, 12, 20));
+    CHECK(at(result, 13, 17));
+    CHECK(found.size() == 5);
+}
+
+TEST_CASE("a qualified name is a use of the object it names", "[experiments][exclusivity][hunt]") {
+    const auto result = translate(
+        "add: (inout a: int, b: int) = { a += b; }\n"                             // 1
+        "g: int = 0;\n"                                                           // 2
+        "N: namespace = {\n"                                                      // 3
+        "    h: int = 0;\n"                                                       // 4
+        "    f: () = { add(h, N::h); add(h, g); }\n"                              // 5
+        "}\n"                                                                     // 6
+        "T: type = {\n"                                                           // 7
+        "    public m: int = 0;\n"                                                // 8
+        "    s: int = 0;\n"                                                       // 9
+        "    k: (inout this) = { add(T::s, s); add(m, T::m); add(m, T::s); }\n"   // 10
+        "}\n"                                                                     // 11
+        "main: () = {\n"                                                          // 12
+        "    add(N::h, N::h);\n"                                                  // 13
+        "    add(::g, g);\n"                                                      // 14
+        "    add(::g, sizeof(::g));\n"                                            // 15
+        "    add(N::h, g);\n"                                                     // 16
+        "}\n");
+    const auto found = violations(result);
+    for (const auto& issue : found) INFO(issue.span.begin.line << ":" << issue.span.begin.column);
+    CHECK(at(result, 5, 22));
+    CHECK(at(result, 10, 35));
+    CHECK(at(result, 10, 46));
+    CHECK(at(result, 13, 15));
+    CHECK(at(result, 14, 14));
+    CHECK(found.size() == 5);
+}
+
+TEST_CASE("a let-else name and a pattern test's binding refer into their value",
+          "[experiments][exclusivity][hunt]") {
+    auto options = cppfrontier::translation_options{};
+    for (const auto* name : {"exclusivity", "let-else", "condition-bindings"}) {
+        REQUIRE(options.experiments.enable(name));
+    }
+    const auto result = cppfrontier::translator{}.translate_source(
+        "#include <variant>\n"                                                      // 1
+        "setv: (inout a: std::variant<int, double>, b: int) = { a = 2.5 + b; }\n"   // 2
+        "add: (inout a: int, b: int) = { a += b; }\n"                               // 3
+        "f: (inout v: std::variant<int, double>) -> int = {\n"                      // 4
+        "    w: std::variant<int, double> = 1;\n"                                   // 5
+        "    n := v as int else { return 0; }\n"                                    // 6
+        "    setv(v, n);\n"                                                         // 7
+        "    setv(w, n);\n"                                                         // 8
+        "    if v is int as m { setv(v, m); }\n"                                    // 9
+        "    if w is int as k { setv(v, k); add(k, k); }\n"                         // 10
+        "    return 1;\n"                                                           // 11
+        "}\n", options);
+    const auto found = violations(result);
+    for (const auto& issue : found) INFO(issue.span.begin.line << ":" << issue.span.begin.column);
+    CHECK(at(result, 7, 13));
+    CHECK(at(result, 9, 32));
+    CHECK(at(result, 10, 43));
+    CHECK(found.size() == 3);
+}
+
+TEST_CASE("a function's contracts are checked", "[experiments][exclusivity][hunt]") {
+    const auto result = translate(
+        "chk: (inout a: int, b: int) -> bool = { a += b; return a > 0; }\n"        // 1
+        "f: (inout x: int) pre(chk(x, x)) post(chk(x, x$)) = { x += 1; }\n"        // 2
+        "g: (inout x: int) -> (r: int) post(chk(r, r)) = { r = x; }\n"             // 3
+        "h: (inout x: int) pre<unevaluated>(chk(x, x)) = { x += 1; }\n");          // 4
+    const auto found = violations(result);
+    for (const auto& issue : found) INFO(issue.span.begin.line << ":" << issue.span.begin.column);
+    CHECK(at(result, 2, 30));
+    CHECK(at(result, 3, 43));
+    CHECK(found.size() == 2);
+}
+
+TEST_CASE("a name an inspect alternative binds refers into the subject",
+          "[experiments][exclusivity][hunt]") {
+    const auto result = translate(
+        "#include <variant>\n"                                                      // 1
+        "V: type == std::variant<int, double>;\n"                                   // 2
+        "setv: (inout a: V, b: int) -> int = { a = 2.5; return b; }\n"              // 3
+        "f: (inout v: V, inout w: V) -> int = {\n"                                  // 4
+        "    x := inspect v -> int { is int as m = setv(v, m); is _ = 0; };\n"      // 5
+        "    y := inspect v -> int { is int as m = setv(w, m); is _ = 0; };\n"      // 6
+        "    z := inspect v -> int { is int as m if m > 0 = setv(v, sizeof(m)); is _ = 0; };\n"
+        "    return x + y + z;\n"
+        "}\n", true, "patterns");
+    const auto found = violations(result);
+    for (const auto& issue : found) INFO(issue.span.begin.line << ":" << issue.span.begin.column);
+    CHECK(at(result, 5, 51));
+    CHECK(found.size() == 1);
+}
