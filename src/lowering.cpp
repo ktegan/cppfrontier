@@ -3305,10 +3305,15 @@ auto is_base_pack(const ir_declaration::member_initializer& base) -> bool {
     return base.is_base && base.member.ends_with("...");
 }
 
-// The base type of a member initializer, `Ts` for a pack of bases.
-auto render_base_type(const ir_declaration::member_initializer& base) -> std::string {
-    return render_cpp1_type(is_base_pack(base) ? base.member.substr(0, base.member.size() - 3)
-                                               : base.member);
+// The base type of a member initializer, `Ts` for a pack of bases. Its member
+// templates of a dependent scope take `template`, but not `typename`.
+auto render_base_type(const ir_declaration::member_initializer& base,
+                      const cpp1_expression_options& options) -> std::string {
+    auto type = parse_dependent_type(
+        is_base_pack(base) ? base.member.substr(0, base.member.size() - 3) : base.member,
+        options.scopes, options.point);
+    type.is_dependent = false;
+    return render_cpp1_type(type);
 }
 
 // The value of a member initializer; for a pack of bases, `Ts... = ts...;`
@@ -3331,7 +3336,7 @@ auto render_base_from_that(const ir_declaration::member_initializer& base,
     const auto moves = base.move_that ||
         (base.source && render_cpp1_expression(parsed_expression{base.value}, options)
                             .find("cpp2::move(that)") != std::string::npos);
-    return "static_cast<" + render_base_type(base) + (moves ? "&&" : " const&") + ">(that)";
+    return "static_cast<" + render_base_type(base, options) + (moves ? "&&" : " const&") + ">(that)";
 }
 
 // An expression statement's text as in a function body, without its semicolon.
@@ -3483,7 +3488,7 @@ auto render_member_initializers(const ir_declaration& declaration,
         if (source != nullptr) options.last_uses = &uses;
         // A pack of bases is initialized as `Ts{ts}...`.
         const auto value = initializer_value(initializer);
-        const auto name = initializer.is_base ? render_base_type(initializer)
+        const auto name = initializer.is_base ? render_base_type(initializer, expression_options)
                                               : render_name(initializer.member);
         const auto expansion = is_base_pack(initializer) ? "..." : "";
         const auto from_that = initializer.is_base && is_that_value(initializer.value);
@@ -4192,12 +4197,12 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             const auto value = assignment.is_base && is_that_value(assignment.value)
                 ? render_base_from_that(assignment, options)
                 : assignment.is_base && is_list
-                ? render_base_type(assignment) +
+                ? render_base_type(assignment, options) +
                     render_object_initializer(text, options)
                 : assignment.is_base && is_braced_initializer(text)
                 ? render_object_initializer(text, options)
                 : render_cpp1_expression(text, options);
-            const auto call = render_base_type(assignment) + "::operator=(" + value + ")";
+            const auto call = render_base_type(assignment, options) + "::operator=(" + value + ")";
             // A pack of bases is assigned by a fold, `(Ts::operator=(ts), ...)`.
             that_assignments += is_base_pack(assignment) ? "(" + call + ", ...); "
                 : assignment.is_base ? call + "; "

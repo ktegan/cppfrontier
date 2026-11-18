@@ -421,7 +421,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   type parameter or a nested type of an enclosing template (`nest<int>`
   for a nested template), or whose scope
   has template arguments that mention one, is dependent and lowers with `typename` (and `template` before a later
-  templated component). Template arguments are not marked, since Cpp2 does
+  templated component); a base, in the base list and a constructor's member
+  initializers, takes only `template`, `outer<T>::template inner<int>`. Template arguments are not marked, since Cpp2 does
   not say whether `T::x` there is a type or a value; the `type` marker
   decides. A marked name that is not qualified, `type T` or `type int`,
   lowers without `typename`, which Cpp1 allows only before a qualified name.
