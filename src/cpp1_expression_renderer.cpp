@@ -688,10 +688,20 @@ private:
         const auto& objects = *current_lazy_objects;
         if (std::none_of(objects.begin(), objects.end(), named)) return false;
         if (options_.scopes == nullptr || !options_.point.valid()) return true;
+        // A qualifier's template arguments, as in `box<int>::table`, are skipped.
         auto qualified = value.text;
-        for (auto at = index; at >= 2 && token(at - 1) == "::" &&
-             (*tokens_)[at - 2].kind == expression_token_kind::identifier; at -= 2) {
-            qualified = (*tokens_)[at - 2].text + "::" + qualified;
+        for (auto at = index; at >= 2 && token(at - 1) == "::";) {
+            auto before = at - 2;
+            for (auto depth = 0; before > 0 && (depth > 0 || token(before) == ">" ||
+                                                token(before) == ">>");) {
+                const auto text = token(before);
+                depth += text == ">" ? 1 : text == ">>" ? 2 : text == "<" ? -1 : 0;
+                --before;
+                if (depth == 0) break;
+            }
+            if ((*tokens_)[before].kind != expression_token_kind::identifier) break;
+            qualified = (*tokens_)[before].text + "::" + qualified;
+            at = before;
         }
         // Also through a using-declaration.
         const auto* found = options_.scopes->lookup(qualified, options_.point);
