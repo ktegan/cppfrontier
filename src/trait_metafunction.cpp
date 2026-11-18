@@ -651,8 +651,10 @@ auto check_trait_uses(ir_program& program, const trait_table& traits,
                 continue;
             }
             if (const auto [checked, names] = archetypes(declaration); !checked.empty()) {
+                // A space keeps `operator<` apart from the template argument list.
                 declaration.trailing_cpp1 = "static_assert((static_cast<void>(&" +
-                    declaration.name + "<" + checked + ">), true), \"the body of " +
+                    declaration.name + (declaration.name.ends_with('<') ? " <" : "<") + checked +
+                    ">), true), \"the body of " +
                     declaration.name + " is checked against " + names + "\");";
             }
         }
