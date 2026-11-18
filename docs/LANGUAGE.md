@@ -175,7 +175,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `invalid-namespace-alias`, in every scope, as is a namespace alias
   that names itself through namespace aliases. As in Cpp1, the name of a
   using-directive or a namespace alias finds only a namespace, so a data
-  member, function or type of that name does not hide the namespace. `using M::_;` may precede the definition of `M`: a
+  member, function or type of that name does not hide the namespace, and a
+  using-directive also nominates the namespaces that the one it names
+  nominates, its anonymous namespace included. `using M::_;` may precede the definition of `M`: a
   namespace that a using-directive or a namespace alias names is declared
   first, and a namespace alias named earlier in its namespace is declared
   before that use, as a constant is. A namespace-scope using-directive

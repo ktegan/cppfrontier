@@ -1,0 +1,36 @@
+// Source: namespaces.md "using"; Cpp1 [namespace.udir]: a using-directive is
+// transitive, so `using M::_;` also nominates the namespaces that `M`
+// nominates, by its own using-directives and its anonymous namespace. A
+// call's overload set holds their functions too, so a last use passed to
+// `grow` may call a `move` overload there and is not `inout-last-use`, and
+// `make_optional` may call `std::make_optional`, which `M` nominates.
+#include <iostream>
+#include <optional>
+#include <string>
+
+T: @value type = { public s: std::string = "a"; }
+P: namespace = {
+    grow: (move t: T) = { std::cout << "moved " << t.s << "\n"; }
+}
+M: namespace = {
+    grow: (inout t: T) = { t.s += "b"; }
+    make_optional: (inout t: T) -> int = { t.s += "c"; return 1; }
+    using P::_;
+    using std::_;
+    _: namespace = {
+        grow: (t: T, n: int) = { std::cout << t.s << n << "\n"; }
+    }
+}
+N: namespace = {
+    using M::_;
+    use: () = {
+        t: T = ();
+        grow(t);
+        grow(t, 1);
+        grow(t);
+        u: T = ();
+        o := make_optional(u);
+        std::cout << o.value().s << "\n";
+    }
+}
+main: () = { N::use(); }

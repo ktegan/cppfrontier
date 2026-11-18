@@ -534,6 +534,7 @@ auto scope_model::unqualified(std::string_view name, scope_point point, finds ki
     // namespace that contains both the directive and the namespace it names,
     // so a local hides them.
     auto nominated = std::vector<std::size_t>{};
+    auto seen = std::unordered_set<std::size_t>{};
     const auto encloses = [&](std::size_t outer, std::size_t inner) {
         for (; inner != none; inner = scopes_[inner].parent) {
             if (inner == outer) return true;
@@ -554,14 +555,25 @@ auto scope_model::unqualified(std::string_view name, scope_point point, finds ki
         if (found != nullptr && (set == nullptr || !is_namespace)) return found;
         for (const auto& directive : scopes_[scope].using_namespaces) {
             if ((!ordered(scope) || directive.ordinal <= ordinal) && directive.named != none) {
+                // As in Cpp1, so are the namespaces that a nominated one nominates.
+                if (!seen.insert(directive.named).second) continue;
                 nominated.push_back(directive.named);
+                for (auto index = nominated.size() - 1; index < nominated.size(); ++index) {
+                    for (const auto& inner : scopes_[nominated[index]].using_namespaces) {
+                        if (inner.named != none && seen.insert(inner.named).second) {
+                            nominated.push_back(inner.named);
+                        }
+                    }
+                }
             }
         }
         if (!is_namespace) continue;
         // The overload set also holds the names of the namespaces nominated here.
         for (const auto named : nominated) {
             if (!encloses(scope, named)) continue;
-            if (const auto* member = find_member(named, name, kind, depth)) {
+            const auto* member = find_in(named, none, name, kind, depth);
+            if (member == nullptr) member = find_in_bases(named, name, kind, depth);
+            if (member != nullptr) {
                 if (found == nullptr) found = member;
                 if (set == nullptr) return found;
                 add(*member, member->scope);
@@ -813,13 +825,27 @@ auto scope_model::in_unseen_base(std::string_view name, scope_point point) const
 }
 
 auto scope_model::nominates_unseen(std::string_view name, scope_point point) const -> bool {
+    // Whether the namespace `named` nominates, itself or through the namespaces
+    // it nominates, one that is not declared here.
+    const auto unseen_in = [&](std::size_t named) {
+        auto searched = std::vector<std::size_t>{named};
+        auto seen = std::unordered_set<std::size_t>{named};
+        for (auto index = std::size_t{0}; index < searched.size(); ++index) {
+            for (const auto& inner : scopes_[searched[index]].using_namespaces) {
+                if (inner.named == none) return true;
+                if (seen.insert(inner.named).second) searched.push_back(inner.named);
+            }
+        }
+        return false;
+    };
     for (auto scope = point.scope, ordinal = point.ordinal; point.valid() && scope != none;
          ordinal = scopes_[scope].anchor, scope = scopes_[scope].parent) {
         const auto found = find_in(scope, ordinal, name, finds::any, 0) != nullptr ||
             find_in_bases(scope, name, finds::any, 0) != nullptr;
         if (found && scopes_[scope].kind != scope_kind::namespace_scope) return false;
         for (const auto& directive : scopes_[scope].using_namespaces) {
-            if ((!ordered(scope) || directive.ordinal <= ordinal) && directive.named == none) {
+            if ((!ordered(scope) || directive.ordinal <= ordinal) &&
+                (directive.named == none || unseen_in(directive.named))) {
                 return true;
             }
         }
