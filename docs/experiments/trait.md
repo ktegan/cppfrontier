@@ -220,7 +220,8 @@ than `forward`, and no default argument. A function without `->` returns
 - A namespace-scope function template whose template parameters are all
   trait-constrained, with no `requires` clause, no overloads and no
   deduced (`_`) or variadic parameters, is instantiated with the
-  archetypes.
+  archetypes. Its overloads include those in another block of a reopened
+  namespace.
 - `dyn_Trait` holds any type satisfying the trait that is
   `std::copy_constructible`, since it copies by cloning; a move-only type is
   rejected at the conversion. It moves cheaply and has the trait's functions.
@@ -262,6 +263,7 @@ Tests: [`trait.cpp2`](../../tests/ports/experiments/trait.cpp2),
 [`trait_function_names.cpp2`](../../tests/ports/experiments/trait_function_names.cpp2),
 [`trait_parameter_passing.cpp2`](../../tests/ports/experiments/trait_parameter_passing.cpp2),
 [`trait_dyn_overloads.cpp2`](../../tests/ports/experiments/trait_dyn_overloads.cpp2),
+[`trait_reopened_overloads.cpp2`](../../tests/ports/experiments/trait_reopened_overloads.cpp2),
 [`trait_function_error.cpp2`](../../tests/ports/experiments/trait_function_error.cpp2),
 [`trait_generated_name_error.cpp2`](../../tests/ports/experiments/trait_generated_name_error.cpp2),
 [`trait_scope_error.cpp2`](../../tests/ports/experiments/trait_scope_error.cpp2),

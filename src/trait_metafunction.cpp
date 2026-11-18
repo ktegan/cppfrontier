@@ -604,13 +604,13 @@ auto check_trait_uses(ir_program& program, const trait_table& traits,
                         }
                     });
             }
-            const auto overloads = std::count_if(declarations.begin(), declarations.end(),
-                [&](const ir_declaration& other) {
-                    return other.kind == declaration_kind::function && other.name == declaration.name;
-                });
             if (declaration.kind != declaration_kind::function || declaration.is_type_member ||
-                declaration.template_parameters.empty() || !declaration.requires_clause.empty() ||
-                overloads != 1) {
+                declaration.template_parameters.empty() || !declaration.requires_clause.empty()) {
+                continue;
+            }
+            // Its overloads, also in another block of a reopened namespace.
+            if (scopes.lookup_overloads(declaration.name, scopes.outside(declaration.symbol))
+                    .size() != 1) {
                 continue;
             }
             if (const auto [checked, names] = archetypes(declaration); !checked.empty()) {
