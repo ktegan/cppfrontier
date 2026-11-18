@@ -164,7 +164,8 @@ while in.good() {
   a destructuring binding the element of a `std::pair` or `std::tuple`. A
   name of any other deduced type, such as `n := args.ssize()`, is not
   followed.
-- A move is an explicit `move x` argument. Cpp2's implicit moves at a
+- A move is an explicit `move x` argument, or `move xs...`, which moves
+  each element of the pack `xs`. Cpp2's implicit moves at a
   definite last use need no check.
 - `x = value` and an `out x` argument make `x` usable again.
 - At a join of paths, a name moved on every incoming path is moved, and on

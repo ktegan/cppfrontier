@@ -1409,10 +1409,11 @@ auto is_tuple_pattern(const expression& node) -> bool {
 }
 
 auto is_list_group(const std::vector<expression_token>& tokens, const expression& node) -> bool {
-    return node.kind == expression_kind::group &&
-        (node.children.size() != 1 ||
-         (node.children.front().kind == expression_kind::postfix &&
-          tokens[node.children.front().op].text == "..."));
+    if (node.kind != expression_kind::group) return false;
+    if (node.children.size() != 1) return true;
+    // An expansion ends its item, as in `(xs...)`, `(-xs...)` and `(xs + 1 ...)`.
+    const auto& item = node.children.front();
+    return item.last > item.first && tokens[item.last - 1].text == "...";
 }
 
 auto inspect_alternative_of(const std::vector<expression_token>& tokens,

@@ -1,8 +1,10 @@
 // Source: functions.md "Loops" and common.md "Lists and commas": a range
 // `for` iterates a list, and `(xs...)` is a list of the pack's elements, as
-// it is in an initializer, so `for (xs...) do (x)` iterates the pack. Cpp2
-// has no comma operator, so `(x)` alone is grouping. Exercises a function
-// template, a generic function expression and a `next` clause.
+// it is in an initializer, so `for (xs...) do (x)` iterates the pack. An
+// expansion ends its list item, so `(-xs...)` and `(xs * 2 ...)` iterate
+// `-xs` and `xs * 2` for each element. Cpp2 has no comma operator, so `(x)`
+// alone is grouping. Exercises a function template, a generic function
+// expression and a `next` clause.
 #include <iostream>
 #include <string>
 
@@ -12,8 +14,17 @@ sum: (xs...: int) -> int = {
     return total;
 }
 
+items: (xs...: int) = {
+    for (-xs...) do (x) std::cout << x << " ";
+    for (xs * 2 ...) do (x) std::cout << x << " ";
+    for (xs as long...) do (x) std::cout << x << " ";
+    for (xs..., 0) do (x) std::cout << x << " ";
+    std::cout << "\n";
+}
+
 main: () = {
     std::cout << sum(1, 2, 3, 4) << " " << sum(7) << "\n";
+    items(1, 2);
     join := :(parts...: std::string) -> std::string = {
         result: std::string = "";
         count := 0;

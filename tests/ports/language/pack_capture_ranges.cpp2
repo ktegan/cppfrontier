@@ -1,0 +1,30 @@
+// Source: expressions.md "Captures" and functions.md "Loops": a capture of a
+// pack, `xs$...` or `(xs + 1)$...`, captures each element, and a function
+// expression iterates it as a list, `for (xs$...)`, also of a whole item,
+// `for (-xs$...)`, initializes a list from it, and counts it in an inspect
+// subject, `sizeof...(xs$)`.
+#include <iostream>
+#include <vector>
+a: (xs...: int) -> int = {
+    f := :() -> int = { r := 0; for (xs$...) do (x) r += x; return r; };
+    return f();
+}
+b: (xs...: int) -> int = {
+    f := :() -> int = { r := 0; for ((xs + 1)$...) do (x) r += x; return r; };
+    return f();
+}
+c: (xs...: int) -> std::size_t = {
+    f := :() -> std::size_t = { v: std::vector<int> = (xs$...); return v.size(); };
+    return f();
+}
+d: (xs...: int) -> int = {
+    f := :() -> int = inspect sizeof...(xs$) -> int { is 2 = (0 + ... + xs$); is _ = -1; };
+    return f();
+}
+e: (xs...: int) -> int = {
+    f := :() -> int = { r := 0; for (-xs$...) do (x) r += x; return r; };
+    return f();
+}
+main: () = {
+    std::cout << a(1, 2) << b(1, 2) << c(1, 2, 3) << d(4, 5) << d(1) << e(1, 2) << "\n";
+}

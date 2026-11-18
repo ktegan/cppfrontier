@@ -155,6 +155,12 @@ auto begins_cpp2_declaration(std::string_view text, const experiment_set& experi
         while (position < text.size() && is_identifier_character(text[position])) ++position;
     }
     skip_blanks();
+    // `xs...: int`, a pack, which the parser diagnoses outside parameters; no
+    // Cpp1 line outside brackets begins with a name, `...` and a `:`.
+    if (name != "operator" && text.substr(position, 3) == "...") {
+        position += 3;
+        skip_blanks();
+    }
     if (position >= text.size() || text[position] != ':' ||
         (position + 1 < text.size() && text[position + 1] == ':')) {
         return false;
