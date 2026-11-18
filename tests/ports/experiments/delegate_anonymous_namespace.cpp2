@@ -1,0 +1,28 @@
+// Experiment delegate (docs/EXPERIMENTS.md): the member's type is looked up
+// as a name is, so one in an anonymous namespace (`_`) is found from the
+// enclosing namespace, and a forwarded signature names its types and default
+// values from the global namespace without the anonymous namespace, which
+// has no name.
+// flags: -experiment=delegate
+#include <iostream>
+
+lib: namespace = {
+    _: namespace = {
+        Amount: @value type = { public v: int = 2; }
+        limit: int == 5;
+        Counter: type = {
+            public total: (this, a: Amount) -> int = a.v * 10;
+            public make: (this, x: int = limit) -> Amount = { r: Amount = (); r.v = x; return r; }
+        }
+    }
+    Wrapper: @delegate<c> type = { c: Counter = (); }
+}
+app: namespace = {
+    Outer: @delegate<w> type = { w: lib::Counter = (); }
+}
+
+main: () = {
+    w: lib::Wrapper = ();
+    o: app::Outer = ();
+    std::cout << w.total(lib::Amount()) << " " << w.make().v << " " << o.make(3).v << "\n";
+}

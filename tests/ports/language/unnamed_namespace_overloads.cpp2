@@ -1,0 +1,35 @@
+// Source: upstream's to_cpp1.h ("_" is the anonymous namespace); Cpp1
+// [namespace.unnamed]. Unqualified lookup in a namespace finds the functions
+// of an anonymous namespace in it beside its own, so a last use passed to
+// `grow` may call the `move` overload there and is not `inout-last-use`.
+// Qualified lookup `N::grow` finds only N's own `grow`.
+#include <iostream>
+#include <string>
+
+T: @value type = { public s: std::string = "a"; }
+N: namespace = {
+    grow: (inout t: T) = { t.s += "b"; }
+    _: namespace = {
+        grow: (move t: T) = { std::cout << "moved " << t.s << "\n"; }
+    }
+    use: () = {
+        t: T = ();
+        grow(t);
+        std::cout << t.s << "\n";
+        grow(t);
+    }
+}
+N: namespace = {
+    _: namespace = {
+        grow: (t: T, n: int) = { std::cout << t.s << n << "\n"; }
+    }
+    more: () = {
+        t: T = ();
+        N::grow(t);
+        grow(t, 2);
+    }
+}
+main: () = {
+    N::use();
+    N::more();
+}

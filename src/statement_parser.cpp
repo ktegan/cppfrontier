@@ -889,7 +889,8 @@ auto block_parser::flush() -> void {
                 missing_alias_value(alias->value_begin, alias->is_type_alias ? "type" : "value")) {
                 return;
             }
-            if (alias->is_type_alias && tokens[prefix.name].text == "_") {
+            if ((alias->is_type_alias || alias->is_namespace_alias) &&
+                tokens[prefix.name].text == "_") {
                 context.add_wildcard_name_diagnostic(tokens[prefix.name].span);
             }
             const auto statement_end = index > 0 && tokens[index - 1].text == ";" ?
