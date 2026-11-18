@@ -1,0 +1,22 @@
+// Source: LANGUAGE.md definite last use: the operand of a postfix `&`, `++`
+// or `--` is not moved from, also where it refers into a name through an
+// `as` cast or a call, since an rvalue there has no address.
+B: type = { public v: int = 1; operator=: (out this) = {} operator=: (out this, that) = { v = that.v; } }
+D: type = { this: B = (); operator=: (out this) = {} operator=: (out this, that) = { B = that; } }
+f: (p: *B) = std::cout << p*.v;
+g: (p: *int) = std::cout << p*;
+main: () = {
+    d: D = ();
+    f((d as B)&);
+    o: std::optional<int> = 2;
+    g((o as int)&);
+    o2: std::optional<int> = 3;
+    g(o2.value()&);
+    t: std::tuple<int, int> = (4, 5);
+    g(std::get<0>(t)&);
+    o3: std::optional<int> = 5;
+    g(o3*&);
+    o4: std::optional<int> = 6;
+    o4.value()++;
+    std::cout << "\n";
+}

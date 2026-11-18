@@ -971,6 +971,10 @@ these differences.
   (functions.md: "a single use of that name"), so `f(x, x)`,
   `x.substr(x.size())` and `v[v[0]]` move nothing. Upstream moves the
   textually last mention unless a binary operator separates them.
+- No mention in the operand of a postfix `&`, `++` or `--` is moved, since
+  the operand may refer into it, as `o.value()&` and `std::get<0>(t)&` do.
+  Upstream moves the mentions in a call of the operand, which then has no
+  address.
 - A mention in a compile-time context (`sizeof`, `sizeof...`, `alignof`,
   `decltype`, `noexcept`, a requires-expression or a template argument list) is
   not a use and is never moved; upstream moves inside it, as in
