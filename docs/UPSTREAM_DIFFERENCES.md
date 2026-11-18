@@ -683,7 +683,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   (`named_return_overloads` port). Upstream declares `f_ret` for each, which
   does not compile unless their result types are the same. A result type skips a name that its scope declares, so
   `f` beside a function `f_ret` returns `f_ret_2` (`named_return_name_taken`
-  port); upstream declares `f_ret` beside it.
+  port); upstream declares `f_ret` beside it. A namespace shares these names
+  with its anonymous namespaces, whose names its lookup finds
+  (`named_return_anonymous_namespace` port); upstream emits an `f_ret` in
+  each, which lookup finds as ambiguous.
 - A member function's result struct that names a type incomplete where the
   function is declared, its own type or an enclosing one, also in a template
   argument (`split: (this) -> (left: Range, right: std::optional<Range>)`),
