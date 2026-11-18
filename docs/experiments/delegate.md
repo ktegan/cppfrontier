@@ -175,7 +175,8 @@ Any others name functions of the member's type.
 - `delegate-unknown-member`: no member is named, or the type has no data
   member of that name.
 - `delegate-unknown-type`: the member's type is not declared in this
-  translation unit.
+  translation unit, or is a trait's `dyn_` type, which the
+  [`trait`](trait.md) experiment generates after the metafunctions run.
 - `delegate-template-type`: the member's type is a template, or is nested
   in a template that does not enclose the type.
 - `delegate-unknown-function`: a selected name is not a function of the
@@ -199,4 +200,5 @@ Tests:
 [`delegate_chain.cpp2`](../../tests/ports/experiments/delegate_chain.cpp2),
 [`delegate_error.cpp2`](../../tests/ports/experiments/delegate_error.cpp2),
 [`delegate_nested_in_template_error.cpp2`](../../tests/ports/experiments/delegate_nested_in_template_error.cpp2),
+[`trait_delegate_error.cpp2`](../../tests/ports/experiments/trait_delegate_error.cpp2),
 [`experiment_delegate_test.cpp`](../../tests/unit/experiment_delegate_test.cpp).
