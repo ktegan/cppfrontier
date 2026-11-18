@@ -514,3 +514,18 @@ TEST_CASE("an inspect with a syntax error in an alternative is not reported as m
     REQUIRE(result.diagnostics.size() == 1);
     CHECK(result.diagnostics.front().span.begin.line == 7);
 }
+
+TEST_CASE("patterns: an alternative naming the sum type itself covers every case",
+          "[experiments][patterns][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "E: @adt type = { A: (x: int); B: (); }\n"
+        "Light: @enum type = { red; green; }\n"
+        "f: (e: E) -> int = inspect e -> int { is E::A = 1; is E = 2; };\n"
+        "g: (l: Light) -> int = inspect l -> int { is (Light::red) = 1; is Light = 2; };\n"
+        "h: (e: E) -> int = inspect e -> int { is E::A = 1; };\n",
+        patterns_options());
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics[0].code == "inspect-not-exhaustive");
+    CHECK(result.diagnostics[0].span.begin.line == 5);
+}
