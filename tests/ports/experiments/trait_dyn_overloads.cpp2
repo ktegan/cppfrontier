@@ -1,0 +1,30 @@
+// Experiment trait: dyn_Ov calls the overload its own qualifiers select, so
+// a const dyn_Ov reaches the 'this' overload of a function that also has an
+// 'inout this' one; a parameter may have a function pointer type.
+// flags: -experiment=trait
+#include <iostream>
+#include <string>
+Ov: @trait type = {
+    get: (this) -> std::string;
+    get: (inout this) -> std::string;
+    apply: (this, g: *(x: int) -> int) -> int;
+    apply: (this, g: *(x: int) -> int, k: int) -> int;
+}
+A: @impl<Ov> @value type = {
+    get: (this) -> std::string = "const";
+    get: (inout this) -> std::string = "mutable";
+    apply: (this, g: *(x: int) -> int) -> int = g(3);
+    apply: (this, g: *(x: int) -> int, k: int) -> int = g(k);
+}
+dbl: (x: int) -> int = x * 2;
+read: <T: Ov> (x: T) -> std::string = x.get() + " " + std::to_string(x.apply(dbl&));
+edit: <T: Ov> (inout x: T) -> std::string = x.get() + " " + std::to_string(x.apply(dbl&, 5));
+main: () = {
+    a: A = ();
+    d: dyn_Ov = a;
+    std::cout << read(a) << ", " << edit(a) << "\n";
+    std::cout << read(d) << ", " << edit(d) << "\n";
+    c: const dyn_Ov = a;
+    std::cout << c.get() << "\n";
+    _ = a; _ = d;
+}

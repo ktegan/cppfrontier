@@ -1,8 +1,13 @@
-// Experiment trait: a declaration cannot take a name the trait generates.
+// Experiment trait: a declaration cannot take a name the trait generates,
+// also in another block of a reopened namespace.
 // flags: -experiment=trait
 // expect-error: the trait 'Shape' declares 'dyn_Shape'; rename this declaration
 // expect-error: the trait 'Shape' declares 'Shape_archetype'; rename this declaration
+// expect-error: the trait 'Area' declares 'Area_calls'; rename this declaration
 Shape: @trait type = { area: (this) -> double; }
 dyn_Shape: type = { }
 Shape_archetype: type = { }
+N: namespace = { Area: @trait type = { area: (this) -> double; } }
+N: namespace = { Area_calls: type = { } }
+M: namespace = { dyn_Area: type = { } }
 main: () = { }

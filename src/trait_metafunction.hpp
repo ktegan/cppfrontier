@@ -42,10 +42,13 @@ struct trait_table final {
                                std::vector<diagnostic>& diagnostics) -> surrounding_declarations;
 
 // `@impl<Trait>` on a type, or `@impl<Trait, Type>` on an empty marker type: a
-// trailing `static_assert(Trait<Type>)`. Returns whether `type` is a marker,
-// which gets no generated members.
-auto apply_impl(const ir_program& program, ir_declaration& type, const trait_table& traits,
-                const experiment_set& experiments, std::vector<diagnostic>& diagnostics) -> bool;
+// trailing `static_assert(Trait<Type>)`. A marker names `Type` by its member
+// alias `__cpp2_type`, so that `Type` is looked up in the marker's scope.
+// `in_template` is whether a template encloses `type`. Returns whether `type`
+// is a marker, which gets no other generated members.
+auto apply_impl(ir_program& program, ir_declaration& type, bool in_template,
+                const trait_table& traits, const experiment_set& experiments,
+                std::vector<diagnostic>& diagnostics) -> bool;
 
 // `@given<Trait, Type>`: `type`, declared in `parent` (null at file scope),
 // holds the trait's functions for `Type`, each taking the instance first.

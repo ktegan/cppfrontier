@@ -1,6 +1,9 @@
 #include "trait_metafunction.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cctype>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -41,7 +44,7 @@ struct trait_function final {
     struct parameter final {
         passing_style passing = passing_style::in;
         std::string type;
-        // As a Cpp1 parameter of a requires-expression.
+        // Its Cpp1 declaration as a parameter of a requires-expression.
         std::string cpp1;
     };
     std::string name;
@@ -152,9 +155,13 @@ auto trait_functions(const ir_declaration& type, std::vector<diagnostic>& diagno
             failed = true;
             continue;
         }
-        if (!member.template_parameters.empty() || member.name == "operator=") {
+        // `operator+` or another operator function.
+        const auto is_operator = member.name.starts_with("operator") &&
+            member.name.size() > 8 && member.name[8] != '_' &&
+            std::isalnum(static_cast<unsigned char>(member.name[8])) == 0;
+        if (!member.template_parameters.empty() || is_operator) {
             error(member.span, "trait-function-form",
-                  "a trait function cannot be a template or an operator=");
+                  "a trait function cannot be a template or an operator function");
             failed = true;
             continue;
         }
@@ -189,13 +196,13 @@ auto trait_functions(const ir_declaration& type, std::vector<diagnostic>& diagno
                       "a trait function parameter cannot have a default argument");
                 failed = true;
             }
-            const auto cpp1 = render_cpp1_type(parameter.type);
             const auto by_reference = parameter.passing == passing_style::inout ||
                 parameter.passing == passing_style::out ||
                 parameter.type.kind == type_kind::constant;
+            const auto declarator = std::string{parameter.passing == passing_style::move ? "&& "
+                : by_reference ? "& " : "const& "} + argument_name(function.parameters.size());
             function.parameters.push_back({parameter.passing, parameter.type.text,
-                parameter.passing == passing_style::move ? cpp1 + "&&"
-                : by_reference ? cpp1 + "&" : cpp1 + " const&"});
+                render_cpp1_type_declaration(parameter.type, declarator)});
         }
         functions.push_back(std::move(function));
     }
@@ -207,8 +214,9 @@ auto trait_functions(const ir_declaration& type, std::vector<diagnostic>& diagno
     return functions;
 }
 
-// `Trait_calls: <T> type`, defined after every function declaration, so that
-// a function given for `T` is visible to it wherever it is declared. Its
+// `Trait_calls: <T> type`, which, as its constexpr function names the trait's
+// functions, is defined after the Cpp2 functions of those names are declared,
+// so that a function given for `T` is visible to it. Its
 // `__cpp2_satisfied()` is whether `T` has each trait function, as a member or
 // as a free function UFCS reaches, and each `__cpp2_call_f` calls the function `f`.
 // With `type_operators`, a return type in a template argument is marked a
@@ -220,9 +228,7 @@ auto render_calls(const std::string& name, const std::vector<trait_function>& fu
     for (const auto& function : functions) {
         auto parameters = std::string{"__cpp2_T"} + (function.is_inout ? "& " : " const& ") +
             "__cpp2_self";
-        for (auto index = std::size_t{0}; index < function.parameters.size(); ++index) {
-            parameters += ", " + function.parameters[index].cpp1 + " " + argument_name(index);
-        }
+        for (const auto& parameter : function.parameters) parameters += ", " + parameter.cpp1;
         const auto call = "__cpp2_self." + function.name + "(" + argument_list(function) + ")";
         // A forwarded result is an lvalue, const unless `this` is `inout`, as a
         // member function returning `forward` returns it.
@@ -274,8 +280,11 @@ auto render_dyn(const std::string& name, const std::vector<trait_function>& func
         model += "        " + function.name + ": " + signature(function, "override ", true) +
             body(function, name + "_calls<__cpp2_T>::__cpp2_call_" + function.name + "(__cpp2_value" +
                                (arguments.empty() ? "" : ", " + arguments) + ")");
+        // `unique_ptr` does not propagate `const`, so a `this` function calls
+        // through a const reference to reach the interface's `this` overload.
+        const auto target = function.is_inout ? "__cpp2_self*" : "std::as_const(__cpp2_self*)";
         forwarders += "    " + function.name + ": " + signature(function, "", true) +
-            body(function, "__cpp2_self*." + function.name + "(" + arguments + ")");
+            body(function, std::string{target} + "." + function.name + "(" + arguments + ")");
     }
     return dyn + ": type = {\n"
         "    __cpp2_interface: @interface type = {\n"
@@ -378,16 +387,20 @@ auto apply_trait(ir_program& program, ir_declaration& type, const ir_declaration
     const auto functions = trait_functions(type, diagnostics);
     if (!functions) return {};
     auto collides = false;
-    const auto& siblings = parent == nullptr ? program.declarations : parent->members;
-    for (const auto& name : {type.name + "_calls", type.name + "_archetype", "dyn_" + type.name}) {
-        for (const auto& sibling : siblings) {
-            if (sibling.name != name) continue;
-            add_error(diagnostics, sibling.span, "trait-generated-name",
-                      "the trait '" + type.name + "' declares '" + name +
-                      "'; rename this declaration");
-            collides = true;
+    // The declarations of the trait's scope, also in another block of a
+    // reopened namespace.
+    const auto scope = scope_name(program, type.symbol);
+    const auto names = std::array{type.name + "_calls", type.name + "_archetype", "dyn_" + type.name};
+    ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
+        const auto name = std::ranges::find(names, declaration.name);
+        if (name == names.end() || declaration.is_generated ||
+            scope_name(program, declaration.symbol) != scope) {
+            return;
         }
-    }
+        add_error(diagnostics, declaration.span, "trait-generated-name",
+                  "the trait '" + type.name + "' declares '" + *name + "'; rename this declaration");
+        collides = true;
+    });
     if (collides) return {};
     const auto calls = render_calls(type.name, *functions, experiments.enabled("type-operators"));
     auto before = parse_declarations(calls, parent, type, program, experiments, diagnostics);
@@ -399,7 +412,6 @@ auto apply_trait(ir_program& program, ir_declaration& type, const ir_declaration
         render_archetype(type.name, *functions) + render_dyn(type.name, *functions), parent,
         type, program, experiments, diagnostics);
     if (before.size() != 1 || concept_declaration.size() != 1 || after.size() != 2) return {};
-    before.front().is_defined_last = true;
     // The trait becomes the concept, keeping its symbol.
     auto& generated = concept_declaration.front();
     for (auto& symbol : program.symbols) {
@@ -424,8 +436,9 @@ static auto unescaped_arguments(const ir_declaration& type, std::string_view met
     return result;
 }
 
-auto apply_impl(const ir_program& program, ir_declaration& type, const trait_table& traits,
-                const experiment_set& experiments, std::vector<diagnostic>& diagnostics) -> bool {
+auto apply_impl(ir_program& program, ir_declaration& type, bool in_template,
+                const trait_table& traits, const experiment_set& experiments,
+                std::vector<diagnostic>& diagnostics) -> bool {
     const auto arguments = unescaped_arguments(type, "impl");
     const auto error = [&](std::string code, std::string message) {
         add_error(diagnostics, type.span, std::move(code), std::move(message));
@@ -436,8 +449,9 @@ auto apply_impl(const ir_program& program, ir_declaration& type, const trait_tab
         return false;
     }
     const auto is_marker = arguments.size() == 2;
-    if (!type.template_parameters.empty()) {
-        error("impl-template-type", "a template type cannot be checked against a trait");
+    if (in_template || !type.template_parameters.empty()) {
+        error("impl-template-type",
+              "a template type, or a type in a template, cannot be checked against a trait");
         return is_marker;
     }
     if (is_marker &&
@@ -452,12 +466,19 @@ auto apply_impl(const ir_program& program, ir_declaration& type, const trait_tab
         error("impl-not-trait", "'" + arguments[0] + "' does not name a trait");
         return is_marker;
     }
+    if (is_marker) {
+        auto parsed = parse_generated_members(
+            "__cpp2_type: type == " + metaclass_arguments_of(type, "impl")->back() + ";", type,
+            program, type.span, experiments);
+        if (!parsed.error.empty()) {
+            error("impl-arguments", "'" + arguments[1] + "' is not a type: " + parsed.error);
+            return true;
+        }
+        std::ranges::move(parsed.members, std::back_inserter(type.members));
+    }
     type.trailing_cpp1 = "static_assert(" + trait->qualified_name + "<" +
-        (is_marker ? render_cpp1_type(parse_type(arguments[1], {},
-                                                 {experiments.enabled("type-operators")}))
-                   : qualified_name(program, type.symbol)) +
-        ">, \"" + (is_marker ? arguments[1] : type.name) + " does not satisfy " + trait->name +
-        "\");";
+        qualified_name(program, type.symbol) + (is_marker ? "::__cpp2_type" : "") + ">, \"" +
+        (is_marker ? arguments[1] : type.name) + " does not satisfy " + trait->name + "\");";
     return is_marker;
 }
 
@@ -548,14 +569,30 @@ auto check_trait_uses(ir_program& program, const trait_table& traits,
         const auto found = traits.traits.find(entry->symbol);
         return found == traits.traits.end() ? nullptr : &found->second;
     };
-    const auto check = [&](const type_id& type, const source_span& span, scope_point point) {
-        if (const auto* trait = trait_at(type, point)) {
-            diagnostics.push_back({"trait-as-type", diagnostic_severity::error,
-                                   type.span.begin.line != 0 ? type.span : span,
+    // A trait named as `type` or as a type within it, as in `*Shape` or
+    // `std::vector<Shape>`, but not as the constraint of `_ is Shape` or in
+    // the value `Shape<C>`. A diagnostic is at the innermost source span
+    // around the trait, `span` where the types have none.
+    const auto check_type = [&](const auto& self, const type_id& type, source_span span,
+                                scope_point point) -> void {
+        if (type.span.begin.line != 0) span = type.span;
+        const auto* trait = type.components.empty() || !type.components.back().has_arguments
+            ? trait_at(type, point) : nullptr;
+        if (trait != nullptr) {
+            diagnostics.push_back({"trait-as-type", diagnostic_severity::error, span,
                                    "'" + type.text + "' is a trait, not a type; use 'dyn_" +
                                    trait->name + "' for a value of any type satisfying it, or "
                                    "constrain a template parameter with it"});
+            return;
         }
+        if (type.kind == type_kind::deduced) return;
+        for (const auto& component : type.components) {
+            for (const auto& argument : component.arguments) self(self, argument, span, point);
+        }
+        for (const auto& child : type.children) self(self, child, span, point);
+    };
+    const auto check = [&](const type_id& type, const source_span& span, scope_point point) {
+        check_type(check_type, type, span, point);
     };
     // The qualified and the plain names of the archetypes of the traits
     // constraining every template parameter of `function`, when no parameter
@@ -579,6 +616,12 @@ auto check_trait_uses(ir_program& program, const trait_table& traits,
         for (auto& declaration : declarations) {
             if (declaration.is_generated) continue;
             self(self, declaration.members);
+            if (declaration.kind == declaration_kind::type && !declaration.alias.empty()) {
+                const auto at = declaration.alias_begin
+                    ? source_span{*declaration.alias_begin, declaration.span.end}
+                    : declaration.span;
+                check(parse_type(declaration.alias, at), at, scopes.outside(declaration.symbol));
+            }
             if (declaration.kind != declaration_kind::function &&
                 declaration.kind != declaration_kind::object) {
                 continue;
@@ -598,18 +641,20 @@ auto check_trait_uses(ir_program& program, const trait_table& traits,
                         }
                     });
             }
-            const auto overloads = std::count_if(declarations.begin(), declarations.end(),
-                [&](const ir_declaration& other) {
-                    return other.kind == declaration_kind::function && other.name == declaration.name;
-                });
             if (declaration.kind != declaration_kind::function || declaration.is_type_member ||
-                declaration.template_parameters.empty() || !declaration.requires_clause.empty() ||
-                overloads != 1) {
+                declaration.template_parameters.empty() || !declaration.requires_clause.empty()) {
+                continue;
+            }
+            // Its overloads, also in another block of a reopened namespace.
+            if (scopes.lookup_overloads(declaration.name, scopes.outside(declaration.symbol))
+                    .size() != 1) {
                 continue;
             }
             if (const auto [checked, names] = archetypes(declaration); !checked.empty()) {
+                // A space keeps `operator<` apart from the template argument list.
                 declaration.trailing_cpp1 = "static_assert((static_cast<void>(&" +
-                    declaration.name + "<" + checked + ">), true), \"the body of " +
+                    declaration.name + (declaration.name.ends_with('<') ? " <" : "<") + checked +
+                    ">), true), \"the body of " +
                     declaration.name + " is checked against " + names + "\");";
             }
         }

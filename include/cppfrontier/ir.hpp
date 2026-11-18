@@ -133,9 +133,6 @@ struct ir_declaration final : declaration_signature {
     // An `operator++` or `operator--` of a type not declared here, which may
     // not be copyable, so its postfix form is a template that requires that.
     bool postfix_if_copyable = false;
-    // A generated type defined after every other type definition and function
-    // declaration, so that its definition sees functions declared anywhere.
-    bool is_defined_last = false;
 };
 
 // The body statements of a function by id, to find the leading statement

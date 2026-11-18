@@ -150,9 +150,11 @@ entry here is the reference for its exact rules and implementation.
   `f(x)`); `Trait_archetype` has exactly the trait's functions; and
   `dyn_Trait` is a type-erased value holding any type that satisfies the
   trait, through an inner `@interface` and a model template that calls each
-  function through `Trait_calls`. `Trait_calls` is defined after every other
-  type definition and function declaration (`ir_declaration::is_defined_last`),
-  so it sees types and functions declared anywhere. A trait function returns
+  function through `Trait_calls`. `Trait_calls` is an ordinary generated type,
+  defined after the Cpp2 functions it names are declared, so it sees a
+  function given anywhere, and before the declarations that name the trait's
+  concept, so a constrained type template such as `Box<Circle>` may be named
+  in a signature, a data member or a namespace-scope object. A trait function returns
   void (a non-void implementation's result is discarded), `-> T` or
   `-> forward T`, and has no default arguments, contracts, or `forward` or
   deduced parameters. A declaration named like a generated one in the
@@ -163,8 +165,9 @@ entry here is the reference for its exact rules and implementation.
   its body is checked against the trait. These checks are trailing Cpp1 text
   (`ir_declaration::trailing_cpp1`), emitted after every function definition,
   since Cpp2 has no namespace-scope `static_assert`. Traits are resolved by
-  name lookup where `@impl` and `@given` name them, and a trait used as the
-  type of an object, parameter or return value is `trait-as-type`. Touches
+  name lookup where `@impl` and `@given` name them, and a trait used as a
+  type, or within one, of an object, parameter, return value or type alias is
+  `trait-as-type`. Touches
   `src/trait_metafunction.cpp`, `src/reflection.cpp` and `src/lowering.cpp`.
 - [`given`](experiments/given.md) (none; builds on `trait`): metafunction `@given`.
   `G: @given<Trait, Type> type = { f: (x: Type, ...) = ...; }` implements a
