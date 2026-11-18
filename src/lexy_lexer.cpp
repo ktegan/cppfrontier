@@ -511,6 +511,14 @@ auto anonymous_object_name(source_position position) -> std::string {
     return "auto_" + std::to_string(position.line) + "_" + std::to_string(position.column);
 }
 
+auto file_name_tag(std::string_view path) -> std::string {
+    auto result = std::string{path.substr(path.find_last_of("/\\") + 1)};
+    for (auto& value : result) {
+        if (!std::isalnum(static_cast<unsigned char>(value))) value = '_';
+    }
+    return result;
+}
+
 auto tokenize(const source_text& source, std::uint32_t begin_line,
               std::uint32_t end_line_exclusive, std::vector<diagnostic>* diagnostics)
     -> token_list {

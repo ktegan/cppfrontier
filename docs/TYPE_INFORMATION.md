@@ -37,8 +37,9 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   which Cpp1 rejects, rather than reported as `inout-last-use`.
 - A last use of an object of a header's type is `CPP2_FORWARD(x)`.
 - An overload of a header's function `f` with named return values, in the
-  same namespace, returns `f_ret` too, which redefines the header's `f_ret`
-  and does not compile; numbering it `f_ret_2` needs the header's overloads.
+  same namespace, returns an `f_ret` too, which is ambiguous with the
+  header's and does not compile; numbering it `f_ret_2` needs the header's
+  overloads.
 - Experiments: a header's `lazy` objects are not read through `.value()`, so
   a use of one does not compile; an `inspect` of a header's `@sealed` or
   `@adt` type needs `is _`; and `try-operator` does not see through a

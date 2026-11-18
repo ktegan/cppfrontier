@@ -691,6 +691,12 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   with its anonymous namespaces, whose names its lookup finds
   (`named_return_anonymous_namespace` port); upstream emits an `f_ret` in
   each, which lookup finds as ambiguous.
+- A namespace function's result struct is in an inline namespace named
+  after its file (`inline namespace cpp2_returns_main_cpp2 { struct f_ret
+  {...}; }`), so the structs of functions of one name in two translation
+  units are distinct types (`named_return_link` port). Upstream declares
+  `struct f_ret` in each, two definitions of one class, whose inline
+  destructors the linker merges.
 - A member function's result struct that names a type incomplete where the
   function is declared, its own type or an enclosing one, also in a template
   argument (`split: (this) -> (left: Range, right: std::optional<Range>)`),

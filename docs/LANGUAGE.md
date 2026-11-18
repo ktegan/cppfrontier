@@ -804,7 +804,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   or type, `f_ret_2`, `f_ret_3`, and so on, skipping a name that the
   namespace or type declares (a function `f_ret` beside `f`). A namespace
   shares these names with the anonymous namespaces in it, whose names its
-  lookup also finds. A member
+  lookup also finds. A namespace function's struct is declared in an inline
+  namespace named after its file, `cpp2_returns_main_cpp2` for `main.cpp2`,
+  so that the `f_ret` structs of two translation units are distinct types. A member
   function's named return values may have its own type, an enclosing type or
   a later nested type, also in a template argument, as in
   `split: (this) -> (left: Range, right: std::optional<Range>)`. Of the operators, `operator()`,

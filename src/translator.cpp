@@ -6,7 +6,6 @@
 #include <limits>
 #include <cctype>
 #include <cstdint>
-#include <filesystem>
 #include <future>
 #include <mutex>
 #include <stdexcept>
@@ -378,12 +377,8 @@ translation_result translator::translate_source(const std::string& source_data,
     // A namespace-scope object named `_` is also named after its file, so that
     // those of a header and of a file that includes it, or of two translation
     // units, are distinct.
-    if (const auto file = std::filesystem::path{result.options.source_path}.filename().string();
-        !file.empty()) {
-        auto tag = std::string{"auto_"};
-        for (const auto value : file) {
-            tag += std::isalnum(static_cast<unsigned char>(value)) ? value : '_';
-        }
+    if (const auto file = file_name_tag(result.options.source_path); !file.empty()) {
+        const auto tag = "auto_" + file;
         const auto rename = [&](const auto& self, std::vector<ir_declaration>& declarations) -> void {
             for (auto& declaration : declarations) {
                 if (declaration.kind == declaration_kind::namespace_node) {
