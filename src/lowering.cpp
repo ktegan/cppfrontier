@@ -934,7 +934,10 @@ auto render_typed_initializer(const parsed_expression& text, const type_id& type
     -> std::string {
     auto value = render_initializer(text, options);
     if (!value.single) return std::string{spelling} + value.text;
-    if (initializes_through_braced(type, text, options)) return braced_call(type, value.text);
+    if (!text.empty() && value_initializes_through_braced(type, text.tree().tokens,
+            single_expression(text.tree()), options.scopes, options.point)) {
+        return braced_call(type, value.text);
+    }
     return std::string{spelling} + "{" + value.text + "}";
 }
 

@@ -1631,14 +1631,15 @@ public:
 //  `T{x}` for one value `x`, except that an `x` that is already a `T`, or of
 //  a class derived from `T`, is copied or moved: `T{x}` would take it as the
 //  one element of an initializer_list constructor, as
-//  `std::vector<std::any>{v}` does. A reference `T` binds an lvalue; a
-//  temporary would not outlive the call
+//  `std::vector<std::any>{v}` does. An lvalue reference `T` binds an
+//  lvalue, since a temporary would not outlive the call, and an rvalue
+//  reference binds `x`, as GCC's `T{x}` does not
 //
 template<typename T, typename X>
 constexpr auto braced(X&& x) -> T
 {
     if constexpr (std::is_reference_v<T>) {
-        static_assert(std::is_lvalue_reference_v<X>,
+        static_assert(std::is_lvalue_reference_v<X> || std::is_rvalue_reference_v<T>,
             "a reference initialized from a temporary would dangle");
         return CPP2_FORWARD(x);
     }
