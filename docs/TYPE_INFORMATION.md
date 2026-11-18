@@ -263,7 +263,9 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   `-> forward_ref _` reject returns into locals and `copy`/`move`/`in`
   parameters. `return s[0];` for a local `std::span` is rejected though the
   element outlives the function, and a pointer to a local reached through
-  `p*` is accepted. `-> forward _` and expression bodies emit
+  `p*` is accepted, as is a deduced statement or range parameter bound to a
+  temporary, `(e := x + 1)` or `for make() do (e)`, which is taken to refer
+  into what its initializer or range names. `-> forward _` and expression bodies emit
   `static_assert(!std::is_reference_v<decltype(expr)>)` for a return into a
   local or a `copy` or `move` parameter, so the Cpp1 compiler decides.
 - **Comparison return types** are checked by spelling: `==` to `>=` return

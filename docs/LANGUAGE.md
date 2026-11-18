@@ -803,8 +803,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   dereference. So `return s.x;` refers into
   `s`, and `return it*.second*;` does not refer into `it`. A statement or
   range parameter refers into what its initializer or range refers into, so
-  in `for v do (e)` and `(e := v)` it is `v`; a `copy` one, and a catch
-  parameter, which names the exception object, is a local.
+  in `for v do (e)` and `(e := v)` it is `v`; a `copy` one, one constructed
+  from a list, `(e: T = (args))`, and a catch parameter, which names the
+  exception object, are locals. A typed `in` one, `(e: int = v)`, is
+  `cpp2::impl::in<T>`, which may be a copy, so it is a local to a reference
+  return, as an `in` parameter is.
 - **Forwarding returns.** A reference return may not refer into an object the
   function owns: a local or a `copy` or `move` parameter, but never `this`,
   which is the caller's object. A `-> forward T` or

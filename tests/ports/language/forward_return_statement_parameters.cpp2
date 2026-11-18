@@ -1,0 +1,20 @@
+// Source: functions.md `-> forward T` and `-> forward _`. A deduced `in`
+// statement or range parameter and an `inout` one are references into their
+// initializer or range, which a reference return may return; `-> forward _`
+// returns a typed `in` one, which may be a copy, by value
+// (`forward_return_typed_parameter_error` port).
+g: int = 1;
+s: std::string = "s";
+v: std::vector<int> = (1, 2);
+first: () -> forward const int = { (e := g) { return e; } }
+last: () -> forward const int = { for v do (e) { if e == 7 { return e; } } return g; }
+second: () -> forward int = { for v do (inout e: int) { if e == 2 { return e; } } return g; }
+global: () -> forward int = { (inout e: int = g) { return e; } }
+copied: () -> forward _ = { (e: int = g) { return e; } }
+named: () -> forward _ = { (e: std::string = s) { return e; } }
+main: () = {
+    global() = 5;
+    second() = 7;
+    std::cout << first() << last() << copied() << named() << "\n";
+    std::cout << std::is_reference_v<decltype(copied())> << std::is_reference_v<decltype(named())> << "\n";
+}

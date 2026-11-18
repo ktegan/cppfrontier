@@ -783,7 +783,8 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `pure2-forward-return-diagnostics-error.cpp2` included. It checks the leading name of any postfix chain, so it
   accepts `return (s).x;` and rejects `return it*.second;`. A statement or
   range parameter other than `copy` refers into what its initializer or
-  range does, and a `copy` one or a catch parameter is a local, so
+  range does, and a `copy` one, one constructed from a list or a catch
+  parameter is a local, as a typed `in` one is to a reference return, so
   `for v do (inout e) { return e; }` is accepted for an `inout v`; upstream
   rejects every local name, a statement or range parameter included.
   `this` is never owned, so `(this) -> forward T = this;` and `= this.m;`

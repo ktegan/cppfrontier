@@ -2307,7 +2307,8 @@ auto returned_name(const parsed_expression& text) -> std::string_view {
 
 // What a statement, range or catch parameter refers to: the initializer or
 // range it names, looked up at `at`, or nothing for one that is an object of
-// its own, a `copy` parameter or a caught exception.
+// its own, a `copy` parameter, one constructed from a list `(x: T = (args))`
+// or a caught exception.
 struct parameter_referent final {
     const parsed_expression* text = nullptr;
     scope_point at;
@@ -2320,7 +2321,8 @@ auto add_parameter_referents(const statement_list& statements, const scope_model
         const auto& statement = *statement_ptr;
         if (const auto* block = std::get_if<statement::block_form>(&statement.form)) {
             for (const auto& parameter : block->parameters) {
-                referents[&parameter.value] = parameter.value.passing == passing_style::copy
+                referents[&parameter.value] =
+                    parameter.value.passing == passing_style::copy || constructs_from_list(parameter)
                     ? parameter_referent{}
                     : parameter_referent{&parameter.initializer, scopes.at(parameter)};
             }
@@ -2342,8 +2344,9 @@ auto add_parameter_referents(const statement_list& statements, const scope_model
 // at `at`, refers into an object the function owns: a local or a `copy` or
 // `move` parameter, and, with `reference`, an `in` parameter, which may be
 // passed by value; `this` is always the caller's object. A statement, range
-// or catch parameter refers into what its referent does. An invalid `at` is
-// an expression body, which has no locals.
+// or catch parameter refers into what its referent does, except that, with
+// `reference`, a typed `in` one is owned, as `cpp2::impl::in<T>` may be a
+// copy. An invalid `at` is an expression body, which has no locals.
 auto refers_into_function(std::string_view name, const ir_declaration& function,
                           const scope_model& scopes, scope_point at, bool reference,
                           const parameter_referents& referents = {},
@@ -2361,8 +2364,11 @@ auto refers_into_function(std::string_view name, const ir_declaration& function,
     if (const auto referent = referents.find(found->declared_parameter);
         referent != referents.end()) {
         const auto& [text, point] = referent->second;
+        const auto& declared = *referent->first;
         // Each referent is followed once, so `(a := a)` ends.
         return text == nullptr ||
+            (reference && declared.passing == passing_style::in &&
+             !declared.type.core().is_wildcard()) ||
             (followed.insert(referent->first).second &&
              refers_into_function(returned_name(*text), function, scopes, point, reference,
                                   referents, std::move(followed)));
