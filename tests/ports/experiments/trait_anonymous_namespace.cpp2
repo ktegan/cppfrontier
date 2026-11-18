@@ -1,0 +1,32 @@
+// Experiment trait: a trait, an @impl type and a trait-constrained function
+// in an anonymous namespace (`_`), and an @impl claim from the enclosing
+// namespace. The generated checks name them from the global namespace
+// without the anonymous namespace, which has no name, as qualified lookup in
+// the enclosing namespace finds its names.
+// flags: -experiment=trait
+#include <iostream>
+
+geo: namespace = {
+    _: namespace = {
+        Shape: @trait type = { area: (this) -> double; }
+        Square: @impl<Shape> @value type = {
+            side: double = 2;
+            area: (this) -> double = side * side;
+        }
+        twice: <T: Shape> (x: T) -> double = x.area() * 2;
+    }
+    Rect_is_Shape: @impl<Shape, Rect> type = { }
+    Rect: @value type = {
+        w: double = 3;
+        area: (this) -> double = w;
+    }
+    sum: () -> double = { s: dyn_Shape = Rect(); return s.area() + twice(Square()); }
+}
+_: namespace = {
+    Named: @trait type = { name: (this) -> int; }
+}
+Seven: @impl<Named> @value type = { name: (this) -> int = 7; }
+
+main: () = {
+    std::cout << geo::twice(geo::Rect()) << " " << geo::sum() << " " << Seven().name() << "\n";
+}

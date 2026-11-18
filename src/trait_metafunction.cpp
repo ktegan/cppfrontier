@@ -23,11 +23,16 @@ auto add_error(std::vector<diagnostic>& diagnostics, const source_span& span, st
     diagnostics.push_back({std::move(code), diagnostic_severity::error, span, std::move(message)});
 }
 
-// `::a::b::name` for the symbol `id`.
-auto qualified_name(const ir_program& program, symbol_id id) -> std::string {
+// `::a::b::name` for the symbol `id`. When `spelled`, as Cpp1 code names it,
+// an anonymous namespace is skipped, since qualified lookup in the enclosing
+// namespace finds its names.
+auto qualified_name(const ir_program& program, symbol_id id, bool spelled = true) -> std::string {
     auto result = std::string{};
     for (const auto* found = find_symbol(program, id); found != nullptr;
          found = find_symbol(program, found->parent)) {
+        if (spelled && found->name == "_" && found->kind == declaration_kind::namespace_node) {
+            continue;
+        }
         result.insert(0, "::" + found->name);
     }
     return result;
@@ -36,7 +41,7 @@ auto qualified_name(const ir_program& program, symbol_id id) -> std::string {
 // The qualified name of the scope declaring the symbol `id`; empty at file scope.
 auto scope_name(const ir_program& program, symbol_id id) -> std::string {
     const auto* found = find_symbol(program, id);
-    return found == nullptr ? std::string{} : qualified_name(program, found->parent);
+    return found == nullptr ? std::string{} : qualified_name(program, found->parent, false);
 }
 
 // One function of a trait.
