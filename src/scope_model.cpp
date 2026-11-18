@@ -275,6 +275,10 @@ auto scope_model::add_declaration(const ir_declaration& declaration, std::size_t
         else {
             value.inner = add_scope(scope_kind::namespace_scope, scope, ordinal,
                                     {declaration.span}, generated);
+            // As in Cpp1, an anonymous namespace is nominated where it is declared.
+            if (declaration.name == "_") {
+                scopes_[scope].using_namespaces.push_back({ordinal, "_", value.inner});
+            }
         }
         break;
     case declaration_kind::type:

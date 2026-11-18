@@ -67,7 +67,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   takes any type, `:*int = p` and `:type T::x = v` included.
   `_` names only an object, an object alias or a namespace, which is
   anonymous: a function, type, type alias or concept named `_` is
-  `wildcard-name`.
+  `wildcard-name`. As in Cpp1, an anonymous namespace is nominated by its
+  enclosing namespace, so unqualified lookup there finds its names beside
+  the enclosing namespace's own, and qualified lookup only where the
+  enclosing namespace declares none.
 - **Own initializer.** An object, `==` constant, local or statement parameter
   whose initializer names itself, `g: int = g + 1;` or `k: int == k + 1;`, is
   `own-initializer` in every scope.
