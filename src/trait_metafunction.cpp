@@ -212,8 +212,9 @@ auto trait_functions(const ir_declaration& type, std::vector<diagnostic>& diagno
     return functions;
 }
 
-// `Trait_calls: <T> type`, defined after every function declaration, so that
-// a function given for `T` is visible to it wherever it is declared. Its
+// `Trait_calls: <T> type`, which, as its constexpr function names the trait's
+// functions, is defined after the Cpp2 functions of those names are declared,
+// so that a function given for `T` is visible to it. Its
 // `__cpp2_satisfied()` is whether `T` has each trait function, as a member or
 // as a free function UFCS reaches, and each `__cpp2_call_f` calls the function `f`.
 // With `type_operators`, a return type in a template argument is marked a
@@ -405,7 +406,6 @@ auto apply_trait(ir_program& program, ir_declaration& type, const ir_declaration
         render_archetype(type.name, *functions) + render_dyn(type.name, *functions), parent,
         type, program, experiments, diagnostics);
     if (before.size() != 1 || concept_declaration.size() != 1 || after.size() != 2) return {};
-    before.front().is_defined_last = true;
     // The trait becomes the concept, keeping its symbol.
     auto& generated = concept_declaration.front();
     for (auto& symbol : program.symbols) {

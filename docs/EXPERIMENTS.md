@@ -150,9 +150,11 @@ entry here is the reference for its exact rules and implementation.
   `f(x)`); `Trait_archetype` has exactly the trait's functions; and
   `dyn_Trait` is a type-erased value holding any type that satisfies the
   trait, through an inner `@interface` and a model template that calls each
-  function through `Trait_calls`. `Trait_calls` is defined after every other
-  type definition and function declaration (`ir_declaration::is_defined_last`),
-  so it sees types and functions declared anywhere. A trait function returns
+  function through `Trait_calls`. `Trait_calls` is an ordinary generated type,
+  defined after the Cpp2 functions it names are declared, so it sees a
+  function given anywhere, and before the declarations that name the trait's
+  concept, so a constrained type template such as `Box<Circle>` may be named
+  in a signature, a data member or a namespace-scope object. A trait function returns
   void (a non-void implementation's result is discarded), `-> T` or
   `-> forward T`, and has no default arguments, contracts, or `forward` or
   deduced parameters. A declaration named like a generated one in the

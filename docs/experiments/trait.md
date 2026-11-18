@@ -102,9 +102,9 @@ main: () = {
 
 The trait lowers to these Cpp2 declarations beside it
 (abridged). The concept asks `Shape_calls<T>` whether `T` has each
-function, `Shape_calls` is defined after every other declaration so that
-it sees functions declared anywhere, and `dyn_Shape` is an ordinary Cpp2
-type with an inner `@interface`:
+function, `Shape_calls` is defined after the declarations of the Cpp2
+functions it names, so that it sees one declared anywhere, and `dyn_Shape`
+is an ordinary Cpp2 type with an inner `@interface`:
 
 ```cpp
 Shape: <__cpp2_T> concept = Shape_calls<__cpp2_T>::__cpp2_satisfied();
@@ -213,6 +213,13 @@ than `forward`, and no default argument. A function without `->` returns
   is discarded. For `-> forward T`, the result is an lvalue that binds to
   `T const&`, or to `T&` for `inout this`, as a member function returning
   `forward T` returns.
+- The trait's concept may be checked wherever a type is complete, also in a
+  signature, a data member or a namespace-scope object, as for `Box<Circle>`
+  with `Box: <T: Shape> type`. A free function it reaches is a Cpp2
+  function declared anywhere, or, as for a Cpp2 concept, one in a Cpp1 line
+  before the trait. A Cpp2 free function named like a trait function whose
+  signature needs such a check, as `area: (h: Holder)` for a `Holder` holding
+  a `Box<Circle>`, is a cycle that the Cpp1 compiler reports.
 - `@impl<Trait>` on a type, or `@impl<Trait, Type>` on an empty marker
   type, checks `Trait<Type>` with a `static_assert`. The trait is found by
   name lookup, and the check is in Cpp1, so a failure is a Cpp1 compile
@@ -236,8 +243,8 @@ Diagnostics:
 - `trait-function-body`: a trait function has a body.
 - `trait-function-contract`: a trait function has a contract.
 - `trait-function-this`: a function without `this` or `inout this`.
-- `trait-function-form`: a function template or an operator function, such as `operator=` or
-  `operator+`.
+- `trait-function-form`: a function template or an operator function,
+  such as `operator=` or `operator+`.
 - `trait-deduced-return`: a deduced or named return; return `void`, or
   declare `-> T` or `-> forward T`.
 - `trait-generic-parameter`: a parameter without a declared type, a
@@ -266,6 +273,7 @@ Tests: [`trait.cpp2`](../../tests/ports/experiments/trait.cpp2),
 [`trait_parameter_passing.cpp2`](../../tests/ports/experiments/trait_parameter_passing.cpp2),
 [`trait_dyn_overloads.cpp2`](../../tests/ports/experiments/trait_dyn_overloads.cpp2),
 [`trait_reopened_overloads.cpp2`](../../tests/ports/experiments/trait_reopened_overloads.cpp2),
+[`trait_constrained_types.cpp2`](../../tests/ports/experiments/trait_constrained_types.cpp2),
 [`trait_function_error.cpp2`](../../tests/ports/experiments/trait_function_error.cpp2),
 [`trait_generated_name_error.cpp2`](../../tests/ports/experiments/trait_generated_name_error.cpp2),
 [`trait_scope_error.cpp2`](../../tests/ports/experiments/trait_scope_error.cpp2),

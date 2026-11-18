@@ -5329,9 +5329,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     for (const auto& include : generated_includes) output.add_include(include);
 
     // Phases follow upstream: type declarations, then type definitions and
-    // function declarations in source order, then function definitions. The
-    // types defined last follow the second phase, and trailing Cpp1 text the
-    // third.
+    // function declarations in source order, then function definitions.
+    // Trailing Cpp1 text follows the third.
     auto function_names = std::set<std::string>{};
     auto type_names = std::set<std::string>{};
     auto concept_names = std::set<std::string>{};
@@ -5803,8 +5802,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             return;
         }
         auto& end = type_ends[declaration.name];
-        end = std::max(end, declaration.is_defined_last
-            ? std::pair{UINT32_MAX, UINT32_MAX} : at(declaration.span.end));
+        end = std::max(end, at(declaration.span.end));
         auto held = complete_type_names(declaration);
         held.merge(template_head_names(declaration));
         held.merge(default_complete_names(declaration));
@@ -6111,7 +6109,6 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             for (const auto& member : declaration.members) self(self, member);
             return;
         }
-        if (declaration.is_defined_last) return;
         auto complete = std::set<std::string>{};
         auto aliases = std::vector<const ir_declaration*>{};
         // The functions defined after the aliases, which they cannot call.
@@ -7502,7 +7499,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             return late_concepts.contains(declaration.name)
                 ? render_declaration(declaration, expression_options) : line_text{};
         }
-        if (declaration.is_defined_last || constants_defined_late.contains(&declaration) ||
+        if (constants_defined_late.contains(&declaration) ||
             declared_at_definition.contains(&declaration)) {
             return {};
         }
@@ -8488,11 +8485,6 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             emit_chunks(std::move(chunks));
         }
     };
-    emit_selected([&](const ir_declaration& declaration) {
-        return declaration.is_defined_last
-            ? render_declaration(declaration, expression_options, member_mode::declaration)
-            : line_text{};
-    });
     // The definitions in source order, except that one naming a function
     // whose return type is deduced, or a constexpr function, defined later,
     // waits until after it, since Cpp1 cannot call the one, or evaluate the

@@ -95,11 +95,10 @@ TEST_CASE("@trait generates a concept, an archetype and a dyn type", "[experimen
           != std::string::npos);
     CHECK(cpp1.find("requires (__cpp2_T& __cpp2_self, double const& __cpp2_arg0) { "
                     "CPP2_UFCS_NONLOCAL(scale)(__cpp2_self, __cpp2_arg0); }") != std::string::npos);
-    // The requirements are defined after every other type definition and
-    // function declaration.
+    // The requirements are defined before the types that use the trait.
     const auto calls = cpp1.find("template<typename __cpp2_T> struct Shape_calls {");
     REQUIRE(calls != std::string::npos);
-    CHECK(cpp1.find("struct Square_is_Shape {") < calls);
+    CHECK(calls < cpp1.find("struct Square_is_Shape {"));
     CHECK(cpp1.find("struct Shape_archetype {\n#line 2\n[[nodiscard]] auto area() const& -> double;")
           != std::string::npos);
     CHECK(cpp1.find("template<Shape __cpp2_T> struct __cpp2_model : public __cpp2_interface {")
