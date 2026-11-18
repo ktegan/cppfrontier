@@ -139,7 +139,7 @@ then in each enclosing namespace outward, or an alias or using-declaration
 of one, followed from where the alias or using-declaration is declared; a
 namespace alias in a qualified name stands for the namespace it names, and a
 name not declared in a namespace is looked up in the namespaces its
-using-directives name.
+using-directives name and in its anonymous namespaces.
 Any others name functions of the member's type.
 
 - Forwarded: each public function of the member's type whose `this` is `in`
@@ -158,7 +158,9 @@ Any others name functions of the member's type.
   `::Stack<T>::Store::Size`, and so is one that a using-declaration in such a
   scope declares, or that a
   using-directive there brings from a namespace declared beside it,
-  `::lib::Unit` for `using detail::Unit;` in `lib`. The function's own
+  `::lib::Unit` for `using detail::Unit;` in `lib`. An anonymous namespace,
+  which has no name, is left out, as in `::lib::Amount` for an `Amount` in
+  `lib`'s anonymous namespace. The function's own
   parameters and template parameters hide those names, as do the template
   parameters of the templates enclosing the member type. A
   function with a named return list returns the member type's `f_ret`:

@@ -1,0 +1,40 @@
+// Source: hello-world.md "Order-independent by default": a namespace is one
+// scope across its blocks, so a constant or a type's array bound in one
+// block may call a constexpr function, by name or by its operator token, of a
+// later block that names a type of the first block. The function is defined
+// in the first block, after that type and before the use, as it is when both
+// are in one block; one that names nothing of the first block moves ahead
+// with its own block. Upstream emits the function after the use.
+#include <array>
+#include <iostream>
+
+O: namespace = {
+    N: namespace = {
+        V: type = {
+            public n: int = 0;
+            operator=: (implicit out this, x: int) == { n = x; }
+            operator=: (out this, that) == { n = that.n; }
+        }
+        H: type = { public a: std::array<int, mul(V(2), V(3))> = (); }
+        product: int == V(2) * V(5);
+        sum: int == add(V(1), 2);
+    }
+}
+#include <vector>
+O: namespace = {
+    N: namespace = {
+        mul: (a: V, b: V) -> int == helper(a) + b.n;
+        helper: (a: V) -> int == a.n + base;
+        operator*: (a: V, b: V) -> int == a.n * b.n;
+        add: (a: V, k: int) -> int == a.n + k + far();
+    }
+    base: int == 1;
+}
+O: namespace = {
+    N: namespace = { far: () -> int == 100; }
+}
+
+main: () = {
+    static_assert(O::N::product == 10 && O::N::sum == 103);
+    std::cout << O::N::product << " " << O::N::sum << " " << O::N::H().a.size() << "\n";
+}

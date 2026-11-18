@@ -290,27 +290,58 @@ private:
 
     // Adds the uses of the names that the alternatives of each inspect in
     // `node` bind (experiment `patterns`), which refer into its subject, as
-    // uses of the subject.
+    // uses of the subject. `enclosing` holds the names that enclosing
+    // alternatives bind, innermost last, with their subjects, so a nested
+    // inspect of one has the enclosing subject.
+    using bound_subjects = std::vector<std::pair<std::string_view, access_path>>;
     auto inspect_bindings(const expression_text& text, const expression& node, scope_point point,
-                          const member_paths& paths,
-                          std::vector<argument_mention>& mentions) const -> void {
+                          const member_paths& paths, std::vector<argument_mention>& mentions,
+                          const bound_subjects& enclosing = {}) const -> void {
         if (node.kind == expression_kind::inspect && node.children.size() > 2) {
-            const auto subject = bound_object(text, node.children[0], point, paths);
-            for (auto index = std::size_t{2}; subject.object != nullptr &&
-                 index < node.children.size(); ++index) {
+            const auto subject = subject_object(text, node.children[0], point, paths, enclosing);
+            for (auto index = std::size_t{2}; index < node.children.size(); ++index) {
                 const auto& alternative = node.children[index];
                 if (alternative.kind != expression_kind::alternative) continue;
                 const auto parts = inspect_alternative_of(text.tokens, alternative);
                 auto names = bound_names(text, parts);
-                if (names.empty()) continue;
+                for (const auto* pattern : parts.patterns) {
+                    inspect_bindings(text, *pattern, point, paths, mentions, enclosing);
+                }
+                auto inner = enclosing;
+                for (const auto name : names) inner.emplace_back(name, subject);
                 for (const auto* used : {parts.guard, parts.value}) {
-                    if (used != nullptr) uses_of(text, *used, names, subject, mentions);
+                    if (used == nullptr) continue;
+                    if (subject.object != nullptr && !names.empty()) {
+                        uses_of(text, *used, names, subject, mentions);
+                    }
+                    inspect_bindings(text, *used, point, paths, mentions, inner);
                 }
             }
+            inspect_bindings(text, node.children[0], point, paths, mentions, enclosing);
+            return;
         }
         for (const auto& child : node.children) {
-            inspect_bindings(text, child, point, paths, mentions);
+            inspect_bindings(text, child, point, paths, mentions, enclosing);
         }
+    }
+
+    // The object an inspect's subject refers into: that of an enclosing
+    // alternative's subject for a name it binds, `m` or `m.x`, else its own.
+    [[nodiscard]] auto subject_object(const expression_text& text, const expression& node,
+                                      scope_point point, const member_paths& paths,
+                                      const bound_subjects& enclosing) const -> access_path {
+        const auto* root = &node;
+        while ((root->kind == expression_kind::member || root->kind == expression_kind::subscript ||
+                root->kind == expression_kind::group) && !root->children.empty()) {
+            root = &root->children.front();
+        }
+        if (single_name(text, *root)) {
+            const auto name = std::string_view{text.tokens[root->first].text};
+            for (auto bound = enclosing.rbegin(); bound != enclosing.rend(); ++bound) {
+                if (bound->first == name) return bound->second;
+            }
+        }
+        return bound_object(text, node, point, paths);
     }
 
     [[nodiscard]] static auto bound_names(const expression_text& text,

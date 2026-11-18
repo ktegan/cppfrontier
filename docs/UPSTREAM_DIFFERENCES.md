@@ -693,7 +693,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   (`named_return_overloads` port). Upstream declares `f_ret` for each, which
   does not compile unless their result types are the same. A result type skips a name that its scope declares, so
   `f` beside a function `f_ret` returns `f_ret_2` (`named_return_name_taken`
-  port); upstream declares `f_ret` beside it.
+  port); upstream declares `f_ret` beside it. A namespace shares these names
+  with its anonymous namespaces, whose names its lookup finds
+  (`named_return_anonymous_namespace` port); upstream emits an `f_ret` in
+  each, which lookup finds as ambiguous.
 - A member function's result struct that names a type incomplete where the
   function is declared, its own type or an enclosing one, also in a template
   argument (`split: (this) -> (left: Range, right: std::optional<Range>)`),
@@ -1089,7 +1092,12 @@ these differences.
   arguments, returned `(v)` and `:T = v`, where `T` may have an
   initializer_list constructor, such as `std::vector<std::any>`; a type the
   translator cannot tell has one, such as a Cpp1 alias or class, keeps
-  `T{v}` (LANGUAGE.md "One initializer"). Upstream emits `auto w {v};` and
+  `T{v}` (LANGUAGE.md "One initializer"). A `:T = v` or an inspect value of
+  a `T` that may be a reference, `cpp1_ref<U>`, `cpp1_rvalue_ref<U>` or a
+  type template parameter that a `forward` parameter deduces, is
+  `cpp2::impl::braced<T>(v)`, which binds `v`; upstream's `T{v}` does not
+  compile in GCC for an lvalue reference and binds a copy of `v` for an
+  rvalue reference (`inspect_reference_result` port). Upstream emits `auto w {v};` and
   `T x {v};`, which for `v: std::vector<std::any>` make a one-element vector
   holding `v`, a bug. An assignment `w = (v)` to a `w: T` is
   `cpp2::impl::assign_one(w, v)`, `w = v` for such a `v` and `w = {v}`

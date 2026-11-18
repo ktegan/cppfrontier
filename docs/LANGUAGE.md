@@ -66,8 +66,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `:const _ = v` and `:*_ = p` are `deduced-typed-value`, as in upstream; `return :T = v;`
   takes any type, `:*int = p` and `:type T::x = v` included.
   `_` names only an object, an object alias or a namespace, which is
-  anonymous: a function, type, type alias or concept named `_` is
-  `wildcard-name`.
+  anonymous: a function, type, type alias, concept or namespace alias named
+  `_` is `wildcard-name`. As in Cpp1, an anonymous namespace is nominated by its
+  enclosing namespace, so unqualified lookup there finds its names beside
+  the enclosing namespace's own, and qualified lookup only where the
+  enclosing namespace declares none.
 - **Own initializer.** An object, `==` constant, local or statement parameter
   whose initializer names itself, `g: int = g + 1;` or `k: int == k + 1;`, is
   `own-initializer` in every scope.
@@ -86,7 +89,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   is declared before or after it, unless it calls a function whose return
   type is deduced and that is not defined before that use, or names a type
   that cannot be defined before that use (one that holds the type that uses
-  it whole), when it is only declared there. A constexpr
+  it whole), when it is only declared there. One of a later block of a
+  reopened namespace that names a declaration of the use's block is
+  defined in that block, before the use; one that names none moves ahead
+  with its own block. A constexpr
   member function is defined in its type, where the types enclosing it are
   complete, unless it names another type not declared before its outermost
   type or one that needs that type complete, a later function or one whose
@@ -169,7 +175,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `invalid-namespace-alias`, in every scope, as is a namespace alias
   that names itself through namespace aliases. As in Cpp1, the name of a
   using-directive or a namespace alias finds only a namespace, so a data
-  member, function or type of that name does not hide the namespace. `using M::_;` may precede the definition of `M`: a
+  member, function or type of that name does not hide the namespace, and a
+  using-directive also nominates the namespaces that the one it names
+  nominates, its anonymous namespace included. `using M::_;` may precede the definition of `M`: a
   namespace that a using-directive or a namespace alias names is declared
   first, and a namespace alias named earlier in its namespace is declared
   before that use, as a constant is. A namespace-scope using-directive
@@ -793,7 +801,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `return;` returns it (`hidden-named-return`). The result type of `f`'s named return values is `f_ret`, and of
   each later overload of `f` with named return values in the same namespace
   or type, `f_ret_2`, `f_ret_3`, and so on, skipping a name that the
-  namespace or type declares (a function `f_ret` beside `f`). A member
+  namespace or type declares (a function `f_ret` beside `f`). A namespace
+  shares these names with the anonymous namespaces in it, whose names its
+  lookup also finds. A member
   function's named return values may have its own type, an enclosing type or
   a later nested type, also in a template argument, as in
   `split: (this) -> (left: Range, right: std::optional<Range>)`. Of the operators, `operator()`,
@@ -1318,7 +1328,11 @@ leaves open.
   template parameter other than one that a `forward` parameter deduces (as a
   reference), or an alias of one of these. A reference `T` (a Cpp1 alias
   template) binds only an lvalue there, as a temporary would not outlive the
-  call. Any other type keeps `T{v}`, as does a constant value, a literal, a
+  call; an rvalue reference binds an rvalue too. A `:T = v` or an inspect
+  value of a `T` that may be a reference (`cpp1_ref<U>`, `cpp1_rvalue_ref<U>`,
+  an alias of one, or a type template parameter that a `forward` parameter
+  deduces) is also `cpp2::impl::braced<T>(v)` unless `v` is a literal, which
+  binds `v`, where GCC's `T{v}` makes a temporary. Any other type keeps `T{v}`, as does a constant value, a literal, a
   `sizeof`, `sizeof...` or `alignof`, a name of an object declared with `==`
   or of a value template parameter, or binary operators applied to these,
   which does not narrow where its value fits `T`, a grouped list

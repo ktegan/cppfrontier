@@ -3126,8 +3126,8 @@ auto declaration_path(const std::vector<ir_declaration>& declarations,
 // is found. An alias names the type it aliases, as `score: type == score_t;`,
 // a using-declaration the type it names, as `using lib::score;`, a namespace
 // alias the namespace it names, and a using-directive brings the names of the
-// namespace it names into the scope it is in.
-// Null when no such type is declared in this translation unit.
+// namespace it names into the scope it is in, as an anonymous namespace brings
+// its own. Null when no such type is declared in this translation unit.
 auto find_type_declaration(const ir_program& program, const ir_declaration& type_scope,
                            const ir_declaration* parent, const type_id& type, int depth,
                            bool keep_alias) -> const ir_declaration* {
@@ -3222,6 +3222,20 @@ auto find_type_declaration(const ir_program& program, const ir_declaration& type
             }
         }
         if (!result.empty() || hops >= 8) return result;
+        // An anonymous namespace among them, in every block, is nominated.
+        auto anonymous = std::vector<std::pair<const std::vector<ir_declaration>*, std::string>>{};
+        for (const auto& [members, prefix] : blocks) {
+            for (const auto& candidate : *members) {
+                if (candidate.kind == declaration_kind::namespace_node && candidate.name == "_" &&
+                    candidate.alias.empty()) {
+                    anonymous.emplace_back(&candidate.members, prefix + "::_");
+                }
+            }
+        }
+        if (!anonymous.empty()) {
+            result = self(self, anonymous, name, hops + 1);
+            if (!result.empty()) return result;
+        }
         for (const auto& [members, prefix] : blocks) {
             for (const auto& candidate : *members) {
                 if (candidate.kind != declaration_kind::using_declaration ||
@@ -3457,10 +3471,14 @@ auto declaration_path(const std::vector<ir_declaration>& declarations,
 
 // The name of the last declaration of `path` qualified from the global
 // namespace, as `::lib::Point`, a template by its template parameters, as
-// `::Outer<T>::Inner`.
+// `::Outer<T>::Inner`. An anonymous namespace, which has no name, is
+// skipped, as qualified lookup in the enclosing namespace finds its names.
 auto qualified_name(std::span<const ir_declaration* const> path) -> std::string {
     auto result = std::string{};
     for (const auto* declaration : path) {
+        if (declaration->kind == declaration_kind::namespace_node && declaration->name == "_") {
+            continue;
+        }
         result += "::" + declaration->name;
         for (std::size_t index = 0; index < declaration->template_parameters.size(); ++index) {
             const auto& value = declaration->template_parameters[index];

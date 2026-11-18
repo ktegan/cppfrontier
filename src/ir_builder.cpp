@@ -543,7 +543,8 @@ auto build_ir(const ast& tree, ir_program program, std::vector<std::string> temp
 
 auto name_named_return_types(ir_program& program) -> void {
     // The names taken in each Cpp1 scope: a namespace is one scope wherever
-    // it is reopened; each type is its own.
+    // it is reopened, and shares it with an anonymous namespace in it, whose
+    // names its lookup also finds; each type is its own.
     using scope_name = std::pair<std::string, const ir_declaration*>;
     auto taken = std::set<scope_name>{};
     const auto walk = [&](const auto& self, std::vector<ir_declaration>& members,
@@ -552,7 +553,8 @@ auto name_named_return_types(ir_program& program) -> void {
         for (auto& member : members) {
             action(member, space, type);
             if (member.kind == declaration_kind::namespace_node && member.alias.empty()) {
-                self(self, member.members, space + "::" + member.name, nullptr, action);
+                const auto inner = member.name == "_" ? space : space + "::" + member.name;
+                self(self, member.members, inner, nullptr, action);
             }
             else if (member.kind == declaration_kind::type && member.alias.empty()) {
                 self(self, member.members, {}, &member, action);

@@ -1452,7 +1452,8 @@ private:
     // already a `T` as an initializer_list's element, else `T{x}`.
     auto one_value_initialized(const type_id& type, const expression& value,
                                const std::string& rendered) -> std::string {
-        if (initializes_through_braced(type, *tokens_, value, options_.scopes, options_.point)) {
+        if (value_initializes_through_braced(type, *tokens_, value, options_.scopes,
+                                             options_.point)) {
             return "cpp2::impl::braced<" + render_cpp1_expression_type(type) + ">(" + rendered +
                 ")";
         }
@@ -2930,6 +2931,31 @@ auto initializes_through_braced(const type_id& type, const std::vector<expressio
     if (node->last > node->first && tokens[node->last - 1].text == "...") return false;
     return !is_literal_value(tokens, value, scopes, point) &&
         names_braced_type(type, scopes, point, 0);
+}
+
+auto value_initializes_through_braced(const type_id& type,
+                                      const std::vector<expression_token>& tokens,
+                                      const expression& value, const scope_model* scopes,
+                                      scope_point point) -> bool {
+    if (initializes_through_braced(type, tokens, value, scopes, point)) return true;
+    if (is_list_group(tokens, value) || is_literal_value(tokens, value, scopes, point)) {
+        return false;
+    }
+    const auto* core = &type;
+    while (core->kind == type_kind::constant && !core->children.empty()) {
+        core = &core->children.front();
+    }
+    if (core->kind != type_kind::name || core->components.empty()) return false;
+    const auto& last = core->components.back();
+    if (last.identifier == "cpp1_ref" || last.identifier == "cpp1_rvalue_ref") return true;
+    if (scopes == nullptr || !point.valid()) return false;
+    if (is_reference_type(*core, *scopes, point)) return true;
+    // A type template parameter that a `forward` parameter deduces may be a reference.
+    if (core->components.size() != 1 || last.has_arguments) return false;
+    const auto* entry = scopes->lookup(last.identifier, point);
+    if (entry != nullptr) entry = scopes->resolve(*entry);
+    return entry != nullptr && entry->kind == scope_model::entry_kind::template_parameter &&
+        scopes->forward_deduces(*entry);
 }
 
 auto is_type_subject(const std::vector<expression_token>& tokens, const expression& node,
