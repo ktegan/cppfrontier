@@ -246,8 +246,10 @@ Diagnostics:
 - `trait-empty`: a trait with no functions.
 - `trait-generated-name`: another declaration in the trait's scope uses
   one of the generated names.
-- `trait-as-type`: a trait used as the type of an object, parameter or
-  return.
+- `trait-as-type`: a trait used as the type of an object, parameter,
+  return or type alias, or within one, as in `*Shape` or
+  `std::vector<Shape>`. A constraint `_ is Shape` and a value `Shape<T>`
+  are not types.
 - `impl-arguments`: `@impl` without arguments, or with more than two.
 - `impl-not-trait`: the first argument of `@impl` does not name a trait.
 - `impl-template-type`: `@impl` on a template type.

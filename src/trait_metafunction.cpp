@@ -554,14 +554,30 @@ auto check_trait_uses(ir_program& program, const trait_table& traits,
         const auto found = traits.traits.find(entry->symbol);
         return found == traits.traits.end() ? nullptr : &found->second;
     };
-    const auto check = [&](const type_id& type, const source_span& span, scope_point point) {
-        if (const auto* trait = trait_at(type, point)) {
-            diagnostics.push_back({"trait-as-type", diagnostic_severity::error,
-                                   type.span.begin.line != 0 ? type.span : span,
+    // A trait named as `type` or as a type within it, as in `*Shape` or
+    // `std::vector<Shape>`, but not as the constraint of `_ is Shape` or in
+    // the value `Shape<C>`. A diagnostic is at the innermost source span
+    // around the trait, `span` where the types have none.
+    const auto check_type = [&](const auto& self, const type_id& type, source_span span,
+                                scope_point point) -> void {
+        if (type.span.begin.line != 0) span = type.span;
+        const auto* trait = type.components.empty() || !type.components.back().has_arguments
+            ? trait_at(type, point) : nullptr;
+        if (trait != nullptr) {
+            diagnostics.push_back({"trait-as-type", diagnostic_severity::error, span,
                                    "'" + type.text + "' is a trait, not a type; use 'dyn_" +
                                    trait->name + "' for a value of any type satisfying it, or "
                                    "constrain a template parameter with it"});
+            return;
         }
+        if (type.kind == type_kind::deduced) return;
+        for (const auto& component : type.components) {
+            for (const auto& argument : component.arguments) self(self, argument, span, point);
+        }
+        for (const auto& child : type.children) self(self, child, span, point);
+    };
+    const auto check = [&](const type_id& type, const source_span& span, scope_point point) {
+        check_type(check_type, type, span, point);
     };
     // The qualified and the plain names of the archetypes of the traits
     // constraining every template parameter of `function`, when no parameter
@@ -585,6 +601,12 @@ auto check_trait_uses(ir_program& program, const trait_table& traits,
         for (auto& declaration : declarations) {
             if (declaration.is_generated) continue;
             self(self, declaration.members);
+            if (declaration.kind == declaration_kind::type && !declaration.alias.empty()) {
+                const auto at = declaration.alias_begin
+                    ? source_span{*declaration.alias_begin, declaration.span.end}
+                    : declaration.span;
+                check(parse_type(declaration.alias, at), at, scopes.outside(declaration.symbol));
+            }
             if (declaration.kind != declaration_kind::function &&
                 declaration.kind != declaration_kind::object) {
                 continue;

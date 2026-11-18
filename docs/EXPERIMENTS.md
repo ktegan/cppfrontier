@@ -163,8 +163,9 @@ entry here is the reference for its exact rules and implementation.
   its body is checked against the trait. These checks are trailing Cpp1 text
   (`ir_declaration::trailing_cpp1`), emitted after every function definition,
   since Cpp2 has no namespace-scope `static_assert`. Traits are resolved by
-  name lookup where `@impl` and `@given` name them, and a trait used as the
-  type of an object, parameter or return value is `trait-as-type`. Touches
+  name lookup where `@impl` and `@given` name them, and a trait used as a
+  type, or within one, of an object, parameter, return value or type alias is
+  `trait-as-type`. Touches
   `src/trait_metafunction.cpp`, `src/reflection.cpp` and `src/lowering.cpp`.
 - [`given`](experiments/given.md) (none; builds on `trait`): metafunction `@given`.
   `G: @given<Trait, Type> type = { f: (x: Type, ...) = ...; }` implements a

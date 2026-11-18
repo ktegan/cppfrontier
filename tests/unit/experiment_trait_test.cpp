@@ -236,6 +236,27 @@ TEST_CASE("a malformed trait's functions are not reported as missing bodies",
     CHECK(result.diagnostics.size() == 2);
 }
 
+TEST_CASE("a trait within a type is not a type", "[experiments][trait][hunt]") {
+    const auto result = translate(
+        "Shape: @trait type = { area: (this) -> double; }\n"         // 1
+        "C: @value type = { area: (this) -> double = 1; }\n"         // 2
+        "x: int = 0;\n"                                              // 3
+        "p: *Shape = x&;\n"                                          // 4
+        "v: std::vector<Shape> = ();\n"                              // 5
+        "A: type ==\n"                                               // 6
+        "    std::map<int, *Shape>;\n"                               // 7
+        "f: (g: *(s: Shape) -> int) = { }\n"                         // 8
+        "k: (s: _ is Shape) = { }\n"                                 // 9
+        "B: type == std::bool_constant<Shape<C>>;\n"                 // 10
+        "ok: (v: std::vector<dyn_Shape>) = { }\n"                    // 11
+        "main: () = { }\n");
+    CHECK(has_diagnostic(result, "trait-as-type", 4));
+    CHECK(has_diagnostic(result, "trait-as-type", 5));
+    CHECK(has_diagnostic(result, "trait-as-type", 7));
+    CHECK(has_diagnostic(result, "trait-as-type", 8));
+    CHECK(result.diagnostics.size() == 4);
+}
+
 TEST_CASE("a trait function cannot be an operator function", "[experiments][trait][hunt]") {
     const auto result = translate(
         "Num: @trait type = {\n"                         // 1
