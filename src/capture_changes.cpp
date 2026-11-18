@@ -336,15 +336,20 @@ private:
             return;
         case expression_kind::inspect:
         case expression_kind::pattern_test: {
-            // The subject may be bound by reference.
+            // The subject may be bound by reference, and a value initializes
+            // the inspect's result type, which may refer to it.
             walk(text, node.children.front(), changed);
+            const auto values = node.kind != expression_kind::inspect ||
+                    copies_value(parse_type(tokens, node.children[1].first,
+                                            node.children[1].last))
+                ? read : changed;
             for (auto index = std::size_t{1}; index < node.children.size(); ++index) {
                 const auto& alternative = node.children[index];
                 if (alternative.kind != expression_kind::alternative) continue;
                 const auto parts = inspect_alternative_of(tokens, alternative);
                 for (const auto* pattern : parts.patterns) walk(text, *pattern, read);
                 if (parts.guard != nullptr) walk(text, *parts.guard, read);
-                if (parts.value != nullptr) walk(text, *parts.value, read);
+                if (parts.value != nullptr) walk(text, *parts.value, values);
             }
             return;
         }

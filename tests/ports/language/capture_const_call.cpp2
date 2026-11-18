@@ -4,7 +4,7 @@
 // parameter; one that changes a capture keeps its state between calls. A
 // capture that initializes an object or `in` parameter of a type that may
 // refer to it, such as `std::span<int>`, may change, as may one assigned to a
-// name of such a type, and postfix `~` reads.
+// name of such a type or is an inspect's value of one, and postfix `~` reads.
 // The value after an `is`, `x is (f(n$))`, is evaluated, and may change one.
 call_twice: (f) = {
     f();
@@ -54,7 +54,13 @@ main: () = {
     viewed := :() -> int = first(v$);
     spanned := :() -> int = { s: std::span<int> = v$; s[1] += 20; return s[1]; };
     assigned := :() -> int = { s: std::span<int>; s = v$; s[2] += 30; return s[2]; };
-    std::cout << viewed() << viewed() << " " << spanned() << " " << assigned() << "\n";
+    inspected := :() -> int = {
+        s := inspect 1 -> std::span<int> { is _ = v$; };
+        s[0] += 40;
+        return s[0];
+    };
+    std::cout << viewed() << viewed() << " " << spanned() << " " << assigned() << " " <<
+        inspected() << inspected() << "\n";
     exclaim := :() = { name$ += "!"; std::cout << name$ << "\n"; };
     call_inout(exclaim);
     exclaim();
