@@ -314,9 +314,14 @@ private:
                      ? read : changed);
             return;
         case expression_kind::is_as:
-            // `x as T` is `x` or a `T` made from it, which may refer to it.
-            walk(text, node.children[0], tokens[node.op].text != "as" ? read
-                 : copies_value(parse_type(tokens, node.children[1].first, node.children[1].last))
+            // `x as T` is `x` or a `T` made from it, which may refer to it;
+            // `x is (v)` evaluates the value `v`.
+            if (tokens[node.op].text != "as") {
+                children(read);
+                return;
+            }
+            walk(text, node.children[0],
+                 copies_value(parse_type(tokens, node.children[1].first, node.children[1].last))
                      ? how : changed);
             return;
         case expression_kind::conditional:

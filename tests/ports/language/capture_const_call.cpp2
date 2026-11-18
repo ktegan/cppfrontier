@@ -4,6 +4,7 @@
 // parameter; one that changes a capture keeps its state between calls. A
 // capture that initializes an object or `in` parameter of a type that may
 // refer to it, such as `std::span<int>`, may change, and postfix `~` reads.
+// The value after an `is`, `x is (f(n$))`, is evaluated, and may change one.
 call_twice: (f) = {
     f();
     f();
@@ -17,6 +18,7 @@ call_inout: (inout f) = {
 twice: (x: int) -> int = 2 * x;
 show: (x: int) = std::cout << "show (x)$\n";
 first: (s: std::span<int>) -> int = { s[0] += 10; return s[0]; }
+bump: (inout x: int) -> int = { x++; return x; }
 
 main: () = {
     n := 3;
@@ -51,5 +53,7 @@ main: () = {
     exclaim := :() = { name$ += "!"; std::cout << name$ << "\n"; };
     call_inout(exclaim);
     exclaim();
+    bumped := :() -> bool = 4 is (bump(n$));
+    std::cout << bumped() << bumped() << "\n";
     std::cout << n << " " << v.size() << " " << name << "\n";
 }
