@@ -19,6 +19,7 @@ namespace {
 
 // A type with `sum_cases`, with the name and symbol of each case.
 struct sum_type final {
+    symbol_id symbol = invalid_symbol;
     std::string name;
     std::vector<std::pair<std::string, symbol_id>> cases;
     // The cases are members, named `Type::case` in messages.
@@ -30,6 +31,7 @@ auto sum_types_of(const ir_program& program) -> std::unordered_map<symbol_id, su
     ir_detail::visit_declarations(program.declarations, [&](const ir_declaration& declaration) {
         if (declaration.sum_cases.empty()) return;
         auto& type = result[declaration.symbol];
+        type.symbol = declaration.symbol;
         type.name = declaration.name;
         for (const auto id : declaration.sum_cases) {
             const auto* found = find_symbol(program, id);
@@ -78,6 +80,10 @@ public:
                         ? &pattern->children.front() : nullptr;
                 if (named != nullptr) covered.push_back(symbol_of(text, *named, point, is_type));
             }
+        }
+        // The sum type itself, `is S`, covers every case.
+        if (std::find(covered.begin(), covered.end(), type->symbol) != covered.end()) {
+            return {type, {}};
         }
         auto result = std::string{};
         for (const auto& [name, symbol] : type->cases) {
