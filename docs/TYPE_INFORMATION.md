@@ -267,7 +267,9 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   temporary, `(e := x + 1)` or `for make() do (e)`, which is taken to refer
   into what its initializer or range names. `-> forward _` and expression bodies emit
   `static_assert(!std::is_reference_v<decltype(expr)>)` for a return into a
-  local or a `copy` or `move` parameter, so the Cpp1 compiler decides.
+  local or a `copy` or `move` parameter, so the Cpp1 compiler decides. A
+  returned address `x&` is checked by the same rules as a `-> forward T`
+  return, whatever the return type.
 - **Comparison return types** are checked by spelling: `==` to `>=` return
   `bool`, and `<=>` returns a `std::` ordering category spelled as such, or
   deduces.

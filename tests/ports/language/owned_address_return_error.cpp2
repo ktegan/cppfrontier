@@ -1,0 +1,26 @@
+// Source: functions.md parameter passing: a local and a `copy`, `move` or
+// `in` parameter, which may be passed by value, are the function's own, so a
+// returned pointer to one dangles, in every function. What a return refers
+// into is found as for a `-> forward` return. Upstream emits the dangling
+// pointer.
+// expect-error: (15,5): error: a return cannot return the address of a local variable or an 'in', 'copy', or 'move' parameter
+// expect-error: (17,29): error: a return cannot return the address
+// expect-error: (18,42): error: a return cannot return the address
+// expect-error: (19,24): error: a return cannot return the address
+// expect-error: (22,17): error: a return cannot return the address
+g: int = 1;
+p: (x: std::vector<int>) -> * const int = {
+    v := x;
+    if v.empty() { return g&; }
+    return v[0]&;
+}
+c: (copy x: int) -> * int = x&;
+s: () -> * const int = { (copy e := 1) { return e&; } }
+d: () -> _ = { x := 1; return (x)&; }
+main: () = {
+    l := :() -> * int = {
+        x := 1; return x&;
+    };
+    std::cout << (p(std::vector<int>()) != nullptr) << (c(1) != nullptr) << (s() != nullptr)
+              << (d() != nullptr) << (l() != nullptr) << "\n";
+}

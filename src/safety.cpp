@@ -2439,15 +2439,36 @@ auto check_deduced_list_returns(const statement_list& statements,
     }
 }
 
-// A `return;` in `statements` of `function` where a local or parameter hides
-// one of its named return values, which the return names to return them.
-auto check_hidden_named_returns(const statement_list& statements, const ir_declaration& function,
-                                const scope_model& scopes, std::vector<diagnostic>& diagnostics)
-    -> void {
+constexpr auto owned_address_message = std::string_view{
+    "a return cannot return the address of a local variable or an 'in', 'copy', or 'move' "
+    "parameter"};
+
+// Whether a returned `text`, looked up at `at`, is the address `x&` of an
+// object that `function` owns, which dangles once it returns.
+auto returns_owned_address(const parsed_expression& text, const ir_declaration& function,
+                           const scope_model& scopes, scope_point at,
+                           const parameter_referents& referents = {}) -> bool {
+    const auto* value = whole_expression(text.tree());
+    return value != nullptr && value->kind == expression_kind::postfix &&
+        text.tree().tokens[value->op].text == "&" &&
+        refers_into_function(returned_name(text), function, scopes, at, true, referents);
+}
+
+// The returns in `statements` of `function`: one of the address of an object
+// it owns, and a `return;` where a local or parameter hides one of its named
+// return values, which the return names to return them.
+auto check_returns(const statement_list& statements, const ir_declaration& function,
+                   const scope_model& scopes, const parameter_referents& referents,
+                   std::vector<diagnostic>& diagnostics) -> void {
     for (const auto& statement_ptr : statements) {
         const auto& statement = *statement_ptr;
         if (statement.kind == statement_kind::return_statement) {
             const auto point = scopes.at(statement);
+            if (returns_owned_address(statement.as<statement::expression_form>().text, function,
+                                      scopes, point, referents)) {
+                diagnostics.push_back({"owned-address-return", diagnostic_severity::error,
+                    statement.span, std::string{owned_address_message}});
+            }
             for (const auto& named : function.named_returns) {
                 const auto* found = scopes.lookup(named.value.name, point);
                 const auto* declared = found != nullptr && found->declaring_statement != nullptr
@@ -2463,7 +2484,7 @@ auto check_hidden_named_returns(const statement_list& statements, const ir_decla
             }
         }
         for_each_nested_list(statement, [&](const statement_list& nested) {
-            check_hidden_named_returns(nested, function, scopes, diagnostics);
+            check_returns(nested, function, scopes, referents, diagnostics);
         });
     }
 }
@@ -5739,20 +5760,26 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
                 output.plan.value_returns.insert({declaration.symbol, text_key::part::body});
             }
         }
+        if (expression_body && !discards &&
+            returns_owned_address(declaration.body, declaration, scopes, {})) {
+            diagnostics.push_back({"owned-address-return", diagnostic_severity::error,
+                token_span(declaration.body, 0, declaration.span),
+                std::string{owned_address_message}});
+        }
         if (!expression_body && (!declaration.function_statements ||
                                  !analyzed.insert(declaration.function_statements.get()).second)) {
             return;
         }
-        if (forwards && !expression_body) {
+        if (!expression_body) {
             auto referents = parameter_referents{};
             add_parameter_referents(declaration.function_statements->statements, scopes,
                                     referents);
-            check_forward_returns(declaration.function_statements->statements, declaration,
-                                  scopes, referents, reference, output.plan, diagnostics);
-        }
-        if (!declaration.named_returns.empty()) {
-            check_hidden_named_returns(declaration.function_statements->statements, declaration,
-                                       scopes, diagnostics);
+            if (forwards) {
+                check_forward_returns(declaration.function_statements->statements, declaration,
+                                      scopes, referents, reference, output.plan, diagnostics);
+            }
+            check_returns(declaration.function_statements->statements, declaration, scopes,
+                          referents, diagnostics);
         }
 
         auto loops = std::vector<loop_frame>{};

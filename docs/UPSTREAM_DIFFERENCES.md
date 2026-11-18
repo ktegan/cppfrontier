@@ -794,6 +794,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   in the Cpp1 compile. Upstream rejects only a literal and a postfix `&` or
   `~`, and accepts `-> forward const int = x + 1;`, which returns a dangling
   reference.
+- A return of the address of a local or of an `in`, `copy` or `move`
+  parameter, `return x&;`, is `owned-address-return` in every function
+  (`owned_address_return_error` port). Upstream emits the dangling pointer.
 - A namespace-scope object whose initializer reads one declared later,
   `a: int = b + 1;` before `b: int = f();`, is `use-before-initialization`,
   as a data member's default initializer is; upstream reads the object

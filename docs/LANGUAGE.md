@@ -826,6 +826,13 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   compiler with the translator's message. An `in` parameter is the caller's
   object, or a copy that `decltype` returns by value, so `(x) = x` is
   accepted in every function, named or not.
+- **Returned addresses.** A return of the address of an object the
+  function owns, `return x&;` or `= x&;` for a local or an `in`, `copy` or
+  `move` parameter (an `in` one may be passed by value), is
+  `owned-address-return` in every function, as the pointer dangles. What
+  it refers into is found as above, so `return v[0]&;` of a local `v` is
+  rejected and `return p*&;` is not (`owned_address_return_error`,
+  `owned_address_returns` ports).
 
 ## Expressions
 
