@@ -708,6 +708,12 @@ private:
                                "a named return value needs a name and a type");
                 return false;
             }
+            // An explicit `out` pack is already `out-parameter-pack`.
+            if (value.value.is_variadic && value.value.passing != passing_style::out) {
+                add_diagnostic("invalid-named-return", value.value.name_span,
+                               "named return value '" + value.value.name + "' cannot be a pack");
+                return false;
+            }
             if (value.value.type.is_wildcard()) {
                 add_diagnostic("invalid-named-return", token_at(begin).span,
                                "named return value '" + value.value.name +

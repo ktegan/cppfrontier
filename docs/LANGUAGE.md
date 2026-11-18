@@ -786,7 +786,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Named return values** are `out` (the default). A `forward` named return
   is `forward-named-return`: it would be a reference the body binds, and one
   value is forwarded with `-> forward T`. Any other passing style is
-  `invalid-named-return`, and a name that a parameter or an earlier named
+  `invalid-named-return`, as is a pack, and a name that a parameter or an earlier named
   return value has is `duplicate-named-return`, since all are locals of one
   scope. A nested local or parameter may hide one, but not where a
   `return;` returns it (`hidden-named-return`). The result type of `f`'s named return values is `f_ret`, and of
