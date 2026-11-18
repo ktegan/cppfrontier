@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -430,8 +431,9 @@ static auto unescaped_arguments(const ir_declaration& type, std::string_view met
     return result;
 }
 
-auto apply_impl(const ir_program& program, ir_declaration& type, const trait_table& traits,
-                const experiment_set& experiments, std::vector<diagnostic>& diagnostics) -> bool {
+auto apply_impl(ir_program& program, ir_declaration& type, bool in_template,
+                const trait_table& traits, const experiment_set& experiments,
+                std::vector<diagnostic>& diagnostics) -> bool {
     const auto arguments = unescaped_arguments(type, "impl");
     const auto error = [&](std::string code, std::string message) {
         add_error(diagnostics, type.span, std::move(code), std::move(message));
@@ -442,8 +444,9 @@ auto apply_impl(const ir_program& program, ir_declaration& type, const trait_tab
         return false;
     }
     const auto is_marker = arguments.size() == 2;
-    if (!type.template_parameters.empty()) {
-        error("impl-template-type", "a template type cannot be checked against a trait");
+    if (in_template || !type.template_parameters.empty()) {
+        error("impl-template-type",
+              "a template type, or a type in a template, cannot be checked against a trait");
         return is_marker;
     }
     if (is_marker &&
@@ -458,12 +461,19 @@ auto apply_impl(const ir_program& program, ir_declaration& type, const trait_tab
         error("impl-not-trait", "'" + arguments[0] + "' does not name a trait");
         return is_marker;
     }
+    if (is_marker) {
+        auto parsed = parse_generated_members(
+            "__cpp2_type: type == " + metaclass_arguments_of(type, "impl")->back() + ";", type,
+            program, type.span, experiments);
+        if (!parsed.error.empty()) {
+            error("impl-arguments", "'" + arguments[1] + "' is not a type: " + parsed.error);
+            return true;
+        }
+        std::ranges::move(parsed.members, std::back_inserter(type.members));
+    }
     type.trailing_cpp1 = "static_assert(" + trait->qualified_name + "<" +
-        (is_marker ? render_cpp1_type(parse_type(arguments[1], {},
-                                                 {experiments.enabled("type-operators")}))
-                   : qualified_name(program, type.symbol)) +
-        ">, \"" + (is_marker ? arguments[1] : type.name) + " does not satisfy " + trait->name +
-        "\");";
+        qualified_name(program, type.symbol) + (is_marker ? "::__cpp2_type" : "") + ">, \"" +
+        (is_marker ? arguments[1] : type.name) + " does not satisfy " + trait->name + "\");";
     return is_marker;
 }
 

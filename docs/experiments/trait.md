@@ -150,7 +150,7 @@ definition:
 ```cpp
 static_assert(::Shape<::Circle>, "Circle does not satisfy Shape");
 // ...
-static_assert(::Shape<Rect>, "Rect does not satisfy Shape");
+static_assert(::Shape<::Rect_is_Shape::__cpp2_type>, "Rect does not satisfy Shape");
 // ...
 static_assert((static_cast<void>(&report<::Shape_archetype>), true), "the body of report is checked against Shape_archetype");
 ```
@@ -222,8 +222,9 @@ than `forward`, and no default argument. A function without `->` returns
   a `Box<Circle>`, is a cycle that the Cpp1 compiler reports.
 - `@impl<Trait>` on a type, or `@impl<Trait, Type>` on an empty marker
   type, checks `Trait<Type>` with a `static_assert`. The trait is found by
-  name lookup, and the check is in Cpp1, so a failure is a Cpp1 compile
-  error naming the type.
+  name lookup, and `Type` is looked up in the marker's scope. The check is
+  in Cpp1, so a failure is a Cpp1 compile error naming the type. The type
+  carrying `@impl` is not a template and is not in one.
 - A namespace-scope function template whose template parameters are all
   trait-constrained, with no `requires` clause, no overloads and no
   deduced (`_`) or variadic parameters, is instantiated with the
@@ -259,7 +260,7 @@ Diagnostics:
   are not types.
 - `impl-arguments`: `@impl` without arguments, or with more than two.
 - `impl-not-trait`: the first argument of `@impl` does not name a trait.
-- `impl-template-type`: `@impl` on a template type.
+- `impl-template-type`: `@impl` on a template type or a type in a template.
 - `impl-external-member`: an `@impl<Trait, Type>` marker type with members.
 
 Full entry: [`docs/EXPERIMENTS.md`](../EXPERIMENTS.md#current-experiments).
@@ -274,6 +275,7 @@ Tests: [`trait.cpp2`](../../tests/ports/experiments/trait.cpp2),
 [`trait_dyn_overloads.cpp2`](../../tests/ports/experiments/trait_dyn_overloads.cpp2),
 [`trait_reopened_overloads.cpp2`](../../tests/ports/experiments/trait_reopened_overloads.cpp2),
 [`trait_constrained_types.cpp2`](../../tests/ports/experiments/trait_constrained_types.cpp2),
+[`trait_impl_markers.cpp2`](../../tests/ports/experiments/trait_impl_markers.cpp2),
 [`trait_function_error.cpp2`](../../tests/ports/experiments/trait_function_error.cpp2),
 [`trait_generated_name_error.cpp2`](../../tests/ports/experiments/trait_generated_name_error.cpp2),
 [`trait_scope_error.cpp2`](../../tests/ports/experiments/trait_scope_error.cpp2),

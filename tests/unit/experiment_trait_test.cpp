@@ -125,14 +125,16 @@ TEST_CASE("@impl emits a static_assert after every definition", "[experiments][t
     const auto circle_check =
         cpp1.find("static_assert(::Shape<::Circle>, \"Circle does not satisfy Shape\");");
     const auto square_check =
-        cpp1.find("static_assert(::Shape<Square>, \"Square does not satisfy Shape\");");
+        cpp1.find("static_assert(::Shape<::Square_is_Shape::__cpp2_type>, "
+                  "\"Square does not satisfy Shape\");");
     REQUIRE(main != std::string::npos);
     REQUIRE(circle_check != std::string::npos);
     REQUIRE(square_check != std::string::npos);
     CHECK(main < circle_check);
     CHECK(circle_check < square_check);
-    // The marker type of the external form is an empty struct.
-    CHECK(cpp1.find("struct Square_is_Shape {\n};") != std::string::npos);
+    // The marker type of the external form names the type it checks, so
+    // that the type is looked up in the marker's scope.
+    CHECK(cpp1.find("using __cpp2_type = Square;\n};") != std::string::npos);
 }
 
 TEST_CASE("a trait-constrained function template is checked against the archetype",
@@ -254,6 +256,19 @@ TEST_CASE("a trait within a type is not a type", "[experiments][trait][hunt]") {
     CHECK(has_diagnostic(result, "trait-as-type", 7));
     CHECK(has_diagnostic(result, "trait-as-type", 8));
     CHECK(result.diagnostics.size() == 4);
+}
+
+TEST_CASE("a type in a template cannot be checked against a trait", "[experiments][trait][hunt]") {
+    const auto result = translate(
+        "Shape: @trait type = { area: (this) -> double; }\n"                        // 1
+        "Outer: <T> type = {\n"                                                     // 2
+        "    Inner: @impl<Shape> @value type = { area: (this) -> double = 3; }\n"  // 3
+        "    Marker: @impl<Shape, Inner> type = { }\n"                              // 4
+        "}\n"
+        "main: () = { }\n");
+    CHECK(has_diagnostic(result, "impl-template-type", 3));
+    CHECK(has_diagnostic(result, "impl-template-type", 4));
+    CHECK(result.diagnostics.size() == 2);
 }
 
 TEST_CASE("a trait function cannot be an operator function", "[experiments][trait][hunt]") {

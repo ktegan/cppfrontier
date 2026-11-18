@@ -3897,8 +3897,13 @@ constexpr auto metafunctions = std::to_array<metafunction>({
         context.lower(member_generation::none);
     }, experiment_id{"trait"}},
     {"impl", [](metafunction_context& context) {
-        if (apply_impl(context.program, context.type, context.traits, context.experiments,
-                       context.diagnostics)) {
+        const auto path = declaration_path(context.program.declarations, context.type);
+        const auto in_template = std::any_of(path.begin(), path.end(),
+            [&](const ir_declaration* enclosing) {
+                return enclosing != &context.type && !enclosing->template_parameters.empty();
+            });
+        if (apply_impl(context.program, context.type, in_template, context.traits,
+                       context.experiments, context.diagnostics)) {
             context.lower(member_generation::none);
         }
     }, experiment_id{"trait"}},
