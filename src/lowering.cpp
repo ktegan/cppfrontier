@@ -6774,6 +6774,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         std::multimap<std::string, const ir_declaration*> declared;
         // The using-directives, `using N::_;`, with their namespaces.
         std::vector<named_object> directives;
+        // For a reopened namespace, the block of each declaration.
+        std::map<const ir_declaration*, const std::vector<ir_declaration>*> blocks;
     };
     // The Cpp1 text of each declaration that may move, and the declarations of
     // its member list that the text names.
@@ -6786,6 +6788,28 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     auto rendered_objects =
         std::map<std::pair<const ir_declaration*, const member_index*>, rendered_object>{};
     auto member_indexes = std::map<const std::vector<ir_declaration>*, member_index>{};
+    auto block_names = std::map<const std::vector<ir_declaration>*,
+                                std::set<std::string, std::less<>>>{};
+    // The member lists of the blocks of each reopened namespace, by its first
+    // block's, which each block's maps to: a namespace is one scope.
+    using member_list = std::vector<ir_declaration>;
+    auto namespace_blocks = std::map<const member_list*, std::vector<const member_list*>>{};
+    auto first_block = std::map<const member_list*, const member_list*>{};
+    const auto group_blocks = [&](const auto& self, const std::vector<const member_list*>& lists)
+        -> void {
+        auto named = std::map<std::string, std::vector<const member_list*>>{};
+        for (const auto* list : lists) {
+            for (const auto& member : *list) {
+                if (is_namespace(member)) named[member.name].push_back(&member.members);
+            }
+        }
+        for (auto& [name, blocks] : named) {
+            self(self, blocks);
+            for (const auto* block : blocks) first_block.emplace(block, blocks.front());
+            if (blocks.size() > 1) namespace_blocks.emplace(blocks.front(), std::move(blocks));
+        }
+    };
+    group_blocks(group_blocks, {&program.declarations});
     auto complete_names_of = std::map<const ir_declaration*, std::set<std::string>>{};
     const auto complete_names = [&](const ir_declaration& value) -> const std::set<std::string>& {
         auto found = complete_names_of.find(&value);
@@ -6929,10 +6953,14 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         }
         return false;
     };
+    // The declarations of `members` and of the other blocks of its namespace.
     const auto index_of = [&](const std::vector<ir_declaration>& members) -> const member_index& {
-        const auto [found, added] = member_indexes.try_emplace(&members);
+        const auto first = first_block.find(&members);
+        const auto* key = first != first_block.end() ? first->second : &members;
+        const auto [found, added] = member_indexes.try_emplace(key);
         if (!added) return found->second;
         auto path = std::vector<const ir_declaration*>{};
+        const std::vector<ir_declaration>* adding = nullptr;
         const auto add = [&](const auto& self, const std::vector<ir_declaration>& list) -> void {
             for (const auto& member : list) {
                 found->second.declared.emplace(
@@ -6964,10 +6992,19 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                         member.kind == declaration_kind::using_declaration
                             ? using_declared_name(member) : member.name,
                         named_object{&member, path});
+                    if (adding != nullptr) found->second.blocks.emplace(&member, adding);
                 }
             }
         };
-        add(add, members);
+        if (const auto blocks = namespace_blocks.find(key); blocks != namespace_blocks.end()) {
+            for (const auto* block : blocks->second) {
+                adding = block;
+                add(add, *block);
+            }
+        }
+        else {
+            add(add, members);
+        }
         return found->second;
     };
     // Whether `value` calls `callee`, directly or through namespace-scope
@@ -7037,6 +7074,20 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         const auto& user = members[index];
         const auto level = ordering_level{user};
         const auto& entries = index_of(members);
+        // A declaration of another block of the namespace moves into this one
+        // only when it names a declaration of this block, which it follows;
+        // otherwise it moves ahead with its own block.
+        const auto elsewhere = [&](const named_object& other) {
+            const auto found = entries.blocks.find(other.object);
+            if (found == entries.blocks.end() || found->second == &members) return false;
+            auto [names, added] = block_names.try_emplace(&members);
+            if (added) {
+                for (const auto& member : members) names->second.insert(member.name);
+            }
+            return !names_any(*other.object, [&](std::string_view part) {
+                return names->second.contains(part);
+            });
+        };
         auto visiting = std::set<const ir_declaration*>{};
         // `user` and the types being moved before it for it, and how many of
         // those that are types need each name complete.
@@ -7151,6 +7202,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             // alias does not move a type that `alias_names_holder` allows.
             if (early_objects.contains(object)) {
                 for (const auto* other : rendering.objects) {
+                    if (elsewhere(*other)) continue;
                     if (not_yet_defined(*other->object) &&
                         !(object->kind == declaration_kind::type && is_type(*other->object) &&
                           alias_names_holder(*other->object))) {
@@ -7294,6 +7346,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             // What it calls only declared moves after it.
             auto after_it = std::vector<const named_object*>{};
             for (const auto* other : rendering.objects) {
+                if (elsewhere(*other)) continue;
                 if (not_yet_defined(*other->object) && declared_enough(*object, *other->object)) {
                     after_it.push_back(other);
                     continue;
@@ -7467,7 +7520,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         for (const auto& name : names) {
             for (auto [entry, last] = entries.objects.equal_range(name); entry != last; ++entry) {
                 const auto& value = *entry->second.object;
-                if (not_yet_defined(value) && !declared_enough(user, value)) {
+                if (not_yet_defined(value) && !declared_enough(user, value) &&
+                    !elsewhere(entry->second)) {
                     named.push_back(&entry->second);
                 }
             }

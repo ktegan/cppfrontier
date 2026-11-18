@@ -89,7 +89,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   is declared before or after it, unless it calls a function whose return
   type is deduced and that is not defined before that use, or names a type
   that cannot be defined before that use (one that holds the type that uses
-  it whole), when it is only declared there. A constexpr
+  it whole), when it is only declared there. One of a later block of a
+  reopened namespace that names a declaration of the use's block is
+  defined in that block, before the use; one that names none moves ahead
+  with its own block. A constexpr
   member function is defined in its type, where the types enclosing it are
   complete, unless it names another type not declared before its outermost
   type or one that needs that type complete, a later function or one whose
