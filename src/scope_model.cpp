@@ -763,6 +763,67 @@ auto scope_model::in_dependent_base(std::string_view name, scope_point point) co
     return false;
 }
 
+auto scope_model::has_unseen_base(std::size_t scope) const -> bool {
+    auto searched = std::vector<std::size_t>{scope};
+    for (auto index = std::size_t{0}; index < searched.size() && index < 16; ++index) {
+        const auto& owner = entries_[scopes_[searched[index]].owner];
+        const auto at = scope_point{searched[index], 0};
+        for (const auto& base : owner.bases) {
+            auto dependent = false;
+            const auto* found = base_type(base, {owner.scope, owner.ordinal}, at, dependent, 0);
+            if (dependent) continue;
+            if (found != nullptr) {
+                if (std::ranges::find(searched, found->inner) == searched.end()) {
+                    searched.push_back(found->inner);
+                }
+                continue;
+            }
+            // A base named by a template parameter, or by a name of a type
+            // template, is dependent.
+            const auto* first = base.kind == type_kind::name && !base.is_global &&
+                    !base.components.empty()
+                ? unqualified(base.components.front().identifier, at, finds::any, 1) : nullptr;
+            if (first == nullptr || (first->kind != entry_kind::template_parameter &&
+                                     !in_type_template(first->scope))) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+auto scope_model::in_unseen_base(std::string_view name, scope_point point) const -> bool {
+    for (auto scope = point.scope, ordinal = point.ordinal;
+         point.valid() && scope != none && scopes_[scope].kind != scope_kind::namespace_scope;
+         ordinal = scopes_[scope].anchor, scope = scopes_[scope].parent) {
+        if (find_in(scope, ordinal, name, finds::any, 0) != nullptr ||
+            find_in_bases(scope, name, finds::any, 0) != nullptr) {
+            return false;
+        }
+        if (scopes_[scope].kind == scope_kind::type && scopes_[scope].owner != none &&
+            has_unseen_base(scope)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+auto scope_model::nominates_unseen(std::string_view name, scope_point point) const -> bool {
+    for (auto scope = point.scope, ordinal = point.ordinal; point.valid() && scope != none;
+         ordinal = scopes_[scope].anchor, scope = scopes_[scope].parent) {
+        const auto found = find_in(scope, ordinal, name, finds::any, 0) != nullptr ||
+            find_in_bases(scope, name, finds::any, 0) != nullptr;
+        if (found && scopes_[scope].kind != scope_kind::namespace_scope) return false;
+        for (const auto& directive : scopes_[scope].using_namespaces) {
+            if ((!ordered(scope) || directive.ordinal <= ordinal) && directive.named == none) {
+                return true;
+            }
+        }
+        if (found) return false;
+    }
+    return false;
+}
+
 auto scope_model::lookup(std::string_view name, scope_point point) const -> const entry* {
     if (!point.valid() || name.empty()) return nullptr;
     return qualified(name, point, 0);
@@ -808,6 +869,15 @@ auto scope_model::base_member(const type_id& base, std::string_view name,
         }
     }
     return nullptr;
+}
+
+auto scope_model::cpp1_specialized(const entry& found, const type_id& written,
+                                   const std::set<std::string, std::less<>>& cpp1_words) const
+    -> bool {
+    const auto* type = aliased(found);
+    return type != nullptr && type->is_template && cpp1_words.contains(type->name) &&
+        (std::ranges::any_of(written.core().components, &type_name_component::has_arguments) ||
+         found.alias.find('<') != std::string::npos);
 }
 
 auto scope_model::enclosing_type(scope_point point) const -> const entry* {

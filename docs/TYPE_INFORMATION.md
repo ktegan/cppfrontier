@@ -157,11 +157,12 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   and for `*T` data members, and calls of a member function that returns
   one and has no overloads, reached through `this` or an object of a type
   declared here, found by scope lookup (`A::S`, `const S`, `T<int>` and an
-  alias of one name `S` and `T`),
+  alias of one name `S` and `T`, unless a Cpp1 line holds `T`'s name),
   each also in grouping parentheses or dereferenced to a
   pointer (`pp*` for `pp: **int`), and for calls of a function without
   overloads that returns a pointer, since overload resolution is not
-  followed. A call through a function pointer gives the function's
+  followed: not of one whose name a Cpp1 line holds, or to whose overload
+  set a using-directive of a namespace not declared here may add one. A call through a function pointer gives the function's
   result type. A `+` or `-` whose other operand is a name of a named type,
   declared or deduced as above (`u := :std::string = "x"`), that is not a
   `<cstdint>` integer, such as `std::string`, is an
@@ -189,7 +190,8 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   member call `x.N::f()`. `inout-last-use` and the exclusivity check do not report
   `x.f()` for `x` of a type other than a fundamental or pointer type or one
   declared here with bases declared here, or an alias of one, which may have
-  a member `f` they cannot see, nor a call of a namespace function whose name a Cpp1 line or
+  a member `f` they cannot see, nor one whose `f` is a data member, such as
+  a `std::function`, which may call any function, nor a call of a namespace function whose name a Cpp1 line or
   directive holds, which may declare another overload.
 - **Qualified UFCS.** `x.N::f(args)` is the free call `N::f(x, args)`,
   unless `N::f` is a function with a `this` parameter of a type declared
@@ -209,11 +211,19 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   its scope's, and the name before `::` finds only a namespace or a type,
   through an alias of one (of a specialization, `B: type == B_t<int>`, the
   template's members). `x.m` resolves only through `this` or an object whose
-  declared type names a Cpp2 type or an alias of one. For a call's
+  declared type names a Cpp2 type or an alias of one, other than a
+  specialization of a template whose name a Cpp1 line holds, which may
+  specialize it with other members (`template<> class B<int>`). For a call's
   candidates, argument-dependent lookup searches the namespace of an
   argument of a type declared here without bases or template arguments, and
   every namespace for an argument of another type that is not fundamental,
-  unless ordinary lookup finds no function here. Overloads, other ADL, members
+  unless ordinary lookup finds no function here. In a member function of a
+  type with a base neither declared here nor dependent, which Cpp1 lookup
+  searches, an unqualified name found outside the type may name a member of
+  that base, so its type and its callees are unknown, as are the callees of
+  an unqualified call whose overload set a using-declaration of a name not
+  declared here or a using-directive of a namespace not declared here may
+  add functions of Cpp1 code to. Overloads, other ADL, members
   of other bases and Cpp1 declarations, a Cpp1 `using namespace` line
   included, are not modeled.
 - **Named arguments and by-name parameters** are not provided. They need the
@@ -396,12 +406,14 @@ The opt-in experiments ([EXPERIMENTS.md](EXPERIMENTS.md)) rely on what is
 known in this translation unit:
 
 - `use-after-move` follows only names whose type is known not to be a
-  scalar. That means written, or deduced from a literal, `:T = v`, `x as T`,
+  scalar. That means written, or deduced from a literal without a
+  user-defined suffix (`"ab"s` and `5_km` may be of any type), `:T = v`, `x as T`,
   a constructor of a type declared here, a call of a function declared here
   with a written return type that its overloads viable for the call share,
   or a name or member of known type. A call of a namespace function is not
   known when a Cpp1 line holds its name, which may declare another
-  overload, nor when it is unqualified and an argument's type may be of
+  overload, or a using-declaration or using-directive of Cpp1 code's names
+  may add one, nor when it is unqualified and an argument's type may be of
   another namespace, whose functions of Cpp1 code argument-dependent lookup
   may find, as `std::distance` for iterators. Range-for and destructuring know only standard containers, `std::pair` and
   `std::tuple`. `n := args.ssize()` is not followed, and

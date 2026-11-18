@@ -1205,7 +1205,11 @@ leaves open.
   specialization or a specialization of a template neither declared here
   nor a standard class template, such as `std::add_lvalue_reference_t<int>`,
   which may be one), unless a Cpp1 line or directive holds the function's name,
-  which may declare an overload that takes the moved argument. When ordinary
+  which may declare an overload that takes the moved argument, or the
+  call's unqualified name may name a function of Cpp1 code: through a
+  using-declaration of a name not declared here (`using std::max;`), a
+  using-directive of a namespace not declared here (`using std::_;`), or,
+  in a member function, a base neither declared here nor dependent. When ordinary
   lookup finds only namespace functions, or none, argument-dependent lookup
   adds the functions of that name of the namespace of each argument's type,
   also those a using-declaration there names:

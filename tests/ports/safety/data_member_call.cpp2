@@ -1,0 +1,18 @@
+// Source: safety.md "Integer mixed-sign <, <=, >, and >=" and LANGUAGE.md
+// "inout-last-use": `s.f(m)` for a data member `f` calls the member, as
+// CPP2_UFCS tries it first, not the free function `f` that unqualified lookup
+// finds. A `std::function` member may call any function, so neither its
+// result type nor how it takes its argument is known.
+#include <functional>
+#include <iostream>
+S: type = {
+    public f: std::function<int(int)> = :(x: int) -> int = -x;
+}
+f: (s: S, inout x: int) -> u32 = { x = 0; return 1u; }
+main: () = {
+    s: S = ();
+    n: int = 3;
+    m: int = 0;
+    std::cout << (s.f(m) < m) << "\n";
+    std::cout << s.f(n) << "\n";
+}
