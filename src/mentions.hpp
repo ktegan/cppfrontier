@@ -127,6 +127,9 @@ struct mention final {
     const expression* callee_of = nullptr;
     // The names bound where the mention is, which it does not name.
     std::vector<std::string_view> bound;
+    // In the operand of a postfix `&`, `++` or `--`, which may refer into
+    // it through a call or an `as` cast, as `o.value()&` does.
+    bool operand = false;
 
     [[nodiscard]] auto name() const -> const std::string& { return text->tokens[token].text; }
 };
@@ -152,6 +155,8 @@ auto for_each_mention(const expression_text& text, const Visit& visit,
     };
     // The pattern test subjects being walked.
     auto subjects = 0;
+    // The operands of postfix `&`, `++` and `--` being walked.
+    auto operands = 0;
     // The inspect expressions being walked, and the alternative values.
     auto inspects = std::vector<const expression*>{};
     auto alternatives = std::vector<std::pair<const expression*, const expression*>>{};
@@ -174,7 +179,8 @@ auto for_each_mention(const expression_text& text, const Visit& visit,
         }
         visit(mention{&text, index, std::move(path), where.role, where.compile_time,
                       where.expanded, function_name, capture, where.call, where.argument,
-                      where.spread, subjects > 0, alternatives, where.callee_of, bound});
+                      where.spread, subjects > 0, alternatives, where.callee_of, bound,
+                      operands > 0});
     };
     const auto walk = [&](const auto& self, const expression& node, const context& where) -> void {
         // A context that is not a whole argument, callee or assignment target.
@@ -264,6 +270,13 @@ auto for_each_mention(const expression_text& text, const Visit& visit,
                 inner.argument = where.argument;
                 inner.spread = true;
                 self(self, node.children.front(), inner);
+                return;
+            }
+            if (tokens[node.op].text == "&" || tokens[node.op].text == "++" ||
+                tokens[node.op].text == "--") {
+                ++operands;
+                self(self, node.children.front(), child(0));
+                --operands;
                 return;
             }
             break;

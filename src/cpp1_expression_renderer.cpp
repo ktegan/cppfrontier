@@ -1190,7 +1190,7 @@ private:
             if (token(node.op) == "&") {
                 // `&T::member` is a pointer to member only without parentheses.
                 const auto& operand = node.children.front();
-                auto text = render_operand(operand);
+                auto text = render(operand);
                 return operand.kind == expression_kind::name && text.find("::") != std::string::npos
                     ? "&" + text : "&(" + text + ")";
             }
@@ -1199,9 +1199,9 @@ private:
                 if (checks(options_.check_arithmetic) && known_integer(operand)) {
                     return std::string{token(node.op) == "++" ? "cpp2::checked_add_assign("
                                                                : "cpp2::checked_sub_assign("} +
-                        render_operand(operand) + ", 1)";
+                        render(operand) + ", 1)";
                 }
-                return std::string{token(node.op)} + render_operand(operand);
+                return std::string{token(node.op)} + render(operand);
             }
             if (token(node.op) == "~") return "~" + render(node.children.front());
             return postfix_chain(node);
@@ -1853,10 +1853,6 @@ private:
         --lvalue_operands_;
         return text;
     }
-
-    // The operand of a postfix `&`, `++` or `--`, which may refer into the
-    // names it mentions, as `(x as T)&` or `o.value()&`: none is moved from.
-    auto render_operand(const expression& node) -> std::string { return render_lvalue(node); }
 
     // A group's contents, or the whole expression for anything else.
     auto inner(const expression& node) -> std::string {

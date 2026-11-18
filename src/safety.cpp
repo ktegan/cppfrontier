@@ -3205,7 +3205,8 @@ struct use_site final {
     // A use that is not moved: with experiment `move-only-to-known-callees`,
     // a call argument not known to be taken by value or rvalue reference; a
     // pattern test's subject, or a mention of a name its bindings refer to;
-    // a pack indexed, `xs...[i]`, whose other elements remain.
+    // a pack indexed, `xs...[i]`, whose other elements remain; a mention in
+    // the operand of a postfix `&`, `++` or `--`.
     bool unmoved_argument = false;
     // The inspect alternatives whose value holds the mention; see `mention`.
     std::vector<std::pair<const expression*, const expression*>> alternatives;
@@ -3455,7 +3456,8 @@ private:
                     tokens[value.token + 1].text == "..." && tokens[value.token + 2].text == "[";
                 output.push_back({key, value.path, value.name(), target, value.expanded,
                                   value.function_name, false,
-                                  value.subject || indexed || (move_only_to_known_callees_ &&
+                                  value.subject || indexed || value.operand ||
+                                      (move_only_to_known_callees_ &&
                                                     unmoved(value, target, candidates(value))),
                                   value.alternatives});
                 if (passes_inout(value, target)) {

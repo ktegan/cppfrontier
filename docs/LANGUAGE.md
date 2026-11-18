@@ -1155,7 +1155,8 @@ leaves open.
   it is polymorphic, which the translator cannot tell.
 - **Never moved:** an assignment target; a mention in the operand of a
   postfix `&`, `++` or `--`, which may refer into it through a call or an
-  `as` cast, as in `(o as int)&` and `o.value()&`; a mention in an `assert`, so that
+  `as` cast, as in `(o as int)&` and `o.value()&`, so `first(v)&` is not
+  `inout-last-use` either; a mention in an `assert`, so that
   whether `g(x)` moves does not depend on contract checking; and a name
   beginning with `guard`, which is neither moved nor forwarded, `forward`
   parameters included.

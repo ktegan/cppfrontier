@@ -1,9 +1,11 @@
-// Source: LANGUAGE.md definite last use: the operand of a postfix `&`, `++`
-// or `--` is not moved from, also where it refers into a name through an
-// `as` cast or a call, since an rvalue there has no address.
+// Source: LANGUAGE.md definite last use: no mention in the operand of a
+// postfix `&`, `++` or `--` is moved from, also where it refers into a name
+// through an `as` cast or a call, since an rvalue there has no address, nor
+// is it a last use passed `inout`, since the pointer may change the name.
 B: type = { public v: int = 1; operator=: (out this) = {} operator=: (out this, that) = { v = that.v; } }
 D: type = { this: B = (); operator=: (out this) = {} operator=: (out this, that) = { B = that; } }
 f: (p: *B) = std::cout << p*.v;
+first: (inout v: std::vector<int>) -> forward int = v[0];
 g: (p: *int) = std::cout << p*;
 main: () = {
     d: D = ();
@@ -18,5 +20,9 @@ main: () = {
     g(o3*&);
     o4: std::optional<int> = 6;
     o4.value()++;
+    v: std::vector<int> = (6, 7);
+    p: *int = first(v)&;
+    p* = 8;
+    g(p);
     std::cout << "\n";
 }
