@@ -52,8 +52,9 @@ auto spelling(const expression_text& text, const expression& node) -> std::strin
 
 class checker final {
 public:
-    checker(const scope_model& scopes, const std::unordered_map<symbol_id, sum_type>& sum_types)
-        : scopes_{scopes}, sum_types_{sum_types} {}
+    checker(const ir_program& program, const scope_model& scopes,
+            const std::unordered_map<symbol_id, sum_type>& sum_types)
+        : program_{program}, scopes_{scopes}, sum_types_{sum_types} {}
 
     struct coverage final {
         // Null when the subject's type is not a sum type.
@@ -62,10 +63,11 @@ public:
         std::string missing;
     };
 
-    // The cases of its subject's sum type that `inspect` at `point` does not cover.
-    auto missing(const expression_text& text, const expression& inspect, scope_point point) const
-        -> coverage {
-        const auto* type = subject_type(text, inspect.children[0], point);
+    // The cases of its subject's sum type that `inspect` at `point`, written
+    // at `at`, does not cover.
+    auto missing(const expression_text& text, const expression& inspect, scope_point point,
+                 source_position at) const -> coverage {
+        const auto* type = subject_type(text, inspect.children[0], point, at);
         if (type == nullptr) return {};
         auto covered = std::vector<symbol_id>{};
         for (auto index = std::size_t{2}; index < inspect.children.size(); ++index) {
@@ -96,6 +98,7 @@ public:
     }
 
 private:
+    const ir_program& program_;
     const scope_model& scopes_;
     const std::unordered_map<symbol_id, sum_type>& sum_types_;
 
@@ -115,12 +118,37 @@ private:
                                                                             : invalid_symbol;
     }
 
+    // The function expression around `at`, innermost, and its capture `name`
+    // (`x$` is `_0` in the body), or nulls.
+    [[nodiscard]] auto capture_at(std::string_view name, source_position at) const
+        -> std::pair<const ir_declaration*, const function_expression::capture*> {
+        const auto key = [](source_position position) {
+            return std::pair{position.line, position.column};
+        };
+        const auto* lambda = static_cast<const ir_declaration*>(nullptr);
+        for (const auto& declaration : program_.declarations) {
+            if (is_function_expression_name(declaration.name) &&
+                key(declaration.span.begin) <= key(at) && key(at) < key(declaration.span.end) &&
+                (lambda == nullptr || key(lambda->span.begin) < key(declaration.span.begin))) {
+                lambda = &declaration;
+            }
+        }
+        const auto* expression = lambda == nullptr
+            ? nullptr : find_function_expression(program_.function_expressions, lambda->name);
+        if (expression == nullptr) return {};
+        for (const auto& capture : expression->captures) {
+            if (capture.name == name) return {lambda, &capture};
+        }
+        return {};
+    }
+
     // The sum type the declared type of the subject `node` names: a name or a
     // member `this.m`, or the dereference `p*` of one declared as a pointer
-    // to one, each possibly parenthesized. `this` has the type of the
-    // enclosing type.
+    // to one, each possibly parenthesized, or a capture `x$` of one. `this`
+    // has the type of the enclosing type.
     [[nodiscard]] auto subject_type(const expression_text& text, const expression& node,
-                                    scope_point point) const -> const sum_type* {
+                                    scope_point point, source_position at) const
+        -> const sum_type* {
         const auto* subject = &node;
         while (subject->kind == expression_kind::group && subject->children.size() == 1) {
             subject = &subject->children.front();
@@ -155,6 +183,16 @@ private:
                 return found == sum_types_.end() ? nullptr : &found->second;
             }
             entry = scopes_.lookup(spelling(text, name), point);
+            // A capture is a copy of the value it captures, where the
+            // function expression is.
+            if (entry == nullptr && !dereferenced && name.last == name.first + 1) {
+                const auto [lambda, capture] = capture_at(text.tokens[name.first].text, at);
+                const auto& captured = capture == nullptr ? text : capture->expression.tree();
+                if (capture != nullptr && captured.root.children.size() == 1) {
+                    return subject_type(captured, captured.root.children.front(),
+                                        scopes_.outside(lambda->symbol), lambda->span.begin);
+                }
+            }
         }
         if (entry != nullptr) entry = scopes_.resolve(*entry);
         // An object or parameter; a function's type is not its value's.
@@ -227,7 +265,7 @@ auto check_inspect_patterns(const ir_program& program, const scope_model& scopes
                             const token_list& tokens, const experiment_set& experiments,
                             std::vector<diagnostic>& diagnostics) -> void {
     const auto sum_types = sum_types_of(program);
-    const auto check = checker{scopes, sum_types};
+    const auto check = checker{program, scopes, sum_types};
     // The tokens of the program, of each capture, and of their interpolations.
     auto owned = std::deque<token_list>{};
     auto sections = std::vector<const token_list*>{&tokens};
@@ -280,8 +318,8 @@ auto check_inspect_patterns(const ir_program& program, const scope_model& scopes
                 return key(value.span.begin) < at && at <= last;
             });
         }
-        const auto [type, missing] = check.missing(
-            *parsed, parsed->root.children.front(), scopes.at(value.span.begin));
+        const auto [type, missing] = check.missing(*parsed, parsed->root.children.front(),
+                                                   scopes.at(value.span.begin), value.span.begin);
         if (type == nullptr) return false;
         if (missing.empty()) return true;
         value.code = "inspect-not-exhaustive";
