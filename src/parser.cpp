@@ -999,6 +999,10 @@ private:
                 continue;
             }
             const auto name = index_;
+            if (context_.diagnose_pack_declaration(name)) {
+                skip_member(before);
+                continue;
+            }
             member->name = token_at(index_).text;
             ++index_;
             if (token_at(index_).text == ",") {
@@ -1576,6 +1580,10 @@ private:
         if (skip_unsupported_operator()) return true;
         if (skip_misplaced_statement()) return true;
         const auto name = index_;
+        if (context_.diagnose_pack_declaration(name)) {
+            skip_declaration();
+            return true;
+        }
         if (!consume_name(*output)) return false;
         split_colon_equals();
         if (at_eof() || token_at(index_).text != ":") {

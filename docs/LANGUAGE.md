@@ -283,7 +283,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   template parameter or argument is diagnosed, as is a `=` without a
   default. A pack is declared `Ts...: type`, never `Ts: type...`
   (`parameter-pack-type`), and a deduced value parameter `N: _`, never
-  `N: auto` (`cpp1-auto-type`). A template
+  `N: auto` (`cpp1-auto-type`). Only a parameter or template parameter is a
+  pack: `xs...: int = 1;` elsewhere is `pack-declaration`. A template
   parameter declared twice, and a pack that is not the last parameter of a
   template other than a function, are diagnosed, as are template parameters
   or a `requires` clause on a namespace (`namespace-template-parameters`),

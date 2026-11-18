@@ -692,6 +692,11 @@ auto block_parser::flush() -> void {
         saw_expression_start = false;
         return;
     }
+    if (context.diagnose_pack_declaration(statement_begin)) {
+        statement_begin = index;
+        saw_expression_start = false;
+        return;
+    }
     // A declaration's type reads `<` as a template list, as at namespace scope.
     const auto declares = is_declaration_name(tokens[statement_begin]) &&
         context.token_at(statement_begin + 1).text == ":";

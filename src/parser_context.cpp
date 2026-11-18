@@ -928,6 +928,18 @@ auto token_cursor::diagnose_top_level_comma(std::size_t begin, std::size_t end, 
     return true;
 }
 
+auto token_cursor::diagnose_pack_declaration(std::size_t name) -> bool {
+    if (name + 2 >= token_count() || !is_declaration_name(token_at(name)) ||
+        token_at(name + 1).text != "..." ||
+        (token_at(name + 2).text != ":" && token_at(name + 2).text != ":=")) {
+        return false;
+    }
+    add_diagnostic("pack-declaration", diagnostic_severity::error, token_at(name + 1).span,
+                   "only a parameter or template parameter can be a pack, not '" +
+                       token_at(name).text + "'");
+    return true;
+}
+
 auto token_cursor::diagnose_unparenthesized_contract(std::size_t index) -> bool {
     if (index + 1 >= token_count()) return false;
     const auto& keyword = token_at(index);
