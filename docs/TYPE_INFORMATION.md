@@ -290,7 +290,7 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   `copy` (`std::size(v$)` counts), initializing from it an object of a
   type that may refer to it (any but a deduced, fundamental or pointer type
   or a callee's type parameter: `std::string` counts, as `std::span<int>`
-  must) or assigning it to a name declared with one, and every other use the rule in
+  must) or assigning it to an object known to have one, and every other use the rule in
   LANGUAGE.md ("A function expression is `mutable` only when ...") does not
   know to be a read; the function expression is then `mutable`.
 - **Calls through a function expression** see its parameters when it is

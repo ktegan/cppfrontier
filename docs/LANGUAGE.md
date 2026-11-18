@@ -654,9 +654,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   initializing from it a parameter, local, statement parameter, named or
   declared return value, typed value `:T = x$`, `x$ as T` or inspect value
   `inspect k -> T { is _ = x$; }` of a type that may refer to it, or
-  assigning it to a name declared with such a type, `s = x$` for
-  `s: std::span<int>`: any type but a deduced, fundamental or pointer
-  type, or a type parameter of the callee. A capture
+  assigning it to an object known to have such a type, `s = x$` or
+  `h.s = x$` for a `std::span<int>` `s`: any type but a deduced,
+  fundamental or pointer type, or a type parameter of the callee. A capture
   that a token the expression parser does not place in an expression names
   counts too. Any other use reads it: an operand of another operator
   (postfix `~` included), `is`, an interpolation, a condition, any other

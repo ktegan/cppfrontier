@@ -304,13 +304,12 @@ private:
             return;
         }
         case expression_kind::assignment: {
-            // `v = x` initializes or assigns a `v` of its declared type, which may refer to `x`.
+            // `v = x` initializes or assigns a `v` of its known type, which may refer to `x`.
             const auto& target = node.children[0];
-            const auto* named = tokens[node.op].text == "=" && is_single_name(target)
-                ? types_.scopes().lookup(tokens[target.first].text, point_) : nullptr;
+            const auto type = tokens[node.op].text == "=" ? types_.type_of(text, target, point_)
+                                                          : std::nullopt;
             walk(text, target, changed);
-            walk(text, node.children[1],
-                 named == nullptr || copies_value(named->type) ? read : changed);
+            walk(text, node.children[1], !type || copies_value(type->type) ? read : changed);
             return;
         }
         case expression_kind::typed_value:
