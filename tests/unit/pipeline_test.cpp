@@ -2549,6 +2549,24 @@ TEST_CASE("a deduced forward return of a moved owned object is checked to be a v
     CHECK(result.cpp1.find("-> decltype(auto) { return (std::move(v)); }") != std::string::npos);
 }
 
+TEST_CASE("an as cast of an owned object refers into it", "[pipeline][returns][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "f: () -> forward _ = { v: std::variant<int, std::string> = 1; return v as int; }\n"
+        "g: (copy x: double) = x as double;\n"
+        "h: (inout v: std::variant<int, std::string>) -> forward _ = v as int;\n");
+    REQUIRE(result.diagnostics.empty());
+    const auto check = std::string{"static_assert(!std::is_reference_v<decltype("};
+    CHECK(result.cpp1.find(check + "cpp2::impl::as_<int>(CPP2_FORWARD(v)))") != std::string::npos);
+    CHECK(result.cpp1.find(check + "cpp2::impl::as_<double>(cpp2::move(x)))") !=
+          std::string::npos);
+    CHECK(result.cpp1.find("-> decltype(auto) { return cpp2::impl::as_<int>(v); }") !=
+          std::string::npos);
+    CHECK(has_error(error_lines("f: () -> forward const int = {\n"
+                                "    v: std::variant<int, std::string> = 1;\n"
+                                "    return v as int;\n}\n"),
+                    "3:5: " + std::string{cppfrontier::forward_return_message}));
+}
+
 TEST_CASE("branch initialization mismatch is reported at the declaration",
           "[diagnostics-parity]") {
     const auto lines = error_lines(

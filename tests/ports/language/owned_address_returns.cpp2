@@ -1,0 +1,28 @@
+// Source: functions.md parameter passing: a returned pointer may point into
+// the caller's objects, an `inout` parameter, `this` or its members, a
+// namespace object, an `inout` statement or range parameter, or what a
+// pointer points to, `p*&` (`owned_address_return_error` port).
+g: int = 1;
+S: type = {
+    public m: int = 2;
+    member: (inout this) -> * int = m&;
+    self: (inout this) -> * S = this&;
+}
+param: (inout x: int) -> * int = x&;
+global: () -> * int = { return g&; }
+element: (inout v: std::vector<int>) -> * int = {
+    for v do (inout e) { if e == 3 { return e&; } }
+    (inout first := v[0]) { return first&; }
+}
+pointee: (p: * int) -> * int = { return p*&; }
+main: () = {
+    s: S = ();
+    s.member()* = 5;
+    std::cout << s.m << (s.self() == s&) << "\n";
+    x := 1;
+    param(x)* = 6;
+    global()* = 7;
+    v: std::vector<int> = (8, 3);
+    element(v)* = 9;
+    std::cout << x << g << v[1] << pointee(v[0]&)* << "\n";
+}

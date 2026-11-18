@@ -788,7 +788,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   value is forwarded with `-> forward T`. Any other passing style is
   `invalid-named-return`, and a name that a parameter or an earlier named
   return value has is `duplicate-named-return`, since all are locals of one
-  scope. The result type of `f`'s named return values is `f_ret`, and of
+  scope. A nested local or parameter may hide one, but not where a
+  `return;` returns it (`hidden-named-return`). The result type of `f`'s named return values is `f_ret`, and of
   each later overload of `f` with named return values in the same namespace
   or type, `f_ret_2`, `f_ret_3`, and so on, skipping a name that the
   namespace or type declares (a function `f_ret` beside `f`). A member
@@ -803,12 +804,16 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   as the value itself as in a named function, but not several.
 - **What a return refers into** is the object named by its leading name,
   followed through member accesses, subscripts, calls, postfix operators,
-  parentheses and `move` and `forward` arguments, up to a postfix `*`
-  dereference. So `return s.x;` refers into
-  `s`, and `return it*.second*;` does not refer into `it`. A statement or
+  `as` casts, which may return the value a `std::variant`, `std::any` or
+  `std::optional` holds, parentheses and `move` and `forward` arguments, up
+  to a postfix `*` dereference. So `return s.x;` and `return v as T;` refer
+  into `s` and `v`, and `return it*.second*;` does not refer into `it`. A statement or
   range parameter refers into what its initializer or range refers into, so
-  in `for v do (e)` and `(e := v)` it is `v`; a `copy` one, and a catch
-  parameter, which names the exception object, is a local.
+  in `for v do (e)` and `(e := v)` it is `v`; a `copy` one, one constructed
+  from a list, `(e: T = (args))`, and a catch parameter, which names the
+  exception object, are locals. A typed `in` one, `(e: int = v)`, is
+  `cpp2::impl::in<T>`, which may be a copy, so it is a local to a reference
+  return, as an `in` parameter is.
 - **Forwarding returns.** A reference return may not refer into an object the
   function owns: a local or a `copy` or `move` parameter, but never `this`,
   which is the caller's object. A `-> forward T` or
@@ -827,6 +832,13 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   compiler with the translator's message. An `in` parameter is the caller's
   object, or a copy that `decltype` returns by value, so `(x) = x` is
   accepted in every function, named or not.
+- **Returned addresses.** A return of the address of an object the
+  function owns, `return x&;` or `= x&;` for a local or an `in`, `copy` or
+  `move` parameter (an `in` one may be passed by value), is
+  `owned-address-return` in every function, as the pointer dangles. What
+  it refers into is found as above, so `return v[0]&;` of a local `v` is
+  rejected and `return p*&;` is not (`owned_address_return_error`,
+  `owned_address_returns` ports).
 
 ## Expressions
 

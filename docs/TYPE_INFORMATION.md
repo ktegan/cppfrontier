@@ -259,13 +259,17 @@ unit" and "declared here" mean below: the Cpp2 declarations of an included
   invented template parameter that the `requires` clause constrains.
 - **Forwarding returns.** What a return refers into is found syntactically:
   its leading name, followed through member accesses, subscripts, calls,
-  postfix operators and `move` and `forward`, up to a postfix `*`. `-> forward T` and
+  postfix operators, `as` casts and `move` and `forward`, up to a postfix `*`. `-> forward T` and
   `-> forward_ref _` reject returns into locals and `copy`/`move`/`in`
   parameters. `return s[0];` for a local `std::span` is rejected though the
   element outlives the function, and a pointer to a local reached through
-  `p*` is accepted. `-> forward _` and expression bodies emit
+  `p*` is accepted, as is a deduced statement or range parameter bound to a
+  temporary, `(e := x + 1)` or `for make() do (e)`, which is taken to refer
+  into what its initializer or range names. `-> forward _` and expression bodies emit
   `static_assert(!std::is_reference_v<decltype(expr)>)` for a return into a
-  local or a `copy` or `move` parameter, so the Cpp1 compiler decides.
+  local or a `copy` or `move` parameter, so the Cpp1 compiler decides. A
+  returned address `x&` is checked by the same rules as a `-> forward T`
+  return, whatever the return type.
 - **Comparison return types** are checked by spelling: `==` to `>=` return
   `bool`, and `<=>` returns a `std::` ordering category spelled as such, or
   deduces.

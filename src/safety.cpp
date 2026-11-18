@@ -2284,15 +2284,17 @@ auto check_entry_contracts(const ir_declaration& declaration, analysis_state& st
 
 
 // The name a returned value refers into: the leading name of a chain of member
-// accesses, subscripts, calls and postfix operators, through parentheses and
-// `move` and `forward`, up to a postfix `*`, which dereferences and so leaves
-// the name.
+// accesses, subscripts, calls, postfix operators and `as` casts, which may
+// return the value a `std::variant`, `std::any` or `std::optional` holds,
+// through parentheses and `move` and `forward`, up to a postfix `*`, which
+// dereferences and so leaves the name.
 auto returned_name(const parsed_expression& text) -> std::string_view {
     const auto& tree = text.tree();
     const auto* value = whole_expression(tree);
     while (value != nullptr &&
            (value->kind == expression_kind::call || value->kind == expression_kind::subscript ||
             value->kind == expression_kind::member ||
+            (value->kind == expression_kind::is_as && tree.tokens[value->op].text == "as") ||
             (value->kind == expression_kind::postfix && tree.tokens[value->op].text != "*") ||
             (value->kind == expression_kind::argument && tree.tokens[value->op].text != "out") ||
             (value->kind == expression_kind::group && value->children.size() == 1))) {
@@ -2307,7 +2309,8 @@ auto returned_name(const parsed_expression& text) -> std::string_view {
 
 // What a statement, range or catch parameter refers to: the initializer or
 // range it names, looked up at `at`, or nothing for one that is an object of
-// its own, a `copy` parameter or a caught exception.
+// its own, a `copy` parameter, one constructed from a list `(x: T = (args))`
+// or a caught exception.
 struct parameter_referent final {
     const parsed_expression* text = nullptr;
     scope_point at;
@@ -2320,7 +2323,8 @@ auto add_parameter_referents(const statement_list& statements, const scope_model
         const auto& statement = *statement_ptr;
         if (const auto* block = std::get_if<statement::block_form>(&statement.form)) {
             for (const auto& parameter : block->parameters) {
-                referents[&parameter.value] = parameter.value.passing == passing_style::copy
+                referents[&parameter.value] =
+                    parameter.value.passing == passing_style::copy || constructs_from_list(parameter)
                     ? parameter_referent{}
                     : parameter_referent{&parameter.initializer, scopes.at(parameter)};
             }
@@ -2342,8 +2346,9 @@ auto add_parameter_referents(const statement_list& statements, const scope_model
 // at `at`, refers into an object the function owns: a local or a `copy` or
 // `move` parameter, and, with `reference`, an `in` parameter, which may be
 // passed by value; `this` is always the caller's object. A statement, range
-// or catch parameter refers into what its referent does. An invalid `at` is
-// an expression body, which has no locals.
+// or catch parameter refers into what its referent does, except that, with
+// `reference`, a typed `in` one is owned, as `cpp2::impl::in<T>` may be a
+// copy. An invalid `at` is an expression body, which has no locals.
 auto refers_into_function(std::string_view name, const ir_declaration& function,
                           const scope_model& scopes, scope_point at, bool reference,
                           const parameter_referents& referents = {},
@@ -2361,8 +2366,11 @@ auto refers_into_function(std::string_view name, const ir_declaration& function,
     if (const auto referent = referents.find(found->declared_parameter);
         referent != referents.end()) {
         const auto& [text, point] = referent->second;
+        const auto& declared = *referent->first;
         // Each referent is followed once, so `(a := a)` ends.
         return text == nullptr ||
+            (reference && declared.passing == passing_style::in &&
+             !declared.type.core().is_wildcard()) ||
             (followed.insert(referent->first).second &&
              refers_into_function(returned_name(*text), function, scopes, point, reference,
                                   referents, std::move(followed)));
@@ -2429,6 +2437,56 @@ auto check_deduced_list_returns(const statement_list& statements,
         }
         for_each_nested_list(statement, [&](const statement_list& nested) {
             check_deduced_list_returns(nested, diagnostics);
+        });
+    }
+}
+
+constexpr auto owned_address_message = std::string_view{
+    "a return cannot return the address of a local variable or an 'in', 'copy', or 'move' "
+    "parameter"};
+
+// Whether a returned `text`, looked up at `at`, is the address `x&` of an
+// object that `function` owns, which dangles once it returns.
+auto returns_owned_address(const parsed_expression& text, const ir_declaration& function,
+                           const scope_model& scopes, scope_point at,
+                           const parameter_referents& referents = {}) -> bool {
+    const auto* value = whole_expression(text.tree());
+    return value != nullptr && value->kind == expression_kind::postfix &&
+        text.tree().tokens[value->op].text == "&" &&
+        refers_into_function(returned_name(text), function, scopes, at, true, referents);
+}
+
+// The returns in `statements` of `function`: one of the address of an object
+// it owns, and a `return;` where a local or parameter hides one of its named
+// return values, which the return names to return them.
+auto check_returns(const statement_list& statements, const ir_declaration& function,
+                   const scope_model& scopes, const parameter_referents& referents,
+                   std::vector<diagnostic>& diagnostics) -> void {
+    for (const auto& statement_ptr : statements) {
+        const auto& statement = *statement_ptr;
+        if (statement.kind == statement_kind::return_statement) {
+            const auto point = scopes.at(statement);
+            if (returns_owned_address(statement.as<statement::expression_form>().text, function,
+                                      scopes, point, referents)) {
+                diagnostics.push_back({"owned-address-return", diagnostic_severity::error,
+                    statement.span, std::string{owned_address_message}});
+            }
+            for (const auto& named : function.named_returns) {
+                const auto* found = scopes.lookup(named.value.name, point);
+                const auto* declared = found != nullptr && found->declaring_statement != nullptr
+                    ? std::get_if<statement::declaration_form>(&found->declaring_statement->form)
+                    : nullptr;
+                if (declared == nullptr || !declared->declaration ||
+                    !declared->declaration->is_named_return) {
+                    diagnostics.push_back({"hidden-named-return", diagnostic_severity::error,
+                        statement.span, "'return;' returns named return value " +
+                            named.value.name + ", which a local or parameter of the same "
+                            "name hides here - rename that local or parameter"});
+                }
+            }
+        }
+        for_each_nested_list(statement, [&](const statement_list& nested) {
+            check_returns(nested, function, scopes, referents, diagnostics);
         });
     }
 }
@@ -5733,16 +5791,26 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
                 output.plan.value_returns.insert({declaration.symbol, text_key::part::body});
             }
         }
+        if (expression_body && !discards &&
+            returns_owned_address(declaration.body, declaration, scopes, {})) {
+            diagnostics.push_back({"owned-address-return", diagnostic_severity::error,
+                token_span(declaration.body, 0, declaration.span),
+                std::string{owned_address_message}});
+        }
         if (!expression_body && (!declaration.function_statements ||
                                  !analyzed.insert(declaration.function_statements.get()).second)) {
             return;
         }
-        if (forwards && !expression_body) {
+        if (!expression_body) {
             auto referents = parameter_referents{};
             add_parameter_referents(declaration.function_statements->statements, scopes,
                                     referents);
-            check_forward_returns(declaration.function_statements->statements, declaration,
-                                  scopes, referents, reference, output.plan, diagnostics);
+            if (forwards) {
+                check_forward_returns(declaration.function_statements->statements, declaration,
+                                      scopes, referents, reference, output.plan, diagnostics);
+            }
+            check_returns(declaration.function_statements->statements, declaration, scopes,
+                          referents, diagnostics);
         }
 
         auto loops = std::vector<loop_frame>{};

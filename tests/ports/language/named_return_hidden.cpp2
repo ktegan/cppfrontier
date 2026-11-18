@@ -1,0 +1,29 @@
+// Source: functions.md named return values: a named return value is a local
+// of the function's outermost scope, which a nested local, statement
+// parameter, range parameter or function expression parameter may hide
+// where no `return;` sees it; a function expression's own `return;` returns
+// its own named return value (`hidden_named_return_error` port).
+f: (b: bool) -> (r: int, s: std::string) = {
+    r = 1;
+    s = "s";
+    if b {
+        r := 10;
+        s = std::to_string(r);
+    }
+    for (2, 3) do (r) { s += std::to_string(r); }
+    (copy r := 4) { s += std::to_string(r); }
+    l := :(r: int) -> (s: int) = {
+        s = r * 2;
+        if r > 2 { return; }
+        s = 0;
+    };
+    r += l(3) + l(1);
+    if !b { return; }
+    r++;
+}
+main: () = {
+    x := f(true);
+    std::cout << x.r << " " << x.s << "\n";
+    y := f(false);
+    std::cout << y.r << " " << y.s << "\n";
+}
