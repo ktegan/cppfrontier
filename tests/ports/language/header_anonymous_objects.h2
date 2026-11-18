@@ -1,0 +1,9 @@
+// The header that header_anonymous_objects.cpp2 and
+// header_anonymous_objects.tu.cpp2 include: an unnamed object on the line
+// and column of one in each of them, initialized once in the program.
+notes: std::multiset<std::string> = ();
+note: (s: std::string) -> int = {
+    notes.insert(s);
+    return 0;
+}
+_: int = note("header");

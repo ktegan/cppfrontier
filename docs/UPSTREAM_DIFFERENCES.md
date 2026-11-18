@@ -1577,8 +1577,12 @@ these differences.
   another lambda, since `[[` begins an attribute
   (`unchecked_subscript_calls` port); upstream's does not compile.
 - Unused-warning attributes: an object named `_` is `auto_<line>_<column>`
-  in every scope (upstream numbers function locals `auto_1`, `auto_2`, ...),
-  and a local one is `[[maybe_unused]]`. A `that` parameter is always
+  in every scope, and `auto_<file>_<line>_<column>` at namespace scope, with
+  each character of its file's name other than a letter or digit as `_`
+  (upstream numbers them `auto_1`, `auto_2`, ... in each file, so the unnamed
+  objects of a header and of a file that includes it, or of two translation
+  units, have one name; `header_anonymous_objects` port), and a local one is
+  `[[maybe_unused]]`. A `that` parameter is always
   `[[maybe_unused]]`; upstream marks it only in a type with no data members. The `inspect` subject is
   `[[maybe_unused]]`. So the Cpp1 compiles without `-Wall -Wextra` warnings
   that upstream's has (`tools/strict-compile.sh`).

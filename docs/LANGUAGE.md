@@ -60,7 +60,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `anonymous-object` in every scope. `_ := f()` is one character from
   `_ = f()`, which destroys the result at once, so a guard written one way
   would silently unlock with the other. `_: T = f();` declares an unnamed
-  object; an unnamed data member is copied, moved, compared and hashed by
+  object, which at namespace scope is named after its file's name and its
+  position, so it is distinct from those of the headers the file includes
+  and of the program's other files; an unnamed data member is copied, moved, compared and hashed by
   the members metafunctions and `operator=` generate, as a named one is.
   An unnamed object expression `:T = v` names its type, so `:_ = v`,
   `:const _ = v` and `:*_ = p` are `deduced-typed-value`, as in upstream; `return :T = v;`
