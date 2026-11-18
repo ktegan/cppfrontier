@@ -1244,7 +1244,9 @@ private:
         }
         if (output.name == "_" && (output.kind == declaration_kind::function ||
                                    output.kind == declaration_kind::type ||
-                                   output.kind == declaration_kind::concept_declaration)) {
+                                   output.kind == declaration_kind::concept_declaration ||
+                                   (output.kind == declaration_kind::namespace_node &&
+                                    !output.alias.empty()))) {
             context_.add_wildcard_name_diagnostic(token_at(name).span);
         }
     }

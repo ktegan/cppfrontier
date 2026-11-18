@@ -66,8 +66,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `:const _ = v` and `:*_ = p` are `deduced-typed-value`, as in upstream; `return :T = v;`
   takes any type, `:*int = p` and `:type T::x = v` included.
   `_` names only an object, an object alias or a namespace, which is
-  anonymous: a function, type, type alias or concept named `_` is
-  `wildcard-name`. As in Cpp1, an anonymous namespace is nominated by its
+  anonymous: a function, type, type alias, concept or namespace alias named
+  `_` is `wildcard-name`. As in Cpp1, an anonymous namespace is nominated by its
   enclosing namespace, so unqualified lookup there finds its names beside
   the enclosing namespace's own, and qualified lookup only where the
   enclosing namespace declares none.

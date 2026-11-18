@@ -2104,8 +2104,9 @@ auto token_cursor::check_cpp1_auto(const type_id& type, std::string_view name,
 
 auto token_cursor::add_wildcard_name_diagnostic(source_span name_span) -> void {
     add_diagnostic("wildcard-name", diagnostic_severity::error, name_span,
-                   "'_' (wildcard) may not be the name of a function or type - it may only be "
-                   "used as the name of an anonymous object, object alias, or namespace");
+                   "'_' (wildcard) may not be the name of a function, type or namespace alias - "
+                   "it may only be used as the name of an anonymous object, object alias, or "
+                   "namespace");
 }
 
 auto token_cursor::check_anonymous_object(std::string_view name, const type_id& type,
