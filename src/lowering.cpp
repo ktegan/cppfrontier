@@ -7289,7 +7289,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             // A type that holds it whole, or qualifies a name with it in an
             // initializer, is defined after it, and stays when that one cannot
             // move, as does a function moving with its definition that names a
-            // type or such a function that cannot.
+            // type or such a function that cannot; one still being tried, as
+            // in a cycle of calls, is not one that cannot.
             const auto qualifiers = is_type(*object) ? initializer_qualifiers(*object)
                                                      : std::set<std::string>{};
             push_holder(*object);
@@ -7307,7 +7308,8 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                                                    qualifiers.contains(other->object->name) ||
                                                    moves_definition(*object)
                                              : moves_definition(*object) &&
-                                                   moves_definition(*other->object))) {
+                                                   moves_definition(*other->object) &&
+                                                   !holders.contains(other->object))) {
                     holds_unmoved = true;
                 }
             }
