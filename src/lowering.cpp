@@ -86,8 +86,8 @@ struct lowering_options final : cpp1_expression_options {
     // The out-of-line object aliases defined right after their outermost type,
     // and after them the constexpr member functions that read them.
     const std::set<const ir_declaration*>* aliases_defined_early = nullptr;
-    // In a `==` (constexpr) function, whose contracts may be checked in a
-    // constant evaluation.
+    // In a `==` (constexpr) function or a function expression, whose
+    // contracts may be checked in a constant evaluation.
     bool constant_evaluable = false;
     // A function definition that is the function's first declaration, which
     // carries its default arguments.
@@ -1571,10 +1571,18 @@ auto render_contract_check(const statement::contract_form& form,
             group = "cpp2_group";
         }
     }
+    // A flag that binds more loosely than `&&`, `a || b`, is parenthesized.
     auto condition = std::string{};
     for (auto index = std::size_t{0}; index < form.flags.size(); ++index) {
-        condition += render_cpp1_expression(form.flags[index],
-                                            options(text_key::part::flag, index)) + " && ";
+        const auto& tree = form.flags[index].tree();
+        const auto& root = single_expression(tree);
+        const auto loose = root.kind == expression_kind::conditional ||
+            root.kind == expression_kind::assignment ||
+            (root.kind == expression_kind::binary && root.children.size() > 1 &&
+             tree.tokens[root.children.front().last].text == "||");
+        const auto flag = render_cpp1_expression(form.flags[index],
+                                                 options(text_key::part::flag, index));
+        condition += (loose ? "(" + flag + ")" : flag) + " && ";
     }
     const auto message = form.message.empty() ? std::string{"\"\""}
         : "CPP2_CONTRACT_MSG(" + render_cpp1_expression(form.message,
@@ -3547,6 +3555,18 @@ auto precondition_expression(const ir_declaration& declaration,
     return checks;
 }
 
+// Whether an initializer's value begins with a pack expansion, `xs...` or
+// `(f(xs)..., 1)`, which evaluates its first value once for each element, or
+// with a list, `((a, b), c)` or `((), c)`, which is no value to join to.
+auto begins_without_value(const parsed_expression& value) -> bool {
+    const auto& tree = value.tree();
+    const auto& root = single_expression(tree);
+    const auto list = is_expression_list(value) && !root.children.empty();
+    const auto& first = list ? root.children.front() : root;
+    return (first.last > first.first && tree.tokens[first.last - 1].text == "...") ||
+        (list && first.kind == expression_kind::group && is_list_group(tree.tokens, first));
+}
+
 struct rendered_member_initializers final {
     // `: a{x}, b{y}`, each on the line of the statement it replaces.
     line_pieces pieces;
@@ -3623,7 +3643,12 @@ auto render_member_initializers(const ir_declaration& declaration,
             : "(cpp2::impl::braced<" + render_cpp1_type(held_type) + ">(";
         const auto close = std::string{!direct ? (held.empty() ? "}" : "}}")
                                        : !held.empty() ? ")}" : copies_that ? ")" : "))"};
-        if (!prefix.empty() && (from_that || !is_empty_initializer(value.source()))) {
+        // A pack of bases, or a value that begins with an expansion, may
+        // evaluate its first value any number of times, and a list cannot
+        // be joined to, so the prefix precedes a later value or the body.
+        if (!prefix.empty() && !is_base_pack(initializer) &&
+            (from_that || (!is_empty_initializer(value.source()) &&
+                           !begins_without_value(value)))) {
             auto items = from_that ? std::vector{render_base_from_that(initializer, options)}
                 : is_expression_list(value) ? render_cpp1_expression_items(value, options)
                 : std::vector{render_cpp1_expression(value, options)};
@@ -4075,8 +4100,10 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         expression_options = options_at(expression_options,
                                         expression_options.scopes->inside(declaration.symbol));
     }
+    // A function expression is a Cpp1 lambda, constexpr whenever it can be,
+    // so a constant evaluation may also check its contracts.
     if (declaration.kind == declaration_kind::function) {
-        expression_options.constant_evaluable = declaration.is_constexpr;
+        expression_options.constant_evaluable = declaration.is_constexpr || !lambda_head.empty();
     }
     // Members of a type are declared or defined in its mode.
     const auto members_mode = mode == member_mode::declaration ? mode : member_mode::inline_body;

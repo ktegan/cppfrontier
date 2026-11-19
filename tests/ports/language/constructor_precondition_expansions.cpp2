@@ -1,0 +1,83 @@
+// Source: contracts.md preconditions with types.md operator= and a pack of
+// bases. A constructor checks its preconditions once, before its first value
+// that is not a pack expansion or a list: a pack of bases `Bs... = xs...;` or
+// a member whose list begins with an expansion, `v = (xs..., 9);`, evaluates
+// its first value once for each element, and one whose list begins with a
+// list, `v = ((k, 2), (3, 4));`, has no value to join the checks to, so the
+// checks and an `out` parameter's initialization precede a later member's
+// value, or the body. A nested list after the first value is a nested
+// initializer, as without preconditions.
+trace: (what: std::string_view, value: int) -> int = {
+    std::cout << what << "\n";
+    return value;
+}
+
+A: @value type = {
+    public a: int = 1;
+    operator=: (out this, x: int) = { a = x; }
+}
+C: @value type = {
+    public c: int = 1;
+    operator=: (out this, x: int) = { c = x; }
+}
+
+mixed: <Bs...: type> type = {
+    this: Bs...;
+    public m: int;
+    operator=: (out this, xs...: Bs) pre(trace("bases", 1) > 0) = {
+        Bs... = xs...;
+        m = trace("m", 3);
+    }
+    operator=: (out this, k: int, out count: int) pre(trace("one value", k) > 0) = {
+        Bs... = (k);
+        count = sizeof...(Bs);
+        m = count;
+    }
+}
+
+listed: type = {
+    public v: std::vector<int>;
+    operator=: <Ts...: type> (out this, xs...: Ts) pre(trace("list", sizeof...(Ts)) >= 0) = {
+        v = (xs..., 9);
+    }
+}
+
+traced: type = {
+    public v: std::vector<int>;
+    operator=: <Ts...: type> (out this, n: int, xs...: Ts) pre(trace("expansion", n) > 0) = {
+        v = (trace("element", xs)...);
+    }
+}
+
+nested: type = {
+    public v: std::vector<std::pair<int, int>>;
+    public p: std::pair<std::vector<int>, int>;
+    public w: std::vector<std::pair<int, int>>;
+    operator=: (out this, k: int) pre(trace("nested", k) > 0) = {
+        v = ((k, 2), (3, 4));
+        p = ((), trace("p", k));
+        w = (std::pair(trace("w", k), 5), (6, 7));
+    }
+}
+
+main: () = {
+    two: mixed<A, C> = (A(4), C(5));
+    std::cout << two.a << two.c << two.m << "\n";
+    none: mixed<> = ();
+    std::cout << none.m << "\n";
+    count: int;
+    each: mixed<A, C> = (6, out count);
+    std::cout << each.a << each.c << count << each.m << "\n";
+    empty: mixed<> = (7, out count);
+    std::cout << count << "\n";
+    l: listed = (1, 2);
+    std::cout << l.v.size() << "\n";
+    l0: listed = ();
+    std::cout << l0.v.size() << "\n";
+    e: traced = (1, 10, 20);
+    std::cout << e.v.size() << "\n";
+    e0: traced = (2);
+    std::cout << e0.v.size() << "\n";
+    n: nested = (8);
+    std::cout << n.v.size() << n.v[0].first << n.p.second << n.w[1].second << "\n";
+}

@@ -1,0 +1,13 @@
+// A contract's group and flags are expressions, checked as its condition and
+// message are: a type is no value, and two operands need an operator between
+// them. Each is reported where it is written, not as the Cpp1 that would use
+// the type as an object.
+// expect-error: (9,17): error: 'int' is a type, not a value
+// expect-error: (10,39): error: 'int' is a type, not a value
+// expect-error: (11,37): error: unexpected text 'b' after an expression
+// expect-error: (12,53): error: unexpected text 'b' after an expression
+f: (x: i32) pre<int>(x > 0) = { _ = x; }
+g: (x: i32) = { assert<cpp2::testing, int>(x > 0); }
+h: (x: i32, a: bool, b: bool) pre<a b>(x > 0) = { _ = x; }
+k: (x: i32, a: bool, b: bool) post<cpp2::testing, a b>(x > 0) = { _ = x; }
+main: () = { }

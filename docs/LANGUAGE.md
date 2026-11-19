@@ -706,7 +706,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   them (`contract-without-body`). A constructor's preconditions are checked
   on entry, before its member initializers evaluate any value, a member's
   declared initializer `count: int = f();` included (only a base or member
-  initialized by `()` before it may be constructed first), so
+  initialized by `()`, a pack of bases, or a member whose value begins with
+  a pack expansion, `v = (xs..., 9);`, which would evaluate the checks once
+  for each element, or with a list, `v = ((k, 2), (3, 4));`, before it may
+  be constructed first), so
   `pre(!n.empty())` reads the argument that `name = n;` then moves; an
   assignment checks them, and takes its postconditions' `$` captures, before
   it assigns the members. A constructor takes the captures after its member
@@ -718,7 +721,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   is not a name, `pre<pick()*>`, is evaluated once, after the flags and only
   when they hold, for both asking whether it is active and reporting the
   violation. In a constant
-  evaluation of a `==` function, which cannot read the group, the checks
+  evaluation of a `==` function or a function expression (a Cpp1 lambda,
+  constexpr whenever it can be), which cannot read the group, the checks
   test the flags and the condition, and a violation makes the evaluation not a
   constant expression. A group named like a predefined group, `testing`, is
   the program's own declaration of that name where one is in scope, and
