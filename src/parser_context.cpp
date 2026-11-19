@@ -26,6 +26,21 @@ auto empty_initializer(const token_list& tokens, std::size_t begin, std::size_t 
     return equals;
 }
 
+namespace {
+
+// The binary operator that a Cpp1 alternative token spells, as `&&` for
+// `and`, or empty.
+auto alternative_operator(std::string_view word) -> std::string_view {
+    using spelling = std::pair<std::string_view, std::string_view>;
+    static constexpr auto spellings = std::array<spelling, 9>{{
+        {"and", "&&"}, {"or", "||"}, {"xor", "^"}, {"bitand", "&"}, {"bitor", "|"},
+        {"and_eq", "&="}, {"or_eq", "|="}, {"xor_eq", "^="}, {"not_eq", "!="}}};
+    const auto found = std::ranges::find(spellings, word, &spelling::first);
+    return found != spellings.end() ? found->second : std::string_view{};
+}
+
+}
+
 auto template_argument_close(const token_list& tokens, std::size_t open)
     -> std::optional<std::size_t> {
     return detail::template_argument_close(token_text(tokens), token_operand(tokens), open,
@@ -2122,6 +2137,9 @@ auto token_cursor::diagnose_juxtaposition(const parsed_expression& value, std::s
                    : word == "next"
                        ? std::string{"'next' follows the condition of a 'while' or 'for' loop - "
                                      "is 'while' missing before the condition?"}
+                   : !alternative_operator(word).empty()
+                       ? "'" + word + "' is a name in Cpp2, not an operator - write '" +
+                           std::string{alternative_operator(word)} + "'"
                        : "unexpected text '" + word + "' after an expression - is an operator "
                          "or ';' missing?");
     return true;
