@@ -87,9 +87,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   nested in it, is `Args const& ...args`, so it can be virtual. Upstream emits
   `auto const& ...args`, a member template, which cannot.
 - A typed pack whose type names a template parameter that is not a pack,
-  `f: <T> (x: T, xs...: T)`, is `auto const& ...xs` constrained by
-  conversion to `T`, as for `xs...: int`. Upstream emits `T const& ...xs`,
-  which Cpp1 rejects.
+  `f: <T> (x: T, xs...: T)`, or a pack only inside an expansion,
+  `xs...: std::tuple<Ts...>`, is `auto const& ...xs` constrained by
+  conversion to its type, as for `xs...: int`. Upstream emits
+  `T const& ...xs`, which Cpp1 rejects.
 - In a function template, a function type's `in` parameter that names a
   template parameter is `T const&` in every type written there, a local's,
   an unnamed object's, a local alias or a template argument, as the
@@ -134,6 +135,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `forward s: std::string = "c"`, with its declared type as the default. Upstream
   emits `auto const& y = 2` and `auto&& s = "c"`, from which Cpp1 cannot deduce
   when the argument is omitted.
+- A generic `out` parameter, `out x: _`, takes `cpp2::impl::out<T> x_` with an
+  invented template parameter `T`, so `f<int>(out r)` gives `x` the type
+  `int`; upstream emits `auto x_`, which the explicit argument makes an `int`
+  that the caller's `cpp2::impl::out<int>` does not convert to.
 - A type template's constructor with a typed `forward` parameter naming the
   type's template parameters, `operator=: (out this, forward x: T)`, lowers to
   a constrained `auto&& x` and gets the deduction guide
@@ -226,8 +231,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `std::variant<alt, rep>` works before `alt` and `rep`, which hold it
   through `std::shared_ptr` (`standard_holder_order`,
   `template_holder_order`, `expected_holder_order` ports); upstream defines types in source order.
-- A `std::vector`, `std::list` or `std::forward_list` data member
-  initialized by `()` whose element type names a Cpp2 type that may not be
+- A `std::vector`, `std::list` or `std::forward_list` data member, also
+  `const` or named through a type alias, initialized by `()` whose element type names a Cpp2 type that may not be
   defined yet, one declared after the holder's outermost type or, when the
   holder moves ahead of an earlier type, after that type, and not enclosing
   the member, has no default member initializer (`std::vector<b> bs;`), so

@@ -918,12 +918,19 @@ auto names_undefined_type(const type_id& type, const scope_model& scopes, scope_
 // hold each other in vectors). It has no default member initializer, which
 // would name the container's constructor where that type is incomplete,
 // which the standard library forbids; default initialization constructs it
-// as `{}` does.
+// as `{}` does, also for a `const` one or one named through an alias.
 auto default_holds_incomplete(const ir_declaration& member, const scope_model* scopes,
                               const enclosing_type* enclosing) -> bool {
-    const auto& type = member.type;
-    if (scopes == nullptr || enclosing == nullptr || !is_empty_initializer(member.body.source()) ||
-        type.kind != type_kind::name || type.components.size() != 2 ||
+    if (scopes == nullptr || enclosing == nullptr || !is_empty_initializer(member.body.source())) {
+        return false;
+    }
+    const auto point = scopes->inside(member.symbol);
+    auto type = unaliased(member.type, *scopes, point);
+    while (type.kind == type_kind::constant && !type.children.empty()) {
+        auto held = std::move(type.children.front());
+        type = std::move(held);
+    }
+    if (type.kind != type_kind::name || type.components.size() != 2 ||
         type.components.front().identifier != "std" ||
         !std::set<std::string_view>{"vector", "list", "forward_list"}.contains(
             type.components.back().identifier)) {
@@ -932,7 +939,6 @@ auto default_holds_incomplete(const ir_declaration& member, const scope_model* s
     auto outermost = enclosing;
     while (outermost->outer != nullptr) outermost = outermost->outer;
     const auto from = (moving_ahead_of != nullptr ? moving_ahead_of : outermost->type)->span.begin;
-    const auto point = scopes->inside(member.symbol);
     return std::ranges::any_of(type.components.back().arguments, [&](const type_id& argument) {
         return names_undefined_type(argument, *scopes, point, enclosing, from);
     });
@@ -1169,14 +1175,14 @@ auto is_typed_pack(const ir_declaration& declaration, const parameter& parsed_pa
     -> bool {
     const auto expands = [&](const std::vector<template_parameter>& parameters) {
         return std::ranges::any_of(parameters, [&](const auto& value) {
-            return value.is_variadic && mentions_name(parsed_parameter.type, value.name);
+            return value.is_variadic && expands_name(parsed_parameter.type, value.name);
         });
     };
     const auto expands_enclosing = [&] {
         return expands(declaration.owner_template_parameters) ||
             (!is_assignment(declaration) &&
              std::ranges::any_of(declaration.enclosing_packs, [&](const auto& name) {
-                 return mentions_name(parsed_parameter.type, name);
+                 return expands_name(parsed_parameter.type, name);
              }));
     };
     return parsed_parameter.is_variadic && !has_deduced_type(parsed_parameter.type) &&
@@ -2544,15 +2550,20 @@ auto is_constrained_auto(const parameter& parsed_parameter) -> bool {
 }
 
 // Whether a parameter needs an invented template parameter for its type: one
-// with a defaulted type, and `x: _ is C` that is not `C auto`, an operator
-// constraint or a `move` or `forward` one, since Cpp1 orders overloads by a
-// constraint on a template parameter but not on `decltype(x)`.
+// with a defaulted type, a generic `out` one other than a pack, which takes the
+// caller's `cpp2::impl::out<T>`, so that an explicit template argument gives
+// `T`, and `x: _ is C` that is not `C auto`, an operator constraint or a
+// `move` or `forward` one, since Cpp1 orders overloads by a constraint on a
+// template parameter but not on `decltype(x)`.
 auto needs_invented_type(const declaration_signature& declaration,
                          const parameter& parsed_parameter) -> bool {
     if (has_defaulted_type(declaration, parsed_parameter)) return true;
+    if (parsed_parameter.passing == passing_style::out && !parsed_parameter.is_variadic &&
+        !is_this_parameter(parsed_parameter) && has_deduced_type(parsed_parameter.type)) {
+        return true;
+    }
     return parsed_parameter.type.is_wildcard() && parsed_parameter.type.constraint() != nullptr &&
-        !is_constrained_auto(parsed_parameter) && !parsed_parameter.is_variadic &&
-        parsed_parameter.passing != passing_style::out;
+        !is_constrained_auto(parsed_parameter) && !parsed_parameter.is_variadic;
 }
 
 // Whether a parameter's type is an invented template parameter: one that

@@ -605,8 +605,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   ones, so a parameter declared `auto` there (`x: _`, `x: *_`, or a typed `forward`
   one), other than a pack, before one with an invented template parameter
   has one too, and explicit template arguments follow the
-  parameters: `f<char>(1, 2)` for `f: (x: _, y := 2)` gives `x` the type `char`,
-  as `f<int>(out r, 2)` for `f: (out x: _, y := 2)` gives `x` the type `int`.
+  parameters: `f<char>(1, 2)` for `f: (x: _, y := 2)` gives `x` the type `char`.
+  A generic `out` parameter other than a pack, `out x: _` or `out p: *_`,
+  always has one, since it takes the caller's `cpp2::impl::out<T>`, so
+  `f<int>(out r)` for `f: (out x: _)` gives `x` the type `int`.
 - **Default order.** A parameter with a default followed by one without is
   left to the Cpp1 compiler, for function and template parameters alike, as
   is a function parameter's default argument that names an earlier parameter.
@@ -685,8 +687,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   its own result struct, an invalid covariant return type in Cpp1, and a
   single named return is rejected alike, so the rule does not depend on the
   count. One with template parameters, a `forward` parameter, a parameter
-  pack whose type expands no enclosing class's pack (`xs...: int`, but not
-  `xs...: Ts` in a class `<Ts...>`) or a deduced parameter type (`x: _`,
+  pack whose type expands no enclosing class's pack (`xs...: int` or
+  `xs...: std::tuple<Ts...>`, but not `xs...: Ts` in a class `<Ts...>`) or a deduced parameter type (`x: _`,
   `x := 1`) is a template, which Cpp1 does not allow to be virtual
   (`virtual-template`).
   `override`, `final` and `@interface` functions are virtual. One without a
@@ -1540,8 +1542,9 @@ leaves open.
   names that begin with `_` are free, and the type may have the name of a
   parameter or local of a function it generates, as `s` for an `@enum`. The
   type's name is that of its constructors, which overload, so it may begin
-  with `_`, as `_v: @value type`, unless it is a data member's name that
-  the metafunction generates, as `_value` is for `@enum`; so may a `@union`
+  with `_`, as `_v: @value type`, unless the metafunction generates a data
+  member or a function other than a constructor of that name, as `_value`
+  for `@enum` or `set_a` for a `@union` alternative `a`; so may a `@union`
   alternative's, as `_n`, whose generated accessors overload.
 - **`@union`.** Two alternatives with the same name are
   `union-duplicate-alternative`, and an alternative named `_`, which its

@@ -3926,11 +3926,15 @@ auto check_generated_names(const ir_declaration& type,
             "by the '@" + metafunction + "' implementation"});
     };
     for (const auto& [name, metafunction] : generated_by) {
-        // The type's constructors overload; another generated member clashes with the type.
+        // The type's constructors overload; another generated member, as a
+        // `@union` accessor `set_a` of a type `set_a`, clashes with the type.
         if (name == type.name) {
             if (std::any_of(type.members.begin(), type.members.end(), [&](const auto& member) {
                     return member.name == name && member.is_generated &&
-                        member.kind != declaration_kind::function;
+                        (member.kind != declaration_kind::function ||
+                         member.parameters.empty() ||
+                         !is_this_parameter(member.parameters.front()) ||
+                         member.parameters.front().passing != passing_style::out);
                 })) {
                 reserved(type.span, name, metafunction);
             }
@@ -4270,7 +4274,7 @@ auto apply_reflection(ir_program input, const experiment_set& experiments) -> re
                      return item.passing == passing_style::forward ||
                          (item.is_variadic &&
                           std::ranges::none_of(value.enclosing_packs, [&](const auto& name) {
-                              return mentions_name(item.type, name);
+                              return expands_name(item.type, name);
                           })) ||
                          (item.type.core().is_wildcard() && item.name != "that");
                  }))) {

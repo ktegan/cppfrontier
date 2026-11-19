@@ -527,14 +527,19 @@ auto pointer_depth(const type_id& type) noexcept -> int {
     return result;
 }
 
-auto mentions_name(const type_id& type, std::string_view name) -> bool {
+namespace {
+
+auto mentions_name(const type_id& type, std::string_view name, bool in_expansions) -> bool {
+    const auto mentions = [&](const type_id& part) {
+        return mentions_name(part, name, in_expansions);
+    };
     switch (type.kind) {
     case type_kind::name:
         for (std::size_t index = 0; index < type.components.size(); ++index) {
             const auto& component = type.components[index];
             if (index == 0 && !type.is_global && component.identifier == name) return true;
-            for (const auto& argument : component.arguments) {
-                if (mentions_name(argument, name)) return true;
+            if (std::any_of(component.arguments.begin(), component.arguments.end(), mentions)) {
+                return true;
             }
         }
         return false;
@@ -542,10 +547,22 @@ auto mentions_name(const type_id& type, std::string_view name) -> bool {
     case type_kind::expression:
     case type_kind::cpp1:
         return token_mentions(type.text, name);
+    case type_kind::pack:
+        if (!in_expansions) return false;
+        [[fallthrough]];
     default:
-        return std::any_of(type.children.begin(), type.children.end(),
-            [&](const type_id& child) { return mentions_name(child, name); });
+        return std::any_of(type.children.begin(), type.children.end(), mentions);
     }
+}
+
+} // namespace
+
+auto mentions_name(const type_id& type, std::string_view name) -> bool {
+    return mentions_name(type, name, true);
+}
+
+auto expands_name(const type_id& type, std::string_view name) -> bool {
+    return mentions_name(type, name, false);
 }
 
 auto qualify_name(type_id& type, std::string_view name, const type_id& scope, bool dependent)
