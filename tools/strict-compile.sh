@@ -67,6 +67,7 @@ ports/language/constant_before_nested_type cfail clang++: Clang does not evaluat
 ports/language/enum_constants cfail clang++: Clang does not evaluate a class template's static constant defined after the class in a constant expression
 ports/language/nested_type_constants cfail clang++: Clang does not evaluate a class template's static constant defined after the class in a constant expression
 ports/language/nested_type_order cfail clang++: Clang loses a member template's default template argument, given where it is first declared, when it instantiates a use
+ports/compiletime/pack-index-last-use cfail clang++: Clang 21 crashes in C++26 mode (in CheckParameterPacksForExpansion) on a fold over `decltype` of a function parameter pack in a requires clause; Clang 20 compiles it
 ports/language/qualified_member_call cfail clang++: Clang rejects a qualified call of a static member function in a lambda's requires clause when the name also finds a non-static one
 ports/language/postcondition_handler_throws wrong clang++: Clang does not destroy a returned object when a local's destructor throws (CWG2176)
 mixed-postexpression-with-capture -Wsign-compare: user text: a postcondition compares a `length()` with the signed literal `5`
@@ -116,6 +117,16 @@ ports/experiments/move_only_to_known_callees_adl -Wunused-result: user text: a d
 ports/experiments/move_only_to_known_callees_cpp1_overload -Wunused-parameter: user text: an unused named parameter
 pure2-last-use -Wunused-variable: user text: `min_value` is unused
 ports/language/autodiff_file_scope -Wunused-parameter: @autodiff gives a member's derivative a `this_d` parameter, as upstream's does
+ports/compiletime/concept-constrained-type -Wunused-parameter: user text: an unused named parameter
+ports/compiletime/requires-unchecked -Wunused-parameter: user text: an unused named parameter
+ports/experiments/delegate_signature_names -Wunused-parameter: user text: an unused named parameter
+ports/experiments/type_operators -Wunused-parameter: user text: an unused named parameter
+ports/language/constrained_forward -Wunused-parameter: user text: an unused named parameter
+ports/experiments/trait_parameter_passing -Wunused-parameter: user text: an unused named parameter, and @trait's archetype names an `out` parameter, as Cpp2 requires, that its body does not set
+ports/language/pack_capture_ranges -Wsign-compare: user text: `is 2` compares an unsigned subject with a signed value, as `==` does
+ports/language/autodiff_reverse_shadows -Wunused-variable: @autodiff's reverse mode declares an adjoint for each local, as upstream's does
+ports/language/autodiff_default_arguments -Wunused-but-set-variable clang++: @autodiff's reverse mode declares an adjoint for each temporary, as upstream's does
+ports/experiments/newtype_list_underlying -Wdefaulted-function-deleted clang++: @newtype's defaulted `<=>` is deleted where its underlying type, `std::vector<std::any>`, has none
 EOF
 )
 
