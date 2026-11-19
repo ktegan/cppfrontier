@@ -363,6 +363,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   array, function or multi-word type), its fallback value is
   `std::type_identity_t<T>{}`; upstream emits `return char const*{};` for
   `-> *const char` (#724).
+- A hexadecimal floating literal whose fraction follows `0x` directly, such as
+  `0x.8p0`, is accepted; upstream reports the literal empty.
 - A character literal with an octal escape of more than one digit, such as
   `'\101'`, is accepted; upstream reports it unterminated.
 - A character literal whose universal character name names a code point that
