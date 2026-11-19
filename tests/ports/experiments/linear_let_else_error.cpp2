@@ -3,8 +3,8 @@
 // a reference, and passing a @linear one on there does not move or consume
 // it; `move h` does (linear_let_else.cpp2).
 // flags: -experiment=linear -experiment=let-else -experiment=destructuring
-// expect-error: linear_let_else_error.cpp2(19,5): error: h refers into its let-else value, so passing it on does not consume it - write 'move h'
-// expect-error: linear_let_else_error.cpp2(23,5): error: a refers into its let-else value, so passing it on does not consume it - write 'move a'
+// expect-error: linear_let_else_error.cpp2(19,11): error: h refers into its let-else value, so passing it on does not consume it - write 'move h'
+// expect-error: linear_let_else_error.cpp2(23,11): error: a refers into its let-else value, so passing it on does not consume it - write 'move a'
 
 Handle: @linear type = {
     public id: int;

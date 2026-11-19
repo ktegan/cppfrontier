@@ -1262,18 +1262,29 @@ auto report_moved_use(const scope_entry& entry, const local_state& local, source
     }
 }
 
-// Experiment `use-after-move`: reports a use of a moved name in a text of
-// the statement at `at`, and records the moves and assignments the text makes. A name
+// Experiment `use-after-move`: reports a use of a moved name in `text`, at the
+// name's first mention, and records the moves and assignments the text makes,
+// each at its mention; `at` is the statement, for a mention without a position. A name
 // moved and used again on one path through a statement is reported, since
 // the order of evaluation is unspecified. Under `linear`, assigning a linear
 // value that is not consumed drops it.
-auto analyze_moves(source_span at, const local_uses& uses, analysis_state& state,
+auto analyze_moves(const parsed_expression& text, source_span statement_span,
+                   const local_uses& uses, analysis_state& state,
                    const analysis_context& context, bool contract = false) -> void {
     if (!context.follows_moves()) return;
     for (const auto& [entry, local_uses] : uses) {
-        if (!state.locals.at(entry).tracks_moves) continue;
+        if (!state.locals.at(entry).tracks_moves || local_uses.empty()) continue;
         auto& local = state.locals.edit(entry);
         const auto linear = local.linear_type != nullptr;
+        const auto first = std::ranges::min_element(local_uses, {}, &local_use::token);
+        const auto at = token_span(text, first->token, statement_span);
+        const auto moving = std::ranges::find_if(local_uses, [&](const local_use& use) {
+            auto access = move_access{};
+            add_use(access, use, linear, contract);
+            return access.moves > 0;
+        });
+        const auto moved_at = moving == local_uses.end()
+            ? at : token_span(text, moving->token, statement_span);
         if (std::any_of(local_uses.begin(), local_uses.end(),
                         [](const local_use& use) { return use.unmoved; }) &&
             context.first_report(*entry, "linear-not-consumed", at)) {
@@ -1334,7 +1345,7 @@ auto analyze_moves(source_span at, const local_uses& uses, analysis_state& state
             after = !after || *after == state ? state : move_state::maybe_moved;
         }
         if (any([](const move_access& path) { return path.moves > 0 && !path.assigned; })) {
-            local.moved_at = at;
+            local.moved_at = moved_at;
         }
         if (std::all_of(paths.begin(), paths.end(), [](const move_access& path) {
                 return path.assigned || path.moves > 0; })) {
@@ -1458,7 +1469,7 @@ auto analyze_text_moves(const statement& statement, const parsed_expression& tex
                         bool contract = false) -> void {
     const auto groups = evaluation_groups(text, std::move(uses), context);
     for (auto index = std::size_t{0}; index < groups.size(); ++index) {
-        analyze_moves(statement.span, groups[index], state, context, contract);
+        analyze_moves(text, statement.span, groups[index], state, context, contract);
         if (index + 1 < groups.size()) {
             auto early = state;
             leave_function(early, statement.span, context);
@@ -1654,7 +1665,7 @@ auto analyze_expression(const statement& statement, const parsed_expression& tex
     }
     const auto groups = evaluation_groups(text, std::move(uses), context);
     for (auto index = std::size_t{0}; index < groups.size(); ++index) {
-        analyze_moves(statement.span, groups[index], state, context);
+        analyze_moves(text, statement.span, groups[index], state, context);
         analyze_initialization(statement, text, groups[index], state, context, loop_depth, kind,
                                point);
         if (index + 1 < groups.size()) {
@@ -2147,7 +2158,7 @@ auto analyze_expression_body(const ir_declaration& declaration, analysis_state& 
         const auto groups = evaluation_groups(text, uses_of_locals(text, state, context, point,
                                                                    true), context);
         for (auto index = std::size_t{0}; index < groups.size(); ++index) {
-            analyze_moves(at, groups[index], state, context);
+            analyze_moves(text, at, groups[index], state, context);
             if (index + 1 < groups.size()) {
                 auto early = state;
                 leave_function(early, at, context);

@@ -302,7 +302,7 @@ TEST_CASE("a condition binding follows the flow analyses",
         "    return w.ssize() as int;\n"
         "}\n", options);
     CHECK_FALSE(has_diagnostic(result, "use-after-move", 6, 12));
-    CHECK(has_diagnostic(result, "use-after-maybe-move", 12, 5));
+    CHECK(has_diagnostic(result, "use-after-maybe-move", 12, 12));
 }
 
 TEST_CASE("condition bindings compile and run", "[experiments][condition-bindings]") {
