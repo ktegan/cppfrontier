@@ -2503,6 +2503,8 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
         const auto at = *text == syntax_text(begin, end)
             ? std::optional{token_at(begin).span.begin} : std::nullopt;
         if (joined_close && &begin == &group_items.back().first) *text += ">";
+        auto parsed = expression(*text, at);
+        diagnose_juxtaposition(parsed, begin, end);
         if (begin == group_items.front().first) {
             // An escaped name is the name, as for a predefined group.
             const auto& first = token_at(begin);
@@ -2512,7 +2514,7 @@ auto token_cursor::contract(std::size_t& index, contract_clause& output,
             output.group_begin = at;
         }
         else {
-            output.flags.push_back(expression(*text, at));
+            output.flags.push_back(std::move(parsed));
         }
     }
     auto condition = rewritten(items.front().first, items.front().second);

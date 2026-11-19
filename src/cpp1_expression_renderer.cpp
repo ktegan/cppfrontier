@@ -487,7 +487,7 @@ public:
         const auto* list = whole_list(parsed);
         if (list == nullptr) return {render_parsed(parsed)};
         const auto* saved = use_tokens(&parsed.tokens);
-        auto result = render_children(*list);
+        auto result = render_list_items(*list);
         use_tokens(saved);
         return result;
     }
@@ -1937,14 +1937,19 @@ private:
                 return "{}";
             }
         }
-        // Cpp2 has no comma operator, so a list inside a list is a nested
-        // initializer: `(("a", 1), ("b", 2))` is `{{"a", 1}, {"b", 2}}`, and
-        // `((xs...))` is `{{xs...}}`.
-        auto texts = render_children(node);
         // A trailing comma is ignored, so `(x,)` is the grouping `(x)`.
         if (node.children.size() == 1 && token(node.last - 2) == ",") {
-            return splice(node.first, node.last - 2, node.children, texts) + ")";
+            return splice(node.first, node.last - 2, node.children, render_children(node)) +
+                ")";
         }
+        return verbatim(node, render_list_items(node));
+    }
+
+    // The items of the group `node`. Cpp2 has no comma operator, so a list
+    // inside a list is a nested initializer: `(("a", 1), ("b", 2))` is
+    // `{{"a", 1}, {"b", 2}}`, and `((xs...))` is `{{xs...}}`.
+    auto render_list_items(const expression& node) -> std::vector<std::string> {
+        auto texts = render_children(node);
         for (std::size_t index = 0; index < node.children.size(); ++index) {
             const auto& child = node.children[index];
             auto& text = texts[index];
@@ -1955,7 +1960,7 @@ private:
                 text.back() = '}';
             }
         }
-        return verbatim(node, texts);
+        return texts;
     }
 
     [[nodiscard]] auto has_trailing_comma(const expression& node) const -> bool {
