@@ -127,6 +127,11 @@ struct type_parse_options final {
 // Whether `name` occurs in `type` as an unqualified identifier.
 [[nodiscard]] auto mentions_name(const type_id& type, std::string_view name) -> bool;
 
+// Whether `name` occurs in `type` as an unqualified identifier outside an
+// expansion `T...` in it, so that a parameter pack of type `type` expands the
+// pack `name`: `std::vector<Ts>` does, `std::tuple<Ts...>` does not.
+[[nodiscard]] auto expands_name(const type_id& type, std::string_view name) -> bool;
+
 // Whether `type` has a `decltype(e)` part, which may depend on a template
 // parameter, including the implicit one of a generic function.
 [[nodiscard]] auto mentions_decltype(const type_id& type) -> bool;

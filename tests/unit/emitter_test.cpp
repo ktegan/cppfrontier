@@ -243,7 +243,9 @@ TEST_CASE("untyped out parameters take the caller's out wrapper", "[emitter][par
         const auto result = cppfrontier::translator{}.translate_source(spelling);
         INFO(result.cpp1);
         REQUIRE_FALSE(result.has_errors());
-        CHECK(result.cpp1.find("auto fill(auto value_) -> void") != std::string::npos);
+        CHECK(result.cpp1.find("template<typename __cpp2_type_value> auto "
+                               "fill(cpp2::impl::out<__cpp2_type_value> value_) -> void") !=
+              std::string::npos);
         CHECK(result.cpp1.find("auto value = cpp2::impl::out(value_);") != std::string::npos);
         CHECK(result.cpp1.find("value.construct(1);") != std::string::npos);
     }

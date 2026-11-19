@@ -2800,7 +2800,8 @@ TEST_CASE("forward arguments, member calls, out parameters, and increments lower
     INFO(result.cpp1);
     CHECK(result.cpp1.find("pick(CPP2_FORWARD(p).first)") != std::string::npos);
     CHECK(result.cpp1.find("x.construct();") != std::string::npos);
-    CHECK(result.cpp1.find("auto set(auto x_) -> void") != std::string::npos);
+    CHECK(result.cpp1.find("auto set(cpp2::impl::out<__cpp2_type_x> x_) -> void") !=
+          std::string::npos);
     CHECK(result.cpp1.find("v.push_back(cpp2::move(a.value()));") != std::string::npos);
     CHECK(result.cpp1.find("{ auto ret = *this; ++*this; return ret; }") != std::string::npos);
     CHECK(result.cpp1.find("cpp2::impl::as_<cpp2::i32, 10LL>()") != std::string::npos);

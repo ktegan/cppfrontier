@@ -3,8 +3,9 @@
 // initialized with `()`, one of which is defined before the other is
 // complete. Such a member has no default member initializer, which would name
 // the container's constructor while its element is incomplete; the standard
-// library forbids that, and Clang with libstdc++ rejects it. A type that holds
-// itself, a type enclosing it or a type defined before it keeps its `{}`.
+// library forbids that, and Clang with libstdc++ rejects it, also for a
+// `const` member and one whose type is an alias. A type that holds itself, a
+// type enclosing it or a type defined before it keeps its `{}`.
 #include <forward_list>
 #include <iostream>
 #include <list>
@@ -26,6 +27,9 @@ ns: namespace = {
     L: type == later;
     later: @struct type = { u: std::vector<user> = (); v: int = 4; }
 }
+first: @struct type = { n: int = 5; seconds: std::vector<second> = (); }
+firsts: type == std::vector<first>;
+second: @struct type = { fs: firsts = (); cfs: const std::vector<first> = (); }
 holder: <T> type = { public items: std::vector<box<T>> = (); }
 box: @struct <T> type = { t: T = (); h: std::vector<holder<T>> = (); }
 main: () = {
@@ -43,6 +47,10 @@ main: () = {
     seven: box<int> = ();
     seven.t = 7;
     h.items.push_back(seven);
+    f: first = ();
+    f.seconds.push_back(second());
+    f.seconds[0].fs.push_back(f);
+    std::cout << f.seconds[0].fs[0].n << f.seconds[0].cfs.size();
     std::cout << x.n << x.bs.size() << x.bs[0].m << x.bs[0].as[0].n << t.leafs.size()
               << t.kids.size() << o.i.self.size() << u.ls.front().v << h.items[0].t << "\n";
 }

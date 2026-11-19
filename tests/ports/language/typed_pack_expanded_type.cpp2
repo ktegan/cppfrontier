@@ -1,0 +1,19 @@
+// Source: functions.md "Parameters" and LANGUAGE.md typed packs: a pack whose
+// type already expands a template parameter pack, `xs...: std::tuple<Ts...>`,
+// expands none, so it is a typed pack that takes any number of such tuples,
+// in a type template and in a function template; `xs...: std::tuple<Ts>`
+// expands the class's pack. Upstream emits `std::tuple<Ts...> const& ...xs`
+// for the function template, which expands nothing.
+#include <iostream>
+#include <tuple>
+P: <Ts...: type> type = {
+    count: (this, xs...: std::tuple<Ts...>) -> std::size_t = sizeof...(xs);
+    each: (this, xs...: std::tuple<Ts>) -> std::size_t = sizeof...(xs);
+}
+f: <Ts...: type> (xs...: std::tuple<Ts...>) -> std::size_t = sizeof...(xs) * 10 + sizeof...(Ts);
+main: () = {
+    p: P<int, char> = ();
+    t: std::tuple<int, char> = (1, 'a');
+    std::cout << p.count() << p.count(t, t, t) << p.each(std::tuple<int>(1), std::tuple<char>('b'))
+              << " " << f<int, int>(std::tuple<int, int>(1, 2), std::tuple<int, int>(3, 4)) << "\n";
+}

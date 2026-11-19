@@ -1239,7 +1239,13 @@ TEST_CASE("A metafunction reserves the names it generates",
              {"U: @union type = { i: int; _storage: int == 1; }\n",
               "in a '@union' type, the name '_storage'"},
              {"U: @union type = { i: int; _discriminator: (this) = { } }\n",
-              "in a '@union' type, the name '_discriminator'"}})) {
+              "in a '@union' type, the name '_discriminator'"},
+             // A generated function other than a constructor clashes with the type.
+             {"set_a: @union type = { a: int; }\n", "in a '@union' type, the name 'set_a'"},
+             {"_destroy: @union type = { a: int; }\n", "in a '@union' type, the name '_destroy'"},
+             {"to_string: @enum type = { a; }\n", "in a '@enum' type, the name 'to_string'"},
+             {"hash: @hashable type = { x: int = 1; }\n",
+              "in a '@hashable' type, the name 'hash'"}})) {
         INFO(source);
         const auto messages = diagnosed(source);
         REQUIRE(messages.size() == 1);
