@@ -978,8 +978,8 @@ private:
 
     // The call or other value that `operand` begins with and refers into
     // through member accesses, subscripts, member calls, postfix operators
-    // other than `*`, and `as` casts, as `mk()` in `mk()[0]`; null when that is
-    // `operand` itself or a name.
+    // other than `*`, `as` casts and `move` and `forward`, as `mk()` in
+    // `mk()[0]`; null when that is `operand` itself or a name.
     auto try_root(const expression& operand) const -> const expression* {
         const auto* node = &operand;
         while (true) {
@@ -987,6 +987,7 @@ private:
                     node->kind == expression_kind::subscript ||
                     (node->kind == expression_kind::is_as && token(node->op) == "as") ||
                     (node->kind == expression_kind::group && node->children.size() == 1) ||
+                    (node->kind == expression_kind::argument && token(node->op) != "out") ||
                     (node->kind == expression_kind::postfix && token(node->op) != "*" &&
                      token(node->op) != "?")
                 ? &node->children.front()
