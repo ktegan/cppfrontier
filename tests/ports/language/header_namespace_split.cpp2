@@ -1,0 +1,26 @@
+// Source: cppfront declarations.md (namespaces) and options.md "-output" (a
+// `.h2` header is translated to a `.h`). A namespace is split across a
+// header and this file: this file's block of `a` finds the names of the
+// namespace the header's block nominates, a using-directive here nominates
+// `a` and through it `a::b`, and constants here evaluate the header's
+// constexpr function and constants, in an array bound and a type-scope
+// constant of a type declared before them.
+#include "header_namespace_split.h2"
+a: namespace = {
+    src: () -> int = bf() + af() + bt().v;
+    srct: type = {
+        public t: bt = ();
+        public cells: std::array<int, k> = ();
+        kk: int == k + hk;
+    }
+    k: int == hsq(2) + 1;
+}
+using a::_;
+twice: (x: int) -> int == hsq(x) * 2;
+grid: std::array<int, twice(2)> = ();
+main: () = {
+    static_assert(k == 5);
+    std::cout << a::src() << " " << src() << " " << bf() << " " << af() << " " << hcall() << "\n";
+    s: srct = ();
+    std::cout << s.t.v << " " << s.cells.size() << " " << srct::kk << " " << grid.size() << "\n";
+}

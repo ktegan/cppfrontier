@@ -60,7 +60,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `anonymous-object` in every scope. `_ := f()` is one character from
   `_ = f()`, which destroys the result at once, so a guard written one way
   would silently unlock with the other. `_: T = f();` declares an unnamed
-  object; an unnamed data member is copied, moved, compared and hashed by
+  object, which at namespace scope is named after its file's name and its
+  position, so it is distinct from those of the headers the file includes
+  and of the program's other files; an unnamed data member is copied, moved, compared and hashed by
   the members metafunctions and `operator=` generate, as a named one is.
   An unnamed object expression `:T = v` names its type, so `:_ = v`,
   `:const _ = v` and `:*_ = p` are `deduced-typed-value`, as in upstream; `return :T = v;`
@@ -809,7 +811,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   or type, `f_ret_2`, `f_ret_3`, and so on, skipping a name that the
   namespace or type declares (a function `f_ret` beside `f`). A namespace
   shares these names with the anonymous namespaces in it, whose names its
-  lookup also finds. A member
+  lookup also finds. A namespace function's struct is declared in an inline
+  namespace named after its file, `cpp2_returns_main_cpp2` for `main.cpp2`,
+  so that the `f_ret` structs of two translation units are distinct types. A member
   function's named return values may have its own type, an enclosing type or
   a later nested type, also in a template argument, as in
   `split: (this) -> (left: Range, right: std::optional<Range>)`. Of the operators, `operator()`,

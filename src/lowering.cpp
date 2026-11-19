@@ -3250,9 +3250,12 @@ auto is_named_return_struct_defined_after(const ir_declaration& function,
 // `using f_ret = int; ` for `f: () -> (a: int)`, on the line of the
 // declaration it precedes, so that both map to the function's source line.
 // With `declared_only`, `struct f_ret; `; with `qualifier`, `struct X::f_ret
-// {...}; ` defines the struct of a member of `X` after `X`.
+// {...}; ` defines the struct of a member of `X` after `X`. With `space`, a
+// namespace-scope struct is in the inline namespace `space`, so that the
+// structs of two translation units do not violate the one-definition rule.
 auto render_named_return_struct(const ir_declaration& declaration, bool declared_only = false,
-                                std::string_view qualifier = {}) -> std::string {
+                                std::string_view qualifier = {}, std::string_view space = {})
+    -> std::string {
     if (declaration.named_returns.empty()) return {};
     // A function template's struct takes its template parameters.
     auto parameters = std::vector<cpp1_template_parameter>{};
@@ -3273,7 +3276,9 @@ auto render_named_return_struct(const ir_declaration& declaration, bool declared
         result += " " + render_cpp1_type_declaration(named.value.type,
                                                      render_name(named.value.name)) + ";";
     }
-    return result + " }; ";
+    result += " }; ";
+    if (space.empty() || declaration.scope == declaration_scope::type_scope) return result;
+    return "inline namespace " + std::string{space} + " { " + result + "} ";
 }
 
 // `{ std::move(a.value()), std::move(b) }`; deferred values are unwrapped. A
@@ -5386,9 +5391,13 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         for (const auto& member : declaration.members) self(self, member);
     };
     for (const auto& declaration : program.declarations) collect_names(collect_names, declaration);
+    // The inline namespace of the named return structs of namespace functions.
+    const auto file_tag = file_name_tag(options.source_path);
+    const auto returns_space = file_tag.empty() ? std::string{} : "cpp2_returns_" + file_tag;
     auto function_declaration = [&](const ir_declaration& declaration) {
         const auto postfix = postfix_counterpart(declaration);
-        return render_named_return_struct(declaration) + render_template_prefix(declaration, &scopes) +
+        return render_named_return_struct(declaration, false, {}, returns_space) +
+            render_template_prefix(declaration, &scopes) +
             nodiscard_prefix(declaration) +
             (declaration.is_constexpr || !declaration.alias.empty() ? "constexpr " : "") +
             render_function_signature(declaration, true, {}, &scopes) +
@@ -7490,7 +7499,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             if (moves_defined(*object) && !declared_only &&
                 object->scope != declaration_scope::type_scope &&
                 position(object->span.begin) >= position(user.span.begin)) {
-                wrapped += render_named_return_struct(*object);
+                wrapped += render_named_return_struct(*object, false, {}, returns_space);
             }
             wrapped.append(declared_only ? render(*object) : line_text{rendering.text});
             for (std::size_t level = 0; level < entry.path.size(); ++level) wrapped += " }";
@@ -7713,7 +7722,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             if (declaration.kind == declaration_kind::function &&
                 declared_at_definition.contains(&declaration)) {
                 options.first_declaration = true;
-                text += render_named_return_struct(declaration);
+                text += render_named_return_struct(declaration, false, {}, returns_space);
             }
             text.append(render_declaration(declaration, options));
             result.push_back({declaration.span.begin.line, std::move(text),

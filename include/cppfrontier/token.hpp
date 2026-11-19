@@ -44,4 +44,8 @@ using token_list = std::vector<token>;
 // The Cpp1 name of an object named `_` declared at `position`, unique by its
 // position, as upstream.
 [[nodiscard]] auto anonymous_object_name(source_position position) -> std::string;
+// The file name of `path` with each character other than a letter or digit as
+// `_`, which names that file's declarations that must differ from those of
+// other files: `main_cpp2` for `src/main.cpp2`.
+[[nodiscard]] auto file_name_tag(std::string_view path) -> std::string;
 }

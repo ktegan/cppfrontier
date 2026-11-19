@@ -697,6 +697,12 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   with its anonymous namespaces, whose names its lookup finds
   (`named_return_anonymous_namespace` port); upstream emits an `f_ret` in
   each, which lookup finds as ambiguous.
+- A namespace function's result struct is in an inline namespace named
+  after its file (`inline namespace cpp2_returns_main_cpp2 { struct f_ret
+  {...}; }`), so the structs of functions of one name in two translation
+  units are distinct types (`named_return_link` port). Upstream declares
+  `struct f_ret` in each, two definitions of one class, whose inline
+  destructors the linker merges.
 - A member function's result struct that names a type incomplete where the
   function is declared, its own type or an enclosing one, also in a template
   argument (`split: (this) -> (left: Range, right: std::optional<Range>)`),
@@ -1588,8 +1594,12 @@ these differences.
   another lambda, since `[[` begins an attribute
   (`unchecked_subscript_calls` port); upstream's does not compile.
 - Unused-warning attributes: an object named `_` is `auto_<line>_<column>`
-  in every scope (upstream numbers function locals `auto_1`, `auto_2`, ...),
-  and a local one is `[[maybe_unused]]`. A `that` parameter is always
+  in every scope, and `auto_<file>_<line>_<column>` at namespace scope, with
+  each character of its file's name other than a letter or digit as `_`
+  (upstream numbers them `auto_1`, `auto_2`, ... in each file, so the unnamed
+  objects of a header and of a file that includes it, or of two translation
+  units, have one name; `header_anonymous_objects` port), and a local one is
+  `[[maybe_unused]]`. A `that` parameter is always
   `[[maybe_unused]]`; upstream marks it only in a type with no data members. The `inspect` subject is
   `[[maybe_unused]]`. So the Cpp1 compiles without `-Wall -Wextra` warnings
   that upstream's has (`tools/strict-compile.sh`).
