@@ -374,6 +374,24 @@ translation_result translator::translate_source(const std::string& source_data,
         auto names = check_type_function_names(program);
         result.diagnostics.insert(result.diagnostics.end(), names.begin(), names.end());
     }
+    // A namespace-scope object named `_` is also named after its file, so that
+    // those of a header and of a file that includes it, or of two translation
+    // units, are distinct.
+    if (const auto file = file_name_tag(result.options.source_path); !file.empty()) {
+        const auto tag = "auto_" + file;
+        const auto rename = [&](const auto& self, std::vector<ir_declaration>& declarations) -> void {
+            for (auto& declaration : declarations) {
+                if (declaration.kind == declaration_kind::namespace_node) {
+                    self(self, declaration.members);
+                }
+                else if (declaration.kind == declaration_kind::object &&
+                         declaration.name == anonymous_object_name(declaration.span.begin)) {
+                    declaration.name.replace(0, 4, tag);
+                }
+            }
+        };
+        rename(rename, program.declarations);
+    }
     result.tokens = std::move(all_tokens);
     keep_first_error_per_statement(result.tokens, result.diagnostics, source_checks);
     drop_hidden_unused_labels(result.tokens, result.diagnostics);
