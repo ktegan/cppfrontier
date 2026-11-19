@@ -718,7 +718,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   is not a name, `pre<pick()*>`, is evaluated once, after the flags and only
   when they hold, for both asking whether it is active and reporting the
   violation. In a constant
-  evaluation of a `==` function, which cannot read the group, the checks
+  evaluation of a `==` function or a function expression (a Cpp1 lambda,
+  constexpr whenever it can be), which cannot read the group, the checks
   test the flags and the condition, and a violation makes the evaluation not a
   constant expression. A group named like a predefined group, `testing`, is
   the program's own declaration of that name where one is in scope, and

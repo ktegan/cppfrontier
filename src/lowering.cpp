@@ -86,8 +86,8 @@ struct lowering_options final : cpp1_expression_options {
     // The out-of-line object aliases defined right after their outermost type,
     // and after them the constexpr member functions that read them.
     const std::set<const ir_declaration*>* aliases_defined_early = nullptr;
-    // In a `==` (constexpr) function, whose contracts may be checked in a
-    // constant evaluation.
+    // In a `==` (constexpr) function or a function expression, whose
+    // contracts may be checked in a constant evaluation.
     bool constant_evaluable = false;
     // A function definition that is the function's first declaration, which
     // carries its default arguments.
@@ -4018,8 +4018,10 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         expression_options = options_at(expression_options,
                                         expression_options.scopes->inside(declaration.symbol));
     }
+    // A function expression is a Cpp1 lambda, constexpr whenever it can be,
+    // so a constant evaluation may also check its contracts.
     if (declaration.kind == declaration_kind::function) {
-        expression_options.constant_evaluable = declaration.is_constexpr;
+        expression_options.constant_evaluable = declaration.is_constexpr || !lambda_head.empty();
     }
     // Members of a type are declared or defined in its mode.
     const auto members_mode = mode == member_mode::declaration ? mode : member_mode::inline_body;
