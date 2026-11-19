@@ -134,6 +134,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `forward s: std::string = "c"`, with its declared type as the default. Upstream
   emits `auto const& y = 2` and `auto&& s = "c"`, from which Cpp1 cannot deduce
   when the argument is omitted.
+- A generic `out` parameter, `out x: _`, takes `cpp2::impl::out<T> x_` with an
+  invented template parameter `T`, so `f<int>(out r)` gives `x` the type
+  `int`; upstream emits `auto x_`, which the explicit argument makes an `int`
+  that the caller's `cpp2::impl::out<int>` does not convert to.
 - A type template's constructor with a typed `forward` parameter naming the
   type's template parameters, `operator=: (out this, forward x: T)`, lowers to
   a constrained `auto&& x` and gets the deduction guide

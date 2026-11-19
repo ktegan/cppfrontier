@@ -2544,15 +2544,20 @@ auto is_constrained_auto(const parameter& parsed_parameter) -> bool {
 }
 
 // Whether a parameter needs an invented template parameter for its type: one
-// with a defaulted type, and `x: _ is C` that is not `C auto`, an operator
-// constraint or a `move` or `forward` one, since Cpp1 orders overloads by a
-// constraint on a template parameter but not on `decltype(x)`.
+// with a defaulted type, a generic `out` one other than a pack, which takes the
+// caller's `cpp2::impl::out<T>`, so that an explicit template argument gives
+// `T`, and `x: _ is C` that is not `C auto`, an operator constraint or a
+// `move` or `forward` one, since Cpp1 orders overloads by a constraint on a
+// template parameter but not on `decltype(x)`.
 auto needs_invented_type(const declaration_signature& declaration,
                          const parameter& parsed_parameter) -> bool {
     if (has_defaulted_type(declaration, parsed_parameter)) return true;
+    if (parsed_parameter.passing == passing_style::out && !parsed_parameter.is_variadic &&
+        !is_this_parameter(parsed_parameter) && has_deduced_type(parsed_parameter.type)) {
+        return true;
+    }
     return parsed_parameter.type.is_wildcard() && parsed_parameter.type.constraint() != nullptr &&
-        !is_constrained_auto(parsed_parameter) && !parsed_parameter.is_variadic &&
-        parsed_parameter.passing != passing_style::out;
+        !is_constrained_auto(parsed_parameter) && !parsed_parameter.is_variadic;
 }
 
 // Whether a parameter's type is an invented template parameter: one that
