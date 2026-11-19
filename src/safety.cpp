@@ -2288,9 +2288,7 @@ auto check_entry_contracts(const ir_declaration& declaration, analysis_state& st
 // return the value a `std::variant`, `std::any` or `std::optional` holds,
 // through parentheses and `move` and `forward`, up to a postfix `*`, which
 // dereferences and so leaves the name.
-auto returned_name(const parsed_expression& text) -> std::string_view {
-    const auto& tree = text.tree();
-    const auto* value = whole_expression(tree);
+auto returned_name(const expression_text& tree, const expression* value) -> std::string_view {
     while (value != nullptr &&
            (value->kind == expression_kind::call || value->kind == expression_kind::subscript ||
             value->kind == expression_kind::member ||
@@ -2305,6 +2303,10 @@ auto returned_name(const parsed_expression& text) -> std::string_view {
         return {};
     }
     return tree.tokens[value->first].text;
+}
+
+auto returned_name(const parsed_expression& text) -> std::string_view {
+    return returned_name(text.tree(), whole_expression(text.tree()));
 }
 
 // What a statement, range or catch parameter refers to: the initializer or
@@ -2342,17 +2344,37 @@ auto add_parameter_referents(const statement_list& statements, const scope_model
     }
 }
 
+// The name that the local `entry` refers into when it is a reference: a
+// condition binding's subject, a let-else name's initializer, or the
+// initializer of a local whose type is visibly a reference; else empty.
+auto bound_name(const scope_model::entry& entry, const scope_model& scopes) -> std::string_view {
+    const auto& declaring = *entry.declaring_statement;
+    if (const auto* condition = condition_of(declaring)) {
+        const auto& tree = condition->tree();
+        return returned_name(tree, bound_subject(tree, tree.root, entry.name).first);
+    }
+    if (const auto* initializer = let_else_initializer(declaring)) {
+        return returned_name(*initializer);
+    }
+    const auto* form = std::get_if<statement::declaration_form>(&declaring.form);
+    return form != nullptr && form->declaration && !form->declaration->initializer.empty() &&
+            is_reference_type(form->declaration->type, scopes, scopes.at(declaring))
+        ? returned_name(form->declaration->initializer) : std::string_view{};
+}
+
 // Whether a value returned from `function` that leads with `name`, looked up
 // at `at`, refers into an object the function owns: a local or a `copy` or
 // `move` parameter, and, with `reference`, an `in` parameter, which may be
 // passed by value; `this` is always the caller's object. A statement, range
 // or catch parameter refers into what its referent does, except that, with
 // `reference`, a typed `in` one is owned, as `cpp2::impl::in<T>` may be a
-// copy. An invalid `at` is an expression body, which has no locals.
+// copy, and so does a local that is a reference (`bound_name`); one bound to
+// what names nothing, such as a literal, is owned. An invalid `at` is an
+// expression body, which has no locals.
 auto refers_into_function(std::string_view name, const ir_declaration& function,
                           const scope_model& scopes, scope_point at, bool reference,
                           const parameter_referents& referents = {},
-                          std::set<const parameter*> followed = {}) -> bool {
+                          std::set<const scope_model::entry*> followed = {}) -> bool {
     if (name.empty()) return false;
     const auto* parameter = scopes.parameter_of(function.symbol, name);
     const auto* found = !at.valid() ? parameter : scopes.lookup(name, at);
@@ -2371,12 +2393,19 @@ auto refers_into_function(std::string_view name, const ir_declaration& function,
         return text == nullptr ||
             (reference && declared.passing == passing_style::in &&
              !declared.type.core().is_wildcard()) ||
-            (followed.insert(referent->first).second &&
+            (followed.insert(found).second &&
              refers_into_function(returned_name(*text), function, scopes, point, reference,
                                   referents, std::move(followed)));
     }
-    return found->kind == scope_model::entry_kind::object &&
-        found->declaring_statement != nullptr && !found->is_static_or_alias;
+    if (found->kind != scope_model::entry_kind::object || found->declaring_statement == nullptr ||
+        found->is_static_or_alias) {
+        return false;
+    }
+    const auto bound = bound_name(*found, scopes);
+    return bound.empty() ||
+        (followed.insert(found).second &&
+         refers_into_function(bound, function, scopes, scopes.at(*found->declaring_statement),
+                              reference, referents, std::move(followed)));
 }
 
 // Whether a returned `text` is a list, `()`, `(a, b)` or `(xs...)`, which

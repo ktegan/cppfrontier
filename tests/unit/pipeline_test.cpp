@@ -2536,6 +2536,31 @@ TEST_CASE("a reference return of a temporary is rejected", "[pipeline][returns][
     }
 }
 
+TEST_CASE("a forward return follows a local of reference type to its initializer",
+          "[pipeline][returns][hunt]") {
+    const auto message = std::string{cppfrontier::forward_return_message};
+    // A reference local bound to a literal holds the temporary it binds.
+    const auto owned = error_lines(
+        "a: () -> forward const int = { r: cpp1_ref<const int> = 1; return r; }\n"
+        "b: (x: int) -> forward const int = { r: cpp1_ref<const int> = x; return r; }\n"
+        "c: () -> forward int = {\n"
+        "    x := 1;\n    r: cpp1_ref<int> = x;\n    s: cpp1_ref<int> = r;\n    return s;\n}\n"
+        "d: () -> *int = { x := 1; r: cpp1_ref<int> = x; return r&; }\n");
+    for (const auto* at : {"1:60: ", "2:66: ", "7:5: "}) {
+        CAPTURE(at);
+        CHECK(has_error(owned, at + message));
+    }
+    CHECK(has_error(owned, "9:49: a return cannot return the address of a local variable or an "
+                           "'in', 'copy', or 'move' parameter"));
+    CHECK(owned.size() == 4);
+    CHECK(error_lines(
+        "g: int = 1;\n"
+        "a: (inout v: std::vector<int>) -> forward int = { r: cpp1_ref<int> = v[0]; return r; }\n"
+        "b: () -> forward_ref _ = { r: cpp1_ref<int> = g; s: cpp1_ref<int> = r; return s; }\n"
+        "c: (inout v: std::vector<int>) -> *int = { r: cpp1_ref<int> = v[1]; return r&; }\n"
+        "d: (inout x: int) -> forward _ = { r: cpp1_ref<int> = x; return r; }\n").empty());
+}
+
 TEST_CASE("a forward return of this or its member refers into the caller's object",
           "[pipeline][returns][hunt]") {
     CHECK(error_lines("t: type = {\n    public v: int = 1;\n"

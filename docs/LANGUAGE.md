@@ -835,7 +835,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   from a list, `(e: T = (args))`, and a catch parameter, which names the
   exception object, are locals. A typed `in` one, `(e: int = v)`, is
   `cpp2::impl::in<T>`, which may be a copy, so it is a local to a reference
-  return, as an `in` parameter is.
+  return, as an `in` parameter is. A local whose type is visibly a reference
+  refers into what its initializer refers into, as do a condition binding
+  and a let-else name, into their subject (experiments `condition-bindings`
+  and `let-else`); one whose initializer names nothing, as
+  `r: cpp1_ref<const int> = 1;`, which binds a temporary, is a local.
 - **Forwarding returns.** A reference return may not refer into an object the
   function owns: a local or a `copy` or `move` parameter, but never `this`,
   which is the caller's object. A `-> forward T` or
