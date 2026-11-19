@@ -2337,7 +2337,8 @@ auto compares_with_that(const ir_declaration& type, const ir_declaration& member
 }
 
 // `@ordered` and its variants: a user-written `operator<=>` must return the
-// category; otherwise a defaulted memberwise one is generated. A written one
+// category; without one from `that`, a defaulted memberwise one is generated,
+// so the type's objects compare with each other. A written one
 // from `that` with a body, which Cpp1 gives no `==`, gets an `operator==`
 // from it unless one from `that` is written, so the type has every comparison.
 auto apply_ordered(ir_program& program, ir_declaration& declaration, std::string_view name,
@@ -2352,7 +2353,7 @@ auto apply_ordered(ir_program& program, ir_declaration& declaration, std::string
         has_equality = has_equality ||
             (member.name == "operator==" && compares_with_that(declaration, member));
         if (member.name != "operator<=>") continue;
-        has_spaceship = true;
+        has_spaceship = has_spaceship || compares_with_that(declaration, member);
         needs_equality = needs_equality || ((!member.body.empty() || member.function_statements) &&
                                             compares_with_that(declaration, member));
         // As upstream, any return type spelled with the category is accepted.

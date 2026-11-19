@@ -1303,6 +1303,11 @@ these differences.
   `operator==` from `that` is written, so `==` and `!=` work, as
   metafunctions.md says every comparison does. Upstream generates none, and
   Cpp1 derives no `==` from a `<=>` that is not defaulted.
+- An `@ordered` type, or one of its variants or `@value` forms, that writes
+  an `operator<=>` only from another type also gets the defaulted memberwise
+  one from `that`, so its objects compare with each other, as
+  metafunctions.md says. Upstream generates none when any `operator<=>` is
+  written.
 - An `operator<=>` from `that` without a body gives a defaulted `operator==`
   also in a type that writes an `operator==` from another type, as types.md
   says it does. Upstream leaves it to Cpp1, which declares none then.
