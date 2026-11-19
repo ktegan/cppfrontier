@@ -292,12 +292,14 @@ auto build_ir(const ast& tree, ir_program program, std::vector<std::string> temp
         }
         if (output.kind == declaration_kind::type) output.template_names_in_scope = template_names;
         // A base is not a dependent name, since Cpp1 base lists do not take
-        // `typename`, but its member templates take `template`.
+        // `typename`, also for `this: type T::base`, but its member templates
+        // take `template`.
         mark_dependent_names(output.type, template_names);
         if (output.name == "this") {
             auto& base = output.type.kind == type_kind::pack && !output.type.children.empty()
                 ? output.type.children.front() : output.type;
             base.is_dependent = false;
+            base.has_type_marker = false;
         }
         for (auto& parameter : output.template_parameters) {
             mark_dependent_names(parameter.type, template_names);

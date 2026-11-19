@@ -1,7 +1,8 @@
 // Source: Cpp1 `struct der : outer<T>::template inner<int>`. A base that is
 // a member template of a dependent scope takes `template`, in the base list,
 // a constructor's member initializers and a copy from `that`, but no
-// `typename`, which Cpp1 base lists and member initializers do not allow.
+// `typename`, which Cpp1 base lists and member initializers do not allow,
+// also for a base marked `type`.
 // GCC accepts the missing `template`; Clang does not.
 outer: <T: type> type = {
     inner: <U: type> type = {
@@ -33,6 +34,11 @@ nest: <T: type> type = {
     this: T::inner<long> = ();
     get: (this) -> long = this.v;
 }
+marked: <T: type> type = {
+    this: type T::inner<short>;
+    operator=: (out this, x: short) = { T::inner<short> = (x); }
+    get: (this) -> short = this.v;
+}
 main: () = {
     d: der<char> = (10);
     e: der<long> = ();
@@ -40,5 +46,6 @@ main: () = {
     std::cout << d.k() << " " << d.q() << " " << d.as_base() << " " << e.k() << " " << c.k() << "\n";
     p: pk<int, char> = ();
     n: nest<outer<int>> = ();
-    std::cout << p.total() << " " << n.get() << "\n";
+    m: marked<outer<int>> = (8);
+    std::cout << p.total() << " " << n.get() << " " << m.get() << "\n";
 }

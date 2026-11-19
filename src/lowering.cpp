@@ -3330,6 +3330,7 @@ auto render_base_type(const ir_declaration::member_initializer& base,
         is_base_pack(base) ? base.member.substr(0, base.member.size() - 3) : base.member,
         options.scopes, options.point);
     type.is_dependent = false;
+    type.has_type_marker = false;
     return render_cpp1_type(type);
 }
 
