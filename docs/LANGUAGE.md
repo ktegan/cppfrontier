@@ -685,8 +685,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   its own result struct, an invalid covariant return type in Cpp1, and a
   single named return is rejected alike, so the rule does not depend on the
   count. One with template parameters, a `forward` parameter, a parameter
-  pack (`xs...: int`) or a deduced parameter type (`x: _`, `x := 1`) is a template, which Cpp1 does not allow
-  to be virtual (`virtual-template`).
+  pack whose type expands no enclosing class's pack (`xs...: int`, but not
+  `xs...: Ts` in a class `<Ts...>`) or a deduced parameter type (`x: _`,
+  `x := 1`) is a template, which Cpp1 does not allow to be virtual
+  (`virtual-template`).
   `override`, `final` and `@interface` functions are virtual. One without a
   body is pure; a body-less virtual destructor, `operator=: (virtual move
   this);`, is too, and is also defined, empty, after the type, since every
