@@ -4714,8 +4714,9 @@ private:
         return integer_signedness(unaliased(type->type, scopes_, type->point));
     }
 
+    // `member`: `node` is the name after `x.`.
     auto check(const expression_text& text, const expression& node, source_span span,
-               scope_point point) -> void {
+               scope_point point, bool member = false) -> void {
         if (node.kind == expression_kind::binary && node.children.size() > 1) {
             auto kinds = std::string{};
             for (auto index = std::size_t{1}; index < node.children.size(); ++index) {
@@ -4753,6 +4754,9 @@ private:
         if (node.kind == expression_kind::pattern_test) {
             check_type_subject_alternative(text, node.children[0], node.children[1], span, point);
         }
+        if (node.kind == expression_kind::name && !member) {
+            check_object_template_arguments(text, node, span, point);
+        }
         if (node.kind == expression_kind::literal) {
             for (auto index = node.first; index < node.last; ++index) {
                 if (text.tokens[index].kind != expression_token_kind::string) continue;
@@ -4767,7 +4771,10 @@ private:
                 }
             }
         }
-        for (const auto& child : node.children) check(text, child, span, point);
+        for (auto index = std::size_t{0}; index < node.children.size(); ++index) {
+            check(text, node.children[index], span, point,
+                  node.kind == expression_kind::member && index == 1);
+        }
     }
 
     // The `@newtype`, `@quantity` or `@unit` type that a deduced local
@@ -4861,6 +4868,30 @@ private:
             span_of(subject.first, span),
             "'" + text.tokens[subject.first].text + "' is a type, so it has no value to "
             "convert - 'as' converts a value"});
+    }
+
+    // `a<b>(c)`: template arguments after a name that names an object, which
+    // is no template, where Cpp1 reads `(a < b) > (c)`.
+    auto check_object_template_arguments(const expression_text& text, const expression& name,
+                                         source_span span, scope_point point) -> void {
+        if (!point.valid() || name.last < name.first + 2 ||
+            text.tokens[name.first].kind != expression_token_kind::identifier ||
+            text.tokens[name.first + 1].text != "<") {
+            return;
+        }
+        const auto& spelling = text.tokens[name.first].text;
+        const auto* found = scopes_.lookup(spelling, point);
+        if (found != nullptr) found = scopes_.resolve(*found);
+        using kind = scope_model::entry_kind;
+        if (found == nullptr || found->is_template ||
+            (found->kind != kind::object && found->kind != kind::parameter &&
+             found->kind != kind::statement_parameter)) {
+            return;
+        }
+        diagnostics_.push_back({"object-template-arguments", diagnostic_severity::error,
+            span_of(name.first + 1, span),
+            "'" + spelling + "' is a value, not a template, so it takes no template arguments - "
+            "'<' after a name begins a template argument list when a '>' closes it"});
     }
 
     // `x is y`: a name after `is` is a type-id, so one that names an object,

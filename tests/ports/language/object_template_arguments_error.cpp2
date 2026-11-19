@@ -1,0 +1,24 @@
+// Source: expressions.md (template arguments). A '<' after a name begins a
+// template argument list when a '>' closes it, so `a<b>(c)` calls `a<b>`.
+// A local, parameter or statement parameter is no template, and Cpp1 would
+// read `(a < b) > (c)` instead: it is `object-template-arguments`. A member
+// name after '.' and a variable template are unaffected.
+// expect-error: object_template_arguments_error.cpp2(16,42): error: 'a' is a value, not a template, so it takes no template arguments - '<' after a name begins a template argument list when a '>' closes it
+// expect-error: object_template_arguments_error.cpp2(17,27): error: 'x' is a value, not a template, so it takes no template arguments - '<' after a name begins a template argument list when a '>' closes it
+// expect-error: object_template_arguments_error.cpp2(21,11): error: 'a' is a value, not a template, so it takes no template arguments - '<' after a name begins a template argument list when a '>' closes it
+// expect-error: object_template_arguments_error.cpp2(22,33): error: 'i' is a value, not a template, so it takes no template arguments - '<' after a name begins a template argument list when a '>' closes it
+#include <iostream>
+zero: <T> T = T();
+S: type = {
+    public n: int = 0;
+    get: <I: int> (this) -> int = I + n;
+}
+cmp: (a: int, b: int, c: int) -> bool = a<b>(c);
+gen: <T> (x: T) -> int = x<int>(1);
+main: () = {
+    a := 1; b := 3; c := 2;
+    s: S = ();
+    q := a<b>(c);
+    (copy i := 0) std::cout << i<b>(c);
+    std::cout << q << s.get<2>() << zero<int> << "\n";
+}
