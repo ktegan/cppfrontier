@@ -1,16 +1,21 @@
 // Source: Cpp1 [temp.mem]: a member function template cannot be virtual.
-// Template parameters, a `forward` parameter or a deduced parameter type
-// make a Cpp2 function a template, in an @interface too; `that` is of the
-// type itself. Upstream emits the template and the Cpp1 compiler rejects it.
-// expect-error: (9,24): error: a virtual function cannot be a template
-// expect-error: (11,5): error: a virtual function cannot be a template
-// expect-error: (12,5): error: a virtual function cannot be a template
-// expect-error: (13,5): error: a virtual function cannot be a template
+// Template parameters, a `forward` parameter, a parameter pack or a deduced
+// parameter type make a Cpp2 function a template, in an @interface too;
+// `that` is of the type itself. Upstream emits the template and the Cpp1
+// compiler rejects it.
+// expect-error: (12,24): error: a virtual function cannot be a template
+// expect-error: (14,5): error: a virtual function cannot be a template
+// expect-error: (15,5): error: a virtual function cannot be a template
+// expect-error: (16,5): error: a virtual function cannot be a template
+// expect-error: (17,5): error: a virtual function cannot be a template
+// expect-error: (20,24): error: a virtual function cannot be a template
 I: @interface type = { f: (this, forward x: int); }
 B: @polymorphic_base type = {
     g: (virtual this, x: _) = { }
     h: <T> (virtual this, x: T) = { }
     k: (virtual this, x := 1) = { }
+    m: (virtual this, xs...: int) = { }
     swap: (virtual inout this, that) = { }
 }
+J: @interface type = { n: (this, xs...: int) -> int; }
 main: () = { }

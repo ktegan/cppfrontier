@@ -683,8 +683,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   with named returns is `virtual-named-returns`: each class would declare
   its own result struct, an invalid covariant return type in Cpp1, and a
   single named return is rejected alike, so the rule does not depend on the
-  count. One with template parameters, a `forward` parameter or a deduced
-  parameter type (`x: _`, `x := 1`) is a template, which Cpp1 does not allow
+  count. One with template parameters, a `forward` parameter, a parameter
+  pack (`xs...: int`) or a deduced parameter type (`x: _`, `x := 1`) is a template, which Cpp1 does not allow
   to be virtual (`virtual-template`).
   `override`, `final` and `@interface` functions are virtual. One without a
   body is pure; a body-less virtual destructor, `operator=: (virtual move
