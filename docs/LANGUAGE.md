@@ -515,10 +515,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   initializer"), and `v = {x}` otherwise, also in a later assignment of a
   deferred local.
   A returned or default `(x)` is `T{x}` too, or `cpp2::impl::braced<T>(x)`
-  (see "One initializer"), but `{x}` for
-  `cpp1_ref<T>`, `cpp1_rvalue_ref<T>` or an alias of one, a `decltype` type or
-  a returned type parameter (which `forward x: T` deduces as a reference),
-  which may be a reference that it binds.
+  (see "One initializer"). A type that may be a reference that it binds,
+  `cpp1_ref<T>`, `cpp1_rvalue_ref<T>` or an alias of one, a `decltype` type
+  or a returned type parameter (which `forward x: T` deduces as a
+  reference), is `{x}` as a default and `cpp2::impl::braced<T>(x)` returned,
+  which also calls an explicit constructor of a type that it names.
 - **Generated assignments** follow types.md's graphic. A copy constructor
   `(out this, that)` gives the move constructor, and also both assignments
   when no more specific copy or move function is written; a copy assignment
@@ -911,7 +912,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   argument list followed by `=`, so `f(a < b, c >= d)` is two comparisons and
   `std::is_same_v<int, int>>=0` is rejected; write `> =` or parenthesize.
   Splitting them would make `a < b, c >= d` a template list or need
-  whitespace-sensitive parsing, which functions.md rules out.
+  whitespace-sensitive parsing, which functions.md rules out. A `<` after a
+  name opens a template argument list only when an operand does not follow
+  its close, and a joined `>>` is one token, so `x < y >> 1` and
+  `f(a < b, c >> 1)` shift, and `std::vector<std::vector<int>> + 1` closes
+  two lists; write `v<int> > 0`, not `v<int>>0`.
 - **Postfix `*`, `&` and `~`.** After an operand, `*` and `&` are binary
   when the next token begins an operand (a name, literal, `(`, `::`, `!`, or
   the `:` of a typed value or function expression)
@@ -1277,7 +1282,12 @@ leaves open.
   with bases it declares: another type, such as `std::string`, may have a
   member `f`. A
   qualified call `x.N::f()` passes `x` to the `N::f` it names, as its
-  `this` or first argument. In a `move this` function this includes the receiver, as
+  `this` or first argument. An operator is a call when its operand's type
+  is declared here: `a(x)` and `a[i]` call the members `operator()` and
+  `operator[]` of `a`'s type, and `a << x` (the first two terms of a chain)
+  and `-a` call its member `operator<<` and `operator-` and those that
+  lookup finds as for `f(a, x)`, unless a Cpp1 line holds the word
+  `operator`. In a `move this` function this includes the receiver, as
   in `grow()` or `this.grow()` for a member `grow: (inout this)`, and a
   member whose type is not one that may be a reference, as listed above
   for a forwarded name. A pack's last use

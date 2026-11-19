@@ -605,12 +605,14 @@ private:
             check_list(source, call.children[1], candidates, mentions, paths, point, span);
             return;
         }
-        // Argument 0 is the receiver: the object of `x.f()`, or the implicit
-        // `this` of an unqualified member function call, which no token spells.
+        // Argument 0 is the receiver: the object of `x.f()` or of `f(x)` that
+        // calls `f.operator()`, or the implicit `this` of an unqualified member
+        // function call, which no token spells.
         auto arguments = std::vector<call_argument>(call.children.size());
         const auto& callee = call.children.front();
         if (candidates.receiver) {
-            const auto* object = &callee.children.front();
+            const auto* object = callee.kind == expression_kind::member ? &callee.children.front()
+                                                                        : &callee;
             // `(x).f()`, or `(move x).f()`.
             while ((object->kind == expression_kind::group ||
                     object->kind == expression_kind::argument) && object->children.size() == 1) {

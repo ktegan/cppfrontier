@@ -134,7 +134,8 @@ vector it is iterating over.
   conflicts, and so does a name that a nested `inspect m` binds.
 - The receiver of a member or UFCS call, `x.f()` or `(x).f()`, is the
   first argument, so `t.bump(t.m)` conflicts when `bump` takes
-  `inout this`. Inside a member function, an unqualified call to another
+  `inout this`, as does `t(t.m)`, which calls `operator()` of a type
+  declared here. Inside a member function, an unqualified call to another
   member takes the implicit `this` as its receiver. A qualified callee,
   `N::g(n, n)`, is checked like an unqualified one, and a call `T(x, x)` of
   a type declared here calls its constructors, which have no receiver, as

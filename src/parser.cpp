@@ -210,9 +210,11 @@ private:
         if (at_eof() || name.escaped_identifier) return false;
         const auto& next = token_at(index_ + 1);
         if (name.text.starts_with("operator\"\"") || (name.text == "operator" && next.text == "\"\"")) {
+            auto suffix = name.text == "operator" ? next.text.substr(2) : name.text.substr(10);
+            if (suffix.empty()) suffix = token_at(index_ + 2).text;
             add_diagnostic("unsupported-operator", name.span,
-                           "a literal operator 'operator\"\" _x' cannot be declared in Cpp2 code; "
-                           "declare it in Cpp1 code");
+                           "a literal operator 'operator\"\" " + suffix +
+                               "' cannot be declared in Cpp2 code; declare it in Cpp1 code");
         }
         else if (name.text != "operator") {
             return false;

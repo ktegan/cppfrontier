@@ -1036,6 +1036,11 @@ auto render_returned_initializer(const parsed_expression& text, const lowering_o
                                           : function.grouped_return_type) +
             render_object_initializer(text, options);
     }
+    // A type that may be a reference is `cpp2::impl::braced<T>(x)`, which binds
+    // one and may call an explicit constructor.
+    if (function.grouped_return_type.empty()) {
+        return braced_call(*function.declared_return_type, render_initializer(text, options).text);
+    }
     return render_typed_initializer(text, *function.declared_return_type,
                                     function.grouped_return_type, options);
 }
@@ -4364,7 +4369,7 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 grouped_value_type(declaration.type, expression_options_with_out.scopes,
                                    expression_options_with_out.point,
                                    declaration.template_parameters);
-            if (!expression_options_with_out.grouped_return_type.empty()) {
+            if (!declaration.type.core().is_wildcard()) {
                 expression_options_with_out.declared_return_type = &declaration.type;
             }
         }

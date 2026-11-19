@@ -196,7 +196,16 @@ private:
             if (text(index) == ">" && joined(index + 1, "=")) return ">=";
             return text(index);
         };
+        // Whether the `>` at `index` ends a `>>`, which the lexer reads as one
+        // token, pairing joined `>`s from the left.
+        const auto ends_shift = [&](std::size_t index) {
+            auto run = std::size_t{0};
+            while (index > run && joined(index - run, ">") && text(index - run - 1) == ">") ++run;
+            return run % 2 == 1;
+        };
+        // What follows a list closed at the first `>` of a `>>` is what follows the `>>`.
         const auto operand = [&](std::size_t index) {
+            if (ends_shift(index)) ++index;
             return index < tokens.size() &&
                 tokens[index].kind != expression_token_kind::punctuation &&
                 !detail::is_statement_word(keyword_text(tokens[index]));
