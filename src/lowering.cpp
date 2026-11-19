@@ -3475,14 +3475,16 @@ auto precondition_expression(const ir_declaration& declaration,
     return checks;
 }
 
-// Whether the first value an initializer evaluates is a pack expansion,
-// `xs...` or `(f(xs)..., 1)`, which evaluates it once for each element.
-auto begins_with_expansion(const parsed_expression& value) -> bool {
+// Whether an initializer's value begins with a pack expansion, `xs...` or
+// `(f(xs)..., 1)`, which evaluates its first value once for each element, or
+// with a list, `((a, b), c)` or `((), c)`, which is no value to join to.
+auto begins_without_value(const parsed_expression& value) -> bool {
     const auto& tree = value.tree();
     const auto& root = single_expression(tree);
-    const auto& first = is_expression_list(value) && !root.children.empty()
-        ? root.children.front() : root;
-    return first.last > first.first && tree.tokens[first.last - 1].text == "...";
+    const auto list = is_expression_list(value) && !root.children.empty();
+    const auto& first = list ? root.children.front() : root;
+    return (first.last > first.first && tree.tokens[first.last - 1].text == "...") ||
+        (list && first.kind == expression_kind::group && is_list_group(tree.tokens, first));
 }
 
 struct rendered_member_initializers final {
@@ -3562,11 +3564,11 @@ auto render_member_initializers(const ir_declaration& declaration,
         const auto close = std::string{!direct ? (held.empty() ? "}" : "}}")
                                        : !held.empty() ? ")}" : copies_that ? ")" : "))"};
         // A pack of bases, or a value that begins with an expansion, may
-        // evaluate its first value any number of times, so the prefix
-        // precedes a later value or the body.
+        // evaluate its first value any number of times, and a list cannot
+        // be joined to, so the prefix precedes a later value or the body.
         if (!prefix.empty() && !is_base_pack(initializer) &&
             (from_that || (!is_empty_initializer(value.source()) &&
-                           !begins_with_expansion(value)))) {
+                           !begins_without_value(value)))) {
             auto items = from_that ? std::vector{render_base_from_that(initializer, options)}
                 : is_expression_list(value) ? render_cpp1_expression_items(value, options)
                 : std::vector{render_cpp1_expression(value, options)};
