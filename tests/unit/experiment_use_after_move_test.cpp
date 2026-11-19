@@ -613,3 +613,21 @@ TEST_CASE("a moved name is reported at its mention, also in a loop's condition o
     CHECK(moved->span.begin.column == 45);
     CHECK(count_of(result, "use-after") == 2);
 }
+
+TEST_CASE("a moved name is reported at its mention in a capture or an interpolation",
+          "[experiments][use-after-move][hunt]") {
+    const auto result = translate(
+        "f: (copy s: std::string) = { std::cout << s; }\n"
+        "g: (move a: std::string, move b: std::string) = {\n"
+        "    f(move a);\n"
+        "    l := :() = { std::cout << a$; };\n"
+        "    f(move b);\n"
+        "    std::cout << \"(b)$\";\n"
+        "}\n");
+    const auto* captured = diagnostic_at(result, "use-after-move", 4);
+    REQUIRE(captured != nullptr);
+    CHECK(captured->span.begin.column == 31);
+    const auto* interpolated = diagnostic_at(result, "use-after-move", 6);
+    REQUIRE(interpolated != nullptr);
+    CHECK(interpolated->span.begin.column == 20);
+}
