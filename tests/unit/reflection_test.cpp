@@ -1235,6 +1235,7 @@ TEST_CASE("A metafunction reserves the names it generates",
              {"V: @adt type = { A: (x: int); cpp2_adt_value: (y: int); }\n",
               "in a '@adt' type, the name 'cpp2_adt_value'"},
              {"E: @enum type = { a; _value; }\n", "in a '@enum' type, the name '_value'"},
+             {"_value: @enum type = { a; }\n", "in a '@enum' type, the name '_value'"},
              {"U: @union type = { i: int; _storage: int == 1; }\n",
               "in a '@union' type, the name '_storage'"},
              {"U: @union type = { i: int; _discriminator: (this) = { } }\n",
@@ -1247,6 +1248,11 @@ TEST_CASE("A metafunction reserves the names it generates",
     CHECK(diagnosed("H: @hashable type = { x: int = 1; _: int = 2; }\n").empty());
     CHECK(diagnosed("H: @hashable type = { x: int = 1; _y: int = 2; }\n").empty());
     CHECK(diagnosed("S: @struct type = { _x: int; }\n").empty());
+    // Generated constructors have the type's name, and overload.
+    CHECK(diagnosed("_v: @value type = { x: int = 0; }\n").empty());
+    CHECK(diagnosed("_u: @union type = { i: int; }\n").empty());
+    // The accessors of an alternative `_x` are generated functions, which overload.
+    CHECK(diagnosed("U: @union type = { _x: int; }\n").empty());
     CHECK(diagnosed("U: @union type = { i: int; s: std::string; }\n").empty());
     CHECK(diagnosed("V: @value type = { x: int = 0; operator=: (out this, y: int) = { x = y; } }\n")
               .empty());

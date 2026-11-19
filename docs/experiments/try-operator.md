@@ -176,6 +176,11 @@ operand, as in `return ? n;`, is `try-operator-context`.
   `*CPP2_FORWARD(__cpp2_try_N)`. `try_hold` keeps an lvalue operand a
   reference, so it is not copied, and moves an rvalue into a value, so an
   xvalue into a temporary, as in `std::get<0>(make())?`, does not dangle.
+  An operand that refers into a call's result or another value through
+  member accesses, subscripts, member calls and `as` casts, as `make()[0]?`
+  and `make().get()?` do, hoists that value first, `auto&& __cpp2_try_N =
+  make();`, and reads it forwarded, so the temporary lives as long as the
+  reference into it.
 - Hoisting evaluates every `?` operand of a statement before the rest of
   the statement. In `std::cout << step() << get()?;`, `get()` is called
   before `step()`, and `step()` is not called at all when `get()` fails.

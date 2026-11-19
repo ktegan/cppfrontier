@@ -684,9 +684,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   with named returns is `virtual-named-returns`: each class would declare
   its own result struct, an invalid covariant return type in Cpp1, and a
   single named return is rejected alike, so the rule does not depend on the
-  count. One with template parameters, a `forward` parameter or a deduced
-  parameter type (`x: _`, `x := 1`) is a template, which Cpp1 does not allow
-  to be virtual (`virtual-template`).
+  count. One with template parameters, a `forward` parameter, a parameter
+  pack whose type expands no enclosing class's pack (`xs...: int`, but not
+  `xs...: Ts` in a class `<Ts...>`) or a deduced parameter type (`x: _`,
+  `x := 1`) is a template, which Cpp1 does not allow to be virtual
+  (`virtual-template`).
   `override`, `final` and `@interface` functions are virtual. One without a
   body is pure; a body-less virtual destructor, `operator=: (virtual move
   this);`, is too, and is also defined, empty, after the type, since every
@@ -839,7 +841,13 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   from a list, `(e: T = (args))`, and a catch parameter, which names the
   exception object, are locals. A typed `in` one, `(e: int = v)`, is
   `cpp2::impl::in<T>`, which may be a copy, so it is a local to a reference
-  return, as an `in` parameter is.
+  return, as an `in` parameter is. A local, or a statement or range
+  parameter of any passing style, whose type is visibly a reference refers
+  into what its initializer or range refers into, and a function parameter
+  of such a type is the caller's object; so do a condition binding
+  and a let-else name, into their subject (experiments `condition-bindings`
+  and `let-else`); one whose initializer names nothing, as
+  `r: cpp1_ref<const int> = 1;`, which binds a temporary, is a local.
 - **Forwarding returns.** A reference return may not refer into an object the
   function owns: a local or a `copy` or `move` parameter, but never `this`,
   which is the caller's object. A `-> forward T` or
@@ -875,7 +883,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   deduces its return type, `return (x);` and `= (x);` return what `return x;`
   does: the parentheses never make a `-> forward _` return a reference. (A
   declared return type is initialized from `(x)` as `T{x}`, or as
-  `cpp2::impl::braced<T>(x)`; see "Constructors are `explicit`".)
+  `cpp2::impl::braced<T>(x)`; see "Constructors are `explicit`". A
+  `-> forward T` return binds `x` itself.)
 - **No comma operator.** A list `(a, b)` is never the Cpp1 comma operator
   (common.md "Lists and commas"): as an operand, argument, condition or index
   it is `comma-operator`, and inside a list it is a nested initializer. A
@@ -1521,7 +1530,11 @@ leaves open.
   `to_string: (this, prefix: std::string)` in an `@enum`; one with the same
   parameters is a redeclaration, which the Cpp1 compiler reports. Other
   names that begin with `_` are free, and the type may have the name of a
-  parameter or local of a function it generates, as `s` for an `@enum`.
+  parameter or local of a function it generates, as `s` for an `@enum`. The
+  type's name is that of its constructors, which overload, so it may begin
+  with `_`, as `_v: @value type`, unless it is a data member's name that
+  the metafunction generates, as `_value` is for `@enum`; so may a `@union`
+  alternative's, as `_n`, whose generated accessors overload.
 - **`@union`.** Two alternatives with the same name are
   `union-duplicate-alternative`, and an alternative named `_`, which its
   accessors cannot name, is `union-anonymous-alternative`. An alternative's

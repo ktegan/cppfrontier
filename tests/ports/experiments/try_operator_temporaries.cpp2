@@ -1,0 +1,47 @@
+// Experiment try-operator (docs/EXPERIMENTS.md): a `?` operand that refers
+// into a temporary, an element of a returned vector or a member that a
+// member function of a temporary returns, holds that temporary for as long
+// as the hoisted reference, as the unhoisted full-expression would.
+// flags: -experiment=try-operator
+#include <iostream>
+#include <optional>
+#include <string>
+#include <vector>
+
+live: int = 0;
+none: std::optional<std::string> = ();
+
+Tracked: type = {
+    public o: std::optional<std::string> = std::string("member");
+    operator=: (out this) = { live++; }
+    operator=: (out this, that) = { o = that.o; live++; }
+    operator=: (move this) = { o = std::string("destroyed"); live--; }
+    get: (this) -> forward std::optional<std::string> = o;
+    missing: (this) -> forward std::optional<std::string> = none;
+}
+
+values: () -> std::vector<std::optional<std::string>> = (std::string("element"), ());
+tracked: () -> std::optional<Tracked> = Tracked();
+
+member: () -> std::optional<std::string> = {
+    x := Tracked().get()?;
+    return x + " " + std::to_string(live);
+}
+element: (i: int) -> std::optional<std::string> = {
+    y := values()[i]?;
+    return y;
+}
+nested: () -> std::optional<std::string> = {
+    return tracked()?.get()? + " " + std::to_string(live);
+}
+missing: () -> std::optional<std::string> = {
+    z := Tracked().missing()?;
+    return z;
+}
+
+main: () = {
+    std::cout << member().value() << "\n";
+    std::cout << element(0).value() << " " << element(1).has_value() << "\n";
+    std::cout << nested().value() << "\n";
+    std::cout << missing().has_value() << " " << live << "\n";
+}

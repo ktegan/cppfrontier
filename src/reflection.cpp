@@ -863,7 +863,12 @@ auto add_memberwise_constructor(ir_program& program, ir_declaration& declaration
     for (const auto& member : declaration.members) {
         if (!is_data_member(member)) continue;
         has_all_initializers = has_all_initializers && !member.body.empty();
-        constructor.parameters.push_back({passing_style::forward, member.type, member.name + "_"});
+        // A `forward` parameter is not const; it passes along its argument's constness.
+        const auto* value_type = &member.type;
+        while (value_type->kind == type_kind::constant && !value_type->children.empty()) {
+            value_type = &value_type->children.front();
+        }
+        constructor.parameters.push_back({passing_style::forward, *value_type, member.name + "_"});
         auto& assignment = body->statements.emplace_back(
             std::make_unique<statement>(statement_kind::expression));
         assignment->span = declaration.span;
@@ -1610,51 +1615,6 @@ auto base_initializer(const statement& statement, const std::string& base_type)
         value.pop_back();
     }
     return value;
-}
-
-// Constructors and assignments set each base, in order, from a leading
-// `Base = value;` statement or from `that` in a copy or move. Otherwise a
-// constructor uses the base's declared initializer.
-auto apply_base_initializers(ir_declaration& type) -> void {
-    auto bases = std::vector<const ir_declaration*>{};
-    for (const auto& member : type.members) {
-        if (is_base_member(member) || !member.base_helper.empty()) bases.push_back(&member);
-    }
-    if (bases.empty()) return;
-    for (auto& function : type.members) {
-        if (function.kind != declaration_kind::function) continue;
-        const auto has_that = that_parameter(function) != nullptr;
-        const auto is_assignment = cppfrontier::is_assignment(function);
-        if (!is_assignment && !initializes_members(function)) continue;
-        const auto* statements = function.function_statements
-            ? &function.function_statements->statements : nullptr;
-        auto initializers = std::vector<ir_declaration::member_initializer>{};
-        auto next = std::size_t{0};
-        for (const auto* base : bases) {
-            // Assignments set a helper-held member directly through its using-declaration.
-            const auto is_helper = !base->base_helper.empty();
-            if (statements != nullptr && next < statements->size()) {
-                if (auto value = base_initializer(*(*statements)[next],
-                                                  is_helper ? base->name : base->type.text)) {
-                    initializers.push_back({is_assignment && is_helper ? base->name
-                                                                       : base_type(*base),
-                                            std::move(*value), !(is_assignment && is_helper),
-                                            {}, false, is_helper ? base->type : type_id{}});
-                    ++next;
-                    continue;
-                }
-            }
-            if (is_assignment && is_helper) continue;
-            if (has_that) initializers.push_back({base_type(*base), "that", true});
-            else if (!is_assignment && !base->body.empty()) {
-                initializers.push_back({base_type(*base), base->body.source(), true, {}, false,
-                                        is_helper ? base->type : type_id{}});
-            }
-        }
-        function.initializer_statements = next;
-        auto& target = is_assignment ? function.that_assignments : function.member_initializers;
-        target.insert(target.begin(), initializers.begin(), initializers.end());
-    }
 }
 
 // The value of a leading `name = value;` or `this.name = value;` statement, or nullopt.
@@ -2490,7 +2450,7 @@ auto apply_hashable(ir_program& program, ir_declaration& declaration,
 enum class member_generation : std::uint8_t {
     all,             // the value set, implicit special members and member initialization
     initialization,  // member initialization only, for the Cpp1 defaults of `@cpp1_rule_of_zero` and `@enum`
-    bases,           // base initializers only, for `@struct`
+    memberwise,      // for `@struct`: member initialization, or all when a later metafunction copies it
     none,            // nothing: the concept a `@trait` becomes, `@impl`/`@given` markers, the alias a `@unit` becomes
 };
 
@@ -3812,7 +3772,7 @@ struct metafunction final {
 // so the metafunction being applied, which makes it not copyable, is reported.
 auto leaves_type_copyable(metafunction_context& context) -> bool {
     if (context.generation != member_generation::initialization &&
-        context.generation != member_generation::bases) {
+        context.generation != member_generation::memberwise) {
         return false;
     }
     context.diagnostics.push_back({
@@ -3873,7 +3833,7 @@ constexpr auto metafunctions = std::to_array<metafunction>({
     }},
     {"struct", [](metafunction_context& context) {
         apply_struct(context.program, context.type, context.diagnostics);
-        context.lower(member_generation::bases);
+        context.lower(member_generation::memberwise);
     }},
     {"enum", [](metafunction_context& context) {
         apply_enum(context.program, context.type, context.experiments, context.diagnostics);
@@ -3948,16 +3908,34 @@ auto find_metafunction(std::string_view name, const experiment_set& experiments)
 // A name a metafunction generated (in `generated_by`, with that metafunction)
 // is reserved for it: another member may have the name only when both are
 // functions, which overload, and the name does not begin with `_`, as the
-// implementation's own names do.
+// implementation's own names do. Generated functions overload each other, as
+// the accessors of a `@union` alternative `_x` do.
 auto check_generated_names(const ir_declaration& type,
                            const std::map<std::string, std::string, std::less<>>& generated_by,
                            std::vector<diagnostic>& diagnostics) -> void {
     const auto clash = [&](const ir_declaration& a, const ir_declaration& b) {
         if (!a.is_generated && !b.is_generated) return false;
         return a.kind != declaration_kind::function || b.kind != declaration_kind::function ||
-            a.name.starts_with('_');
+            (a.name.starts_with('_') && (!a.is_generated || !b.is_generated));
+    };
+    const auto reserved = [&](source_span span, const std::string& name,
+                              const std::string& metafunction) {
+        diagnostics.push_back({
+            "metafunction-reserved-name", diagnostic_severity::error, span,
+            "in a '@" + metafunction + "' type, the name '" + name + "' is reserved for use "
+            "by the '@" + metafunction + "' implementation"});
     };
     for (const auto& [name, metafunction] : generated_by) {
+        // The type's constructors overload; another generated member clashes with the type.
+        if (name == type.name) {
+            if (std::any_of(type.members.begin(), type.members.end(), [&](const auto& member) {
+                    return member.name == name && member.is_generated &&
+                        member.kind != declaration_kind::function;
+                })) {
+                reserved(type.span, name, metafunction);
+            }
+            continue;
+        }
         auto named = std::vector<const ir_declaration*>{};
         for (const auto& member : type.members) {
             if (member.name == name) named.push_back(&member);
@@ -3981,12 +3959,7 @@ auto check_generated_names(const ir_declaration& type,
                 if (user == nullptr && written(*named[j])) user = named[j];
             }
         }
-        if (!found) continue;
-        diagnostics.push_back({
-            "metafunction-reserved-name", diagnostic_severity::error,
-            user != nullptr ? user->span : type.span,
-            "in a '@" + metafunction + "' type, the name '" + name + "' is reserved for use "
-            "by the '@" + metafunction + "' implementation"});
+        if (found) reserved(user != nullptr ? user->span : type.span, name, metafunction);
     }
 }
 
@@ -4074,7 +4047,7 @@ auto reflect_type(ir_program& program, ir_declaration& declaration, ir_declarati
         apply_moves_from_that(program, declaration);
         mark_postfix_counterparts(declaration);
         break;
-    case member_generation::bases:
+    case member_generation::memberwise:
         // A `@struct` whose copy and move members a later metafunction
         // generates is no aggregate, so it gets the memberwise constructor and
         // every generated member.
@@ -4085,7 +4058,7 @@ auto reflect_type(ir_program& program, ir_declaration& declaration, ir_declarati
             }
             finish_type(program, context.aliases, declaration, diagnostics);
         }
-        else apply_base_initializers(declaration);
+        else apply_member_initialization(program, context.aliases, declaration, diagnostics);
         break;
     case member_generation::none:
         break;
@@ -4286,20 +4259,25 @@ auto apply_reflection(ir_program input, const experiment_set& experiments) -> re
                 "a virtual function cannot deduce its return type; declare it, as in "
                 "'f: (virtual this) -> int = 1;'"});
         }
-        // Template parameters, a `forward` parameter or a deduced parameter
-        // type make a template, which Cpp1 does not allow to be virtual.
+        // Template parameters, a `forward` parameter, a parameter pack whose
+        // type expands no enclosing class's pack, or a deduced parameter type
+        // make a template, which Cpp1 does not allow to be virtual.
         if (value.kind == declaration_kind::function && !value.parameters.empty() &&
             value.parameters.front().this_specifier != virtual_specifier::none &&
             (!value.template_parameters.empty() ||
              std::any_of(std::next(value.parameters.begin()), value.parameters.end(),
-                 [](const parameter& item) {
+                 [&](const parameter& item) {
                      return item.passing == passing_style::forward ||
+                         (item.is_variadic &&
+                          std::ranges::none_of(value.enclosing_packs, [&](const auto& name) {
+                              return mentions_name(item.type, name);
+                          })) ||
                          (item.type.core().is_wildcard() && item.name != "that");
                  }))) {
             result.diagnostics.push_back({
                 "virtual-template", diagnostic_severity::error, value.span,
                 "a virtual function cannot be a template, which template parameters, a "
-                "'forward' parameter or a deduced parameter type make it"});
+                "'forward' parameter, a parameter pack or a deduced parameter type make it"});
         }
         // Each class would declare its own result type, which Cpp1 rejects
         // as an invalid covariant return type.

@@ -674,8 +674,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `@interface` function) with named returns is `virtual-named-returns`: each
   class would declare its own result type, which Cpp1 rejects as an invalid
   covariant return type. Upstream emits that Cpp1.
-- A virtual function with template parameters, a `forward` parameter or a
-  deduced parameter type is `virtual-template`; upstream emits a virtual
+- A virtual function with template parameters, a `forward` parameter, a
+  parameter pack whose type expands no enclosing class's pack or a deduced
+  parameter type is `virtual-template`; upstream emits a virtual
   template, which Cpp1 rejects, or for an `@interface` function a pure
   specifier before the `requires` clause, which does not parse.
 - A `forward` named return value, `-> (forward r: int)`, is
@@ -809,7 +810,11 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   range parameter other than `copy` refers into what its initializer or
   range does, and a `copy` one, one constructed from a list or a catch
   parameter is a local, as a typed `in` one is to a reference return, so
-  `for v do (inout e) { return e; }` is accepted for an `inout v`; upstream
+  `for v do (inout e) { return e; }` is accepted for an `inout v`. A local
+  or parameter of a type visibly a reference refers into what its
+  initializer does, or is the caller's object, so
+  `r: cpp1_ref<int> = v[0]; return r;` and `(x: cpp1_ref<int>) -> forward int = x`
+  are accepted too; upstream
   rejects every local name, a statement or range parameter included.
   `this` is never owned, so `(this) -> forward T = this;` and `= this.m;`
   are accepted as `= m;` is; upstream rejects `this` of an `in this`
@@ -1364,7 +1369,9 @@ these differences.
   the Cpp1 compiler reports the redeclaration in generated code.
 - A `@struct` with a base gets a memberwise constructor that sets the base from
   its initializer or by default, so a base with an explicit default
-  constructor works; upstream emits Cpp1 that does not compile for one.
+  constructor works; upstream emits Cpp1 that does not compile for one. A
+  const member's parameter is not const, so the member may be const;
+  upstream rejects the `forward` parameter it generates for one.
 - `@regex` generates its matcher as Cpp1 with inline member definitions rather
   than as Cpp2 source, escapes quotes and control characters in string and
   character literals, and invalidates a capture group on a later failed match
