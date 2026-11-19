@@ -1,4 +1,5 @@
 #include "cpp1_expression_renderer.hpp"
+#include "brackets.hpp"
 #include "cpp1_text.hpp"
 
 #include <cppfrontier/ast.hpp>
@@ -695,16 +696,21 @@ private:
         const auto& objects = *current_lazy_objects;
         if (std::none_of(objects.begin(), objects.end(), named)) return false;
         if (options_.scopes == nullptr || !options_.point.valid()) return true;
-        // A qualifier's template arguments, as in `box<int>::table`, are skipped.
+        // A qualifier's template arguments, as in `box<int>::table`, are
+        // skipped, with the `<` and `>` inside brackets in them.
         auto qualified = value.text;
         for (auto at = index; at >= 2 && token(at - 1) == "::";) {
             auto before = at - 2;
-            for (auto depth = 0; before > 0 && (depth > 0 || token(before) == ">" ||
-                                                token(before) == ">>");) {
+            for (auto angles = 0, brackets = 0;
+                 before > 0 && (angles > 0 || detail::angle_closes(token(before)) > 0);) {
                 const auto text = token(before);
-                depth += text == ">" ? 1 : text == ">>" ? 2 : text == "<" ? -1 : 0;
+                if (detail::is_close_bracket(text)) ++brackets;
+                else if (detail::is_open_bracket(text)) --brackets;
+                else if (brackets == 0) {
+                    angles += text == "<" ? -1 : static_cast<int>(detail::angle_closes(text));
+                }
                 --before;
-                if (depth == 0) break;
+                if (angles == 0) break;
             }
             if ((*tokens_)[before].kind != expression_token_kind::identifier) break;
             qualified = (*tokens_)[before].text + "::" + qualified;
