@@ -1,0 +1,44 @@
+// Source: Cpp1 `struct der : outer<T>::template inner<int>`. A base that is
+// a member template of a dependent scope takes `template`, in the base list,
+// a constructor's member initializers and a copy from `that`, but no
+// `typename`, which Cpp1 base lists and member initializers do not allow.
+// GCC accepts the missing `template`; Clang does not.
+outer: <T: type> type = {
+    inner: <U: type> type = {
+        public v: U = 3;
+        sv: U == 4;
+        iv: (this) -> U = v;
+        sf: () -> U = 5;
+        operator=: (out this) = { }
+        operator=: (out this, x: U) = { v = x; }
+        operator=: (out this, that) = { v = that.v; }
+    }
+}
+der: <T: type> type = {
+    this: outer<T>::inner<int>;
+    w: int = 1;
+    operator=: (out this, x: int) = { outer<T>::inner<int> = (x); w = x * 2; }
+    operator=: (out this) = { outer<T>::inner<int> = (); }
+    operator=: (out this, that) = { outer<T>::inner<int> = that; w = that.w; }
+    k: (this) -> int = v + iv() + sv + sf() + w;
+    q: (this) -> int = outer<T>::inner<int>::sf() + this.outer<T>::inner<int>::iv();
+    as_base: (this) -> int = (this as outer<T>::inner<int>).v;
+}
+pk: <Ts...: type> type = {
+    this: outer<Ts>::inner<int>... = ();
+    operator=: (out this) = { }
+    total: (this) -> int = (0 + ... + (this as outer<Ts>::inner<int>).v);
+}
+nest: <T: type> type = {
+    this: T::inner<long> = ();
+    get: (this) -> long = this.v;
+}
+main: () = {
+    d: der<char> = (10);
+    e: der<long> = ();
+    c := d;
+    std::cout << d.k() << " " << d.q() << " " << d.as_base() << " " << e.k() << " " << c.k() << "\n";
+    p: pk<int, char> = ();
+    n: nest<outer<int>> = ();
+    std::cout << p.total() << " " << n.get() << "\n";
+}

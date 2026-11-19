@@ -2455,17 +2455,39 @@ auto is_constrained_auto(const parameter& parsed_parameter) -> bool {
          parsed_parameter.passing == passing_style::inout);
 }
 
-// Whether a parameter's type is an invented template parameter: one with a
-// defaulted type, and `x: _ is C` that is not `C auto`, an operator
+// Whether a parameter needs an invented template parameter for its type: one
+// with a defaulted type, and `x: _ is C` that is not `C auto`, an operator
 // constraint or a `move` or `forward` one, since Cpp1 orders overloads by a
-// constraint on a template parameter but not on `decltype(x)`. A pack and
-// an `out` parameter keep `auto`.
-auto has_invented_type(const declaration_signature& declaration,
-                       const parameter& parsed_parameter) -> bool {
+// constraint on a template parameter but not on `decltype(x)`.
+auto needs_invented_type(const declaration_signature& declaration,
+                         const parameter& parsed_parameter) -> bool {
     if (has_defaulted_type(declaration, parsed_parameter)) return true;
     return parsed_parameter.type.is_wildcard() && parsed_parameter.type.constraint() != nullptr &&
         !is_constrained_auto(parsed_parameter) && !parsed_parameter.is_variadic &&
         parsed_parameter.passing != passing_style::out;
+}
+
+// Whether a parameter's type is an invented template parameter: one that
+// needs it, and one that Cpp1 would declare `auto` (`x: _`, or a typed
+// `forward` one) before one that needs it, since Cpp1 appends the template
+// parameters of `auto` after the written ones, so that explicit template
+// arguments are given in parameter order. A pack keeps `auto`.
+auto has_invented_type(const declaration_signature& declaration,
+                       const parameter& parsed_parameter) -> bool {
+    if (needs_invented_type(declaration, parsed_parameter)) return true;
+    const auto& parameters = declaration.parameters;
+    if (parsed_parameter.is_variadic || is_this_parameter(parsed_parameter) ||
+        is_that_parameter(parsed_parameter) ||
+        !(parsed_parameter.type.is_wildcard() ||
+          (parsed_parameter.passing == passing_style::forward &&
+           !has_deduced_type(parsed_parameter.type) &&
+           !is_dependent_parameter_type(declaration, parsed_parameter.type))) ||
+        parameters.empty() || &parsed_parameter < parameters.data() ||
+        &parsed_parameter >= parameters.data() + parameters.size()) {
+        return false;
+    }
+    return std::any_of(&parsed_parameter + 1, parameters.data() + parameters.size(),
+        [&](const parameter& later) { return needs_invented_type(declaration, later); });
 }
 
 // The invented template parameter of the parameter at `ordinal`. A function
@@ -2582,7 +2604,8 @@ auto render_function_parameters(const ir_declaration& declaration, bool with_def
         // outside a constructor, whose member initializers may initialize it,
         // the prolog copies it.
         if (parsed_parameter.passing == passing_style::out && !is_this_parameter(parsed_parameter)) {
-            result += prefix + "auto " + name + (is_constructor(declaration) ? "" : "_");
+            result += prefix + (has_invented_type(declaration, parsed_parameter) ? type : "auto") +
+                " " + name + (is_constructor(declaration) ? "" : "_");
             continue;
         }
         auto qualifier = std::string_view{};
@@ -2761,10 +2784,11 @@ auto parameter_type_constraint(const ir_declaration& declaration,
     // An invented type is the template parameter's. A generic `out` parameter
     // `x_` is the caller's `cpp2::impl::out<T>`, constraining `T`.
     const auto name = render_parameter_name(parsed_parameter, ordinal);
-    const auto subject = has_invented_type(declaration, parsed_parameter)
-        ? invented_type_subject(declaration, parsed_parameter, ordinal)
-        : parsed_parameter.passing == passing_style::out && !is_this_parameter(parsed_parameter)
+    const auto subject = parsed_parameter.passing == passing_style::out &&
+            !is_this_parameter(parsed_parameter)
         ? "CPP2_TYPEOF(" + name + "_.value())"
+        : has_invented_type(declaration, parsed_parameter)
+        ? invented_type_subject(declaration, parsed_parameter, ordinal)
         : "CPP2_TYPEOF(" + name + ")";
     return constraint_check(*constraint, subject, parsed_parameter.is_variadic);
 }
@@ -3286,10 +3310,15 @@ auto is_base_pack(const ir_declaration::member_initializer& base) -> bool {
     return base.is_base && base.member.ends_with("...");
 }
 
-// The base type of a member initializer, `Ts` for a pack of bases.
-auto render_base_type(const ir_declaration::member_initializer& base) -> std::string {
-    return render_cpp1_type(is_base_pack(base) ? base.member.substr(0, base.member.size() - 3)
-                                               : base.member);
+// The base type of a member initializer, `Ts` for a pack of bases. Its member
+// templates of a dependent scope take `template`, but not `typename`.
+auto render_base_type(const ir_declaration::member_initializer& base,
+                      const cpp1_expression_options& options) -> std::string {
+    auto type = parse_dependent_type(
+        is_base_pack(base) ? base.member.substr(0, base.member.size() - 3) : base.member,
+        options.scopes, options.point);
+    type.is_dependent = false;
+    return render_cpp1_type(type);
 }
 
 // The value of a member initializer; for a pack of bases, `Ts... = ts...;`
@@ -3312,7 +3341,7 @@ auto render_base_from_that(const ir_declaration::member_initializer& base,
     const auto moves = base.move_that ||
         (base.source && render_cpp1_expression(parsed_expression{base.value}, options)
                             .find("cpp2::move(that)") != std::string::npos);
-    return "static_cast<" + render_base_type(base) + (moves ? "&&" : " const&") + ">(that)";
+    return "static_cast<" + render_base_type(base, options) + (moves ? "&&" : " const&") + ">(that)";
 }
 
 // An expression statement's text as in a function body, without its semicolon.
@@ -3464,7 +3493,7 @@ auto render_member_initializers(const ir_declaration& declaration,
         if (source != nullptr) options.last_uses = &uses;
         // A pack of bases is initialized as `Ts{ts}...`.
         const auto value = initializer_value(initializer);
-        const auto name = initializer.is_base ? render_base_type(initializer)
+        const auto name = initializer.is_base ? render_base_type(initializer, expression_options)
                                               : render_name(initializer.member);
         const auto expansion = is_base_pack(initializer) ? "..." : "";
         const auto from_that = initializer.is_base && is_that_value(initializer.value);
@@ -4173,12 +4202,12 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             const auto value = assignment.is_base && is_that_value(assignment.value)
                 ? render_base_from_that(assignment, options)
                 : assignment.is_base && is_list
-                ? render_base_type(assignment) +
+                ? render_base_type(assignment, options) +
                     render_object_initializer(text, options)
                 : assignment.is_base && is_braced_initializer(text)
                 ? render_object_initializer(text, options)
                 : render_cpp1_expression(text, options);
-            const auto call = render_base_type(assignment) + "::operator=(" + value + ")";
+            const auto call = render_base_type(assignment, options) + "::operator=(" + value + ")";
             // A pack of bases is assigned by a fold, `(Ts::operator=(ts), ...)`.
             that_assignments += is_base_pack(assignment) ? "(" + call + ", ...); "
                 : assignment.is_base ? call + "; "
