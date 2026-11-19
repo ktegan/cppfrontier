@@ -704,7 +704,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   them (`contract-without-body`). A constructor's preconditions are checked
   on entry, before its member initializers evaluate any value, a member's
   declared initializer `count: int = f();` included (only a base or member
-  initialized by `()` before it may be constructed first), so
+  initialized by `()`, a pack of bases, or a member whose value begins with
+  a pack expansion, `v = (xs..., 9);`, before it may be constructed first,
+  since they would evaluate the checks once for each element), so
   `pre(!n.empty())` reads the argument that `name = n;` then moves; an
   assignment checks them, and takes its postconditions' `$` captures, before
   it assigns the members. A constructor takes the captures after its member
