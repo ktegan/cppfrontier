@@ -911,10 +911,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   Splitting them would make `a < b, c >= d` a template list or need
   whitespace-sensitive parsing, which functions.md rules out.
 - **Template arguments.** A `<` after a name begins a template argument
-  list when a `>` closes it, so `a<b>(c)` calls `a<b>` with `c`. A local, a
-  parameter or a statement parameter is no template, so template arguments
-  after one, other than a member name after `.`, are
-  `object-template-arguments`, where Cpp1 would read `(a < b) > (c)`.
+  list when a `>` closes it, so `a<b>(c)` calls `a<b>` with `c`. An object
+  that is not a variable template, a parameter or a statement parameter is no
+  template, so template arguments after its name, plain or qualified and other
+  than a member name after `.`, are `object-template-arguments`, where Cpp1
+  would read `(a < b) > (c)`.
 - **Postfix `*`, `&` and `~`.** After an operand, `*` and `&` are binary
   when the next token begins an operand (a name, literal, `(`, `::`, `!`, or
   the `:` of a typed value or function expression)

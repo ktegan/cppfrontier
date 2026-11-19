@@ -921,7 +921,7 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   parameter, an enumerator or a function declared here, as `y` in `x is y`, is `value-after-is`, which
   suggests `x is (y)`; upstream emits `is<y>(x)`, which does not compile.
 - Template arguments after a name that names an object, a parameter or a
-  statement parameter, as `a<b>(c)` for a local `a`, are
+  statement parameter, as `a<b>(c)` for a local `a` or `N::v<1>(2)`, are
   `object-template-arguments`; upstream emits `a<b>(c)`, which Cpp1 reads as
   the comparisons `(a < b) > (c)`.
 - An `inspect` result type that is deduced (`-> _`, `-> *const _`) or `void`

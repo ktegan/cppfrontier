@@ -4874,12 +4874,15 @@ private:
     // is no template, where Cpp1 reads `(a < b) > (c)`.
     auto check_object_template_arguments(const expression_text& text, const expression& name,
                                          source_span span, scope_point point) -> void {
-        if (!point.valid() || name.last < name.first + 2 ||
-            text.tokens[name.first].kind != expression_token_kind::identifier ||
-            text.tokens[name.first + 1].text != "<") {
-            return;
+        if (!point.valid()) return;
+        auto spelling = std::string{};
+        auto index = name.first;
+        for (; index < name.last && text.tokens[index].text != "<"; ++index) {
+            const auto& value = text.tokens[index];
+            if (value.kind != expression_token_kind::identifier && value.text != "::") return;
+            spelling += value.text;
         }
-        const auto& spelling = text.tokens[name.first].text;
+        if (index == name.last || index == name.first) return;
         const auto* found = scopes_.lookup(spelling, point);
         if (found != nullptr) found = scopes_.resolve(*found);
         using kind = scope_model::entry_kind;
@@ -4889,7 +4892,7 @@ private:
             return;
         }
         diagnostics_.push_back({"object-template-arguments", diagnostic_severity::error,
-            span_of(name.first + 1, span),
+            span_of(index, span),
             "'" + spelling + "' is a value, not a template, so it takes no template arguments - "
             "'<' after a name begins a template argument list when a '>' closes it"});
     }
