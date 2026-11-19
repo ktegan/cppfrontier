@@ -384,8 +384,9 @@ translation_result translator::translate_source(const std::string& source_data,
                 if (declaration.kind == declaration_kind::namespace_node) {
                     self(self, declaration.members);
                 }
-                else if (declaration.kind == declaration_kind::object &&
-                         declaration.name == anonymous_object_name(declaration.span.begin)) {
+                else if (const auto* named = find_symbol(program, declaration.symbol);
+                         declaration.kind == declaration_kind::object && named != nullptr &&
+                         named->name == "_") {
                     declaration.name.replace(0, 4, tag);
                 }
             }

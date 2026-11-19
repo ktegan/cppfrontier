@@ -1,12 +1,15 @@
 // flags: -experiment=lazy
 // Experiment lazy (docs/EXPERIMENTS.md): a lazy member of a type template,
-// or of a type in one, is read through a qualifier with template arguments.
+// or of a type in one, is read through a qualifier with template arguments,
+// also ones with `<` and `>` in parentheses.
 outer: <T: type> type = {
     inner: <U: type> type = { public t: lazy std::vector<U> = (U(1), U(2)); }
     public o: lazy std::vector<T> = (T(5));
 }
 ns: namespace = { box: <T: type> type = { public b: lazy T = T(8); } }
+flag: <B: bool> type = { public f: lazy int = B as int; }
 main: () = {
     std::cout << outer<int>::inner<long>::t.size() << outer<char>::o.size();
-    std::cout << ns::box<int>::b << outer<std::vector<int>>::inner<int>::t[1] << "\n";
+    std::cout << ns::box<int>::b << outer<std::vector<int>>::inner<int>::t[1];
+    std::cout << flag<(1 < 2)>::f << flag<(1 > 2)>::f << "\n";
 }

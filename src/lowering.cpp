@@ -2468,17 +2468,17 @@ auto needs_invented_type(const declaration_signature& declaration,
 }
 
 // Whether a parameter's type is an invented template parameter: one that
-// needs it, and one that Cpp1 would declare `auto` (`x: _`, or a typed
-// `forward` one) before one that needs it, since Cpp1 appends the template
-// parameters of `auto` after the written ones, so that explicit template
-// arguments are given in parameter order. A pack keeps `auto`.
+// needs it, and one that Cpp1 would declare with `auto` (`x: _`, `x: *_`,
+// or a typed `forward` one) before one that needs it, since Cpp1 appends the
+// template parameters of `auto` after the written ones, so that explicit
+// template arguments are given in parameter order. A pack keeps `auto`.
 auto has_invented_type(const declaration_signature& declaration,
                        const parameter& parsed_parameter) -> bool {
     if (needs_invented_type(declaration, parsed_parameter)) return true;
     const auto& parameters = declaration.parameters;
     if (parsed_parameter.is_variadic || is_this_parameter(parsed_parameter) ||
         is_that_parameter(parsed_parameter) ||
-        !(parsed_parameter.type.is_wildcard() ||
+        !(has_deduced_type(parsed_parameter.type) ||
           (parsed_parameter.passing == passing_style::forward &&
            !has_deduced_type(parsed_parameter.type) &&
            !is_dependent_parameter_type(declaration, parsed_parameter.type))) ||
@@ -2547,6 +2547,12 @@ auto render_function_parameters(const ir_declaration& declaration, bool with_def
             ? std::string{"auto"} : render_cpp1_type(parsed_parameter.type);
         if (has_invented_type(declaration, parsed_parameter)) {
             type = invented_type_name(declaration, parsed_parameter, index + 1);
+            // `x: *_` is `T*`.
+            if (!parsed_parameter.type.is_wildcard() && has_deduced_type(parsed_parameter.type)) {
+                auto invented = parsed_parameter.type;
+                invented.core() = parse_type(type);
+                type = render_cpp1_type(invented);
+            }
         }
         else if (is_constrained_auto(parsed_parameter)) {
             type = render_cpp1_type(*parsed_parameter.type.constraint()) + " auto";
@@ -2600,11 +2606,12 @@ auto render_function_parameters(const ir_declaration& declaration, bool with_def
             result += prefix + "cpp2::impl::out<" + type + "> " + name;
             continue;
         }
-        // A generic `out` parameter takes the caller's `cpp2::impl::out` by value;
-        // outside a constructor, whose member initializers may initialize it,
-        // the prolog copies it.
+        // A generic `out` parameter takes the caller's `cpp2::impl::out` by value,
+        // of its invented type if it has one; outside a constructor, whose
+        // member initializers may initialize it, the prolog copies it.
         if (parsed_parameter.passing == passing_style::out && !is_this_parameter(parsed_parameter)) {
-            result += prefix + (has_invented_type(declaration, parsed_parameter) ? type : "auto") +
+            result += prefix + (has_invented_type(declaration, parsed_parameter)
+                                    ? "cpp2::impl::out<" + type + ">" : std::string{"auto"}) +
                 " " + name + (is_constructor(declaration) ? "" : "_");
             continue;
         }
@@ -2781,14 +2788,14 @@ auto parameter_type_constraint(const ir_declaration& declaration,
                                std::size_t ordinal) -> constraint_condition {
     const auto* constraint = parsed_parameter.type.constraint();
     if (constraint == nullptr || is_constrained_auto(parsed_parameter)) return {};
-    // An invented type is the template parameter's. A generic `out` parameter
-    // `x_` is the caller's `cpp2::impl::out<T>`, constraining `T`.
+    // An invented type is the template parameter's. Another generic `out`
+    // parameter, `x_` outside a constructor, is the caller's
+    // `cpp2::impl::out<T>`, constraining `T`.
     const auto name = render_parameter_name(parsed_parameter, ordinal);
-    const auto subject = parsed_parameter.passing == passing_style::out &&
-            !is_this_parameter(parsed_parameter)
-        ? "CPP2_TYPEOF(" + name + "_.value())"
-        : has_invented_type(declaration, parsed_parameter)
+    const auto subject = has_invented_type(declaration, parsed_parameter)
         ? invented_type_subject(declaration, parsed_parameter, ordinal)
+        : parsed_parameter.passing == passing_style::out && !is_this_parameter(parsed_parameter)
+        ? "CPP2_TYPEOF(" + name + (is_constructor(declaration) ? "" : "_") + ".value())"
         : "CPP2_TYPEOF(" + name + ")";
     return constraint_check(*constraint, subject, parsed_parameter.is_variadic);
 }
@@ -2868,9 +2875,14 @@ auto cpp1_template_parameters(const ir_declaration& declaration, const scope_mod
             if (!has_invented_type(declaration, parameter)) continue;
             auto added = cpp1_template_parameter{};
             added.name = invented_type_name(declaration, parameter, index + 1);
-            // Any other constraint goes in the requires clause.
+            // A pointee's constraint, `x: *_ is C`, constrains it too; any
+            // other constraint goes in the requires clause.
+            const auto* pointee = parameter.type.is_wildcard() ? nullptr
+                : parameter.type.core().constraint();
             added.kind = is_constrained_auto(parameter)
-                ? render_cpp1_type(*parameter.type.constraint()) : "typename";
+                ? render_cpp1_type(*parameter.type.constraint())
+                : pointee != nullptr ? render_cpp1_type(*pointee)
+                : "typename";
             if (has_defaulted_type(declaration, parameter)) {
                 added.default_argument = parameter.type.is_wildcard()
                     ? "std::remove_cvref_t<decltype(" +
@@ -3318,6 +3330,7 @@ auto render_base_type(const ir_declaration::member_initializer& base,
         is_base_pack(base) ? base.member.substr(0, base.member.size() - 3) : base.member,
         options.scopes, options.point);
     type.is_dependent = false;
+    type.has_type_marker = false;
     return render_cpp1_type(type);
 }
 
