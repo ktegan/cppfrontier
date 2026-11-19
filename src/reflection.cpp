@@ -3957,7 +3957,24 @@ auto check_generated_names(const ir_declaration& type,
         return a.kind != declaration_kind::function || b.kind != declaration_kind::function ||
             a.name.starts_with('_');
     };
+    const auto reserved = [&](source_span span, const std::string& name,
+                              const std::string& metafunction) {
+        diagnostics.push_back({
+            "metafunction-reserved-name", diagnostic_severity::error, span,
+            "in a '@" + metafunction + "' type, the name '" + name + "' is reserved for use "
+            "by the '@" + metafunction + "' implementation"});
+    };
     for (const auto& [name, metafunction] : generated_by) {
+        // The type's constructors overload; another generated member clashes with the type.
+        if (name == type.name) {
+            if (std::any_of(type.members.begin(), type.members.end(), [&](const auto& member) {
+                    return member.name == name && member.is_generated &&
+                        member.kind != declaration_kind::function;
+                })) {
+                reserved(type.span, name, metafunction);
+            }
+            continue;
+        }
         auto named = std::vector<const ir_declaration*>{};
         for (const auto& member : type.members) {
             if (member.name == name) named.push_back(&member);
@@ -3981,12 +3998,7 @@ auto check_generated_names(const ir_declaration& type,
                 if (user == nullptr && written(*named[j])) user = named[j];
             }
         }
-        if (!found) continue;
-        diagnostics.push_back({
-            "metafunction-reserved-name", diagnostic_severity::error,
-            user != nullptr ? user->span : type.span,
-            "in a '@" + metafunction + "' type, the name '" + name + "' is reserved for use "
-            "by the '@" + metafunction + "' implementation"});
+        if (found) reserved(user != nullptr ? user->span : type.span, name, metafunction);
     }
 }
 
