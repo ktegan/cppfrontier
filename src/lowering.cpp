@@ -918,12 +918,19 @@ auto names_undefined_type(const type_id& type, const scope_model& scopes, scope_
 // hold each other in vectors). It has no default member initializer, which
 // would name the container's constructor where that type is incomplete,
 // which the standard library forbids; default initialization constructs it
-// as `{}` does.
+// as `{}` does, also for a `const` one or one named through an alias.
 auto default_holds_incomplete(const ir_declaration& member, const scope_model* scopes,
                               const enclosing_type* enclosing) -> bool {
-    const auto& type = member.type;
-    if (scopes == nullptr || enclosing == nullptr || !is_empty_initializer(member.body.source()) ||
-        type.kind != type_kind::name || type.components.size() != 2 ||
+    if (scopes == nullptr || enclosing == nullptr || !is_empty_initializer(member.body.source())) {
+        return false;
+    }
+    const auto point = scopes->inside(member.symbol);
+    auto type = unaliased(member.type, *scopes, point);
+    while (type.kind == type_kind::constant && !type.children.empty()) {
+        auto held = std::move(type.children.front());
+        type = std::move(held);
+    }
+    if (type.kind != type_kind::name || type.components.size() != 2 ||
         type.components.front().identifier != "std" ||
         !std::set<std::string_view>{"vector", "list", "forward_list"}.contains(
             type.components.back().identifier)) {
@@ -932,7 +939,6 @@ auto default_holds_incomplete(const ir_declaration& member, const scope_model* s
     auto outermost = enclosing;
     while (outermost->outer != nullptr) outermost = outermost->outer;
     const auto from = (moving_ahead_of != nullptr ? moving_ahead_of : outermost->type)->span.begin;
-    const auto point = scopes->inside(member.symbol);
     return std::ranges::any_of(type.components.back().arguments, [&](const type_id& argument) {
         return names_undefined_type(argument, *scopes, point, enclosing, from);
     });
