@@ -4352,8 +4352,10 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
         expression_options_with_out.reference_return =
             declaration.deduction == return_deduction::by_forwarding_ref ||
             declaration.deduction == return_deduction::by_forwarding_typed;
-        expression_options_with_out.braced_return_list = has_typed_return(declaration);
-        if (has_typed_return(declaration) &&
+        // A reference return binds what `(x)` groups, rather than initializing a `T`.
+        expression_options_with_out.braced_return_list =
+            has_typed_return(declaration) && !expression_options_with_out.reference_return;
+        if (expression_options_with_out.braced_return_list &&
             return_form_of(declaration) == return_form::declared) {
             expression_options_with_out.braced_return_type =
                 braced_value_type(declaration.type, expression_options_with_out.scopes,

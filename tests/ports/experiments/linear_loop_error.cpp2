@@ -4,9 +4,9 @@
 // the loop by `break` or `return`; `move h` does. linear_loop.cpp2 is the
 // accepted case.
 // flags: -experiment=linear
-// expect-error: linear_loop_error.cpp2(22,9): error: a loop does not move h, which is declared outside it, so passing it on does not consume it - write 'move h'
-// expect-error: linear_loop_error.cpp2(29,21): error: a loop does not move p, which is declared outside it, so passing it on does not consume it - write 'move p'
-// expect-error: linear_loop_error.cpp2(37,9): error: a loop does not move h, which is declared outside it, so passing it on does not consume it - write 'move h'
+// expect-error: linear_loop_error.cpp2(22,15): error: a loop does not move h, which is declared outside it, so passing it on does not consume it - write 'move h'
+// expect-error: linear_loop_error.cpp2(29,27): error: a loop does not move p, which is declared outside it, so passing it on does not consume it - write 'move p'
+// expect-error: linear_loop_error.cpp2(37,14): error: a loop does not move h, which is declared outside it, so passing it on does not consume it - write 'move h'
 
 Handle: @linear type = {
     public id: int;

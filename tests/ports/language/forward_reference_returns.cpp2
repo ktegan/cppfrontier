@@ -2,7 +2,7 @@
 // function returns a reference to an object it does not own: a subscript or
 // member of `this` or of an `inout` or `forward` parameter, a dereferenced
 // pointer, a global, an explicit `move`, and `this` itself, also of a `move
-// this` receiver.
+// this` receiver. A grouped `(x)` returns `x` itself.
 #include <iostream>
 #include <string>
 #include <utility>
@@ -27,6 +27,8 @@ mv: (inout s: std::string) -> forward_ref _ = (move s);
 g: int = 7;
 glob: () -> forward const int = g;
 sv: (inout v: std::variant<int, std::string>) -> forward int = std::get<0>(v);
+grouped: (inout x: int) -> forward int = (x);
+grouped_block: (inout v: std::vector<int>) -> forward std::vector<int> = { return (v); }
 main: () = {
     h: holder<int> = ();
     h[1] = 20;
@@ -46,4 +48,8 @@ main: () = {
     v: std::variant<int, std::string> = 3;
     sv(v) = 9;
     std::cout << std::get<0>(v) << holder<int>().moved().ssize() << "\n";
+    grouped(i) += 1;
+    w: std::vector<int> = (1, 2);
+    grouped_block(w).push_back(3);
+    std::cout << i << w.ssize() << "\n";
 }

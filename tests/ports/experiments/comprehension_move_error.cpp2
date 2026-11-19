@@ -6,9 +6,9 @@
 // expression in the value, and an `out` argument of an initialized local
 // are accepted.
 // flags: -experiment=comprehension -experiment=use-after-move -experiment=linear
-// expect-error: comprehension_move_error.cpp2(27,5): error: s is moved in a comprehension, whose guard and value are evaluated once per element
-// expect-error: comprehension_move_error.cpp2(29,5): error: t is moved in a comprehension, whose guard and value are evaluated once per element
-// expect-error: comprehension_move_error.cpp2(31,5): error: h is consumed in a comprehension, whose guard and value are evaluated once per element
+// expect-error: comprehension_move_error.cpp2(27,39): error: s is moved in a comprehension, whose guard and value are evaluated once per element
+// expect-error: comprehension_move_error.cpp2(29,37): error: t is moved in a comprehension, whose guard and value are evaluated once per element
+// expect-error: comprehension_move_error.cpp2(31,36): error: h is consumed in a comprehension, whose guard and value are evaluated once per element
 // expect-error: comprehension_move_error.cpp2(36,39): error: local variable w cannot be initialized inside a comprehension, whose guard and value are evaluated once per element
 #include <string>
 #include <vector>

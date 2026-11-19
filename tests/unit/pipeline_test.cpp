@@ -2505,6 +2505,8 @@ TEST_CASE("a reference return of a temporary is rejected", "[pipeline][returns][
         "k: (x: int) -> forward_ref _ = x is int;\n"
         "s: () -> forward const std::string = \"abc\";\n"
         "l: () -> forward_ref _ = { return :() -> int = { return 1; }; }\n"
+        "m: (x: int) -> forward const int = { return (x + 1); }\n"
+        "n: (x: int) -> forward const int = (x + 1);\n"
         "main: () = {}\n");
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE_FALSE(result.has_errors());
@@ -2525,13 +2527,58 @@ TEST_CASE("a reference return of a temporary is rejected", "[pipeline][returns][
     INFO(compiler_result.output);
     CHECK(compiler_result.exit_status != 0);
     for (const auto* line : {"input.cpp2:1:", "input.cpp2:2:", "input.cpp2:3:", "input.cpp2:4:",
-                             "input.cpp2:5:", "input.cpp2:6:"}) {
+                             "input.cpp2:5:", "input.cpp2:6:", "input.cpp2:7:", "input.cpp2:8:"}) {
         CAPTURE(line);
         const auto at = compiler_result.output.find(line);
         REQUIRE(at != std::string::npos);
         CHECK(compiler_result.output.find("error: static assertion failed: " + message, at) ==
               compiler_result.output.find("error:", at));
     }
+}
+
+TEST_CASE("a forward return follows a local or parameter of reference type to its initializer",
+          "[pipeline][returns][hunt]") {
+    const auto message = std::string{cppfrontier::forward_return_message};
+    // A reference local bound to a literal holds the temporary it binds.
+    const auto owned = error_lines(
+        "a: () -> forward const int = { r: cpp1_ref<const int> = 1; return r; }\n"
+        "b: (x: int) -> forward const int = { r: cpp1_ref<const int> = x; return r; }\n"
+        "c: () -> forward int = {\n"
+        "    x := 1;\n    r: cpp1_ref<int> = x;\n    s: cpp1_ref<int> = r;\n    return s;\n}\n"
+        "d: () -> *int = { x := 1; r: cpp1_ref<int> = x; return r&; }\n");
+    for (const auto* at : {"1:60: ", "2:66: ", "7:5: "}) {
+        CAPTURE(at);
+        CHECK(has_error(owned, at + message));
+    }
+    CHECK(has_error(owned, "9:49: a return cannot return the address of a local variable or an "
+                           "'in', 'copy', or 'move' parameter"));
+    CHECK(owned.size() == 4);
+    CHECK(error_lines(
+        "g: int = 1;\n"
+        "a: (inout v: std::vector<int>) -> forward int = { r: cpp1_ref<int> = v[0]; return r; }\n"
+        "b: () -> forward_ref _ = { r: cpp1_ref<int> = g; s: cpp1_ref<int> = r; return s; }\n"
+        "c: (inout v: std::vector<int>) -> *int = { r: cpp1_ref<int> = v[1]; return r&; }\n"
+        "d: (inout x: int) -> forward _ = { r: cpp1_ref<int> = x; return r; }\n").empty());
+
+    // So does a parameter of a type visibly a reference, whatever its passing.
+    const auto parameters = error_lines(
+        "a: () -> forward int = { x := 1; (e: cpp1_ref<int> = x) { return e; } }\n"
+        "b: () -> forward int = { x := 1; (copy e: cpp1_ref<int> = x) { return e; } }\n"
+        "c: () -> forward int = {\n"
+        "    v: std::vector<int> = (1);\n    for v do (copy e: cpp1_ref<int>) { return e; }\n"
+        "    return 0;\n}\n");
+    for (const auto* at : {"1:59: ", "2:64: ", "5:40: "}) {
+        CAPTURE(at);
+        CHECK(has_error(parameters, at + message));
+    }
+    CHECK(parameters.size() == 3);
+    CHECK(error_lines(
+        "a: (inout v: std::vector<int>) -> forward int = { (e: cpp1_ref<int> = v[0]) { return e; } }\n"
+        "b: (inout v: std::vector<int>) -> forward int = {\n"
+        "    for v do (copy e: cpp1_ref<int>) { return e; }\n    return v[0];\n}\n"
+        "c: (x: cpp1_ref<int>) -> forward int = x;\n"
+        "d: (copy x: cpp1_ref<int>) -> forward int = { return x; }\n"
+        "e: (x: cpp1_ref<int>) -> *int = x&;\n").empty());
 }
 
 TEST_CASE("a forward return of this or its member refers into the caller's object",

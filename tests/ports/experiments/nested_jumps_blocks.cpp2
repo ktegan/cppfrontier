@@ -1,0 +1,92 @@
+// Experiments let-else, defer and unsafe (docs/EXPERIMENTS.md): a jump from
+// a nested loop out of a let-else block, an unsafe block, a catch handler and
+// a defer's block, to a loop with a next clause, which runs on continue and
+// not on break; and a next clause that throws.
+// flags: -experiment=let-else -experiment=defer -experiment=unsafe
+#include <iostream>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+// A let-else block whose nested loop continues or breaks the outer loop.
+let_else_jumps: (v: std::vector<std::optional<int>>) -> std::string = {
+    r: std::string = "";
+    k := 0;
+    outer: for v next k++ do (o) {
+        n := o as int else {
+            for (0 ..< 3) do (q) {
+                if q == 1 {
+                    if k == 3 { break outer; }
+                    continue outer;
+                }
+            }
+            r += "never";
+            break;
+        }
+        r += std::to_string(n) + " ";
+    }
+    return r + "k=" + std::to_string(k);
+}
+
+// An unsafe block and a catch handler between the jump and its loop.
+block_jumps: (v: std::vector<int>) -> std::string = {
+    r: std::string = "";
+    k := 0;
+    outer: for v next k += 10 do (x) {
+        unsafe {
+            for (0 ..< 3) do (j) {
+                if j == x { continue outer; }
+                if x == 3 { break outer; }
+                r += std::to_string(v[j]);
+            }
+        }
+        r += "never";
+    }
+    (copy m := 0) handlers: while m < 3 next m++ {
+        for (0 ..< 2) do (y) {
+            try { throw(std::runtime_error("e")); }
+            catch (_: std::exception) {
+                if y == 0 && m < 2 { continue handlers; }
+                break handlers;
+            }
+        }
+        r += "never";
+    }
+    return r + " k=" + std::to_string(k);
+}
+
+// The defers of each block a jump leaves run innermost first, before the
+// next clause.
+defer_jumps: () -> std::string = {
+    r: std::string = "";
+    outer: for (0 ..< 3) do (i) {
+        defer r += "o" + std::to_string(i) + " ";
+        (copy j := 0) while j < 3 next r += "n" {
+            defer r += "i";
+            if j == 1 && i == 0 { continue outer; }
+            if j == 1 && i == 1 { break outer; }
+            j++;
+        }
+    }
+    return r;
+}
+
+// A next clause that throws ends the loop by the exception.
+throwing_next: () -> std::string = {
+    r: std::string = "";
+    try {
+        (copy i := 0) while i < 3 next throw(i) { r += std::to_string(i); i++; }
+    } catch (e: int) { r += " caught " + std::to_string(e); }
+    try {
+        (copy j := 0) do { r += " do" + std::to_string(j); } next throw(j + 10) while j < 3;
+    } catch (e: int) { r += " caught " + std::to_string(e); }
+    return r;
+}
+
+main: () = {
+    std::cout << let_else_jumps(:std::vector<std::optional<int>> = (1, std::nullopt, 3, std::nullopt, 5)) << "\n";
+    std::cout << block_jumps(:std::vector<int> = (1, 2, 3)) << "\n";
+    std::cout << defer_jumps() << "\n";
+    std::cout << throwing_next() << "\n";
+}
