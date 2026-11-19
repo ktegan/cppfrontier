@@ -910,7 +910,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   argument list followed by `=`, so `f(a < b, c >= d)` is two comparisons and
   `std::is_same_v<int, int>>=0` is rejected; write `> =` or parenthesize.
   Splitting them would make `a < b, c >= d` a template list or need
-  whitespace-sensitive parsing, which functions.md rules out.
+  whitespace-sensitive parsing, which functions.md rules out. A `<` after a
+  name opens a template argument list only when an operand does not follow
+  its close, and a joined `>>` is one token, so `x < y >> 1` and
+  `f(a < b, c >> 1)` shift, and `std::vector<std::vector<int>> + 1` closes
+  two lists; write `v<int> > 0`, not `v<int>>0`.
 - **Postfix `*`, `&` and `~`.** After an operand, `*` and `&` are binary
   when the next token begins an operand (a name, literal, `(`, `::`, `!`, or
   the `:` of a typed value or function expression)

@@ -658,7 +658,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   preceding name, but whitespace is not significant in Cpp2 (functions.md),
   and without that rule `f(a < b, c >= d)` would read `a<b, c>` as a template
   argument list. After a type, as in `v: std::vector<int>= ();`, the `=` is
-  never a comparison, so there `>=` closes the list as upstream.
+  never a comparison, so there `>=` closes the list as upstream. Likewise a
+  joined `>>` followed by an operand is a shift, so `x<y>>1` is
+  `x < (y >> 1)`; upstream reads `x<y> > 1` there, and a shift only when
+  the `<` is spaced from `x`.
 - A template parameter declared twice, and a pack before the last parameter of
   a template that is not a function, are diagnosed; upstream emits both.
 - A template declared in a function body, `a: <T> type == std::vector<T>;`,

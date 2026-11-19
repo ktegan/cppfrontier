@@ -1,0 +1,22 @@
+// A `<` after a name opens a template argument list only when no operand
+// follows its close, and a joined `>>` is one token: after `x < y` it is a
+// shift, and after nested lists it closes two.
+#include <iostream>
+#include <tuple>
+#include <vector>
+
+k: <V: int> () -> int == V;
+v: <T> int == 3;
+pick: (a: bool, b: int) -> int = a as int * 10 + b;
+
+main: () = {
+    x := 1;
+    y := 8;
+    std::cout << (x < y >> 1) << (x<y>>3) << (x <= y >> 3) << " " << pick(x < y, y >> 2) << " "
+              << pick(x<y, y>>1) << "\n";
+    std::cout << k<std::tuple_size_v<std::tuple<int, int>>>() << " " << (v<std::vector<int>> + 1) << " "
+              << (std::tuple_size_v<std::tuple<int>> > 0u) << " " << (v<int> > x) << " "
+              << k<k<(16 >> 1)>()>() << "\n";
+    w: std::vector<std::vector<int>> = (2);
+    std::cout << w.ssize() << " " << (w.ssize() < y >> 2) << "\n";
+}
