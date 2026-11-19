@@ -180,10 +180,17 @@ private:
     }
 
     // A member that does not begin with a name. An escaped name, as the
-    // enumerator `__identifier__delete;`, is a word Cpp1 reserves.
+    // enumerator `__identifier__delete;`, is a word Cpp1 reserves, and a
+    // fundamental type alias, as the enumerator `u8;`, is a keyword.
     auto diagnose_member_name() -> void {
         const auto& word = token_at(index_);
-        if (!word.escaped_identifier) {
+        if (word.kind == token_kind::identifier && !word.escaped_identifier &&
+            is_fundamental_type_keyword(word.text)) {
+            add_diagnostic("cpp1-keyword-name", word.span,
+                           "'" + word.text + "' is a fundamental type, so it cannot be declared "
+                           "as a name");
+        }
+        else if (!word.escaped_identifier) {
             add_diagnostic("invalid-member-start", word.span,
                            "member declaration must begin with a name");
         }
