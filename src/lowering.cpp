@@ -858,6 +858,86 @@ auto is_list_expression(const parsed_expression& text) -> bool {
     return !root.children.empty() && is_list_group(tree.tokens, root);
 }
 
+// The type whose definition the types being rendered on this thread are
+// moved ahead of; it and the types declared after it are not yet defined.
+thread_local const ir_declaration* moving_ahead_of = nullptr;
+
+class moving_ahead_scope final {
+public:
+    explicit moving_ahead_scope(const ir_declaration& user)
+        : previous_{std::exchange(moving_ahead_of, &user)} {}
+    ~moving_ahead_scope() { moving_ahead_of = previous_; }
+    moving_ahead_scope(const moving_ahead_scope&) = delete;
+    auto operator=(const moving_ahead_scope&) -> moving_ahead_scope& = delete;
+
+private:
+    const ir_declaration* previous_;
+};
+
+// Whether `type` names a type declared here at or after `from`, other than one
+// of `enclosing`, outside a pointer, a standard smart pointer or a function
+// type: one that may not be defined yet.
+auto names_undefined_type(const type_id& type, const scope_model& scopes, scope_point point,
+                          const enclosing_type* enclosing, source_position from) -> bool {
+    if (type.kind == type_kind::pointer || type.kind == type_kind::function) return false;
+    if (type.kind == type_kind::name) {
+        const auto& first = type.components.front().identifier;
+        if (type.components.size() == 2 && first == "std" &&
+            std::set<std::string_view>{"unique_ptr", "shared_ptr", "weak_ptr"}.contains(
+                type.components.back().identifier)) {
+            return false;
+        }
+        auto name = std::string{};
+        for (const auto& component : type.components) {
+            name += (name.empty() ? "" : "::") + component.identifier;
+            for (const auto& argument : component.arguments) {
+                if (names_undefined_type(argument, scopes, point, enclosing, from)) return true;
+            }
+        }
+        const auto* found = first == "std" ? nullptr : scopes.lookup(name, point);
+        const auto* named = found != nullptr && found->kind == scope_model::entry_kind::type
+            ? scopes.aliased(*found) : nullptr;
+        if (named != nullptr && std::pair{named->span.begin.line, named->span.begin.column} >=
+                std::pair{from.line, from.column}) {
+            auto inside = false;
+            for (const auto* outer = enclosing; !inside && outer != nullptr; outer = outer->outer) {
+                inside = outer->type->symbol == named->symbol;
+            }
+            if (!inside) return true;
+        }
+    }
+    return std::ranges::any_of(type.children, [&](const type_id& child) {
+        return names_undefined_type(child, scopes, point, enclosing, from);
+    });
+}
+
+// Whether the data member `member` is a `std::vector`, `std::list` or
+// `std::forward_list` default-initialized by `()` that holds a type that may
+// not be defined yet: one declared after its outermost enclosing type or, as
+// that type moves ahead of an earlier one, after that one (two types that
+// hold each other in vectors). It has no default member initializer, which
+// would name the container's constructor where that type is incomplete,
+// which the standard library forbids; default initialization constructs it
+// as `{}` does.
+auto default_holds_incomplete(const ir_declaration& member, const scope_model* scopes,
+                              const enclosing_type* enclosing) -> bool {
+    const auto& type = member.type;
+    if (scopes == nullptr || enclosing == nullptr || !is_empty_initializer(member.body.source()) ||
+        type.kind != type_kind::name || type.components.size() != 2 ||
+        type.components.front().identifier != "std" ||
+        !std::set<std::string_view>{"vector", "list", "forward_list"}.contains(
+            type.components.back().identifier)) {
+        return false;
+    }
+    auto outermost = enclosing;
+    while (outermost->outer != nullptr) outermost = outermost->outer;
+    const auto from = (moving_ahead_of != nullptr ? moving_ahead_of : outermost->type)->span.begin;
+    const auto point = scopes->inside(member.symbol);
+    return std::ranges::any_of(type.components.back().arguments, [&](const type_id& argument) {
+        return names_undefined_type(argument, *scopes, point, enclosing, from);
+    });
+}
+
 // Whether `text` is list-initialized where a braced list is expected: `()`, or
 // a parenthesized expression list.
 auto is_braced_initializer(const parsed_expression& text) -> bool {
@@ -4722,7 +4802,8 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 fields += separator() + (member.type.is_wildcard()
                     ? std::string{"auto "} + render_name(member.name)
                     : render_cpp1_type_declaration(member.type, render_name(member.name)));
-                if (!member.body.empty()) {
+                if (!member.body.empty() && !default_holds_incomplete(member, scopes,
+                        expression_options.enclosing_types)) {
                     fields += " " + render_declared_initializer(member.body, member.type,
                                                                 expression_options);
                 }
@@ -7211,6 +7292,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 // An unhoisted function is first declared where it is defined.
                 auto first = expression_options;
                 first.first_declaration = !is_hoisted_function(*object);
+                const auto ahead = moving_ahead_scope{user};
                 auto value = rendered_object{moves_defined(*object)
                     ? render_declaration(*object, first) : render(*object), {}, {}};
                 // Its own name does not name its overloads.
