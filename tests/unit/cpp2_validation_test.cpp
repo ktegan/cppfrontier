@@ -975,6 +975,17 @@ TEST_CASE("operators Cpp2 cannot declare are named", "[validation][operators][re
     }
 }
 
+TEST_CASE("a literal operator is named with its suffix", "[validation][operators][hunt]") {
+    for (const auto* source : {"operator \"\" _km: (v: u64) -> u64 = v;\n",
+                               "operator \"\"_km: (v: u64) -> u64 = v;\n",
+                               "t: type = { operator\"\"_km: (v: u64) -> u64 = v; }\n"}) {
+        CAPTURE(source);
+        const auto result = translates(source);
+        REQUIRE(result.diagnostics.size() == 1);
+        CHECK(result.diagnostics.front().message.find("'operator\"\" _km'") != std::string::npos);
+    }
+}
+
 TEST_CASE("a type parameter's default uses Cpp2 type syntax", "[validation][templates][review]") {
     for (const auto* source : {"f: <T: type = int*> () = { }\n", "f: <T = int const> () = { }\n",
                                "f: <U, T = int&> () = { }\n"}) {

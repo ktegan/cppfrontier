@@ -163,6 +163,12 @@ private:
     [[nodiscard]] auto unqualified_functions(const expression_text& text, const expression& call,
                                              const std::string& name, scope_point point,
                                              int depth) const -> call_candidates;
+    // The functions an operator of `node` may call, viable for its operands:
+    // the members of its operand's type, `operator()` of an object `f(x)`
+    // and `operator[]` of `a[i]`, and the non-member operators that lookup
+    // finds for `a + b` and `-a`. The operand binds argument 0.
+    [[nodiscard]] auto operator_functions(const expression_text& text, const expression& node,
+                                          scope_point point) const -> call_candidates;
     // The overloads a call's callee names, of any number of parameters.
     [[nodiscard]] auto callee_functions(const expression_text& text, const expression& call,
                                         scope_point point, int depth) const -> call_candidates;

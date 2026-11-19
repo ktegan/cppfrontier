@@ -1,0 +1,31 @@
+// Source: metafunctions.md "ordered": objects of an @ordered type can be used
+// in all binary comparisons.
+// Exercises: an @ordered, @value or @weakly_ordered type that writes an
+// operator<=> only from another type also gets the defaulted memberwise one
+// from `that`, so its objects compare with each other; upstream generates none.
+#include <iostream>
+
+Q: @ordered type = {
+    public x: int = 0;
+    operator=: (out this, a: int) = { x = a; }
+    operator<=>: (this, o: int) -> std::strong_ordering = x <=> o;
+}
+V: @value type = {
+    public x: int = 0;
+    operator=: (out this, a: int) = { x = a; }
+    operator<=>: (this, o: int) -> std::strong_ordering = x <=> o;
+    operator==: (this, o: int) -> bool = x == o;
+}
+W: @weakly_ordered type = {
+    public x: int = 0;
+    operator=: (out this, a: int) = { x = a; }
+    operator<=>: (this, o: int) -> std::weak_ordering = x <=> o;
+}
+main: () = {
+    q: Q = 5;
+    std::cout << (q < 6) << (6 < q) << (q == Q(5)) << (q < Q(6)) << (q != Q(5)) << "\n";
+    v: V = 5;
+    std::cout << (v < 6) << (v == 5) << (v == V(5)) << (V(4) < v) << "\n";
+    w: W = 5;
+    std::cout << (w < W(6)) << (w == W(5)) << (w > 2) << "\n";
+}

@@ -4,7 +4,8 @@
 // upstream drops them. A list and a fold keep theirs, and a declared return
 // type is initialized from `(x)` as `T{x}`, so it may call an explicit constructor,
 // and moves a local or parameter `x` there; a `decltype` type or a type
-// parameter, which may be a reference, is initialized as `{x}`, which binds one.
+// parameter, which may be a reference, is initialized as
+// `cpp2::impl::braced<T>(x)`, which binds one and may call an explicit constructor.
 // Function expressions and member functions follow the same rule.
 #include <iostream>
 #include <memory>
@@ -28,6 +29,8 @@ moved: () -> std::unique_ptr<int> = { p := std::make_unique<int>(8); return (p);
 moved_param: (move p: std::unique_ptr<int>) -> std::unique_ptr<int> = (p);
 deref: (p: *int) -> decltype(p*) = { return (p*); }
 same: <T> (forward x: T) -> T = { return (x); }
+made: <T> (x: int) -> T = (x);
+made_block: <T> (x: int) -> T = { return (x); }
 holder: type = {
     public v: int = 1;
     get: (this) -> forward _ = (v);
@@ -52,7 +55,8 @@ main: () = {
     static_assert(std::is_same_v<decltype(k()), int>);
     std::cout << h.get() << f() << k() << moved()* << moved_param(new<int>(9))* << " ";
     std::cout << grouped() << " " << local() << " " << copied("ab") << " " << sum(1, 2, 3)
-              << " " << pair().second << " " << make().v << make_block().v << " ";
+              << " " << pair().second << " " << make().v << make_block().v << " "
+              << made<boxed>(5).v << made_block<boxed>(6).v << made<long>(7) << " ";
     deref(g&) = 0;
     same(g) += 2;
     std::cout << g << "\n";

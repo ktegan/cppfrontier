@@ -1,0 +1,16 @@
+// flags: -experiment=exclusivity
+// Source: docs/experiments/exclusivity.md. Calling an object of a type
+// declared here calls its operator(), whose receiver is the object, so
+// `a(a.total)` passes `a` to `inout this` and its member to the other
+// parameter, as `a.operator()(a.total)` does.
+// expect-error: exclusivity_call_operator_error.cpp2(14,7): error: 'a' is passed inout and also used by another argument of the same call
+Acc: type = {
+    public total: int = 0;
+    operator=: (out this) = { }
+    operator(): (inout this, x: int) = { total += x; }
+}
+main: () = {
+    a: Acc = ();
+    a(a.total);
+    std::cout << a.total;
+}

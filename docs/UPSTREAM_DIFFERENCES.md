@@ -665,7 +665,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   preceding name, but whitespace is not significant in Cpp2 (functions.md),
   and without that rule `f(a < b, c >= d)` would read `a<b, c>` as a template
   argument list. After a type, as in `v: std::vector<int>= ();`, the `=` is
-  never a comparison, so there `>=` closes the list as upstream.
+  never a comparison, so there `>=` closes the list as upstream. Likewise a
+  joined `>>` followed by an operand is a shift, so `x<y>>1` is
+  `x < (y >> 1)`; upstream reads `x<y> > 1` there, and a shift only when
+  the `<` is spaced from `x`.
 - A template parameter declared twice, and a pack before the last parameter of
   a template that is not a function, are diagnosed; upstream emits both.
 - A template declared in a function body, `a: <T> type == std::vector<T>;`,
@@ -1001,7 +1004,8 @@ these differences.
 - A definite last use passed to a function of this file whose every
   candidate takes it in an `inout` parameter other than a virtual
   function's `this` is `inout-last-use`, as is one passed to a constructor
-  of a type of this file (`T(x)`, `v: T = x`, `v = x`), and a `move this`
+  of a type of this file (`T(x)`, `v: T = x`, `v = x`), or to an operator
+  function of this file (`a(x)`, `a[i]`, `a << x`, `-a`), and a `move this`
   receiver passed to its `inout this` member `f()`, since the moved argument does not bind
   and the value the call leaves would be discarded. Upstream
   reports this only for a UFCS call, as a static assertion in the Cpp1
@@ -1013,7 +1017,8 @@ these differences.
   textually last mention unless a binary operator separates them.
 - No mention in the operand of a postfix `&`, `++` or `--` is moved, nor
   is one `inout-last-use`, since the operand may refer into it, as
-  `o.value()&` and `std::get<0>(t)&` do.
+  `o.value()&` and `std::get<0>(t)&` do; nor is one in an assignment target,
+  `get(a) = 5` or `a[0] = 5`.
   Upstream moves the mentions in a call of the operand, which then has no
   address.
 - A mention in a compile-time context (`sizeof`, `sizeof...`, `alignof`,
@@ -1314,6 +1319,11 @@ these differences.
   `operator==` from `that` is written, so `==` and `!=` work, as
   metafunctions.md says every comparison does. Upstream generates none, and
   Cpp1 derives no `==` from a `<=>` that is not defaulted.
+- An `@ordered` type, or one of its variants or `@value` forms, that writes
+  an `operator<=>` only from another type also gets the defaulted memberwise
+  one from `that`, so its objects compare with each other, as
+  metafunctions.md says. Upstream generates none when any `operator<=>` is
+  written.
 - An `operator<=>` from `that` without a body gives a defaulted `operator==`
   also in a type that writes an `operator==` from another type, as types.md
   says it does. Upstream leaves it to Cpp1, which declares none then.
