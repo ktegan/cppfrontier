@@ -871,7 +871,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   deduces its return type, `return (x);` and `= (x);` return what `return x;`
   does: the parentheses never make a `-> forward _` return a reference. (A
   declared return type is initialized from `(x)` as `T{x}`, or as
-  `cpp2::impl::braced<T>(x)`; see "Constructors are `explicit`".)
+  `cpp2::impl::braced<T>(x)`; see "Constructors are `explicit`". A
+  `-> forward T` return binds `x` itself.)
 - **No comma operator.** A list `(a, b)` is never the Cpp1 comma operator
   (common.md "Lists and commas"): as an operand, argument, condition or index
   it is `comma-operator`, and inside a list it is a nested initializer. A

@@ -2505,6 +2505,8 @@ TEST_CASE("a reference return of a temporary is rejected", "[pipeline][returns][
         "k: (x: int) -> forward_ref _ = x is int;\n"
         "s: () -> forward const std::string = \"abc\";\n"
         "l: () -> forward_ref _ = { return :() -> int = { return 1; }; }\n"
+        "m: (x: int) -> forward const int = { return (x + 1); }\n"
+        "n: (x: int) -> forward const int = (x + 1);\n"
         "main: () = {}\n");
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE_FALSE(result.has_errors());
@@ -2525,7 +2527,7 @@ TEST_CASE("a reference return of a temporary is rejected", "[pipeline][returns][
     INFO(compiler_result.output);
     CHECK(compiler_result.exit_status != 0);
     for (const auto* line : {"input.cpp2:1:", "input.cpp2:2:", "input.cpp2:3:", "input.cpp2:4:",
-                             "input.cpp2:5:", "input.cpp2:6:"}) {
+                             "input.cpp2:5:", "input.cpp2:6:", "input.cpp2:7:", "input.cpp2:8:"}) {
         CAPTURE(line);
         const auto at = compiler_result.output.find(line);
         REQUIRE(at != std::string::npos);
