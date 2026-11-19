@@ -1520,7 +1520,8 @@ leaves open.
   parameter or local of a function it generates, as `s` for an `@enum`. The
   type's name is that of its constructors, which overload, so it may begin
   with `_`, as `_v: @value type`, unless it is a data member's name that
-  the metafunction generates, as `_value` is for `@enum`.
+  the metafunction generates, as `_value` is for `@enum`; so may a `@union`
+  alternative's, as `_n`, whose generated accessors overload.
 - **`@union`.** Two alternatives with the same name are
   `union-duplicate-alternative`, and an alternative named `_`, which its
   accessors cannot name, is `union-anonymous-alternative`. An alternative's

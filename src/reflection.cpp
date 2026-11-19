@@ -3908,14 +3908,15 @@ auto find_metafunction(std::string_view name, const experiment_set& experiments)
 // A name a metafunction generated (in `generated_by`, with that metafunction)
 // is reserved for it: another member may have the name only when both are
 // functions, which overload, and the name does not begin with `_`, as the
-// implementation's own names do.
+// implementation's own names do. Generated functions overload each other, as
+// the accessors of a `@union` alternative `_x` do.
 auto check_generated_names(const ir_declaration& type,
                            const std::map<std::string, std::string, std::less<>>& generated_by,
                            std::vector<diagnostic>& diagnostics) -> void {
     const auto clash = [&](const ir_declaration& a, const ir_declaration& b) {
         if (!a.is_generated && !b.is_generated) return false;
         return a.kind != declaration_kind::function || b.kind != declaration_kind::function ||
-            a.name.starts_with('_');
+            (a.name.starts_with('_') && (!a.is_generated || !b.is_generated));
     };
     const auto reserved = [&](source_span span, const std::string& name,
                               const std::string& metafunction) {

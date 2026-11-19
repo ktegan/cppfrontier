@@ -1251,6 +1251,8 @@ TEST_CASE("A metafunction reserves the names it generates",
     // Generated constructors have the type's name, and overload.
     CHECK(diagnosed("_v: @value type = { x: int = 0; }\n").empty());
     CHECK(diagnosed("_u: @union type = { i: int; }\n").empty());
+    // The accessors of an alternative `_x` are generated functions, which overload.
+    CHECK(diagnosed("U: @union type = { _x: int; }\n").empty());
     CHECK(diagnosed("U: @union type = { i: int; s: std::string; }\n").empty());
     CHECK(diagnosed("V: @value type = { x: int = 0; operator=: (out this, y: int) = { x = y; } }\n")
               .empty());
