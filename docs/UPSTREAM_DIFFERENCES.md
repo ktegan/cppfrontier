@@ -810,8 +810,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   range does, and a `copy` one, one constructed from a list or a catch
   parameter is a local, as a typed `in` one is to a reference return, so
   `for v do (inout e) { return e; }` is accepted for an `inout v`. A local
-  of a type visibly a reference refers into what its initializer does, so
-  `r: cpp1_ref<int> = v[0]; return r;` is accepted too; upstream
+  or parameter of a type visibly a reference refers into what its
+  initializer does, or is the caller's object, so
+  `r: cpp1_ref<int> = v[0]; return r;` and `(x: cpp1_ref<int>) -> forward int = x`
+  are accepted too; upstream
   rejects every local name, a statement or range parameter included.
   `this` is never owned, so `(this) -> forward T = this;` and `= this.m;`
   are accepted as `= m;` is; upstream rejects `this` of an `in this`

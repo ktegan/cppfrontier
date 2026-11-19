@@ -2536,7 +2536,7 @@ TEST_CASE("a reference return of a temporary is rejected", "[pipeline][returns][
     }
 }
 
-TEST_CASE("a forward return follows a local of reference type to its initializer",
+TEST_CASE("a forward return follows a local or parameter of reference type to its initializer",
           "[pipeline][returns][hunt]") {
     const auto message = std::string{cppfrontier::forward_return_message};
     // A reference local bound to a literal holds the temporary it binds.
@@ -2559,6 +2559,26 @@ TEST_CASE("a forward return follows a local of reference type to its initializer
         "b: () -> forward_ref _ = { r: cpp1_ref<int> = g; s: cpp1_ref<int> = r; return s; }\n"
         "c: (inout v: std::vector<int>) -> *int = { r: cpp1_ref<int> = v[1]; return r&; }\n"
         "d: (inout x: int) -> forward _ = { r: cpp1_ref<int> = x; return r; }\n").empty());
+
+    // So does a parameter of a type visibly a reference, whatever its passing.
+    const auto parameters = error_lines(
+        "a: () -> forward int = { x := 1; (e: cpp1_ref<int> = x) { return e; } }\n"
+        "b: () -> forward int = { x := 1; (copy e: cpp1_ref<int> = x) { return e; } }\n"
+        "c: () -> forward int = {\n"
+        "    v: std::vector<int> = (1);\n    for v do (copy e: cpp1_ref<int>) { return e; }\n"
+        "    return 0;\n}\n");
+    for (const auto* at : {"1:59: ", "2:64: ", "5:40: "}) {
+        CAPTURE(at);
+        CHECK(has_error(parameters, at + message));
+    }
+    CHECK(parameters.size() == 3);
+    CHECK(error_lines(
+        "a: (inout v: std::vector<int>) -> forward int = { (e: cpp1_ref<int> = v[0]) { return e; } }\n"
+        "b: (inout v: std::vector<int>) -> forward int = {\n"
+        "    for v do (copy e: cpp1_ref<int>) { return e; }\n    return v[0];\n}\n"
+        "c: (x: cpp1_ref<int>) -> forward int = x;\n"
+        "d: (copy x: cpp1_ref<int>) -> forward int = { return x; }\n"
+        "e: (x: cpp1_ref<int>) -> *int = x&;\n").empty());
 }
 
 TEST_CASE("a forward return of this or its member refers into the caller's object",

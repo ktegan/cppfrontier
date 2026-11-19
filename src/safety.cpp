@@ -2311,8 +2311,8 @@ auto returned_name(const parsed_expression& text) -> std::string_view {
 
 // What a statement, range or catch parameter refers to: the initializer or
 // range it names, looked up at `at`, or nothing for one that is an object of
-// its own, a `copy` parameter, one constructed from a list `(x: T = (args))`
-// or a caught exception.
+// its own, a `copy` parameter not of a type visibly a reference, one
+// constructed from a list `(x: T = (args))` or a caught exception.
 struct parameter_referent final {
     const parsed_expression* text = nullptr;
     scope_point at;
@@ -2325,18 +2325,22 @@ auto add_parameter_referents(const statement_list& statements, const scope_model
         const auto& statement = *statement_ptr;
         if (const auto* block = std::get_if<statement::block_form>(&statement.form)) {
             for (const auto& parameter : block->parameters) {
+                const auto at = scopes.at(parameter);
                 referents[&parameter.value] =
-                    parameter.value.passing == passing_style::copy || constructs_from_list(parameter)
-                    ? parameter_referent{}
-                    : parameter_referent{&parameter.initializer, scopes.at(parameter)};
+                    (parameter.value.passing == passing_style::copy &&
+                     !is_reference_type(parameter.value.type, scopes, at)) ||
+                        constructs_from_list(parameter)
+                    ? parameter_referent{} : parameter_referent{&parameter.initializer, at};
             }
             for (const auto& handler : block->handlers) referents[&handler.caught] = {};
         }
         else if (const auto* loop = std::get_if<statement::loop_form>(&statement.form);
                  loop != nullptr && loop->range_parameter) {
+            const auto at = scopes.at(statement);
             referents[&*loop->range_parameter] =
-                loop->range_parameter->passing == passing_style::copy
-                ? parameter_referent{} : parameter_referent{&loop->condition, scopes.at(statement)};
+                loop->range_parameter->passing == passing_style::copy &&
+                    !is_reference_type(loop->range_parameter->type, scopes, at)
+                ? parameter_referent{} : parameter_referent{&loop->condition, at};
         }
         for_each_nested_list(statement, [&](const statement_list& nested) {
             add_parameter_referents(nested, scopes, referents);
@@ -2365,9 +2369,10 @@ auto bound_name(const scope_model::entry& entry, const scope_model& scopes) -> s
 // Whether a value returned from `function` that leads with `name`, looked up
 // at `at`, refers into an object the function owns: a local or a `copy` or
 // `move` parameter, and, with `reference`, an `in` parameter, which may be
-// passed by value; `this` is always the caller's object. A statement, range
-// or catch parameter refers into what its referent does, except that, with
-// `reference`, a typed `in` one is owned, as `cpp2::impl::in<T>` may be a
+// passed by value; `this` and a parameter whose type is visibly a reference
+// are always the caller's object. A statement, range or catch parameter
+// refers into what its referent does, except that, with `reference`, a typed
+// `in` one not of a reference type is owned, as `cpp2::impl::in<T>` may be a
 // copy, and so does a local that is a reference (`bound_name`); one bound to
 // what names nothing, such as a literal, is owned. An invalid `at` is an
 // expression body, which has no locals.
@@ -2380,7 +2385,10 @@ auto refers_into_function(std::string_view name, const ir_declaration& function,
     const auto* found = !at.valid() ? parameter : scopes.lookup(name, at);
     if (found == nullptr) return false;
     if (found == parameter) {
-        if (is_this_parameter(*found->declared_parameter)) return false;
+        if (is_this_parameter(*found->declared_parameter) ||
+            is_reference_type(found->type, scopes, scopes.inside(function.symbol))) {
+            return false;
+        }
         const auto passing = found->declared_parameter->passing;
         return (reference && passing == passing_style::in) || passing == passing_style::copy ||
             passing == passing_style::move;
@@ -2392,7 +2400,8 @@ auto refers_into_function(std::string_view name, const ir_declaration& function,
         // Each referent is followed once, so `(a := a)` ends.
         return text == nullptr ||
             (reference && declared.passing == passing_style::in &&
-             !declared.type.core().is_wildcard()) ||
+             !declared.type.core().is_wildcard() &&
+             !is_reference_type(declared.type, scopes, point)) ||
             (followed.insert(found).second &&
              refers_into_function(returned_name(*text), function, scopes, point, reference,
                                   referents, std::move(followed)));
