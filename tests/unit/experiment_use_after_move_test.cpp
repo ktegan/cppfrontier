@@ -177,7 +177,7 @@ TEST_CASE("a move inside a loop is diagnosed unless the name is reassigned",
     const auto* loop = diagnostic_at(result, "move-in-loop", 5);
     REQUIRE(loop != nullptr);
     CHECK(loop->message == "v is moved inside a loop and is used moved-from on the next iteration");
-    CHECK(loop->span.begin.column == 15);
+    CHECK(loop->span.begin.column == 25);
     CHECK_FALSE(has_diagnostic(result, "move-in-loop", 7));
     CHECK_FALSE(has_diagnostic(result, "move-in-loop", 9));
     CHECK(has_diagnostic(result, "use-after-maybe-move", 10));
@@ -590,5 +590,26 @@ TEST_CASE("a postcondition reads a moved parameter at every return",
     REQUIRE(moved != nullptr);
     CHECK(moved->span.begin.column == 10);
     CHECK(has_diagnostic(result, "use-after-move", 5));
+    CHECK(count_of(result, "use-after") == 2);
+}
+
+TEST_CASE("a moved name is reported at its mention, also in a loop's condition or next clause",
+          "[experiments][use-after-move][hunt]") {
+    const auto result = translate(
+        "look: (s: std::string) -> bool = true;\n"
+        "f: (move s: std::string, move t: std::string) = {\n"
+        "    (copy i := 0) do {\n"
+        "        i++;\n"
+        "        if i == 2 { _ = (move s); continue; }\n"
+        "    } while i < 3 && look(s);\n"
+        "    (copy j := 0) while j < 3 next _ = look(t) { _ = (move t); j++; }\n"
+        "}\n");
+    const auto* maybe = diagnostic_at(result, "use-after-maybe-move", 6);
+    REQUIRE(maybe != nullptr);
+    CHECK(maybe->span.begin.column == 27);
+    CHECK(maybe->message == "s may have been moved on line 5 and is used here");
+    const auto* moved = diagnostic_at(result, "use-after-move", 7);
+    REQUIRE(moved != nullptr);
+    CHECK(moved->span.begin.column == 45);
     CHECK(count_of(result, "use-after") == 2);
 }

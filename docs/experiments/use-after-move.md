@@ -100,8 +100,8 @@ main: (args) -> int = {
 ```
 
 ```
-bad.cpp2:13:5: error: msg was moved on line 12 and is used here [use-after-move]
-bad.cpp2:18:5: error: note may have been moved on line 16 and is used here [use-after-maybe-move]
+bad.cpp2:13:29: error: msg was moved on line 12 and is used here [use-after-move]
+bad.cpp2:18:18: error: note may have been moved on line 16 and is used here [use-after-maybe-move]
 ```
 
 Without the flag this program translates, compiles and prints the
@@ -133,7 +133,7 @@ main: () = {
 ```
 
 ```
-loop.cpp2:14:9: error: line is moved inside a loop and is used moved-from on the next iteration [move-in-loop]
+loop.cpp2:14:27: error: line is moved inside a loop and is used moved-from on the next iteration [move-in-loop]
 ```
 
 A loop that refills a name by passing it on, such as

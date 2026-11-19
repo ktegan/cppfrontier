@@ -170,7 +170,7 @@ main: (args) -> int = {
 lbad2.cpp2:21:21: error: Conn c is not consumed on every path [linear-not-consumed]
 lbad2.cpp2:25:16: error: Conn slot is moved from and not reassigned on every path [linear-not-consumed]
 lbad2.cpp2:31:5: error: Conn d is not consumed on every path [linear-not-consumed]
-lbad2.cpp2:37:5: error: e was consumed on line 36 and is consumed again here [linear-consumed-twice]
+lbad2.cpp2:37:24: error: e was consumed on line 36 and is consumed again here [linear-consumed-twice]
 lbad2.cpp2:39:5: error: Conn f is assigned before it is consumed [linear-not-consumed]
 ```
 
