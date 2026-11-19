@@ -2788,14 +2788,14 @@ auto parameter_type_constraint(const ir_declaration& declaration,
                                std::size_t ordinal) -> constraint_condition {
     const auto* constraint = parsed_parameter.type.constraint();
     if (constraint == nullptr || is_constrained_auto(parsed_parameter)) return {};
-    // An invented type is the template parameter's. A generic `out` parameter
-    // `x_` is the caller's `cpp2::impl::out<T>`, constraining `T`.
+    // An invented type is the template parameter's. Another generic `out`
+    // parameter, `x_` outside a constructor, is the caller's
+    // `cpp2::impl::out<T>`, constraining `T`.
     const auto name = render_parameter_name(parsed_parameter, ordinal);
-    const auto subject = parsed_parameter.passing == passing_style::out &&
-            !is_this_parameter(parsed_parameter)
-        ? "CPP2_TYPEOF(" + name + "_.value())"
-        : has_invented_type(declaration, parsed_parameter)
+    const auto subject = has_invented_type(declaration, parsed_parameter)
         ? invented_type_subject(declaration, parsed_parameter, ordinal)
+        : parsed_parameter.passing == passing_style::out && !is_this_parameter(parsed_parameter)
+        ? "CPP2_TYPEOF(" + name + (is_constructor(declaration) ? "" : "_") + ".value())"
         : "CPP2_TYPEOF(" + name + ")";
     return constraint_check(*constraint, subject, parsed_parameter.is_variadic);
 }
