@@ -515,10 +515,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   initializer"), and `v = {x}` otherwise, also in a later assignment of a
   deferred local.
   A returned or default `(x)` is `T{x}` too, or `cpp2::impl::braced<T>(x)`
-  (see "One initializer"), but `{x}` for
-  `cpp1_ref<T>`, `cpp1_rvalue_ref<T>` or an alias of one, a `decltype` type or
-  a returned type parameter (which `forward x: T` deduces as a reference),
-  which may be a reference that it binds.
+  (see "One initializer"). A type that may be a reference that it binds,
+  `cpp1_ref<T>`, `cpp1_rvalue_ref<T>` or an alias of one, a `decltype` type
+  or a returned type parameter (which `forward x: T` deduces as a
+  reference), is `{x}` as a default and `cpp2::impl::braced<T>(x)` returned,
+  which also calls an explicit constructor of a type that it names.
 - **Generated assignments** follow types.md's graphic. A copy constructor
   `(out this, that)` gives the move constructor, and also both assignments
   when no more specific copy or move function is written; a copy assignment
