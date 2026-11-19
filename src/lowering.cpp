@@ -2468,17 +2468,17 @@ auto needs_invented_type(const declaration_signature& declaration,
 }
 
 // Whether a parameter's type is an invented template parameter: one that
-// needs it, and one that Cpp1 would declare `auto` (`x: _`, or a typed
-// `forward` one) before one that needs it, since Cpp1 appends the template
-// parameters of `auto` after the written ones, so that explicit template
-// arguments are given in parameter order. A pack keeps `auto`.
+// needs it, and one that Cpp1 would declare with `auto` (`x: _`, `x: *_`,
+// or a typed `forward` one) before one that needs it, since Cpp1 appends the
+// template parameters of `auto` after the written ones, so that explicit
+// template arguments are given in parameter order. A pack keeps `auto`.
 auto has_invented_type(const declaration_signature& declaration,
                        const parameter& parsed_parameter) -> bool {
     if (needs_invented_type(declaration, parsed_parameter)) return true;
     const auto& parameters = declaration.parameters;
     if (parsed_parameter.is_variadic || is_this_parameter(parsed_parameter) ||
         is_that_parameter(parsed_parameter) ||
-        !(parsed_parameter.type.is_wildcard() ||
+        !(has_deduced_type(parsed_parameter.type) ||
           (parsed_parameter.passing == passing_style::forward &&
            !has_deduced_type(parsed_parameter.type) &&
            !is_dependent_parameter_type(declaration, parsed_parameter.type))) ||
@@ -2547,6 +2547,12 @@ auto render_function_parameters(const ir_declaration& declaration, bool with_def
             ? std::string{"auto"} : render_cpp1_type(parsed_parameter.type);
         if (has_invented_type(declaration, parsed_parameter)) {
             type = invented_type_name(declaration, parsed_parameter, index + 1);
+            // `x: *_` is `T*`.
+            if (!parsed_parameter.type.is_wildcard() && has_deduced_type(parsed_parameter.type)) {
+                auto invented = parsed_parameter.type;
+                invented.core() = parse_type(type);
+                type = render_cpp1_type(invented);
+            }
         }
         else if (is_constrained_auto(parsed_parameter)) {
             type = render_cpp1_type(*parsed_parameter.type.constraint()) + " auto";

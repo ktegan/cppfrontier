@@ -3,13 +3,15 @@
 // gives `x` the type `char`. A parameter `y := 2` or `move y: _ is C` lowers
 // to a written template parameter, so each deduced parameter before it does
 // too, and explicit template arguments still follow the parameters: written
-// template parameters, then `x`, then `y`.
+// template parameters, then `x`, then `y`. A deduced pointee, `x: *_`, is one
+// as well, `T*`.
 sz: (x: _) -> std::string = std::to_string(sizeof(x));
 a: <T: type> (t: T, x: _ is std::integral, move y: _ is std::integral) -> std::string = sz(t) + sz(x) + sz(y);
 b: (out o: _, move y: _ is std::integral) = { o = sizeof(y); }
 c: (forward s: std::string, x: _, n := 3) -> std::string = s + sz(x) + sz(n);
 d: (copy x: _, inout w: _, y := 'c') -> std::string = sz(x) + sz(w) + sz(y);
 e: (x: _, forward y: _ is std::integral) -> std::string = sz(x) + sz(y);
+p: (x: *_, inout q: *const _, copy c: const _, y := 2) -> std::string = sz(x*) + sz(q*) + sz(c) + sz(y);
 box: <T: type> type = {
     m: (this, x: _, move y: _ is std::integral) -> std::string = sz(x) + sz(y);
     operator=: (out this) = { }
@@ -23,6 +25,10 @@ main: () = {
     std::cout << d<char>(1, w) << " " << d(1, w, 2L) << " " << e<char>(1, 2) << "\n";
     bx: box<int> = ();
     std::cout << bx.m<char>(1, 2) << "\n";
+    i: short = 1;
+    pi: *const char = "c";
+    std::cout << p<short, char, char>(i&, pi, 1) << " " << p(i&, pi, 1, 2L) << "\n";
+    _ = pi;
     l := :(x: _, move y: _ is std::integral) -> std::string = sz(x) + sz(y);
     std::cout << l(1.0, 2) << "\n";
 }

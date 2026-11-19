@@ -602,7 +602,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `forward` parameter's template parameter defaults to its declared type,
   so `forward s: std::string = "c"` binds a `std::string` temporary. Cpp1
   appends the template parameters of `auto` parameters after the written
-  ones, so a parameter declared `auto` there (`x: _` or a typed `forward`
+  ones, so a parameter declared `auto` there (`x: _`, `x: *_`, or a typed `forward`
   one), other than a pack, before one with an invented template parameter
   has one too, and explicit template arguments follow the
   parameters: `f<char>(1, 2)` for `f: (x: _, y := 2)` gives `x` the type `char`.
