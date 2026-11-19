@@ -232,7 +232,10 @@ entry here is the reference for its exact rules and implementation.
   cpp2::try_hold(e); if (!N) return ...;` before its statement, on the same
   line, and the use reads `*N`; `try_hold` keeps an lvalue `e` a reference and
   moves an rvalue into a value, so an xvalue into a temporary, as in
-  `std::get<0>(make())?`, does not dangle. Hoisting evaluates every `?`
+  `std::get<0>(make())?`, does not dangle; a value that the operand refers
+  into through member accesses, subscripts, member calls and `as` casts, as
+  `make()` in `make()[0]?`, is hoisted first, `auto&& N = make();`, and read
+  as `CPP2_FORWARD(N)` (`try_root`). Hoisting evaluates every `?`
   operand of a statement before the rest of it, so in
   `std::cout << step() << get()?;` `get()` is called before `step()`, and
   `step()` is not called when `get()` fails.
