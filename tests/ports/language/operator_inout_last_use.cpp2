@@ -1,0 +1,39 @@
+// Source: functions.md (definite last use). An operator function that takes
+// its operand `in` takes a last use that is moved; an assignment target is
+// never moved, so `a[0] = 5` and `get(a) = 6` take `a` `inout`; a later
+// `_ = a;` keeps an operator from being the last use; and a stream operator
+// whose stream is of Cpp1 code may take its operand another way.
+#include <iostream>
+Acc: type = {
+    public total: int = 0;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { total = that.total; }
+    operator(): (inout this, x: int) = { total += x; }
+    operator[]: (inout this, i: int) -> forward int = total;
+    operator+: (this, x: int) -> int = total + x;
+}
+get: (inout a: Acc) -> forward int = a.total;
+operator<<: (inout os: std::ostream, a: Acc) -> forward std::ostream = os << a.total;
+operator-: (a: Acc) -> int = -a.total;
+targets: () = {
+    a: Acc = ();
+    a[0] = 5;
+    b: Acc = ();
+    get(b) = 6;
+}
+discarded: () -> int = {
+    a: Acc = ();
+    a(7);
+    r := a[0];
+    _ = a;
+    return r;
+}
+main: () = {
+    targets();
+    a: Acc = ();
+    a(2);
+    std::cout << discarded() << " " << (a + 1) << " ";
+    b := a;
+    std::cout << -b << " ";
+    std::cout << a << "\n";
+}

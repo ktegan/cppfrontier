@@ -1,0 +1,40 @@
+// Source: functions.md (definite last use). An operator function is a call:
+// a last use that its every candidate takes `inout`, the object of `a(x)` or
+// `a[i]`, or an operand of `a << x` or `-a`, member or not, is
+// `inout-last-use`, as for a named function.
+// expect-error: operator_inout_last_use_error.cpp2(21,5): error: 'a' is passed 'inout' at its last use
+// expect-error: operator_inout_last_use_error.cpp2(25,10): error: 'a' is passed 'inout' at its last use
+// expect-error: operator_inout_last_use_error.cpp2(30,5): error: 'a' is passed 'inout' at its last use
+// expect-error: operator_inout_last_use_error.cpp2(34,10): error: 'a' is passed 'inout' at its last use
+// expect-error: operator_inout_last_use_error.cpp2(38,10): error: 'a' is passed 'inout' at its last use
+Acc: type = {
+    public total: int = 0;
+    operator=: (out this) = { }
+    operator(): (inout this, x: int) = { total += x; }
+    operator[]: (inout this, i: int) -> forward int = total;
+    operator<<: (inout this, x: int) -> forward Acc = { total += x; return this; }
+}
+operator-: (inout a: Acc) -> int = { a.total = -a.total; return a.total; }
+operator>>: (inout a: Acc, x: int) -> int = { a.total -= x; return a.total; }
+call: () = {
+    a: Acc = ();
+    a(5);
+}
+subscript: () = {
+    a: Acc = ();
+    x := a[0];
+    std::cout << x;
+}
+shift: () = {
+    a: Acc = ();
+    a << 5;
+}
+negate: () = {
+    a: Acc = ();
+    _ = -a;
+}
+free_shift: () = {
+    a: Acc = ();
+    _ = (a >> 1);
+}
+main: () = { }

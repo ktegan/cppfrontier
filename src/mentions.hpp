@@ -111,7 +111,8 @@ struct mention final {
     const parsed_expression* capture = nullptr;
     // A whole argument of `call`, as its child `argument`; the object of a
     // UFCS call is argument 0. A typed value `:T = x` and an assignment
-    // `v = x` call a constructor or assignment. With `spread`, the argument
+    // `v = x` call a constructor or assignment, and an operator expression
+    // `a + b`, `-a` or `a[i]` an operator function, with `a` as argument 0. With `spread`, the argument
     // is `name...`, which passes any number of arguments from there.
     const expression* call = nullptr;
     std::size_t argument = 0;
@@ -127,7 +128,8 @@ struct mention final {
     // The names bound where the mention is, which it does not name.
     std::vector<std::string_view> bound;
     // In the operand of a postfix `&`, `++` or `--`, which may refer into
-    // it through a call or an `as` cast, as `o.value()&` does.
+    // it through a call or an `as` cast, as `o.value()&` does, or in an
+    // assignment target; neither is moved.
     bool operand = false;
 
     [[nodiscard]] auto name() const -> const std::string& { return text->tokens[token].text; }
@@ -154,7 +156,7 @@ auto for_each_mention(const expression_text& text, const Visit& visit,
     };
     // The pattern test subjects being walked.
     auto subjects = 0;
-    // The operands of postfix `&`, `++` and `--` being walked.
+    // The operands of postfix `&`, `++` and `--` and the assignment targets being walked.
     auto operands = 0;
     // The inspect expressions being walked, and the alternative values.
     auto inspects = std::vector<const expression*>{};
@@ -238,6 +240,27 @@ auto for_each_mention(const expression_text& text, const Visit& visit,
             }
             return;
         }
+        case expression_kind::subscript:
+        case expression_kind::binary:
+        case expression_kind::prefix: {
+            // The operands an operator function takes, as its arguments: the
+            // object and indices of `a[i]`, the first two terms of a chain
+            // `a + b`, and the operand of one prefix operator `-a`.
+            const auto prefix_operator = node.kind == expression_kind::prefix &&
+                node.children.front().first == node.first + 1;
+            const auto depth = bound.size();
+            for (auto index = std::size_t{0}; index < node.children.size(); ++index) {
+                auto operand = child(index);
+                if (node.kind == expression_kind::subscript ||
+                    (node.kind == expression_kind::binary && index < 2) || prefix_operator) {
+                    operand.call = &node;
+                    operand.argument = index;
+                }
+                self(self, node.children[index], operand);
+            }
+            bound.resize(depth);
+            return;
+        }
         case expression_kind::typed_value: {
             // `:T = x` and `:T = (x, y)` pass their values to a constructor of `T`.
             self(self, node.children[0], child(0));
@@ -294,8 +317,10 @@ auto for_each_mention(const expression_text& text, const Visit& visit,
         case expression_kind::assignment: {
             // `v = x` passes `x` to a constructor or assignment of `v`'s type.
             const auto assigns = tokens[node.op].text == "=";
+            ++operands;
             self(self, node.children[0], context{where.compile_time, where.expanded,
                 assigns ? mention_role::assigned : mention_role::read});
+            --operands;
             auto value = child(1);
             if (assigns) {
                 value.call = &node;

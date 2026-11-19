@@ -990,7 +990,8 @@ these differences.
 - A definite last use passed to a function of this file whose every
   candidate takes it in an `inout` parameter other than a virtual
   function's `this` is `inout-last-use`, as is one passed to a constructor
-  of a type of this file (`T(x)`, `v: T = x`, `v = x`), and a `move this`
+  of a type of this file (`T(x)`, `v: T = x`, `v = x`), or to an operator
+  function of this file (`a(x)`, `a[i]`, `a << x`, `-a`), and a `move this`
   receiver passed to its `inout this` member `f()`, since the moved argument does not bind
   and the value the call leaves would be discarded. Upstream
   reports this only for a UFCS call, as a static assertion in the Cpp1
@@ -1002,7 +1003,8 @@ these differences.
   textually last mention unless a binary operator separates them.
 - No mention in the operand of a postfix `&`, `++` or `--` is moved, nor
   is one `inout-last-use`, since the operand may refer into it, as
-  `o.value()&` and `std::get<0>(t)&` do.
+  `o.value()&` and `std::get<0>(t)&` do; nor is one in an assignment target,
+  `get(a) = 5` or `a[0] = 5`.
   Upstream moves the mentions in a call of the operand, which then has no
   address.
 - A mention in a compile-time context (`sizeof`, `sizeof...`, `alignof`,

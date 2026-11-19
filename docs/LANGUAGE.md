@@ -1276,7 +1276,12 @@ leaves open.
   with bases it declares: another type, such as `std::string`, may have a
   member `f`. A
   qualified call `x.N::f()` passes `x` to the `N::f` it names, as its
-  `this` or first argument. In a `move this` function this includes the receiver, as
+  `this` or first argument. An operator is a call when its operand's type
+  is declared here: `a(x)` and `a[i]` call the members `operator()` and
+  `operator[]` of `a`'s type, and `a << x` (the first two terms of a chain)
+  and `-a` call its member `operator<<` and `operator-` and those that
+  lookup finds as for `f(a, x)`, unless a Cpp1 line holds the word
+  `operator`. In a `move this` function this includes the receiver, as
   in `grow()` or `this.grow()` for a member `grow: (inout this)`, and a
   member whose type is not one that may be a reference, as listed above
   for a forwarded name. A pack's last use
