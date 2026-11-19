@@ -2875,9 +2875,14 @@ auto cpp1_template_parameters(const ir_declaration& declaration, const scope_mod
             if (!has_invented_type(declaration, parameter)) continue;
             auto added = cpp1_template_parameter{};
             added.name = invented_type_name(declaration, parameter, index + 1);
-            // Any other constraint goes in the requires clause.
+            // A pointee's constraint, `x: *_ is C`, constrains it too; any
+            // other constraint goes in the requires clause.
+            const auto* pointee = parameter.type.is_wildcard() ? nullptr
+                : parameter.type.core().constraint();
             added.kind = is_constrained_auto(parameter)
-                ? render_cpp1_type(*parameter.type.constraint()) : "typename";
+                ? render_cpp1_type(*parameter.type.constraint())
+                : pointee != nullptr ? render_cpp1_type(*pointee)
+                : "typename";
             if (has_defaulted_type(declaration, parameter)) {
                 added.default_argument = parameter.type.is_wildcard()
                     ? "std::remove_cvref_t<decltype(" +

@@ -4,7 +4,8 @@
 // to a written template parameter, so each deduced parameter before it does
 // too, and explicit template arguments still follow the parameters: written
 // template parameters, then `x`, then `y`. A deduced pointee, `x: *_`, is one
-// as well, `T*`, and a generic `out` one is `cpp2::impl::out<T>`.
+// as well, `T*` with its pointee's constraint, and a generic `out` one is
+// `cpp2::impl::out<T>`.
 sz: (x: _) -> std::string = std::to_string(sizeof(x));
 a: <T: type> (t: T, x: _ is std::integral, move y: _ is std::integral) -> std::string = sz(t) + sz(x) + sz(y);
 b: (out o: _, move y: _ is std::integral) = { o = sizeof(y); }
@@ -12,6 +13,8 @@ c: (forward s: std::string, x: _, n := 3) -> std::string = s + sz(x) + sz(n);
 d: (copy x: _, inout w: _, y := 'c') -> std::string = sz(x) + sz(w) + sz(y);
 e: (x: _, forward y: _ is std::integral) -> std::string = sz(x) + sz(y);
 p: (x: *_, inout q: *const _, copy c: const _, y := 2) -> std::string = sz(x*) + sz(q*) + sz(c) + sz(y);
+pc: (x: *_ is std::integral, y := 2) -> std::string = "i" + sz(x*) + sz(y);
+pc: (x: *_, y := 2) -> std::string = "o" + sz(x*) + sz(y);
 box: <T: type> type = {
     m: (this, x: _, move y: _ is std::integral) -> std::string = sz(x) + sz(y);
     operator=: (out this) = { }
@@ -29,7 +32,9 @@ main: () = {
     std::cout << bx.m<char>(1, 2) << "\n";
     i: short = 1;
     pi: *const char = "c";
-    std::cout << p<short, char, char>(i&, pi, 1) << " " << p(i&, pi, 1, 2L) << "\n";
+    f := 1.0;
+    std::cout << p<short, char, char>(i&, pi, 1) << " " << p(i&, pi, 1, 2L) << " ";
+    std::cout << pc(i&) << pc(f&) << pc<short, long>(i&, 1) << "\n";
     _ = pi;
     l := :(x: _, move y: _ is std::integral) -> std::string = sz(x) + sz(y);
     std::cout << l(1.0, 2) << "\n";
