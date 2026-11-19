@@ -1758,6 +1758,9 @@ these differences.
 - A line that begins with metafunctions before a Cpp2 declaration,
   `@value S: type = { }`, is Cpp2, where the misplaced metafunction is
   reported; upstream reads it as Cpp1, which does not compile.
+- A line whose name holds a non-ASCII character, `π: double = 3.14;`, begins
+  a Cpp2 declaration, where the character is reported; upstream reads it as
+  Cpp1, which does not compile.
 - A leading UTF-8 byte order mark is skipped; upstream reads the file as Cpp1.
 - A CR that no LF follows ends a line, as in Cpp1; upstream reads a file
   with CR line breaks as a single line, so one whose first line is Cpp1 is
