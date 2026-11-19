@@ -1,10 +1,15 @@
 // Experiment try-operator (docs/EXPERIMENTS.md): a `?` operand that refers
 // into a temporary, an element of a returned vector or a member that a
 // member function of a temporary returns, holds that temporary for as long
-// as the hoisted reference, as the unhoisted full-expression would.
+// as the hoisted reference, as the unhoisted full-expression would: each
+// call on the path to the value, a vector a member function returns, a
+// pointer dereferenced and a view of a function expression, is held, and a
+// temporary of a type that cannot be moved is held in place.
 // flags: -experiment=try-operator
 #include <iostream>
+#include <memory>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <vector>
 
@@ -18,6 +23,12 @@ Tracked: type = {
     operator=: (move this) = { o = std::string("destroyed"); live--; }
     get: (this) -> forward std::optional<std::string> = o;
     missing: (this) -> forward std::optional<std::string> = none;
+    values: (this) -> std::vector<std::optional<std::string>> = (std::string("returned"), ());
+}
+
+Fixed: type = {
+    public o: std::optional<std::string> = std::string("fixed");
+    get: (this) -> forward std::optional<std::string> = o;
 }
 
 values: () -> std::vector<std::optional<std::string>> = (std::string("element"), ());
@@ -39,9 +50,31 @@ missing: () -> std::optional<std::string> = {
     return z;
 }
 
+returned: () -> std::optional<std::string> = {
+    t: Tracked = ();
+    v := t.values()[0]?;
+    return v + " " + std::to_string(live);
+}
+pointed: () -> std::optional<std::string> = {
+    p := std::make_unique<Tracked>()*.get()?;
+    return p + " " + std::to_string(live);
+}
+viewed: () -> std::optional<std::string> = {
+    q := std::views::transform(values(), :(o) -> std::optional<std::string> = o;).front()?;
+    return q;
+}
+fixed: () -> std::optional<std::string> = {
+    f := Fixed().get()?;
+    return f;
+}
+
 main: () = {
     std::cout << member().value() << "\n";
     std::cout << element(0).value() << " " << element(1).has_value() << "\n";
     std::cout << nested().value() << "\n";
     std::cout << missing().has_value() << " " << live << "\n";
+    std::cout << returned().value() << "\n";
+    std::cout << pointed().value() << "\n";
+    std::cout << viewed().value() << "\n";
+    std::cout << fixed().value() << "\n";
 }

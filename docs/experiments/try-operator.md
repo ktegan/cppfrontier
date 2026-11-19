@@ -177,10 +177,14 @@ operand, as in `return ? n;`, is `try-operator-context`.
   reference, so it is not copied, and moves an rvalue into a value, so an
   xvalue into a temporary, as in `std::get<0>(make())?`, does not dangle.
   An operand that refers into a call's result or another value through
-  member accesses, subscripts, member calls and `as` casts, as `make()[0]?`
-  and `make().get()?` do, hoists that value first, `auto&& __cpp2_try_N =
-  make();`, and reads it forwarded, so the temporary lives as long as the
-  reference into it.
+  member accesses, subscripts, member calls, postfix operators and `as`
+  casts, as `make()[0]?`, `make().get()?`, `x.all()[0]?` and `p()*.m?` do,
+  hoists each such value first, innermost first: the value it begins with
+  unless that is a name, and each call and cast on the way, as
+  `auto&& __cpp2_try_N = make();`. Each is read forwarded, so a temporary
+  lives as long as the reference into it. A call that returns a reference
+  into a temporary argument, as `std::get<0>(make())` does, still dangles,
+  as it does in Cpp1 once its full-expression ends.
 - Hoisting evaluates every `?` operand of a statement before the rest of
   the statement. In `std::cout << step() << get()?;`, `get()` is called
   before `step()`, and `step()` is not called at all when `get()` fails.
