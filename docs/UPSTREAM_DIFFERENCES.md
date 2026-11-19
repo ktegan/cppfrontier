@@ -1355,7 +1355,9 @@ these differences.
   the Cpp1 compiler reports the redeclaration in generated code.
 - A `@struct` with a base gets a memberwise constructor that sets the base from
   its initializer or by default, so a base with an explicit default
-  constructor works; upstream emits Cpp1 that does not compile for one.
+  constructor works; upstream emits Cpp1 that does not compile for one. A
+  const member's parameter is not const, so the member may be const;
+  upstream rejects the `forward` parameter it generates for one.
 - `@regex` generates its matcher as Cpp1 with inline member definitions rather
   than as Cpp2 source, escapes quotes and control characters in string and
   character literals, and invalidates a capture group on a later failed match
