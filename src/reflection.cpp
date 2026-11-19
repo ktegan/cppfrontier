@@ -4274,7 +4274,7 @@ auto apply_reflection(ir_program input, const experiment_set& experiments) -> re
                      return item.passing == passing_style::forward ||
                          (item.is_variadic &&
                           std::ranges::none_of(value.enclosing_packs, [&](const auto& name) {
-                              return mentions_name(item.type, name);
+                              return expands_name(item.type, name);
                           })) ||
                          (item.type.core().is_wildcard() && item.name != "that");
                  }))) {

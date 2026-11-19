@@ -1175,14 +1175,14 @@ auto is_typed_pack(const ir_declaration& declaration, const parameter& parsed_pa
     -> bool {
     const auto expands = [&](const std::vector<template_parameter>& parameters) {
         return std::ranges::any_of(parameters, [&](const auto& value) {
-            return value.is_variadic && mentions_name(parsed_parameter.type, value.name);
+            return value.is_variadic && expands_name(parsed_parameter.type, value.name);
         });
     };
     const auto expands_enclosing = [&] {
         return expands(declaration.owner_template_parameters) ||
             (!is_assignment(declaration) &&
              std::ranges::any_of(declaration.enclosing_packs, [&](const auto& name) {
-                 return mentions_name(parsed_parameter.type, name);
+                 return expands_name(parsed_parameter.type, name);
              }));
     };
     return parsed_parameter.is_variadic && !has_deduced_type(parsed_parameter.type) &&

@@ -87,9 +87,10 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   nested in it, is `Args const& ...args`, so it can be virtual. Upstream emits
   `auto const& ...args`, a member template, which cannot.
 - A typed pack whose type names a template parameter that is not a pack,
-  `f: <T> (x: T, xs...: T)`, is `auto const& ...xs` constrained by
-  conversion to `T`, as for `xs...: int`. Upstream emits `T const& ...xs`,
-  which Cpp1 rejects.
+  `f: <T> (x: T, xs...: T)`, or a pack only inside an expansion,
+  `xs...: std::tuple<Ts...>`, is `auto const& ...xs` constrained by
+  conversion to its type, as for `xs...: int`. Upstream emits
+  `T const& ...xs`, which Cpp1 rejects.
 - In a function template, a function type's `in` parameter that names a
   template parameter is `T const&` in every type written there, a local's,
   an unnamed object's, a local alias or a template argument, as the
