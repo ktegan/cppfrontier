@@ -1491,10 +1491,18 @@ auto render_contract_check(const statement::contract_form& form,
             group = "cpp2_group";
         }
     }
+    // A flag that binds more loosely than `&&`, `a || b`, is parenthesized.
     auto condition = std::string{};
     for (auto index = std::size_t{0}; index < form.flags.size(); ++index) {
-        condition += render_cpp1_expression(form.flags[index],
-                                            options(text_key::part::flag, index)) + " && ";
+        const auto& tree = form.flags[index].tree();
+        const auto& root = single_expression(tree);
+        const auto loose = root.kind == expression_kind::conditional ||
+            root.kind == expression_kind::assignment ||
+            (root.kind == expression_kind::binary && root.children.size() > 1 &&
+             tree.tokens[root.children.front().last].text == "||");
+        const auto flag = render_cpp1_expression(form.flags[index],
+                                                 options(text_key::part::flag, index));
+        condition += (loose ? "(" + flag + ")" : flag) + " && ";
     }
     const auto message = form.message.empty() ? std::string{"\"\""}
         : "CPP2_CONTRACT_MSG(" + render_cpp1_expression(form.message,
