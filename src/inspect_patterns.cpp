@@ -102,12 +102,17 @@ private:
     const scope_model& scopes_;
     const std::unordered_map<symbol_id, sum_type>& sum_types_;
 
-    // The type (`is_type`), through aliases, or value a type-id or a name in
-    // `node` names at `point`, or `invalid_symbol`. A class template names no one case, since
-    // a specialization or the template covers only some values of the case.
+    // The type (`is_type`), through aliases and a leading `const`, or value a
+    // type-id or a name in `node` names at `point`, or `invalid_symbol`. A class
+    // template names no one case, since a specialization or the template covers
+    // only some values of the case.
     [[nodiscard]] auto symbol_of(const expression_text& text, const expression& node,
                                  scope_point point, bool is_type) const -> symbol_id {
-        const auto* found = scopes_.lookup(spelling(text, node), point);
+        auto name = std::string{};
+        auto index = node.first;
+        while (is_type && index < node.last && text.tokens[index].text == "const") ++index;
+        for (; index < node.last; ++index) name += text.tokens[index].text;
+        const auto* found = scopes_.lookup(name, point);
         if (found == nullptr) return invalid_symbol;
         const auto* resolved = scopes_.resolve(*found);
         if (const auto* aliased = scopes_.aliased(*resolved); is_type && aliased != nullptr) {

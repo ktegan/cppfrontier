@@ -7130,14 +7130,14 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         // A declaration of another block of the namespace moves into this one
         // only when it names a declaration of this block, which it follows;
         // otherwise it moves ahead with its own block.
-        const auto elsewhere = [&](const named_object& other) {
-            const auto found = entries.blocks.find(other.object);
+        const auto elsewhere = [&](const ir_declaration& other) {
+            const auto found = entries.blocks.find(&other);
             if (found == entries.blocks.end() || found->second == &members) return false;
             auto [names, added] = block_names.try_emplace(&members);
             if (added) {
                 for (const auto& member : members) names->second.insert(member.name);
             }
-            return !names_any(*other.object, [&](std::string_view part) {
+            return !names_any(other, [&](std::string_view part) {
                 return names->second.contains(part);
             });
         };
@@ -7255,7 +7255,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             // alias does not move a type that `alias_names_holder` allows.
             if (early_objects.contains(object)) {
                 for (const auto* other : rendering.objects) {
-                    if (elsewhere(*other)) continue;
+                    if (elsewhere(*other->object)) continue;
                     if (not_yet_defined(*other->object) &&
                         !(object->kind == declaration_kind::type && is_type(*other->object) &&
                           alias_names_holder(*other->object))) {
@@ -7368,7 +7368,10 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 return at < position(user.span.begin) || position(user.span.end) <= at;
             };
             const auto blocks = [&](const auto& other) {
-                if (names_holder(other.first) || is_namespace(*other.first)) return false;
+                if (names_holder(other.first) || is_namespace(*other.first) ||
+                    elsewhere(*other.first)) {
+                    return false;
+                }
                 if (is_concept(*other.first) && !late_concepts.contains(other.first->name)) {
                     return false;
                 }
@@ -7400,7 +7403,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             // What it calls only declared moves after it.
             auto after_it = std::vector<const named_object*>{};
             for (const auto* other : rendering.objects) {
-                if (elsewhere(*other)) continue;
+                if (elsewhere(*other->object)) continue;
                 if (not_yet_defined(*other->object) && declared_enough(*object, *other->object)) {
                     after_it.push_back(other);
                     continue;
@@ -7576,7 +7579,7 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             for (auto [entry, last] = entries.objects.equal_range(name); entry != last; ++entry) {
                 const auto& value = *entry->second.object;
                 if (not_yet_defined(value) && !declared_enough(user, value) &&
-                    !elsewhere(entry->second)) {
+                    !elsewhere(value)) {
                     named.push_back(&entry->second);
                 }
             }

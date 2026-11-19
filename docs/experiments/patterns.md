@@ -231,7 +231,7 @@ read as the binding only after a pattern.
   alternative binds is not declared, so an inspect of it needs `is _`), and the unguarded alternatives
   name every case: a type case as a type, `is Event::Key`, and an
   enumerator as a value, `is (Light::red)`, or name the type itself, as
-  `is Payment`. `is Light::red` reads the
+  `is Payment`; a type may be `const`, as `is const Event::Key`. `is Light::red` reads the
   enumerator as a type-id, which is `value-after-is`. A guarded alternative does not count toward coverage. A
   `@flag_enum` has no recorded cases, since its values combine, so an
   inspect of one needs `is _`.
