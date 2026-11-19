@@ -2606,11 +2606,12 @@ auto render_function_parameters(const ir_declaration& declaration, bool with_def
             result += prefix + "cpp2::impl::out<" + type + "> " + name;
             continue;
         }
-        // A generic `out` parameter takes the caller's `cpp2::impl::out` by value;
-        // outside a constructor, whose member initializers may initialize it,
-        // the prolog copies it.
+        // A generic `out` parameter takes the caller's `cpp2::impl::out` by value,
+        // of its invented type if it has one; outside a constructor, whose
+        // member initializers may initialize it, the prolog copies it.
         if (parsed_parameter.passing == passing_style::out && !is_this_parameter(parsed_parameter)) {
-            result += prefix + (has_invented_type(declaration, parsed_parameter) ? type : "auto") +
+            result += prefix + (has_invented_type(declaration, parsed_parameter)
+                                    ? "cpp2::impl::out<" + type + ">" : std::string{"auto"}) +
                 " " + name + (is_constructor(declaration) ? "" : "_");
             continue;
         }

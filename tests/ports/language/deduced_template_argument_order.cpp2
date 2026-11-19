@@ -4,7 +4,7 @@
 // to a written template parameter, so each deduced parameter before it does
 // too, and explicit template arguments still follow the parameters: written
 // template parameters, then `x`, then `y`. A deduced pointee, `x: *_`, is one
-// as well, `T*`.
+// as well, `T*`, and a generic `out` one is `cpp2::impl::out<T>`.
 sz: (x: _) -> std::string = std::to_string(sizeof(x));
 a: <T: type> (t: T, x: _ is std::integral, move y: _ is std::integral) -> std::string = sz(t) + sz(x) + sz(y);
 b: (out o: _, move y: _ is std::integral) = { o = sizeof(y); }
@@ -20,6 +20,8 @@ main: () = {
     std::cout << a<char, short>(1, 2, 3) << " " << a(1, 2, 3) << "\n";
     r: std::size_t = 0;
     b(out r, 2);
+    std::cout << r << " ";
+    b<std::size_t, short>(out r, 2);
     std::cout << r << " " << c<std::string, char>(std::string("s"), 1) << " " << c("t", 1, 2.0) << "\n";
     w := 1.0;
     std::cout << d<char>(1, w) << " " << d(1, w, 2L) << " " << e<char>(1, 2) << "\n";
