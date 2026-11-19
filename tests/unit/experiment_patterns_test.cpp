@@ -547,3 +547,19 @@ TEST_CASE("patterns: an inspect of a capture of a sum type may list every case",
     CHECK(result.diagnostics[0].code == "inspect-not-exhaustive");
     CHECK(result.diagnostics[0].span.begin.line == 6);
 }
+
+TEST_CASE("patterns: a const type alternative covers as the type does",
+          "[experiments][patterns][hunt]") {
+    const auto result = cppfrontier::translator{}.translate_source(
+        "E: @adt type = { A: (x: int); B: (); }\n"
+        "Light: @enum type = { red; green; }\n"
+        "f: (e: E) -> int = inspect e -> int { is E::A = 1; is const E = 2; };\n"
+        "g: (e: E) -> int = inspect e -> int { is const E::A = 1; is const E::B = 2; };\n"
+        "h: (l: Light) -> int = inspect l -> int { is (Light::red) = 1; is const Light = 2; };\n"
+        "k: (e: E) -> int = inspect e -> int { is const E::A = 1; };\n",
+        patterns_options());
+    for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
+    REQUIRE(result.diagnostics.size() == 1);
+    CHECK(result.diagnostics[0].code == "inspect-not-exhaustive");
+    CHECK(result.diagnostics[0].span.begin.line == 6);
+}
