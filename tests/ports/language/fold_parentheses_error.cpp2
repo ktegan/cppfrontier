@@ -1,0 +1,27 @@
+// Source: common.md "Folds": a fold expression has its own parentheses,
+// as in Cpp1, wherever it is written: as a call's argument, a returned or
+// initializing value, a condition or a contract's condition. Each such fold
+// is `fold-parentheses`, reported at the operator beside its `...`, or at
+// the `(` of a call's argument list.
+// expect-error: (16,35): error: a fold expression has its own parentheses, also as a call's argument: write '(xs + ...)', as in 'f((xs + ...))'
+// expect-error: (18,12): error: a fold expression has its own parentheses, also as a call's argument: write '(xs + ...)', as in 'f((xs + ...))'
+// expect-error: (19,10): error: a fold expression has its own parentheses, also as a call's argument: write '(xs + ...)', as in 'f((xs + ...))'
+// expect-error: (20,15): error: a fold expression has its own parentheses, also as a call's argument: write '(xs + ...)', as in 'f((xs + ...))'
+// expect-error: (21,15): error: a fold expression has its own parentheses, also as a call's argument: write '(xs + ...)', as in 'f((xs + ...))'
+// expect-error: (22,19): error: a fold expression has its own parentheses, also as a call's argument: write '(xs + ...)', as in 'f((xs + ...))'
+// expect-error: (23,23): error: a fold expression has its own parentheses, also as a call's argument: write '(xs + ...)', as in 'f((xs + ...))'
+// expect-error: (26,33): error: a fold expression has its own parentheses, also as a call's argument: write '(xs + ...)', as in 'f((xs + ...))'
+#include <iostream>
+g: (n: int) -> int = n;
+all: (xs...: bool) -> bool pre(xs && ...) = (... && xs);
+sum: (xs...: int) -> int = {
+    a := 0 + ... + xs;
+    b := ... * xs;
+    if xs > 0 && ... { }
+    assert(xs && ...);
+    std::cout << g(xs + ...);
+    return a + b + xs + ...;
+}
+twice: (xs...: int) -> int = (xs + ...) * 2;
+three: (xs...: int) -> int = xs + ... + 3;
+main: () = { std::cout << sum(1, 2) << all(true) << twice(1) << three(1) << "\n"; }

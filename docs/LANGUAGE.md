@@ -945,7 +945,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   which an operand or argument is not (`comma-operator`). `xs...[i]` indexes
   the pack. `move xs...` and `forward xs...` pass each element so.
 - **A fold has its own parentheses**, also as the only argument of a call:
-  `f(xs + ...)` is `fold-argument`; write `f((xs + ...))`. Each operand is
+  `f(xs + ...)`, `return xs + ...;` and `pre(xs && ...)` are
+  `fold-parentheses`; write `f((xs + ...))`. Each operand is
   a prefix expression, possibly with `is` or `as`, as in Cpp1:
   `(xs > 0 && ...)` is `fold-operand`; write `((xs > 0) && ...)`.
 - **Arithmetic on an address.** `x&` is a pointer, so `x& + 1`, `1 + x&`,
