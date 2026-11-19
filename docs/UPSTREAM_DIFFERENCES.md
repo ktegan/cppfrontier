@@ -226,6 +226,15 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `std::variant<alt, rep>` works before `alt` and `rep`, which hold it
   through `std::shared_ptr` (`standard_holder_order`,
   `template_holder_order`, `expected_holder_order` ports); upstream defines types in source order.
+- A `std::vector`, `std::list` or `std::forward_list` data member
+  initialized by `()` whose element type names a Cpp2 type that may not be
+  defined yet, one declared after the holder's outermost type or, when the
+  holder moves ahead of an earlier type, after that type, and not enclosing
+  the member, has no default member initializer (`std::vector<b> bs;`), so
+  two types that hold each other in vectors compile: `{}` would name the
+  container's constructor where `b` is incomplete, which the standard library
+  forbids and Clang with libstdc++ rejects (`container_holder_cycle` port);
+  upstream emits `{}`.
 - A file that begins with `module;` or a module declaration produces output
   that begins with `module;`, then the generated includes, the global module
   fragment, the module declaration and its imports (#1190, #1358).

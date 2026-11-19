@@ -1,0 +1,48 @@
+// Source: hello-world.md "Order-independent by default": types that hold each
+// other in a `std::vector`, `std::list` or `std::forward_list` default
+// initialized with `()`, one of which is defined before the other is
+// complete. Such a member has no default member initializer, which would name
+// the container's constructor while its element is incomplete; the standard
+// library forbids that, and Clang with libstdc++ rejects it. A type that holds
+// itself, a type enclosing it or a type defined before it keeps its `{}`.
+#include <forward_list>
+#include <iostream>
+#include <list>
+#include <vector>
+a: @struct type = { n: int = 1; bs: std::vector<b> = (); }
+b: @struct type = { m: int = 2; as: std::vector<a> = (); }
+tree: @struct type = {
+    kids: std::vector<tree> = ();
+    leafs: std::list<std::pair<leaf, int>> = ();
+    names: std::vector<std::string> = ();
+}
+leaf: @struct type = { up: std::shared_ptr<tree> = (); }
+outer: @struct type = {
+    inner: @struct type = { up: std::vector<outer> = (); self: std::vector<inner> = (); }
+    i: inner = ();
+}
+ns: namespace = {
+    user: @struct type = { ls: std::forward_list<L> = (); }
+    L: type == later;
+    later: @struct type = { u: std::vector<user> = (); v: int = 4; }
+}
+holder: <T> type = { public items: std::vector<box<T>> = (); }
+box: @struct <T> type = { t: T = (); h: std::vector<holder<T>> = (); }
+main: () = {
+    x: a = ();
+    x.bs.push_back(b());
+    x.bs[0].as.push_back(x);
+    t: tree = ();
+    t.leafs.push_back(std::pair(leaf(), 3));
+    t.kids.push_back(t);
+    o: outer = ();
+    o.i.self.push_back(outer::inner());
+    u: ns::user = ();
+    u.ls.push_front(ns::later());
+    h: holder<int> = ();
+    seven: box<int> = ();
+    seven.t = 7;
+    h.items.push_back(seven);
+    std::cout << x.n << x.bs.size() << x.bs[0].m << x.bs[0].as[0].n << t.leafs.size()
+              << t.kids.size() << o.i.self.size() << u.ls.front().v << h.items[0].t << "\n";
+}
