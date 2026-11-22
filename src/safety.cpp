@@ -5577,9 +5577,54 @@ auto check_namespace_names(const ir_program& program, const scope_model& scopes,
                 "'using " + target + "::_;' for its names"});
         }
     };
+    // 1 for a type, 2 for a function and 4 for an object, through a
+    // using-declaration.
+    const auto kind_of = [&](const scope_model::entry& value) {
+        const auto* resolved = value.kind == scope_model::entry_kind::using_name
+            ? scopes.lookup(value.target, {value.scope, value.ordinal}) : &value;
+        if (resolved != nullptr) resolved = scopes.resolve(*resolved);
+        if (resolved == nullptr) return 0;
+        return resolved->kind == scope_model::entry_kind::type ? 1
+            : resolved->kind == scope_model::entry_kind::function ? 2
+            : resolved->kind == scope_model::entry_kind::object ? 4 : 0;
+    };
+    // A using-declaration in a namespace or type, of a type where that scope
+    // also declares a function or object of its name, or of one of those where
+    // it declares a type, directly or by an earlier using-declaration, hides
+    // the type as two such declarations do.
+    const auto check_hiding = [&](const ir_declaration& declaration) {
+        const auto point = scopes.outside(declaration.symbol);
+        const auto separator = declaration.using_name.rfind("::");
+        const auto name = separator == std::string::npos ? declaration.using_name
+                                                         : declaration.using_name.substr(separator + 2);
+        const auto entries = scopes.declared(point.scope, name);
+        const auto self = std::find_if(entries.begin(), entries.end(), [&](const auto* value) {
+            return value->kind == scope_model::entry_kind::using_name &&
+                value->span.begin.line == declaration.span.begin.line &&
+                value->span.begin.column == declaration.span.begin.column;
+        });
+        if (self == entries.end()) return;
+        const auto kind = kind_of(**self);
+        if (kind == 0) return;
+        for (const auto* other : entries) {
+            if (other == *self || (other->kind == scope_model::entry_kind::using_name &&
+                                   scopes.index_of(*other) > scopes.index_of(**self))) {
+                continue;
+            }
+            const auto both = kind | kind_of(*other);
+            if ((both & 1) != 0 && (both & 6) != 0) {
+                diagnostics.push_back({"type-and-function", diagnostic_severity::error,
+                    declaration.span, "'" + name + "' names both a type and " +
+                    ((both & 2) != 0 ? "a function" : "an object") +
+                    " in one scope, where Cpp1 would hide the type behind it"});
+                return;
+            }
+        }
+    };
     const auto check_declaration = [&](const ir_declaration& declaration) {
         if (declaration.kind == declaration_kind::using_declaration) {
             check(declaration.using_name, false, declaration.span);
+            if (!declaration.using_name.ends_with("::_")) check_hiding(declaration);
         }
         else if (declaration.kind == declaration_kind::namespace_node &&
                  !declaration.alias.empty()) {

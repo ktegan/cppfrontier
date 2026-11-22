@@ -290,7 +290,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Types and functions.** A name cannot declare both a type (or type
   alias) and a function or object in one scope, a namespace across its
   blocks or a type (`type-and-function`, at the later one), since in Cpp1 the
-  function or object hides the type. Overloaded functions, and a type and a
+  function or object hides the type. A using-declaration there declares its
+  name too: one that names a Cpp2 type where the scope also declares a
+  function or object of that name, or the reverse, directly or by an earlier
+  using-declaration, is `type-and-function` at the using-declaration.
+  Overloaded functions, and a type and a
   function or object with one name in different scopes, are accepted.
 - **Templates.** Metafunctions come before template parameters, and a
   trailing comma in `<...>` is dropped, as in every list; any other empty
