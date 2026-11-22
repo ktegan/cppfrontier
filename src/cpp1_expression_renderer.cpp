@@ -3018,8 +3018,8 @@ auto value_initializes_through_braced(const type_id& type,
         may_be_reference_type(type, scopes, point);
 }
 
-auto may_be_reference_type(const type_id& type, const scope_model* scopes, scope_point point)
-    -> bool {
+auto may_be_reference_type(const type_id& type, const scope_model* scopes, scope_point point,
+                           bool any_parameter) -> bool {
     const auto* core = &type;
     while (core->kind == type_kind::constant && !core->children.empty()) {
         core = &core->children.front();
@@ -3034,7 +3034,7 @@ auto may_be_reference_type(const type_id& type, const scope_model* scopes, scope
     const auto* entry = scopes->lookup(last.identifier, point);
     if (entry != nullptr) entry = scopes->resolve(*entry);
     return entry != nullptr && entry->kind == scope_model::entry_kind::template_parameter &&
-        scopes->forward_deduces(*entry);
+        (any_parameter || scopes->forward_deduces(*entry));
 }
 
 auto is_type_subject(const std::vector<expression_token>& tokens, const expression& node,

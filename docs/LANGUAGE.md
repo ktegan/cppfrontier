@@ -1386,7 +1386,8 @@ leaves open.
   an alias of one, or a type template parameter that a `forward` parameter
   deduces) is also `cpp2::impl::braced<T>(v)` unless `v` is a literal, which
   binds `v`, where GCC's `T{v}` makes a temporary. A returned constant `(v)`
-  of such a `T`, a `decltype` type or a type template parameter is
+  of such a `T`, a `decltype` type or a type template parameter, also an
+  enclosing type's, is
   `cpp2::impl::braced_constant<T>{v}`, which binds a reference as `braced`
   does and is `T{v}` for another type. Any other type keeps `T{v}`, as does a constant value, a literal, a
   `sizeof`, `sizeof...` or `alignof`, a name of an object declared with `==`

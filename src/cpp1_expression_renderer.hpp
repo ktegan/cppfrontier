@@ -323,9 +323,10 @@ struct interpolation final {
 // reference, which GCC's `T{x}` does not bind to `x`: it is visibly one, or a
 // type template parameter that a `forward` parameter deduces.
 // Whether `type` may be a Cpp1 reference: it is visibly one, or a type
-// template parameter that a `forward` parameter deduces.
+// template parameter that a `forward` parameter deduces, or with
+// `any_parameter` any type template parameter.
 [[nodiscard]] auto may_be_reference_type(const type_id& type, const scope_model* scopes,
-                                         scope_point point) -> bool;
+                                         scope_point point, bool any_parameter = false) -> bool;
 [[nodiscard]] auto value_initializes_through_braced(const type_id& type,
                                                     const std::vector<expression_token>& tokens,
                                                     const expression& value,

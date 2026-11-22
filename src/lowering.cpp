@@ -1042,8 +1042,9 @@ auto render_returned_initializer(const parsed_expression& text, const lowering_o
                                           : function.grouped_return_type) +
             render_object_initializer(text, options);
     }
-    // A type that may be a reference is `cpp2::impl::braced<T>(x)`, which binds
-    // one and may call an explicit constructor, or for a constant
+    // A type that may be a reference, also an enclosing type's template
+    // parameter, is `cpp2::impl::braced<T>(x)`, which binds one and may call
+    // an explicit constructor, or for a constant
     // `cpp2::impl::braced_constant<T>{x}`, which also binds one, and is `T{x}`
     // for another type, whose narrowing checks the constant's value.
     const auto& type = *function.declared_return_type;
@@ -1051,7 +1052,7 @@ auto render_returned_initializer(const parsed_expression& text, const lowering_o
         is_constant_value(text.tree().tokens, single_expression(text.tree()), options.scopes,
                           options.point);
     if (function.grouped_return_type.empty() ||
-        (constant && may_be_reference_type(type, options.scopes, options.point))) {
+        (constant && may_be_reference_type(type, options.scopes, options.point, true))) {
         const auto value = render_initializer(text, options).text;
         return constant ? "cpp2::impl::braced_constant<" + render_cpp1_type(type) + ">{" + value + "}"
                         : braced_call(type, value);
