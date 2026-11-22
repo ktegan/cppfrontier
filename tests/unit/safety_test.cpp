@@ -1395,6 +1395,21 @@ TEST_CASE("an out argument in an assignment's value initializes the local it ass
           "local variable x is used before it was initialized; ");
 }
 
+TEST_CASE("a named return value's default initializer reports a read at the read",
+          "[safety][initializers][hunt]") {
+    const auto first = [](const std::string& source) {
+        const auto result = cppfrontier::translator{}.translate_source(source);
+        return result.diagnostics.empty()
+            ? std::string{}
+            : std::to_string(result.diagnostics.front().span.begin.column) + ": " +
+                result.diagnostics.front().message;
+    };
+    CHECK(first("f: () -> (a: int, b: int = a + 1) = { a = 3; }\n") ==
+          "28: named return value a is used before it was initialized");
+    CHECK(first("f: (out x: int) -> (r: int = 2 * x) = { x = 1; }\n") ==
+          "34: out parameter x is used before it was initialized");
+}
+
 TEST_CASE("a handler starts from the states in which a nested statement of its try block throws",
           "[safety][initializers][hunt]") {
     const auto messages = [](const std::string& body) {
