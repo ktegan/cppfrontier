@@ -929,6 +929,9 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   not compile.
 - Arithmetic on an address, `x& + 1`, `x&[i]` or `(x&) - 1`, is
   `pointer-arithmetic`; upstream checks only pointer objects.
+- A `+` or `-` of a string literal and an integer, character or bool literal,
+  or a name declared with such a type or deduced from such a literal, as
+  `"abc" + 1` or `"xyz" + 'c'`, is `pointer-arithmetic`; upstream accepts it.
 - A pointer in grouping parentheses, `(p) + 1` or `(p) = nullptr`, a
   dereference that is still a pointer, `pp* + 1` for a `**int`, and a call
   that returns one, `f() + 1`, are checked as the pointer name is; upstream

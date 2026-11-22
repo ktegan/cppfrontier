@@ -2696,6 +2696,7 @@ private:
         for (auto index = std::size_t{0}; index < tokens.size(); ++index) {
             check_use(index);
             check_typed_value(index);
+            check_string_arithmetic(index);
         }
         for (const auto& value : tokens) {
             if (value.kind != token_kind::string_literal) continue;
@@ -3299,6 +3300,97 @@ private:
             add(op, "pointer-arithmetic", std::string{operation} +
                 " - pointer arithmetic is illegal - use std::span or gsl::span instead");
         }
+    }
+
+    // Whether token `index` is a whole operand that is visibly an integer, a
+    // character or a bool: such a literal without a user-defined suffix, or a
+    // name declared with such a type or deduced from such a literal.
+    auto is_integral_operand(std::size_t index) const -> bool {
+        if (index >= (*tokens_).size()) return false;
+        const auto& value = (*tokens_)[index];
+        const auto next = text(index + 1);
+        if (next == "." || next == ".." || next == "(" || next == "[" || next == "::" ||
+            next == "$" || next == "++" || next == "--" || next == "->" || next == "<" ||
+            (index > 0 && (text(index - 1) == "." || text(index - 1) == ".." ||
+                           text(index - 1) == "::"))) {
+            return false;
+        }
+        const auto plain_literal = [](const token& literal) {
+            if (literal.kind == token_kind::character_literal) return literal.text.ends_with('\'');
+            return literal.kind == token_kind::integer_literal &&
+                literal.text.find_first_not_of("0123456789abcdefABCDEFxXuUlLzZ'") ==
+                    std::string::npos;
+        };
+        if (plain_literal(value) || value.text == "true" || value.text == "false") return true;
+        if (value.kind != token_kind::identifier) return false;
+        const auto* found = referenced(index);
+        if (found == nullptr || found->kind != declaration_kind::object) return false;
+        const auto type = value_type(*found);
+        if (!type.empty() && !type.is_cpp1_auto() && !is_deduced(type)) {
+            if (integer_signedness(type)) return true;
+            const auto* core = &type;
+            while (core->kind == type_kind::constant && !core->children.empty()) {
+                core = &core->children.front();
+            }
+            static constexpr auto others = std::array<std::string_view, 6>{
+                "char", "bool", "wchar_t", "char8_t", "char16_t", "char32_t"};
+            return std::ranges::find(others, core->text) != others.end();
+        }
+        const auto start = deduced_initializer(*found);
+        const auto& tokens = *all_tokens_;
+        return start && *start + 1 < tokens.size() && plain_literal(tokens[*start]) &&
+            tokens[*start + 1].text == ";";
+    }
+
+    // Whether token `index` is an ordinary or prefixed string literal without
+    // an interpolation or a suffix, which is an array.
+    auto is_array_literal(std::size_t index) const -> bool {
+        if (index >= (*tokens_).size() || (*tokens_)[index].kind != token_kind::string_literal) {
+            return false;
+        }
+        const auto& literal = (*tokens_)[index].text;
+        return !literal.starts_with('$') && detail::scan_interpolations(literal).parts.empty() &&
+            !(index + 1 < (*tokens_).size() &&
+              parser_detail::is_literal_suffix((*tokens_)[index], (*tokens_)[index + 1]));
+    }
+
+    // `"abc" + 1`, `1 + "abc"` and `"abc" - 1`, whose whole operands are a
+    // string literal, which decays to a pointer, and a visibly integral value.
+    auto check_string_arithmetic(std::size_t index) -> void {
+        const auto op = text(index);
+        if (index == 0 || (op != "+" && op != "-")) return;
+        const auto binds = [](std::string_view word) {
+            return word == "+" || word == "-" || word == "*" || word == "/" || word == "%";
+        };
+        const auto message = std::string{op} +
+            " - a string literal is an array, so this is pointer arithmetic, which is illegal - "
+            "use std::string or std::string_view to concatenate or take a substring";
+        // A run of adjacent string literals ends before the operator.
+        if ((*tokens_)[index - 1].kind == token_kind::string_literal) {
+            auto first = index - 1;
+            while (first > 0 && (*tokens_)[first - 1].kind == token_kind::string_literal) --first;
+            for (auto at = first; at < index; ++at) {
+                if (!is_array_literal(at)) return;
+            }
+            if ((first == 0 || !binds(text(first - 1))) && is_integral_operand(index + 1) &&
+                !binds(text(index + 2))) {
+                add(index, "pointer-arithmetic", message);
+            }
+            return;
+        }
+        // Or begins after it.
+        if (op != "+" || !is_integral_operand(index - 1) ||
+            (index > 1 && binds(text(index - 2)))) {
+            return;
+        }
+        auto last = index + 1;
+        for (; last < (*tokens_).size() && (*tokens_)[last].kind == token_kind::string_literal;
+             ++last) {
+            if (!is_array_literal(last)) return;
+        }
+        const auto next = text(last);
+        if (last == index + 1 || next == "[" || next == "." || next == ".." || binds(next)) return;
+        add(index, "pointer-arithmetic", message);
     }
 
     const ir_program& program_;
