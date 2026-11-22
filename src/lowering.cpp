@@ -4738,13 +4738,20 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             order.push_back(&member);
         };
         for (const auto& member : declaration.members) place(place, member);
-        // A nested type that an earlier member's declaration names is declared
-        // first, with its template parameter defaults.
+        // A nested type that an earlier member's declaration names, or the
+        // helper base of one of its own data members, which precedes it, is
+        // declared first, with its template parameter defaults.
+        const auto helper_names = [](const ir_declaration& type) {
+            return std::ranges::any_of(type.members, [&](const ir_declaration& member) {
+                return !member.base_helper.empty() &&
+                    member_declaration_names(member).contains(type.name);
+            });
+        };
         auto earlier_names = std::set<std::string>{};
         auto declared_first = std::set<const ir_declaration*>{};
         for (const auto* member : order) {
             if (member->kind == declaration_kind::type && member->alias.empty() &&
-                earlier_names.contains(member->name)) {
+                (earlier_names.contains(member->name) || helper_names(*member))) {
                 declared_first.insert(member);
                 const auto member_access = access_name(member->access, false);
                 if (member_access != current_access) {
