@@ -1642,8 +1642,8 @@ auto validate_preprocessor(const source_text& source) -> std::vector<diagnostic>
         }
         else if (directive == "else") {
             if (seen_else.size() < 2) add("#else does not match a prior #if");
-            if (seen_else.back()) add("#else already encountered for this #if");
-            seen_else.back() = true;
+            else if (seen_else.back()) add("#else already encountered for this #if");
+            else seen_else.back() = true;
         }
         else if (directive == "endif") {
             if (seen_else.size() < 2) add("#endif does not match a prior #if");

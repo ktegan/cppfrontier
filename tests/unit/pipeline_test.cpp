@@ -5287,3 +5287,12 @@ TEST_CASE("an include after a block comment is an include", "[pipeline][includes
     CHECK(cpp1.find("/* see #3 */ /* f */ #include \"w.h\"\n") != std::string::npos);
     CHECK(cpp1.find("#include \"z.h\"") < cpp1.find("auto f() -> hh_t;"));
 }
+
+TEST_CASE("An #else is reported once: as unmatched, or as the second of its #if",
+          "[diagnostics-parity][hunt]") {
+    CHECK(error_lines("#else\n#else\nmain: () = {}\n") ==
+          std::vector<std::string>{"1:1: #else does not match a prior #if",
+                                   "2:1: #else does not match a prior #if"});
+    CHECK(error_lines("#if 1\n#else\n#else\n#endif\nmain: () = {}\n") ==
+          std::vector<std::string>{"3:1: #else already encountered for this #if"});
+}
