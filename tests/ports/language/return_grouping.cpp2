@@ -4,8 +4,10 @@
 // upstream drops them. A list and a fold keep theirs, and a declared return
 // type is initialized from `(x)` as `T{x}`, so it may call an explicit constructor,
 // and moves a local or parameter `x` there; a `decltype` type or a type
-// parameter, which may be a reference, is initialized as
-// `cpp2::impl::braced<T>(x)`, which binds one and may call an explicit constructor.
+// parameter, which may be a reference, is initialized as `:T = (x)` is: from a
+// constant as `T{x}`, which narrows a constant that fits, and otherwise as
+// `cpp2::impl::braced<T>(x)`, which binds a reference and may call an explicit
+// constructor.
 // Function expressions and member functions follow the same rule.
 #include <iostream>
 #include <memory>
@@ -31,6 +33,8 @@ deref: (p: *int) -> decltype(p*) = { return (p*); }
 same: <T> (forward x: T) -> T = { return (x); }
 made: <T> (x: int) -> T = (x);
 made_block: <T> (x: int) -> T = { return (x); }
+one: <T> () -> T = (1);
+half: () -> decltype(0.5) = { return (2); }
 holder: type = {
     public v: int = 1;
     get: (this) -> forward _ = (v);
@@ -56,7 +60,8 @@ main: () = {
     std::cout << h.get() << f() << k() << moved()* << moved_param(new<int>(9))* << " ";
     std::cout << grouped() << " " << local() << " " << copied("ab") << " " << sum(1, 2, 3)
               << " " << pair().second << " " << make().v << make_block().v << " "
-              << made<boxed>(5).v << made_block<boxed>(6).v << made<long>(7) << " ";
+              << made<boxed>(5).v << made_block<boxed>(6).v << made<long>(7) << " "
+              << one<double>() << half() << " ";
     deref(g&) = 0;
     same(g) += 2;
     std::cout << g << "\n";

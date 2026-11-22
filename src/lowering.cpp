@@ -1036,13 +1036,14 @@ auto render_returned_initializer(const parsed_expression& text, const lowering_o
                                           : function.grouped_return_type) +
             render_object_initializer(text, options);
     }
-    // A type that may be a reference is `cpp2::impl::braced<T>(x)`, which binds
-    // one and may call an explicit constructor.
-    if (function.grouped_return_type.empty()) {
-        return braced_call(*function.declared_return_type, render_initializer(text, options).text);
-    }
-    return render_typed_initializer(text, *function.declared_return_type,
-                                    function.grouped_return_type, options);
+    // A type that may be a reference is initialized as `:T = (x)` is, so a
+    // constant is `T{x}` and another value `cpp2::impl::braced<T>(x)`, which
+    // binds a reference and may call an explicit constructor.
+    const auto& type = *function.declared_return_type;
+    return render_typed_initializer(text, type,
+        function.grouped_return_type.empty() ? render_cpp1_type(type)
+                                             : function.grouped_return_type,
+        options);
 }
 
 // `T` as it begins `T{items}`, or `std::type_identity_t<T>` when `T` is not a

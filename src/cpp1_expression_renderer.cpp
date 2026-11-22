@@ -3016,6 +3016,7 @@ auto value_initializes_through_braced(const type_id& type,
     while (core->kind == type_kind::constant && !core->children.empty()) {
         core = &core->children.front();
     }
+    if (core->kind == type_kind::decltype_of) return true;
     if (core->kind != type_kind::name || core->components.empty()) return false;
     const auto& last = core->components.back();
     if (last.identifier == "cpp1_ref" || last.identifier == "cpp1_rvalue_ref") return true;

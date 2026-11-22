@@ -518,8 +518,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (see "One initializer"). A type that may be a reference that it binds,
   `cpp1_ref<T>`, `cpp1_rvalue_ref<T>` or an alias of one, a `decltype` type
   or a returned type parameter (which `forward x: T` deduces as a
-  reference), is `{x}` as a default and `cpp2::impl::braced<T>(x)` returned,
-  which also calls an explicit constructor of a type that it names.
+  reference), is `{x}` as a default, and returned it is `T{x}` for a
+  constant `x` and `cpp2::impl::braced<T>(x)` otherwise (see "One
+  initializer"), which also calls an explicit constructor of a type that it
+  names.
 - **Generated assignments** follow types.md's graphic. A copy constructor
   `(out this, that)` gives the move constructor, and also both assignments
   when no more specific copy or move function is written; a copy assignment
@@ -1374,8 +1376,9 @@ leaves open.
   template) binds only an lvalue there, as a temporary would not outlive the
   call; an rvalue reference binds an rvalue too. A `:T = v` or an inspect
   value of a `T` that may be a reference (`cpp1_ref<U>`, `cpp1_rvalue_ref<U>`,
-  an alias of one, or a type template parameter that a `forward` parameter
-  deduces) is also `cpp2::impl::braced<T>(v)` unless `v` is a literal, which
+  an alias of one, a `decltype` type, or a type template parameter that a
+  `forward` parameter deduces), and a returned `(v)` of one, is also
+  `cpp2::impl::braced<T>(v)` unless `v` is a constant (below), which
   binds `v`, where GCC's `T{v}` makes a temporary. Any other type keeps `T{v}`, as does a constant value, a literal, a
   `sizeof`, `sizeof...` or `alignof`, a name of an object declared with `==`
   or of a value template parameter, or binary operators applied to these,
