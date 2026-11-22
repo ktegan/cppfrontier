@@ -776,12 +776,12 @@ auto mentions_template_parameter(const std::vector<template_parameter>& paramete
     });
 }
 
-// A type naming any template parameter, including a non-type one such as
-// `N` in `std::array<T, N>`: `cpp2::impl::in<...>` would make it non-deducible.
+// A type naming any of the function's template parameters, including a
+// non-type one such as `N` in `std::array<T, N>`: `cpp2::impl::in<...>` would
+// make it non-deducible.
 auto is_dependent_parameter_type(const declaration_signature& declaration, const type_id& type)
     -> bool {
-    return type.core().has_type_marker ||
-        mentions_template_parameter(declaration.template_parameters, type);
+    return mentions_template_parameter(declaration.template_parameters, type);
 }
 
 // A function expression's type naming a template parameter of a function
