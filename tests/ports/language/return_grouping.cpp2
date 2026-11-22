@@ -6,7 +6,9 @@
 // and moves a local or parameter `x` there; a `decltype` type or a type
 // parameter, which may be a reference, is initialized as
 // `cpp2::impl::braced<T>(x)`, which binds one and may call an explicit
-// constructor, and from a constant as `T{x}`, which narrows one that fits.
+// constructor, and from a constant as `cpp2::impl::braced_constant<T>{x}`,
+// which is `T{x}` for a type that is not a reference, so a constant that fits
+// narrows.
 // Function expressions and member functions follow the same rule.
 #include <iostream>
 #include <memory>

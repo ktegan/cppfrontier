@@ -3,8 +3,9 @@
 // Exercises: an @ordered, @value or @weakly_ordered type that writes an
 // operator<=> only from another type also gets the defaulted memberwise one
 // from `that`, so its objects compare with each other; upstream generates none.
-// One whose parameter names the type itself, qualified or through an alias,
-// is from `that`, so no second one is generated.
+// One whose parameter names the type itself, qualified, through an alias, in
+// a template through a member alias of its specialization, or as
+// `copy o: const T`, is from `that`, so no second one is generated.
 #include <iostream>
 
 Q: @ordered type = {
@@ -33,6 +34,15 @@ N: namespace = {
         operator<=>: (this, o: ::N::B) -> std::weak_ordering = n <=> o.n;
     }
 }
+Y: @ordered <T> type = {
+    Self: type == Y<T>;
+    public n: T = 0;
+    operator<=>: (this, o: Self) -> std::strong_ordering = n <=> o.n;
+}
+K: @value type = {
+    public n: int = 0;
+    operator<=>: (this, copy o: const K) -> std::strong_ordering = n <=> o.n;
+}
 Al: type == C;
 C: @ordered type = {
     public n: int = 0;
@@ -47,4 +57,7 @@ main: () = {
     std::cout << (w < W(6)) << (w == W(5)) << (w > 2) << "\n";
     x: N::X<int> = (); b: N::B = (); c: C = ();
     std::cout << (x < x) << (x == x) << (b <= b) << (b == b) << (c < c) << (c != c) << "\n";
+    k: K = ();
+    y: Y<int> = ();
+    std::cout << (k < k) << (k == k) << (y <= y) << (y == y) << "\n";
 }

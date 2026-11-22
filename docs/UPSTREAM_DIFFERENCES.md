@@ -1154,7 +1154,12 @@ these differences.
   type template parameter that a `forward` parameter deduces, is
   `cpp2::impl::braced<T>(v)`, which binds `v`; upstream's `T{v}` does not
   compile in GCC for an lvalue reference and binds a copy of `v` for an
-  rvalue reference (`inspect_reference_result` port). Upstream emits `auto w {v};` and
+  rvalue reference (`inspect_reference_result` port). A returned constant
+  `(x)` of such a type, a `decltype` type or a type parameter, also an
+  enclosing type's, is
+  `cpp2::impl::braced_constant<T>{x}`, which binds a reference to `x` and is
+  `T{x}` for another type, so it may call an explicit constructor, where
+  upstream's `return { x };` does not (`return_constant_reference` port). Upstream emits `auto w {v};` and
   `T x {v};`, which for `v: std::vector<std::any>` make a one-element vector
   holding `v`, a bug. An assignment `w = (v)` to a `w: T` is
   `cpp2::impl::assign_one(w, v)`, `w = v` for such a `v` and `w = {v}`
@@ -1344,7 +1349,9 @@ these differences.
   an `operator<=>` only from another type also gets the defaulted memberwise
   one from `that`, so its objects compare with each other, as
   metafunctions.md says. A parameter that names the type itself, qualified
-  (`o: N::T`) or through an alias, is from `that`. Upstream generates none when any `operator<=>` is
+  (`o: N::T`), through an alias (in a template, a member alias
+  `Self: type == T<U>;` of its specialization) or `const`
+  (`copy o: const T`), is from `that`. Upstream generates none when any `operator<=>` is
   written.
 - An `operator<=>` from `that` without a body gives a defaulted `operator==`
   also in a type that writes an `operator==` from another type, as types.md

@@ -2,8 +2,10 @@
 // so it is initialized before the base and outlives it, in a type template
 // too. Its helper base is then a template of the type's parameters, named
 // with them, `holder_m_as_base<T>`, also for a pack, a value parameter and an
-// unnamed one; a nested template of a template keeps its own. Upstream
-// declares the helper outside the template, where `T` names no type.
+// unnamed one; a nested template of a template keeps its own. The type's bare
+// name in the member's type, `*linked`, names its specialization there too,
+// `linked<T>`. Upstream declares the helper outside the template, where `T`
+// names no type.
 Base: <T> type = {
     public b: T = ();
     operator=: (out this) = { }
@@ -49,6 +51,10 @@ valued: @value <T> type = {
     public first: T = ();
     this: plain = ();
 }
+linked: <T> type = {
+    public others: std::vector<*linked> = ();
+    this: Base<T> = ();
+}
 main: () = {
     {
         h: holder<int> = ();
@@ -67,4 +73,8 @@ main: () = {
     w := v;
     w.first = 3;
     std::cout << (v == w) << (v < w) << "\n";
+    l1: linked<int> = ();
+    l2: linked<int> = ();
+    l1.others.push_back(l2&);
+    std::cout << l1.others.ssize() << l2.others.ssize() << "\n";
 }

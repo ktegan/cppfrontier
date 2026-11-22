@@ -1042,19 +1042,22 @@ auto render_returned_initializer(const parsed_expression& text, const lowering_o
                                           : function.grouped_return_type) +
             render_object_initializer(text, options);
     }
-    // A type that may be a reference is `cpp2::impl::braced<T>(x)`, which binds
-    // one and may call an explicit constructor, or `T{x}` for a constant,
-    // whose narrowing `T{x}` checks by its value.
-    if (function.grouped_return_type.empty()) {
-        const auto& type = *function.declared_return_type;
+    // A type that may be a reference, also an enclosing type's template
+    // parameter, is `cpp2::impl::braced<T>(x)`, which binds one and may call
+    // an explicit constructor, or for a constant
+    // `cpp2::impl::braced_constant<T>{x}`, which also binds one, and is `T{x}`
+    // for another type, whose narrowing checks the constant's value.
+    const auto& type = *function.declared_return_type;
+    const auto constant = !text.empty() &&
+        is_constant_value(text.tree().tokens, single_expression(text.tree()), options.scopes,
+                          options.point);
+    if (function.grouped_return_type.empty() ||
+        (constant && may_be_reference_type(type, options.scopes, options.point, true))) {
         const auto value = render_initializer(text, options).text;
-        return !text.empty() && is_constant_value(text.tree().tokens, single_expression(text.tree()),
-                                                  options.scopes, options.point)
-            ? render_cpp1_type(type) + "{" + value + "}"
-            : braced_call(type, value);
+        return constant ? "cpp2::impl::braced_constant<" + render_cpp1_type(type) + ">{" + value + "}"
+                        : braced_call(type, value);
     }
-    return render_typed_initializer(text, *function.declared_return_type,
-                                    function.grouped_return_type, options);
+    return render_typed_initializer(text, type, function.grouped_return_type, options);
 }
 
 // `T` as it begins `T{items}`, or `std::type_identity_t<T>` when `T` is not a
@@ -4112,6 +4115,23 @@ auto render_named_return_structs_defined_after(const ir_declaration& type,
     }
 }
 
+// `type` with each bare `name`, which in a class template names its own
+// specialization, as `specialization`.
+auto with_template_arguments(type_id type, std::string_view name, const type_id& specialization)
+    -> type_id {
+    if (type.kind == type_kind::name && type.components.size() == 1 && !type.is_global &&
+        type.components.front().identifier == name && !type.components.front().has_arguments) {
+        return specialization;
+    }
+    for (auto& child : type.children) child = with_template_arguments(child, name, specialization);
+    for (auto& component : type.components) {
+        for (auto& argument : component.arguments) {
+            argument = with_template_arguments(argument, name, specialization);
+        }
+    }
+    return type;
+}
+
 // In `definition` mode, `qualifier` names the member's type, as in `X::`.
 auto render_declaration_without_postfix(const ir_declaration& declaration,
                                         lowering_options expression_options,
@@ -4756,14 +4776,17 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             // the helper's own.
             if (!member.base_helper.empty()) {
                 const auto compared = std::ranges::any_of(declaration.members, is_defaulted_comparison);
-                const auto helper = std::string_view{member.base_helper}.substr(
-                    0, member.base_helper.find('<'));
+                const auto arguments = member.base_helper.find('<');
+                const auto helper = std::string_view{member.base_helper}.substr(0, arguments);
+                // Outside a template its bare name names no specialization.
+                const auto type = arguments == std::string::npos ? member.type
+                    : with_template_arguments(member.type, declaration.name,
+                          parse_type(declaration.name + member.base_helper.substr(arguments)));
                 helpers += render_template_prefix(declaration, scopes, false) + "struct " +
                     std::string{helper} + " { " +
-                    render_cpp1_type_declaration(member.type, render_name(member.name)) +
+                    render_cpp1_type_declaration(type, render_name(member.name)) +
                     (member.body.empty() || has_constructor ? "" : " " +
-                        render_declared_initializer(member.body, member.type,
-                                                    expression_options)) +
+                        render_declared_initializer(member.body, type, expression_options)) +
                     (compared ? "; auto operator<=>(" + std::string{helper} +
                                     " const&) const = default; };\n"
                               : "; };\n");
@@ -5961,11 +5984,14 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
         return result;
     };
     // Whether the text of `declaration` names a Cpp2 type or concept, or
-    // anything not declared ahead of all type definitions.
-    const auto names_any = [&](const ir_declaration& declaration, const auto& predicate) {
+    // anything not declared ahead of all type definitions; without
+    // `own_name`, other than by the name it declares.
+    const auto names_any = [&](const ir_declaration& declaration, const auto& predicate,
+                               bool own_name = true) {
         auto first = std::lower_bound(identifiers.begin(), identifiers.end(),
             at(declaration.span.begin),
             [&](const auto* value, const auto& position) { return at(value->span.begin) < position; });
+        if (!own_name && first != identifiers.end() && (*first)->text == declaration.name) ++first;
         for (; first != identifiers.end() && at((*first)->span.begin) <= source_end(declaration);
              ++first) {
             // Each part of a qualified name `N::x`.
@@ -6134,13 +6160,16 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                  end->second >= at(before->span.begin) ||
                  (is_type(*before) && holders_of(*before).contains(part)));
         };
-        // A type alias names the types it holds whole.
+        // A type alias names the types it holds whole. A member function's own
+        // name does not name a function of its namespace.
         return names_any(declaration, [&](const std::string& part) {
             return late_type(part) || std::ranges::any_of(alias_types(part), late_type) ||
                 (unhoisted_names.contains(part) &&
                  (before == nullptr || !defined_before(defined_before, part, constants_end))) ||
                 (part != declaration.name && deduced_runtime_names.contains(part));
-        }) || names_later_cpp1(declaration);
+        }, declaration.kind != declaration_kind::function ||
+               declaration.scope != declaration_scope::type_scope) ||
+            names_later_cpp1(declaration);
     };
     // The last line of a declaration that names each name where Cpp1 checks it
     // as it is declared, among the types: in an object's type, a data member's

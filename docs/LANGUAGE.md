@@ -520,8 +520,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   or a returned type parameter (which `forward x: T` deduces as a
   reference), is `{x}` as a default, and returned it is
   `cpp2::impl::braced<T>(x)`, which also calls an explicit constructor of a
-  type that it names, or `T{x}` for a constant `x` (see "One initializer"),
-  whose narrowing `T{x}` checks by its value.
+  type that it names, or `cpp2::impl::braced_constant<T>{x}` for a constant
+  `x` (see "One initializer"), which binds a reference as `braced` does and
+  is `T{x}` for another type, whose narrowing checks the constant's value.
 - **Generated assignments** follow types.md's graphic. A copy constructor
   `(out this, that)` gives the move constructor, and also both assignments
   when no more specific copy or move function is written; a copy assignment
@@ -1390,7 +1391,11 @@ leaves open.
   value of a `T` that may be a reference (`cpp1_ref<U>`, `cpp1_rvalue_ref<U>`,
   an alias of one, or a type template parameter that a `forward` parameter
   deduces) is also `cpp2::impl::braced<T>(v)` unless `v` is a literal, which
-  binds `v`, where GCC's `T{v}` makes a temporary. Any other type keeps `T{v}`, as does a constant value, a literal, a
+  binds `v`, where GCC's `T{v}` makes a temporary. A returned constant `(v)`
+  of such a `T`, a `decltype` type or a type template parameter, also an
+  enclosing type's, is
+  `cpp2::impl::braced_constant<T>{v}`, which binds a reference as `braced`
+  does and is `T{v}` for another type. Any other type keeps `T{v}`, as does a constant value, a literal, a
   `sizeof`, `sizeof...` or `alignof`, a name of an object declared with `==`
   or of a value template parameter, or binary operators applied to these,
   which does not narrow where its value fits `T`, a grouped list
