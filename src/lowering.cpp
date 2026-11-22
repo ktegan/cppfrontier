@@ -4677,12 +4677,15 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             }
         };
         // A member type alias or `==` constant that a member's declaration names
-        // is declared before that member, and a nested type that a member needs
-        // complete or its template parameter defaults name is defined before
-        // it, each after the later ones it names.
+        // is declared before that member, as is a member function that a
+        // constant's value names, also in a function expression's body, and a
+        // nested type that a member needs complete or its template parameter
+        // defaults name is defined before it, each after the later ones it names.
         auto aliases = std::multimap<std::string, const ir_declaration*>{};
         auto nested_types = std::multimap<std::string, const ir_declaration*>{};
+        auto functions = std::multimap<std::string, const ir_declaration*>{};
         for (const auto& member : declaration.members) {
+            if (member.kind == declaration_kind::function) functions.emplace(member.name, &member);
             if (!member.alias.empty() && (member.kind == declaration_kind::type ||
                                           member.kind == declaration_kind::object) &&
                 !is_alias_defined_out_of_line(declaration, member)) {
@@ -4713,6 +4716,10 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
                 }
                 for (auto [entry, last] = nested_types.equal_range(name); entry != last; ++entry) {
                     if (head_names_nested(*entry->second)) self(self, *entry->second);
+                }
+                if (member.kind != declaration_kind::object || member.alias.empty()) continue;
+                for (auto [entry, last] = functions.equal_range(name); entry != last; ++entry) {
+                    self(self, *entry->second);
                 }
             }
             auto complete = complete_type_names(member, declaration.name);
