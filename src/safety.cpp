@@ -1089,8 +1089,12 @@ auto linear_type_of(const scope_entry& entry, const analysis_context& context)
 // What the let-else name `entry` refers into, by the name its value leads
 // with: an object the function owns (a temporary, a local, or a `copy`,
 // `move` or `forward` parameter), a const one (an `in` parameter, `this`
-// included), or another the function does not own.
+// included), or another the function does not own, such as a dereferenced
+// pointer's. A local that refers into another object, a let-else name, a
+// condition binding or a reference, refers into what that object is.
 enum class let_else_referent : std::uint8_t { owned, constant, borrowed };
+
+auto bound_name(const scope_model::entry& entry, const scope_model& scopes) -> std::string_view;
 
 auto let_else_referent_of(const scope_entry& entry, const scope_model& scopes)
     -> let_else_referent {
@@ -1102,9 +1106,17 @@ auto let_else_referent_of(const scope_entry& entry, const scope_model& scopes)
            (value->kind == expression_kind::group && value->children.size() == 1)) {
         value = &value->children.front();
     }
+    if (value->kind == expression_kind::postfix) return let_else_referent::borrowed;
     if (value->kind != expression_kind::name) return let_else_referent::owned;
-    const auto name = tree.tokens[value->first].text;
+    auto name = tree.tokens[value->first].text;
     const auto* found = scopes.lookup(name, scopes.at(declaring));
+    for (const auto* from = &entry; found != nullptr && found != from &&
+             found->kind == scope_model::entry_kind::object &&
+             found->declared_parameter == nullptr && found->declaring_statement != nullptr &&
+             !found->is_static_or_alias && !(name = bound_name(*found, scopes)).empty();) {
+        from = found;
+        found = scopes.lookup(name, scopes.at(*found->declaring_statement));
+    }
     if (found == nullptr) {
         return name == "this" ? let_else_referent::borrowed : let_else_referent::owned;
     }
@@ -1230,8 +1242,6 @@ auto report_copy_capture(const parsed_expression& capture, source_span at,
             "recurses; capture its members instead, as '" + std::string{name} + ".member$'"});
     }
 }
-
-auto bound_name(const scope_model::entry& entry, const scope_model& scopes) -> std::string_view;
 
 // The uses in `text` of the locals of `state` its mentions name at `point`,
 // in declaration order. With `initializer`, the text initializes a value, as

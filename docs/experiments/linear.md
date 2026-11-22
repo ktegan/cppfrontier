@@ -200,8 +200,11 @@ lcopy.cpp2:4:5: error: a @linear type cannot be copied: operator= must take 'mov
   let-else name is followed only when its value is a temporary or is led
   by a local or a `copy`, `move` or `forward` parameter: one into an
   `in`, `inout` or `out` parameter (range `for` parameters and `this`
-  included), a member or a namespace object views a value the function
-  does not own.
+  included), a member, a namespace object or a dereferenced pointer `p*`
+  views a value the function does not own. A local that refers into
+  another object, a let-else name, a condition binding or a reference, is
+  followed to that object, so `c := r as T else` for an
+  `r: cpp1_ref<const V> = v` into an `in` parameter `v` views it.
 - Consumption is a whole argument for a `copy`, `move` or `forward`
   parameter of a function of this translation unit (including `this` of a
   UFCS call) whose name no Cpp1 line or directive holds, a whole initializer or capture, `return x;` or `move x`.
