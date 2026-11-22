@@ -1,0 +1,11 @@
+make member
+member 6 18
+make given
+given' 5 15
+drop given'
+drop 
+drop member
+4 x
+4 5
+2 6
+01

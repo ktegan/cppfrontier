@@ -490,6 +490,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   `c = (x);`, in a constructor or its default initializer. Upstream
   initializes its helper base as an aggregate from the value, which is too
   many initializers or no conversion.
+- A type template may declare a data member before a base: its helper base
+  is a template of the type's parameters. Upstream declares the helper
+  outside the template, where the member's type cannot name them.
 - A `@union` alternative, a typed temporary `:T = (x)` and a `-> forward`
   return may have any Cpp2 type, such as `*const char` or a function
   pointer. Upstream's `@union` cannot parse its `sizeof(*const char)`, its

@@ -4744,12 +4744,15 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             // the helper's own.
             if (!member.base_helper.empty()) {
                 const auto compared = std::ranges::any_of(declaration.members, is_defaulted_comparison);
-                helpers += "struct " + member.base_helper + " { " +
+                const auto helper = std::string_view{member.base_helper}.substr(
+                    0, member.base_helper.find('<'));
+                helpers += render_template_prefix(declaration, scopes, false) + "struct " +
+                    std::string{helper} + " { " +
                     render_cpp1_type_declaration(member.type, render_name(member.name)) +
                     (member.body.empty() || has_constructor ? "" : " " +
                         render_declared_initializer(member.body, member.type,
                                                     expression_options)) +
-                    (compared ? "; auto operator<=>(" + member.base_helper +
+                    (compared ? "; auto operator<=>(" + std::string{helper} +
                                     " const&) const = default; };\n"
                               : "; };\n");
                 bases += (bases.empty() ? " : public " : ", public ") + member.base_helper;

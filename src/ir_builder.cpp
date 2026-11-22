@@ -512,12 +512,22 @@ auto build_ir(const ast& tree, ir_program program, std::vector<std::string> temp
                         !previous.base_helper.empty()) {
                         continue;
                     }
-                    if (!output.template_parameters.empty()) {
-                        error("data-member-before-base", "a data member declared before a base "
-                              "type is not supported in a template");
-                        break;
+                    // A template's helper is a template of the same parameters,
+                    // with the Cpp1 names of unnamed ones.
+                    auto arguments = std::string{};
+                    for (std::size_t index = 0; index < output.template_parameters.size();
+                         ++index) {
+                        const auto& parameter = output.template_parameters[index];
+                        arguments += (arguments.empty() ? "<" : ", ") +
+                            (parameter.name.empty()
+                                 ? "UnnamedTemplateParam" + std::to_string(index + 1) +
+                                       (output.scope == declaration_scope::type_scope
+                                            ? "_" + output.name : std::string{})
+                                 : parameter.name) +
+                            (parameter.is_variadic ? "..." : "");
                     }
-                    previous.base_helper = output.name + "_" + previous.name + "_as_base";
+                    previous.base_helper = output.name + "_" + previous.name + "_as_base" +
+                        (arguments.empty() ? "" : arguments + ">");
                 }
                 continue;
             }
