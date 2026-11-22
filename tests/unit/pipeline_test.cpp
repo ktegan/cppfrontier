@@ -1738,16 +1738,17 @@ TEST_CASE("deduced declarations use :== outside functions", "[pipeline][declarat
     const auto result = cppfrontier::translator{}.translate_source(
         "x: int = 5;\n"
         "y :== 7;\n"
-        "z :== (1, 2);\n"
         "main: () -> int = { return x + y - (12 as i32); }\n");
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
     CHECK(result.cpp1.find("int x {5};") != std::string::npos);
     CHECK(result.cpp1.find("inline constexpr auto y = 7;") != std::string::npos);
-    // A list is never the comma operator.
-    CHECK(result.cpp1.find("inline constexpr auto z {1, 2};") != std::string::npos);
     CHECK(result.cpp1.find("cpp2::impl::as_<cpp2::i32, 12>()") != std::string::npos);
+    // A list has no type to deduce from.
+    const auto list = cppfrontier::translator{}.translate_source("z :== (1, 2);\n");
+    CHECK(std::any_of(list.diagnostics.begin(), list.diagnostics.end(),
+        [](const auto& diagnostic) { return diagnostic.code == "deduced-list"; }));
 }
 
 TEST_CASE("a namespace-scope object needs a declared type unless it is a constant",

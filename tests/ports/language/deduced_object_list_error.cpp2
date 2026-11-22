@@ -1,0 +1,21 @@
+// Source: objects.md: a list `(a, b)` or `()` initializes an object of a known
+// type. A list has no type of its own, so an object, alias, parameter or
+// statement parameter whose type is deduced cannot be initialized by one; a
+// declared type takes it. Upstream emits `auto b {};` or `auto c {1, 2};`,
+// which do not compile.
+// expect-error: (13,20): error: a list '(...)' has no type to deduce the type of 'b' from - declare its type, as 'b: T = (...)'
+// expect-error: (14,12): error: a list '(...)' has no type to deduce the type of 'c' from
+// expect-error: (15,11): error: a list '(...)' has no type to deduce the type of 'd' from - declare its type, as 'd: T == (...)'
+// expect-error: (16,16): error: a list '(...)' has no type to deduce the type of 'i' from
+// expect-error: (18,12): error: a list '(...)' has no type to deduce the type of 'x' from
+// expect-error: (19,39): error: a list '(...)' has no type to deduce the type of 't' from
+f: () = {
+    a := (1); b := ();
+    c: _ = (1, 2);
+    d :== ((3, 4));
+    (copy i := (1, 2)) { }
+}
+g: (x: _ = ()) = { }
+h: <Ts...: type> (xs...: Ts) = { t := (xs...); s := (xs + ...); }
+N: namespace = { v :== (5); }
+main: () = { }

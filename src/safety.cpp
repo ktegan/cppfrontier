@@ -5773,6 +5773,53 @@ auto check_capture_scopes(const ir_program& program, const scope_model& scopes,
     });
 }
 
+// Rejects an object, parameter or statement parameter whose deduced type
+// would be deduced from a list.
+auto check_deduced_lists(const ir_program& program, std::vector<diagnostic>& diagnostics)
+    -> void {
+    const auto check = [&](const type_id& type, const parsed_expression& value,
+                           std::string_view name, source_span span, bool alias = false) {
+        if (!type.is_wildcard() || value.empty() || !is_returned_list(value)) return;
+        const auto named = name.empty() ? std::string{"_"} : std::string{name};
+        diagnostics.push_back({"deduced-list", diagnostic_severity::error,
+            token_span(value, 0, span),
+            "a list '(...)' has no type to deduce the type of '" + named + "' from - declare "
+            "its type, as '" + named + ": T " + (alias ? "==" : "=") + " (...)'"});
+    };
+    ir_detail::visit_declarations(program.declarations,
+        [&](const ir_declaration& declaration) {
+            if (declaration.is_generated) return;
+            if (declaration.kind == declaration_kind::object) {
+                if (declaration.alias.empty()) {
+                    check(declaration.type, declaration.body, declaration.name,
+                          declaration.span);
+                }
+                else if (declaration.type.is_wildcard()) {
+                    check(declaration.type, parsed_expression{declaration.alias},
+                          declaration.name, declaration.span, true);
+                }
+            }
+            for (const auto& parameter : declaration.parameters) {
+                check(parameter.type, parameter.default_value, parameter.name,
+                      parameter.name_span);
+            }
+        },
+        [&](const statement& value) {
+            if (const auto* form = std::get_if<statement::declaration_form>(&value.form);
+                form != nullptr && form->declaration &&
+                form->declaration->kind == declaration_kind::object) {
+                const auto& data = *form->declaration;
+                check(data.type, data.initializer, data.name, value.span, data.is_alias);
+            }
+            if (const auto* block = std::get_if<statement::block_form>(&value.form)) {
+                for (const auto& parameter : block->parameters) {
+                    check(parameter.value.type, parameter.initializer, parameter.value.name,
+                          parameter.value.name_span);
+                }
+            }
+        });
+}
+
 // Rejects a local without an initializer whose type is visibly a reference,
 // which must be bound where it is declared, or that is `static`, which is
 // initialized once, where its declaration first runs, and an `out` parameter
@@ -5868,6 +5915,7 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
     check_own_initializers(program, scopes, diagnostics);
     check_capture_scopes(program, scopes, types, diagnostics);
     check_deferred_references(program, scopes, diagnostics);
+    check_deduced_lists(program, diagnostics);
     check_member_reads(program, scopes, diagnostics);
     check_namespace_object_reads(program, scopes, diagnostics);
     check_namespace_names(program, scopes, diagnostics);

@@ -1003,7 +1003,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `f: () -> _ = (1, 2);`, `f: () = ();` and `return (xs...);` there are
   `deduced-return-list`. Upstream emits the comma operator `return 1, 2;`,
   `return ;` for `f: () = ();`, and `return xs...;`, which does not
-  compile.
+  compile. Likewise an object, alias, parameter or statement parameter whose
+  type is deduced cannot be initialized by a list: `b := ();` and
+  `g: (x: _ = ())` are `deduced-list`. Upstream emits `auto b {};` and
+  `auto const& x = {}`, which do not compile.
 - A loop's `next` clause is one expression, so `next (a += 1, b++)` is
   `next-clause-list`; upstream emits the Cpp1 comma operator. Experiment
   `next-list` runs each item in order.

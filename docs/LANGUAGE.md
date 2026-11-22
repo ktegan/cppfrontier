@@ -907,6 +907,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`-> _`, `-> forward _`, or none with an expression body) cannot return
   one: `f: () -> _ = (1, 2);` and `return ();` there are
   `deduced-return-list`. A declared return type, `-> T`, takes it.
+  Likewise an object, alias, parameter or statement parameter whose type
+  is deduced cannot be initialized by one: `b := ();`, `c: _ = (1, 2);`,
+  `g: (x: _ = ())` and `(copy i := (1, 2))` are `deduced-list`.
 - **Assignment is a statement**, never a value: `a = b = 3`, `x := a = 3`,
   `x := (b = 3)` and `g(a = 3)` are `chained-assignment`, and an `if`,
   `while` or `do` condition is never an assignment
