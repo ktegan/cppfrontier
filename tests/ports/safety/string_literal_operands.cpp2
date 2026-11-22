@@ -1,6 +1,7 @@
 // Source: safety.md "Pointer arithmetic": a string literal joined with a
 // std::string, indexed, or interpolated is no pointer arithmetic, nor is a
-// literal beside an operand of class or unknown type.
+// literal beside an operand of class or unknown type, or one converted with
+// `as`.
 #include <iostream>
 #include <string>
 
@@ -16,6 +17,7 @@ main: () = {
     e := s + 'c' + "abc";
     f := "abc" + s;
     g := s + "abc";
-    std::cout << a << " " << b << " " << c << " " << d << " " << e << " " << f << " " << g << " "
+    h := "#" + n as std::string;
+    std::cout << a << " " << b << " " << c << " " << d << " " << e << " " << f << " " << g << " " << h << " "
               << tail(std::string("t")) << " " << "((s + \"!\"))$" << "\n";
 }

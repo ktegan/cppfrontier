@@ -3311,6 +3311,7 @@ private:
         const auto next = text(index + 1);
         if (next == "." || next == ".." || next == "(" || next == "[" || next == "::" ||
             next == "$" || next == "++" || next == "--" || next == "->" || next == "<" ||
+            next == "as" || next == "is" ||
             (index > 0 && (text(index - 1) == "." || text(index - 1) == ".." ||
                            text(index - 1) == "::"))) {
             return false;
