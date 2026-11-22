@@ -360,7 +360,9 @@ entry here is the reference for its exact rules and implementation.
   follows each value of a `@linear` type of this translation unit (without
   needing that experiment): a local, binding or non-`in` parameter whose
   type is known to be that type, as for `use-after-move`, including a range
-  `for` parameter over a `std::vector<T>`. A `move`, `copy` or `forward`
+  `for` parameter over a `std::vector<T>`, and a let-else name whose value
+  is a temporary or is led by a local or a `copy`, `move` or `forward`
+  parameter. A `move`, `copy` or `forward`
   parameter must be consumed exactly once. A value is consumed only by being a whole
   argument for a `copy`, `move` or `forward` parameter of a function of this
   translation unit (including `this` of a UFCS call `x.f()`, and the first

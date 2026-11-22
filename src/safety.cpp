@@ -1086,6 +1086,41 @@ auto linear_type_of(const scope_entry& entry, const analysis_context& context)
     return found != nullptr && context.linear_types->contains(found->symbol) ? found : nullptr;
 }
 
+// What the let-else name `entry` refers into, by the name its value leads
+// with: an object the function owns (a temporary, a local, or a `copy`,
+// `move` or `forward` parameter), a const one (an `in` parameter, `this`
+// included), or another the function does not own.
+enum class let_else_referent : std::uint8_t { owned, constant, borrowed };
+
+auto let_else_referent_of(const scope_entry& entry, const scope_model& scopes)
+    -> let_else_referent {
+    const auto& declaring = *entry.declaring_statement;
+    const auto& tree = let_else_initializer(declaring)->tree();
+    const auto* value = &tree.root.children.front().children[0];
+    while (value->kind == expression_kind::member || value->kind == expression_kind::subscript ||
+           (value->kind == expression_kind::postfix && tree.tokens[value->op].text != "*") ||
+           (value->kind == expression_kind::group && value->children.size() == 1)) {
+        value = &value->children.front();
+    }
+    if (value->kind != expression_kind::name) return let_else_referent::owned;
+    const auto name = tree.tokens[value->first].text;
+    const auto* found = scopes.lookup(name, scopes.at(declaring));
+    if (found == nullptr) {
+        return name == "this" ? let_else_referent::borrowed : let_else_referent::owned;
+    }
+    if (const auto* parameter = found->declared_parameter) {
+        if (is_this_parameter(*parameter) || parameter->passing == passing_style::in) {
+            return let_else_referent::constant;
+        }
+        return parameter->passing == passing_style::inout ||
+                parameter->passing == passing_style::out
+            ? let_else_referent::borrowed : let_else_referent::owned;
+    }
+    return found->kind == scope_model::entry_kind::object &&
+            found->declaring_statement != nullptr && !found->is_static_or_alias
+        ? let_else_referent::owned : let_else_referent::borrowed;
+}
+
 // Declares the local or parameter `entry` at loop depth `loop_depth`. The
 // moves are followed of one that owns its value or is an `inout` or `out`
 // parameter, when its type is known: under `use-after-move` unless it is a
@@ -1114,10 +1149,19 @@ auto declare(analysis_state& state, const scope_entry& entry, int loop_depth,
         (destructuring != nullptr && destructuring->is_let_else);
     local.named_return = declaration != nullptr && declaration->is_named_return;
     local.returned = local.named_return || (parameter != nullptr && !initialized);
-    // An `in` parameter is a const reference, which a move copies.
+    // An `in` parameter is a const reference, which a move copies; so is a
+    // let-else name into a const value. Only a let-else name into an owned
+    // value must be consumed.
     const auto passing = parameter != nullptr ? parameter->passing : passing_style::move;
-    if (entry.is_static_or_alias || passing == passing_style::in) return local;
-    if (!local.named_return) local.linear_type = linear_type_of(entry, context);
+    const auto referent = local.refers ? let_else_referent_of(entry, context.scopes)
+                                       : let_else_referent::owned;
+    if (entry.is_static_or_alias || passing == passing_style::in ||
+        referent == let_else_referent::constant) {
+        return local;
+    }
+    if (!local.named_return && referent == let_else_referent::owned) {
+        local.linear_type = linear_type_of(entry, context);
+    }
     local.borrowed = passing == passing_style::inout || passing == passing_style::out;
     const auto type = context.callees.types().type_of(entry);
     local.tracks_moves = local.linear_type != nullptr ||
