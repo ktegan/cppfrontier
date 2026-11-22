@@ -1,0 +1,12 @@
+// Source: lexer edges. A declaration whose name holds a non-ASCII character
+// is still a Cpp2 declaration, also at the start of a line in a mixed file,
+// so its character is reported rather than the line being passed to Cpp1.
+// expect-error: non_ascii_name_error.cpp2(9,1): error: unexpected character 'π' - outside literals and comments, Cpp2 code is ASCII
+// expect-error: non_ascii_name_error.cpp2(10,4): error: unexpected character 'é' - outside literals and comments, Cpp2 code is ASCII
+// expect-error: non_ascii_name_error.cpp2(11,3): error: unexpected character 'ï' - outside literals and comments, Cpp2 code is ASCII
+#include <iostream>
+int cpp1() { return 1; }
+π: double = 3.14;
+café: () -> int = 1;
+naïve::f: () = { }
+main: () = { std::cout << cpp1() << "\n"; }

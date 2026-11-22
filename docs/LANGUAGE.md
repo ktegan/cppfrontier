@@ -917,6 +917,12 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   its close, and a joined `>>` is one token, so `x < y >> 1` and
   `f(a < b, c >> 1)` shift, and `std::vector<std::vector<int>> + 1` closes
   two lists; write `v<int> > 0`, not `v<int>>0`.
+- **Template arguments.** A template argument list after a name makes
+  `a<b>(c)` a call of `a<b>` with `c`. An object
+  that is not a variable template, a parameter or a statement parameter is no
+  template, so template arguments after its name, plain or qualified and other
+  than a member name after `.`, are `object-template-arguments`, where Cpp1
+  would read `(a < b) > (c)`.
 - **Postfix `*`, `&` and `~`.** After an operand, `*` and `&` are binary
   when the next token begins an operand (a name, literal, `(`, `::`, `!`, or
   the `:` of a typed value or function expression)
@@ -946,7 +952,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   which an operand or argument is not (`comma-operator`). `xs...[i]` indexes
   the pack. `move xs...` and `forward xs...` pass each element so.
 - **A fold has its own parentheses**, also as the only argument of a call:
-  `f(xs + ...)` is `fold-argument`; write `f((xs + ...))`. Each operand is
+  `f(xs + ...)`, `return xs + ...;` and `pre(xs && ...)` are
+  `fold-parentheses`; write `f((xs + ...))`. Each operand is
   a prefix expression, possibly with `is` or `as`, as in Cpp1:
   `(xs > 0 && ...)` is `fold-operand`; write `((xs > 0) && ...)`.
 - **Arithmetic on an address.** `x&` is a pointer, so `x& + 1`, `1 + x&`,
@@ -1035,7 +1042,8 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   UFCS calls and `0..<n` a range. A sign continues a number only after its exponent, `e`
   in a decimal literal and `p` in a hexadecimal one, so `0x1e+2` is
   `0x1e + 2`, as upstream reads it. A `0x` or `0b` prefix must be followed
-  by a digit of its base: `0x;` and `0b2` are errors.
+  by a digit of its base, or `0x` by a `.` and one, as in `0x.8p0`: `0x;`,
+  `0x.p0` and `0b2` are errors.
 - **Character literals** hold exactly one character or escape sequence, so
   `'ab'`, `'\\n'` and `''` are errors; Cpp1 gives a multi-character literal
   an implementation-defined `int` value. An unprefixed or `u8` literal holds

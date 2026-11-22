@@ -296,12 +296,13 @@ auto split_type_closes(token_list& tokens) -> void {
 }
 
 // What is wrong with the number `text`, or empty: a `0x` or `0b` prefix must
-// be followed by a digit of its base.
+// be followed by a digit of its base, or for `0x` by `.` and one, `0x.8p0`.
 auto number_problem(std::string_view text) -> std::string {
     if (text.size() < 2 || text[0] != '0') return {};
     const auto base = static_cast<char>(std::tolower(static_cast<unsigned char>(text[1])));
     if (base != 'x' && base != 'b') return {};
-    const auto digit = text.size() > 2 ? text[2] : '\0';
+    const auto first = base == 'x' && text.size() > 2 && text[2] == '.' ? std::size_t{3} : 2;
+    const auto digit = text.size() > first ? text[first] : '\0';
     if (base == 'x' ? std::isxdigit(static_cast<unsigned char>(digit)) != 0
                     : digit == '0' || digit == '1') {
         return {};

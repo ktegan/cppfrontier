@@ -1,0 +1,27 @@
+// Source: expressions.md and LANGUAGE.md "Template arguments": a '<' after a
+// name begins a template argument list only when a '>' closes it and no
+// operand follows the '>', and '&&' or '||' between them ends it, so
+// comparisons beside template-ids, '>>' closing two lists, a comparison in
+// parentheses as an argument and comments inside a list all read as written.
+#include <iostream>
+#include <limits>
+#include <map>
+#include <type_traits>
+#include <vector>
+pick: <B: bool> () -> int = { if B { return 1; } return 0; }
+half: <N: int> () -> int = N;
+X: <T> type = { public v: T = (); }
+main: () = {
+    a := 1; b := 3; c := 2; y := 2;
+    std::cout << pick<(1 > 2)>() << pick<(2 > 1)>() << half<(9 >> 1)>() << "\n";
+    std::cout << (a < b && b > c) << (a < b || c > (b)) << (a < 10 && y > -1) << "\n";
+    x: X<std::vector<X<int>>> = ();
+    m: std::map</* key */ int, std::vector<int> /* value */> = ();
+    m[1] = (3, 4);
+    std::cout << x.v.ssize() << m[1].ssize() << std::is_same_v<X<int>, X<int>> << "\n";
+    if std::numeric_limits<int>::max() > a && a < std::numeric_limits<int>::max() {
+        std::cout << "bounded\n";
+    }
+    while a < b && y > 0 next a++ { std::cout << a; }
+    std::cout << " " << (std::is_same_v<int, int> || a > 3) << (a < b == c > b) << "\n";
+}

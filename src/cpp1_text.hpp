@@ -58,6 +58,7 @@ auto for_each_word(std::string_view text, const Function& function) -> void {
 // literal and `p` in a hexadecimal one, so `0x1e+2` is `0x1e + 2`.
 inline auto pp_number_end(std::string_view text, std::size_t position) -> std::size_t {
     const auto hexadecimal = text.substr(position, 2) == "0x" || text.substr(position, 2) == "0X";
+    const auto start = position;
     ++position;
     while (position < text.size()) {
         const auto value = text[position];
@@ -72,9 +73,12 @@ inline auto pp_number_end(std::string_view text, std::size_t position) -> std::s
         else if (value == '\'' && is_identifier_continue(next)) {
             position += 2;
         }
-        else if (value == '.' && next != '.' && next != '_' &&
-                 !std::isalpha(static_cast<unsigned char>(next)) &&
-                 text.substr(position + 1, 2) != "::") {
+        // `0x.8p0` and `0x.ap0`: a `.` right after `0x` begins a hexadecimal
+        // fraction, since `0x` alone is no number.
+        else if (value == '.' && ((hexadecimal && position == start + 2) ||
+                                  (next != '.' && next != '_' &&
+                                   !std::isalpha(static_cast<unsigned char>(next)) &&
+                                   text.substr(position + 1, 2) != "::"))) {
             ++position;
         }
         else {
