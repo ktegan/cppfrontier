@@ -340,7 +340,9 @@ entry here is the reference for its exact rules and implementation.
   the name is assigned again (`x = ...`, `out x`) is `use-after-move` when
   every path moved it and `use-after-maybe-move` when some path did, reported
   once per move; a name moved and mentioned again in one statement is
-  `use-after-move`, since the order of evaluation is unspecified. A loop is
+  `use-after-move`, since the order of evaluation is unspecified. A mention
+  of a let-else name, a condition binding or a local of a type visibly a
+  reference reads the local it refers into. A loop is
   analyzed again from the join of the states reaching it and its next
   iteration: a use found there of a move made inside the loop is
   `move-in-loop`, and after the loop the name may have been moved; a move
@@ -360,7 +362,9 @@ entry here is the reference for its exact rules and implementation.
   follows each value of a `@linear` type of this translation unit (without
   needing that experiment): a local, binding or non-`in` parameter whose
   type is known to be that type, as for `use-after-move`, including a range
-  `for` parameter over a `std::vector<T>`. A `move`, `copy` or `forward`
+  `for` parameter over a `std::vector<T>`, and a let-else name whose value
+  is a temporary or is led by a local or a `copy`, `move` or `forward`
+  parameter. A `move`, `copy` or `forward`
   parameter must be consumed exactly once. A value is consumed only by being a whole
   argument for a `copy`, `move` or `forward` parameter of a function of this
   translation unit (including `this` of a UFCS call `x.f()`, and the first
@@ -385,7 +389,8 @@ entry here is the reference for its exact rules and implementation.
   qualified, and a function expression's captures in its body; distinct parts `x.a` and `x.b` of an object are disjoint. A
   statement or range parameter, a let-else name, a pattern test's binding or
   a local that refers to an object is that object, or an element of it that
-  overlaps all of it, and a use of a name an inspect alternative binds is a
+  overlaps all of it; one that a for-comprehension initializes is an
+  element of its range; and a use of a name an inspect alternative binds is a
   use of its subject. A mention is any outside a compile-time context (`sizeof`, `decltype`, template
   arguments), including captures and string interpolations. The receiver of
   a member or UFCS call, `x.f()`, `(x).f()` or the implicit `this` of

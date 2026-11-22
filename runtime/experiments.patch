@@ -234,7 +234,7 @@
      else if constexpr( !requires { as<C>(CPP2_FORWARD(x)); } ) {
          static_assert(
              program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
-@@ -3253,6 +3401,36 @@
+@@ -3253,6 +3401,42 @@
      }
  }
  
@@ -245,6 +245,12 @@
 +template< typename C, typename X >
 +    requires requires (X& x) { as<C>(x); }
 +constexpr auto bound_value( X& x ) -> decltype(auto) {
++#ifdef CPP2_NO_RTTI
++    static_assert(
++        !is_polymorphic_downcast_v<C, X>,
++        "'as' cannot check a downcast with -fno-rtti, which disables dynamic_cast - if you're sure you want this, use `unchecked_cast<T>()` to explicitly force the cast"
++        );
++#endif
 +    return as<C>(x);
 +}
 +

@@ -515,7 +515,8 @@ private:
     // statement or range parameter, which refers to its initializer's object
     // or an element of its range, a statement parameter or local whose type
     // is visibly a reference, or a let-else name or a pattern test's binding,
-    // which refers into the value it tests.
+    // which refers into the value it tests. A statement parameter or local
+    // initialized by a for-comprehension is an element of its range.
     [[nodiscard]] auto referent(const scope_entry& value) const -> std::optional<referred_text> {
         const auto* parameter = value.declared_parameter;
         const auto refers = [&](const cppfrontier::parameter& found, scope_point point) {
@@ -530,6 +531,9 @@ private:
             for (const auto& found : form->parameters) {
                 if (&found.value != parameter) continue;
                 const auto point = scopes_.at(found);
+                if (const auto* range = comprehension_range(found.initializer)) {
+                    return referred_text{&found.initializer, point, false, range};
+                }
                 if (constructs_from_list(found) || !refers(found.value, point)) return std::nullopt;
                 return referred_text{&found.initializer, point};
             }
@@ -560,11 +564,34 @@ private:
         if (form == nullptr || !form->declaration) return std::nullopt;
         const auto& data = *form->declaration;
         const auto point = scopes_.at(*value.declaring_statement);
-        if (data.kind != declaration_kind::object || data.is_alias || data.initializer.empty() ||
-            !is_reference_type(data.type, scopes_, point)) {
+        if (data.kind != declaration_kind::object || data.is_alias || data.initializer.empty()) {
             return std::nullopt;
         }
+        if (const auto* range = comprehension_range(data.initializer)) {
+            return referred_text{&data.initializer, point, false, range};
+        }
+        if (!is_reference_type(data.type, scopes_, point)) return std::nullopt;
         return referred_text{&data.initializer, point};
+    }
+
+    // The range of `text` when it is a for-comprehension, a view whose
+    // elements are those of the range, through a range that is itself one;
+    // else null.
+    [[nodiscard]] static auto comprehension_range(const parsed_expression& text)
+        -> const expression* {
+        const auto ungrouped = [](const expression* value) {
+            while (value != nullptr && value->kind == expression_kind::group &&
+                   value->children.size() == 1) {
+                value = &value->children.front();
+            }
+            return value;
+        };
+        const auto* range = ungrouped(whole_expression(text.tree()));
+        if (range == nullptr || range->kind != expression_kind::comprehension) return nullptr;
+        while (range->kind == expression_kind::comprehension) {
+            range = ungrouped(&range->children.front());
+        }
+        return range;
     }
 
     // The object a name, member path or subscript path binds as a whole.

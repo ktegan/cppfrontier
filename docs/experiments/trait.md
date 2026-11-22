@@ -259,7 +259,7 @@ Diagnostics:
   `std::vector<Shape>`. A constraint `_ is Shape` and a value `Shape<T>`
   are not types.
 - `impl-arguments`: `@impl` without arguments, or with more than two.
-- `impl-not-trait`: the first argument of `@impl` does not name a trait.
+- `impl-not-trait`: the first argument of `@impl` does not name a trait of this translation unit (a header's trait is not known).
 - `impl-template-type`: `@impl` on a template type or a type in a template.
 - `impl-external-member`: an `@impl<Trait, Type>` marker type with members.
 
