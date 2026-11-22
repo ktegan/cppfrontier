@@ -280,8 +280,9 @@ auto parameter_unused_prefix(const parameter& value) -> std::string_view {
 }
 
 // Adds the identifiers in `tokens` and their interpolations to `names`, except
-// member names as in `x.name`; with `roots`, only the first part of a qualified
-// name, `a` of `a::b`.
+// member names as in `x.name` other than the `f` of a UFCS call `x.f()` or
+// `x.f<T>()`, which may call a free function; with `roots`, only the first
+// part of a qualified name, `a` of `a::b`.
 auto add_identifiers(const std::vector<expression_token>& tokens, std::set<std::string>& names,
                      bool roots = false) -> void {
     for (auto index = std::size_t{0}; index < tokens.size(); ++index) {
@@ -291,7 +292,12 @@ auto add_identifiers(const std::vector<expression_token>& tokens, std::set<std::
             }
         }
         if (tokens[index].kind != expression_token_kind::identifier) continue;
-        if (index > 0 && (tokens[index - 1].text == "." || tokens[index - 1].text == "..")) continue;
+        if (index > 0 && (tokens[index - 1].text == ".." ||
+                          (tokens[index - 1].text == "." &&
+                           (index + 1 == tokens.size() ||
+                            (tokens[index + 1].text != "(" && tokens[index + 1].text != "<"))))) {
+            continue;
+        }
         auto text = std::string_view{tokens[index].text};
         if (roots) {
             if (text.starts_with("::")) text.remove_prefix(2);
