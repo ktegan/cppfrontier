@@ -4114,6 +4114,23 @@ auto render_named_return_structs_defined_after(const ir_declaration& type,
     }
 }
 
+// `type` with each bare `name`, which in a class template names its own
+// specialization, as `specialization`.
+auto with_template_arguments(type_id type, std::string_view name, const type_id& specialization)
+    -> type_id {
+    if (type.kind == type_kind::name && type.components.size() == 1 && !type.is_global &&
+        type.components.front().identifier == name && !type.components.front().has_arguments) {
+        return specialization;
+    }
+    for (auto& child : type.children) child = with_template_arguments(child, name, specialization);
+    for (auto& component : type.components) {
+        for (auto& argument : component.arguments) {
+            argument = with_template_arguments(argument, name, specialization);
+        }
+    }
+    return type;
+}
+
 // In `definition` mode, `qualifier` names the member's type, as in `X::`.
 auto render_declaration_without_postfix(const ir_declaration& declaration,
                                         lowering_options expression_options,
@@ -4758,14 +4775,17 @@ auto render_declaration_without_postfix(const ir_declaration& declaration,
             // the helper's own.
             if (!member.base_helper.empty()) {
                 const auto compared = std::ranges::any_of(declaration.members, is_defaulted_comparison);
-                const auto helper = std::string_view{member.base_helper}.substr(
-                    0, member.base_helper.find('<'));
+                const auto arguments = member.base_helper.find('<');
+                const auto helper = std::string_view{member.base_helper}.substr(0, arguments);
+                // Outside a template its bare name names no specialization.
+                const auto type = arguments == std::string::npos ? member.type
+                    : with_template_arguments(member.type, declaration.name,
+                          parse_type(declaration.name + member.base_helper.substr(arguments)));
                 helpers += render_template_prefix(declaration, scopes, false) + "struct " +
                     std::string{helper} + " { " +
-                    render_cpp1_type_declaration(member.type, render_name(member.name)) +
+                    render_cpp1_type_declaration(type, render_name(member.name)) +
                     (member.body.empty() || has_constructor ? "" : " " +
-                        render_declared_initializer(member.body, member.type,
-                                                    expression_options)) +
+                        render_declared_initializer(member.body, type, expression_options)) +
                     (compared ? "; auto operator<=>(" + std::string{helper} +
                                     " const&) const = default; };\n"
                               : "; };\n");
