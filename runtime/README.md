@@ -7,7 +7,7 @@ change the runtime too; the others are this project's own. `cpp2try.h` holds
 the `try-operator` experiment's `cpp2::try_hold` and `cpp2::try_failure`
 (docs/EXPERIMENTS.md), included when lowering hoists a `?` operand.
 
-Differences from upstream in `cpp2util.h`. The first twenty-three are collected in
+Differences from upstream in `cpp2util.h`. The first twenty-four are collected in
 `upstream.patch` for submission upstream, the rest in `experiments.patch`;
 `tools/runtime-patches.sh` checks that the patches reproduce the headers:
 
@@ -133,6 +133,12 @@ Differences from upstream in `cpp2util.h`. The first twenty-three are collected 
   that is a `T` or of a class derived from `T`, as `braced` does, so
   `unique.new<std::vector<std::any>>(v)` copies `v`; upstream's `T{x}` makes
   a one-element vector.
+- With `CPP2_NO_RTTI` (`-fno-rtti`), `x is T` for a `std::any` tests
+  `std::any_cast`, which needs no RTTI, and a dynamic downcast reports a
+  type-safety violation: of a pointer, `pb as *D`, it is then null, and of
+  an object, `b as D`, the program aborts. Upstream's `is` reads
+  `std::any::type()`, its pointer downcast is a static assertion and its
+  object downcast returns `nullptr`, so none of them compiles.
 - `CPP2_SOURCE_LOCATION_NONE_AS` passes an empty location to `as_`, which
   lowering emits for an `as` in a `requires` clause or a type: Clang cannot
   mangle the default `std::source_location::current()` in a template's

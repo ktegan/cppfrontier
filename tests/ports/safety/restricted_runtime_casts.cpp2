@@ -1,0 +1,31 @@
+// Source: upstream's -fno-rtti and -fno-exceptions help, "using 'as' for
+// '*'/'std::any' will assert" and "failed 'as' for 'variant' will assert":
+// without RTTI, `is` and `as` for `std::any` work, a dynamic downcast of a
+// pointer or a test of a polymorphic object reports a type-safety violation,
+// and without exceptions a failed `as` reports one and exits with status 1.
+// Upstream's `a is int` and `b as *D` do not compile with -fno-rtti.
+// flags: -fno-rtti -fno-exceptions
+// exit: 1
+base: @polymorphic_base type = { }
+derived: type = { this: base = (); }
+main: () = {
+    cpp2::type_safety.set_handler(:(msg: *const char, copy _: std::source_location) = {
+        // The message up to the thrown type, which compilers spell differently.
+        text: std::string_view = msg;
+        std::cout << "violation: " << text.substr(0, text.find(" - ")) << "\n";
+    });
+    a: std::any = std::string("text");
+    std::cout << (a is std::string) << (a is int) << (a is const std::string) << (a is void) << "\n";
+    std::cout << (a as std::string) << "\n";
+    v: std::variant<int, std::string> = 3;
+    std::cout << (v is int) << (v as int) << "\n";
+    o: std::optional<int> = 4;
+    std::cout << (o is int) << (o as int) << "\n";
+    d: derived = ();
+    b: *base = d&;
+    p := b as *derived;
+    std::cout << (p == nullptr) << "\n";
+    std::cout << (b* is derived) << "\n";
+    std::cout << (a as int) << "\n";
+    std::cout << "not reached\n";
+}

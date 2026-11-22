@@ -16,7 +16,8 @@ that the documentation is enough to write correct code.
 - `// link: x.tu.cpp2` names another translation unit beside the port, which
   is translated with the port's flags, with the headers it includes, and
   linked into the program. A `.tu.cpp2` file is not a port of its own.
-- `// flags: ...` adds translator flags. Each of `flags`, `cxx-std` and `exit`
+- `// flags: ...` adds translator flags; `-fno-exceptions` and `-fno-rtti`
+  are also passed to the compiler. Each of `flags`, `cxx-std` and `exit`
   may appear once. `experiments/` holds the ports of
   opt-in experiments, each with `// flags: -experiment=name`
   (`docs/EXPERIMENTS.md`); `<name>_default.cpp2` is the program without

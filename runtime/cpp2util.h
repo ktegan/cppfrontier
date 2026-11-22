@@ -1361,10 +1361,15 @@ inline auto Uncaught_exceptions() -> int {
 }
 
 template<typename T>
-constexpr auto Dynamic_cast( [[maybe_unused]] auto&& x ) -> decltype(auto) {
+constexpr auto Dynamic_cast( [[maybe_unused]] auto&& x ) -> T {
 #ifdef CPP2_NO_RTTI
     type_safety.report_violation( "'as' dynamic casting is disabled with -fno-rtti" );
-    return nullptr;
+    if constexpr (std::is_pointer_v<T>) {
+        return nullptr;
+    }
+    else {
+        std::abort();
+    }
 #else
     return dynamic_cast<T>(CPP2_FORWARD(x));
 #endif
@@ -1983,7 +1988,11 @@ constexpr auto is_dynamic_pointer_downcast_v =
     std::is_pointer_v<To>
     && std::is_pointer_v<From>
     && std::is_base_of_v<std::remove_cv_t<std::remove_pointer_t<From>>, std::remove_cv_t<std::remove_pointer_t<To>>>
+#ifdef CPP2_NO_RTTI
+    && std::is_polymorphic_v<std::remove_cv_t<std::remove_pointer_t<From>>>
+#else
     && requires (From f) { dynamic_cast<To>(f); }
+#endif
     ;
 
 template <typename... Ts>
@@ -2319,7 +2328,11 @@ constexpr auto is( X const& x ) -> bool{
     if (!x.has_value()) {
         return std::is_same_v<T,empty>;
     }
-    return x.type() == Typeid<T>(); 
+    //  An `any` holds only objects, and `any_cast` needs no RTTI
+    if constexpr (std::is_object_v<std::remove_cvref_t<T>>) {
+        return std::any_cast<std::remove_cvref_t<T>>(&x) != nullptr;
+    }
+    return false;
 }
 
 //  is Value
