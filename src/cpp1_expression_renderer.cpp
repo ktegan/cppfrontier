@@ -3014,9 +3014,12 @@ auto value_initializes_through_braced(const type_id& type,
                                       const expression& value, const scope_model* scopes,
                                       scope_point point) -> bool {
     if (initializes_through_braced(type, tokens, value, scopes, point)) return true;
-    if (is_list_group(tokens, value) || is_literal_value(tokens, value, scopes, point)) {
-        return false;
-    }
+    return !is_list_group(tokens, value) && !is_literal_value(tokens, value, scopes, point) &&
+        may_be_reference_type(type, scopes, point);
+}
+
+auto may_be_reference_type(const type_id& type, const scope_model* scopes, scope_point point)
+    -> bool {
     const auto* core = &type;
     while (core->kind == type_kind::constant && !core->children.empty()) {
         core = &core->children.front();

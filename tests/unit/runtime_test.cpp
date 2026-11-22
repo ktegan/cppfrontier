@@ -1191,3 +1191,25 @@ TEST_CASE("an as with no conversion, or narrowing to a class with a value_type, 
         CHECK(compiled.output.find("inconsistent deduction") == std::string::npos);
     }
 }
+
+TEST_CASE("a literal returned to a type parameter that is a reference says it would dangle",
+          "[runtime][returns][hunt]") {
+    const auto compiler = std::string{CPPFRONTIER_GXX};
+    if (compiler.empty()) SKIP("g++ is unavailable");
+    const auto scratch = test_support::scratch_directory("cppfrontier-return-constant-reference");
+    std::filesystem::create_directories(scratch);
+    const auto translated = cppfrontier::translator{}.translate_source(
+        "one: <T> () -> T = (1);\n"
+        "main: () = { x := one<cpp1_ref<const int>>(); std::cout << x; }\n");
+    REQUIRE_FALSE(translated.has_errors());
+    const auto cpp1_path = scratch / "return_constant_reference.cpp";
+    test_support::write_file(cpp1_path, translated.cpp1);
+    const auto compiled = test_support::run_process({compiler, "-std=c++23", "-fsyntax-only",
+        "-I", CPPFRONTIER_RUNTIME_INCLUDE, cpp1_path.string()}, scratch,
+        std::chrono::seconds{60});
+    INFO("compiler output: " << compiled.output);
+    REQUIRE_FALSE(compiled.timed_out);
+    CHECK(compiled.exit_status != 0);
+    CHECK(compiled.output.find("a reference initialized from a temporary would dangle") !=
+          std::string::npos);
+}

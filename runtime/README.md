@@ -7,7 +7,7 @@ change the runtime too; the others are this project's own. `cpp2try.h` holds
 the `try-operator` experiment's `cpp2::try_hold` and `cpp2::try_failure`
 (docs/EXPERIMENTS.md), included when lowering hoists a `?` operand.
 
-Differences from upstream in `cpp2util.h`. The first twenty-five are collected in
+Differences from upstream in `cpp2util.h`. The first twenty-six are collected in
 `upstream.patch` for submission upstream, the rest in `experiments.patch`;
 `tools/runtime-patches.sh` checks that the patches reproduce the headers:
 
@@ -129,6 +129,9 @@ Differences from upstream in `cpp2util.h`. The first twenty-five are collected i
   making a one-element vector, while narrowing stays rejected and an explicit
   constructor may be called. A reference `T` binds `x`, an lvalue reference
   only an lvalue, as GCC's `T{x}` does not.
+- `braced_constant<T>{x}` returns a constant `x` as a `T` that may be a
+  reference: a reference binds `x` as `braced<T>(x)` does, and another `T`
+  is `T{x}`, so a constant that fits narrows, as `braced`'s does not.
 - `unique.new<T>(x)` and `shared.new<T>(x)` construct `T(x)` from one value
   that is a `T` or of a class derived from `T`, as `braced` does, so
   `unique.new<std::vector<std::any>>(v)` copies `v`; upstream's `T{x}` makes
