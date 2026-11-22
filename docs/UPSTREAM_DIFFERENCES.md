@@ -1322,7 +1322,8 @@ these differences.
 - An `@ordered` type, or one of its variants or `@value` forms, that writes
   an `operator<=>` only from another type also gets the defaulted memberwise
   one from `that`, so its objects compare with each other, as
-  metafunctions.md says. Upstream generates none when any `operator<=>` is
+  metafunctions.md says. A parameter that names the type itself, qualified
+  (`o: N::T`) or through an alias, is from `that`. Upstream generates none when any `operator<=>` is
   written.
 - An `operator<=>` from `that` without a body gives a defaulted `operator==`
   also in a type that writes an `operator==` from another type, as types.md

@@ -3,6 +3,8 @@
 // Exercises: an @ordered, @value or @weakly_ordered type that writes an
 // operator<=> only from another type also gets the defaulted memberwise one
 // from `that`, so its objects compare with each other; upstream generates none.
+// One whose parameter names the type itself, qualified or through an alias,
+// is from `that`, so no second one is generated.
 #include <iostream>
 
 Q: @ordered type = {
@@ -21,6 +23,21 @@ W: @weakly_ordered type = {
     operator=: (out this, a: int) = { x = a; }
     operator<=>: (this, o: int) -> std::weak_ordering = x <=> o;
 }
+N: namespace = {
+    X: @ordered <T> type = {
+        public n: T = 0;
+        operator<=>: (this, o: N::X<T>) -> std::strong_ordering = n <=> o.n;
+    }
+    B: @weakly_ordered type = {
+        public n: int = 0;
+        operator<=>: (this, o: ::N::B) -> std::weak_ordering = n <=> o.n;
+    }
+}
+Al: type == C;
+C: @ordered type = {
+    public n: int = 0;
+    operator<=>: (this, o: Al) -> std::strong_ordering = n <=> o.n;
+}
 main: () = {
     q: Q = 5;
     std::cout << (q < 6) << (6 < q) << (q == Q(5)) << (q < Q(6)) << (q != Q(5)) << "\n";
@@ -28,4 +45,6 @@ main: () = {
     std::cout << (v < 6) << (v == 5) << (v == V(5)) << (V(4) < v) << "\n";
     w: W = 5;
     std::cout << (w < W(6)) << (w == W(5)) << (w > 2) << "\n";
+    x: N::X<int> = (); b: N::B = (); c: C = ();
+    std::cout << (x < x) << (x == x) << (b <= b) << (b == b) << (c < c) << (c != c) << "\n";
 }
