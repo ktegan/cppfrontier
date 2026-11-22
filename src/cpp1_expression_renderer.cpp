@@ -2666,6 +2666,12 @@ lazy_objects_scope::~lazy_objects_scope() { current_lazy_objects = previous_; }
 
 runtime_checks_scope::runtime_checks_scope(runtime_checks checks)
     : checks_{checks}, previous_{current_runtime_checks} {
+    if (previous_ != nullptr) {
+        checks_.division_by_zero = checks_.division_by_zero && previous_->division_by_zero;
+        checks_.subscripts = checks_.subscripts && previous_->subscripts;
+        checks_.null_dereference = checks_.null_dereference && previous_->null_dereference;
+        checks_.comparisons = checks_.comparisons && previous_->comparisons;
+    }
     current_runtime_checks = &checks_;
 }
 

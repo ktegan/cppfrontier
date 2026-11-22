@@ -204,9 +204,10 @@ struct runtime_checks final {
     bool comparisons = true;
 };
 
-// Makes `checks` the runtime checks of every expression rendered on this
-// thread while it lives, in any position, as for `lazy_objects_scope`.
-// Lowering one program creates one.
+// Makes `checks`, and those of the enclosing scope, the runtime checks of
+// every expression rendered on this thread while it lives, in any position,
+// as for `lazy_objects_scope`. Lowering one program creates one, and an
+// `unsafe` block (experiment `unsafe`) one without checks.
 class runtime_checks_scope final {
 public:
     explicit runtime_checks_scope(runtime_checks checks);

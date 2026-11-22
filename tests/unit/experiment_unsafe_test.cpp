@@ -84,6 +84,29 @@ TEST_CASE("an unsafe block turns off what the -no-*-checks flags do, for everyth
     CHECK(has_diagnostic(checked, "mixed-sign-comparison", 5));
 }
 
+TEST_CASE("an unsafe block omits the checks of default arguments and template arguments",
+          "[experiments][unsafe][hunt]") {
+    const auto result = translate(
+        "#include <array>\n"
+        "a: std::array<int, 3> = (1, 2, 3);\n"
+        "f: () -> int = {\n"
+        "    unsafe {\n"
+        "        l := :(x: int = a[1] / a[0]) -> int = x;\n"
+        "        m := :<N: int = 4 / 2> () -> int = N;\n"
+        "        b: std::array<int, a.size()> = ();\n"
+        "        return l() + m() + b[0];\n"
+        "    }\n"
+        "}\n"
+        "g: (x: int = a[1] / a[0]) -> int = x;\n");
+    for (const auto& issue : result.diagnostics) INFO(issue.message);
+    REQUIRE_FALSE(result.has_errors());
+    INFO(result.cpp1);
+    CHECK(result.cpp1.find("x = a[1] / a[0]) -> int { return x; }") != std::string::npos);
+    CHECK(result.cpp1.find("<int N = 4 / 2>") != std::string::npos);
+    // Outside the block, the default argument is checked.
+    CHECK(result.cpp1.find("x = CPP2_ASSERT_IN_BOUNDS_LITERAL(a, 1) / ") != std::string::npos);
+}
+
 TEST_CASE("nested unsafe blocks and checks after the block", "[experiments][unsafe]") {
     const auto result = translate(
         "g: (i: int) -> int = {\n"

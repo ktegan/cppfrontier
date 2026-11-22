@@ -2237,6 +2237,7 @@ auto render_statement_text(const statement& statement, line_text& output, int de
         output += indent + "{ // unsafe\n";
         auto block_options = expression_options;
         disable_runtime_checks(block_options);
+        const auto unchecked = runtime_checks_scope{{false, false, false, false}};
         for (const auto& nested : form.body) {
             render_statement(*nested, output, depth + 1, block_options, loop);
         }
@@ -8663,12 +8664,13 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             enclosing != nullptr && is_function_expression_name(enclosing->name)) {
             lambda_options.integer_captures = integer_captures_in(integer_captures_in, *enclosing);
         }
-        if (ir_detail::inside_any(unsafe_blocks, lambda.span)) {
-            disable_runtime_checks(lambda_options);
-        }
+        const auto unsafe = ir_detail::inside_any(unsafe_blocks, lambda.span);
+        if (unsafe) disable_runtime_checks(lambda_options);
         // Captures outside any function body, or in a default argument, are nonlocal.
         lambda_options.nonlocal = enclosing_function(lambda) == nullptr ||
             in_default_argument(lambda);
+        const auto checks = runtime_checks_scope{
+            unsafe ? runtime_checks{false, false, false, false} : runtime_checks{}};
         return rendered_lambda{render_function_expression(lambda, *expression, lambda_options,
                                                           captures_this(lambda)),
                                lambda.span.end.line - lambda.span.begin.line};
