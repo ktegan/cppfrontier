@@ -3389,6 +3389,12 @@ constexpr auto as_() -> decltype(auto)
 template< typename C, typename X >
     requires requires (X& x) { as<C>(x); }
 constexpr auto bound_value( X& x ) -> decltype(auto) {
+#ifdef CPP2_NO_RTTI
+    static_assert(
+        !is_polymorphic_downcast_v<C, X>,
+        "'as' cannot check a downcast with -fno-rtti, which disables dynamic_cast - if you're sure you want this, use `unchecked_cast<T>()` to explicitly force the cast"
+        );
+#endif
     return as<C>(x);
 }
 
