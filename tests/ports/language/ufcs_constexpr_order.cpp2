@@ -1,0 +1,26 @@
+// Source: hello-world.md "Order-independent by default" with expressions.md
+// (UFCS).
+// Exercises: a signature that evaluates a later `==` function through UFCS,
+// `3.sq()`, `n.N::twice()` or `2.scaled<3>()`, in a parameter or return
+// type, a default argument and a template parameter's default, as one that
+// calls it as `sq(3)` does; the function's definition moves ahead of that
+// use. Upstream emits the signatures first, so neither compiles there.
+#include <array>
+#include <iostream>
+
+f: (a: std::array<int, 3.sq()>) -> std::array<int, 2.N::twice()> = {
+    r: std::array<int, 2.N::twice()> = ();
+    r[0] = a.ssize();
+    return r;
+}
+g: (k: int = 2.scaled<3>()) -> int = k;
+B: <M: int = 2.sq()> type = { public a: std::array<int, M> = (); }
+sq: (x: int) -> int == x * x;
+scaled: <K: int> (x: int) -> int == x * K;
+N: namespace = {
+    twice: (x: int) -> int == x * 2;
+}
+main: () = {
+    a: std::array<int, 9> = ();
+    std::cout << f(a)[0] << f(a).size() << " " << g() << " " << B<>().a.size() << "\n";
+}
