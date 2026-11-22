@@ -93,6 +93,15 @@ TEST_CASE("CLI writes the default output in the current directory", "[cli]") {
           std::string::npos);
 }
 
+TEST_CASE("CLI rejects a directory as its input", "[cli][hunt]") {
+    const auto scratch = cli_scratch{};
+    std::filesystem::create_directory(scratch.directory / "dir.cpp2");
+    const auto result = run_cli(scratch, {"-cwd", scratch.directory.string(), "dir.cpp2"});
+    CHECK(result.exit_status == 1);
+    CHECK(result.output.find("dir.cpp2: error: file not found: dir.cpp2") != std::string::npos);
+    CHECK_FALSE(std::filesystem::exists(scratch.directory / "dir.cpp"));
+}
+
 TEST_CASE("CLI rejects two inputs with the same output path", "[cli][review]") {
     const auto scratch = cli_scratch{};
     for (const auto* directory : {"1", "2"}) {
