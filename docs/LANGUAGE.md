@@ -82,7 +82,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   rejected. Declaration order does not matter: a `==` constant or object
   named by a signature or member initializer earlier in its namespace, also
   in a string interpolation, is declared before that use, with the later constants and constexpr functions
-  it names. A constexpr function named there, also an operator function
+  it names. Here and wherever the order asks what a declaration names, a name
+  that refers to one of its own parameters, template parameters or locals,
+  those of the statements and function expressions in it included, names
+  nothing else, so `f: (k: int) -> int == k + 1;` does not name a constant
+  `k`. A constexpr function named there, also an operator function
   named as `a.operator+(b)`, or an operator function whose
   operator token is used there (`*` for `operator*`, also `!=` for
   `operator==` and each relation for `operator<=>`, and a range `for` for
@@ -190,7 +194,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   namespace alias or a namespace that a Cpp1 line after the leading lines
   may declare, and a Cpp1 `using namespace M;` line, apply from where they
   appear, and a declaration after one, in its namespace or one enclosing
-  it, that moves ahead of an earlier use moves it ahead first. In a function
+  it, that moves ahead of an earlier use moves it ahead first, after the
+  namespace aliases it names; a Cpp1 line outside Cpp1 brackets stays and
+  a copy of its directive moves, unless the line is in a conditional or
+  push region that does not hold the declaration, which then stays after it. In a function
   body a using-directive applies from where it appears to the end of its
   block, as in Cpp1. A using-declaration of another name, `using M::T;`, named
   earlier in its namespace is declared before that use, as a constant is; a
@@ -286,7 +293,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
 - **Types and functions.** A name cannot declare both a type (or type
   alias) and a function or object in one scope, a namespace across its
   blocks or a type (`type-and-function`, at the later one), since in Cpp1 the
-  function or object hides the type. Overloaded functions, and a type and a
+  function or object hides the type. A using-declaration there declares its
+  name too: one that names a Cpp2 type where the scope also declares a
+  function or object of that name, or the reverse, directly or by an earlier
+  using-declaration, is `type-and-function` at the using-declaration.
+  Overloaded functions, and a type and a
   function or object with one name in different scopes, are accepted.
 - **Templates.** Metafunctions come before template parameters, and a
   trailing comma in `<...>` is dropped, as in every list; any other empty

@@ -441,7 +441,7 @@ translation test alone does not establish compatibility.
   aliases lower to `constexpr`; namespace-scope object aliases lower to
   `inline constexpr`; namespace-scope type aliases preserve template
   parameters. Function-local type aliases lower to `using`; a function-local
-  template alias is left to the Cpp1 compiler, which rejects it. Type-scope
+  template alias is `local-template`, as Cpp1 has none. Type-scope
   object aliases are `static constexpr` members; one whose type names its enclosing type or one of its
   nested types is declared `static const` and defined right after its outermost type, or after all type
   definitions when that type defines a constexpr function late or the alias names a
