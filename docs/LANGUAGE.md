@@ -194,7 +194,10 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   namespace alias or a namespace that a Cpp1 line after the leading lines
   may declare, and a Cpp1 `using namespace M;` line, apply from where they
   appear, and a declaration after one, in its namespace or one enclosing
-  it, that moves ahead of an earlier use moves it ahead first. In a function
+  it, that moves ahead of an earlier use moves it ahead first, after the
+  namespace aliases it names; a Cpp1 line outside Cpp1 brackets stays and
+  a copy of its directive moves, unless the line is in a conditional or
+  push region that does not hold the declaration, which then stays after it. In a function
   body a using-directive applies from where it appears to the end of its
   block, as in Cpp1. A using-declaration of another name, `using M::T;`, named
   earlier in its namespace is declared before that use, as a constant is; a

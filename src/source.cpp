@@ -392,6 +392,7 @@ auto categorize_lines(std::string_view text, const experiment_set& experiments)
         }
         const auto in_later_branch = std::any_of(later_branches.begin(), later_branches.end(),
             [](const conditional& value) { return value.later; });
+        const auto nested = category == source_category::cpp1 && cpp1_depth != 0;
         if (category == source_category::cpp1) {
             // A closer that matches no opener leaves the depth at 0.
             cpp1_depth += scanned.depth_delta - std::min(0, cpp1_depth + scanned.lowest_depth);
@@ -432,7 +433,8 @@ auto categorize_lines(std::string_view text, const experiment_set& experiments)
             }
         }
         lines.push_back({std::string{line}, category, in_later_branch, spliced_from_previous,
-                         static_cast<std::uint32_t>(scanned.has_code() ? scanned.first_code : 0)});
+                         static_cast<std::uint32_t>(scanned.has_code() ? scanned.first_code : 0),
+                         nested});
     }
 
     if (text.empty()) lines.push_back({});

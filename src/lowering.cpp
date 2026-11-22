@@ -5595,6 +5595,9 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
     // alias, names.
     auto directive_line = std::numeric_limits<std::uint32_t>::max();
     auto directive_namespaces = std::set<std::string>{};
+    // The Cpp1 `using namespace n;` lines outside Cpp1 brackets, in order,
+    // with their directives.
+    auto cpp1_directive_lines = std::vector<std::pair<std::uint32_t, std::string>>{};
     const auto add_directive_namespace = [&](std::string_view target) {
         const auto separator = target.rfind("::");
         auto name = separator == std::string_view::npos ? target : target.substr(separator + 2);
@@ -5617,7 +5620,12 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
             directive_line = std::min(directive_line, static_cast<std::uint32_t>(index + 1));
             text.remove_prefix(blank + 9);
             text.remove_prefix(std::min(text.size(), text.find_first_not_of(" \t")));
-            add_directive_namespace(text.substr(0, text.find_first_of(" \t;")));
+            const auto target = text.substr(0, text.find_first_of(" \t;"));
+            add_directive_namespace(target);
+            if (!line.nested) {
+                cpp1_directive_lines.emplace_back(static_cast<std::uint32_t>(index + 1),
+                                                  "using namespace " + std::string{target} + ";");
+            }
         }
     }
     // The names that using-declarations declare, the namespace-scope
@@ -7691,8 +7699,26 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                 return false;
             }
             // A using-directive between the two, in a namespace enclosing the
-            // object, moves ahead first, since the names it may find are looked
-            // up after it.
+            // object, moves ahead first, after the namespace aliases it names,
+            // since the names it may find are looked up after it.
+            auto directives = std::vector<const named_object*>{};
+            // So does a copy of a Cpp1 `using namespace n;` line between them
+            // that is compiled with the object, unless a region that does not
+            // hold the object holds the line, which keeps the object in place.
+            auto cpp1_directives = std::vector<const std::string*>{};
+            for (const auto& [line, text] : cpp1_directive_lines) {
+                if (!file_scope || line <= user.span.begin.line || line >= object->span.begin.line ||
+                    excludes(line, object->span.begin.line)) {
+                    continue;
+                }
+                const auto& outer = chain_of(line);
+                const auto& inner = chain_of(object->span.begin.line);
+                if (outer.size() > inner.size() ||
+                    !std::equal(outer.begin(), outer.end(), inner.begin())) {
+                    return false;
+                }
+                cpp1_directives.push_back(&text);
+            }
             for (const auto& directive : entries.directives) {
                 const auto at = position(directive.object->span.begin);
                 const auto encloses = directive.path.size() <= entry.path.size() &&
@@ -7700,16 +7726,31 @@ auto emit_program(const ir_program& input, const scope_model& scopes, const sour
                         [](const auto* left, const auto* right) { return left->name == right->name; });
                 if (encloses && !moved_objects.contains(directive.object) &&
                     position(user.span.begin) < at && at < position(object->span.begin)) {
-                    auto text = line_text{};
-                    for (const auto* space : directive.path) {
-                        text += namespace_head(space->name) + " { ";
-                    }
-                    text.append(render(*directive.object));
-                    for (std::size_t level = 0; level < directive.path.size(); ++level) text += " }";
-                    emit(*directive.object, std::move(text));
-                    moved_objects.insert(directive.object);
+                    directives.push_back(&directive);
                 }
             }
+            for (const auto* directive : directives) {
+                const auto& target = directive->object->using_name;
+                const auto [first, last] = entries.objects.equal_range(target.substr(0, target.find("::")));
+                for (auto other = first; other != last; ++other) {
+                    const auto& alias = *other->second.object;
+                    if (alias.kind == declaration_kind::namespace_node && !alias.alias.empty() &&
+                        after_user(alias) && !self(self, other->second)) {
+                        return false;
+                    }
+                }
+            }
+            for (const auto* directive : directives) {
+                auto text = line_text{};
+                for (const auto* space : directive->path) {
+                    text += namespace_head(space->name) + " { ";
+                }
+                text.append(render(*directive->object));
+                for (std::size_t level = 0; level < directive->path.size(); ++level) text += " }";
+                emit(*directive->object, std::move(text));
+                moved_objects.insert(directive->object);
+            }
+            for (const auto* text : cpp1_directives) emit(*object, line_text{*text});
             auto wrapped = line_text{};
             // A function's named return struct is declared with it, unless that
             // declaration is emitted already.
