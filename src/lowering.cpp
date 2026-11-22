@@ -2694,8 +2694,11 @@ auto render_function_parameters(const ir_declaration& declaration, bool with_def
             type = "std::type_identity_t<" + render_cpp1_type(parsed_parameter.type) + ">";
         }
         // A constructor's type naming its class's template parameter is deduced
-        // by class template argument deduction.
-        if (parsed_parameter.passing == passing_style::in && !parsed_parameter.is_variadic &&
+        // by class template argument deduction. A pack of an enclosing class's
+        // pack is `in` as a single parameter is, so an override that names
+        // the elements has the same signature.
+        if (parsed_parameter.passing == passing_style::in &&
+            !is_typed_pack(declaration, parsed_parameter) &&
             !has_deduced_type(parsed_parameter.type) &&
             !is_dependent_parameter_type(declaration, parsed_parameter.type) &&
             !mentions_template_parameter(declaration.owner_template_parameters,

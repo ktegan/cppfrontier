@@ -84,7 +84,9 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   whose length is not one.
 - Another member function's pack of an enclosing class template's pack,
   `call: (virtual this, args...: Args)` in `<R, Args...> type` or a type
-  nested in it, is `Args const& ...args`, so it can be virtual. Upstream emits
+  nested in it, is `cpp2::impl::in<Args> ...args`, so it can be virtual, and
+  an override that names the elements, `call: (override this, a: int)`, has
+  its signature. Upstream emits
   `auto const& ...args`, a member template, which cannot.
 - A typed pack whose type names a template parameter that is not a pack,
   `f: <T> (x: T, xs...: T)`, or a pack only inside an expansion,
