@@ -563,7 +563,13 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
 - A local without an initializer whose type is visibly a reference,
   `r: cpp1_ref<int>;` or an alias of one, is `uninitialized-reference`: a
   reference is bound where it is declared. Upstream emits
-  `deferred_init<int&>`, which does not compile.
+  `deferred_init<int&>`, which does not compile. So is an `out` parameter of
+  such a type, `out r: cpp1_ref<int>`, for which upstream emits
+  `cpp2::impl::out<int&>`, which does not compile.
+- A `static` local without an initializer, `static x: int;`, is
+  `uninitialized-static`. Upstream emits a `static deferred_init<int>` that
+  its first assignment constructs on every call, which fails the
+  construction's contract check on the second call.
 - A `{` or `}` in a string interpolation's format specification, as in
   `"(x:{})$"`, is an error; upstream emits a format string that `std::format`
   rejects at run time.
@@ -998,7 +1004,10 @@ Cpp1 that the Cpp1 compiler rejects, and the item says so.
   `f: () -> _ = (1, 2);`, `f: () = ();` and `return (xs...);` there are
   `deduced-return-list`. Upstream emits the comma operator `return 1, 2;`,
   `return ;` for `f: () = ();`, and `return xs...;`, which does not
-  compile.
+  compile. Likewise an object, alias, parameter or statement parameter whose
+  type is deduced cannot be initialized by a list: `b := ();` and
+  `g: (x: _ = ())` are `deduced-list`. Upstream emits `auto b {};` and
+  `auto const& x = {}`, which do not compile.
 - A loop's `next` clause is one expression, so `next (a += 1, b++)` is
   `next-clause-list`; upstream emits the Cpp1 comma operator. Experiment
   `next-list` runs each item in order.

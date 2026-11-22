@@ -1613,12 +1613,20 @@ auto analyze_initialization(const statement& statement, const parsed_expression&
             }
         }
     }
-    // Deferred locals other than named return values are initialized in declaration order.
+    // The deferred locals of one block are initialized in declaration order,
+    // which their destruction reverses, and so are `out` parameters, which the
+    // caller owns; named return values are not ordered.
+    const auto ordered_together = [](const scope_entry& first_entry, const local_state& first,
+                                     const scope_entry& second_entry, const local_state& second) {
+        return !first.named_return && !second.named_return && first.returned == second.returned &&
+            first_entry.scope == second_entry.scope;
+    };
     for (auto index = std::size_t{0}; index < initialized.size(); ++index) {
         const auto* later = initialized[index];
         for (const auto* entry : state.locals.ordered_before(later->declaration.begin)) {
             auto& local = state.locals.edit(entry);
             if (std::find(initialized.begin(), initialized.end(), &local) != initialized.end() ||
+                !ordered_together(*entry, local, *initialized_entries[index], *later) ||
                 !names(context.scopes, entry, local, point)) {
                 continue;
             }
@@ -1636,7 +1644,8 @@ auto analyze_initialization(const statement& statement, const parsed_expression&
     };
     for (auto later = std::size_t{0}; later < initialized.size(); ++later) {
         for (auto earlier = std::size_t{0}; earlier < initialized.size(); ++earlier) {
-            if (initialized[earlier]->named_return || initialized[later]->named_return ||
+            if (!ordered_together(*initialized_entries[earlier], *initialized[earlier],
+                                  *initialized_entries[later], *initialized[later]) ||
                 !before(initialized[earlier]->declaration.begin,
                         initialized[later]->declaration.begin) ||
                 initialized_before(positions[earlier], positions[later])) {
@@ -2066,9 +2075,12 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
             close_scope(state, then_state, context);
             const auto else_state = analyze_branch(branch->else_body, otherwise, context,
                                                    loop_depth);
-            check_branch_initialization(state, then_state.leaves ? else_state : then_state,
-                                        else_state.leaves ? then_state : else_state,
-                                        statement.span, context.diagnostics);
+            // Branches that both leave meet at no join.
+            if (!then_state.leaves || !else_state.leaves) {
+                check_branch_initialization(state, then_state.leaves ? else_state : then_state,
+                                            else_state.leaves ? then_state : else_state,
+                                            statement.span, context.diagnostics);
+            }
             state = join(state, {&then_state, &else_state});
         }
         else if (statement.kind == statement_kind::expression ||
@@ -2081,7 +2093,13 @@ auto analyze_statements(const std::vector<std::unique_ptr<statement>>& statement
             // A path that throws, or calls a function that does not return,
             // needs no local initialized.
             if ((!tokens.empty() && tokens.front().text == "throw") ||
-                calls_no_return(text.tree(), context.callees.types().no_return_functions())) {
+                calls_no_return(text.tree(), context.callees.types().no_return_functions(),
+                                [&](std::string_view name) {
+                                    const auto* found = context.scopes.lookup(name, point);
+                                    return found != nullptr &&
+                                        context.scopes.resolve(*found)->kind !=
+                                            scope_model::entry_kind::using_name;
+                                })) {
                 state.leaves = true;
                 for (const auto* entry : state.locals.marked(local_map::not_initialized)) {
                     state.locals.edit(entry).initialization = initialization_state::initialized;
@@ -5755,11 +5773,73 @@ auto check_capture_scopes(const ir_program& program, const scope_model& scopes,
     });
 }
 
+// Rejects an object, parameter or statement parameter whose deduced type
+// would be deduced from a list.
+auto check_deduced_lists(const ir_program& program, std::vector<diagnostic>& diagnostics)
+    -> void {
+    const auto check = [&](const type_id& type, const parsed_expression& value,
+                           std::string_view name, source_span span, bool alias = false) {
+        if (!type.is_wildcard() || value.empty() || !is_returned_list(value)) return;
+        const auto named = name.empty() ? std::string{"_"} : std::string{name};
+        diagnostics.push_back({"deduced-list", diagnostic_severity::error,
+            token_span(value, 0, span),
+            "a list '(...)' has no type to deduce the type of '" + named + "' from - declare "
+            "its type, as '" + named + ": T " + (alias ? "==" : "=") + " (...)'"});
+    };
+    ir_detail::visit_declarations(program.declarations,
+        [&](const ir_declaration& declaration) {
+            if (declaration.is_generated) return;
+            if (declaration.kind == declaration_kind::object) {
+                if (declaration.alias.empty()) {
+                    check(declaration.type, declaration.body, declaration.name,
+                          declaration.span);
+                }
+                else if (declaration.type.is_wildcard()) {
+                    check(declaration.type, parsed_expression{declaration.alias},
+                          declaration.name, declaration.span, true);
+                }
+            }
+            for (const auto& parameter : declaration.parameters) {
+                check(parameter.type, parameter.default_value, parameter.name,
+                      parameter.name_span);
+            }
+        },
+        [&](const statement& value) {
+            if (const auto* form = std::get_if<statement::declaration_form>(&value.form);
+                form != nullptr && form->declaration &&
+                form->declaration->kind == declaration_kind::object) {
+                const auto& data = *form->declaration;
+                check(data.type, data.initializer, data.name, value.span, data.is_alias);
+            }
+            if (const auto* block = std::get_if<statement::block_form>(&value.form)) {
+                for (const auto& parameter : block->parameters) {
+                    check(parameter.value.type, parameter.initializer, parameter.value.name,
+                          parameter.value.name_span);
+                }
+            }
+        });
+}
+
 // Rejects a local without an initializer whose type is visibly a reference,
-// which must be bound where it is declared.
+// which must be bound where it is declared, or that is `static`, which is
+// initialized once, where its declaration first runs, and an `out` parameter
+// whose type is visibly a reference, which its function cannot bind.
 auto check_deferred_references(const ir_program& program, const scope_model& scopes,
                                std::vector<diagnostic>& diagnostics) -> void {
-    ir_detail::visit_declarations(program.declarations, [](const auto&) {},
+    ir_detail::visit_declarations(program.declarations,
+        [&](const ir_declaration& declaration) {
+            if (declaration.kind != declaration_kind::function) return;
+            for (const auto& parameter : declaration.parameters) {
+                if (parameter.passing == passing_style::out &&
+                    is_reference_type(parameter.type, scopes,
+                                      scopes.inside(declaration.symbol))) {
+                    diagnostics.push_back({"uninitialized-reference",
+                        diagnostic_severity::error, parameter.type.span,
+                        "'out' parameter '" + parameter.name + "' has a reference type, which "
+                        "its function cannot bind"});
+                }
+            }
+        },
         [&](const statement& value) {
             const auto* form = std::get_if<statement::declaration_form>(&value.form);
             if (form == nullptr || !form->declaration) return;
@@ -5770,6 +5850,12 @@ auto check_deferred_references(const ir_program& program, const scope_model& sco
                 diagnostics.push_back({"uninitialized-reference", diagnostic_severity::error,
                     value.span, "'" + data.name + "' has a reference type, so it must be "
                     "initialized where it is declared"});
+            }
+            else if (data.kind == declaration_kind::object && !data.is_alias &&
+                     data.initializer.empty() && data.is_static) {
+                diagnostics.push_back({"uninitialized-static", diagnostic_severity::error,
+                    value.span, "static local '" + data.name + "' must have an initializer, "
+                    "since it is initialized once, the first time its declaration runs"});
             }
         });
 }
@@ -5829,6 +5915,7 @@ auto analyze_safety(const ir_program& program, const scope_model& scopes,
     check_own_initializers(program, scopes, diagnostics);
     check_capture_scopes(program, scopes, types, diagnostics);
     check_deferred_references(program, scopes, diagnostics);
+    check_deduced_lists(program, diagnostics);
     check_member_reads(program, scopes, diagnostics);
     check_namespace_object_reads(program, scopes, diagnostics);
     check_namespace_names(program, scopes, diagnostics);

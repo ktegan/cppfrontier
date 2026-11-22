@@ -755,7 +755,10 @@ private:
                                "'" + name + "' already names a parameter or named return value");
                 return false;
             }
-            if (equals < end) value.initializer = parsed_expression{syntax_text(equals + 1, end)};
+            if (equals < end) {
+                value.initializer = context_.expression(syntax_text(equals + 1, end),
+                                                        token_at(equals + 1).span.begin);
+            }
             output.named_returns.push_back(std::move(value));
         }
         if (output.named_returns.empty()) {

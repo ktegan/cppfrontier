@@ -1738,16 +1738,17 @@ TEST_CASE("deduced declarations use :== outside functions", "[pipeline][declarat
     const auto result = cppfrontier::translator{}.translate_source(
         "x: int = 5;\n"
         "y :== 7;\n"
-        "z :== (1, 2);\n"
         "main: () -> int = { return x + y - (12 as i32); }\n");
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
     CHECK(result.cpp1.find("int x {5};") != std::string::npos);
     CHECK(result.cpp1.find("inline constexpr auto y = 7;") != std::string::npos);
-    // A list is never the comma operator.
-    CHECK(result.cpp1.find("inline constexpr auto z {1, 2};") != std::string::npos);
     CHECK(result.cpp1.find("cpp2::impl::as_<cpp2::i32, 12>()") != std::string::npos);
+    // A list has no type to deduce from.
+    const auto list = cppfrontier::translator{}.translate_source("z :== (1, 2);\n");
+    CHECK(std::any_of(list.diagnostics.begin(), list.diagnostics.end(),
+        [](const auto& diagnostic) { return diagnostic.code == "deduced-list"; }));
 }
 
 TEST_CASE("a namespace-scope object needs a declared type unless it is a constant",
@@ -3565,6 +3566,15 @@ TEST_CASE("deferred locals are initialized in declaration order", "[audit-gaps][
           std::string::npos);
     CHECK(message("main: () = { b: int; a: int; b = 1; a = 2; _ = a + b; }\n").empty());
     CHECK(message("f: () -> (x: int, y: int) = { y = 1; x = 2; }\n").empty());
+    // An out parameter is not ordered against a local or a named return value.
+    CHECK(message("f: (out o: int) -> (r: int) = { x: int; x = 1; r = x; o = r; }\n").empty());
+    CHECK(message("g: (out a: int, out b: int) = { a = 1; b = 2; }\n"
+                  "f: (out o: int) = { x: int; g(out x, out o); _ = x; }\n").empty());
+    // A local of a nested block, destroyed first, may be initialized first.
+    CHECK(message("f: (c: bool) = { a: int; if c { b: int; b = 1; _ = b; a = 1; } "
+                  "else { a = 2; } { d: int; d = 3; _ = d; } _ = a; }\n").empty());
+    CHECK(message("f: () = { a: int; { b: int; c: int; c = 1; b = 2; _ = b + c; } a = 1; _ = a; }\n")
+              .find("b must be initialized before c") != std::string::npos);
     CHECK(message("f: (out x: int, out y: int) = { x = 1; y = 2; }\n"
                   "main: () = { a: int; b: int; f(out a, out b); _ = a + b; }\n").empty());
     CHECK(message("k: (out x: int) -> int = { x = 3; return 5; }\n"

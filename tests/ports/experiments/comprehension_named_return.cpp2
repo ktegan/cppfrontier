@@ -1,0 +1,22 @@
+// Experiment comprehension (docs/EXPERIMENTS.md): a named return value's
+// default initializer is parsed with the enabled experiments, so it may be a
+// for-comprehension.
+// flags: -experiment=comprehension
+#include <iostream>
+#include <optional>
+#include <ranges>
+#include <vector>
+
+doubled: (xs: std::vector<int>) -> (r: std::vector<int> =
+    (for xs do (x) if x > 1 yield x * 2) | std::ranges::to<std::vector>(), n: std::size_t) = {
+    n = r.size();
+}
+
+next: (o: std::optional<int>) -> (r: std::optional<int> = for o do (x) yield x + 1) = { }
+
+main: () = {
+    d := doubled(:std::vector = (1, 2, 3));
+    for d.r do (e) { std::cout << e << " "; }
+    std::cout << d.n << "\n";
+    std::cout << next(4).value() << " " << next(std::nullopt).has_value() << "\n";
+}

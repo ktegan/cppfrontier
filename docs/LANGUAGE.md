@@ -809,7 +809,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `std::unreachable` and `cpp2::report_and_terminate`, also with a leading
   `::` or without the qualification (`abort()`, as `<cstdlib>` or a
   using-declaration declares it), and, by unqualified name, a
-  function that a Cpp1 line of the file declares `[[noreturn]]`. `main`
+  function that a Cpp1 line of the file declares `[[noreturn]]`, unless the
+  name as written finds a Cpp2 declaration other than a using-declaration,
+  such as a local `abort := :() = { };`. `main`
   returns 0, named return values are returned at the end, and an
   expression body always returns, so these are not checked
   (`missing_return`, `missing_return_error` ports).
@@ -906,6 +908,9 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`-> _`, `-> forward _`, or none with an expression body) cannot return
   one: `f: () -> _ = (1, 2);` and `return ();` there are
   `deduced-return-list`. A declared return type, `-> T`, takes it.
+  Likewise an object, alias, parameter or statement parameter whose type
+  is deduced cannot be initialized by one: `b := ();`, `c: _ = (1, 2);`,
+  `g: (x: _ = ())` and `(copy i := (1, 2))` are `deduced-list`.
 - **Assignment is a statement**, never a value: `a = b = 3`, `x := a = 3`,
   `x := (b = 3)` and `g(a = 3)` are `chained-assignment`, and an `if`,
   `while` or `do` condition is never an assignment
@@ -1422,7 +1427,19 @@ leaves open.
 - **Deferred references.** A local without an initializer whose type is
   visibly a reference, `cpp1_ref<T>`, `cpp1_rvalue_ref<T>` or an alias of this
   translation unit for one, is `uninitialized-reference`: a reference is
-  bound where it is declared.
+  bound where it is declared. So is an `out` parameter of such a type,
+  which its function cannot bind.
+- **Static locals.** A `static` local without an initializer, `static x: int;`,
+  is `uninitialized-static`: it is initialized once, the first time its
+  declaration runs (functions.md), so a later assignment would construct it
+  again on each call.
+- **Initialization order.** The deferred locals of one block are
+  initialized in declaration order (`initialization-order`), which their
+  destruction reverses, and so are `out` parameters among themselves. A local
+  of a nested block, which is destroyed first, may be initialized before one
+  of an enclosing block, and an `out` parameter, which the caller owns, and a
+  named return value are not ordered against a local or each other:
+  `f: (out o: int) -> (r: int) = { x: int; x = 1; r = x; o = r; }`.
 - **`out` arguments** initialize only where they are evaluated on every
   path, as an assignment does, in every expression, a returned value
   included; a `throw` ends a path. Every operand of a chain of `&&` is

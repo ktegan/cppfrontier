@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <functional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -22,9 +23,12 @@ inline constexpr auto no_return_functions = std::array<std::string_view, 7>{
 // Whether `text`, a statement's expression, is one call of a function that
 // does not return: one of `no_return_functions`, also as `::std::abort` or,
 // as a using-declaration or <cstdlib> declares it, `abort` or `::abort`, or
-// a function of `declared` by its unqualified name.
+// a function of `declared` by its unqualified name, unless `names_cpp2` says
+// the name as written names a declaration of the Cpp2 code, such as a local.
 inline auto calls_no_return(const expression_text& text,
-                            const std::set<std::string, std::less<>>& declared = {}) -> bool {
+                            const std::set<std::string, std::less<>>& declared = {},
+                            const std::function<bool(std::string_view)>& names_cpp2 = {})
+    -> bool {
     if (text.root.children.empty()) return false;
     const auto& node = text.root.children.front();
     if (node.kind != expression_kind::call || node.children.empty() ||
@@ -35,6 +39,7 @@ inline auto calls_no_return(const expression_text& text,
     if (callee.kind != expression_kind::name) return false;
     auto name = std::string{};
     for (auto at = callee.first; at < callee.last; ++at) name += text.tokens[at].text;
+    if (names_cpp2 && names_cpp2(name)) return false;
     if (name.starts_with("::")) name.erase(0, 2);
     const auto unqualified = name.substr(name.rfind(':') == std::string::npos
                                              ? 0 : name.rfind(':') + 1);
