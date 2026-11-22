@@ -1231,6 +1231,8 @@ auto report_copy_capture(const parsed_expression& capture, source_span at,
     }
 }
 
+auto bound_name(const scope_model::entry& entry, const scope_model& scopes) -> std::string_view;
+
 // The uses in `text` of the locals of `state` its mentions name at `point`,
 // in declaration order. With `initializer`, the text initializes a value, as
 // a capture `x$` initializes the capture. At `loop_depth`, a local declared
@@ -1268,6 +1270,19 @@ auto uses_of_locals(const parsed_expression& text, const analysis_state& state,
         locate_use(text.tree(), value.path.front(), use);
         if (value.capture == nullptr && value.path.size() >= 3) use.interpolated = &text;
         use.span = captured;
+        // A name that refers into a local, a let-else name, a condition
+        // binding or a reference, reads that local where it is used.
+        for (const auto* from = entry; from->declaring_statement != nullptr;) {
+            const auto name = bound_name(*from, context.scopes);
+            const auto* target = name.empty() ? nullptr
+                : context.scopes.lookup(name, context.scopes.at(*from->declaring_statement));
+            if (target == nullptr || target == from || !state.locals.contains(target)) break;
+            auto read = use;
+            read.role = mention_role::read;
+            read.passes = read.unmoved = false;
+            result[target].push_back(std::move(read));
+            from = target;
+        }
     }, &context.expressions);
     return result;
 }

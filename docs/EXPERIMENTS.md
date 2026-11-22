@@ -340,7 +340,9 @@ entry here is the reference for its exact rules and implementation.
   the name is assigned again (`x = ...`, `out x`) is `use-after-move` when
   every path moved it and `use-after-maybe-move` when some path did, reported
   once per move; a name moved and mentioned again in one statement is
-  `use-after-move`, since the order of evaluation is unspecified. A loop is
+  `use-after-move`, since the order of evaluation is unspecified. A mention
+  of a let-else name, a condition binding or a local of a type visibly a
+  reference reads the local it refers into. A loop is
   analyzed again from the join of the states reaching it and its next
   iteration: a use found there of a move made inside the loop is
   `move-in-loop`, and after the loop the name may have been moved; a move

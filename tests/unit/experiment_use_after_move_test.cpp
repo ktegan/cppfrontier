@@ -631,3 +631,34 @@ TEST_CASE("a moved name is reported at its mention in a capture or an interpolat
     REQUIRE(interpolated != nullptr);
     CHECK(interpolated->span.begin.column == 20);
 }
+
+TEST_CASE("a let-else name or a condition binding reads the local it refers into",
+          "[experiments][use-after-move][let-else][condition-bindings][hunt]") {
+    const auto result = translate(
+        "V: type == std::variant<int, std::string>;\n"                            // 1
+        "take: (move v: V) -> int = 0;\n"                                         // 2
+        "f: (copy v: V) = {\n"                                                    // 3
+        "    n := v as std::string else { return; }\n"                            // 4
+        "    _ = take(move v);\n"                                                 // 5
+        "    std::cout << n;\n"                                                   // 6
+        "}\n"
+        "g: (copy v: V, b: bool) = {\n"                                           // 8
+        "    if v is std::string as n {\n"                                        // 9
+        "        if b { _ = take(move v); }\n"                                    // 10
+        "        std::cout << n;\n"                                               // 11
+        "    }\n"
+        "}\n"
+        "h: (copy v: V) = {\n"                                                    // 14
+        "    n := v as std::string else { return; }\n"                            // 15
+        "    std::cout << n;\n"                                                   // 16
+        "    _ = take(move v);\n"                                                 // 17
+        "    m := (move n);\n"                                                    // 18
+        "}\n", true, {"let-else", "condition-bindings"});
+    const auto* moved = diagnostic_at(result, "use-after-move", 6);
+    REQUIRE(moved != nullptr);
+    CHECK(moved->message == "v was moved on line 5 and is used here");
+    CHECK(moved->span.begin.column == 18);
+    CHECK(has_diagnostic(result, "use-after-maybe-move", 11));
+    CHECK(has_diagnostic(result, "use-after-move", 18));
+    CHECK(count_of(result, "use-after") == 3);
+}
