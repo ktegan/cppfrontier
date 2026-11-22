@@ -702,8 +702,8 @@ template<typename CharT, typename matcher> class regular_expression
     public: [[nodiscard]] auto find_all(auto&& func, cpp2::impl::in<bview<CharT>> str) const& -> decltype(auto);
     public: [[nodiscard]] auto find_all(auto&& func, cpp2::impl::in<bview<CharT>> str, cpp2::impl::in<int> start) const& -> decltype(auto);
     public: [[nodiscard]] auto find_all(auto&& func, cpp2::impl::in<bview<CharT>> str, cpp2::impl::in<int> start, cpp2::impl::in<int> length) const& -> decltype(auto);
-    public: template<typename Iter> auto find_all(auto const& func, Iter const& start, Iter const& end) const& -> void;
-    private: template<typename Iter> auto find_all_from(auto const& func, Iter const& begin, Iter const& start, Iter const& end) const& -> void;
+    public: template<typename Iter> auto find_all(auto&& func, Iter const& start, Iter const& end) const& -> void;
+    private: template<typename Iter> auto find_all_from(auto&& func, Iter const& begin, Iter const& start, Iter const& end) const& -> void;
 
 #line 861 "cpp2regex.h2"
     public: [[nodiscard]] auto match(cpp2::impl::in<bview<CharT>> str) const& -> decltype(auto);
@@ -1432,9 +1432,9 @@ template<typename CharT, bool negate> [[nodiscard]] auto word_boundary_token_mat
 #line 832 "cpp2regex.h2"
     template <typename CharT, typename matcher> [[nodiscard]] auto regular_expression<CharT,matcher>::find_all(auto&& func, cpp2::impl::in<bview<CharT>> str, cpp2::impl::in<int> start, cpp2::impl::in<int> length) const& -> decltype(auto) { return find_all_from(CPP2_FORWARD(func), str.begin(), get_iter(str, start), get_iter(str, start, length));  }
 #line 833 "cpp2regex.h2"
-    template <typename CharT, typename matcher> template<typename Iter> auto regular_expression<CharT,matcher>::find_all(auto const& func, Iter const& start, Iter const& end) const& -> void { find_all_from(func, start, start, end); }
+    template <typename CharT, typename matcher> template<typename Iter> auto regular_expression<CharT,matcher>::find_all(auto&& func, Iter const& start, Iter const& end) const& -> void { find_all_from(func, start, start, end); }
 
-    template <typename CharT, typename matcher> template<typename Iter> auto regular_expression<CharT,matcher>::find_all_from(auto const& func, Iter const& begin, Iter const& start, Iter const& end) const& -> void
+    template <typename CharT, typename matcher> template<typename Iter> auto regular_expression<CharT,matcher>::find_all_from(auto&& func, Iter const& begin, Iter const& start, Iter const& end) const& -> void
     {
         auto sr {search_return<Iter>(begin, end)}; 
         auto cont {true}; 

@@ -210,6 +210,9 @@ matching rules and go with the matchers that
   end of the first match only, so there `a|ab` does not match `ab`.
 - `find_all` continues after an empty match, as Perl's //g: the next match may
   not be empty at the same position. Upstream stops at the first empty match.
+- `find_all` takes its function by forwarding reference and calls it as an
+  lvalue, so a `mutable` function expression, as one that changes a capture,
+  can be passed; upstream's takes it by `const&`, which cannot call one.
 - A `start` position is compared with `std::cmp_less`, so it may be signed;
   upstream's comparison rejects an `int`, so `find_all(f, str, start)` does
   not compile. `start` and `start + length` are clamped to the string, and a

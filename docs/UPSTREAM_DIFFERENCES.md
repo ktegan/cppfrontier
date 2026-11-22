@@ -1497,7 +1497,9 @@ these differences.
   string, as metafunctions.md says ("match the entire string"), so `a|ab`
   matches `ab` and `a+?` matches `aaa`; upstream takes the first match and
   fails when it ends earlier. `find_all` continues after an empty match, as
-  Perl's //g, where upstream stops at the first one, and a `start` may be a
+  Perl's //g, where upstream stops at the first one, it calls a function
+  expression that changes a capture, which upstream's `const&` parameter
+  cannot call, and a `start` may be a
   signed integer, which upstream's `search` and `match` reject, and its
   `find_all(f, str, start)` compiles for no `start`.
   `start` and `start + length` are clamped to the string, and a negative

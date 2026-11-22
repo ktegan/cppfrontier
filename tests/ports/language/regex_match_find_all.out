@@ -11,3 +11,4 @@ keep: 1-1 2-2 3-3
 empty or char: 0-0 0-1 1-1 1-2
 word: 0-0 2-2 3-3 5-5
 digits from 2: 2-3 3-3 4-4
+count: 4 4
