@@ -1986,6 +1986,16 @@ constexpr auto is_dynamic_pointer_downcast_v =
     && requires (From f) { dynamic_cast<To>(f); }
     ;
 
+//  A polymorphic class cast to a class derived from it, or a pointer to one
+//  cast to a pointer to a derived class, which 'as' checks with dynamic_cast
+template< typename To, typename From >
+constexpr auto is_polymorphic_downcast_v =
+    std::is_pointer_v<To> == std::is_pointer_v<From>
+    && std::is_polymorphic_v<std::remove_cv_t<std::remove_pointer_t<From>>>
+    && !std::is_same_v<std::remove_cv_t<std::remove_pointer_t<To>>, std::remove_cv_t<std::remove_pointer_t<From>>>
+    && std::is_base_of_v<std::remove_cv_t<std::remove_pointer_t<From>>, std::remove_cv_t<std::remove_pointer_t<To>>>
+    ;
+
 template <typename... Ts>
 constexpr auto program_violates_type_safety_guarantee = sizeof...(Ts) < 0;
 
@@ -3306,6 +3316,14 @@ constexpr auto as_( auto&& x CPP2_SOURCE_LOCATION_PARAM_WITH_DEFAULT_AS ) -> dec
             "'as' does not allow unsafe possibly-lossy narrowing conversions - if you're sure you want this, use 'unchecked_narrow<T>' to explicitly force the conversion and possibly lose information"
         );
     }
+#ifdef CPP2_NO_RTTI
+    else if constexpr (is_polymorphic_downcast_v<C, CPP2_TYPEOF(x)>) {
+        static_assert(
+            program_violates_type_safety_guarantee<C, CPP2_TYPEOF(x)>,
+            "'as' cannot check a downcast with -fno-rtti, which disables dynamic_cast - if you're sure you want this, use `unchecked_cast<T>()` to explicitly force the cast"
+            );
+    }
+#endif
     else if constexpr (
         is_unsafe_pointer_conversion_v<C, CPP2_TYPEOF(x)>
         && !is_dynamic_pointer_downcast_v<C, CPP2_TYPEOF(x)>
