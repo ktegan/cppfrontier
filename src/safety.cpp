@@ -5925,13 +5925,20 @@ auto check_capture_scopes(const ir_program& program, const scope_model& scopes,
     });
 }
 
-// Rejects an object, parameter or statement parameter whose deduced type
-// would be deduced from a list.
+// Rejects an object, parameter or statement parameter whose deduced type,
+// `_` or `const _`, would be deduced from a list.
 auto check_deduced_lists(const ir_program& program, std::vector<diagnostic>& diagnostics)
     -> void {
+    const auto deduced = [](const type_id& type) {
+        const auto* core = &type;
+        while (core->kind == type_kind::constant && !core->children.empty()) {
+            core = &core->children.front();
+        }
+        return core->is_wildcard();
+    };
     const auto check = [&](const type_id& type, const parsed_expression& value,
                            std::string_view name, source_span span, bool alias = false) {
-        if (!type.is_wildcard() || value.empty() || !is_returned_list(value)) return;
+        if (!deduced(type) || value.empty() || !is_returned_list(value)) return;
         const auto named = name.empty() ? std::string{"_"} : std::string{name};
         diagnostics.push_back({"deduced-list", diagnostic_severity::error,
             token_span(value, 0, span),
@@ -5946,7 +5953,7 @@ auto check_deduced_lists(const ir_program& program, std::vector<diagnostic>& dia
                     check(declaration.type, declaration.body, declaration.name,
                           declaration.span);
                 }
-                else if (declaration.type.is_wildcard()) {
+                else if (deduced(declaration.type)) {
                     check(declaration.type, parsed_expression{declaration.alias},
                           declaration.name, declaration.span, true);
                 }
